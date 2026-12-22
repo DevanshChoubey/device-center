@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use dc_api::control::Client;
 use dc_api::frames::{FrameRecord, FrameSink, RecordedFrom, recording_line};
+use dc_api::passive::{Passive, Starter};
 #[cfg(feature = "replay")]
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{
@@ -235,6 +236,32 @@ impl App {
         }
         (self.frames, self.dropped.load(Ordering::Relaxed))
     }
+}
+
+/// Our devices for `dcx batteries --passive`: the running app's, or listed without opening any.
+/// With `--replay`, the replayed devices and no app.
+pub(crate) fn passive(cli: &Cli, wake: &Arc<Wake>) -> Result<Passive, Failure> {
+    let key = load_or_create_id_key(&data_dir()?).map_err(|e| Failure::new(1, e.to_string()))?;
+    let woken = Arc::clone(wake);
+    let repaint: Repaint = Arc::new(move || woken.notify());
+    #[cfg(feature = "replay")]
+    if !cli.replay.is_empty() {
+        let (transport, _) = replayed(&cli.replay)?;
+        let start: Starter = Box::new(move |config, repaint| {
+            DeviceManager::start(
+                Arc::clone(&transport) as _,
+                Clock::system(),
+                repaint,
+                config,
+            )
+        });
+        return Passive::without_app(key, start, repaint).map_err(|e| start_failure(&e));
+    }
+    #[cfg(not(feature = "replay"))]
+    let _ = cli;
+    let start: Starter =
+        Box::new(|config, repaint| DeviceManager::start_system(Clock::system(), repaint, config));
+    Passive::start(key, start, repaint).map_err(|e| start_failure(&e))
 }
 
 fn listing_failure(e: &ApiError) -> Failure {

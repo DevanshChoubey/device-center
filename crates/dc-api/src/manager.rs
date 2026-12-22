@@ -101,6 +101,10 @@ pub struct ManagerConfig {
     /// one on every link. Replays fix it, so the recorded answer matches (see
     /// [`testing::replay_challenge`](crate::testing::replay_challenge)).
     pub xiaomi_challenge: Option<[u8; 16]>,
+    /// Never opens a device's control channel on its own: every device is only what the system
+    /// says of it, paired and connected or not, and nothing is read (see
+    /// [`passive`](crate::passive)). `false` by default.
+    pub passive: bool,
 }
 
 impl ManagerConfig {
@@ -111,6 +115,7 @@ impl ManagerConfig {
             reconnect_backoff_ms: DEFAULT_BACKOFF_MS.to_vec(),
             frames: None,
             xiaomi_challenge: None,
+            passive: false,
         }
     }
 
@@ -148,6 +153,7 @@ impl fmt::Debug for ManagerConfig {
                 "xiaomi_challenge",
                 &self.xiaomi_challenge.map(|_| "<fixed>"),
             )
+            .field("passive", &self.passive)
             .finish()
     }
 }

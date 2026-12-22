@@ -12,7 +12,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use dc_core::{Clock, DeviceId, Freshness, LinkState, Part, PartReading, Reading, Timestamp};
+use dc_core::peripheral::Charge;
+use dc_core::{
+    Battery, Clock, DeviceId, Freshness, LinkState, Part, PartReading, Reading, Timestamp,
+};
 use dc_desktop::DesktopError;
 use dc_desktop::power::{self, Changed, Listed, Supplies, Via, changes};
 use dc_transport::BtAddr;
@@ -126,6 +129,37 @@ impl SystemView {
             .map(|e| e.peripheral.clone())
             .collect();
         others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
+        (own, others)
+    }
+
+    /// [`SystemView::beside`] while the app does not run and nothing reads our devices
+    /// ([`crate::passive`]): a level the system itself reports of one of them now is its battery, as
+    /// [`Part::Single`], since the system does not say which part it is of.
+    #[must_use]
+    pub fn beside_unread(&self, own: &[DeviceSnapshot]) -> (Vec<DeviceSnapshot>, Vec<Peripheral>) {
+        let (mut own, others) = self.beside(own);
+        for device in own.iter_mut().filter(|d| d.model.is_some()) {
+            device.battery.clear();
+            let system = self
+                .entries
+                .values()
+                .find(|e| e.bluetooth == Some(device.id) && e.peripheral.has_current_value());
+            let read = system.and_then(|e| e.peripheral.batteries.first());
+            if let Some(Reading::Value { value, freshness }) = read.map(|b| &b.reading)
+                && let Charge::Percent(percent) = value.charge
+            {
+                device.battery.push(PartReading {
+                    part: Part::Single,
+                    reading: Reading::Value {
+                        value: Battery {
+                            percent,
+                            charging: value.charging,
+                        },
+                        freshness: *freshness,
+                    },
+                });
+            }
+        }
         (own, others)
     }
 

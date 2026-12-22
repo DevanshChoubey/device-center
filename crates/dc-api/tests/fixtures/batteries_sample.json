@@ -8,7 +8,8 @@
         { "part": "left", "reading": { "state": "live", "at_ms": 1797900060000, "value": { "percent": 80, "charging": false } } },
         { "part": "right", "reading": { "state": "live", "at_ms": 1797900060000, "value": { "percent": 75, "charging": false } } },
         { "part": "case", "reading": { "state": "error", "error": "not-reported", "message": "the device did not report this part" } }
-      ]
+      ],
+      "noise": { "state": "live", "at_ms": 1797900060000, "value": "noise-cancelling" }
     },
     {
       "id": "21212121212121212121212121212121", "name": "Desk Mouse", "kind": "mouse", "source": "system",

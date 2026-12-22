@@ -74,12 +74,36 @@ pub fn removed(id: DeviceId) -> String {
 /// The batteries of every wireless device: our own (`devices`), then the others (`dcx batteries
 /// --json`). On one line.
 pub fn batteries(devices: &[DeviceSnapshot], peripherals: &[Peripheral]) -> String {
-    let own = devices.iter().map(own_batteries);
+    all_batteries(devices, peripherals, true)
+}
+
+/// [`batteries`] while nothing reads our devices (`dcx batteries --passive` without the app): what
+/// only the app can read of a connected one is the error `app-not-running`.
+pub fn batteries_without_app(devices: &[DeviceSnapshot], peripherals: &[Peripheral]) -> String {
+    all_batteries(devices, peripherals, false)
+}
+
+/// Why a reading of a connected device is missing while the app does not run.
+pub const APP_NOT_RUNNING: &str = "only Device Center can read this, and it is not running";
+
+/// Whether [`APP_NOT_RUNNING`] is why this reading of `s` failed, while nothing reads our devices.
+/// Not for a device the app would not read either.
+#[must_use]
+pub fn needs_app<T>(s: &DeviceSnapshot, r: &Reading<T>) -> bool {
+    let failed = match r {
+        Reading::Error(e) => *e != ReadError::ModelNotRecognised,
+        Reading::Value { .. } | Reading::Unsupported { .. } => false,
+    };
+    failed && s.model.is_some() && matches!(s.link, LinkState::Connected { .. })
+}
+
+fn all_batteries(devices: &[DeviceSnapshot], peripherals: &[Peripheral], app: bool) -> String {
+    let own = devices.iter().map(|s| own_batteries(s, app));
     let others = peripherals.iter().map(peripheral_batteries);
     json!({ "format": FORMAT, "devices": own.chain(others).collect::<Vec<_>>() }).to_string()
 }
 
-fn own_batteries(s: &DeviceSnapshot) -> Value {
+fn own_batteries(s: &DeviceSnapshot, app: bool) -> Value {
     // A device that stopped answering has no live readings, whoever asks.
     let s = s.shown();
     let mut o = Map::new();
@@ -94,11 +118,23 @@ fn own_batteries(s: &DeviceSnapshot) -> Value {
     o.insert("source".to_owned(), json!("bluetooth"));
     o.insert("link".to_owned(), link(&s));
     let parts: Vec<Value> = battery_readings(&s)
-        .into_iter()
-        .map(|(part, read)| json!({ "part": part.json(), "reading": reading(&read, |v| (v.json(), None)) }))
+        .iter()
+        .map(|(part, read)| json!({ "part": part.json(), "reading": beside_app(&s, read, app) }))
         .collect();
     o.insert("parts".to_owned(), Value::Array(parts));
+    if let Some(noise) = crate::noise::noise(&s) {
+        o.insert("noise".to_owned(), beside_app(&s, &noise, app));
+    }
     Value::Object(o)
+}
+
+/// A reading of one of our devices, while the app reads them (`app`) or nobody does.
+fn beside_app<T: Json>(s: &DeviceSnapshot, r: &Reading<T>, app: bool) -> Value {
+    if !app && needs_app(s, r) {
+        json!({ "state": "error", "error": "app-not-running", "message": APP_NOT_RUNNING })
+    } else {
+        reading(r, |v| (v.json(), None))
+    }
 }
 
 fn peripheral_batteries(p: &Peripheral) -> Value {
@@ -200,6 +236,10 @@ words! {
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
         Mic: "mic", Other: "other",
+    };
+    crate::noise::Noise {
+        NoiseCancelling: "noise-cancelling", Ambient: "ambient", Transparency: "transparency",
+        Adaptive: "adaptive", Wind: "wind", Off: "off",
     };
     Part { Single: "single", Left: "left", Right: "right", Case: "case" };
     Kind {
@@ -1186,6 +1226,15 @@ mod tests {
             Some("Galaxy Buds2 Pro"),
             Some(DeviceClass::Earbuds),
         );
+        let model = dc_protocol::galaxy::models::GALAXY_MODELS
+            .iter()
+            .find(|m| m.name == "Galaxy Buds2 Pro")
+            .unwrap();
+        crate::galaxy_snapshot::galaxy_unreadable(&mut buds, model, &ReadError::NotReadYet);
+        buds.galaxy.as_mut().unwrap().noise_control = Reading::Value {
+            value: WriteState::Confirmed(NoiseControl::NoiseReduction),
+            freshness: live,
+        };
         buds.link = up;
         buds.parts = &[Part::Left, Part::Right, Part::Case];
         for (part, level) in [(Part::Left, 80), (Part::Right, 75)] {

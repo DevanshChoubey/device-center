@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use dc_api::passive::Passive;
 use dc_api::peripherals::{
     Charge, Kind, Level, Peripheral, PeripheralBattery, SystemBatteries, SystemStatus, SystemView,
 };
@@ -15,15 +16,27 @@ use dc_core::{DeviceClass, Freshness, Part, PartReading, ReadError, Reading};
 use crate::app::{App, Wake, on_interrupt};
 use crate::{Failure, LIST_LIMIT, render, say, select, setting_up};
 
-/// How often `--watch` looks when nothing wakes it.
+/// How often to look while waiting for the first answers.
 const TICK: Duration = Duration::from_millis(500);
+/// How often `--watch` looks when nothing wakes it. Every change does, so a program that runs all day
+/// sleeps (rule D9); this is only in case one is lost.
+const WATCH_TICK: Duration = Duration::from_mins(1);
 /// How long to wait for the system's list.
 const SYSTEM_LIMIT: Duration = Duration::from_secs(6);
 
+/// Where our own devices are read.
+pub(crate) enum Own {
+    /// From the devices, or the running app; or why Bluetooth cannot be used: a computer without it
+    /// still has a mouse.
+    App(Result<App, Failure>),
+    /// `--passive`: from the running app when there is one, and never from the devices.
+    Passive(Passive),
+}
+
 /// Where the batteries are read.
 pub(crate) struct Sources {
-    /// Our own devices, or why Bluetooth cannot be used: a computer without it still has a mouse.
-    pub(crate) own: Result<App, Failure>,
+    /// Our own devices.
+    pub(crate) own: Own,
     /// The system's devices.
     pub(crate) system: SystemBatteries,
     /// Whether the devices are replayed: then no system is asked, and nothing is said about it.
@@ -37,37 +50,79 @@ struct Seen {
     own: Vec<DeviceSnapshot>,
     others: Vec<Peripheral>,
     view: SystemView,
+    /// Whether anything reads our devices: this command or the app.
+    read: bool,
+    /// What keeps our devices from being listed.
+    problem: Option<String>,
+}
+
+impl Seen {
+    fn json(&self, others: &[Peripheral]) -> String {
+        if self.read {
+            json::batteries(&self.own, others)
+        } else {
+            json::batteries_without_app(&self.own, others)
+        }
+    }
+
+    fn blocks(&self) -> Vec<Block> {
+        let own = self.own.iter().map(|s| own_block(s, self.read));
+        own.chain(self.others.iter().map(other_block)).collect()
+    }
 }
 
 impl Sources {
     fn see(&self) -> Result<Seen, Failure> {
-        let own = match &self.own {
-            Ok(app) => {
+        let view = self.system.view();
+        let (own, read, problem) = match &self.own {
+            Own::App(Ok(app)) => {
                 let own = app.devices();
                 app.still_there()?;
-                own
+                (own, true, None)
             }
-            Err(_) => Vec::new(),
+            Own::App(Err(e)) => (Vec::new(), true, Some(e.message.clone())),
+            Own::Passive(passive) => {
+                let now = passive.devices();
+                (now.devices, now.from_app, now.problem)
+            }
         };
-        let view = self.system.view();
-        let (own, others) = view.beside(&own);
-        Ok(Seen { own, others, view })
+        let (own, others) = if read {
+            view.beside(&own)
+        } else {
+            view.beside_unread(&own)
+        };
+        Ok(Seen {
+            own,
+            others,
+            view,
+            read,
+            problem,
+        })
     }
 
-    /// Waits until the system has answered and `own_ready` holds for our devices, or a limit.
-    fn wait_until(&self, own_ready: impl Fn(&DeviceSnapshot) -> bool) -> Result<(), Failure> {
+    /// Whether our devices are listed and `ready` holds for each one that is being read.
+    fn own_ready(&self, ready: impl Fn(&DeviceSnapshot) -> bool) -> Result<bool, Failure> {
+        match &self.own {
+            Own::App(Ok(app)) => {
+                let all = app.devices().iter().all(ready);
+                app.still_there()?;
+                Ok(all)
+            }
+            Own::App(Err(_)) => Ok(true),
+            Own::Passive(passive) => {
+                let now = passive.devices();
+                Ok(passive.ready() && (!now.from_app || now.devices.iter().all(ready)))
+            }
+        }
+    }
+
+    /// Waits until the system has answered and `ready` holds for our devices, or a limit.
+    fn wait_until(&self, ready: impl Fn(&DeviceSnapshot) -> bool) -> Result<(), Failure> {
         let start = Instant::now();
         loop {
             let waited = start.elapsed();
             let system = self.system.view().status() == SystemStatus::NotReadYet;
-            let own = match &self.own {
-                Ok(app) => {
-                    let ready = app.devices().iter().all(&own_ready);
-                    app.still_there()?;
-                    !ready
-                }
-                Err(_) => false,
-            };
+            let own = !self.own_ready(&ready)?;
             if !(system && waited < SYSTEM_LIMIT || own && waited < LIST_LIMIT) {
                 return Ok(());
             }
@@ -75,33 +130,46 @@ impl Sources {
         }
     }
 
-    /// Tells what cannot be read, on stderr; Bluetooth only the `first` time. `Err` when nothing at
-    /// all can.
-    fn tell(&self, status: SystemStatus, first: bool) -> Result<(), Failure> {
+    /// Tells what cannot be read, on stderr. Our devices' part only when `told` does not have it.
+    fn tell(&self, seen: &Seen, told: Option<&Told>) -> Result<(), Failure> {
         let mut err = std::io::stderr().lock();
-        let system = status.message().filter(|_| !self.replayed);
-        if let Err(bluetooth) = &self.own
-            && first
+        let status = seen.view.status();
+        if let Some(problem) = &seen.problem
+            && told.is_none_or(|t| t.problem.as_ref() != Some(problem))
         {
             writeln!(
                 err,
-                "The devices Device Center runs over Bluetooth are not listed. {}",
-                bluetooth.message
+                "The devices Device Center runs over Bluetooth are not listed. {problem}"
             )?;
         }
-        if let Some(message) = system {
+        if let Some(message) = status.message()
+            && !self.replayed
+            && told.is_none_or(|t| t.status != status)
+        {
             writeln!(err, "{message}")?;
         }
-        let none = match status {
-            SystemStatus::ServiceMissing
-            | SystemStatus::NotAnswering
-            | SystemStatus::NotOnThisSystem => true,
-            SystemStatus::NotReadYet | SystemStatus::Listed | SystemStatus::WithoutService => false,
-        };
-        if none && self.own.is_err() {
-            return Err(Failure::new(1, "No battery can be read."));
-        }
         Ok(())
+    }
+}
+
+/// What was told last.
+struct Told {
+    status: SystemStatus,
+    problem: Option<String>,
+}
+
+/// Fails when nothing can be read, now or later.
+fn something_to_read(seen: &Seen) -> Result<(), Failure> {
+    let system = match seen.view.status() {
+        SystemStatus::ServiceMissing
+        | SystemStatus::NotAnswering
+        | SystemStatus::NotOnThisSystem => false,
+        SystemStatus::NotReadYet | SystemStatus::Listed | SystemStatus::WithoutService => true,
+    };
+    if system || seen.problem.is_none() {
+        Ok(())
+    } else {
+        Err(Failure::new(1, "No battery can be read."))
     }
 }
 
@@ -112,15 +180,16 @@ pub(crate) fn run(sources: &Sources, watch: bool, json: bool) -> Result<u8, Fail
     }
     sources.wait_until(battery_settled)?;
     let seen = sources.see()?;
-    sources.tell(seen.view.status(), true)?;
+    sources.tell(&seen, None)?;
+    something_to_read(&seen)?;
     if json {
-        say(&json::batteries(&seen.own, &seen.others))?;
+        say(&seen.json(&seen.others))?;
         return Ok(0);
     }
     if seen.own.is_empty() && seen.others.is_empty() {
         say("No wireless devices with a battery.")?;
     }
-    for block in blocks(&seen.own, &seen.others) {
+    for block in seen.blocks() {
         say(&block.header)?;
         for line in block.lines {
             say(&line.text)?;
@@ -148,23 +217,27 @@ fn follow(sources: &Sources, json: bool) -> Result<u8, Failure> {
     let interrupted = on_interrupt(Arc::clone(&sources.wake))?;
     sources.wait_until(|s| !setting_up(s.link))?;
     let mut last: Option<(Seen, String, Vec<Block>)> = None;
-    let mut told = None;
+    let mut told: Option<Told> = None;
     while !interrupted.load(Ordering::SeqCst) {
         let seen = sources.see()?;
-        let status = seen.view.status();
-        if told != Some(status) {
-            sources.tell(status, told.is_none())?;
-            told = Some(status);
+        sources.tell(&seen, told.as_ref())?;
+        // A widget waits for the app; without `--passive` nothing more can come.
+        if matches!(sources.own, Own::App(_)) {
+            something_to_read(&seen)?;
         }
+        told = Some(Told {
+            status: seen.view.status(),
+            problem: seen.problem.clone(),
+        });
         // Our devices without the system's: those change only in when they were read.
-        let own_line = json::batteries(&seen.own, &[]);
+        let own_line = seen.json(&[]);
         let same = last
             .as_ref()
             .is_some_and(|(was, own, _)| *own == own_line && was.view.shows_the_same(&seen.view));
         if !same {
-            let now = blocks(&seen.own, &seen.others);
+            let now = seen.blocks();
             if json {
-                say(&json::batteries(&seen.own, &seen.others))?;
+                say(&seen.json(&seen.others))?;
             } else {
                 let was = last.as_ref().map(|(_, _, blocks)| blocks.as_slice());
                 for line in changed(was, &now) {
@@ -173,7 +246,7 @@ fn follow(sources: &Sources, json: bool) -> Result<u8, Failure> {
             }
             last = Some((seen, own_line, now));
         }
-        sources.wake.wait(TICK);
+        sources.wake.wait(WATCH_TICK);
     }
     Ok(0)
 }
@@ -194,20 +267,17 @@ struct Line {
     undated: String,
 }
 
-fn blocks(own: &[DeviceSnapshot], others: &[Peripheral]) -> Vec<Block> {
-    own.iter()
-        .map(own_block)
-        .chain(others.iter().map(other_block))
-        .collect()
-}
-
-fn own_block(s: &DeviceSnapshot) -> Block {
+/// `read`: whether anything reads our devices.
+fn own_block(s: &DeviceSnapshot, read: bool) -> Block {
     let kind = s.class.map_or("device", class);
     let readings: Vec<PartReading<PeripheralBattery>> = json::battery_readings(s)
         .into_iter()
         .map(|(part, reading)| PartReading {
             part,
             reading: match reading {
+                failed if !read && json::needs_app(s, &failed) => Reading::Unsupported {
+                    reason: json::APP_NOT_RUNNING.to_owned(),
+                },
                 Reading::Value { value, freshness } => Reading::Value {
                     value: PeripheralBattery {
                         charge: Charge::Percent(value.percent),
@@ -388,50 +458,53 @@ mod tests {
         Charge::Percent(Percent::new(n).unwrap())
     }
 
-    fn text(p: Peripheral) -> String {
-        blocks(&[], &[p]).remove(0).lines.remove(0).text
+    fn text(p: &Peripheral) -> String {
+        other_block(p).lines.remove(0).text
     }
 
     #[test]
     fn a_coarse_level_is_its_word_and_an_unknown_one_no_number() {
-        let low = text(peripheral(1, "M", at(Charge::Level(Level::Low), None, 0)));
+        let low = text(&peripheral(1, "M", at(Charge::Level(Level::Low), None, 0)));
         assert!(low.contains(" low  read ") && !low.contains('%'), "{low}");
-        let charging = text(peripheral(1, "M", at(percent(35), Some(true), 0)));
+        let charging = text(&peripheral(1, "M", at(percent(35), Some(true), 0)));
         assert!(charging.contains("35% (charging)"), "{charging}");
-        let unknown = text(peripheral(1, "M", Reading::Error(ReadError::NotReported)));
+        let unknown = text(&peripheral(1, "M", Reading::Error(ReadError::NotReported)));
         assert!(unknown.contains('—') && !unknown.contains('0'), "{unknown}");
     }
 
     #[test]
     fn a_device_without_a_name_is_named_by_its_kind() {
-        let blocks = blocks(&[], &[peripheral(0xab, "", at(percent(5), None, 0))]);
+        let blocks = [other_block(&peripheral(0xab, "", at(percent(5), None, 0)))];
         assert!(blocks[0].header.starts_with("mouse abababab  mouse  "));
     }
 
     #[test]
     fn watch_prints_only_what_changed() {
-        let first = blocks(
-            &[],
-            &[peripheral(1, "Desk Mouse", at(percent(62), None, 0))],
-        );
+        let first = [other_block(&peripheral(
+            1,
+            "Desk Mouse",
+            at(percent(62), None, 0),
+        ))];
         let printed = changed(None, &first);
         assert_eq!(printed.len(), 2, "{printed:?}");
         // Read again, the same level: nothing to say.
-        let again = blocks(
-            &[],
-            &[peripheral(1, "Desk Mouse", at(percent(62), None, 30_000))],
-        );
+        let again = [other_block(&peripheral(
+            1,
+            "Desk Mouse",
+            at(percent(62), None, 30_000),
+        ))];
         assert_eq!(changed(Some(&first), &again), Vec::<String>::new());
-        let next = blocks(
-            &[],
-            &[peripheral(1, "Desk Mouse", at(percent(61), None, 60_000))],
-        );
+        let next = [other_block(&peripheral(
+            1,
+            "Desk Mouse",
+            at(percent(61), None, 60_000),
+        ))];
         let printed = changed(Some(&again), &next);
         assert_eq!(printed.len(), 1, "{printed:?}");
         assert!(printed[0].starts_with("Desk Mouse:") && printed[0].contains("61%"));
         let gone = peripheral(1, "Desk Mouse", at(percent(61), None, 60_000))
             .gone(Timestamp::from_millis(90_000));
-        let printed = changed(Some(&next), &blocks(&[], &[gone]));
+        let printed = changed(Some(&next), &[other_block(&gone)]);
         assert!(printed[0].contains("not connected"), "{printed:?}");
         assert!(printed[1].contains("61%  stale since"), "{printed:?}");
         assert_eq!(

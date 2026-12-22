@@ -3426,6 +3426,12 @@ fn batteries_lists_a_replayed_device_as_text_and_json() {
         part["reading"]["value"],
         serde_json::json!({ "percent": 72, "charging": false })
     );
+    // The fixture's mode; the command may end before it is read.
+    let noise = &device["noise"];
+    assert!(
+        noise["value"] == "noise-cancelling" || noise["error"] == "not-read-yet",
+        "{noise}"
+    );
 }
 
 /// A computer without Bluetooth and without a system list: nothing can be read, and it says so.
@@ -3471,4 +3477,25 @@ fn batteries_watch_prints_the_whole_list_on_a_line_until_interrupted() {
     assert!(seen.iter().all(|l| l["format"] == 1), "{seen:?}");
     interrupt(&child);
     assert_eq!(child.wait().unwrap().code(), Some(0));
+}
+
+// `--passive` never opens the control channel: the replayed headphones are connected, and what only
+// their channel tells (the 72% and Noise Cancelling of the fixture) is an error with its reason.
+#[test]
+fn passive_batteries_say_what_only_the_app_can_read() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let args = ["--replay", path(&fixture), "batteries", "--passive"];
+    let out = env.run(&[&args[..], &["--json"]].concat());
+    assert_eq!(out.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(json["devices"].as_array().unwrap().len(), 1);
+    let device = &json["devices"][0];
+    assert_eq!(device["link"]["state"], "connected");
+    for reading in [&device["parts"][0]["reading"], &device["noise"]] {
+        assert_eq!(reading["state"], "error");
+        assert_eq!(reading["error"], "app-not-running");
+    }
+    let text = stdout(&env.run(&args));
+    assert!(text.contains("only Device Center can read this"), "{text}");
 }
