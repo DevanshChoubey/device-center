@@ -149,7 +149,7 @@ pub const BATTERY_NOTE: &str = "Battery levels are read from the device itself, 
 
 /// The Battery page of a model that powers off by a timer (WH-1000XM3, WH-XB900N): Off and the
 /// times as chips, so either can follow the other (design/mock/index.html scenes power-timer,
-/// power-timer-wait and power-timer-failed; gap G149). `None` for a model with the "when taken
+/// power-timer-wait and power-timer-failed; gap G150). `None` for a model with the "when taken
 /// off" switch, and while there is no value: the page says why itself.
 pub fn power_off_times(device: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     if !matches!(device.auto_power_off, Reading::Value { .. }) {

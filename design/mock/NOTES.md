@@ -45,7 +45,7 @@ with no duration (upstream BudsLink v1 never reads one). Shown on Battery as a s
 Headphones page as "Auto power off: On". No mock device has a timed power off, so the mock has no
 duration picker; add one only for a model that really has a timer.
 
-**Auto power off by a timer (WH-1000XM3, WH-XB900N; 2026-12-22, G149, waits for approval).** Scenes `power-timer`,
+**Auto power off by a timer (WH-1000XM3, WH-XB900N; G150, approved 2026-12-22 by the coordinator, under the owner's delegation).** Scenes `power-timer`,
 `power-timer-wait`, `power-timer-failed`. Battery keeps its title and footnote; the switch becomes the page kit's chips "Off",
 "5 minutes", "30 minutes", "1 hour", "3 hours", with the kit's waiting and "did not confirm" lines. There is no "when taken off":
 these headphones have no wear sensor. No new words.
@@ -837,7 +837,7 @@ Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its
   which DSEE they have.
 - "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
   earbuds out. No timer.". A model with a timer (WF-C700N, WH-CH720N) shows the time as a value
-  with "Not confirmed on this model yet, so Device Center only shows it." (changed 2026-12-22, G149; it had chips).
+  with "Not confirmed on this model yet, so Device Center only shows it." (changed 2026-12-22, G150; it had chips).
 - "Voice notifications", a dash with the plain line of every brand: "Not confirmed on this model yet, so Device Center does not
   show it." The settings that are read say "only shows it".
 

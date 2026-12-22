@@ -534,7 +534,7 @@ fn pause_line(ui: &mut Ui, line: &WriteLine, free: bool, pal: &Palette) -> bool 
 }
 
 /// "Battery": the Auto power off row and its footnote (:729-731). Charging notifications is M4
-/// (G13). A model with a timer has its times as chips (G149).
+/// (G13). A model with a timer has its times as chips (G150).
 fn battery(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
     let (device, pal) = (page.device, page.pal);
     let (at, tz) = page.core.now();
