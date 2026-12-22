@@ -80,6 +80,7 @@ pub mod nothing;
 pub mod oppo;
 mod pairing;
 pub mod pause;
+pub mod peripherals;
 pub mod pixel;
 mod pixel_snapshot;
 mod refused;
