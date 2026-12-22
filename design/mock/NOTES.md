@@ -788,7 +788,7 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Ear detection | "Both in the ear", "One in the ear, one out of the ear"; places: "in the ear", "out of the ear", "in the case", "not connected" |
 | Ear detection, nothing reported yet | "The earbuds report this when one is put in or taken out" |
 | Conversational awareness | "The earbuds report it only when they connect, not when it changes" ("The headphones" on AirPods Max 2) |
-| Noise control not read (Studio Buds, Solo Pro, Studio 3, Beats 360) | "No source shows that {model} reports its noise control mode" (dc-api's reason) |
+| Noise control not read (Studio Buds, Solo Pro, Studio 3, Beats 360) | "How {model} reports and changes its noise control is not confirmed" (dc-api's reason) |
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 

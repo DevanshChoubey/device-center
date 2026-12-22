@@ -66,7 +66,8 @@ fn beats_360_is_ours_and_its_noise_control_is_not_read() {
     assert_eq!(
         a.noise_control,
         Reading::Unsupported {
-            reason: "no source shows that Beats 360 reports its noise control mode".to_owned()
+            reason: "how Beats 360 reports and changes its noise control is not confirmed"
+                .to_owned()
         }
     );
     assert_eq!(
