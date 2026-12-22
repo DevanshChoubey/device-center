@@ -15,16 +15,13 @@ finish-args:
   # crates/dc-transport/src/bluez.rs) is a raw AF_BLUETOOTH socket, which the kernel refuses
   # outside the host's network namespace. It would take --allow=bluetooth and --share=network;
   # they are left out because the project promises no network access.
-  # Tray icon. 0.1.17 owns org.kde.StatusNotifierItem-<pid>-<count> (the app is process 2), so a
-  # tray turned off and on again stays off until a restart. Later versions own no name in a
-  # sandbox: drop the --own-name line when this manifest moves past 0.1.17.
+  # Tray icon. In a sandbox the app owns no org.kde.StatusNotifierItem name, so it needs none here.
   - --talk-name=org.kde.StatusNotifierWatcher
-  - --own-name=org.kde.StatusNotifierItem-2-1
   # Low battery alerts, and pausing media players.
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.mpris.MediaPlayer2.*
-  # Not covered (docs/m2-mock-gaps.md, G112 (d)): open at login, which 0.1.17 wrongly shows as on
-  # once turned on; one running copy at a time, and dcx reaching the app; the headset microphone,
+  # Not covered (docs/m2-mock-gaps.md, G112 (d)): open at login, which Settings shows as
+  # not available; one running copy at a time, and dcx reaching the app; the headset microphone,
   # codec and default output, which need pw-dump and wpctl in the runtime and the host's PipeWire.
   - --socket=wayland
   - --socket=fallback-x11
@@ -39,13 +36,13 @@ modules:
     sources:
       - type: file
         only-arches: [x86_64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.17/device-center_0.1.17_amd64.deb
-        sha256: 664e38d09e6044fe8e0a9d58b1af15618e0c52afada583c6ceeb1048a7f145e7
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.18/device-center_0.1.18_amd64.deb
+        sha256: d9e3387e7372bc69170a6f0f051ad22e9bbb8d6333d426daf5ff9ba8001bfef0
         dest-filename: device-center.deb
       - type: file
         only-arches: [aarch64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.17/device-center_0.1.17_arm64.deb
-        sha256: ac81a7244d8527b8cd7465b3857a68109d17a62100cb6d64ed0f7eb1f077f269
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.18/device-center_0.1.18_arm64.deb
+        sha256: b857f9e37f1584a00b5fd7f7e233b658a4c0f9c7512e671efa48b6225a926a05
         dest-filename: device-center.deb
       - type: file
         path: io.github.DevanshChoubey.device_center.metainfo.xml
