@@ -1110,3 +1110,40 @@ page now, so both are gone and the mock's own lines for a model with controls st
 `brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
+
+## Batteries: every wireless device (proposed 2026-12-22, gap G149, waiting for approval)
+
+`batteries.js`, scenes `bat`…`bat-os` ("Batteries (proposed)" in the state list). Drawn only while one of them is open; no approved scene
+changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md` "Batteries").
+
+- **Where:** "Batteries" in the sidebar under Home, with a badge that counts the low ones. In the rail (under 900 wide) it is the icon.
+- **Page:** "Headphones and earbuds" (the app's own devices; a click opens the device's page), "Other devices" (mouse, keyboard, game
+  controller, headset on a dongle, pen; no page, so no chevron) and "Not connected". A device the app runs itself is in the first group
+  only. The line under each name says the kind, then "live", "read 1 min ago" or why there is no value.
+- **A percentage** has a bar and a number; red at 15% and under, orange at 30% and under, as on Home. **A word** ("Critical", "Low",
+  "Normal", "High", "Full") is for a device that gives no percentage: no bar and no number; "Low" and "Critical" are red. The tooltip and
+  the accessible name say "the device gives no percentage".
+- **Charging:** the green bolt and "charging". A battery that charges is not counted as low.
+- **Unknown:** a dash and "battery level not reported", never 0%.
+- **Old values:** grey, without colour in the bar, with "values from 14:29". A device that left stays under "Not connected" until the app
+  closes. When the system stopped answering, whether the device is there is not known, so the group is "Last known".
+- **First read:** one row, "Looking for other devices…".
+- **None:** "No wireless devices" with the button to add headphones.
+- **The system's battery service:** missing with the kernel's list in its place (a note), missing (a warning), not answering (a warning), and
+  Windows and macOS, where this is not available yet (a note). The app's own devices are listed in every case.
+- **Tray popover:** the approved cards of the app's own devices, then "Other devices": one line each, connected ones only, the low ones
+  first, five at most and then "2 more". "All batteries" and "2 more" open the page. With no other device the section is not there; when they cannot
+  be read it says so in one line. On Windows and macOS there is no section.
+- **Not drawn:** alerts. They use the approved notification with the approved thresholds; a device that gives a word warns at "Low" and at
+  "Critical". The text for a word is a decision (gap G149).
+
+Pictures: `review/batteries*.png`, both themes.
+
+New copy: "Batteries"; "6 connected · 2 low"; "Headphones and earbuds"; "Other devices"; "Last known"; "Not connected"; the kinds "Mouse", "Keyboard",
+"Game controller", "Headset", "Stylus", "USB dongle"; the five words; "live", "read 1 min ago", "charging", "battery level not reported", "case not
+reported", "values from 14:29"; "Looking for other devices…"; "No wireless devices" with "Headphones, mice, keyboards and game controllers
+appear here when they are connected." or "Headphones and earbuds appear here once they are paired."; "Add headphones or earbuds"; "Some Bluetooth devices may
+be missing here. The system's battery service (UPower) is not running."; "The batteries of other wireless devices cannot be read. The system's battery
+service (UPower) is not installed or not running."; "The batteries of other wireless devices are not current. The system's battery service (UPower) did
+not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
+the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".

@@ -64,7 +64,7 @@ dongle reports. A device this app runs is not listed a second time.
 | `name` | Text, left out when not known |
 | `kind` | `mouse`, `keyboard`, `headset`, `game-controller`, `tablet`, `stylus`, `speaker`, `phone` or `other`. With `source` `bluetooth`, the kinds of [a device](#a-device), left out when not known |
 | `source` | `bluetooth` (this app's own connection), `system` (the operating system) or `headset-dongle` |
-| `link` | As in [a device](#a-device). `not-connected`: the device is gone and its values are `stale` |
+| `link` | As in [a device](#a-device). `not-connected`: the device is gone. `lost`, for `system`: the system stopped answering, so whether the device is there is not known. In both its values are `stale` |
 | `parts` | One entry per battery: `part` (`single`, `left`, `right` or `case`) and `reading`, [a reading](#a-reading) |
 
 The `value` of a battery has **either** `percent` (0 to 100) **or** `level`, and `charging` where the device says.

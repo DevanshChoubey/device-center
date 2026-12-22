@@ -1,7 +1,8 @@
 //! The wireless devices the system lists, kept up to date on a thread of their own.
 //!
 //! A device that leaves the list stays here, not connected and with its last values stale, until
-//! the app closes (rule A2). A device the app runs itself over Bluetooth is told by its id, which
+//! the app closes (rule A2). While the list cannot be read, whether a device is there is not known:
+//! its link is lost. A device the app runs itself over Bluetooth is told by its id, which
 //! both sides make from its address with the same key: no address leaves this file (rule D7).
 
 use std::collections::BTreeMap;
@@ -11,9 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use dc_core::{
-    Clock, DeviceId, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
-};
+use dc_core::{Clock, DeviceId, Freshness, LinkState, Part, PartReading, Reading, Timestamp};
 use dc_desktop::DesktopError;
 use dc_desktop::power::{self, Changed, Listed, Supplies, Via, changes};
 use dc_transport::BtAddr;
@@ -160,7 +159,7 @@ impl SystemView {
             Ok(listed) => self.after_list(listed, key, now),
             Err(error) => Self {
                 status: status_of(&error),
-                entries: self.all_gone(now),
+                entries: self.all_out_of_reach(now),
             },
         }
     }
@@ -207,27 +206,31 @@ impl SystemView {
         }
     }
 
-    /// Every device as gone since `now`, or since it already was.
+    /// Every device as no longer listed: not connected since `now`, or since it already was.
     fn all_gone(&self, now: Timestamp) -> BTreeMap<DeviceId, Entry> {
+        self.each(|p| match p.link {
+            LinkState::NotConnected { .. } => p,
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. } => p.gone(now),
+        })
+    }
+
+    /// Every device as the list can no longer be read: one that was there may still be.
+    fn all_out_of_reach(&self, now: Timestamp) -> BTreeMap<DeviceId, Entry> {
+        self.each(|p| match p.link {
+            LinkState::NotConnected { .. } | LinkState::Lost { .. } => p,
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. } => p.out_of_reach(now),
+        })
+    }
+
+    fn each(&self, change: impl Fn(Peripheral) -> Peripheral) -> BTreeMap<DeviceId, Entry> {
         let mut entries = self.entries.clone();
         for entry in entries.values_mut() {
-            let already = match entry.peripheral.link {
-                LinkState::NotConnected { .. } => true,
-                LinkState::Connecting
-                | LinkState::Connected { .. }
-                | LinkState::Reconnecting { .. }
-                | LinkState::Lost { .. } => false,
-            };
-            if already {
-                continue;
-            }
-            entry.peripheral = entry.peripheral.clone().gone(now);
-            // Nothing was ever read from it, and now it cannot be.
-            for battery in &mut entry.peripheral.batteries {
-                if let Reading::Error(error) = &mut battery.reading {
-                    *error = ReadError::NotConnected;
-                }
-            }
+            entry.peripheral = change(entry.peripheral.clone());
         }
         entries
     }

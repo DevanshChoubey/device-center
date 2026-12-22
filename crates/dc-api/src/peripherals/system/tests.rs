@@ -121,7 +121,16 @@ fn a_service_that_does_not_answer_leaves_nothing_current_and_is_told_from_a_miss
     let refused = Err(DesktopError::Refused("no answer".to_owned()));
     let after = before.after(refused, &KEY, at(5_000));
     assert_eq!(after.status(), SystemStatus::NotAnswering);
-    assert!(!after.beside(&[]).1[0].has_current_value());
+    let mouse = after.beside(&[]).1.remove(0);
+    assert!(!mouse.has_current_value());
+    // It may still be there, so it is not called "not connected".
+    assert_eq!(mouse.link, LinkState::Lost { at: at(5_000) });
+    // The list is back without it: it left.
+    let back = after.after(listed(Vec::new()), &KEY, at(8_000));
+    let not_connected = LinkState::NotConnected {
+        last_seen: Some(at(8_000)),
+    };
+    assert_eq!(back.beside(&[]).1[0].link, not_connected);
     let missing = before.after(Err(DesktopError::NoService), &KEY, at(5_000));
     assert_eq!(missing.status(), SystemStatus::ServiceMissing);
     assert_ne!(after.status().message(), missing.status().message());

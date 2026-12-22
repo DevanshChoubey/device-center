@@ -11,6 +11,7 @@
 //! A serial number or an address reaches `dc-api` as an [`Identity`], which prints nothing of
 //! itself, and becomes an opaque id there (rule D7). Nothing here is logged but counts.
 
+#[cfg(target_os = "linux")]
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
