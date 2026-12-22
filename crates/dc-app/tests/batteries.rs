@@ -396,6 +396,7 @@ fn a_low_device_is_alerted_once_and_the_switch_covers_it() {
                 | Command::Mic(_)
                 | Command::Codec(_)
                 | Command::Shortcuts(_)
+                | Command::SoundFix(_)
                 | Command::Output { .. } => None,
             })
             .collect::<Vec<_>>()
@@ -549,6 +550,7 @@ fn a_headset_dongle_is_there_once() {
         | Command::Mic(_)
         | Command::Codec(_)
         | Command::Shortcuts(_)
+        | Command::SoundFix(_)
         | Command::Output { .. } => None,
     });
     let (menu, actions): (Vec<String>, Vec<_>) = menu
@@ -578,6 +580,7 @@ fn a_headset_dongle_is_there_once() {
             | Command::Mic(_)
             | Command::Codec(_)
             | Command::Shortcuts(_)
+            | Command::SoundFix(_)
             | Command::Output { .. } => None,
         })
         .collect();
