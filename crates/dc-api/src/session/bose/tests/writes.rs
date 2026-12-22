@@ -38,6 +38,17 @@ async fn outcome(
         .unwrap()
 }
 
+/// The device answered the change to `requested` with `value` (`WriteState::observe`).
+fn kept<T>(requested: T, value: T, freshness: Freshness) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value: WriteState::NotConfirmed {
+            requested,
+            last_confirmed: value,
+        },
+        freshness,
+    }
+}
+
 fn bands(gains: [i8; 3]) -> Vec<EqBand> {
     gains
         .iter()
@@ -195,10 +206,10 @@ async fn eq_stops_at_first_unconfirmed_band() {
     let rx = h.set(bose(BoseSetting::Eq([Some(3), None, Some(4)]))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
-    // the device still holds what it held: the reported value is shown
+    // the device still holds what it held: its value is shown, and that the change was not made
     assert_eq!(
         s.bose.unwrap().eq,
-        confirmed(bands([0, 2, -2]), snapshot_at(1020))
+        kept(bands([3, 2, 4]), bands([0, 2, -2]), snapshot_at(1020))
     );
     h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -245,7 +256,7 @@ async fn error_reply_is_not_confirmed() {
 }
 
 // ours (plan call 6): a report of another value is not a confirmation, and the SET is not
-// re-sent; the device's value is what is shown.
+// re-sent; the device's value is what is shown, with the change that was not made.
 #[tokio::test(start_paused = true)]
 async fn other_value_is_not_confirmed_and_not_resent() {
     let text = with(QCUE, "1000 out 01 18 02 01 00\n1020 in 01 18 03 01 01\n");
@@ -256,7 +267,7 @@ async fn other_value_is_not_confirmed_and_not_resent() {
     let s = h.state.borrow().clone();
     assert_eq!(
         s.bose.unwrap().auto_pause,
-        confirmed(true, snapshot_at(1020))
+        kept(false, true, snapshot_at(1020))
     );
     h.at(20_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

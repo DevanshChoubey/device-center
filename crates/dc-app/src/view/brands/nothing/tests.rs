@@ -18,6 +18,7 @@ const NAME: &str = "Pocket Buds";
 const EAR: u16 = 0xB171;
 const EAR_2: u16 = 0xB155;
 const EAR_OPEN: u16 = 0xB174;
+const BUDS_NEO: u16 = 0xB193;
 const HEADPHONE_1: u16 = 0xB170;
 const BUDS_PRO_2: u16 = 0xB172;
 const BUDS_2A: u16 = 0xB185;
@@ -641,12 +642,21 @@ fn a_model_with_no_checked_command_says_so() {
 }
 
 // Rules A5 and A10 over every model: a control is drawn exactly where dc-api takes the change, and
-// every feature that is turned off or only read says why.
+// every feature that is turned off or only read says why. Where nothing can be changed, the footnote
+// says it for the settings that are shown.
 #[test]
 fn every_model_follows_dc_api() {
     use NothingFeature as F;
+    let mut said_once = Vec::new();
     for id in ALL {
         let s = device(id);
+        let once = groups(&s).1.as_deref()
+            == Some(
+                "Device Center only shows the settings of this model. Change them in the Nothing X app.",
+            );
+        if once {
+            said_once.push(id);
+        }
         let n = s.nothing.as_ref().unwrap();
         let unsupported = |r: &Reading<WriteState<bool>>| matches!(r, Reading::Unsupported { .. });
         for (feature, title, reading) in [
@@ -660,7 +670,9 @@ fn every_model_follows_dc_api() {
             let can = refused.is_none() && !unsupported(reading);
             assert_eq!(switch(&s, title).is_some(), can, "{id:04X} {title}");
             let why = value(&s, title).and_then(|v| v.sub);
-            let said = refused.filter(|_| id != EAR_OPEN).map(sentence);
+            let said = refused
+                .filter(|_| !once || unsupported(reading))
+                .map(sentence);
             assert_eq!(why, said, "{id:04X} {title}");
         }
         assert_eq!(
@@ -671,6 +683,8 @@ fn every_model_follows_dc_api() {
         assert_eq!(slider(&s, "Mid").is_some(), n.choices.custom_eq, "{id:04X}");
         assert!(crate::view::device::settings_notice(&s).is_none());
     }
+    // `guard::OFF_ON_MODEL` and `WRITES_BY_MODEL` leave these two nothing to change.
+    assert_eq!(said_once, [BUDS_NEO, EAR_OPEN]);
 }
 
 // Scenes `nothing-lost`, `nothing-reading`.

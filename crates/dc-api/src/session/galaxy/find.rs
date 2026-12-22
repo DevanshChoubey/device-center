@@ -147,7 +147,7 @@ impl Session {
     /// A sound an earlier link left behind can still be stopped, by the user or when worn.
     pub(super) fn take_over_beeping(&mut self) {
         let state = self.state.borrow();
-        let left = state.galaxy.as_ref().map(|g| g.find).unwrap_or_default();
+        let left = state.galaxy.as_ref().map_or_default(|g| g.find);
         drop(state);
         self.beeping.ring = Ring::left_by(left);
         self.beeping.cased = false;
@@ -173,12 +173,7 @@ impl Session {
         }
         self.beeping.ring = Ring::StopSent;
         let now = Instant::now();
-        let mut replies = self
-            .beeping
-            .stop
-            .take()
-            .map(|s| s.replies)
-            .unwrap_or_default();
+        let mut replies = self.beeping.stop.take().map_or_default(|s| s.replies);
         replies.extend(reply);
         self.beeping.stop = Some(StopWait {
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
@@ -280,7 +275,11 @@ impl Session {
                         reason: STOPPED_BEFORE_SENT,
                     }));
                 }
-                other => self.deferred.push_back(other),
+                other @ (SessionCommand::Set(..)
+                | SessionCommand::Refresh
+                | SessionCommand::Close) => {
+                    self.deferred.push_back(other);
+                }
             }
         }
     }

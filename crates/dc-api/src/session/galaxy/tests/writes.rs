@@ -654,7 +654,7 @@ async fn confirmed_by_status(
         "1000 out {set_hex}\n1000 out {OUT_STATUS}\n1100 in {}\n",
         frame_hex(0x61, &reply)
     );
-    let h = session(&tail).await;
+    let h = Box::pin(session(&tail)).await;
     let before = h.state.borrow().clone();
     let answer = h.set(Setting::Galaxy(setting)).await;
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
