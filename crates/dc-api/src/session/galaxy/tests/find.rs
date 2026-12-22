@@ -607,3 +607,121 @@ async fn closing_sends_one_more_stop_after_one_that_was_not_confirmed() {
         assert_eq!(transport.mismatches(), Vec::<String>::new());
     }
 }
+
+// ---- an earbud put in after a stop that was not confirmed ----
+// provenance: the coordinator's ruling of 2026-12-21 (hearing safety): while they may still ring, each
+// time an earbud goes into an ear one more stop goes out. The frames are those above; the times are
+// ours.
+
+/// The wear push of [`PUSH_IDLE`] with another wear byte (its payload's sixth).
+fn push_wear(wear: u8) -> String {
+    frame_hex(0x60, &[0x00, 0x47, 0x41, 0x00, 0x00, wear, 0x28, 0x00])
+}
+
+/// A start at 1000 ms and a stop at 2000 ms that the earbuds do not answer, then `tail`; at 7.1 s.
+async fn stop_given_up(tail: &str) -> Harness {
+    let h = session(
+        IDLE,
+        &format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n{tail}"),
+    )
+    .await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    h.at(7_100).await;
+    h
+}
+
+fn may_ring(h: &Harness) -> bool {
+    sound(&h.state.borrow()) == FindSound::StopNotConfirmed { sent_at: ms(1000) }
+}
+
+#[test]
+fn the_wear_push_is_the_one_of_the_fixtures() {
+    assert_eq!(push_wear(IDLE), PUSH_IDLE);
+    assert_eq!(push_wear(0x11), PUSH_WORN);
+}
+
+// One for each time it goes in, none for a repeated report, and none once they said they stopped.
+#[tokio::test(start_paused = true)]
+async fn an_earbud_put_in_after_an_unconfirmed_stop_sends_one_more() {
+    let h = stop_given_up(&format!(
+        "10000 in {PUSH_WORN}\n10000 out {OUT_STOP}\n11000 in {PUSH_WORN}\n16000 in {PUSH_WORN}\n\
+         17000 in {PUSH_IDLE}\n18000 in {PUSH_WORN}\n18000 out {OUT_STOP}\n18100 in {IN_STOPPED}\n\
+         19000 in {PUSH_IDLE}\n20000 in {PUSH_WORN}\n"
+    ))
+    .await;
+    assert!(may_ring(&h));
+    h.at(12_000).await;
+    assert!(matches!(
+        sound(&h.state.borrow()),
+        FindSound::Stopping { .. }
+    ));
+    no_mismatch(&h, 17_500).await;
+    assert!(may_ring(&h), "given up, and nothing more was sent");
+    no_mismatch(&h, 30_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// The other earbud goes in while the first stays in: that is an earbud going into an ear too.
+#[tokio::test(start_paused = true)]
+async fn the_second_earbud_put_in_sends_one_more_too() {
+    let left = push_wear(LEFT_WORN);
+    let h = stop_given_up(&format!(
+        "10000 in {left}\n10000 out {OUT_STOP}\n16000 in {PUSH_WORN}\n16000 out {OUT_STOP}\n\
+         16100 in {IN_STOPPED}\n"
+    ))
+    .await;
+    no_mismatch(&h, 15_500).await;
+    assert!(may_ring(&h));
+    no_mismatch(&h, 30_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// Put in while the stop was awaited: that stop is not doubled; when it is given up one more goes
+// out, and only one.
+#[tokio::test(start_paused = true)]
+async fn an_earbud_put_in_while_a_stop_waits_sends_one_more_when_it_is_given_up() {
+    let h = stop_given_up(&format!(
+        "3000 in {PUSH_WORN}\n7000 out {OUT_STOP}\n13000 in {PUSH_WORN}\n"
+    ))
+    .await;
+    assert!(matches!(
+        sound(&h.state.borrow()),
+        FindSound::Stopping { .. }
+    ));
+    no_mismatch(&h, 30_000).await;
+    assert!(may_ring(&h));
+}
+
+// Out again before the stop was given up, or in before the stop was sent: nothing more.
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_is_given_up_sends_nothing_without_an_earbud_put_in_meanwhile() {
+    let h = stop_given_up(&format!("3000 in {PUSH_WORN}\n4000 in {PUSH_IDLE}\n")).await;
+    no_mismatch(&h, 30_000).await;
+    assert!(may_ring(&h));
+
+    let tail = format!("1000 out {OUT_START}\n2000 in {PUSH_WORN}\n2000 out {OUT_STOP}\n");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    no_mismatch(&h, 30_000).await;
+    assert!(may_ring(&h));
+}
+
+// Each of these stops may be answered late, so each counts: two late answers do not end a new sound.
+#[tokio::test(start_paused = true)]
+async fn the_stops_sent_when_worn_count_as_open_too() {
+    let h = stop_given_up(&format!(
+        "8000 in {PUSH_WORN}\n8000 out {OUT_STOP}\n14000 in {PUSH_IDLE}\n15000 out {OUT_START}\n\
+         16000 in {IN_STOPPED}\n17000 in {IN_STOPPED}\n18000 in {IN_STOPPED}\n"
+    ))
+    .await;
+    h.at(15_000).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(17_500).await;
+    let at = ms(15_000);
+    assert_eq!(sound(&h.state.borrow()), FindSound::Sent { at });
+    no_mismatch(&h, 18_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}

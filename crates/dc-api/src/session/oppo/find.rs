@@ -5,7 +5,8 @@
 //! - What was sent and answered is in the snapshot ([`FindSound`]) and outlives the link, so a sound a
 //!   lost link left behind can still be stopped. The earbuds report no ringing state, and this app
 //!   reads neither whether they are worn nor whether they are in the case: only an acknowledged stop
-//!   ends it.
+//!   ends it. For the same reason, unlike the Galaxy session, it cannot stop the sound when an earbud
+//!   goes into an ear: the user, or the link being closed, has to.
 //! - A stop never waits behind a whole write or the first reads: it goes out before the next request.
 //!   A start that waits then is cancelled.
 //! - An acknowledgement carries the number of its command, so a late one is never taken for another
