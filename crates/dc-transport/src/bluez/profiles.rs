@@ -81,10 +81,21 @@ pub(super) struct Profiles(tokio::sync::Mutex<BTreeMap<Uuid, Weak<Shared>>>);
 impl Profiles {
     /// The client profile for `uuid`, for one link to `address`; registered if no link uses it yet.
     ///
+    /// Dropping the future does not cut the registration short (see [`to_the_end`]).
+    ///
     /// # Errors
     /// [`TransportError::ProfileBusy`] when another program registered the UUID, or when a link
     /// of ours to this device is still open.
     pub(super) async fn acquire(
+        self: Arc<Self>,
+        session: Session,
+        uuid: Uuid,
+        address: Address,
+    ) -> Result<Registration, TransportError> {
+        to_the_end(async move { self.share(&session, uuid, address).await }).await
+    }
+
+    async fn share(
         &self,
         session: &Session,
         uuid: Uuid,
@@ -119,6 +130,20 @@ impl Profiles {
             shared,
         })
     }
+}
+
+/// Runs `work` in a task of its own, to its end even when nobody waits for it any more; its result
+/// is dropped then.
+///
+/// `BlueZ` keeps a registration whose caller left before the answer, and bluer makes the guard that
+/// unregisters only after it (derived-doc: bluer 0.17.4 src/rfcomm/profile.rs `register`). Every
+/// later open of that service then failed as "used by another app", until the app was started again.
+async fn to_the_end<T: Send + 'static>(
+    work: impl Future<Output = Result<T, TransportError>> + Send + 'static,
+) -> Result<T, TransportError> {
+    tokio::spawn(work)
+        .await
+        .map_err(|_| TransportError::Os("registering the profile was cut short".to_owned()))?
 }
 
 async fn register(session: &Session, uuid: Uuid) -> Result<ProfileHandle, TransportError> {
@@ -184,6 +209,28 @@ mod tests {
         assert_eq!(a.try_recv(), Ok("for a"));
         assert_eq!(b.try_recv(), Ok("for b"));
         assert!(a.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_registration_nobody_waits_for_is_finished_and_given_back() {
+        // provenance: derived-doc, bluer 0.17.4 src/rfcomm/profile.rs `register`: only a finished
+        // registration has the guard that unregisters. The value stands for that guard.
+        struct Guard(mpsc::UnboundedSender<&'static str>);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = self.0.send("unregistered");
+            }
+        }
+        let (tx, mut seen) = mpsc::unbounded_channel();
+        let work = to_the_end(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let _ = tx.send("registered");
+            Ok(Guard(tx))
+        });
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(1), work).await;
+        assert!(waited.is_err());
+        assert_eq!(seen.recv().await, Some("registered"));
+        assert_eq!(seen.recv().await, Some("unregistered"));
     }
 
     #[test]

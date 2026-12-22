@@ -401,7 +401,9 @@ impl BluezTransport {
         uuid: Uuid,
     ) -> Result<(Device, Registration), TransportError> {
         let device = self.connected(address).await?;
-        let profile = self.profiles.acquire(&self.session, uuid, address).await?;
+        let profile = Arc::clone(&self.profiles)
+            .acquire(self.session.clone(), uuid, address)
+            .await?;
         Ok((device, profile))
     }
 }
