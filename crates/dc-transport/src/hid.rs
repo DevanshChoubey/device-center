@@ -2,7 +2,7 @@
 //!
 //! A [`HidBus`] lists only the dongles in `dc_protocol::headsets::models`, and only their one listed
 //! interface. A [`HidLink`] writes nothing but a [`Frame`], which only the headset guard can make
-//! (rule H1). On Linux the bus is [`Hidraw`]; there is none on Windows and macOS yet. Tests replay
+//! (rule H1). On Linux the bus is `Hidraw`; there is none on Windows and macOS yet. Tests replay
 //! [`RecordedHid`].
 
 use std::fmt;
