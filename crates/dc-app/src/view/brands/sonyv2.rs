@@ -303,7 +303,7 @@ fn ten_band_equalizer(
             let gains: Vec<_> = bands.iter().map(|b| signed(&i32::from(*b))).collect();
             gains.join(", ")
         })
-        .read_only(Some(reason).filter(|_| !reads_only));
+        .read_only((!reads_only).then_some(reason));
         return;
     }
     for (i, title) in TEN_BANDS.iter().enumerate() {

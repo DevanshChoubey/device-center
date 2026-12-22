@@ -272,7 +272,10 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     assert!(wire(model_by_id(0xB170).unwrap(), latency).is_ok());
     assert!(wire(model_by_id(0xB170).unwrap(), balanced).is_ok());
     let voice = NothingSetting::EqPreset(EqPreset::Voice);
-    assert!(off(0xB171, voice).contains("this preset is turned off"));
+    assert!(
+        off(0xB171, voice)
+            .contains("not confirmed on this model yet, so Device Center does not set it")
+    );
     // and it is written where the sources agree
     assert!(wire(model_by_id(0xB155).unwrap(), voice).is_ok());
     assert!(wire(model_by_id(0xB171).unwrap(), balanced).is_ok());

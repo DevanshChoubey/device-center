@@ -101,6 +101,17 @@ fn snapshot(value: NothingNoise, at: i64) -> Reading<WriteState<NothingNoise>> {
     }
 }
 
+/// The device answered the change to high noise cancelling with `value` (`WriteState::observe`).
+fn kept(value: NothingNoise, at: i64) -> Reading<WriteState<NothingNoise>> {
+    Reading::Value {
+        value: WriteState::NotConfirmed {
+            requested: NothingNoise::AncHigh,
+            last_confirmed: value,
+        },
+        freshness: Freshness::Snapshot { read_at: ms(at) },
+    }
+}
+
 // The model reply waits for the model request, the third of the link.
 #[tokio::test(start_paused = true)]
 async fn the_first_requests_of_a_link_are_150_ms_apart() {
@@ -179,7 +190,7 @@ async fn a_late_reply_in_the_pause_confirms_nothing() {
     .await;
     assert_eq!(rig.set_high().await, Ok(WriteOutcome::NotConfirmed));
     // Neither the old value nor the one asked for: it decides at once, with no second read.
-    assert_eq!(rig.noise(), snapshot(NothingNoise::Off, 1_320));
+    assert_eq!(rig.noise(), kept(NothingNoise::Off, 1_320));
     rig.ends_clean().await;
 }
 
@@ -210,7 +221,7 @@ async fn a_second_old_value_is_not_confirmed_and_not_asked_again() {
     ])
     .await;
     assert_eq!(rig.set_high().await, Ok(WriteOutcome::NotConfirmed));
-    assert_eq!(rig.noise(), snapshot(NothingNoise::Transparency, 1_640));
+    assert_eq!(rig.noise(), kept(NothingNoise::Transparency, 1_640));
     rig.ends_clean().await;
 }
 

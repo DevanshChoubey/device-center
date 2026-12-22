@@ -249,7 +249,27 @@ fn refused_line(ask: &FindAsk) -> Option<String> {
             ApiError::NotSupported { reason } if *reason == GALAXY_FIND_WEAR_NOT_KNOWN => {
                 FIND_NOT_KNOWN_ANY_MORE.to_owned()
             }
-            other => format!("No sound was played: {other}."),
+            other @ (ApiError::DeviceUnknown
+            | ApiError::NotConnected
+            | ApiError::FeatureNotOnModel { .. }
+            | ApiError::WritePending
+            | ApiError::InvalidValue { .. }
+            | ApiError::Refused { .. }
+            | ApiError::ControlChannelBusy
+            | ApiError::HeldBySystem
+            | ApiError::ConnectionRefused
+            | ApiError::Transport(_)
+            | ApiError::StateUnknown { .. }
+            | ApiError::ConnectFailed
+            | ApiError::LinkNotConfirmed { .. }
+            | ApiError::BluetoothOff
+            | ApiError::NoBluetoothAdapter
+            | ApiError::PermissionDenied
+            | ApiError::TooManyRequests
+            | ApiError::NotSupported { .. }
+            | ApiError::IdKey(_)
+            | ApiError::Startup(_)
+            | ApiError::Shutdown) => format!("No sound was played: {other}."),
         }),
         Some(_) | None => None,
     }

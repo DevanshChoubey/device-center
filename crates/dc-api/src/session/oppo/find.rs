@@ -15,6 +15,7 @@
 
 use std::time::Duration;
 
+use dc_protocol::oppo::models::OppoModel;
 use tokio::time::timeout;
 use tracing::debug;
 
@@ -93,7 +94,11 @@ impl Session {
                         reason: STOPPED_BEFORE_SENT,
                     }));
                 }
-                command => self.deferred.push_back(Held { command, ..held }),
+                command @ (SessionCommand::Set(..)
+                | SessionCommand::Refresh
+                | SessionCommand::Close) => {
+                    self.deferred.push_back(Held { command, ..held });
+                }
             }
         }
     }
@@ -141,7 +146,7 @@ impl Session {
         // Some models answer with a number of their own: the answer to a start that still waits
         // would be taken for the stop's.
         let mut start_answers = matches!(sound, FindSound::Starting { .. })
-            && self.model.is_some_and(|m| m.replies_with_own_seq());
+            && self.model.is_some_and(OppoModel::replies_with_own_seq);
         if !matches!(sound, FindSound::Stopping { .. }) && !self.send_last_stop().await? {
             return Ok(false);
         }

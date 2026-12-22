@@ -149,6 +149,12 @@ fn what_is_off_is_off_on_exactly_those_models() {
         }
         assert_eq!(nothing_sent(m).is_some(), unread, "{}", m.name);
     }
+}
+
+// The same sources: changes that are off on one model and sent to another.
+#[test]
+fn a_change_is_off_where_it_was_not_seen_working() {
+    use BoseModelId as M;
     let level = Request::SetCnc {
         level: 5,
         enabled: true,

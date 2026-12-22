@@ -346,7 +346,7 @@ impl Buds<'_> {
         k.group("Equalizer");
         let eq = &p.eq;
         if eq.value().is_some() || reading_in_flight(self.s, &p.eq, self.now) {
-            equalizer(k, p, &eq);
+            equalizer(k, p, eq);
         } else {
             // One reading is behind the preset and the bands: why it has no value is said once.
             k.value("Equalizer", row(eq), |b| bands_words(*b));

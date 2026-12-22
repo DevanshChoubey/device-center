@@ -841,7 +841,7 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
 /// Gives the snapshot these readings. The earbuds may go on ringing whatever is read from them, so
 /// what is known of their sound stays.
 pub(crate) fn put_readings(s: &mut DeviceSnapshot, readings: OppoReadings) {
-    let find = s.oppo.as_ref().map(|o| o.find).unwrap_or_default();
+    let find = s.oppo.as_ref().map_or_default(|o| o.find);
     s.oppo = Some(OppoReadings { find, ..readings });
 }
 

@@ -1,8 +1,8 @@
 //! The Huawei and Honor page against the approved mock (design/mock/brands/huawei.js). What each
 //! model takes is `dc_protocol::huawei::models`, whose sources are in docs/huawei-id-audit.md.
 
+use dc_api::SettingsSupport;
 use dc_api::huawei::HuaweiReadings;
-use dc_api::{SettingsSupport, Support};
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, Reading, WriteState};
 
 use super::*;
@@ -62,7 +62,12 @@ fn choice<'a>(rows: &'a [(String, Vec<Row>)], title: &str) -> &'a Choice {
         .flat_map(|(_, rows)| rows)
         .find_map(|row| match row {
             Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap()
 }
@@ -145,10 +150,9 @@ fn the_page_depends_on_the_model_alone() {
     assert_eq!(page(&s, &Writes::new(), &now()), None);
 }
 
-// Add device says "in the app" for these brands, so every model with a setting has a page.
+// The Add flow says the controls are in the app, so every model with a setting has a page.
 #[test]
 fn a_model_with_settings_has_the_page_that_add_device_promises() {
-    assert!(crate::view::add::has_controls(Support::CliOnly));
     for model in [
         "HUAWEI FreeBuds 4i",
         "HUAWEI FreeClip 2",

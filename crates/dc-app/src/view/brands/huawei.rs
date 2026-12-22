@@ -42,12 +42,12 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     if has(Feature::CancellingLevel) {
         let levels: Vec<(String, CancellingLevel)> =
-            model.levels.iter().map(|l| (level(l), *l)).collect();
+            model.levels.iter().map(|l| (level(*l), *l)).collect();
         k.choice(
             "Noise cancelling level",
             &r.cancelling_level,
             &levels,
-            level,
+            |l| level(*l),
             |l| Setting::Huawei(HuaweiSetting::CancellingLevel(l)),
         )
         .read_only(refuses(model, Feature::CancellingLevel));
@@ -55,11 +55,18 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
 
     k.group("Sound");
     if has(Feature::Equalizer) {
-        let presets: Vec<(String, EqPreset)> =
-            model.presets.iter().map(|(p, _)| (preset(p), *p)).collect();
-        k.choice("Equalizer", &r.eq_preset, &presets, preset, |p| {
-            Setting::Huawei(HuaweiSetting::Equalizer(p))
-        })
+        let presets: Vec<(String, EqPreset)> = model
+            .presets
+            .iter()
+            .map(|(p, _)| (preset(*p), *p))
+            .collect();
+        k.choice(
+            "Equalizer",
+            &r.eq_preset,
+            &presets,
+            |p| preset(*p),
+            |p| Setting::Huawei(HuaweiSetting::Equalizer(p)),
+        )
         .read_only(refuses(model, Feature::Equalizer));
     }
     if has(Feature::LowLatency) {
@@ -133,17 +140,17 @@ fn mode(m: NoiseMode) -> &'static str {
     }
 }
 
-fn level(l: &CancellingLevel) -> String {
+fn level(l: CancellingLevel) -> String {
     match l {
         CancellingLevel::Dynamic => "Dynamic".to_owned(),
         CancellingLevel::Cozy => "Cozy".to_owned(),
         CancellingLevel::General => "General".to_owned(),
         CancellingLevel::Ultra => "Ultra".to_owned(),
-        CancellingLevel::Unknown(raw) => unrecognised(u32::from(*raw)),
+        CancellingLevel::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }
 
-fn preset(p: &EqPreset) -> String {
+fn preset(p: EqPreset) -> String {
     match p {
         EqPreset::Default => "Default".to_owned(),
         EqPreset::Bass => "Bass".to_owned(),
@@ -154,7 +161,7 @@ fn preset(p: &EqPreset) -> String {
         EqPreset::Game => "Game".to_owned(),
         EqPreset::Podcast => "Podcast".to_owned(),
         EqPreset::Adaptive => "Adaptive".to_owned(),
-        EqPreset::Unknown(raw) => unrecognised(u32::from(*raw)),
+        EqPreset::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }
 

@@ -67,7 +67,7 @@ macro_rules! hyperears {
     };
 }
 
-/// A line of the Fit900NB capture (`OldWooood/edifier-fit900nb`, facts only: its licence is its own).
+/// A line of the `Fit900NB` capture (`OldWooood/edifier-fit900nb`, facts only: its licence is its own).
 macro_rules! fit900 {
     ($name:literal, $id:literal, $line:literal) => {
         Source::Command {
@@ -370,6 +370,7 @@ mod tests {
     // L7, L13, L19, L102, L105, L110-L124, L172-L194; edifier-fit900nb docs/fit900nb-protocol.md
     // (259d49b) L133, L219-L253; HyperEars docs/edifier-bes-protocol.md (4b5ab1a) L89, L148, L161;
     // edifier-atom-max investigacao-edifier-atom-max.md (b8dd216) L83, L90
+    #[expect(clippy::too_many_lines, reason = "one row per captured frame")]
     #[test]
     fn a_model_gets_the_frames_of_its_own_capture() {
         for (model, request, bytes) in [

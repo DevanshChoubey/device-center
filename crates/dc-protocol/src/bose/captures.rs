@@ -284,6 +284,7 @@ fn status(id: BoseModelId, function: u16, payload: &str) -> Message {
 // down from the most cancelling, so step 4 is our level 6.
 // 4039: xinutec/volume docs/bose-read-surface.md, "Three of the four QC45 settings, driven and
 // restored" (db0bd5a, 2026-08-26, Android).
+#[expect(clippy::too_many_lines, reason = "one row per captured write")]
 #[test]
 fn our_writes_are_the_ones_newer_models_accepted() {
     use BoseModelId as M;

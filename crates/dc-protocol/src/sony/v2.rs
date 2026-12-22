@@ -11,7 +11,7 @@
 use super::frame::MessageType;
 use super::guard::{Dialect, check};
 use super::v1::{
-    AutoPowerOff, BatteryKind, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
+    AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
     NcAsmSetting, PairedHostRaw, PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout,
     SpeakToChatConfig, band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq,
     too_short,
@@ -404,12 +404,7 @@ pub(super) fn build_unguarded(
         Request::SupportFunctions | Request::SupportFunctions2 => {
             Ok(vec![OP_GET_SUPPORT, VALUE_FIXED])
         }
-        Request::Battery(kind) => {
-            let code = context.battery_code(*kind).ok_or(MessageError::NotListed {
-                what: "the device lists no battery function for this part",
-            })?;
-            Ok(vec![OP_GET_BATTERY, code])
-        }
+        Request::Battery(kind) => get_battery(*kind, context),
         // This type is known on ten-band models only (Sony-Sound-Studio, WH-1000XM6).
         Request::Equalizer | Request::SetEqPreset(_) | Request::SetEqBands { .. }
             if context.eq_inquiry == ten_band::TYPE_ERRORCODE && !context.ten_bands =>
@@ -426,14 +421,7 @@ pub(super) fn build_unguarded(
         Request::SetEqPreset(preset) => {
             Ok(vec![OP_SET_EQ, context.eq_inquiry, preset.code(), 0x00])
         }
-        Request::SetEqBands { preset, bands } => {
-            // `payload` ran `request.validate()` first, which checks the preset and the bands.
-            let mut out = vec![OP_SET_EQ, context.eq_inquiry, preset.code(), EQ_BANDS];
-            for band in bands {
-                out.push(band_to_wire(*band)?);
-            }
-            Ok(out)
-        }
+        Request::SetEqBands { preset, bands } => set_eq_bands(*preset, bands, context),
         Request::NcAsm { .. } => {
             let asm = context.asm_type.ok_or(NO_NC)?;
             Ok(vec![OP_GET_NC_ASM, asm])
@@ -492,6 +480,26 @@ pub(super) fn build_unguarded(
         }
         Request::SetNcCycle(cycle) => set_nc_cycle(*cycle, caps, context),
     }
+}
+
+fn get_battery(kind: BatteryKind, context: &Context) -> Result<Vec<u8>, MessageError> {
+    let code = context.battery_code(kind).ok_or(MessageError::NotListed {
+        what: "the device lists no battery function for this part",
+    })?;
+    Ok(vec![OP_GET_BATTERY, code])
+}
+
+/// `payload` ran `request.validate()` first, which checks the preset and the bands.
+fn set_eq_bands(
+    preset: EqPreset,
+    bands: &[i8],
+    context: &Context,
+) -> Result<Vec<u8>, MessageError> {
+    let mut out = vec![OP_SET_EQ, context.eq_inquiry, preset.code(), EQ_BANDS];
+    for band in bands {
+        out.push(band_to_wire(*band)?);
+    }
+    Ok(out)
 }
 
 /// `F8 03 02 left right`. `payload` ran `request.validate()` first, which refuses an unknown

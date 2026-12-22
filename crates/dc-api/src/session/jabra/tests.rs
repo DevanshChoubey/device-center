@@ -83,7 +83,7 @@ struct Script {
 impl Script {
     fn line(&mut self, at: u32, way: &str, route: &str, sequence: u8, kind: u8, body: &str) {
         let body = body.split_whitespace().collect::<Vec<_>>();
-        let head = (kind << 6) | u8::try_from(body.len() + 4).unwrap();
+        let head = (kind << 6) | u8::try_from(body.len().checked_add(4).unwrap()).unwrap();
         let frame = format!("{route} {sequence:02x} {head:02x} {}", body.join(" "));
         if way == "out" {
             self.head = frame.split(' ').take(5).collect::<Vec<_>>().join(" ");
@@ -92,13 +92,13 @@ impl Script {
     }
 
     fn ask(mut self, at: u32, body: &str) -> Self {
-        self.sequence += 1;
+        self.sequence = self.sequence.checked_add(1).unwrap();
         self.line(at, "out", "04 09", self.sequence, 1, body);
         self
     }
 
     fn change(mut self, at: u32, body: &str) -> Self {
-        self.sequence += 1;
+        self.sequence = self.sequence.checked_add(1).unwrap();
         self.line(at, "out", "04 09", self.sequence, 2, body);
         self
     }

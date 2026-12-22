@@ -235,12 +235,11 @@ pub fn bose_offered_modes(s: &DeviceSnapshot) -> Vec<AudioMode> {
     }
     model_of(s)
         .and_then(|model| Some((model, model.caps.audio_modes?)))
-        .map(|(model, modes)| {
+        .map_or_else(Vec::new, |(model, modes)| {
             (0..modes.total_modes)
                 .map(|i| audio_mode(model, i))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The named audio modes of the model, in the device's order. The other mode slots are the user's
@@ -318,6 +317,7 @@ mod tests {
     // other models are derived-doc: the same file, "Models" (what was changed, and by whom), less
     // "Off"; its sources are bose-rfcomm bb97860, bosectl 67386bf, libreqc df25b2d, xinutec/volume
     // db0bd5a and mzbali/quietcontrol cc9abc7, read 2026-12-21.
+    #[expect(clippy::too_many_lines, reason = "one row per model")]
     #[test]
     fn each_model_offers_what_its_table_and_the_guard_allow() {
         use BoseFeature as F;

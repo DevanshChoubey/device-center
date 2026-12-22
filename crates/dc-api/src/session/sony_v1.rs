@@ -379,6 +379,22 @@ pub(crate) fn not_reported(reason: &str) -> bool {
     .contains(&reason)
 }
 
+/// The ten-band equalizer of a model that has one; it is reached over the second protocol only.
+fn start_ten_bands(s: &mut DeviceSnapshot, model: &ModelEntry, v1: bool) {
+    if model.caps.equalizer_ten_bands {
+        let reading = s
+            .ten_band_equalizer
+            .get_or_insert(Reading::Error(ReadError::NotReadYet));
+        if v1 {
+            *reading = Reading::Unsupported {
+                reason: TEN_BANDS_V2_ONLY.to_owned(),
+            };
+        }
+    } else {
+        s.ten_band_equalizer = None;
+    }
+}
+
 /// [`gate`] for the two touch settings at link up; on v1 a model that has them gets [`V2_ONLY`]
 /// (only the v2 dialect reads them).
 fn gate_touch(s: &mut DeviceSnapshot, model: &ModelEntry, v1: bool) {
@@ -659,18 +675,7 @@ impl Session {
             if !equalizer_on {
                 s.equalizer = equalizer_unsupported;
             }
-            if model.caps.equalizer_ten_bands {
-                let reading = s
-                    .ten_band_equalizer
-                    .get_or_insert(Reading::Error(ReadError::NotReadYet));
-                if v1 {
-                    *reading = Reading::Unsupported {
-                        reason: TEN_BANDS_V2_ONLY.to_owned(),
-                    };
-                }
-            } else {
-                s.ten_band_equalizer = None;
-            }
+            start_ten_bands(s, model, v1);
             let caps = &model.caps;
             gate(
                 &mut s.speak_to_chat,
@@ -1501,7 +1506,7 @@ impl Session {
                     equalizer,
                     freshness(pushed, now),
                     |requested, reported| match target {
-                        Some(target) => equalizer_met(target, v1, reported),
+                        Some(target) => equalizer_met(target, v1, *reported),
                         None => requested == reported,
                     },
                 );
