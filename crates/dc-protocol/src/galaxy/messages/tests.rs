@@ -145,10 +145,10 @@ fn status_push_decodes() {
         Ok(Message::Status(StatusUpdate {
             left: 71,
             right: 65,
-            wear: Wear {
+            wear: Field::Present(Wear {
                 left: WearState::Wearing,
                 right: WearState::Wearing
-            },
+            }),
             case: Some(40),
             charging: None,
         }))
@@ -391,12 +391,14 @@ fn encodes_settings() {
             Request::SetOutsideDoubleTap(false),
             "fd 04 00 95 00 1e e7 dd",
         ),
+        // The right side was ambient and noise cancelling until 2026-12-22: a cycle the sources
+        // write in another order is refused now (mode_tests.rs `noise_cycle_per_model`).
         (
             Request::SetNoiseCycle(NoiseCycle {
                 left: set(true, false, true),
-                right: set(false, true, true),
+                right: set(true, true, true),
             }),
-            "fd 09 00 79 01 00 01 00 01 01 a9 bf dd",
+            "fd 09 00 79 01 00 01 01 01 01 99 88 dd",
         ),
         (
             Request::SetNoiseControl(NoiseControl::NoiseReduction),
@@ -625,17 +627,18 @@ fn no_ring_request_but_find_exists() {
         // The Pro's option codes are 1 to 6 (BudsLink `touchOptions`, PairFree `touch_hold`): 0 is
         // refused, so the sample is a listed code.
         Request::SetTouch(TouchAndHold { left: 1, right: 1 }),
+        // Off and noise cancelling: the sources give one byte order for it (`Disputes::cycle_order`).
         Request::SetNoiseCycle(NoiseCycle {
             left: CycleSet {
                 off: true,
                 ambient: false,
-                anc: false,
+                anc: true,
                 adaptive: false,
             },
             right: CycleSet {
                 off: true,
                 ambient: false,
-                anc: false,
+                anc: true,
                 adaptive: false,
             },
         }),

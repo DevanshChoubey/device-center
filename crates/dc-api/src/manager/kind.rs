@@ -15,10 +15,11 @@ use dc_protocol::huawei::models::HuaweiModel;
 use dc_protocol::jabra::models::JabraModel;
 use dc_protocol::jbl::models::{JblModel, match_jbl};
 use dc_protocol::model::{
-    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
+    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_SHARED_UUID, OPPO_UUID, Uuid128,
+    match_device,
 };
 use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
-use dc_protocol::oppo::models::FAMILY_LABEL;
+use dc_protocol::oppo::models::{FAMILY_LABEL, on_shared_service};
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::sennheiser::models::is_sennheiser;
 use dc_protocol::soundcore::guard::nothing_sent;
@@ -220,10 +221,12 @@ impl Kind {
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
             MatchResult::NotSupported if is_sennheiser(&device.uuids) => Self::Sennheiser,
             // The serial port service is anyone's, so every other brand is asked first. Like them,
-            // it wins over Fast Pair.
-            MatchResult::NotSupported => {
-                huawei_of(device).map_or_else(|| Self::not_recognised_or_gfps(device), Self::Huawei)
-            }
+            // it wins over Fast Pair. So does an older OPPO-family model on the service of its
+            // Bluetooth chip, which many makers' devices have.
+            MatchResult::NotSupported => huawei_of(device)
+                .map(Self::Huawei)
+                .or_else(|| Self::oppo_on_shared_service(device))
+                .unwrap_or_else(|| Self::not_recognised_or_gfps(device)),
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
                 model,
@@ -242,6 +245,17 @@ impl Kind {
                 profile: profile_uuid,
             },
         }
+    }
+
+    /// An OPPO-family model on the shared service of its Bluetooth chip: the service and, letter for
+    /// letter, the name of a model listed on it. Asked only after every other brand, and after the
+    /// family's own service. The session then asks for the product id and nothing else until the
+    /// answer names a model.
+    fn oppo_on_shared_service(device: &PairedDevice) -> Option<Self> {
+        let named = device.name.as_deref().and_then(on_shared_service).is_some();
+        (named && device.uuids.contains(&OPPO_SHARED_UUID)).then_some(Self::Oppo {
+            profile: OPPO_SHARED_UUID,
+        })
     }
 
     /// What the listing's debug line says about the match: the family matched, `"needs modalias"`,

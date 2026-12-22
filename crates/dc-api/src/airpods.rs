@@ -175,7 +175,7 @@ impl AirpodsReadings {
                 Some(Off::Offered | Off::NeedsListeningMode) => Reading::Error(why.clone()),
                 None if model.unread_noise_control() => Reading::Unsupported {
                     reason: format!(
-                        "no source shows that {} reports its noise control mode",
+                        "how {} reports and changes its noise control is not confirmed",
                         model.name
                     ),
                 },

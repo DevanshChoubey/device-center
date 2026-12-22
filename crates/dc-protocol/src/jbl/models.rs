@@ -6,7 +6,7 @@
 
 //! The JBL models whose control protocol is proven, and where their control link is.
 //!
-//! A model is recognised by its exact Bluetooth name, which is only a hint: the session goes on
+//! A model is recognised by its whole Bluetooth name, which is only a hint: the session goes on
 //! only once the device has reported the model's product id and the paired device's own address.
 //! JBL sells models with several other protocols, so a name that is not in the table says nothing
 //! about a control link, and such a device is never sent anything of this protocol.
@@ -42,6 +42,9 @@ pub struct JblModel {
     pub parts: &'static [Part],
     /// The noise control modes that may be set. Every model reports its mode.
     pub noise_modes: &'static [NoiseMode],
+    /// Whether noise control is switched off by the request that sets a mode, with none of them on.
+    /// The other models have a request of its own for off.
+    pub off_in_pairs: bool,
     /// Whether the noise cancelling level (1 to 7) is read and set.
     pub anc_level: bool,
     /// Whether the equalizer presets are read and set.
@@ -69,6 +72,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         class: DeviceClass::Headphones,
         parts: &[Part::Single],
         noise_modes: ALL_MODES,
+        off_in_pairs: false,
         anc_level: false,
         equalizer: true,
         spatial: true,
@@ -81,23 +85,22 @@ pub static JBL_MODELS: &[JblModel] = &[
         class: DeviceClass::Earbuds,
         parts: BUDS,
         noise_modes: ALL_MODES,
+        off_in_pairs: false,
         anc_level: true,
         equalizer: true,
         spatial: false,
         low_volume_eq: false,
     },
-    // One owner's program with frames of the earbuds (AhmadRun/jbl-control) and PairFree's reading
-    // of the maker's app. The two disagree on how noise control is switched off, so off is not set.
+    // One owner's program with frames of the earbuds (AhmadRun/jbl-control), another owner's
+    // capture (ncr/omarchy-headphones) and PairFree's reading of the maker's app. Both owners switch
+    // noise control off with no mode on; the app's `13` was never shown on these earbuds.
     JblModel {
         name: "JBL Wave Buds 2",
         product_id: 0x2100,
         class: DeviceClass::Earbuds,
         parts: BUDS,
-        noise_modes: &[
-            NoiseMode::NoiseCancelling,
-            NoiseMode::AmbientAware,
-            NoiseMode::TalkThru,
-        ],
+        noise_modes: ALL_MODES,
+        off_in_pairs: true,
         anc_level: false,
         equalizer: false,
         spatial: false,
@@ -110,6 +113,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         class: DeviceClass::Earbuds,
         parts: BUDS,
         noise_modes: &[],
+        off_in_pairs: false,
         anc_level: false,
         equalizer: false,
         spatial: false,
@@ -117,10 +121,12 @@ pub static JBL_MODELS: &[JblModel] = &[
     },
 ];
 
-/// The model a device's name points at.
+/// The model a device's name points at. The device can have called itself by its LE address's name
+/// ([`PEER_NAME_SUFFIX`]; `docs/jbl-id-audit.md`, "Recognition"), so one such ending is left out.
 #[must_use]
 pub fn match_jbl(facts: &DeviceFacts<'_>) -> Option<&'static JblModel> {
     let name = facts.name?;
+    let name = name.strip_suffix(PEER_NAME_SUFFIX).unwrap_or(name);
     JBL_MODELS.iter().find(|m| m.name == name)
 }
 
@@ -160,13 +166,21 @@ mod tests {
 
     // A name that only looks like one of ours is another model, with another protocol
     // (docs/jbl-id-audit.md, "Not supported").
+    // provenance: derived-doc, emperorbug46/JblTray `src/Startup.cs:35-49` (5ccf929), read
+    // 2026-12-22: a Tune Flex 2 once called itself by its name with "-LE" at the end, so one such
+    // ending is the same device. Until then this test wanted "JBL Live 770NC-LE" refused.
     #[test]
-    fn only_an_exact_name_of_the_table_is_recognised() {
+    fn only_a_name_of_the_table_is_recognised_with_or_without_one_le_ending() {
         for model in JBL_MODELS {
             assert_eq!(named(model.name), Some(model.name));
+            assert_eq!(named(&format!("{}-LE", model.name)), Some(model.name));
         }
         for other in [
-            "JBL Live 770NC-LE",
+            "JBL Live 770NC-LE-LE",
+            "JBL Live 770NC-le",
+            "JBL Live 770NC LE",
+            "JBL Tune 780NC-LE",
+            "-LE",
             "JBL Live 770",
             "JBL Tune Flex",
             "JBL TUNE BUDS 2",

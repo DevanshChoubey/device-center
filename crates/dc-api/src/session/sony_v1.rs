@@ -122,7 +122,7 @@ use dc_core::{
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
 use dc_protocol::sony::v1::{
-    Message, MessageError, NcAsmSetting, Request, SpeakToChatConfig, asm_type_for,
+    ListeningMode, Message, MessageError, NcAsmSetting, Request, SpeakToChatConfig, asm_type_for,
 };
 use dc_transport::Link;
 use tokio::sync::mpsc::error::TryRecvError;
@@ -608,6 +608,9 @@ struct Session {
     /// link (protocol v1 writes it in the same command). Set together with that reading, so it is
     /// used only while the reading holds a value; `None` when not reported.
     speak_to_chat_focus: Option<bool>,
+    /// The level of the last report on this link that showed Ambient; `None` before one. Some
+    /// devices report level 0 outside Ambient, so switching back needs it.
+    ambient_level_seen: Option<u8>,
 }
 
 impl Session {
@@ -640,6 +643,7 @@ impl Session {
             support_error: None,
             watchdog: Watchdog::new(Instant::now(), now),
             speak_to_chat_focus: None,
+            ambient_level_seen: None,
         }
     }
 
@@ -1394,6 +1398,9 @@ impl Session {
         if held {
             debug!("noise-control report held: a write waits for its read-back");
         } else if self.listening_on() {
+            if setting.mode == ListeningMode::Ambient {
+                self.ambient_level_seen = Some(setting.ambient_level);
+            }
             self.state
                 .send_modify(|s| observe(&mut s.listening, setting, freshness(pushed, now)));
         } else {
@@ -1402,8 +1409,6 @@ impl Session {
         self.replies.report(Want::Listening, pushed);
     }
 
-    /// The device reported `value` for a setting: it is the confirmed value now. A report for a
-    /// feature the model lacks is ignored.
     /// A speak-to-chat configuration report: the reading, and with it the voice focus a v1
     /// write must carry (kept only when the report reached the reading).
     fn apply_speak_to_chat_config(
@@ -1421,7 +1426,9 @@ impl Session {
         }
     }
 
-    /// Returns whether the report reached the reading (not held, and the model has it).
+    /// The device reported `value` for a setting: it is the confirmed value now. A report for a
+    /// feature the model lacks is ignored. Returns whether the report reached the reading (not
+    /// held, and the model has it).
     fn apply_setting<T: PartialEq>(
         &mut self,
         want: Want,

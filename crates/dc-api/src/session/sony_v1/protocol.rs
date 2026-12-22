@@ -11,7 +11,7 @@ use dc_protocol::sony::guard::Dialect;
 use dc_protocol::sony::v1::{
     self, AutoPowerOff, BatteryKind, ListeningMode, Message, MessageError, NcAsmSetting, Request,
 };
-use dc_protocol::sony::v2;
+use dc_protocol::sony::v2::{self, PowerOffListing};
 
 use super::values::{Want, battery_kind};
 
@@ -232,7 +232,12 @@ impl Protocol {
     ) -> Result<AutoPowerOff, MessageError> {
         match self {
             Self::V1 => v1::auto_power_off_from(state, time, by_time),
-            Self::V2 { .. } => v2::auto_power_off_from(state, time, by_time),
+            Self::V2 { context } => match context.as_ref().map(|c| c.power_off) {
+                Some(PowerOffListing::Timer) => v2::power_off_timer_from(state),
+                Some(PowerOffListing::Wearing | PowerOffListing::NotListed) | None => {
+                    v2::auto_power_off_from(state, time, by_time)
+                }
+            },
         }
     }
 

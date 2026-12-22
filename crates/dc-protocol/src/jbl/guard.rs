@@ -115,6 +115,21 @@ macro_rules! jbl_control {
         }
     };
 }
+/// A line of `ncr/omarchy-headphones` `docs/captures/jbl-wave-buds-2.txt` (Wave Buds 2, captured).
+macro_rules! omarchy {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/ncr/omarchy-headphones/blob/",
+                "a342576091b6c62deb84c007ad58bae988bbf7c5/docs/captures/jbl-wave-buds-2.txt#L",
+                $line
+            ),
+            date: "2026-12-22",
+        }
+    };
+}
 /// A line of `Omega-Destroyer/PairFree` `docs/jbl/PROTOCOL.md` (the maker's app, and reports).
 macro_rules! pairfree {
     ($id:literal, $line:literal, $name:literal) => {
@@ -202,19 +217,20 @@ pub static SENT: &[Sent] = &[
     },
     Sent {
         id: 0x9110,
-        what: "set noise cancelling, Ambient Aware or TalkThru",
+        what: "set noise cancelling, Ambient Aware or TalkThru (Wave Buds 2: or none, which is off)",
         sources: &[
             jblcli!(0x9110, "86", "set_anc"),
             jbl_ctl!(0x9110, "199", "anc, ambient, talkthru"),
             flex_ctrl!(0x9110, "27", "SetNoiseMode"),
             open_headphones!(0x9110, "79", "Command::Mode"),
             jbl_control!(0x9110, "138", "mode_set"),
+            omarchy!(0x9110, "65", "set off"),
             pairfree!(0x9110, "156", "noise cancelling"),
         ],
     },
     Sent {
         id: 0x9113,
-        what: "switch noise control off",
+        what: "switch noise control off (not the Wave Buds 2)",
         sources: &[
             jblcli!(0x9113, "88", "set_anc off"),
             jbl_ctl!(0x9113, "202", "off"),
@@ -371,20 +387,19 @@ pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
         Request::LowVolumeEq => assemble(LOW_VOLUME_EQ, &[0x01]),
         Request::SetNoiseMode(mode) => {
             let on = |m: NoiseMode| u8::from(mode == m);
-            match mode {
-                NoiseMode::Off => assemble(NOISE, &[0x13]),
-                NoiseMode::NoiseCancelling | NoiseMode::AmbientAware | NoiseMode::TalkThru => {
-                    let pairs = [
-                        0x10,
-                        1,
-                        on(NoiseMode::NoiseCancelling),
-                        2,
-                        on(NoiseMode::AmbientAware),
-                        3,
-                        on(NoiseMode::TalkThru),
-                    ];
-                    assemble(NOISE, &pairs)
-                }
+            if mode == NoiseMode::Off && !model.off_in_pairs {
+                assemble(NOISE, &[0x13])
+            } else {
+                let pairs = [
+                    0x10,
+                    1,
+                    on(NoiseMode::NoiseCancelling),
+                    2,
+                    on(NoiseMode::AmbientAware),
+                    3,
+                    on(NoiseMode::TalkThru),
+                ];
+                assemble(NOISE, &pairs)
             }
         }
         Request::SetAncLevel(level) if ANC_LEVELS.contains(&level) => {
@@ -584,6 +599,29 @@ mod tests {
         }
     }
 
+    // provenance: observed (Wave Buds 2, 2026-09-17, btgatt-client; ncr/omarchy-headphones
+    // a342576 docs/captures/jbl-wave-buds-2.txt:65, "set off", which the earbuds report back at
+    // 11.40 as `12 01 00 02 00 03 00`), and derived-doc AhmadRun/jbl-control (a276b85)
+    // bin/jbl/protocol.py:138 `mode_set("off")`, the same bytes, tried on a Wave Buds 2.
+    #[test]
+    fn the_wave_buds_2_are_switched_off_with_no_mode_on() {
+        assert_eq!(
+            encode(
+                model("JBL Wave Buds 2"),
+                Request::SetNoiseMode(NoiseMode::Off)
+            ),
+            Ok(hex("aa 91 07 10 01 00 02 00 03 00"))
+        );
+        // The short form was never shown on this model.
+        assert_eq!(
+            encode(
+                model("JBL Live 770NC"),
+                Request::SetNoiseMode(NoiseMode::Off)
+            ),
+            Ok(hex("aa 91 01 13"))
+        );
+    }
+
     // provenance: observed (Live 770NC, the maker's app, 2026-12-14; jblcli 0376a54
     // tests/fixtures/live770nc_capture.json `eq_set`)
     #[test]
@@ -634,7 +672,7 @@ mod tests {
         for (model, request) in [
             (flex, Request::SetSpatial(SpatialSound::Music)),
             (flex, Request::LowVolumeEq),
-            (wave, Request::SetNoiseMode(NoiseMode::Off)),
+            (tune, Request::SetNoiseMode(NoiseMode::Off)),
             (wave, Request::SetEqualizer(Equalizer::Bass)),
             (wave, Request::SetAncLevel(3)),
             (tune, Request::SetNoiseMode(NoiseMode::NoiseCancelling)),

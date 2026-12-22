@@ -28,6 +28,8 @@ const PARAM_PAUSE: u8 = 0x03;
 const PARAM_DSEE: u8 = 0x02;
 const PARAM_AUTO_POWER_OFF: u8 = 0x04;
 const PARAM_SPEAK_TO_CHAT: u8 = 0x05;
+/// Byte 2 of a speak-to-chat message that says whether it is on (02 is the preview mode).
+const SPEAK_TO_CHAT_ON_OFF: u8 = 0x01;
 /// Auto-power-off state byte without timed power off: on (when taken off).
 const APO_STATE_ENABLE: u8 = 0x10;
 /// Auto-power-off state byte: off.
@@ -326,6 +328,8 @@ pub enum PowerOffTime {
     Hour1,
     /// After 3 hours.
     Hour3,
+    /// After 15 minutes: only read, on protocol v2.
+    Min15,
     /// A code this version does not know.
     Unknown(u8),
 }
@@ -338,6 +342,7 @@ impl PowerOffTime {
             PowerOffTime::Min30 => 0x01,
             PowerOffTime::Hour1 => 0x02,
             PowerOffTime::Hour3 => 0x03,
+            PowerOffTime::Min15 => 0x04,
             PowerOffTime::Unknown(raw) => raw,
         }
     }
@@ -349,6 +354,7 @@ impl PowerOffTime {
             0x01 => PowerOffTime::Min30,
             0x02 => PowerOffTime::Hour1,
             0x03 => PowerOffTime::Hour3,
+            0x04 => PowerOffTime::Min15,
             other => PowerOffTime::Unknown(other),
         }
     }
@@ -567,12 +573,12 @@ impl Request {
                 Ok(())
             }
             Request::SetTenBands(bands) => super::v2::check_ten_bands(bands),
-            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(raw))) => {
-                Err(MessageError::OutOfRange {
-                    what: "power off time",
-                    raw: *raw,
-                })
-            }
+            Request::SetAutoPowerOff(AutoPowerOff::After(
+                time @ (PowerOffTime::Min15 | PowerOffTime::Unknown(_)),
+            )) => Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: time.code(),
+            }),
             Request::ProtocolInfo
             | Request::Firmware
             | Request::SupportFunctions
@@ -1297,6 +1303,15 @@ fn decode_system(payload: &[u8], pushed: bool) -> Result<Message, MessageError> 
                 time: *time,
                 pushed,
             })
+        }
+        // Byte 2 names the parameter: only 01 is on/off (`_parseSpeakToChatEnable` returns on any
+        // other). 02 is the preview mode, which a headset reports after a change of the setting.
+        Some(PARAM_SPEAK_TO_CHAT)
+            if payload
+                .get(2)
+                .is_some_and(|param| *param != SPEAK_TO_CHAT_ON_OFF) =>
+        {
+            Ok(unknown(payload))
         }
         Some(PARAM_SPEAK_TO_CHAT) => {
             let [_, _, _, value] = payload else {
@@ -2227,6 +2242,32 @@ mod tests {
                 pushed: true
             }
         );
+    }
+
+    // provenance: derived-doc, byte 2 names the parameter: 01 is on/off and 02 the preview mode
+    // (mos9527/SonyHeadphonesClient@6d6296ad ProtocolV1T1.hpp:837-842
+    // `SmartTalkingModeParameterType`, :2389-2398 the notification). BudsLink c7d169b
+    // (sonySocketV1.js `_parseSpeakToChatEnable`) and Gadgetbridge@a0948ee1
+    // (SonyProtocolImplV1.java `handleSpeakToChatEnabled`, "setting speak to chat sends a 0x02
+    // back") read the state from parameter 01 alone.
+    #[test]
+    fn only_parameter_01_is_the_speak_to_chat_state() {
+        for payload in [
+            [0xF9, 0x05, 0x02, 0x00],
+            [0xF9, 0x05, 0x02, 0x01],
+            [0xF9, 0x05, 0x02, 0x07],
+            [0xF7, 0x05, 0x02, 0x00],
+            [0xF9, 0x05, 0x00, 0x01],
+        ] {
+            assert_eq!(
+                decode(MessageType::Command1, &payload),
+                Ok(Message::Unknown {
+                    opcode: payload[0],
+                    len: 4
+                }),
+                "{payload:02x?}"
+            );
+        }
     }
 
     // derived-upstream: sonySocketV1.js:_parseSpeakToChatConfig/setSpeakToChatConfig, sonyConfig.js:Speak2ChatSensitivity/Speak2ChatTimeout, c7d169b

@@ -28,9 +28,10 @@ use crate::view::device::{
 use crate::view::galaxy::WriteLine;
 use crate::view::headphones::{eq_preset_label, link_banner};
 use crate::view::sub::{
-    BAND_FREQUENCIES, BAND_RANGE, CLEAR_BASS, PAUSE_SUB, PAUSE_TITLE, PRESET_SEGMENTS, PauseRow,
-    PowerOffView, bands_after, gain_text, pause_row, power_off_sub, power_off_toggle,
-    power_off_view, preset_after, preset_segment, stale_since, taps_sub,
+    BAND_FREQUENCIES, BAND_RANGE, BATTERY_NOTE, CLEAR_BASS, PAUSE_SUB, PAUSE_TITLE,
+    PRESET_SEGMENTS, PauseRow, PowerOffView, bands_after, gain_text, pause_row, power_off_sub,
+    power_off_times, power_off_toggle, power_off_view, preset_after, preset_segment, stale_since,
+    taps_sub,
 };
 use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
@@ -47,8 +48,6 @@ const FOOTNOTE_MARGIN: (f32, f32) = (9.0, 16.0);
 
 /// The Sound page's footnote (design/mock/index.html:714).
 const SOUND_NOTE: &str = "Values shown are the ones the headphones confirmed. A change shows as pending until they confirm it.";
-/// The Battery page's footnote (design/mock/index.html:731).
-const BATTERY_NOTE: &str = "Battery levels are read from the device itself, not estimated.";
 /// The About page's footnote (design/mock/index.html:733).
 const ABOUT_NOTE: &str = "Firmware updates are done in the maker's app for now.";
 /// The line under the Speak-to-Chat title (design/mock/index.html:727).
@@ -535,9 +534,13 @@ fn pause_line(ui: &mut Ui, line: &WriteLine, free: bool, pal: &Palette) -> bool 
 }
 
 /// "Battery": the Auto power off row and its footnote (:729-731). Charging notifications is M4
-/// (G13).
+/// (G13). A model with a timer has its times as chips (G150).
 fn battery(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
     let (device, pal) = (page.device, page.pal);
+    let (at, tz) = page.core.now();
+    if let Some(times) = power_off_times(device, &page.core.writes, &Now { at, tz }) {
+        return super::kit::draw(ui, page.core, device, &times, svgs, pal);
+    }
     match &device.auto_power_off {
         Reading::Value { value, .. } => {
             let confirmed = *value.shown();

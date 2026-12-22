@@ -173,7 +173,7 @@ words! {
         NcAmbientOff: "noise-cancelling-ambient-off", NcAmbient: "noise-cancelling-ambient",
         NcOff: "noise-cancelling-off", AmbientOff: "ambient-off",
     } Unknown;
-    PowerOffTime { Min5: "5-min", Min30: "30-min", Hour1: "1-h", Hour3: "3-h" } Unknown;
+    PowerOffTime { Min5: "5-min", Min30: "30-min", Hour1: "1-h", Hour3: "3-h", Min15: "15-min" } Unknown;
     WearState {
         Disconnected: "not-connected", Wearing: "in-ear", Idle: "out-of-case", Case: "in-case",
         ClosedCase: "in-closed-case",

@@ -311,7 +311,9 @@ pub static DUAL_WRITES: &[u32] = &[
 /// PN-OPPO-87) and the newer line names find my earbuds (PN-OPPO-425), but this app does not ring
 /// that model; left out on purpose, so no tone is sent to it. Not the realme Buds T200 Lite
 /// ("every feature except find my earbuds", PN-OPPO-137) or T200x (not named; both play no tone,
-/// PN-OPPO-420), nor the `OnePlus` Buds 4 (names no feature, PN-OPPO-257). The
+/// PN-OPPO-420), nor the `OnePlus` Buds 4 (names no feature, PN-OPPO-257). Not the realme Buds T200
+/// either, although its line names it (PN-OPPO-135): real ones acknowledge `0400` and make no sound
+/// (derived-upstream: `1215chen/realme_buds_watch_controller` 188523b, `docs/CALIBRATION.md` L24). The
 /// bitmap read on the link must also list it (bit 5; [`super::write_off_on_link`]). Start is sent
 /// only after a confirmation (rule A4, `dc_api::DeviceManager::find_earbuds`).
 pub static FIND_WRITES: &[u32] = &[
@@ -325,12 +327,24 @@ pub static FIND_WRITES: &[u32] = &[
     // (PN-OPPO-82, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-89 to PN-OPPO-94).
     0x06_3810, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_8010, 0x06_A850, 0x06_2010, 0x06_6010,
     0x06_EC10, 0x06_1410,
-    // realme: Buds Air 3S, Air 5, Air6, Air6 Pro, Clip, T200, T300, T310, T500 Pro, Air 7, Air 7 Pro,
-    // Air 8 (PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129, PN-OPPO-131, PN-OPPO-135,
-    // PN-OPPO-138, PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-254).
-    0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12,
-    0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
+    // realme: Buds Air 3S, Air 5, Air6, Air6 Pro, Clip, T300, T310, T500 Pro, Air 7, Air 7 Pro,
+    // Air 8 (PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129, PN-OPPO-131, PN-OPPO-138,
+    // PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-254).
+    0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_2412, 0x06_3C12, 0x06_6452,
+    0x06_4812, 0x06_4C12, 0x06_6812,
 ];
+
+/// The models whose command bitmap ends before the bits that decide how game mode is switched (41
+/// and 49), and whose real earbuds take `0403 06`: on these a bit past the end counts as clear. On
+/// every other model it counts as not read, and nothing is sent.
+///
+/// derived-upstream: `OnePlus` Nord Buds 3 Pro, `8100` payload `00 FF 27 52 EE C7 14`
+/// (S1M0N38/opnb3p c034d1b; GazzasaurusRex/oneplus-buds-omarchy b85229d,
+/// `docs/devices/oneplus-nord-buds-3-pro.md` L228), the switch in Omega-Destroyer/PairFree 0ebba78,
+/// `data/oneplus/reports/OnePlusNordBuds3Pro_064414_0.30.0.txt`, and chirag3082/nordbuds 4eba62d.
+/// realme Buds Air 5, `00 BF 0F 5A 00` and the switch: linux-pilot/openBuds 57e27b3,
+/// `docs/protocol.md` section 10a.
+pub static GAME_SHORT_BITMAP: &[u32] = &[0x06_4414, 0x06_2012];
 
 const fn init(
     command: u16,

@@ -1078,7 +1078,7 @@ dependencies = [
 
 [[package]]
 name = "dc-api"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "blake3",
  "dc-api",
@@ -1100,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "dc-app"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "clap",
  "dc-api",
@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "dc-cli"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "clap",
  "dc-api",
@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "dc-core"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "dc-desktop"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "dc-core",
  "dc-desktop-macos",
@@ -1168,14 +1168,14 @@ dependencies = [
 
 [[package]]
 name = "dc-desktop-macos"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "dc-desktop-windows"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "thiserror 2.0.21",
  "tokio",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "dc-protocol"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "dc-core",
  "proptest",
@@ -1197,7 +1197,7 @@ dependencies = [
 
 [[package]]
 name = "dc-transport"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "bluer",
  "dbus",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "dc-transport-macos"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "dc-transport-windows"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",

@@ -1023,10 +1023,13 @@ fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
                 write_off_on_link(m, &sw, Some(&status_only)),
                 Some(CAPS_NOT_READ)
             );
+            // provenance: derived-upstream: the two rows of `GAME_SHORT_BITMAP` are the exception, on
+            // the evidence of `game_mode_goes_out_on_the_two_models_whose_bitmap_ends_early`.
+            let short = [0x06_4414, 0x06_2012].contains(&id);
             for bytes in [1, 5, 6] {
                 assert_eq!(
                     write_off_on_link(m, &sw, Some(&bitmap(bytes))),
-                    Some(CAPS_NOT_READ),
+                    (!short).then_some(CAPS_NOT_READ),
                     "{} {bytes} bytes",
                     m.name
                 );
@@ -1038,6 +1041,55 @@ fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
                 m.name
             );
         }
+    }
+}
+
+// The answers of two real models end before bit 41 or 49, and `0403 06` works on both: so on these
+// two, and no other, a bit past the end is clear. No bitmap, a clear bit 7 and a set disputed bit
+// still refuse.
+#[test]
+fn game_mode_goes_out_on_the_two_models_whose_bitmap_ends_early() {
+    let answer = |payload: &[u8]| crate::oppo::bitmap::Capabilities::from_reply(payload).unwrap();
+    // provenance: derived-upstream: the Nord Buds 3 Pro's `8100` payload, S1M0N38/opnb3p c034d1b and
+    // GazzasaurusRex/oneplus-buds-omarchy b85229d docs/devices/oneplus-nord-buds-3-pro.md L228 (six
+    // bitmap bytes: up to bit 47); `0403 06` works there: Omega-Destroyer/PairFree 0ebba78
+    // data/oneplus/reports/OnePlusNordBuds3Pro_064414_0.30.0.txt and chirag3082/nordbuds 4eba62d.
+    let nord3pro = [0x00, 0xFF, 0x27, 0x52, 0xEE, 0xC7, 0x14];
+    // provenance: derived-upstream: the realme Buds Air 5's payload (four bytes: up to bit 31) and
+    // that `0403 06` works there with a `0204` push of the new value: linux-pilot/openBuds 57e27b3
+    // docs/protocol.md section 10a.
+    let air5 = [0x00, 0xBF, 0x0F, 0x5A, 0x00];
+    let status_only = answer(&[0x00]);
+    for on in [true, false] {
+        let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
+        for (id, payload) in [(0x06_4414, &nord3pro[..]), (0x06_2012, &air5[..])] {
+            let m = by_id(id);
+            assert_eq!(write_off_on_link(m, &sw, Some(&answer(payload))), None);
+            assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
+            assert_eq!(
+                write_off_on_link(m, &sw, Some(&status_only)),
+                Some(CAPS_NOT_READ)
+            );
+            assert_eq!(
+                write_off_on_link(m, &sw, Some(&caps(&[3]))),
+                Some(NO_SWITCH_SET)
+            );
+            for bit in [41, 49] {
+                assert_eq!(
+                    write_off_on_link(m, &sw, Some(&caps(&[7, bit]))),
+                    Some(CAPS_DISPUTED)
+                );
+            }
+        }
+        // The same short answer from another model says nothing about the bits it lacks.
+        assert_eq!(
+            write_off_on_link(by_id(0x06_5014), &sw, Some(&answer(&nord3pro))),
+            Some(CAPS_NOT_READ)
+        );
+        assert_eq!(
+            write_off_on_link(by_id(0x06_3412), &sw, Some(&answer(&air5))),
+            Some(CAPS_NOT_READ)
+        );
     }
 }
 
@@ -1519,19 +1571,21 @@ fn dual_connection_needs_switch_changes_in_the_bitmap() {
 /// 2r, Nord Buds 3r PN-OPPO-79 to PN-OPPO-81, Nord Buds 4 PN-OPPO-255, Nord Buds 4 Pro PN-OPPO-256;
 /// OPPO Enco Air2 Pro PN-OPPO-82, Air3 Pro, Air5, Air5 Pro PN-OPPO-84 to PN-OPPO-86, Buds2 Pro, Buds3
 /// Pro, Free2, Free3, X4, X PN-OPPO-89 to PN-OPPO-94; realme Buds Air 3S PN-OPPO-125, Air 5
-/// PN-OPPO-126, Air6, Air6 Pro PN-OPPO-128, PN-OPPO-129, Clip PN-OPPO-131, T200 PN-OPPO-135, T300,
+/// PN-OPPO-126, Air6, Air6 Pro PN-OPPO-128, PN-OPPO-129, Clip PN-OPPO-131, T300,
 /// T310 PN-OPPO-138, PN-OPPO-139, T500 Pro PN-OPPO-141, Air 7 PN-OPPO-252, Air 7 Pro (the Air 7's
 /// list, PN-OPPO-253), Air 8 PN-OPPO-254). Not the Enco Buds (its older line says it plays no
 /// sound, PN-OPPO-87; the newer names find my earbuds, PN-OPPO-425, and it is left out on purpose),
 /// the T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or the T200x
 /// (not named; the private notes say both play no tone, PN-OPPO-420), nor the Buds 4 (names no
-/// feature, PN-OPPO-257).
-const FIND_NAMED: [u32; 37] = [
+/// feature, PN-OPPO-257). Not the T200 either, although its line names it (PN-OPPO-135): real T200
+/// earbuds acknowledge `0400` and make no sound (derived-upstream:
+/// `1215chen/realme_buds_watch_controller` 188523b, docs/CALIBRATION.md).
+const FIND_NAMED: [u32; 36] = [
     0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_2014, 0x06_E410, 0x06_7814, 0x06_3414,
     0x06_1014, 0x05_0C14, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7014, 0x06_6814, 0x06_3810,
     0x06_5C10, 0x06_D810, 0x06_C410, 0x06_8010, 0x06_A850, 0x06_2010, 0x06_6010, 0x06_EC10,
-    0x06_1410, 0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_5452, 0x06_2412,
-    0x06_3C12, 0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
+    0x06_1410, 0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_2412, 0x06_3C12,
+    0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
 ];
 
 // Find my earbuds: start and stop are sent only to a confirmed row whose owner line names
@@ -1557,7 +1611,7 @@ fn find_is_sent_only_where_an_owner_line_names_it() {
     let mut named = FIND_NAMED.to_vec();
     named.sort_unstable();
     assert_eq!(sent, named);
-    for id in [0x06_2410, 0x06_5052, 0x06_5852, 0x06_5414] {
+    for id in [0x06_2410, 0x06_5052, 0x06_5852, 0x06_5414, 0x06_5452] {
         let m = by_id(id);
         assert_eq!(
             write_off_on_link(m, &Request::Find(true), Some(&link)),

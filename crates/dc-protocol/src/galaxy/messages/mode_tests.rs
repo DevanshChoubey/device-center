@@ -522,7 +522,11 @@ fn noise_cycle_per_model() {
     // [anc, ambient, off].
     let ambient_off = side(true, true, false);
     let anc_ambient = side(false, true, true);
-    for id in [M::Buds2, M::Buds2Pro, M::BudsCore] {
+    // The Buds Pro was sent every cycle until 2026-12-22. Its order is as open as the others':
+    // GalaxyBudsClient 9896f5e TouchAndHoldNoiseControlsEncoder.cs:47-53 and Gadgetbridge a0948ee
+    // GalaxyBudsProtocol.java:526-535 (which offers it for the Buds Pro) put noise cancelling first,
+    // BudsLink a7fce99 galaxyBudsSocket.js:794-813 off.
+    for id in [M::BudsPro, M::Buds2, M::Buds2Pro, M::BudsCore] {
         expect(id, cycle(anc_off, anc_off), Sent(0x79, &[1, 0, 1, 1, 0, 1]));
         expect(id, cycle(all, anc_off), Sent(0x79, &[1, 1, 1, 1, 0, 1]));
         expect(id, cycle(ambient_off, anc_off), NotPorted);
@@ -591,7 +595,8 @@ fn the_buds4_family_takes_the_newer_noise_cycle() {
 }
 
 // The Buds Pro keeps every behaviour it had for the settings above (the check covers the other
-// twelve models); its noise cycle byte-order doubt is in the commit message.
+// twelve models), except the noise cycles whose byte order is open: they were sent off first here
+// until 2026-12-22 and are refused now, see `noise_cycle_per_model`.
 #[test]
 fn the_buds_pro_still_encodes_what_it_did() {
     let pro = M::BudsPro;
@@ -617,6 +622,6 @@ fn the_buds_pro_still_encodes_what_it_did() {
                 adaptive: false,
             },
         }),
-        Sent(0x79, &[0, 1, 1, 1, 1, 0]),
+        NotPorted,
     );
 }

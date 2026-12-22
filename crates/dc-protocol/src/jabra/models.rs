@@ -43,6 +43,9 @@ pub enum Access {
     Settings {
         /// Whether the `HearThrough` level can be read and changed too.
         hear_through_level: bool,
+        /// Whether a real one was seen to take an equalizer curve that did not follow the request
+        /// that turns the equalizer on. Then a refusal of that request does not end the change.
+        curve_alone: bool,
     },
 }
 
@@ -83,7 +86,18 @@ impl JabraModel {
     pub const fn has_hear_through_level(&self) -> bool {
         match self.access {
             Access::None(_) | Access::Reads => false,
-            Access::Settings { hear_through_level } => hear_through_level,
+            Access::Settings {
+                hear_through_level, ..
+            } => hear_through_level,
+        }
+    }
+
+    /// Whether the curve of a preset is sent although the device refused to turn the equalizer on.
+    #[must_use]
+    pub const fn takes_curve_alone(&self) -> bool {
+        match self.access {
+            Access::None(_) | Access::Reads => false,
+            Access::Settings { curve_alone, .. } => curve_alone,
         }
     }
 }
@@ -122,13 +136,16 @@ pub static JABRA_MODELS: &[JabraModel] = &[
         11847,
         Access::Settings {
             hear_through_level: true,
+            curve_alone: false,
         },
     ),
+    // undone37/EarCtl src/jabra.rs (8ea6751) changes the curve of a real one without that request.
     known(
         "Jabra Elite 10",
         11846,
         Access::Settings {
             hear_through_level: false,
+            curve_alone: true,
         },
     ),
     known("Jabra Elite Active 75t", 9420, Access::Reads),

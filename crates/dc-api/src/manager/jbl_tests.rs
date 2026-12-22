@@ -33,6 +33,11 @@ fn a_model_of_the_table_is_recognised_by_its_name_and_keeps_its_fast_pair_servic
     };
     assert_eq!(model.name, "JBL Tune Flex 2");
     assert_eq!((address, fast_pair), ([2, 0, 0, 0, 0, 1], Some(GFPS_UUID)));
+    // provenance: derived-doc, emperorbug46/JblTray `src/Startup.cs:35-49` (5ccf929)
+    assert!(matches!(
+        kind("JBL Tune Flex 2-LE", &[]),
+        Kind::Jbl { model, .. } if model.name == "JBL Tune Flex 2"
+    ));
     assert!(matches!(
         kind("JBL Tune Flex 2", &[]),
         Kind::Jbl {

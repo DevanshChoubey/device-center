@@ -42,8 +42,8 @@
     { type: "choice", key: "time", title: "Duration", sub: "How long it waits after you stop talking", value: "Long", options: [["Short"], ["Standard"], ["Long"], ["Off"]], locked: fv(`${d.id}.sens.unrec`, "") && both("duration", "sensitivity") }] });
   const wearing = sub => ({ title: "Wearing", rows: [{ type: "switch", key: "pause", title: "Pause when you take them off", sub, value: "on" }] });
   const worn = sub => ({ title: "Battery", rows: [{ type: "switch", key: "power", title: "Auto power off", sub, value: "on" }] });
-  const timer = { title: "Battery", rows: [{ type: "choice", key: "power", title: "Auto power off", value: "30 minutes",
-    options: [["Off"], ["5 minutes"], ["30 minutes"], ["1 hour"], ["3 hours"]] }] };
+  /* A timer (WF-C700N, WH-CH720N) is only read: one project alone has the command that sets it. */
+  const timer = { title: "Battery", rows: [{ type: "value", key: "power", title: "Auto power off", value: "15 minutes", sub: "Not confirmed on this model yet, so Device Center only shows it." }] };
   /* A value the model has and this app does not read or write: a dash with dc-api's reason. */
   const missing = (group, title, why) => ({ title: group, rows: [{ type: "value", title, value: null, sub: why }] });
   const voice = missing("Voice notifications", "Voice notifications", "not confirmed on this model yet, so Device Center does not show it");
@@ -95,8 +95,7 @@
       "sonyv2-readonly-noanswer": ["Only read: no answer", { dev: "sv4", f: { "kit.state": "noanswer" } }],
       "sonyv2-readonly-buds": ["Only read, earbuds", { dev: "svl" }],
       "sonyv2-buds": ["Earbuds, with wind noise reduction", { dev: "svw" }],
-      "sonyv2-timer": ["Auto power off by a timer", { dev: "svc" }],
-      "sonyv2-timer-failed": ["Timer not confirmed", { dev: "svc", f: { power: "30 minutes!1 hour" } }]
+      "sonyv2-timer": ["Auto power off by a timer: read only", { dev: "svc" }]
     }
   });
 }

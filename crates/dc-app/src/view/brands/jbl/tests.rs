@@ -167,8 +167,11 @@ fn earbuds_have_the_level_as_a_slider() {
     assert_eq!(titles(&groups)[1], ("Sound", vec!["Equalizer"]));
 }
 
+// provenance: observed (Wave Buds 2, 2026-09-17; ncr/omarchy-headphones a342576
+// docs/captures/jbl-wave-buds-2.txt:65). Until 2026-12-22 off had one source, and this test wanted
+// three segments and the reason.
 #[test]
-fn a_mode_that_is_not_verified_is_no_segment_and_is_named() {
+fn the_wave_buds_2_have_the_four_modes_and_nothing_else() {
     let mut s = device("JBL Wave Buds 2", DeviceClass::Earbuds);
     let j = s.jbl.as_mut().unwrap();
     j.noise_cancelling_level = no("x");
@@ -177,21 +180,25 @@ fn a_mode_that_is_not_verified_is_no_segment_and_is_named() {
     j.low_volume_equalizer = no("x");
     j.noise_control = read(NoiseMode::Off);
     let (groups, _) = drawn(&s);
-    assert_eq!(
-        titles(&groups),
-        [(
-            "Noise control",
-            vec![
-                "strip",
-                "Switching noise control off is not confirmed on this model yet."
-            ]
-        )]
-    );
+    assert_eq!(titles(&groups), [("Noise control", vec!["strip"])]);
     let Row::ModeStrip(strip) = &groups[0].rows[0] else {
         panic!("no strip");
     };
-    assert_eq!(strip.block.buttons.len(), 3);
-    assert!(strip.block.buttons.iter().all(|b| !b.on));
+    let on: Vec<_> = strip
+        .block
+        .buttons
+        .iter()
+        .map(|b| (b.label, b.on))
+        .collect();
+    assert_eq!(
+        on,
+        [
+            ("Noise Cancelling", false),
+            ("Ambient Aware", false),
+            ("TalkThru", false),
+            ("Off", true)
+        ]
+    );
 }
 
 #[test]

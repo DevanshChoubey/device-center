@@ -4,11 +4,13 @@
 //! Every line is computed by hand from the upstream framing algorithm (sonySocketBase.js
 //! `_encodeSonyMessage`, `_encodeAck`, c7d169b) with a scratch encoder that is not committed, and
 //! interleaved as `xm5_init_derived.txt` is (ACK before handling, the next command released by the
-//! device ACK). Values and support lists are synthetic inputs, not observed.
+//! device ACK). Values and support lists are synthetic inputs, not observed. The T1 lists end with 25,
+//! auto power off with wearing detection, because `26 05` is asked only then: a real WF-1000XM5 on
+//! 6.1.0 lists it and answers `27 05 10 00` (mos9527 tests/WF-1000XM5-6.1.0, 6d6296ad).
 
 // derived-upstream: sonySocketV2.js:_getCurrentState (:1383-1395 batteries, :1401-1412 EQ
 // inquiry, :1421-1434 ASM type), c7d169b, computed by hand from the algorithm. The WF-1000XM5
-// stream with T1 `07 00 02 29 00 51 00`: dual THD and EBB only, so no case GET and no `66` GET.
+// stream with T1 `07 00 03 29 00 51 00 25 00`: dual THD, EBB and power off only, so no case GET and no `66` GET.
 pub(super) const WF_UNLISTED: &str = "# provenance: derived-upstream\n\
 # wire-safety: removed the exchange for C1 56/01, C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py\n\
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
@@ -21,7 +23,7 @@ pub(super) const WF_UNLISTED: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 07 07 00 02 29 00 51 00 96 3c\n\
+60 in 3e 0c 00 00 00 00 09 07 00 03 29 00 51 00 25 00 be 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -56,8 +58,8 @@ pub(super) const WF_UNLISTED: &str = "# provenance: derived-upstream\n\
 260 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
 260 out 3e 01 01 00 00 00 00 02 3c\n";
 
-// derived-upstream: as WF_UNLISTED. The WH-1000XM5 stream with T1 `07 00 01 28 00`: single THD
-// only. No `66` GET; with no EQ function listed the inquiry falls back to EBB (01, :1411-1412),
+// derived-upstream: as WF_UNLISTED. The WH-1000XM5 stream with T1 `07 00 02 28 00 25 00`: single THD
+// and power off only. No `66` GET; with no EQ function listed the inquiry falls back to EBB (01, :1411-1412),
 // so the EQ GET is `56 01` and the reply `57 01 10 06 ...`.
 pub(super) const XM5_NO_ASM: &str = "# provenance: derived-upstream\n\
 # wire-safety: removed the exchange for C1 56/01, C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py\n\
@@ -71,7 +73,7 @@ pub(super) const XM5_NO_ASM: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 05 07 00 01 28 00 41 3c\n\
+60 in 3e 0c 00 00 00 00 07 07 00 02 28 00 25 00 69 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -141,7 +143,7 @@ pub(super) const T2_SILENT: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6b 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 50 00 6b 00 25 00 2a 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -165,7 +167,7 @@ pub(super) const XM5_NO_EQ: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6b 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 50 00 6b 00 25 00 2a 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -220,7 +222,7 @@ pub(super) const XM5_ASM_NA: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6d 00 04 3c\n\
+60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 50 00 6d 00 25 00 2c 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -280,7 +282,7 @@ pub(super) const XM5_REINIT: &str = "\
 20040 in 3e 0c 00 00 00 00 08 05 02 05 31 2e 32 2e 33 12 3c\n\
 20040 out 3e 01 01 00 00 00 00 02 3c\n\
 20050 in 3e 01 01 00 00 00 00 02 3c\n\
-20060 in 3e 0c 01 00 00 00 09 07 00 03 28 00 50 00 6b 00 03 3c\n\
+20060 in 3e 0c 01 00 00 00 0b 07 00 04 28 00 50 00 6b 00 25 00 2b 3c\n\
 20060 out 3e 01 00 00 00 00 00 01 3c\n\
 20060 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 20070 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -354,7 +356,7 @@ pub(super) const T2_TRAILING_BYTE: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6b 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 50 00 6b 00 25 00 2a 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\

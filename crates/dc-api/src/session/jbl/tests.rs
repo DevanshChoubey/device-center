@@ -517,16 +517,23 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
             (150, "in aa 25 0d 01 00 00 64 ff 00 64 f2 64 64 00 28 00"),
             (550, ASK_NOISE),
             (600, AMBIENT),
+            (1050, "out aa 91 07 10 01 00 02 00 03 00"),
+            (1660, "in aa 91 07 12 01 00 02 00 03 00"),
         ]),
     )
     .await;
-    d.at(1000).await;
+    d.at(1050).await;
     assert_eq!(d.batteries()[1], (Part::Right, Err(ReadError::NotReported)));
+    // provenance: observed (Wave Buds 2, 2026-09-17; ncr/omarchy-headphones a342576
+    // docs/captures/jbl-wave-buds-2.txt:65-66): off, and the report of it 610 ms later. Until
+    // 2026-12-22 this test wanted off refused, for want of a second source.
+    assert_eq!(
+        d.set(Setting::Jbl(JblSetting::NoiseControl(NoiseMode::Off)))
+            .await,
+        CONFIRMED
+    );
+    assert_eq!(d.noise(), Some(WriteState::Confirmed(NoiseMode::Off)));
     for (setting, reason) in [
-        (
-            JblSetting::NoiseControl(NoiseMode::Off),
-            crate::jbl::OFF_NOT_PROVEN,
-        ),
         (JblSetting::NoiseCancellingLevel(3), NOT_PROVEN),
         (JblSetting::Equalizer(Equalizer::Bass), NOT_PROVEN),
         (JblSetting::SpatialSound(SpatialSound::Music), NOT_PROVEN),

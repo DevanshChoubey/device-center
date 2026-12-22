@@ -100,7 +100,7 @@ fn flat(text: &str) -> String {
 /// The models the audit says may never be recognised: the first cells of its table, without the model code.
 fn may_never_be_recognised() -> BTreeSet<&'static str> {
     AUDIT
-        .split("### Nine models that may never be recognised")
+        .split("### Eight models that may never be recognised")
         .nth(1)
         .and_then(|rest| rest.split("If such a model").next())
         .expect("the section")
@@ -184,7 +184,9 @@ fn the_text_counts_what_the_table_has() {
         full.len() + partly.len() + shown.len() + recognised.len(),
         total
     );
-    assert_eq!(never.len(), 9, "the audit says nine");
+    // observed, second hand: a real Life Q30 lists the vendor service `302a` (captures/a3028_05.24.txt), so it is not one of them any more
+    assert_eq!(never.len(), 8, "the audit says eight");
+    assert!(!never.contains("Life Q30 / Q30"));
     for name in &never {
         assert!(SOUNDCORE_MODELS.iter().any(|m| m.name == *name), "{name}");
     }
@@ -200,7 +202,7 @@ fn the_text_counts_what_the_table_has() {
         format!("**Display only** ({}): {}.", shown.len(), list(&shown)),
         format!("**Recognised only, sent nothing** ({})", recognised.len()),
         format!("the other {}", recognised.len() - turned_off()),
-        "Nine models may never be recognised".to_owned(),
+        "Eight models may never be recognised".to_owned(),
     ] {
         assert!(row.contains(&want), "brands.md: {want}");
     }
