@@ -79,6 +79,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // Samsung's app (`atticmgr`) has the switch, PairFree PROTOCOL.md:421-422;
             // GalaxyBudsClient's BudsProDeviceSpec.cs does not list `AdjustSoundSync`.
             low_latency: true,
+            // GalaxyBudsClient 9896f5e and Gadgetbridge a0948ee against BudsLink, and no recording:
+            // see `Disputes::cycle_order`. Sent in BudsLink's order until 2026-12-22.
+            cycle_order: true,
             ..none
         },
         // BudsLink has no ambient volume; GalaxyBudsClient lists the feature (highest step 0).
@@ -378,7 +381,9 @@ impl Disputes {
     /// `galaxyBudsSocket.js:794-813`); PairFree writes it as `[anc, ambient, off]`
     /// (`SamsungSession.kt:577-585`, `PROTOCOL.md:185`). The two readings give the same bytes only
     /// for a side whose off and anc are both in the cycle or both out of it, so any other cycle
-    /// is refused on the models that carry the flag.
+    /// is refused on the models that carry the flag. GalaxyBudsClient (9896f5e) and Gadgetbridge
+    /// (a0948ee) have PairFree's order too; no recording settles it (docs/galaxy-id-audit.md, "Byte
+    /// order of 0x79").
     pub(super) fn cycle_order(self, cycle: NoiseCycle) -> Result<(), MessageError> {
         let symmetric = |side: super::values::CycleSet| side.off == side.anc;
         refuse(

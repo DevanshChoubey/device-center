@@ -677,30 +677,21 @@ async fn anc_level_confirmed_by_extended_status() {
     assert_eq!(g(&after).anc_level, confirmed(0, snapshot_at(1100)));
 }
 
-// derived-upstream: setNcCycleLegacy :794-813 sends [off, ambient, anc] for the left side, then
-// the right (Pro: noiseControlModeDualSide), 0x79; byte 21 (:619, bits 4-6 left, 0-2 right,
-// :382-406) is 0x56 in the init (left off + anc, right ambient + anc) and 0x36 for left off +
-// ambient with the right unchanged, c7d169b.
+// derived-upstream: setNcCycleLegacy :794-813 and GalaxyBudsClient 9896f5e
+// TouchAndHoldNoiseControlsEncoder.cs:47-53 send three bytes a side, left first (0x79), and give the
+// same bytes for this cycle (left all three, right off and noise cancelling). Byte 21 (:619, bits 4-6
+// left, 0-2 right, :382-406) is then 0x75; c7d169b. Until 2026-12-22 this test wrote left off and
+// ambient, which the two write in another order and is refused now.
 #[tokio::test(start_paused = true)]
 async fn noise_cycle_confirmed_by_extended_status() {
     let cycle = NoiseCycle {
-        left: CycleSet {
-            off: true,
-            ambient: true,
-            anc: false,
-            adaptive: false,
-        },
-        right: CycleSet {
-            off: false,
-            ambient: true,
-            anc: true,
-            adaptive: false,
-        },
+        left: cycle_set(true, true, true),
+        right: cycle_set(true, false, true),
     };
     let (before, after) = confirmed_by_status(
         GalaxySetting::NoiseCycle(cycle),
-        "fd 09 00 79 01 01 00 00 01 01 4c 63 dd",
-        &[(21, 0x36)],
+        "fd 09 00 79 01 01 01 01 00 01 f9 11 dd",
+        &[(21, 0x75)],
     )
     .await;
     assert_ne!(
@@ -708,6 +699,43 @@ async fn noise_cycle_confirmed_by_extended_status() {
         Some(&cycle)
     );
     assert_eq!(g(&after).noise_cycle, confirmed(cycle, snapshot_at(1100)));
+}
+
+fn cycle_set(off: bool, ambient: bool, anc: bool) -> CycleSet {
+    CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    }
+}
+
+// The sources give the bytes of these in another order (dc-protocol mode_tests.rs
+// `noise_cycle_per_model`): nothing is sent, the Buds Pro says what the Buds2 says, and the cycle the
+// earbuds reported (byte 21 is 0x56: left off and noise cancelling, right ambient and noise
+// cancelling) is still shown.
+#[tokio::test(start_paused = true)]
+async fn a_cycle_of_open_byte_order_is_refused_as_on_the_buds2_and_the_reported_one_stays() {
+    let ambient_off = cycle_set(true, true, false);
+    let set = GalaxySetting::NoiseCycle(NoiseCycle {
+        left: ambient_off,
+        right: ambient_off,
+    });
+    let h = session("").await;
+    let shown = g(&h.state.borrow()).clone();
+    let cycle = NoiseCycle {
+        left: cycle_set(true, false, true),
+        right: cycle_set(false, true, true),
+    };
+    assert_eq!(shown.noise_cycle, confirmed(cycle, snapshot_at(40)));
+    let buds2 = GALAXY_MODELS
+        .iter()
+        .find(|m| m.id == GalaxyModelId::Buds2)
+        .unwrap();
+    let expected = request_for(&set, &shown, buds2).unwrap_err();
+    assert!(matches!(expected, ApiError::NotSupported { .. }));
+    refused(&h, Setting::Galaxy(set), expected).await;
+    assert_eq!(g(&h.state.borrow()).noise_cycle, shown.noise_cycle);
 }
 
 // derived-upstream: setDetectConversations :850-854 sends [enabled] (0x7A); byte 26 (:625) is 1.
