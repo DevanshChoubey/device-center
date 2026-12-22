@@ -265,8 +265,8 @@ fn alerts_row_follows_the_notification_service() {
 #[test]
 fn a_low_battery_is_notified_once_and_not_at_all_with_the_switch_off() {
     let (mut hub, remote, _) = hub();
-    hub.check_alerts(&[studio_cans(10)], &TimeZone::UTC, true);
-    hub.check_alerts(&[studio_cans(10)], &TimeZone::UTC, true);
+    hub.check_alerts(&[studio_cans(10)], &[], &TimeZone::UTC, true);
+    hub.check_alerts(&[studio_cans(10)], &[], &TimeZone::UTC, true);
     assert_eq!(
         remote.commands(),
         [Command::Notify(Notice {
@@ -276,8 +276,8 @@ fn a_low_battery_is_notified_once_and_not_at_all_with_the_switch_off() {
     );
     // Off: the 5% threshold is used up silently, so turning the switch on later does not warn
     // about it.
-    hub.check_alerts(&[studio_cans(5)], &TimeZone::UTC, false);
-    hub.check_alerts(&[studio_cans(5)], &TimeZone::UTC, true);
+    hub.check_alerts(&[studio_cans(5)], &[], &TimeZone::UTC, false);
+    hub.check_alerts(&[studio_cans(5)], &[], &TimeZone::UTC, true);
     assert_eq!(remote.commands(), []);
 }
 

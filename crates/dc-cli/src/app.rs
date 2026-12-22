@@ -288,7 +288,9 @@ fn asks_the_app(cli: &Cli) -> bool {
         Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Headset { .. }
-        | Command::Record { .. } => false,
+        | Command::Record { .. }
+        | Command::Waybar { .. }
+        | Command::Widget { .. } => false,
     };
     answers && !cli.trace_frames
 }

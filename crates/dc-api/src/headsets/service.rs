@@ -30,6 +30,8 @@ enum Order {
     /// Everything ordered before this is done.
     Listed(Completer<()>),
     Refresh,
+    /// Whether dongles may be opened.
+    Open(bool),
     Set {
         id: DeviceId,
         setting: HeadsetSetting,
@@ -107,11 +109,40 @@ impl Headsets {
         Self::on(Box::new(bus), key, clock, repaint)
     }
 
+    /// As [`Self::start`], but no dongle is opened until [`Self::open_dongles`] allows it: each headset
+    /// then has only the level the system itself reports, or [`crate::json::APP_NOT_RUNNING`]. For a
+    /// program beside the app (`dcx batteries --passive`).
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub fn start_passive(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
+        let bus = system_hid().map_err(|_| ApiError::NotSupported {
+            reason: "headsets with a USB dongle are only supported on Linux for now",
+        })?;
+        Self::with(bus, key, clock, repaint, false)
+    }
+
+    /// Allows opening dongles, or takes it back; every headset is then looked at again. Values read
+    /// while it was allowed are not kept.
+    pub fn open_dongles(&self, allowed: bool) {
+        self.order(Order::Open(allowed));
+    }
+
     pub(super) fn on(
         bus: Box<dyn HidBus>,
         key: [u8; 32],
         clock: Clock,
         repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        Self::with(bus, key, clock, repaint, true)
+    }
+
+    pub(super) fn with(
+        bus: Box<dyn HidBus>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+        open: bool,
     ) -> Result<Self, ApiError> {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
@@ -125,6 +156,7 @@ impl Headsets {
             clock,
             shared: Arc::clone(&shared),
             known: BTreeMap::new(),
+            open,
         };
         let thread = std::thread::Builder::new()
             .name("headsets".to_owned())
@@ -219,6 +251,8 @@ struct Worker {
     clock: Clock,
     shared: Arc<Shared>,
     known: BTreeMap<DeviceId, Known>,
+    /// Whether dongles may be opened.
+    open: bool,
 }
 
 impl Worker {
@@ -226,17 +260,28 @@ impl Worker {
         loop {
             self.rescan();
             self.read_due(false);
-            let until = Instant::now().checked_add(RESCAN);
+            // A program that runs all day beside the app sleeps longer (rule D9).
+            let rest = if self.open { RESCAN } else { POLL };
+            let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {
                     return;
                 }
-                let left = until.map_or(RESCAN, |u| u.saturating_duration_since(Instant::now()));
+                let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
                 match inbox.recv_timeout(left) {
                     Ok(Order::Listed(done)) => done.complete(Ok(())),
                     Ok(Order::Refresh) => {
                         self.rescan();
                         self.read_due(true);
+                    }
+                    Ok(Order::Open(open)) => {
+                        if self.open != open {
+                            self.open = open;
+                            self.rescan();
+                            self.read_due(true);
+                        }
+                        // Out to the outer loop: the time to rest is another one now.
+                        break;
                     }
                     Ok(Order::Set { id, setting, done }) => {
                         done.complete(self.set(id, setting));
@@ -299,7 +344,11 @@ impl Worker {
                 return;
             }
             let now = Instant::now();
-            if all || known.next.is_none_or(|next| next <= now) {
+            if !self.open {
+                let level = self.bus.system_battery(&known.dongle);
+                known.snapshot.not_opened(level, self.clock.now());
+                known.next = None;
+            } else if all || known.next.is_none_or(|next| next <= now) {
                 Session {
                     bus: &*self.bus,
                     dongle: &known.dongle,
@@ -331,7 +380,7 @@ impl Worker {
     fn set(&mut self, id: DeviceId, setting: HeadsetSetting) -> Result<WriteOutcome, ApiError> {
         let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
         Session::allowed(known.dongle.model, setting)?;
-        if !known.plugged {
+        if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
         }
         let (HeadsetSetting::Sidetone(value) | HeadsetSetting::PowerOff(value)) = setting;

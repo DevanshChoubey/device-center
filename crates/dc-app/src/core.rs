@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use dc_api::peripherals::SystemBatteries;
 use dc_api::{
     ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
     Silence, Ticket,
@@ -23,6 +24,8 @@ use crate::headsets::HeadsetHub;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
+use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, tray_others};
+use crate::view::time::Now;
 use crate::writes::Writes;
 
 /// How long a close waits for the links to close before the window closes anyway.
@@ -35,7 +38,10 @@ const MIN_IDLE: Duration = Duration::from_secs(1);
 const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
 
+mod batteries;
 mod find;
+
+use batteries::Batteries;
 
 /// What one [`AppCore::tick`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +100,8 @@ pub struct AppCore {
     events: Option<Receiver<DeviceEvent>>,
     boot_error: Option<String>,
     devices: Vec<DeviceSnapshot>,
+    /// The batteries of the wireless devices this app has no Bluetooth session with.
+    batteries: Batteries,
     /// The manager has shut down: its event stream ended.
     stream_ended: bool,
     closing: Option<Closing>,
@@ -170,6 +178,9 @@ impl AppCore {
             events: None,
             boot_error: None,
             devices: Vec::new(),
+            // No system list here: the tests never read the machine's. The app gives the real one
+            // (`with_batteries`).
+            batteries: Batteries::new(SystemBatteries::none()),
             stream_ended: false,
             closing: None,
             window: OnScreen::Shown,
@@ -218,6 +229,38 @@ impl AppCore {
     pub fn with_desktop(mut self, desktop: DesktopHub) -> Self {
         self.desktop = desktop;
         self
+    }
+
+    /// The core with the system's list of wireless devices.
+    #[must_use]
+    pub fn with_batteries(mut self, system: SystemBatteries) -> Self {
+        self.batteries = Batteries::new(system);
+        self
+    }
+
+    /// Replaces the system's list of wireless devices (a test's seam).
+    #[cfg(feature = "test-seams")]
+    pub fn use_batteries(&mut self, system: SystemBatteries) {
+        self.batteries = Batteries::new(system);
+    }
+
+    /// The Batteries page, now.
+    pub fn batteries_page(&self) -> BatteriesPage {
+        let (at, tz) = self.now();
+        batteries_page(
+            &self.devices,
+            &self.batteries.others(&self.devices, self.headsets.list()),
+            self.batteries.status(),
+            !self.booting() && self.boot_error().is_none(),
+            &Now { at, tz },
+        )
+    }
+
+    /// "Other devices" in the tray popover, now.
+    pub fn tray_others(&self) -> Option<TrayOthers> {
+        let (at, tz) = self.now();
+        let others = self.batteries.others(&self.devices, self.headsets.list());
+        tray_others(&others, self.batteries.status(), &Now { at, tz })
     }
 
     /// Replaces the desktop (a test's seam: the rig is built before it knows which desktop the
@@ -321,10 +364,11 @@ impl AppCore {
         changed |= !links.is_empty();
         let add_wake = self.add.poll(self.clock.now());
         let bluetooth_changed = self.bluetooth.poll();
-        let headsets_changed = self.headsets.tick();
         if changed {
             self.refresh();
         }
+        changed |= self.batteries.poll();
+        changed |= self.headsets.tick();
         let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
@@ -343,7 +387,7 @@ impl AppCore {
             repaint_after = repaint_after.min(crate::desktop::codec::READ_EVERY);
         }
         TickOutcome {
-            changed: changed | bluetooth_changed | desktop_changed | headsets_changed,
+            changed: changed | bluetooth_changed | desktop_changed,
             repaint_after: Some(repaint_after),
         }
     }
@@ -366,8 +410,9 @@ impl AppCore {
         }
         let prefs = self.settings.prefs();
         if devices_changed {
+            let others = self.batteries.others(&self.devices, self.headsets.list());
             self.desktop
-                .check_alerts(&self.devices, &self.tz, prefs.alerts);
+                .check_alerts(&self.devices, &others, &self.tz, prefs.alerts);
             changed |= self.desktop.check_ears(&self.devices, prefs.ear, clock);
         }
         // Once a shutdown has begun the devices are no longer live: the tray shows nothing new.
@@ -591,7 +636,11 @@ impl AppCore {
         }
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Microphone) => id,
-            Route::Sub(_, _) | Route::Home | Route::Settings | Route::AddDevice => return None,
+            Route::Sub(_, _)
+            | Route::Home
+            | Route::Batteries
+            | Route::Settings
+            | Route::AddDevice => return None,
         };
         self.devices
             .iter()
@@ -611,7 +660,11 @@ impl AppCore {
         }
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Connection) => id,
-            Route::Sub(_, _) | Route::Home | Route::Settings | Route::AddDevice => return None,
+            Route::Sub(_, _)
+            | Route::Home
+            | Route::Batteries
+            | Route::Settings
+            | Route::AddDevice => return None,
         };
         self.devices
             .iter()

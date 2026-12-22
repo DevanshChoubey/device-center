@@ -1159,6 +1159,14 @@ New copy: "Hear your own voice" with "Also called sidetone or microphone monitor
 the headset to change it"; "Turn off when not used" with "Minutes until an unused headset switches itself off" and "Never"; the banners above; "Changes
 are off while the headset is off." and its three siblings; and dc-api's reasons as sentences.
 
+## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
+
+The KDE Plasma 6 widget (`widgets/plasma`) and the Waybar module (`dcx waybar`). Not in `index.html`: the two pictures
+`review/widgets-plasma.png` and `review/widgets-waybar.png` are the mock, one picture per state, drawn over stand-ins (neither
+widget has run in Plasma or Waybar). The Plasma panel icon is a plain battery unless the device it shows is headphones or
+earbuds, which get the headphones icon. The "Polybar / plain" lines in the Waybar picture are the output of `dcx waybar --plain`, for any other bar.
+No devices hides the Waybar module; the bar names the lowest device and counts the others ("+2").
+
 ## Batteries: every wireless device (approved 2026-12-22 by the owner in the battery session, gap G151)
 
 `batteries.js`, scenes `bat`…`bat-os` ("Batteries" in the state list). Drawn only while one of them is open; no approved scene
@@ -1196,3 +1204,10 @@ be missing here. The system's battery service (UPower) is not running."; "The ba
 service (UPower) is not installed or not running."; "The batteries of other wireless devices are not current. The system's battery service (UPower) did
 not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
 the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".
+
+Built 2026-12-22 (`view/batteries.rs`, `screens/batteries.rs`, `widgets/charge.rs`, the tray's section in `screens/tray.rs`; snapshots
+`batteries*` and `tray_popover_others*`). Words the build needed that no scene draws, for the owner to look at: for the app's own
+devices "not responding", "reconnecting…", "connecting…", "left not read yet" and "could not be read" (the device's page says why); the kinds
+"Tablet", "Speaker", "Phone", "Watch", "Band", "Ring", "Microphone" and "Device", with the battery icon where no kind is drawn; and the
+body of a word-only alert, "Read at 14:32." The other devices are listed by name. The popover is drawn and tested but no Linux
+tray can show it (G114), and the text menu has no mock for these devices, so it is unchanged.

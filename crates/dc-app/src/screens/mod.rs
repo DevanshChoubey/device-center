@@ -9,8 +9,8 @@
 //!             pal: &Palette) -> Option<Intent>
 //! ```
 //!
-//! The shell has already read the route and passes what the screen needs of it: [`home::show`] and
-//! [`settings::show`] nothing, [`headphones::show`] the device's `DeviceSnapshot`, [`sub::show`]
+//! The shell has already read the route and passes what the screen needs of it: [`home::show`],
+//! [`batteries::show`] and [`settings::show`] nothing, [`headphones::show`] the device's `DeviceSnapshot`, [`sub::show`]
 //! the `DeviceSnapshot` and the `SubPage`. No screen matches on the route, and none handles a
 //! missing device: a page of a device that is not listed is never drawn (the window goes Home).
 //! The screen's widgets hang from an id of their own per page (device and sub page), so nothing
@@ -82,6 +82,7 @@
 pub mod add;
 pub mod add_dialogs;
 mod bar;
+pub mod batteries;
 mod chrome;
 pub mod confirm;
 pub mod connection;

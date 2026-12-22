@@ -42,6 +42,8 @@ pub enum SubPage {
 pub enum Route {
     /// The list of devices.
     Home,
+    /// The battery of every wireless device.
+    Batteries,
     /// One device.
     Device(DeviceId),
     /// A page of one device.

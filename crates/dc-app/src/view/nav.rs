@@ -131,9 +131,18 @@ pub struct Nav {
     pub not_connected: Vec<NavItem>,
     /// The Needs attention count on Home. The same list as the Home page's.
     pub badge: usize,
+    /// How many devices have a low battery now: the badge on Batteries, that page's count.
+    pub low: usize,
 }
 
 impl Nav {
+    /// With `low` devices whose battery is low (`AppCore::batteries_page`).
+    #[must_use]
+    pub fn with_low(mut self, low: usize) -> Self {
+        self.low = low;
+        self
+    }
+
     /// The note of each device whose earbuds may ring after a stop that could not be sent
     /// (`AppCore::find_note`), in place of what the snapshot alone says.
     #[must_use]
@@ -321,6 +330,7 @@ pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
         connected,
         not_connected,
         badge: alerts(&snapshots, now).len(),
+        low: 0,
     }
 }
 

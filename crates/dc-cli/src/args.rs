@@ -141,6 +141,18 @@ pub(crate) enum Command {
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
+    /// For a status bar: read `dcx batteries --watch --passive --json` on stdin and print Waybar lines.
+    Waybar {
+        /// Plain text instead of Waybar's JSON, for Polybar and other bars.
+        #[arg(long)]
+        plain: bool,
+    },
+    /// For the KDE Plasma widget: wait for the next change of the batteries, print it and end.
+    Widget {
+        /// The `rev` printed last time; 0 prints what there is now.
+        #[arg(long, value_name = "REV")]
+        after: String,
+    },
 }
 
 /// One of the app's global shortcuts.

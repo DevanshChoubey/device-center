@@ -151,10 +151,14 @@ fn own_batteries(s: &DeviceSnapshot, app: bool) -> Value {
     Value::Object(o)
 }
 
+fn app_not_running() -> Value {
+    json!({ "state": "error", "error": "app-not-running", "message": APP_NOT_RUNNING })
+}
+
 /// A reading of one of our devices, while the app reads them (`app`) or nobody does.
 fn beside_app<T: Json>(s: &DeviceSnapshot, r: &Reading<T>, app: bool) -> Value {
     if !app && needs_app(s, r) {
-        json!({ "state": "error", "error": "app-not-running", "message": APP_NOT_RUNNING })
+        app_not_running()
     } else {
         reading(r, |v| (v.json(), None))
     }
@@ -172,7 +176,17 @@ fn peripheral_batteries(p: &Peripheral) -> Value {
     let parts: Vec<Value> = p
         .batteries
         .iter()
-        .map(|b| json!({ "part": b.part.json(), "reading": reading(&b.reading, |v| (v.json(), None)) }))
+        .map(|b| {
+            // A headset whose dongle must not be opened (`headsets::Headsets::start_passive`).
+            let needs_app =
+                matches!(&b.reading, Reading::Unsupported { reason } if reason == APP_NOT_RUNNING);
+            let read = if needs_app {
+                app_not_running()
+            } else {
+                reading(&b.reading, |v| (v.json(), None))
+            };
+            json!({ "part": b.part.json(), "reading": read })
+        })
         .collect();
     o.insert("parts".to_owned(), Value::Array(parts));
     Value::Object(o)

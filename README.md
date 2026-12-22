@@ -23,7 +23,7 @@ that is how a model gets marked tested.
 
 | Area | State |
 | :--- | :--- |
-| Desktop app | Home, Settings, the tray and low-battery alerts. **Sony** (protocol v1, such as the WH-1000XM4): listening mode, Sound, Controls, Battery, About, Connection and Forget. **Samsung Galaxy Buds Pro**: Noise Control, Ambient Sound, Sound, Controls & Gestures, Ear Detection, Connection and About; the other 12 Galaxy models get the same pages with what each model takes (untested). **OnePlus, OPPO and realme**: a settings page for every model, values only for the unconfirmed ones (untested). **Also with a settings page, untested**: Sony protocol v2 (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel Buds, AirPods and Beats, Bose, Sennheiser, Xiaomi and Redmi, vivo, Huawei and Honor, Jabra, JBL (Linux only), Edifier, the Melomania A100 and Fast Pair devices. Also: the sound codec (Linux), the headset microphone, global shortcuts, Connect and Disconnect, and Add device (Linux). See [CHANGELOG.md](CHANGELOG.md) |
+| Desktop app | Home, Batteries (every wireless device, Linux; untested), Settings, the tray and low-battery alerts. **Sony** (protocol v1, such as the WH-1000XM4): listening mode, Sound, Controls, Battery, About, Connection and Forget. **Samsung Galaxy Buds Pro**: Noise Control, Ambient Sound, Sound, Controls & Gestures, Ear Detection, Connection and About; the other 12 Galaxy models get the same pages with what each model takes (untested). **OnePlus, OPPO and realme**: a settings page for every model, values only for the unconfirmed ones (untested). **Also with a settings page, untested**: Sony protocol v2 (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel Buds, AirPods and Beats, Bose, Sennheiser, Xiaomi and Redmi, vivo, Huawei and Honor, Jabra, JBL (Linux only), Edifier, the Melomania A100 and Fast Pair devices. Also: the sound codec (Linux), the headset microphone, global shortcuts, Connect and Disconnect, and Add device (Linux). See [CHANGELOG.md](CHANGELOG.md) |
 | `dcx` command line | Everything the app reads and changes. `dcx scan` and `dcx pair` add a device (Linux), `dcx connect` and `dcx disconnect` connect one, and `dcx shortcut` does what the app's shortcuts do, on desktops that offer apps none |
 | Linux | Tested on real hardware (WH-1000XM4, Galaxy Buds Pro) on Ubuntu 26.04 with GNOME on Wayland |
 | Windows and macOS | Ready to try, not yet tested on real hardware. Devices on an RFCOMM link work there (Sony, Galaxy Buds and most others); AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) are Linux only. Adding a device is done in the system's Bluetooth settings, and on Windows Connect and Disconnect work for Bluetooth audio devices only |
@@ -195,6 +195,18 @@ and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and ma
 addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
 OS and date lines, and check every line before sharing a recording.
+
+## Desktop widgets (Linux)
+
+Batteries on your desktop without opening the app: a KDE Plasma 6 widget, a Waybar module, and one plain
+line for Polybar and other bars. All of them run `dcx`, show an unknown battery as a dash and never show an
+old value as current. Install notes: [`docs/widgets.md`](docs/widgets.md). Not yet tried on a real desktop.
+
+```bash
+kpackagetool6 --type Plasma/Applet --install widgets/plasma/package     # KDE Plasma 6
+dcx batteries --watch --passive --json | dcx waybar                                # Waybar
+dcx batteries --watch --passive --json | dcx waybar --plain                        # Polybar and others
+```
 
 ## Running `dc-app` (desktop app)
 

@@ -80,6 +80,17 @@ pub fn beside(headsets: &[HeadsetSnapshot], mut system: Vec<Peripheral>) -> Vec<
     system
 }
 
+/// Whether the batteries of two lists show the same, but for when a value that did not change was read.
+#[must_use]
+pub fn shows_the_same(a: &[HeadsetSnapshot], b: &[HeadsetSnapshot]) -> bool {
+    let undated = |list: &[HeadsetSnapshot]| -> Vec<Peripheral> {
+        list.iter()
+            .map(|h| h.peripheral.clone().undated())
+            .collect()
+    };
+    undated(a) == undated(b)
+}
+
 /// The ids of a kernel entry, as `peripherals::system` makes them of the system's list. Two devices with one
 /// serial number are told apart there by the entry's name, so that form comes first.
 #[cfg(feature = "desktop")]
@@ -209,6 +220,23 @@ impl HeadsetSnapshot {
         }
     }
 
+    /// Its dongle is plugged in and must not be opened: only `level`, what the system reports, is known.
+    /// Whether the headset is on is not, so the link is the dongle's, as in the system's own list.
+    fn not_opened(&mut self, level: Option<BatteryReport>, now: Timestamp) {
+        self.state = HeadsetState::NotReadYet;
+        if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
+            self.peripheral.link = LinkState::Connected { since: now };
+        }
+        self.set_battery(level.map_or_else(
+            || unsupported(crate::json::APP_NOT_RUNNING),
+            |level| battery_reading(Ok(level), now),
+        ));
+        for setting in [&mut self.sidetone, &mut self.power_off] {
+            unknown(setting);
+        }
+        unknown(&mut self.balance);
+    }
+
     /// The headset cannot be read as of `now`: nothing it said before is current any more (rule A2).
     fn is_gone(&mut self, state: HeadsetState, now: Timestamp) {
         self.state = state;
@@ -226,6 +254,13 @@ impl HeadsetSnapshot {
         gone(&mut self.power_off, now);
         gone(&mut self.balance, now);
     }
+}
+
+fn unknown<T>(reading: &mut Reading<T>) {
+    update(reading, |old| match old {
+        Reading::Error(_) | Reading::Value { .. } => Reading::Error(ReadError::NotReadYet),
+        Reading::Unsupported { .. } => old,
+    });
 }
 
 fn gone<T>(reading: &mut Reading<T>, now: Timestamp) {

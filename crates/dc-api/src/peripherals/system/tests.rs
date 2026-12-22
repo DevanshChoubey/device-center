@@ -8,8 +8,8 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use dc_core::Percent;
 use dc_core::peripheral::{Charge, Kind, PeripheralBattery};
+use dc_core::{Freshness, Percent};
 use dc_desktop::power::{Identity, Supply};
 
 use super::*;
@@ -229,7 +229,7 @@ fn a_change_is_read_and_told_and_dropping_ends_the_thread() {
             watched,
             _dropped: dropped,
         })),
-        KEY,
+        || Some(KEY),
         Clock::fixed(at(1_000)),
         Arc::new(move || {
             counter.fetch_add(1, Ordering::SeqCst);

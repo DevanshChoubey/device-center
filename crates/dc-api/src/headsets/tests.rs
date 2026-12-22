@@ -598,6 +598,50 @@ fn a_cloud_three_s_that_is_off() {
 // ---- the service
 
 // Rule D4.
+// `dcx batteries --passive`: a recording with nothing in it fails any question, so the dongle is not
+// opened until it may be, and what was read then is not kept.
+#[test]
+fn a_passive_reader_opens_no_dongle_until_it_may() {
+    let recorded = RecordedHid::parse(NOVA).unwrap();
+    let clock = Clock::fixed(at(0));
+    let bus = Box::new(recorded.clone());
+    let headsets = Headsets::with(bus, [7; 32], clock, Arc::new(|| {}), false).unwrap();
+    let one = || {
+        headsets.listed().wait().unwrap();
+        headsets.snapshots().remove(0)
+    };
+    let needs_app = Reading::Unsupported {
+        reason: crate::json::APP_NOT_RUNNING.to_owned(),
+    };
+    let s = one();
+    assert_eq!(s.battery(), Some(&needs_app));
+    assert_eq!(s.peripheral.link, LinkState::Connected { since: at(0) });
+    let json = crate::json::batteries_without_app(&[], &headsets.peripherals(), None);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let part = &json["devices"][0]["parts"][0]["reading"];
+    assert_eq!(part["error"], "app-not-running");
+
+    recorded.then(&format!("{NOVA}{NOVA_READ}")).unwrap();
+    assert_eq!(one().battery(), Some(&needs_app));
+    assert!(!recorded.finished(), "the dongle was asked");
+    headsets.open_dongles(true);
+    let s = one();
+    assert_eq!(s.battery(), Some(&battery(percent(80), Some(false), 0)));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(1), 0));
+    assert!(recorded.finished());
+
+    headsets.open_dongles(false);
+    let s = one();
+    assert_eq!(s.battery(), Some(&needs_app));
+    assert_eq!(s.sidetone, Reading::Error(ReadError::NotReadYet));
+    // The system's own level needs no dongle.
+    recorded
+        .then(&format!("{NOVA}system Discharging 64\n"))
+        .unwrap();
+    headsets.refresh();
+    assert_eq!(one().battery(), Some(&battery(percent(64), Some(false), 0)));
+}
+
 #[test]
 fn stopping_is_prompt() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));

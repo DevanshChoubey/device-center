@@ -1,16 +1,18 @@
 //! `dcx batteries`: the battery of every wireless device, ours first, then the ones the system
 //! knows (mouse, keyboard, game controller, headset on a dongle).
 
+use std::cell::RefCell;
 use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use dc_api::headsets::{HeadsetSnapshot, Headsets, beside, shows_the_same};
 use dc_api::passive::Passive;
 use dc_api::peripherals::{
     Charge, Kind, Level, Peripheral, PeripheralBattery, SystemBatteries, SystemStatus, SystemView,
 };
-use dc_api::{DeviceSnapshot, json};
+use dc_api::{DeviceSnapshot, Ticket, json};
 use dc_core::{DeviceClass, Freshness, Part, PartReading, ReadError, Reading};
 
 use crate::app::{App, Wake, on_interrupt};
@@ -33,12 +35,44 @@ pub(crate) enum Own {
     Passive(Passive),
 }
 
+/// The headsets with a USB dongle, and whether their dongles may be opened: always, or with `--passive`
+/// only while the app runs.
+pub(crate) struct Dongles {
+    headsets: Headsets,
+    /// Whether they may be opened now, and the answer to the last look.
+    state: RefCell<(bool, Ticket<()>)>,
+}
+
+impl Dongles {
+    /// `open`: whether they may be opened now.
+    pub(crate) fn new(headsets: Headsets, open: bool) -> Self {
+        let state = RefCell::new((open, headsets.listed()));
+        Self { headsets, state }
+    }
+
+    /// Allows opening them, or not.
+    fn open(&self, open: bool) {
+        let mut state = self.state.borrow_mut();
+        if state.0 != open {
+            self.headsets.open_dongles(open);
+            *state = (open, self.headsets.listed());
+        }
+    }
+
+    /// Whether every one has been looked at as it may be now.
+    fn ready(&self) -> bool {
+        self.state.borrow().1.poll().is_some()
+    }
+}
+
 /// Where the batteries are read.
 pub(crate) struct Sources {
     /// Our own devices.
     pub(crate) own: Own,
     /// The system's devices.
     pub(crate) system: SystemBatteries,
+    /// The headsets with a USB dongle; `None` where there are none to look for.
+    pub(crate) headsets: Option<Dongles>,
     /// Whether the devices are replayed: then no system is asked, and nothing is said about it.
     pub(crate) replayed: bool,
     /// Woken by both.
@@ -49,6 +83,7 @@ pub(crate) struct Sources {
 struct Seen {
     own: Vec<DeviceSnapshot>,
     others: Vec<Peripheral>,
+    headsets: Vec<HeadsetSnapshot>,
     view: SystemView,
     /// Whether anything reads our devices: this command or the app.
     read: bool,
@@ -93,10 +128,16 @@ impl Sources {
         } else {
             view.beside_unread(&own)
         };
+        let headsets = self.headsets.as_ref().map_or_else(Vec::new, |dongles| {
+            dongles.open(read);
+            dongles.headsets.snapshots()
+        });
+        let others = beside(&headsets, others);
         Ok(Seen {
             system: (!self.replayed).then(|| view.status()),
             own,
             others,
+            headsets,
             view,
             read,
             problem,
@@ -119,6 +160,16 @@ impl Sources {
         }
     }
 
+    /// Whether the headsets were looked at, once it is known whether the app runs.
+    fn dongles_ready(&self) -> bool {
+        self.headsets.as_ref().is_none_or(|dongles| {
+            if let Own::Passive(passive) = &self.own {
+                dongles.open(passive.devices().from_app);
+            }
+            dongles.ready()
+        })
+    }
+
     /// Waits until the system has answered and `ready` holds for our devices, or a limit.
     fn wait_until(&self, ready: impl Fn(&DeviceSnapshot) -> bool) -> Result<(), Failure> {
         let start = Instant::now();
@@ -126,7 +177,8 @@ impl Sources {
             let waited = start.elapsed();
             let system = self.system.view().status() == SystemStatus::NotReadYet;
             let own = !self.own_ready(&ready)?;
-            if !(system && waited < SYSTEM_LIMIT || own && waited < LIST_LIMIT) {
+            let dongles = !own && !self.dongles_ready();
+            if !((system || dongles) && waited < SYSTEM_LIMIT || own && waited < LIST_LIMIT) {
                 return Ok(());
             }
             self.wake.wait(TICK);
@@ -169,7 +221,7 @@ fn something_to_read(seen: &Seen) -> Result<(), Failure> {
         | SystemStatus::NotOnThisSystem => false,
         SystemStatus::NotReadYet | SystemStatus::Listed | SystemStatus::WithoutService => true,
     };
-    if system || seen.problem.is_none() {
+    if system || seen.problem.is_none() || !seen.headsets.is_empty() {
         Ok(())
     } else {
         Err(Failure::new(1, "No battery can be read."))
@@ -234,9 +286,11 @@ fn follow(sources: &Sources, json: bool) -> Result<u8, Failure> {
         });
         // Our devices without the system's: those change only in when they were read.
         let own_line = seen.json(&[]);
-        let same = last
-            .as_ref()
-            .is_some_and(|(was, own, _)| *own == own_line && was.view.shows_the_same(&seen.view));
+        let same = last.as_ref().is_some_and(|(was, own, _)| {
+            *own == own_line
+                && was.view.shows_the_same(&seen.view)
+                && shows_the_same(&was.headsets, &seen.headsets)
+        });
         if !same {
             let now = seen.blocks();
             if json {
@@ -513,6 +567,49 @@ mod tests {
         assert_eq!(
             changed(Some(&next), &[]),
             ["Desk Mouse is no longer listed."]
+        );
+    }
+    // The kernel's entry of a dongle and the headset itself are one device, whether or not the dongle
+    // may be opened. derived-upstream: the frames of docs/headset-id-audit.md, "Frames": 80 %.
+    #[test]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "a recording that does not start must stop the test"
+    )]
+    fn a_headset_dongle_is_listed_once() {
+        let headsets = Headsets::replay(
+            "dongle 1038 227e\nentry x 4087-00\nout 00 b0\nin b0 03 50 03 64 3c 00 00 00 00\n\
+             out 00 20\nin 20 07 01 00\nout 00 a0\nin a0 1e 03 00\n",
+            [0; 32],
+            dc_core::Clock::fixed(Timestamp::from_millis(0)),
+            Arc::new(|| {}),
+        )
+        .unwrap();
+        let mut entry = peripheral(1, "Arctis Nova 7", at(percent(79), None, 0));
+        entry.id = dc_api::peripherals::peripheral_id(
+            &[0; 32],
+            dc_api::peripherals::Source::System,
+            b"serial 4087-00",
+        );
+        let mouse = peripheral(2, "Desk Mouse", at(percent(62), None, 0));
+        let devices = vec![(None, entry), (None, mouse)];
+        let system = SystemBatteries::showing(SystemView::made_up(SystemStatus::Listed, devices));
+        let sources = Sources {
+            own: Own::App(Err(Failure::new(1, "no Bluetooth"))),
+            system,
+            headsets: Some(Dongles::new(headsets, true)),
+            replayed: false,
+            wake: Arc::default(),
+        };
+        sources.wait_until(|_| true).unwrap();
+        let seen = sources.see().unwrap();
+        let blocks = seen.blocks();
+        let names: Vec<&str> = blocks.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["Desk Mouse", "SteelSeries Arctis Nova 7 Gen 2"]);
+        assert!(
+            blocks[1].lines[0].text.contains("80%"),
+            "{}",
+            blocks[1].lines[0].text
         );
     }
 }

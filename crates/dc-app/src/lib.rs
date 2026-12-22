@@ -53,6 +53,7 @@ use crate::theme::tokens::{Material, ThemeMode, palette};
 use crate::window::Chrome;
 use dc_api::desktop::shortcuts::MainKeys;
 use dc_api::desktop::tray::MainTray;
+use dc_api::peripherals::SystemBatteries;
 
 /// The core a window draws: its own (tests), or the app's, lent for the window's life.
 enum CoreSlot<'a> {
@@ -500,6 +501,15 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
     (hub, host, keys)
 }
 
+/// The other wireless devices the system lists, read on a thread of their own (the key file too). A
+/// replay runs beside the app and lists none.
+fn system_batteries(args: &Args, clock: Clock, waker: &Waker) -> SystemBatteries {
+    if args.is_replay() {
+        return SystemBatteries::none();
+    }
+    SystemBatteries::start_keyed(id_key, clock, waker.repaint())
+}
+
 /// The key the device manager names devices with, so the headset microphones, the headset codecs
 /// and the default output carry the same ids. Without it (no data directory) there are none: the
 /// Microphone page and the codec say they are not available, a shortcut press finds its target
@@ -574,7 +584,9 @@ pub fn run(args: &Args) -> eframe::Result {
     let tz = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
     let (hub, mut tray_host, mut keys_host) = system_desktop(args, &waker);
     let clock_of_headsets = clock.clone();
+    let batteries = system_batteries(args, clock.clone(), &waker);
     let mut core = AppCore::new(boot, clock, tz)
+        .with_batteries(batteries)
         .with_prefs(stored, dir)
         .with_kept_last(kept)
         .with_bluetooth(bluetooth_settings::Detection::start())

@@ -121,6 +121,21 @@ impl Peripheral {
         self
     }
 
+    /// The device without when its current values were read, to compare what two lists show.
+    pub(crate) fn undated(mut self) -> Self {
+        for battery in &mut self.batteries {
+            if let Reading::Value { freshness, .. } = &mut battery.reading {
+                *freshness = match *freshness {
+                    Freshness::Live { .. } | Freshness::Snapshot { .. } => Freshness::Snapshot {
+                        read_at: Timestamp::from_millis(0),
+                    },
+                    Freshness::Stale { since } => Freshness::Stale { since },
+                };
+            }
+        }
+        self
+    }
+
     /// Whether any battery has a value that is current.
     #[must_use]
     pub fn has_current_value(&self) -> bool {

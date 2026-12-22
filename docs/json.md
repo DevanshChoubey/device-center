@@ -77,6 +77,11 @@ The `value` of a battery has **either** `percent` (0 to 100) **or** `level`, and
 percentage, and none should be made up from it. A battery whose level is not known is an `error`
 (`not-reported`), never 0.
 
+The Linux driver of a PlayStation controller starts at 100% until the controller's first report. Its charging state is
+unknown until then, and a level with an unknown charging state is `not-reported`. If the system passes that 100% on with
+a charging state, it looks the same as a real one, so 100% just after the controller connects may be wrong. Not
+tested on hardware.
+
 `system` beside `devices` says whether the system's list of other devices could be read: `state`, and a `message` for people
 unless the list is complete. It is left out with `--replay`. States can be added; take one you do not know as "not complete".
 
@@ -103,8 +108,11 @@ For a program that runs all the time beside the app, such as a widget. `dcx batt
 - While Device Center runs, the devices are the app's, as without `--passive`.
 - While it does not, a device of ours has only what the system knows: its link, and a battery the system itself reports, as the
   part `single`, beside the parts the model has. What only the app can read is the error `app-not-running`; no old value is shown.
+- A headset on a USB dongle (`source` `headset-dongle`) is asked over its dongle only while Device Center runs. While it does not, the
+  dongle is not opened: the headset has the level the system itself reports, or the error `app-not-running`, and its `link` is
+  the dongle's.
 - With `--watch` it goes over by itself when the app starts and when it closes. The stream does not end, and a device keeps
-  its `id`. On Linux it sleeps until the app's socket or a battery changes; on Windows and macOS it looks for the app every 30 seconds.
+  its `id`. On Linux it sleeps until the app's socket or a battery changes, and looks for dongles once a minute; on Windows and macOS it looks for the app every 30 seconds.
 
 ```json
 { "part": "left", "reading": { "state": "error", "error": "app-not-running", "message": "only Device Center can read this, and it is not running" } }

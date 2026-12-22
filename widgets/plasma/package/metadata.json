@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "io.github.DevanshChoubey.device_center.widget",
+        "Name": "Device Center batteries",
+        "Description": "Batteries of your headphones and other devices, and your headphones' noise mode",
+        "Icon": "audio-headphones",
+        "Category": "System Information",
+        "License": "AGPL-3.0-or-later",
+        "Version": "0.1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

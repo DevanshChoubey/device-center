@@ -21,6 +21,7 @@
 // Task 3 is the only writer of this file. `galaxy` is Task 16's (`plan_of` for the Galaxy state ids)
 // and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
 pub mod add;
+pub mod batteries;
 mod galaxy;
 pub mod window;
 
@@ -821,6 +822,12 @@ impl Rig {
     pub fn use_headsets(&mut self, hub: dc_app::headsets::HeadsetHub) {
         self.harness.state_mut().core_mut().headsets = hub;
         self.harness.ctx.request_repaint();
+        self.settle_spinning();
+    }
+
+    /// Puts `batteries` in place of the system's list of wireless devices and draws until idle.
+    pub fn use_batteries(&mut self, batteries: dc_api::peripherals::SystemBatteries) {
+        self.harness.state_mut().core_mut().use_batteries(batteries);
         self.settle_spinning();
     }
 
