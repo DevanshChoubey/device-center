@@ -81,7 +81,8 @@ fn writes(remote: &Remote) -> Vec<MicCommand> {
             | Command::Players(_)
             | Command::Codec(_)
             | Command::Shortcuts(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .collect()
 }

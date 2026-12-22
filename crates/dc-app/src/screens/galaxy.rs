@@ -162,6 +162,7 @@ fn loading_page(
         modes_loading(ui, count, false, pal);
     });
     group_title(ui, "More", pal);
+    let mut go = None;
     group(ui, pal, |ui| {
         for (page, icon, color, title) in [
             (SubPage::GalaxyNoise, Icon::Nc, NOISE_COLOR, "Noise Control"),
@@ -190,11 +191,12 @@ fn loading_page(
             let width = more_row_width(page);
             row_loading(ui, svgs, &spec, RowLoading::Sub(width), pal);
         }
+        go = super::soundfix::more_row(ui, core, device, svgs, pal);
     });
     super::galaxy_sub::gs_about(ui, device, true, svgs, pal);
     let gone = forget(ui, core, device, svgs, pal);
     footnote_of(ui, "Changes are off until the earbuds answer.", pal);
-    gone
+    go.or(gone)
 }
 
 /// The modes of a Galaxy model, for the strip placeholder before they are known.
@@ -463,6 +465,10 @@ fn more(
     let mut go = None;
     group(ui, pal, |ui| {
         for r in &view.more {
+            // Before Microphone (mock `fRows`).
+            if r.page == crate::route::SubPage::Microphone {
+                go = super::soundfix::more_row(ui, core, device, svgs, pal).or(go.take());
+            }
             let (icon, color) = match r.page {
                 crate::route::SubPage::GalaxyNoise => (Icon::Nc, NOISE_COLOR),
                 crate::route::SubPage::GalaxySound => (Icon::Sound, SOUND_COLOR),
@@ -473,6 +479,8 @@ fn more(
                     (Icon::Microphone, super::headphones::MIC_COLOR)
                 }
                 crate::route::SubPage::Connection => (Icon::Link, pal.accent),
+                // Never in this list: `screens::soundfix::more_row` draws that row below.
+                crate::route::SubPage::SoundCorrection => continue,
                 crate::route::SubPage::About
                 | crate::route::SubPage::Sound
                 | crate::route::SubPage::Controls
@@ -488,7 +496,8 @@ fn more(
                     codec_sub = core.codec_row_sub(device);
                     &codec_sub
                 }
-                crate::route::SubPage::GalaxyNoise
+                crate::route::SubPage::SoundCorrection
+                | crate::route::SubPage::GalaxyNoise
                 | crate::route::SubPage::GalaxySound
                 | crate::route::SubPage::GalaxyAmbient
                 | crate::route::SubPage::GalaxyControls

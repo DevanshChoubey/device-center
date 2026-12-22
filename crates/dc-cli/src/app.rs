@@ -288,6 +288,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Headset { .. }
+        | Command::Soundfix { .. }
         | Command::Record { .. }
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,

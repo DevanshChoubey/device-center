@@ -1154,6 +1154,7 @@ dependencies = [
  "dc-desktop-windows",
  "ksni",
  "notify-rust",
+ "proptest",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

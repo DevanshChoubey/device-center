@@ -146,10 +146,14 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
                 .flat_map(|g| g.all().map(|(_, _, r)| freshness_of(r)).collect::<Vec<_>>())
                 .collect()
         }
-        // The microphone and the codec are read from this computer's sound system, not from
+        // The microphone, the codec and sound correction are read from this computer's sound system, not from
         // the device; Touch Controls on a link that is not connected draws no value.
         Scope::Sub(
-            SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch | SubPage::OppoTouch,
+            SubPage::Microphone
+            | SubPage::SoundCorrection
+            | SubPage::Connection
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch,
         ) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
@@ -229,6 +233,7 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Controls
             | SubPage::Battery
             | SubPage::Microphone
+            | SubPage::SoundCorrection
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch,

@@ -65,7 +65,8 @@ fn pause_request(commands: &[Command]) -> Option<u64> {
         | Command::Mic(_)
         | Command::Codec(_)
         | Command::Shortcuts(_)
-        | Command::Output { .. } => None,
+        | Command::Output { .. }
+        | Command::SoundFix(_) => None,
     })
 }
 
@@ -81,7 +82,8 @@ fn notices(commands: &[Command]) -> Vec<Notice> {
             | Command::Mic(_)
             | Command::Codec(_)
             | Command::Shortcuts(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .collect()
 }
@@ -98,7 +100,8 @@ fn players(commands: &[Command]) -> Vec<PlayerCommand> {
             | Command::Mic(_)
             | Command::Codec(_)
             | Command::Shortcuts(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .collect()
 }

@@ -54,6 +54,7 @@ mod render_vivo;
 mod render_xiaomi;
 mod select;
 mod shortcut;
+mod soundfix;
 mod widget;
 
 use std::fmt::Write as _;
@@ -189,6 +190,10 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if let Command::Batteries { watch, passive } = &cli.command {
         return batteries(cli, *watch, *passive);
     }
+    // The sound system only: no device manager, no Bluetooth.
+    if let Command::Soundfix { command } = &cli.command {
+        return soundfix::run(command, replayed(cli));
+    }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
         Command::List => list(&app, cli.json),
@@ -206,6 +211,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Batteries { .. } | Command::Headset { .. } => Ok(0),
         Command::Waybar { plain } => return widget::waybar(*plain),
         Command::Widget { after } => return widget::widget(after),
+        Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };
@@ -226,6 +232,7 @@ fn has_json(command: &Command) -> bool {
         | Command::Pair { .. }
         | Command::Shortcut { .. }
         | Command::Headset { .. }
+        | Command::Soundfix { .. }
         | Command::Record { .. }
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,

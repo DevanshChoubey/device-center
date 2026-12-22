@@ -19,6 +19,7 @@ use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::headset::HeadsetCommand;
 use crate::oppo::OppoChange;
+use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, NcCycle, PowerOffTime, Speak2ChatSensitivity,
@@ -132,6 +133,13 @@ pub(crate) enum Command {
     Headset {
         #[command(subcommand)]
         command: HeadsetCommand,
+    },
+    /// Sound correction for the headphones from an AutoEq-style profile, done by this computer
+    /// (Linux).
+    Soundfix {
+        /// What to do.
+        #[command(subcommand)]
+        command: SoundfixCommand,
     },
     /// Like watch, and write every frame in both directions to a fixture file.
     Record {

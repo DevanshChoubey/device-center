@@ -23,6 +23,9 @@ Nothing in this section was checked on a real device by us.
 - `dcx batteries --passive`: never opens a Bluetooth link, for a program that runs all the time beside the app.
 - Desktop widgets for Linux: a KDE Plasma 6 widget, a Waybar module, and a plain line for other bars
   ([docs/widgets.md](docs/widgets.md)). Not tried in Plasma, Waybar or Polybar yet.
+- Linux: sound correction for Bluetooth headphones and earbuds from a ParametricEQ.txt file you import, in the app and
+  in `dcx soundfix`. This computer does it; it is not a setting of the headphones. Needs PipeWire with WirePlumber 0.5
+  or newer. Not tested on hardware.
 
 ### Changed
 

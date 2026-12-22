@@ -100,6 +100,7 @@ pub mod settings_keys;
 pub mod shell;
 mod sidebar;
 pub mod sony_touch;
+pub mod soundfix;
 pub mod sub;
 pub mod tray;
 
@@ -146,6 +147,12 @@ pub enum Intent {
     SetEar(crate::prefs::EarPrefs),
     /// Mute microphone or Keep music quality of a headset: the sound system confirms.
     SetMic(DeviceId, crate::view::microphone::Control, bool),
+    /// Turn sound correction on or off: this computer does it.
+    SetSoundFix(DeviceId, bool),
+    /// Choose a profile file to import (the desktop's file chooser).
+    ImportProfile(DeviceId),
+    /// "Change…": use another imported profile.
+    UseProfile(DeviceId, String),
     /// Switch the codec of a headset (a chip, or "Try again"): the sound system confirms.
     SwitchCodec(DeviceId, dc_api::desktop::codec::Offer),
     /// "Show" on a device's Address row: the address is shown at once, until its page is left

@@ -382,6 +382,9 @@ impl AppCore {
             // The microphone is read again while a page or the tray shows it.
             repaint_after = repaint_after.min(every);
         }
+        if self.soundfix_shown().is_some() {
+            repaint_after = repaint_after.min(crate::desktop::soundfix::READ_EVERY);
+        }
         if self.codec_shown().is_some() {
             // The codec is read again while a page shows it.
             repaint_after = repaint_after.min(crate::desktop::codec::READ_EVERY);
@@ -402,6 +405,9 @@ impl AppCore {
         changed |= self.handle_tray_clicks();
         if let Some(every) = self.mic_read_every() {
             changed |= self.desktop.want_mic(now, every);
+        }
+        if let Some(id) = self.soundfix_shown() {
+            changed |= self.desktop.want_soundfix(id, now);
         }
         if self.codec_shown().is_some() {
             changed |= self
@@ -689,6 +695,27 @@ impl AppCore {
             .map(|d| d.id)
     }
 
+    /// The device whose page shows its sound correction now (its device page, with the row, or
+    /// its Sound correction page), connected or not: it may be on and waiting for the headphones.
+    fn soundfix_shown(&self) -> Option<DeviceId> {
+        if self.window == OnScreen::Away {
+            return None;
+        }
+        let id = match self.route {
+            Route::Device(id) | Route::Sub(id, SubPage::SoundCorrection) => id,
+            Route::Sub(_, _)
+            | Route::Home
+            | Route::Batteries
+            | Route::Settings
+            | Route::AddDevice => return None,
+        };
+        self.devices
+            .iter()
+            .find(|d| d.id == id)
+            .filter(|d| crate::view::soundfix::has_row(d))
+            .map(|d| d.id)
+    }
+
     /// How often the microphone is read now: while the window is shown on a page that shows it,
     /// or while the tray is shown with a connected headset that has the microphone line; `None`
     /// otherwise (the reads stop).
@@ -738,6 +765,42 @@ impl AppCore {
     /// The line of the Microphone row of `device`'s page.
     pub fn mic_row_sub(&self, device: &DeviceSnapshot) -> &'static str {
         crate::view::microphone::row_sub(device, self.desktop.mic_state(device.id, Instant::now()))
+    }
+
+    /// The Sound correction page of `device`.
+    pub fn soundfix_page(&self, device: &DeviceSnapshot) -> crate::view::soundfix::Page {
+        crate::view::soundfix::page(
+            device,
+            self.desktop.soundfix_state(device.id, Instant::now()),
+        )
+    }
+
+    /// The line of the Sound correction row of `device`'s page.
+    pub fn soundfix_row_sub(&self, device: &DeviceSnapshot) -> &'static str {
+        crate::view::soundfix::row_sub(
+            device,
+            self.desktop.soundfix_state(device.id, Instant::now()),
+        )
+    }
+
+    /// Whether a sound correction change waits (its line's spinner turns).
+    pub fn soundfix_write_pending(&self) -> bool {
+        self.desktop.soundfix_write_pending()
+    }
+
+    /// The Sound correction switch.
+    pub(crate) fn set_soundfix(&mut self, device: DeviceId, on: bool) {
+        self.desktop.set_soundfix(device, on);
+    }
+
+    /// "Choose file…".
+    pub(crate) fn import_profile(&mut self, device: DeviceId) {
+        self.desktop.import_profile(device);
+    }
+
+    /// A profile picked under "Change…".
+    pub(crate) fn use_profile(&mut self, device: DeviceId, name: String) {
+        self.desktop.use_profile(device, name);
     }
 
     /// The Connection page's "Sound codec" group of `device`.

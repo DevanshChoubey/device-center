@@ -35,7 +35,8 @@ fn sent_requests(remote: &fake::Remote) -> Vec<ShortcutRequest> {
             | Command::Players(_)
             | Command::Mic(_)
             | Command::Codec(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .collect()
 }
@@ -302,6 +303,7 @@ fn output_request(remote: &fake::Remote) -> u64 {
             | Command::HideTray
             | Command::SetLogin(_)
             | Command::Players(_)
+            | Command::SoundFix(_)
             | Command::Mic(_)
             | Command::Codec(_)
             | Command::Shortcuts(_) => None,

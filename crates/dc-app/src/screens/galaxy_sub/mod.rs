@@ -53,6 +53,11 @@ pub fn show(
         .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
     let open = stop.or(open);
     bluetooth_error(ui, core, svgs, pal);
+    // Sound correction is this computer's: a state that replaces the device's settings does not
+    // replace it.
+    if page == SubPage::SoundCorrection {
+        return open.or(crate::screens::soundfix::show(ui, core, device, svgs, pal));
+    }
     if gs_about(ui, device, false, svgs, pal) {
         return open;
     }
@@ -73,6 +78,7 @@ pub fn show(
         SubPage::Sound
         | SubPage::Controls
         | SubPage::Battery
+        | SubPage::SoundCorrection
         | SubPage::SonyTouch
         | SubPage::OppoTouch => None,
     };

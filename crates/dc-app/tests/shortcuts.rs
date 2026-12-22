@@ -49,7 +49,8 @@ fn sets(remote: &dc_api::desktop::fake::Remote) -> Vec<ShortcutRequest> {
             | Command::Players(_)
             | Command::Mic(_)
             | Command::Codec(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .collect()
 }
@@ -68,7 +69,8 @@ fn chooses(remote: &dc_api::desktop::fake::Remote) -> Vec<u64> {
             | Command::Players(_)
             | Command::Mic(_)
             | Command::Codec(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .collect()
 }
