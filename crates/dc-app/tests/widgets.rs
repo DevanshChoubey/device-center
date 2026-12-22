@@ -2440,6 +2440,7 @@ fn part(label: &str, percent: Option<u8>, charging: bool, level: Level) -> Batte
     BatteryView {
         label: label.to_owned(),
         percent,
+        word: None,
         charging,
         level,
         note,

@@ -134,7 +134,7 @@ fn touch_rows(
         }
     }
     // A refusal offers no "Try again", so nothing comes back.
-    write_line(ui, &chips.refused, None, pal);
+    write_line::<Setting>(ui, &chips.refused, None, pal);
     write
 }
 
@@ -258,12 +258,12 @@ pub(crate) fn note_line(ui: &mut Ui, text: &str, pal: &Palette) {
 
 /// The line about a write inside the card (`fmsg`): waiting, not confirmed with "Try again", or
 /// refused. Returns what "Try again" sends when it was clicked.
-pub(crate) fn write_line(
+pub(crate) fn write_line<S: Copy>(
     ui: &mut Ui,
     line: &WriteLine,
-    retry: Option<&Setting>,
+    retry: Option<&S>,
     pal: &Palette,
-) -> Option<Setting> {
+) -> Option<S> {
     let (text, error, spinning, button) = match line {
         WriteLine::None => return None,
         WriteLine::Waiting(text) => (text, false, true, Retry::None),

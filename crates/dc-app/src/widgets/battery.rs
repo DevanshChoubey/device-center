@@ -22,7 +22,7 @@ use crate::theme::size::{
     MB_CAP_TOP, MB_CAP_WIDTH, MB_FILL_RADIUS, MB_GAP, MB_ITEM_GAP, MB_MARGIN_TOP, MB_ROW_GAP,
 };
 use crate::theme::text::{
-    BATT_LABEL, BATT_NUM, BATT_NUM_UNIT, MINIBATT, MINIBATT_BOLD, MINIBATT_BOLD_STALE,
+    BATT_LABEL, BATT_NUM, BATT_NUM_UNIT, BATT_WORD, MINIBATT, MINIBATT_BOLD, MINIBATT_BOLD_STALE,
 };
 use crate::theme::tokens::Palette;
 use crate::view::device::{BatteryView, Level};
@@ -53,6 +53,9 @@ fn mini_name(part: &BatteryView, several: bool) -> String {
     } else {
         "Battery"
     };
+    if let Some(word) = part.word {
+        return format!("{who}: {}", word.to_lowercase());
+    }
     match part.percent {
         Some(percent) => format!("{who} {percent}%"),
         None if several => format!("{who} battery not reported"),
@@ -62,12 +65,29 @@ fn mini_name(part: &BatteryView, several: bool) -> String {
 
 /// The accessible text of a part: its label, the charge or a dash, and the note.
 fn spoken(part: &BatteryView) -> String {
-    let value = part
-        .percent
-        .map_or_else(|| "—".to_owned(), |p| format!("{p}%"));
+    let value = match (part.percent, part.word) {
+        (Some(percent), _) => format!("{percent}%"),
+        (None, Some(word)) => word.to_owned(),
+        (None, None) => "—".to_owned(),
+    };
     match &part.note {
         Some(note) => format!("{} {value} · {note}", part.label),
         None => format!("{} {value}", part.label),
+    }
+}
+
+/// Whether no level is known, neither a percentage nor a word.
+fn unknown(part: &BatteryView) -> bool {
+    part.percent.is_none() && part.word.is_none()
+}
+
+/// What is between the numeral and the label: the bar and its margins, or nothing where every level is
+/// a word, which has no bar.
+fn bar_room(parts: &[BatteryView]) -> f32 {
+    if parts.iter().all(|p| p.word.is_some()) {
+        0.0
+    } else {
+        BATT_BAR_MARGIN_TOP + BATT_BAR_HEIGHT + BATT_BAR_MARGIN_BOTTOM
     }
 }
 
@@ -86,14 +106,19 @@ struct Column {
 fn measure(ui: &Ui, part: &BatteryView, loading: bool, width: f32, pal: &Palette) -> Column {
     let ink = if part.level == Level::Old {
         pal.text_2a
-    } else if part.percent.is_none() {
+    } else if part.word.is_some() && part.level == Level::Low {
+        // `.word-low`, the colour of a low word on the Batteries page.
+        pal.red_text
+    } else if unknown(part) {
         pal.text_3a
     } else {
         pal.text
     };
-    let number = part
-        .percent
-        .map_or_else(|| "—".to_owned(), |p| p.to_string());
+    let (number, spec) = match (part.percent, part.word) {
+        (Some(percent), _) => (percent.to_string(), BATT_NUM),
+        (None, Some(word)) => (word.to_owned(), BATT_WORD),
+        (None, None) => ("—".to_owned(), BATT_NUM),
+    };
     // A part being read keeps its name; the words after it are the skeleton's (mock :679).
     let label = match (&part.note, loading) {
         (Some(note), false) => format!("{} · {note}", part.label),
@@ -101,14 +126,14 @@ fn measure(ui: &Ui, part: &BatteryView, loading: bool, width: f32, pal: &Palette
     };
     // An unknown part is spelled out on one line, "Case · not reported" (NOTES.md, unknown parts):
     // the label is not wrapped to the column, the row reflows to make room for it instead.
-    let width = if part.percent.is_none() && !loading {
+    let width = if unknown(part) && !loading {
         f32::INFINITY
     } else {
         width
     };
-    let numeral = galley(ui, &number, BATT_NUM, ink, f32::INFINITY);
+    let numeral = galley(ui, &number, spec, ink, f32::INFINITY);
     Column {
-        lift: half_leading_lift(ui, &number, BATT_NUM, &numeral),
+        lift: half_leading_lift(ui, &number, spec, &numeral),
         number: numeral,
         unit: part
             .percent
@@ -169,11 +194,7 @@ pub fn batteries_with(
         .map(|c| c.number.size().y)
         .fold(0.0, f32::max);
     let label_height = columns.iter().map(|c| c.label.size().y).fold(0.0, f32::max);
-    let height = number_height
-        + BATT_BAR_MARGIN_TOP
-        + BATT_BAR_HEIGHT
-        + BATT_BAR_MARGIN_BOTTOM
-        + label_height;
+    let height = number_height + bar_room(parts) + label_height;
     let rows = parts.len().div_ceil(per_row);
     let across = count(per_row.min(parts.len()));
     let (area, _) = ui.allocate_exact_size(
@@ -239,7 +260,7 @@ fn column_width(available: f32, per_row: usize) -> f32 {
 /// The width the one-line label of an unknown part needs; nothing for a part with a value, whose
 /// label may wrap as the mock's does.
 fn spelled_width(part: &BatteryView, column: &Column) -> f32 {
-    if part.percent.is_none() {
+    if unknown(part) {
         column.label.size().x
     } else {
         0.0
@@ -290,6 +311,11 @@ fn paint_column(
             pal.green,
             Rect::from_center_size(center, square(BATT_BOLT)),
         );
+    }
+    if part.word.is_some() {
+        let at = pos2(rect.left(), rect.top() + number_height);
+        ui.painter().galley(at, column.label, pal.text_2a);
+        return;
     }
     let bar = Rect::from_min_size(
         pos2(
@@ -552,6 +578,19 @@ fn mini_text(
     pal: &Palette,
 ) -> (Option<Arc<Galley>>, Arc<Galley>) {
     let letter: String = part.label.chars().take(1).collect();
+    let (spec, ink) = if stale || part.level == Level::Old {
+        (MINIBATT_BOLD_STALE, pal.text_2a)
+    } else {
+        (MINIBATT_BOLD, pal.text)
+    };
+    if let Some(word) = part.word {
+        // `Battery <strong>low</strong>`, `gap: 5px` between them.
+        let who = if several { &letter } else { "Battery" };
+        return (
+            Some(galley(ui, who, MINIBATT, pal.text_2a, f32::INFINITY)),
+            galley(ui, &word.to_lowercase(), spec, ink, f32::INFINITY),
+        );
+    }
     let Some(percent) = part.percent else {
         // `${label[0]} —` is one text node.
         let text = if several {
@@ -563,11 +602,6 @@ fn mini_text(
             None,
             galley(ui, &text, MINIBATT, pal.text_2a, f32::INFINITY),
         );
-    };
-    let (spec, ink) = if stale || part.level == Level::Old {
-        (MINIBATT_BOLD_STALE, pal.text_2a)
-    } else {
-        (MINIBATT_BOLD, pal.text)
     };
     // `${label[0]} ` then `<strong>`: two flex items (the space is dropped).
     (

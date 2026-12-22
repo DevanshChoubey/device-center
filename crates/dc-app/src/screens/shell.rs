@@ -16,7 +16,7 @@ use super::bar::{Bar, bar_of, main_bar};
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub,
-    headphones, home, settings, sub,
+    headphones, headset, home, settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
@@ -59,7 +59,12 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         pos2(window.min.x + column, window.max.y - SIDEBAR_MARGIN_BOTTOM),
     );
     let main_rect = Rect::from_min_max(pos2(window.min.x + column, window.min.y), window.max);
-    let nav = nav::nav(core.devices(), &Now { at, tz }).with_find_notes(|id| core.find_note(id));
+    let nav = {
+        let now = Now { at, tz };
+        nav::nav(core.devices(), &now)
+            .with_headsets(core.headsets.list(), &now)
+            .with_find_notes(|id| core.find_note(id))
+    };
     let route = *core.route();
     // Under every control, so a control wins where they overlap.
     chrome::drag_region(ui, window, chrome);
@@ -132,6 +137,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             // The device's answer comes through the snapshot; a refusal is not woken by one, so
             // draw again to show it.
             core.request_write(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::WriteHeadset(id, setting)) => {
+            core.headsets.request(id, setting);
             ui.ctx().request_repaint();
             None
         }
@@ -235,6 +245,7 @@ fn back_of(route: Route) -> Route {
 /// has nothing to show: go Home rather than draw a device by a guessed name (gap G30).
 fn leave_a_device_that_is_gone(core: &mut AppCore) {
     let id = match *core.route() {
+        Route::Device(id) if core.headsets.get(id).is_some() => return,
         Route::Device(id) | Route::Sub(id, _) => id,
         Route::Home | Route::Settings | Route::AddDevice => return,
     };
@@ -491,6 +502,9 @@ fn screen(
         Route::Home => home::show(ui, core, svgs, pal),
         // A device that is not listed has no page (`leave_a_device_that_is_gone` sends the
         // window Home); nothing is drawn rather than a guess.
+        Route::Device(id) if let Some(headset) = core.headsets.get(id) => {
+            headset::show(ui, core, headset, svgs, pal)
+        }
         Route::Device(id) => device(core, id).and_then(|d| {
             if is_galaxy(d) {
                 galaxy::show(ui, core, d, svgs, pal)

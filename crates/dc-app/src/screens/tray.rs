@@ -431,6 +431,7 @@ fn placeholder(pal: &Palette) -> Card {
         loading: false,
         standing: Standing::NotConnected,
         request: None,
+        via: crate::view::home::Via::Bluetooth,
     }
 }
 

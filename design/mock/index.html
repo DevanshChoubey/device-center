@@ -579,7 +579,7 @@ body[data-motion="reduced"].has-sk { animation: none; }
 .f-toast { width: 340px; background: var(--window); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; backdrop-filter: blur(50px) saturate(1.8); -webkit-backdrop-filter: blur(50px) saturate(1.8); line-height: 1.4; }
 .f-toast .row-icon { margin-top: 2px; }
 .f-toast small { display: block; font-size: 11px; color: var(--text-2a); }
-.batt-num.word-low { color: var(--red); }
+.batt-num.word-low { color: var(--red-text); }
 .f-toast b { display: block; font-weight: 600; }
 .f-menu { width: 300px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; font-size: 13px; }
 .f-menu div { padding: 6px 10px 6px 26px; border-radius: 6px; display: flex; justify-content: space-between; gap: 12px; position: relative; }
@@ -822,7 +822,7 @@ function view(id) {
   if (FX() && KIT.pages[id]) d.link = fv("kit.link", d.link);
   if (d.dongle && FX()) {
     const x = fv("kit.dongle", "");
-    if (x === "offnew" || x === "noanswer" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "noanswer" ? "no answer" : "not connected"; }); }
+    if (x === "offnew" || x === "noanswer" || x === "failed" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "failed" ? "not read" : x === "noanswer" ? "no answer" : "not connected"; }); }
     if (fv("kit.state") === "reading") d.parts.forEach(p => { p.pct = null; p.word = null; p.note = "not read yet"; });
   }
   if (FX()) fView(d);
@@ -834,6 +834,7 @@ function freshness(d, short) {
     const x = fv("kit.dongle", ""), F = (c, t) => `<span class="fresh ${c}"><i></i>${t}</span>`;
     if (x === "noaccess") return F(isLiveish(d) ? "" : "off", "No access to the dongle");
     if (x === "noanswer") return F("off", "No answer");
+    if (x === "failed") return F("off", "Not readable");
     if (x === "offnew") return F("off", short ? "Off" : "Off · nothing read yet");
     if (x === "unplugged") return F("off", short ? "Dongle unplugged" : "Dongle unplugged · last read 14:29");
     if (x === "off") return F("off", short ? "Off" : "Off · last read 14:29");
@@ -876,7 +877,7 @@ function batteries(d) {
   const stale = !isLiveish(d);
   if (reading(d)) return `<div class="batteries">${d.parts.map(p => `<div class="batt" aria-busy="true"><div class="batt-num">${sk("72%", 34, 10)}</div><div class="batt-bar reading">${sk("100%", 5, 3)}</div><div class="batt-label">${p.label}${vh(" battery: not read yet")}</div></div>`).join("")}</div>`;
   return `<div class="batteries">${d.parts.map(p => {
-    if (p.word) return `<div class="batt ${stale ? "stale" : ""}"><div class="batt-num ${/^(Low|Nearly empty)$/.test(p.word) && !stale ? "word-low" : ""}" style="font-size:26px">${p.word}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div><div class="batt-label">${p.label} · battery</div></div>`;
+    if (p.word) return `<div class="batt ${stale ? "stale" : ""}"><div class="batt-num ${/^(Low|Critical)$/.test(p.word) && !stale ? "word-low" : ""}" style="font-size:26px">${p.word}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div><div class="batt-label">${p.label} · battery</div></div>`;
     const cls = stale ? "old" : p.pct == null ? "" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
     return `<div class="batt ${stale ? "stale" : ""}">
       <div class="batt-num ${p.pct == null ? "unknown" : ""}">${p.pct == null ? "—" : `${p.pct}<small>%</small>`}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div>
@@ -933,8 +934,8 @@ function pageHome() {
   const card = d => `<div class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" role="button" tabindex="0" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
-        <span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
-        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${d.link === "off" || d.link === "stale" ? cBtn(d) : ""}</span></div>`;
+        ${d.dongle ? "" : `<span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>`}
+        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${!d.dongle && (d.link === "off" || d.link === "stale") ? cBtn(d) : ""}</span></div>`;
   if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
     <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
       <h2>Add your headphones or earbuds</h2>
@@ -1155,7 +1156,7 @@ function navHtml() {
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
-    const sub = reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
+    const sub = d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     const plain = String(sub).replace(/<[^>]*>/g, "");
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" title="${d.name} · ${plain}" aria-label="${d.name}, ${plain}" style="--tone:${live ? d.tone : "#7d8293"}">
@@ -2024,10 +2025,10 @@ function pageOppo(d) {
    Whole page: "kit.state": "reading" | "earlier" | "noanswer" | "busy" | "bad"; "kit.link": "stale" (lost) | "off" | "reconnecting";
    "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!".
    dongle: true on a device (G152): a headset with a USB dongle. It is no Bluetooth device, so the page has no
-   Bluetooth Settings button, Disconnect or Forget, and "kit.dongle" says what is wrong: "off" | "offnew" | "noanswer" | "unplugged" |
+   Bluetooth Settings button, Disconnect or Forget, and "kit.dongle" says what is wrong: "off" | "offnew" | "noanswer" | "failed" | "unplugged" |
    "noaccess". A part may have word: "Low" in place of pct, for a headset that reports no percentage. */
 const KIT_FACE = { off: "off", transparency: "ambient", nc: "nc", adaptive: "adaptive", wind: "wind" };
-const DONGLE_NOTE = () => fv("kit.dongle") === "noaccess" ? "Changes are off until Device Center can open the dongle." : fv("kit.dongle") === "noanswer" ? "Changes are off until the headset answers." : fv("kit.dongle") === "unplugged" ? "Changes are off until the dongle is plugged in." : "Changes are off while the headset is off.";
+const DONGLE_NOTE = () => fv("kit.dongle") === "noaccess" ? "Changes are off until Device Center can open the dongle." : ["noanswer", "failed"].includes(fv("kit.dongle")) ? "Changes are off until the headset answers." : fv("kit.dongle") === "unplugged" ? "Changes are off until the dongle is plugged in." : "Changes are off while the headset is off.";
 const kitWord = d => d.dongle ? "headset" : d.cls === "headphones" ? "headphones" : "earbuds";
 /* A reason as a sentence, as view/kit `sentence`: first letter upper-case, unless the first word is a name with its own spelling, and a full stop. */
 const kitSay = t => { if (!t) return t; t = t.replaceAll("device-center", "Device Center"); const w = t.split(/\s/)[0], own = w === "dcx" || /^.+[A-Z0-9]/.test(w), s = own ? t : t[0].toUpperCase() + t.slice(1); return /[.!?…]$/.test(s) ? s : s + "."; };
@@ -2076,6 +2077,7 @@ function dongleBanner(d) {
     case "off": return B("info", I.info, `<b>The headset is off or out of reach.</b>${at} Switch it on; this page fills in when it answers.`);
     case "offnew": return B("info", I.info, "<b>The headset is off or out of reach.</b> Switch it on; this page fills in when it answers.");
     case "noanswer": return B("warn", I.warn, "<b>The headset does not answer.</b> It may be switched off. Its dongle is plugged in.");
+    case "failed": return B("warn", I.warn, "<b>Device Center could not read this headset.</b> The system could not reach the headset's dongle: input/output error. It is tried again every minute.");
     case "unplugged": return B("info", I.info, `<b>The dongle is unplugged.</b>${at} Plug it in again.`);
     case "noaccess": return B("warn", I.warn, `<b>Linux does not let Device Center open this headset's dongle.</b> Unplug the dongle and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-headsets.rules.${isLiveish(d) ? " The battery below is Linux's own reading." : ""}`);
   }

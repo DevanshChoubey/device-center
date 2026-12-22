@@ -1,6 +1,7 @@
 //! The sidebar: the Home badge and one row per device (design/mock/index.html:767-798).
 
 use dc_api::DeviceSnapshot;
+use dc_api::headsets::HeadsetSnapshot;
 use dc_core::DeviceId;
 use egui::Color32;
 
@@ -12,6 +13,7 @@ use super::device::{
 };
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
+use super::headset;
 use super::home::{alerts, device_standing, is_live_for, mode_line, recognised, tone};
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
@@ -50,6 +52,8 @@ pub enum NavSub {
         /// The mode, or why there is none.
         what: String,
     },
+    /// Only the charge, in bold: "72%", the device's own word, or a dash.
+    Battery(String),
     /// An orange line: the link dropped, or the values are old.
     Warn(String),
     /// A line for a device that is not connected: "Last seen …".
@@ -89,6 +93,7 @@ impl NavSub {
                     (Some(shown), format!(" · {what}"))
                 }
             }
+            NavSub::Battery(charge) => (Some(charge.clone()), String::new()),
             NavSub::Warn(text) | NavSub::Seen(text) => (None, text.clone()),
             // The block is drawn where the lead goes (and spoken as "Battery: not read yet").
             NavSub::Reading { what } => (None, format!(" · {what}")),
@@ -140,6 +145,25 @@ impl Nav {
         }
         self
     }
+
+    /// The same sidebar with the headsets with a USB dongle (gap G152), each after the Bluetooth
+    /// devices of its group.
+    #[must_use]
+    pub fn with_headsets(mut self, headsets: &[HeadsetSnapshot], now: &Now) -> Self {
+        let first = self
+            .connected
+            .len()
+            .saturating_add(self.not_connected.len());
+        for (position, s) in (first..).zip(headsets) {
+            let row = headset::nav_item(s, position, now);
+            if headset::is_live(s) {
+                self.connected.push(row);
+            } else {
+                self.not_connected.push(row);
+            }
+        }
+        self
+    }
 }
 
 /// The lowest known part: the one the ring and the status line report.
@@ -160,7 +184,7 @@ fn lowest_current(parts: &[BatteryView]) -> Option<&BatteryView> {
 
 /// design/mock/index.html:767-776: the lowest known part; dashed when none is known; grey when
 /// not live; green, orange at 30% or less, red at 15% or less.
-fn ring(parts: &[BatteryView], live: bool) -> RingView {
+pub(super) fn ring(parts: &[BatteryView], live: bool) -> RingView {
     let Some(part) = lowest(parts) else {
         return RingView {
             percent: None,
@@ -202,6 +226,7 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
         (
             _,
             plain @ (NavSub::Status { .. }
+            | NavSub::Battery(_)
             | NavSub::Warn(_)
             | NavSub::Seen(_)
             | NavSub::Reading { .. }),

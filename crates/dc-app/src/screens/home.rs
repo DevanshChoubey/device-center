@@ -24,7 +24,7 @@ use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH};
 use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::device::{art_for, art_of};
-use crate::view::home::{Alert, AlertKind, Card, CardAction, Group, HomeView, home};
+use crate::view::home::{Alert, AlertKind, Card, CardAction, Group, HomeView, Via, home};
 use crate::view::skeleton::MODE_NOT_READ_YET;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -77,7 +77,9 @@ const ART_LIGHT_BASE: Color32 = Color32::from_rgb(0x10, 0x12, 0x1a);
 /// Draws the screen into the page's column (see [`super`]).
 pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let (at, tz) = core.now();
-    let view = home(core.devices(), &Now { at, tz })
+    let now = Now { at, tz };
+    let view = home(core.devices(), &now)
+        .with_headsets(core.headsets.list(), &now)
         .with_boot_error(core.boot_error().map(str::to_owned))
         .with_link_requests(|id| core.link_request(id))
         .with_find_notes(|id| core.find_note(id));
@@ -365,10 +367,16 @@ fn cards(
         for (slot, (card, main)) in pair.iter().zip(mains).enumerate() {
             let left = strip.left() + (column + CARDS_GAP) * count(slot);
             let rect = Rect::from_min_size(pos2(left, strip.top()), vec2(column, height));
-            let art = devices
-                .iter()
-                .find(|d| d.id == card.id)
-                .map_or_else(|| art_for(None), art_of);
+            let art = devices.iter().find(|d| d.id == card.id).map_or_else(
+                || {
+                    if card.via == Via::Dongle {
+                        Art::Headphones
+                    } else {
+                        art_for(None)
+                    }
+                },
+                art_of,
+            );
             let (response, wanted, open) =
                 draw_card(ui, rect, card, art, (main, settings), svgs, pal);
             if (wanted - main).abs() > 0.5 {
@@ -425,6 +433,8 @@ fn draw_card(
     let top = inner.center().y - main.max(0.0) / 2.0;
     let mut text = ui.new_child(
         UiBuilder::new()
+            // Of its own, or the small batteries of all cards are one widget to assistive tools.
+            .id_salt(("dc-card-text", card.id))
             .max_rect(Rect::from_min_max(
                 pos2(left, top),
                 pos2(inner.right().max(left), top + 1000.0),

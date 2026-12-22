@@ -362,10 +362,15 @@ impl Session<'_> {
         }
         if self.dongle.model.sidetone == Offer::Change {
             if self.dongle.model.family == Family::CloudThreeS {
-                // It says so only when it changes.
-                if let Reading::Error(_) = s.sidetone {
-                    s.sidetone = Reading::Error(ReadError::NotReported);
-                }
+                // It says so only when it changes, so nothing is known of a time it was away either.
+                update(&mut s.sidetone, |old| match old {
+                    Reading::Error(_)
+                    | Reading::Value {
+                        freshness: Freshness::Stale { .. },
+                        ..
+                    } => Reading::Error(ReadError::NotReported),
+                    Reading::Value { .. } | Reading::Unsupported { .. } => old,
+                });
             } else {
                 let answer = talk.sidetone(features);
                 self.settle(&mut s.sidetone, answer, NOT_THERE)?;

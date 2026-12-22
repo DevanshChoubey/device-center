@@ -817,6 +817,13 @@ impl Rig {
         remote
     }
 
+    /// Gives the app these headsets with a USB dongle and draws until idle.
+    pub fn use_headsets(&mut self, hub: dc_app::headsets::HeadsetHub) {
+        self.harness.state_mut().core_mut().headsets = hub;
+        self.harness.ctx.request_repaint();
+        self.settle_spinning();
+    }
+
     /// The desktop of the mock's `settings` scene: a notification service, open at login on, and
     /// the tray icon shown.
     pub fn mock_desktop(&mut self) -> dc_api::desktop::fake::Remote {
@@ -1583,6 +1590,9 @@ impl Rig {
             return true;
         }
         let core = self.harness.state().core();
+        if core.headsets.waiting() {
+            return true;
+        }
         // The Microphone page's "Waiting for the sound system to confirm…" turns while a change
         // waits.
         if core.mic_write_pending() {

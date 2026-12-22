@@ -106,8 +106,11 @@ Rule A5. Only a value the headset gives after the change:
 - Cloud III S: the report it sends when the setting changes. Until it has sent one, its sidetone is "not reported". The two
   commands that would read its sidetone and timer (`16`, `4B`) have one source (H) and are not sent.
 
-The answer to `A0` was seen on two siblings (Nova 5 and Nova 3 Wireless, in A) and is in the maker's specification, but
-no source shows it from a `227E`. No source says that a timer change (`A3`) was timed on a `227E` either. If it stays silent there, a timer change ends as "not confirmed".
+**Open point, Arctis Nova 7 Gen 2 timer.** The answer to `A0` was seen on two siblings (Nova 5 and Nova 3 Wireless, in A) and is in the maker's specification, but
+no source shows it from a `227E`. No source says that a timer change (`A3`) was timed on a `227E` either. If it stays silent there, a timer change ends as
+"not confirmed" with the last confirmed time still shown as that, and the next read shows no time at all; when nothing was ever read, the
+timer cannot be changed. Decided 2026-12-22 by the coordinator: the timer stays, checklist item 6 settles it. Tests:
+`a_timer_whose_read_back_stays_silent_is_not_confirmed` (dc-api) and `..._ends_as_not_confirmed` (dc-app).
 
 ## Battery words
 
@@ -177,5 +180,8 @@ For each headset: model, `lsusb` ids, kernel version, headset firmware, date.
 4. Pull the dongle out: "dongle unplugged".
 5. Sidetone, where offered: change it, hear it change, switch the headset off and on, and look whether it was kept.
 6. Power-off timer, where offered: set the shortest, leave the headset silent, and time it.
+   On an Arctis Nova 7 Gen 2 also note whether the current time is shown at all, and whether a change ends as confirmed.
 7. Balance: turn the dial, `dcx headset status` again.
 8. Sound and microphone keep working while the headset is read and changed.
+9. The app: the headset is in the sidebar and on Home, its page says the same as `dcx headset status`, and a change made on the page is
+   heard on the headset.

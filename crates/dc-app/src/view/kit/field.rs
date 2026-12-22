@@ -157,24 +157,29 @@ impl<T> Field<T> {
                 NOT_CONNECTED.to_owned()
             }
             Reading::Value { .. } => format!("{name} did not report this setting."),
-            Reading::Error(error) => match error {
-                // Past the session's reply wait the device has not answered (`view::skeleton`).
-                ReadError::NotReadYet | ReadError::NoReply | ReadError::LinkDropped => {
-                    format!("{name} did not answer.")
-                }
-                ReadError::ControlChannelBusy => BUSY.to_owned(),
-                ReadError::HeldBySystem => HELD.to_owned(),
-                ReadError::ConnectionRefused => format!("{name} refused the connection."),
-                ReadError::InvalidValue { .. } => {
-                    format!("{name} sent a value Device Center could not read.")
-                }
-                // The device answered and left the value out.
-                ReadError::NotReported => "Your device does not report this.".to_owned(),
-                ReadError::FeatureNotOnModel | ReadError::ModelNotRecognised => {
-                    format!("{name} did not report this setting.")
-                }
-                ReadError::NotConnected => NOT_CONNECTED.to_owned(),
-            },
+            Reading::Error(error) => read_error_words(&name, error),
         }
+    }
+}
+
+/// Why a setting of the device called `name` has no value, on a link that is up.
+pub(crate) fn read_error_words(name: &str, error: &ReadError) -> String {
+    match error {
+        // Past the session's reply wait the device has not answered (`view::skeleton`).
+        ReadError::NotReadYet | ReadError::NoReply | ReadError::LinkDropped => {
+            format!("{name} did not answer.")
+        }
+        ReadError::ControlChannelBusy => BUSY.to_owned(),
+        ReadError::HeldBySystem => HELD.to_owned(),
+        ReadError::ConnectionRefused => format!("{name} refused the connection."),
+        ReadError::InvalidValue { .. } => {
+            format!("{name} sent a value Device Center could not read.")
+        }
+        // The device answered and left the value out.
+        ReadError::NotReported => "Your device does not report this.".to_owned(),
+        ReadError::FeatureNotOnModel | ReadError::ModelNotRecognised => {
+            format!("{name} did not report this setting.")
+        }
+        ReadError::NotConnected => NOT_CONNECTED.to_owned(),
     }
 }

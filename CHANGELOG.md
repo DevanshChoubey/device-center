@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Nothing in this section was checked on a real device by us.
+
+### Added
+
+- Gaming headsets with a USB dongle on Linux, in the app and with `dcx headset`: the battery of twelve SteelSeries,
+  Logitech, Corsair and HyperX models, and, where the model allows it, how loud you hear your own voice (sidetone), the
+  power-off timer and the game and chat balance. `docs/devices.md` lists what each model has.
+- The Linux packages install a udev rule that opens exactly these dongles to the logged-in user.
+
+### Fixed
+
+- Home, with more than one device: every card's small battery has its own name for screen readers.
+
 ## 0.1.18
 
 Nothing in this section was checked on a real device by us. `docs/devices.md` says what each model has.

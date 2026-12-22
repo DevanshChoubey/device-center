@@ -19,6 +19,7 @@ use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
 use crate::finds::Finds;
 use crate::forgets::Forgets;
+use crate::headsets::HeadsetHub;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
@@ -108,6 +109,8 @@ pub struct AppCore {
     pub add: AddFlow,
     /// The writes in flight and the last refused request of each device.
     pub(crate) writes: Writes,
+    /// The headsets with a USB dongle and the changes asked of them (gap G152).
+    pub headsets: HeadsetHub,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
@@ -175,6 +178,8 @@ impl AppCore {
             route: Route::Home,
             add: AddFlow::default(),
             writes: Writes::new(),
+            // The app starts it (`run`); a test gives its own.
+            headsets: HeadsetHub::default(),
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
@@ -316,6 +321,7 @@ impl AppCore {
         changed |= !links.is_empty();
         let add_wake = self.add.poll(self.clock.now());
         let bluetooth_changed = self.bluetooth.poll();
+        let headsets_changed = self.headsets.tick();
         if changed {
             self.refresh();
         }
@@ -337,7 +343,7 @@ impl AppCore {
             repaint_after = repaint_after.min(crate::desktop::codec::READ_EVERY);
         }
         TickOutcome {
-            changed: changed | bluetooth_changed | desktop_changed,
+            changed: changed | bluetooth_changed | desktop_changed | headsets_changed,
             repaint_after: Some(repaint_after),
         }
     }

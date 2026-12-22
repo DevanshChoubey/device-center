@@ -88,6 +88,7 @@ pub mod connection;
 pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
+pub mod headset;
 pub mod home;
 pub mod kit;
 pub mod microphone;
@@ -118,6 +119,8 @@ pub enum Intent {
     /// Change a setting of a device. The setting is built from the confirmed value in the
     /// snapshot; the device's answer comes back through the snapshot (see the module docs).
     Write(DeviceId, Setting),
+    /// Change a setting of a headset with a USB dongle. The headset confirms it through its reading.
+    WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
     /// Open the Forget dialog for a device (the page's "Forget This Device…" row). The shell
     /// opens it only if the device's snapshot backs a forget, and makes the
     /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.

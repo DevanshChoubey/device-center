@@ -38,7 +38,11 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
         Route::Home | Route::Settings | Route::AddDevice => Bar::Empty,
         Route::Device(id) => match device(core, id) {
             Some(d) if core.scrolled() => Bar::Title(display_name(d)),
-            Some(_) | None => Bar::Empty,
+            Some(_) => Bar::Empty,
+            None => match core.headsets.get(id) {
+                Some(headset) if core.scrolled() => Bar::Title(crate::view::headset::name(headset)),
+                Some(_) | None => Bar::Empty,
+            },
         },
         Route::Sub(id, page) => device(core, id).map_or(Bar::Empty, |d| Bar::Back {
             device: id,

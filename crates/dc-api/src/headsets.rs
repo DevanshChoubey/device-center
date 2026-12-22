@@ -9,7 +9,7 @@
 //! Which models, and what each can do: `docs/headset-id-audit.md`.
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::headsets::models::{Model, Offer};
+use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
 pub use dc_protocol::headsets::Balance;
@@ -66,6 +66,9 @@ pub struct HeadsetSnapshot {
     pub sidetone: Reading<WriteState<u8>>,
     /// The loudest sidetone level; 1 when it is only on or off.
     pub sidetone_max: u8,
+    /// The headset cannot be asked for its sidetone: it says it only when it changes, so until then
+    /// the reading is [`ReadError::NotReported`] and a change can still be asked for.
+    pub sidetone_said_on_change: bool,
     /// Minutes until the headset switches itself off; 0 is never. `Unsupported` with the reason when
     /// it cannot be changed here.
     pub power_off: Reading<WriteState<u8>>,
@@ -120,6 +123,7 @@ impl HeadsetSnapshot {
             state: HeadsetState::NotReadYet,
             sidetone: unread(model.sidetone),
             sidetone_max: model.sidetone_max,
+            sidetone_said_on_change: model.family == Family::CloudThreeS,
             power_off: unread(model.power_off),
             power_off_choices: model.power_off_choices.to_vec(),
             balance: if model.balance {

@@ -1134,12 +1134,18 @@ Different from a Bluetooth device's page:
 
 - No "Open Bluetooth Settings", Disconnect, Forget or About: the headset is there when its dongle is plugged in.
 - The line under the name says "On · read 14:32", never "live": the headset is asked once a minute.
-- A battery the headset reports as a word is a word, without a bar and without a percentage: "Nearly empty", "Low" (both in red), "Normal",
+- A battery the headset reports as a word is a word, without a bar and without a percentage: "Critical", "Low" (both in the red of the Batteries page), "Normal",
   "High", "Full". While a Logitech or Corsair headset charges, it says no level: a dash with "charging, level not reported while charging".
 - The balance is only read: it is a dial on the headset.
 - Four ways to be absent, each with its banner: "The headset is off or out of reach.", "The headset does not answer.", "The dongle is unplugged.",
   "Linux does not let Device Center open this headset's dongle." with what to do. The last can still have a battery, "Linux's own reading".
 - Cloud III S: it says whether you hear your own voice only after a change, so before that no option is selected and the line says why.
+
+Changed with the approval and while building (2026-12-22): a "Low" or "Critical" word has the Batteries page's red, and "Critical" is that page's
+word ("Nearly empty" before). In the sidebar and on Home a headset is listed like any device, with the charge and nothing else, or, while it cannot
+be read, with the short line ("Off", "No answer", "Dongle unplugged", "No access to the dongle"); its card has no Connect button, because there is
+nothing to connect. New scene `headset-failed`: the system reports an error ("Not readable", "Device Center could not read this headset."); it came
+after the approval. A headset that goes away keeps "Values below are from 14:29." also under "does not answer" and "does not let".
 
 New copy: "Hear your own voice" with "Also called sidetone or microphone monitoring"; "Off", "Low", "Medium", "High"; "Balance" with "Turn the dial on
 the headset to change it"; "Turn off when not used" with "Minutes until an unused headset switches itself off" and "Never"; the banners above; "Changes

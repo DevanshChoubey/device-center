@@ -279,7 +279,7 @@ fn battery(s: &HeadsetSnapshot) -> String {
 
 const fn word(level: Level) -> &'static str {
     match level {
-        Level::Critical => "nearly empty",
+        Level::Critical => "critical",
         Level::Low => "low",
         Level::Normal => "normal",
         Level::High => "high",

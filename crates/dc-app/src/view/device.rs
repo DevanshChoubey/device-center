@@ -549,6 +549,8 @@ pub struct BatteryView {
     pub label: String,
     /// The charge, or `None` when it is not known. Never 0 for unknown.
     pub percent: Option<u8>,
+    /// The level in the device's own word ("Low"), when it gives no percentage.
+    pub word: Option<&'static str>,
     /// Whether the device says it is charging.
     pub charging: bool,
     /// The bar colour.
@@ -585,6 +587,7 @@ fn battery_view(
     let unknown = |note: String| BatteryView {
         label: label.clone(),
         percent: None,
+        word: None,
         charging: false,
         // design/mock/index.html:557: no bar is drawn, so the level only says old or not.
         level: if link_up { Level::Ok } else { Level::Old },
@@ -601,6 +604,7 @@ fn battery_view(
             BatteryView {
                 label,
                 percent: Some(percent),
+                word: None,
                 charging,
                 level: level(percent, old),
                 note: charging.then(|| "charging".to_owned()),
@@ -613,7 +617,7 @@ fn battery_view(
 }
 
 /// design/mock/index.html:554: low at 15% or less, mid at 30% or less; old wins over both.
-fn level(percent: u8, old: bool) -> Level {
+pub(super) fn level(percent: u8, old: bool) -> Level {
     if old {
         Level::Old
     } else if percent <= 15 {
@@ -632,7 +636,7 @@ const NOT_REPORTED: &str = "not reported";
 /// Why a battery has no value, in the words after the label. "Not reported" is the device not
 /// saying (the mock's copy); "not read yet" is this app not having an answer yet; both are
 /// different from 0%. Everything else is G8: the error's own message.
-fn read_error_note(error: &ReadError) -> String {
+pub(super) fn read_error_note(error: &ReadError) -> String {
     match error {
         // design/mock/index.html:558
         ReadError::NotReported => NOT_REPORTED.to_owned(),

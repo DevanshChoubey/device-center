@@ -64,6 +64,7 @@ KIT.brand({
     "headset-off": ["Headset off, dongle plugged in", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "off" } }],
     "headset-off-new": ["Headset off, nothing read yet", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "offnew" } }],
     "headset-noanswer": ["No answer", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "noanswer" } }],
+    "headset-failed": ["The system reports an error", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "failed" } }],
     "headset-unplugged": ["Dongle unplugged", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "unplugged" } }],
     "headset-noaccess": ["No access to the dongle", { dev: "hsnova", f: { "kit.link": "off", "kit.dongle": "noaccess" } }],
     "headset-noaccess-battery": ["No access, battery from Linux", { dev: "hsvoid", f: { "kit.dongle": "noaccess" } }],

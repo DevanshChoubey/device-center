@@ -116,6 +116,7 @@ fn a_nova_7_is_read_in_full() {
     );
     assert_eq!(s.sidetone, read(WriteState::Confirmed(1), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
+    assert!(!s.sidetone_said_on_change);
     assert!(rig.recorded.finished());
     assert_eq!(rig.headsets.peripherals(), [s.peripheral]);
 }
@@ -297,6 +298,29 @@ fn a_change_that_is_not_there_afterwards_is_not_confirmed() {
         Ok(WriteOutcome::NotConfirmed)
     );
     assert_eq!(rig.one().sidetone, not(2, 1));
+}
+
+// docs/headset-id-audit.md, "Open point": no capture of a Nova 7 Gen 2 answering 0xA0 is known. If it
+// stays silent, the new time is not confirmed and the reading keeps the time confirmed before it.
+#[test]
+fn a_timer_whose_read_back_stays_silent_is_not_confirmed() {
+    let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
+    let silent = format!("{NOVA}{NOVA_ON}out 00 a3 0f\nout 00 09\n{NOVA_ON}out 00 a0\n");
+    assert_eq!(
+        rig.set(&silent, HeadsetSetting::PowerOff(15)),
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    let state = WriteState::NotConfirmed {
+        requested: 15,
+        last_confirmed: 30,
+    };
+    assert_eq!(rig.one().power_off, read(state, 0));
+    // Asked again a minute later it is silent too: then no time is known, neither the old nor the new.
+    let s = rig.again(&format!(
+        "{NOVA}{NOVA_ON}out 00 20\nin 20 07 01 00\nout 00 a0\n"
+    ));
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.power_off, Reading::Error(ReadError::NoReply));
 }
 
 // The dongle would take the setting and repeat it although no headset heard it.
@@ -537,6 +561,7 @@ fn a_cloud_three_s_confirms_a_change_with_its_own_report() {
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(97), Some(false), 0)));
     assert_eq!(s.sidetone, Reading::Error(ReadError::NotReported));
+    assert!(s.sidetone_said_on_change);
     let change =
         |answer: &str| format!("{CLOUD_THREE}{CLOUD_THREE_ON}out 0c 02 03 00 00 0d 01\n{answer}");
     assert_eq!(
@@ -552,6 +577,14 @@ fn a_cloud_three_s_confirms_a_change_with_its_own_report() {
         Ok(WriteOutcome::Confirmed)
     );
     assert_eq!(rig.one().sidetone, read(WriteState::Confirmed(1), 0));
+    // Rule A2: while it was off the setting may have changed, and it will not say so.
+    let off = "out 0c 02 03 01 00 02\nin 0c 02 03 01 00 02 00\n";
+    let s = rig.again(&format!("{CLOUD_THREE}{off}"));
+    assert_eq!(s.state, HeadsetState::Off);
+    assert!(matches!(s.sidetone.value(), Some(WriteState::Confirmed(1))));
+    let s = rig.again(&format!("{CLOUD_THREE}{CLOUD_THREE_ON}"));
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.sidetone, Reading::Error(ReadError::NotReported));
 }
 
 #[test]

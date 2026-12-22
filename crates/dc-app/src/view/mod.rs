@@ -10,6 +10,7 @@ pub mod connection;
 pub mod device;
 pub mod galaxy;
 pub mod headphones;
+pub mod headset;
 pub mod home;
 pub mod kit;
 pub mod labels;
