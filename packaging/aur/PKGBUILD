@@ -1,7 +1,7 @@
 # Repackages the published .deb files. Not submitted to the AUR.
 # Checksums: packaging/published/SHA256SUMS (checked by scripts/package_manifests.py).
 pkgname=device-center-bin
-pkgver=0.1.18
+pkgver=0.1.19
 pkgrel=1
 pkgdesc='Desktop app and command line for Bluetooth headphones'
 arch=('x86_64' 'aarch64')
@@ -19,8 +19,8 @@ conflicts=('device-center')
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/device-center_${pkgver}_amd64.deb")
 source_aarch64=("$url/releases/download/v$pkgver/device-center_${pkgver}_arm64.deb")
-sha256sums_x86_64=('d9e3387e7372bc69170a6f0f051ad22e9bbb8d6333d426daf5ff9ba8001bfef0')
-sha256sums_aarch64=('b857f9e37f1584a00b5fd7f7e233b658a4c0f9c7512e671efa48b6225a926a05')
+sha256sums_x86_64=('700b3ca34fe5b1c7628a1630f04da588ce7f32e8c559ce0f5c22110da88417fa')
+sha256sums_aarch64=('aa45c4c547218e165cf1a8658f1ac4815f20bd4c7d3b8318a9db35834ad6f37e')
 
 package() {
   # makepkg has already unpacked the .deb into its parts.
