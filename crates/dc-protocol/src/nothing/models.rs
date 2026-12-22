@@ -207,9 +207,15 @@ const NC_EAR_1: NoiseTable = NoiseTable(&[
     (0x05, Off),
     (0x07, Transparency),
 ]);
-/// One noise cancelling byte (`CMFBuds2A.js`, `CMFBuds.js`, `CMFBudsNeo.js`).
+/// One noise cancelling byte (`CMFBuds.js`, `CMFBudsNeo.js`).
 const NC_SINGLE: NoiseTable =
     NoiseTable(&[(0x04, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
+/// CMF Buds 2a. Not upstream's 04: on real ones the buds' own gesture reports 01, and 02 to 04 are
+/// accepted and sound like no noise cancelling (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92,
+/// commit 9772e36, firmware 1.0.1.60; `goesbyabhi/cmf_buds_control` `README.md`, commit a0b81ea, has 01
+/// too). Gadgetbridge and ear-web agree. Read 2026-12-21.
+const NC_BUDS_2A: NoiseTable =
+    NoiseTable(&[(0x01, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
 /// Ear (Stick) (`EarStick.js`): off is 01.
 const NC_STICK: NoiseTable = NoiseTable(&[(0x01, Off), (0x04, NoiseCancelling)]);
 /// No noise control (`NothingEarOpen.js`).
@@ -343,7 +349,7 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         id: 0xB185,
         name: "CMF Buds 2a",
         battery: Buds,
-        noise: NC_SINGLE,
+        noise: NC_BUDS_2A,
         eq: EQ_LMT_DIRAC_7,
         caps: NothingCaps {
             eq_listening_mode_type: true,
@@ -421,8 +427,12 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         name: "CMF Headphone Pro",
         battery: Single,
         noise: NC_LEVELS,
-        eq: EQ_BASIC,
+        // Not upstream's (EQ_BASIC through `0xC01F`): an owner reports that upstream's commands do
+        // nothing on it and that these work (Zyrecx/noctalia-plugins PROTOCOL.md L377-384 and
+        // L408, commit 3018710, read 2026-12-21; ear-web has the same).
+        eq: EQ_LMT_PLUS,
         caps: NothingCaps {
+            eq_listening_mode_type: true,
             enhanced_bass: Some(5),
             in_ear_detection: true,
             low_latency: true,
@@ -623,11 +633,42 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
     },
 ];
 
+/// Models that came out after upstream's list: recognised, and read only where every model answers
+/// alike (battery, firmware). Their settings are refused with a reason ([`super::guard`]), so the
+/// tables here are empty: nobody has checked what they hold.
+// derived-doc: two lists of the vendor app's models agree on the id and the name: ear-web
+// `res/js/control.js` (B189 L586, B192 L618, commit 108c854) and
+// bestK1ngArthur/swift-nothing-ear `Sources/SwiftNothingEar/DeviceModel.swift` (L174-214, commit 24f3891),
+// both read 2026-12-21.
+pub static EXTRA_MODELS: [NothingModel; 2] = [
+    NothingModel {
+        id: 0xB189,
+        name: "CMF Clip Pro",
+        battery: Buds,
+        noise: NC_NONE,
+        eq: EqTable(&[]),
+        caps: NONE,
+    },
+    NothingModel {
+        id: 0xB192,
+        name: "Nothing Headphone (1) Pro",
+        battery: Single,
+        noise: NC_NONE,
+        eq: EqTable(&[]),
+        caps: NONE,
+    },
+];
+
+/// Upstream's models, then ours.
+fn all_models() -> impl Iterator<Item = &'static NothingModel> {
+    NOTHING_MODELS.iter().chain(&EXTRA_MODELS)
+}
+
 /// The model with this id, or `None` (`NothingBudsModelList.find(m => m.modelId === id)`,
 /// `nothingBudsSocket.js:358-377`).
 #[must_use]
 pub fn model_by_id(id: u16) -> Option<&'static NothingModel> {
-    NOTHING_MODELS.iter().find(|m| m.id == id)
+    all_models().find(|m| m.id == id)
 }
 
 /// The first model, in list order, whose name the device name ends with (case-sensitive), as
@@ -637,7 +678,7 @@ pub fn model_by_id(id: u16) -> Option<&'static NothingModel> {
 /// "Nothing Ear (3a)"; this matches the literal name (deviation, plan call 7).
 #[must_use]
 pub fn model_by_name(name: &str) -> Option<&'static NothingModel> {
-    NOTHING_MODELS.iter().find(|m| name.ends_with(m.name))
+    all_models().find(|m| name.ends_with(m.name))
 }
 
 /// [`model_by_name`] for a device not yet connected, where nothing but the name is known: the

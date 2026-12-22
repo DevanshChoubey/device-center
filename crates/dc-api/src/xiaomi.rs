@@ -19,7 +19,7 @@
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
 pub use dc_protocol::xiaomi::messages::GestureKind;
-pub use dc_protocol::xiaomi::models::{Caps, XIAOMI_MODELS, XiaomiModel};
+pub use dc_protocol::xiaomi::models::{Caps, Changes, SlotActions, XIAOMI_MODELS, XiaomiModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
@@ -51,6 +51,17 @@ impl NoiseControl {
             1 => NoiseControl::NoiseCancelling,
             2 => NoiseControl::Transparency,
             other => NoiseControl::Unknown(other),
+        }
+    }
+
+    /// The wire byte; `None` for [`NoiseControl::Unknown`].
+    #[must_use]
+    pub fn wire(self) -> Option<u8> {
+        match self {
+            NoiseControl::Off => Some(0),
+            NoiseControl::NoiseCancelling => Some(1),
+            NoiseControl::Transparency => Some(2),
+            NoiseControl::Unknown(_) => None,
         }
     }
 }
@@ -192,9 +203,8 @@ impl Gesture {
 /// The readings only Xiaomi and Redmi earbuds have.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct XiaomiReadings {
-    /// The noise control mode. Read only: the change BudsLink sends was shown to be stored and not
-    /// applied (`docs/xiaomi-id-audit.md`).
-    pub noise_control: Reading<NoiseControl>,
+    /// The noise control mode.
+    pub noise_control: Reading<WriteState<NoiseControl>>,
     /// The equalizer preset.
     pub eq_preset: Reading<WriteState<EqPreset>>,
     /// Low latency on or off.
@@ -203,9 +213,11 @@ pub struct XiaomiReadings {
     pub gestures: Reading<WriteState<Vec<Gesture>>>,
 }
 
-/// A setting a front end can ask the earbuds to change (Redmi Buds 6 Play only).
+/// A setting a front end can ask the earbuds to change. [`Caps::changes`] says which a model takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum XiaomiSetting {
+    /// Switch the noise control mode.
+    NoiseControl(NoiseControl),
     /// Select an equalizer preset.
     EqPreset(EqPreset),
     /// Turn low latency on or off.
@@ -219,6 +231,63 @@ pub enum XiaomiSetting {
         /// The action.
         action: GestureAction,
     },
+}
+
+/// A setting of these earbuds, whether or not it can be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum XiaomiFeature {
+    /// The noise control mode.
+    NoiseControl,
+    /// The equalizer preset.
+    EqPreset,
+    /// Low latency.
+    LowLatency,
+    /// One touch gesture.
+    Gesture(GestureKind),
+}
+
+/// Why nothing is changed on a model: two independent sources do not show how to change any of its
+/// settings (`docs/xiaomi-id-audit.md`).
+const READ_ONLY: &str = "Device Center only shows the settings of this model";
+/// Why one setting is not changed on a model that takes others: two independent sources do not agree on
+/// how (`docs/xiaomi-id-audit.md`).
+const NOT_CHANGED: &str = "not confirmed on this model yet, so Device Center only shows it";
+
+/// Whether `model` takes changes to nothing at all.
+#[must_use]
+pub fn reads_only(model: &XiaomiModel) -> bool {
+    model.caps.changes == Changes::NONE
+}
+
+/// Why this app does not change `feature` on `model`, as a sentence fragment; `None` when it does.
+/// The session refuses a change for the same reason, before anything is sent.
+#[must_use]
+pub fn read_only_reason(model: &XiaomiModel, feature: XiaomiFeature) -> Option<&'static str> {
+    if reads_only(model) {
+        return Some(READ_ONLY);
+    }
+    let changes = &model.caps.changes;
+    let taken = match feature {
+        XiaomiFeature::NoiseControl => changes.noise_control,
+        XiaomiFeature::EqPreset => !changes.eq_presets.is_empty(),
+        XiaomiFeature::LowLatency => changes.low_latency,
+        XiaomiFeature::Gesture(kind) => !changes.gestures.of(kind).is_empty(),
+    };
+    (!taken).then_some(NOT_CHANGED)
+}
+
+/// The equalizer presets the session accepts on `model`, in the table's order.
+#[must_use]
+pub fn presets(model: &XiaomiModel) -> Vec<EqPreset> {
+    let wire = model.caps.changes.eq_presets;
+    wire.iter().map(|p| EqPreset::of(*p)).collect()
+}
+
+/// The actions the session accepts on `model` for the gesture `kind`, on either earbud.
+#[must_use]
+pub fn gesture_actions(model: &XiaomiModel, kind: GestureKind) -> Vec<GestureAction> {
+    let wire = model.caps.changes.gestures.of(kind);
+    wire.iter().map(|a| GestureAction::of(kind, *a)).collect()
 }
 
 const WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
@@ -236,7 +305,7 @@ pub(crate) fn has_settings(model: &XiaomiModel) -> bool {
     caps.noise_control || !caps.eq_presets.is_empty() || caps.low_latency || caps.gestures
 }
 
-/// What a front end can do with the settings of `model`: the six models with settings have them
+/// What a front end can do with the settings of `model`: the models with settings have them
 /// in `dcx`; the others, and earbuds in no table, only report what they have.
 pub(crate) fn settings_support(model: Option<&XiaomiModel>) -> SettingsSupport {
     match model {
@@ -248,6 +317,23 @@ pub(crate) fn settings_support(model: Option<&XiaomiModel>) -> SettingsSupport {
 /// The battery parts of a model; both earbuds and the case while the model is not known.
 pub(crate) fn parts(model: Option<&XiaomiModel>) -> &'static [Part] {
     model.map_or(&WITH_CASE, |m| m.parts)
+}
+
+/// The battery readings of `model` while they are `why`; `Unsupported` where they are not read.
+pub(crate) fn model_batteries(
+    model: &XiaomiModel,
+    why: &ReadError,
+) -> Vec<PartReading<dc_core::Battery>> {
+    let Some(reason) = model.battery_unread else {
+        return batteries(model.parts, why);
+    };
+    let unread = |part: &Part| PartReading {
+        part: *part,
+        reading: Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+    };
+    model.parts.iter().map(unread).collect()
 }
 
 /// Every battery of the snapshot's parts is `why`.
@@ -306,7 +392,7 @@ impl XiaomiReadings {
 
     /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed.
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
-        update(&mut self.noise_control, |old| old.make_stale(since));
+        stale_write(&mut self.noise_control, since, end_writes);
         stale_write(&mut self.eq_preset, since, end_writes);
         stale_write(&mut self.low_latency, since, end_writes);
         stale_write(&mut self.gestures, since, end_writes);
@@ -324,7 +410,7 @@ pub(crate) fn xiaomi_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
     let model = model_of(s);
     fill_sony_fields(s);
     s.parts = parts(model);
-    s.battery = batteries(s.parts, why);
+    s.battery = model.map_or_else(|| batteries(s.parts, why), |m| model_batteries(m, why));
     s.firmware = Reading::Error(why.clone());
     s.xiaomi = Some(XiaomiReadings::for_model(model, why));
 }

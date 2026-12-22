@@ -13,20 +13,22 @@
 //!   us and give their verdict, which are answered whenever they come. A wrong answer ends the
 //!   reading: nothing else is sent on that link.
 //! - **Target info** after their verdict (or 5 s after ours, if they send none): the model, the
-//!   firmware and the batteries. The earbuds also report their batteries on their own.
+//!   firmware and the batteries. The earbuds also report their batteries on their own. Real
+//!   earbuds often leave the first request unanswered, so it is repeated within the same wait.
 //! - **Settings** the model has are read in one request after the model is known, and on refresh.
 //! - There is no silence check (rule H6): nothing shows that idle earbuds of every model answer.
-//! - Nothing is sent in reply to the earbuds' reports: neither second source does, and the link
-//!   stays up.
+//! - A report the earbuds send on their own is answered when it asks for that, once the handshake is
+//!   done: without an answer they send it again, and an old value would replace a newer one.
 
 use std::convert::Infallible;
 use std::future::pending;
+use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, PartReading, ReadError, Reading};
 use dc_protocol::xiaomi::auth::challenge_response;
 use dc_protocol::xiaomi::frame::Decoder;
 use dc_protocol::xiaomi::messages::{
-    Cell, Config, ConfigValue, Message, Request, TargetInfo, decode, firmware_text,
+    Cell, Config, ConfigValue, Message, Request, TargetInfo, decode, firmware_text, report_answer,
 };
 use dc_protocol::xiaomi::models::{XiaomiModel, model_for};
 use dc_transport::Link;
@@ -44,12 +46,19 @@ use self::values::{
 };
 use self::write::Write;
 use super::SessionCommand;
-use super::reading::observe;
+use super::reading::{first_read_over, observe};
 use super::sony_v1::SessionEnd;
 use crate::xiaomi::{
-    XiaomiReadings, batteries, fill_sony_fields, parts, settings_support, xiaomi_unreadable,
+    XiaomiReadings, batteries, fill_sony_fields, model_batteries, parts, settings_support,
+    xiaomi_unreadable,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
+
+/// How long a target info request may go unanswered before it is repeated. BudsLink (`bd00fd4`)
+/// repeats after 300 ms, and its users' logs show the answer 45 to 85 ms after the repeat.
+const INFO_AGAIN: Duration = Duration::from_millis(500);
+/// How often the target info is asked for in one wait: once and four repeats, as BudsLink does.
+const INFO_TRIES: usize = 5;
 
 /// Drives one pair of earbuds over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped). `challenge` is fixed only in replays; otherwise a
@@ -114,6 +123,27 @@ struct Asked<T> {
     due: Instant,
 }
 
+/// The target info request in flight and its repeats.
+#[derive(Debug, Clone)]
+struct InfoAsked {
+    /// The number of each try: an answer to any of them is the answer.
+    seqs: Vec<u8>,
+    /// When to repeat it, while tries are left.
+    again: Instant,
+    /// When the wait ends, counted from the first try.
+    due: Instant,
+}
+
+impl InfoAsked {
+    fn next(&self) -> Instant {
+        if self.seqs.len() < INFO_TRIES {
+            self.again.min(self.due)
+        } else {
+            self.due
+        }
+    }
+}
+
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -128,7 +158,7 @@ struct Session {
     /// When the wait of the current handshake step ends.
     phase_due: Option<Instant>,
     /// The target info request in flight.
-    info: Option<Asked<()>>,
+    info: Option<InfoAsked>,
     /// The settings read in flight.
     read: Option<Asked<Vec<Config>>>,
     /// The model this link's earbuds named; `None` until they did, or when it is in no table.
@@ -159,9 +189,12 @@ impl Session {
         self.step(Phase::Challenged(challenge));
         self.send(Request::Challenge(challenge)).await?;
         loop {
+            if self.phase_due.is_none() && self.info.is_none() && self.read.is_none() {
+                first_read_over(&self.state);
+            }
             let due = [
                 self.phase_due,
-                self.info.as_ref().map(|a| a.due),
+                self.info.as_ref().map(InfoAsked::next),
                 self.read.as_ref().map(|a| a.due),
                 self.write.as_ref().map(Write::next),
             ];
@@ -182,6 +215,7 @@ impl Session {
         let now = self.clock.now();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.xiaomi.is_none() {
                 xiaomi_unreadable(s, &ReadError::NotReadYet);
@@ -220,7 +254,9 @@ impl Session {
     /// target info request is number 2 after our challenge 0, our verdict 1 and two answers).
     async fn send(&mut self, request: Request) -> Result<u8, Stop> {
         let seq = match request {
-            Request::Answer { seq, .. } | Request::VerdictAck { seq } => seq,
+            Request::Answer { seq, .. }
+            | Request::VerdictAck { seq }
+            | Request::ReportAnswer { seq, .. } => seq,
             Request::Challenge(_)
             | Request::Verdict
             | Request::TargetInfo
@@ -243,9 +279,30 @@ impl Session {
 
     async fn ask_info(&mut self) -> Result<(), Stop> {
         let seq = self.send(Request::TargetInfo).await?;
-        self.info = Instant::now()
-            .checked_add(REPLY_WAIT)
-            .map(|due| Asked { seq, what: (), due });
+        let now = Instant::now();
+        self.info = now.checked_add(REPLY_WAIT).map(|due| InfoAsked {
+            seqs: vec![seq],
+            again: now.checked_add(INFO_AGAIN).unwrap_or(due),
+            due,
+        });
+        Ok(())
+    }
+
+    /// Repeats the target info request when its last try went unanswered.
+    async fn repeat_info(&mut self, now: Instant) -> Result<(), Stop> {
+        if !self
+            .info
+            .as_ref()
+            .is_some_and(|a| a.next() <= now && now < a.due)
+        {
+            return Ok(());
+        }
+        debug!("target info asked for again");
+        let seq = self.send(Request::TargetInfo).await?;
+        if let Some(asked) = self.info.as_mut() {
+            asked.seqs.push(seq);
+            asked.again = now.checked_add(INFO_AGAIN).unwrap_or(asked.due);
+        }
         Ok(())
     }
 
@@ -285,6 +342,7 @@ impl Session {
         if self.phase_due.is_some_and(|due| due <= now) {
             self.handshake_timer().await?;
         }
+        self.repeat_info(now).await?;
         if self.info.as_ref().is_some_and(|a| a.due <= now) {
             self.info = None;
             debug!("no target info");
@@ -338,6 +396,12 @@ impl Session {
                 debug!(opcode = frame.opcode, "ignored after a failed handshake");
                 continue;
             }
+            // Before what it says can start a request of ours. Not during the handshake, as in BudsLink.
+            if self.phase == Phase::Done
+                && let Some(answer) = report_answer(&frame)
+            {
+                self.send(answer).await?;
+            }
             self.handle(message, frame.opcode).await?;
         }
         Ok(())
@@ -355,12 +419,13 @@ impl Session {
             }
             Message::Verdict { seq, result } => self.their_verdict(seq, result).await?,
             Message::TargetInfo { seq, status, info } => {
-                if self.info.as_ref().is_some_and(|a| a.seq == seq) {
+                if self.info.as_ref().is_some_and(|a| a.seqs.contains(&seq)) {
                     self.info = None;
                     self.target_info(status, &info);
                     self.ask_settings().await?;
                 }
             }
+            Message::Battery(_) if self.model.is_some_and(|m| m.battery_unread.is_some()) => {}
             Message::Battery(cells) => {
                 let freshness = self.live();
                 self.battery(&cells, freshness);
@@ -376,20 +441,23 @@ impl Session {
                     self.config_during_write(seq, status, &values);
                 }
             }
-            Message::Pushed(values) => {
-                let freshness = self.live();
-                for value in &values {
-                    if !self.pushed_during_write(value) {
-                        self.apply(value, freshness);
-                    }
-                }
-            }
+            Message::Pushed(values) => self.pushed(&values),
             Message::SetAck { seq, status } => self.set_ack(seq, status).await?,
             Message::Malformed { opcode } => debug!(opcode, "malformed message"),
             // Never the payload.
             Message::Other => debug!(opcode, "ignored"),
         }
         Ok(())
+    }
+
+    /// Settings the earbuds sent unasked: each is shown unless the write in flight takes it.
+    fn pushed(&mut self, values: &[ConfigValue]) {
+        let freshness = self.live();
+        for value in values {
+            if !self.pushed_during_write(value) {
+                self.apply(value, freshness);
+            }
+        }
     }
 
     /// The earbuds answered our challenge.
@@ -450,7 +518,7 @@ impl Session {
         self.read = None;
         self.state.send_modify(|s| {
             for part in &mut s.battery {
-                part.reading = Reading::Error(why.clone());
+                error_unless_unsupported(&mut part.reading, why);
             }
             s.firmware = Reading::Error(why.clone());
             if let Some(x) = s.xiaomi.as_mut() {
@@ -470,7 +538,7 @@ impl Session {
             };
             self.state.send_modify(|s| {
                 for part in &mut s.battery {
-                    part.reading = Reading::Error(why.clone());
+                    error_unless_unsupported(&mut part.reading, &why);
                 }
                 s.firmware = Reading::Error(why.clone());
                 if let Some(x) = s.xiaomi.as_mut() {
@@ -501,6 +569,9 @@ impl Session {
                 None => Reading::Error(ReadError::NotReported),
             };
         });
+        if self.model.is_some_and(|m| m.battery_unread.is_some()) {
+            return;
+        }
         match &info.battery {
             Some(cells) => self.battery(cells, read_at),
             None => self.state.send_modify(|s| {
@@ -524,7 +595,7 @@ impl Session {
             s.model = Some(model.name);
             fill_sony_fields(s);
             s.parts = parts(Some(model));
-            s.battery = batteries(s.parts, &ReadError::NotReadYet);
+            s.battery = model_batteries(model, &ReadError::NotReadYet);
             s.xiaomi = Some(XiaomiReadings::for_model(
                 Some(model),
                 &ReadError::NotReadYet,
@@ -615,12 +686,7 @@ impl Session {
             Ok(Parsed::EqPreset(p)) => observe(&mut x.eq_preset, p, freshness),
             Ok(Parsed::LowLatency(on)) => observe(&mut x.low_latency, on, freshness),
             Ok(Parsed::Gestures(g)) => observe(&mut x.gestures, g, freshness),
-            Ok(Parsed::NoiseControl(mode)) => {
-                x.noise_control = Reading::Value {
-                    value: mode,
-                    freshness,
-                };
-            }
+            Ok(Parsed::NoiseControl(mode)) => observe(&mut x.noise_control, mode, freshness),
             Err(why) => set_error(x, config, &why),
         });
     }
@@ -648,6 +714,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {

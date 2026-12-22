@@ -56,11 +56,12 @@ mod write;
 
 use self::answer::Unanswered;
 use self::values::{
-    apply_anc, apply_anc_keep_pending, no_reply, not_read_yet, not_reported_push_only,
-    push_only_not_read_yet, readings_of,
+    apply_anc, apply_anc_keep_pending, no_level_at_all, no_reply, not_read_yet,
+    not_reported_push_only, push_only_not_read_yet, readings_of,
 };
 use self::write::{HeldWrite, PendingWrite, Seen};
 use super::SessionCommand;
+use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::{ApiError, DeviceSnapshot, SettingsSupport, WriteOutcome};
 
@@ -196,6 +197,7 @@ impl Session {
         self.battery_due = Instant::now().checked_add(REPLY_TIMEOUT);
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             not_read_yet(s);
             push_only_not_read_yet(s);
@@ -205,6 +207,9 @@ impl Session {
     /// Handles the link, commands and the two waits until the session ends.
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         loop {
+            if self.battery_due.is_none() && !self.get_open() {
+                first_read_over(&self.state);
+            }
             let due = self.next_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk).await?,
@@ -440,6 +445,10 @@ impl Session {
             None if matches!(battery, Battery::Single(Level::Invalid { .. })) => {
                 debug!("a single battery that is no level; the parts are not known yet");
             }
+            // JLab JBuds Lux ANC headphones sent three zeros when full.
+            None if no_level_at_all(&levels) => {
+                debug!("three batteries at zero are no levels; the parts are not known yet");
+            }
             None => {
                 self.parts = Some(parts);
                 self.battery_due = None;
@@ -447,6 +456,13 @@ impl Session {
                     s.parts = parts;
                     s.class = Some(class);
                     s.battery = readings_of(parts, &levels, freshness);
+                    // A battery that came late is still followed by the request.
+                    s.awaiting_first_read = true;
+                    if let Some(g) = s.gfps.as_mut() {
+                        asked_again(&mut g.noise_control);
+                        asked_again(&mut g.noise_modes);
+                        asked_again(&mut g.noise_modes_now);
+                    }
                 });
                 self.send_get().await?;
             }
@@ -454,30 +470,28 @@ impl Session {
                 self.state
                     .send_modify(|s| s.battery = readings_of(known, &levels, freshness));
             }
-            Some(known) => {
-                // A different number of components than the first message had: nothing says
-                // which part is which, so every part is invalid (plan call 2).
-                debug!(
-                    expected = known.len(),
-                    got = parts.len(),
-                    "battery count changed"
-                );
-                let raw = u32::try_from(levels.len()).unwrap_or(u32::MAX);
-                self.state.send_modify(|s| {
-                    s.battery = known
-                        .iter()
-                        .map(|part| PartReading {
-                            part: *part,
-                            reading: Reading::Error(ReadError::InvalidValue {
-                                what: "battery count",
-                                raw,
-                            }),
-                        })
-                        .collect();
-                });
-            }
+            Some(known) => self.battery_count_changed(known, levels.len()),
         }
         Ok(())
+    }
+
+    /// A battery message with a different number of components than the first one had: nothing
+    /// says which part is which, so every part is invalid (plan call 2).
+    fn battery_count_changed(&mut self, known: &[Part], got: usize) {
+        debug!(expected = known.len(), got, "battery count changed");
+        let raw = u32::try_from(got).unwrap_or(u32::MAX);
+        self.state.send_modify(|s| {
+            s.battery = known
+                .iter()
+                .map(|part| PartReading {
+                    part: *part,
+                    reading: Reading::Error(ReadError::InvalidValue {
+                        what: "battery count",
+                        raw,
+                    }),
+                })
+                .collect();
+        });
     }
 
     /// A noise control notification: the answer to our GET inside 5 s is a `Snapshot`, every
@@ -555,6 +569,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.make_stale(now);
         });

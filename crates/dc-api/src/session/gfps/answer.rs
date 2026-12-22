@@ -13,12 +13,9 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::{MAX_OWED, OWED_FORGET, Session};
+use crate::gfps_gate::NOT_NOW;
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, WriteOutcome};
-
-/// Why a mode the device offers cannot be set at this moment.
-pub(super) const NOT_NOW: &str =
-    "the device does not allow this change right now; it may have to be worn";
 
 /// A SET the device has neither accepted nor refused.
 #[derive(Debug)]

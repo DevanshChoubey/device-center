@@ -33,6 +33,8 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 
 mod acks;
+mod case_battery;
+mod find;
 mod layouts;
 mod reads;
 mod silence;
@@ -159,6 +161,24 @@ pub(super) async fn start_model(
     model: &'static GalaxyModel,
     disconnect_ms: Option<u64>,
 ) -> Harness {
+    start_from(text, model, disconnect_ms, None).await
+}
+
+/// A later link of the same device: the session starts on the snapshot an earlier link left.
+/// Boxed: a snapshot is large, and the future holds one.
+pub(super) fn start_after(
+    earlier: DeviceSnapshot,
+    text: &str,
+) -> std::pin::Pin<Box<dyn Future<Output = Harness> + '_>> {
+    Box::pin(start_from(text, pro(), None, Some(earlier)))
+}
+
+async fn start_from(
+    text: &str,
+    model: &'static GalaxyModel,
+    disconnect_ms: Option<u64>,
+    earlier: Option<DeviceSnapshot>,
+) -> Harness {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Pocket Buds".to_owned()),
@@ -180,13 +200,16 @@ pub(super) async fn start_model(
         .await
         .unwrap();
     // seeded as the manager seeds a Galaxy device before its first link
-    let mut seed = DeviceSnapshot::not_connected(
-        DeviceId::from_bytes(ID),
-        Some("Pocket Buds".to_owned()),
-        Some(model.name),
-        Some(dc_core::DeviceClass::Earbuds),
-    );
-    galaxy_unreadable(&mut seed, model, &ReadError::NotConnected);
+    let seed = earlier.unwrap_or_else(|| {
+        let mut seed = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes(ID),
+            Some("Pocket Buds".to_owned()),
+            Some(model.name),
+            Some(dc_core::DeviceClass::Earbuds),
+        );
+        galaxy_unreadable(&mut seed, model, &ReadError::NotConnected);
+        seed
+    });
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
     let task = tokio::spawn(run_galaxy(link, model, clock, state_tx, rx));

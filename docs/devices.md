@@ -8,6 +8,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Class | Brand | Model | Linux | Windows | macOS | Firmware tested | Reported by / date | What was checked |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- | :--- |
 | Earbuds | Sony | LinkBuds | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | LinkBuds Clip | 🟡 | 🟡 | 🟡 | | | the app and `dcx` show its settings and change none ([sony-id-audit.md](sony-id-audit.md)) |
 | Earbuds | Sony | LinkBuds Fit | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | LinkBuds S | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | Sony ULT | 🟡 | 🟡 | 🟡 | | | |
@@ -23,6 +24,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-1000XM2 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-1000XM3 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-1000XM4 | ✅ | 🟡 | 🟡 | not reported | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature in the app on Linux; codec switching on 2026-12-06 (LDAC, AAC, SBC-XQ, call quality, off) |
+| Headphones | Sony | WH-1000XM4C | 🟡 | 🟡 | 🟡 | | | the app and `dcx` show its settings and change none ([sony-id-audit.md](sony-id-audit.md)) |
 | Headphones | Sony | WH-1000XM5 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-1000XM6 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-CH720N | 🟡 | 🟡 | 🟡 | | | |
@@ -30,26 +32,26 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | 🟡 | 🟡 | | | |
-| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` only (the app lists battery and link) |
-| Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature in the app on Linux |
+| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, firmware and, if the device reports it, noise control, in the app (G140) and `dcx` |
+| Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature the app had then on Linux; find my earbuds (G129) came later and was not tried |
 | Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | OnePlus | Nord Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | OnePlus | Nord Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Earbuds | OnePlus | Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Buds 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | OnePlus | Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Buds 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | OnePlus | Buds Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Earbuds | OnePlus | Nord Buds 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Nord Buds 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Buds Ace | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Buds Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Buds Pro 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Buds Pro 2R | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Buds Z2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | OnePlus | Nord Buds 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Nord Buds 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Buds Ace | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Buds Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Buds Pro 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Buds Pro 2R | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Buds Z2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Neckband | OnePlus | BulletsWireless Z2 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Neckband | OnePlus | Bullets Wireless Z3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Nord Buds 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Nord Buds 2r | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Nord Buds 3r | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Neckband | OnePlus | Bullets Wireless Z3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Nord Buds 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Nord Buds 2r | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Nord Buds 3r | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Neckband | OnePlus | Bullets Wireless Z2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | OnePlus | Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | OnePlus | Buds Z | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
@@ -64,19 +66,19 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OnePlus | Buds 3V | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OnePlus | Buds Ace 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OnePlus | Flow Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Air2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Air3i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Air5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Air5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Free2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Free3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco X4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco X | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | OPPO | Enco Air2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Air3i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Air5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Air5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Free2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco Free3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco X4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OPPO | Enco X | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Neckband | OPPO | Enco Quiet | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Neckband | OPPO | Enco M31 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Neckband | OPPO | Enco M32 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
@@ -127,25 +129,25 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Realme | Buds Air 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Neckband | Realme | Buds Wireless 3 (`200005`) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app and `dcx` read its settings and change none |
 | Neckband | Realme | Buds Wireless 5 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Earbuds | Realme | Buds Air 3 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads its settings and changes none, not in the app |
-| Earbuds | Realme | Buds Air 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air6 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T01 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T110 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T200 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T200x | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T200 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads its settings and changes none, not in the app |
-| Earbuds | Realme | Buds T300 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T310 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T500 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds T500 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Neckband | Realme | Buds Wireless 3 (`050812`) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 3 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app and `dcx` read its settings and change none |
+| Earbuds | Realme | Buds Air 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Air 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Air 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Air6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Air6 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Air8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T01 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T110 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T200 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T200x | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T200 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app and `dcx` read its settings and change none |
+| Earbuds | Realme | Buds T300 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T310 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T500 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds T500 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Neckband | Realme | Buds Wireless 3 (`050812`) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Neckband | Realme | Buds Wireless 2S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Neckband | Realme | Buds Wireless 3 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Neckband | Realme | Buds Wireless 6 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -170,80 +172,136 @@ Ported but not yet tried on hardware is **Untested**.
 | Neckband | DIZO | Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | DIZO | GoPods D | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | DIZO | GoPods | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
-| Earbuds | Cambridge Audio | Melomania A100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and mono in `dcx`, not in the app |
-| Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset, low latency and gestures in `dcx`, not in the app |
-| Earbuds | Xiaomi | Redmi Buds 3 Pro, 5 Pro, 6 Pro, 8 Lite, 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads their settings and changes none |
-| Earbuds | Xiaomi | the other 26 Xiaomi and Redmi models ([brands.md](brands.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery and firmware only |
-| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app (off only on the Pro and 4th Gen with ANC); Windows and macOS: L2CAP link, not available there |
-| Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; Windows and macOS: L2CAP link, not available there |
-| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; Windows and macOS: L2CAP link, not available there |
-| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; Windows and macOS: L2CAP link, not available there |
-| Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging only; Windows and macOS: L2CAP link, not available there |
-| Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; GATT link; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
-| Headphones | Sennheiser | Momentum 4 Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling and adaptive in `dcx`, not in the app |
-| Headphones | Sennheiser | Accentum Wireless, Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery only |
-| Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 and 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; batteries and earbud charging only |
-| Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries (earbuds, no case), ambient sound on or off, firmware; no charging flag; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case, ambient sound on or off, firmware; no charging flag; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case, noise cancelling on or off, firmware, stereo balance; no charging flag; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case and charging, and the settings its status carries (equalizer read only); find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case, charging (firmware 10 and later), and the settings its status carries (equalizer read only); find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case and charging, and the settings its status carries (equalizer read only); find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
-| Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Cambridge Audio | Melomania A100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and mono in the app (G139) and `dcx`; the earbuds never say which noise control mode is on |
+| Headphones/Earbuds | Cambridge Audio | Melomania A100 SE, M100 (T100), P100, P100 SE, X100, 1+, Touch | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: no link is opened to them |
+| Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset, low latency and all four gestures changed in the app (G136) and `dcx` |
+| Earbuds | Xiaomi | Redmi Buds 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and the tap gestures changed in the app (G136) and `dcx`; low latency and touch and hold shown only |
+| Earbuds | Xiaomi | Redmi Buds 6 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and the tap gestures changed in the app (G136) and `dcx`; low latency and touch and hold shown only |
+| Earbuds | Xiaomi | Redmi Buds 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, equalizer preset and the tap gestures changed in the app (G136) and `dcx`; touch and hold shown only |
+| Earbuds | Xiaomi | Redmi Buds 6 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and equalizer preset changed in the app (G136) and `dcx`; gestures shown only |
+| Earbuds | Xiaomi | Redmi Buds 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control changed in the app (G136) and `dcx`; gestures shown only |
+| Earbuds | Xiaomi | Redmi Buds 8 Lite | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the tap gestures changed in the app (G136) and `dcx`; noise control, equalizer preset and touch and hold shown only |
+| Earbuds | Xiaomi | Xiaomi OpenWear Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the tap gestures changed in the app (G136) and `dcx`; equalizer preset and touch and hold shown only |
+| Earbuds | Xiaomi | Redmi Buds 4, 4 Active, 4 Pro, 5, 6, 6 Active, 8, 8 Active; Xiaomi Buds 3, 3T Pro, 4 Pro, 5, 5 Pro, 6; Xiaomi OpenWear, Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app (G136) and `dcx` show some settings and change none |
+| Earbuds | Xiaomi | the other 12 Xiaomi and Redmi earbuds ([brands.md](brands.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery and firmware only |
+| Headphones | Xiaomi | Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; firmware only: no source shows what their battery reports |
+| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (off only on the Pro and 4th Gen with ANC); where the earbuds are; Windows and macOS: L2CAP link, not available there |
+| Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx`; Windows and macOS: L2CAP link, not available there |
+| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit, Powerbeats Pro 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx`; where the earbuds are (Fit Pro and Powerbeats Pro 2); Windows and macOS: L2CAP link, not available there |
+| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx`; Windows and macOS: L2CAP link, not available there |
+| Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging; where the earbuds are, in `dcx` (AirPods 1st to 4th Gen, Powerbeats Pro); Windows and macOS: L2CAP link, not available there |
+| Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in the app (G138) and `dcx`; GATT link; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
+| Headphones | Edifier | W820NB, W820NB Double Gold | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and game mode, and the equalizer preset of the Double Gold in the app (G138) and `dcx` |
+| Headphones | Edifier | W820NB Plus, W830NB, W860NB PRO | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` (W820NB Plus: not the mode the sources disagree on; W830NB: not ambient) |
+| Headphones | Edifier | Fit900NB | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and sound mode in the app (G138) and `dcx` |
+| Headphones | Edifier | Atom Max | 🟡 | — | — | | | not tested on hardware by us; deep noise cancelling and off in the app (G138) and `dcx`; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
+| Earbuds | Edifier | 花再 Evo Pro, FitBuds Turbo, NeoBuds Evo | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` |
+| Headphones/Earbuds | Edifier | W200BT Plus, FitClip Ultra, NeoBuds Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; readings only: batteries, and the equalizer of the W200BT Plus and the game mode of the FitClip Ultra |
+| Headphones/Earbuds | Edifier | 28 other models ([edifier-id-audit.md](edifier-id-audit.md)) | 🟡 | — | — | | | not tested on hardware by us; named, and otherwise treated like the X5 Pro: no public source says how they talk |
+| Headphones | Sennheiser | Momentum 4 Wireless, Momentum 5 Wireless, HDB 630 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G137) and `dcx`: noise cancelling, adaptive, anti-wind, transparency level, on-head detection, smart pause, auto answer, comfort call, bass boost and auto power off; transparency on the Momentum 4 and 5, equalizer on the Momentum 4; the paired devices are shown |
+| Headphones | Sennheiser | Accentum Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling and transparency in the app (G137) and `dcx` |
+| Headphones | Sennheiser | Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, adaptive, transparency level and bass boost in the app (G137) and `dcx` |
+| Earbuds | Sennheiser | Momentum True Wireless 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, anti-wind, transparency and its level, bass boost and auto power off in the app (G137) and `dcx`; in-ear detection, smart pause and auto answer shown only |
+| Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3, Momentum Sport | 🟡 | 🟡 | 🟡 | | | not tested on hardware; batteries and earbud charging only |
+| Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries (earbuds, no case), no charging flag, ambient sound on or off, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, ambient sound on or off, firmware; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, noise cancelling on or off, stereo balance, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 10), and the settings its status carries; find my earbuds (G129) in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 11), and the settings its status carries; find my earbuds (G129) in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; the noise cycle (G147) changed in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case and charging, and the settings its status carries; the noise cycle (G147) changed in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds On | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: no Samsung command is sent, and it is read over Fast Pair if it offers that |
+| Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: it uses a newer protocol |
-| Earbuds | Soundcore | Space A40 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in `dcx`, not in the app |
-| Earbuds | Soundcore | P40i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
-| Earbuds | Soundcore | Liberty 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
-| Earbuds | Soundcore | P30i / R50i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in `dcx`, not in the app |
+| Earbuds | Soundcore | Space A40 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
+| Earbuds | Soundcore | P40i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Earbuds | Soundcore | Liberty 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Earbuds | Soundcore | P30i / R50i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Life P2 Mini | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Life Note 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | A20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | P20i / P25i / R50i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Earbuds | Soundcore | Liberty 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
-| Earbuds | Soundcore | Liberty 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
-| Earbuds | Soundcore | Sport X20 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | Liberty 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
+| Earbuds | Soundcore | Liberty 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Earbuds | Soundcore | Sport X20 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | Liberty 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Life Note 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Life P3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Earbuds | Soundcore | AeroClip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | AeroClip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | C30i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | V20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | C50i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Earbuds | Soundcore | Liberty 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing; may never be recognised |
+| Earbuds | Soundcore | Liberty 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing; may never be recognised |
 | Earbuds | Soundcore | Liberty 2 Pro+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
 | Earbuds | Soundcore | Liberty Air 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
 | Earbuds | Soundcore | Life Dot 2S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Life Dot 2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
 | Earbuds | Soundcore | Life A2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
-| Headphones | Soundcore | Life Q30 / Q30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing; may never be recognised |
-| Headphones | Soundcore | Life Tune | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Headphones | Soundcore | Life Q30 / Q30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
+| Headphones | Soundcore | Life Tune | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing; may never be recognised |
 | Headphones | Soundcore | Life Q35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
 | Headphones | Soundcore | Life Tune Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
 | Headphones | Soundcore | Life 2 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Vortex | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Headphones | Soundcore | Q20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in `dcx`, not in the app |
+| Headphones | Soundcore | Q20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Headphones | Soundcore | Q11i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space One | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space Q45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
-| Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | P31i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | R60i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Sleep A30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
-| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
-| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
-| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
-| Earbuds | Google | Pixel Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, spatial audio, auto pause, auto answer and auto transparency changed in the app (G132) and `dcx`; shown only: noise cancelling level, sidetone, multipoint, voice prompts |
+| Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode changed in the app (G132) and `dcx`; shown only: noise cancelling level, equalizer, sidetone, auto pause, auto answer, multipoint, voice prompts |
+| Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, sidetone, auto pause, auto answer, multipoint, voice prompts and auto power off changed in the app (G132) and `dcx`; shown only: noise cancelling level, spatial audio |
+| Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, sidetone, auto pause, auto answer and multipoint changed in the app (G132) and `dcx`; shown only: noise cancelling level, voice prompts |
+| Headphones | Bose | Noise Cancelling Headphones 700 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling (on, off and its level), equalizer and sidetone changed in the app (G132) and `dcx`; shown only: multipoint, auto power off |
+| Headphones | Bose | QuietComfort 45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; mode and sidetone changed in the app (G132) and `dcx`; shown only: noise cancelling level, equalizer, multipoint, voice prompts |
+| Headphones | Bose | QuietComfort Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer, mode, sidetone and multipoint changed in the app (G132) and `dcx`; shown only: noise cancelling level, voice prompts, auto power off |
+| Earbuds | Bose | QuietComfort Earbuds (2020) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling level and mode changed in the app (G132) and `dcx`; shown only: equalizer, sidetone, multipoint, voice prompts |
+| Earbuds | Bose | Ultra Open Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer and mode changed in the app (G132) and `dcx`; shown only: multipoint, voice prompts |
+| Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling, voice prompts and auto power off changed in the app (G132) and `dcx` |
+| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise cancelling, sidetone, voice prompts and auto power off changed in the app (G132) and `dcx` |
+| Earbuds | Bose | QuietComfort Earbuds II | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; settings shown in the app (G132) and `dcx`, none changed |
+| Earbuds | Bose | Sport Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer and voice prompts shown in the app (G132) and `dcx`, none changed |
+| Headphones/Earbuds | Bose | QuietComfort Headphones (2nd Gen), Ultra Open Earbuds (2nd Gen), Sport Open Earbuds, Sport Open Earbuds (2025) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; battery and firmware only |
+| Earbuds | Bose | SoundSport, SoundSport Pulse, SoundSport Free, QuietControl 30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | vivo | TWS 4, TWS 5 Hi-Fi | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control with its level and kind of transparency, equalizer preset, game mode and in-ear detection in the app (G145) and `dcx` |
+| Earbuds | vivo | TWS 3e | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, equalizer preset and in-ear detection in the app (G145) and `dcx` |
+| Earbuds | vivo | TWS Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G145) and `dcx` |
+| Earbuds | vivo | TWS 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G145) and `dcx` |
+| Headphones/Earbuds | vivo and iQOO | the other 38 models ([vivo-id-audit.md](vivo-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them, no public project tried one |
+| Earbuds | Huawei | FreeBuds 5, 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds 6i, 7, 7i, Pro 2, Pro 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds Pro 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset and wearing detection in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds 5i, Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, wearing detection and low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds 4E | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, equalizer preset and wearing detection in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds 4i | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and wearing detection in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeBuds SE 4 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset and low latency in the app (G144) and `dcx` |
+| Earbuds | Huawei | FreeClip 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
+| Headphones/Earbuds | Huawei | FreeClip, FreeBuds Pro, SE, SE 2, Studio, FreeLace Pro, FreeLace Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Earbuds | Huawei | the other 11 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
+| Earbuds | Honor | Earbuds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Earbuds | Honor | the other 10 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level and equalizer preset in the app (G146) and `dcx` |
+| Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx` |
+| Earbuds | Jabra | Elite Active 75t, Elite 7 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; case battery, firmware, noise control and equalizer shown in the app (G146) and `dcx`, none changed |
+| Headphones/Earbuds | Jabra | the other 29 models ([jabra-id-audit.md](jabra-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Headphones | JBL | Live 770NC | 🟡 | — | — | | | not tested on hardware by us; noise control, equalizer preset, spatial sound and low-volume equalizer in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
+| Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
+| Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise cancelling, Ambient Aware and TalkThru, not off, in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
+| Earbuds | JBL | TUNE BUDS | 🟡 | — | — | | | not tested on hardware by us; batteries, firmware and noise control shown in the app (G143) and `dcx`, none changed; Windows and macOS: read over Fast Pair only |
+| Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both |
+| Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |
+| Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; the others shown in both and not changed |
+| Earbuds | Google | any other with the Maestro service (listed as "Pixel Buds") | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported, or not
 available on that system (the row says why)
@@ -251,27 +309,43 @@ available on that system (the row says why)
 On Windows and macOS a 🟡 means the Bluetooth transport there (WinRT on Windows, IOBluetooth on
 macOS) opens the model's RFCOMM link, and nothing has been tried on real hardware yet. Those
 transports open RFCOMM links only: models on an L2CAP link (AirPods and Beats) or a Bluetooth LE
-link (Edifier) show why instead. The owner's checks are in
+link (Edifier's X5 Pro, unknown models and Atom Max; JBL, which falls back to Fast Pair) show why instead. The owner's checks are in
 [Hardware checklist: Windows and macOS transports](#hardware-checklist-windows-and-macos-transports).
 The "Reported by" column is for Linux unless it names another system.
 
-Notes on the Sony rows (nothing in them has been checked on hardware yet, so the last three
-columns are empty):
+In the Flatpak package, AirPods and Beats do not work: their L2CAP link needs the network permission, which
+the package does not ask for. Nothing was tried with a device in it.
+
+A Fast Pair device that reports left, right and case all at 0% shows no level: a pair of JLab JBuds Lux ANC
+headphones sent that while full, its owner reports ([gfps-id-audit.md](gfps-id-audit.md)).
+
+AirPods 4th Gen with ANC often do not report a mode change they made (two other projects saw it on real ones), so a
+change that worked can show as "not confirmed" ([airpods-id-audit.md](airpods-id-audit.md)).
+
+Notes on the Pixel Buds rows ([pixel-id-audit.md](pixel-id-audit.md)): the model comes from the product id the system
+reports. A Pro and a Pro 2 change in-ear detection, touch controls, press and hold, two devices at a time, balance,
+mono and conversation detection; a Pro 2 also the two case sounds, head gestures and the modes press
+and hold goes through (G147; at least two stay on). The volume notice protects your hearing: it is shown and never changed. The A-Series has no such service and is listed as a Fast Pair device.
+
+Notes on the Sony rows (only the WH-1000XM4 has been checked on hardware, on Linux; the last three
+columns of the others are empty, apart from a note on the WH-1000XM4C and LinkBuds Clip):
 
 - The protocol family is chosen when the device connects, from the service it advertises: v2
   if it offers the v2 service, even alongside v1; v1 only when v1 alone is offered. Both v1 and
   v2 are routed (battery, noise control, equalizer, firmware, as far as each model's capabilities
-  go); the v2 models run on derived fixtures and are not verified on hardware.
-- 🟡 on Linux, protocol v2: LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5,
-  WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N. Ported from BudsLink
+  go) and have their settings in the app and `dcx` (v2: G141); the v2 models run on derived fixtures and are not verified on hardware.
+- 🟡 on Linux, protocol v2: LinkBuds Clip, LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5,
+  WF-1000XM6, WF-C700N, WH-1000XM4C, WH-1000XM5, WH-1000XM6, WH-CH720N. Ported from BudsLink
   `sonySocketV2.js` at `c7d169b` and run against derived fixtures; **derived, not verified on
   hardware**. They stay Untested until an observed fixture exists.
-- Not ported: the ten-band equalizer, and writing noise control on the noise-adaptation ASM type
-  `0x19`. Which devices use that type is decided by the support list the device reports, not by
-  model; the plan expects LinkBuds Fit and both XM6, to be confirmed on hardware.
-  - Ten-band models (WF-1000XM6, WH-1000XM6): the equalizer reads "not ported yet" and writes to
-    it are refused.
-  - On a device with the `0x19` type, noise control is read but writes are refused.
+- **Ten-band equalizer:** changed on the WH-1000XM6 only. The WF-1000XM6, LinkBuds Clip and WH-1000XM4C show it.
+  Its presets are shown by name and none can be chosen yet.
+- **Noise control of the noise-adaptation type (`0x19`):** changed on the WH-1000XM6 only, once the headset has
+  reported its adaptive ambient setting. Every other device that lists this type, the WF-1000XM6 among them, shows it.
+- **WF-C700N on firmware 2.0.5:** these earbuds confirm a noise control change that they do not make, so noise
+  control is shown and not changed there, nor before the firmware version is read. Another project's notes say that
+  2.0.7 fixes it, and no source tested the versions before 2.0.5 or 2.0.6 ([sony-id-audit.md](sony-id-audit.md)).
+  Update the earbuds in Sony's app.
 - 🟡 on Linux, protocol v1: WH-1000XM3 and WH-1000XM4 advertise v1 upstream. For the other 11
   the upstream config names no protocol; they run v1 or v2, by the service the device advertises.
 - Hardware checklist for the first v2 owner (record firmware, OS and date; then `dcx record` a
@@ -293,43 +367,69 @@ columns are empty):
 - The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dcx list`, `dcx status`, `dcx set`,
   `dcx watch` on a WH-1000XM4).
 
-Notes on the Samsung rows (only the noise control of the Galaxy Buds Pro has been checked on
-hardware; the "What was checked" column says "not tested on hardware" for the rest):
+Notes on the Samsung rows (only the Galaxy Buds Pro has been checked on
+hardware, on Linux; the "What was checked" column says "not tested on hardware" for the rest):
 
 - Release 0.1.0 gives the Galaxy Buds Pro its pages in the app (device page with the battery of each
   earbud and the case, wear, noise control, and the Noise Control, Ambient Sound, Sound, Controls &
-  Gestures and About pages). Every other model is read and changed in `dcx`; its snapshot says
-  `CliOnly`, and the app draws the same device page from its readings (always with three mode
-  buttons, even where the model lacks a mode; the model refuses it). None of the 12 other models has been tried on hardware.
+  Gestures and About pages). Every other model is read and changed in `dcx`, and since 0.1.17
+  the app draws the same device page from its readings, with only the modes and settings the
+  model takes. None of the 12 other models has been tried on hardware.
 - What a model shows depends on what its status message carries. The original Galaxy Buds and the
   Buds+ have an ambient sound on/off switch and no mode byte; the Buds Live has a noise cancelling
   on/off switch. For these `dcx set <device> noise-control` takes the one mode the model has
   (ambient for the Buds and Buds+, noise cancelling for the Live) and refuses the others before
-  anything is sent. The Buds3 and later models send a status the code does not decode field by field
-  yet, so they show batteries, charging as unknown, and a noise control only after the earbuds push one (a noise control change waits for that push).
+  anything is sent.
 - Where the sources disagree about a model the change is refused as not supported, nothing is sent,
-  and the reading stays allowed: the ambient level (Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro,
-  Buds3 FE, Buds4), the noise cancelling level (Buds FE, Buds3 Pro, Buds3 FE, Buds Core, Buds4
-  Pro), voice detection (Buds3 FE), noise control with one earbud (Buds2, Buds3), sidetone
-  (Buds3), double tap volume (Buds FE, Buds4 Pro), custom ambient sound (Buds3, Buds3 FE, Buds4,
-  Buds4 Pro), touch and hold (Buds3, Buds3 FE, Buds4, Buds4 Pro), the noise cycle (Buds3, Buds4,
-  and in another byte order Buds2, Buds2 Pro, Buds Core), and the ambient and adaptive modes of the
-  mode byte on the Buds3 family. The exact list is `send_gate.rs` in dc-protocol.
+  and the reading stays: the ambient level (Buds Live, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE,
+  Buds4), the noise cancelling level (Buds FE, Buds Core, Buds3 Pro, Buds3 FE), voice
+  detection (Buds3 FE), noise control with one earbud (Buds2, Buds3), sidetone (Buds3), double tap
+  for volume (Buds FE, Buds4, Buds4 Pro; the Buds4 took it up to 0.1.17), custom ambient sound
+  (Buds3, Buds3 FE, Buds4, Buds4 Pro), touch and hold (Buds3, Buds3 FE, Buds4, Buds4 Pro), the
+  ambient mode (Buds3) and the adaptive mode (Buds3, Buds3 FE). The exact list is
+  `send_gate.rs` in dc-protocol.
+- **Ambient level of the Buds2:** 0 to 2, as a real one accepted in another project's recording.
+- **Adaptive noise control** is set on the Buds3 Pro, Buds4 and Buds4 Pro, in the app (G127) and `dcx`
+  (`dcx set <device> noise-control adaptive`).
+- **The modes touch and hold goes through (noise cycle)** are changed on the Buds Pro, Buds2, Buds2
+  Pro, Buds Core, Buds4 and Buds4 Pro. On the Buds2, Buds2 Pro and Buds Core each earbud's set must have
+  both off and noise cancelling, or neither: the sources give the bytes of any other set in another
+  order. The Buds4 and Buds4 Pro can have adaptive in the set, and keep at least two modes for each earbud. The
+  Buds3 Pro shows its set and takes no change; the Buds FE, Buds3 and Buds3 FE show none.
+- **Equalizer:** `dcx set <device> eq-preset` sets the preset of the Buds2, Buds2 Pro, Buds3 Pro, Buds4
+  and Buds4 Pro. On the other eight models, the Buds Pro among them, the change is turned off and
+  nothing is sent. The app's Sound page does the same (G130) and only shows the preset on those eight.
+- **Low latency** (Samsung's Gaming mode) is shown in the app (Sound page, G128) and `dcx` on every model but the original Buds, and changed
+  on the Buds+, Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro and Buds3 FE (`dcx set <device>
+  low-latency`). The others have one source for it. How much delay it removes is not known.
+- **Find my earbuds**, in the app (G129) and `dcx` (`dcx set <device> find start`), makes both earbuds of a Buds,
+  Buds Live, Buds Pro, Buds2 or Buds2 Pro beep. Both ask first. Neither starts it while an earbud is in an ear, not
+  connected, or not known to be out. Each time an earbud goes into an ear while they may beep, a stop is sent, also
+  after a stop that was not confirmed. The earbuds confirm no
+  start, so none is reported as confirmed. The app has Stop on every page of the device; `dcx` stays open until Enter
+  or Ctrl-C stops the beeping. `find stop` is taken on every model. On the other eight the start is refused: the one two
+  sources agree on also rings earbuds that are being worn, and for the Buds+ the sources may come from one another. Not
+  tried on any earbuds, the Buds Pro included.
+- **A sound that may still play** is stopped before the app or `dcx` disconnects or forgets the device, and when the app
+  quits, on Galaxy and OPPO-family earbuds alike. One request is sent; it cannot reach earbuds that are out of range.
+- The touch lock is not supported on the Buds2, Buds2 Pro, Buds FE, Buds Core, Buds3, Buds3 Pro, Buds3 FE,
+  Buds4 and Buds4 Pro, which pack several settings into it.
 - On the original Buds and Buds+ the ambient switch is confirmed by the earbuds' own update or the
   next status, not by an acknowledgement; the Buds Live accepts its acknowledgement too.
-- Charging is read where the status carries it (Buds2 from status revision 10, Buds2 Pro, Buds FE; the layout of the Buds3 and later carries none). A later battery message that has no charging flag leaves it unknown; it is
-  never carried over from an older message or guessed.
-- The equalizer is read only on every model. Find my earbuds, low latency and the touch lock of the
-  pinch models (Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro) are not supported; a change the
-  protocol layer does not carry is refused with "not supported" and nothing is sent. A change counts
-  only when the earbuds confirm it.
+- Charging is read from the status on the Buds2 (from status revision 10), Buds2 Pro (from 11), Buds FE and Buds4
+  Pro. On the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4 the sources disagree on its place in the status, so it is read only
+  from the battery message the earbuds send on their own, and is unknown until then. The Buds, Buds+,
+  Buds Live and Buds Pro have no charging flag. It is never carried over from an older message or
+  guessed.
+- A change counts only when the earbuds confirm it; one the protocol layer does not carry is refused with
+  "not supported" and nothing is sent.
 
 - All 13 models in BudsLink's `galaxyBuds/` are detected from the paired device's advertised
   service UUIDs (the Samsung service UUID, then a colour-id UUID or the device name;
   `galaxyBudsDetector.js`), and each has its capability table. Every model has a session: it asks
   for the status and reads what its layout carries (batteries, wear, noise control and its levels
   and cycle, voice detection, equalizer, stereo balance, touch lock, touch and hold, sidetone,
-  one-earbud noise control, double tap volume, custom ambient sound), and `dcx status` says plainly
+  one-earbud noise control, double tap volume, custom ambient sound, low latency), and `dcx status` says plainly
   which readings the model does not have. The service the link is opened on differs between sources
   for the models from the Buds2 on (BudsLink opens the serial service for all but the original Buds,
   PairFree's device list names a model-specific service for them); that is not settled, so none of
@@ -352,17 +452,20 @@ model by model, and why it is changed or only read:
   report on each connection; the rest are read. A model that is not confirmed is recognised and
   read, and no change is ever sent to it; the app shows its values with a footnote that says so
   (G125). The DIZO entries carry no settings, so only their battery is read.
-- **The app and `dcx`.** "Settings in the app (G105)" means the device page has the settings; on
-  the other confirmed models the page points at `dcx` ("not in the app"). Gestures, the hearing
-  profile, custom equalizer presets (read only), find my earbuds and the dual connection device
-  list are in `dcx` only.
-- **Dual connection.** The app shows it read only. `dcx` switches it where the model's owner names
-  it; switching it can disconnect your other device.
-- **Find my earbuds** asks both earbuds to play a tone: the command has no way to ring one. `dcx`
-  names the device, model and effect and asks before it starts; stopping asks nothing. The earbuds
+- **The app and `dcx`.** "Settings in the app (G105)" means the device page has the settings: every confirmed
+  model has one. Gestures, the hearing profile, custom equalizer presets (read only), find my earbuds and the dual
+  connection device list are on that page too (G142), where the model has them. On some models game
+  mode, 3D audio and dual connection are changed, in the app and `dcx`, only once the earbuds have said on this connection how they
+  switch them; until then they are shown, with the reason.
+- **Dual connection** is changed where the model's owner names it, and only shown elsewhere. Turning it off disconnects the other
+  device; if that is this computer, the connection ends before the change is confirmed, and the next connection
+  reads what holds.
+- **Find my earbuds** asks both earbuds to play a tone: the command has no way to ring one. The app and `dcx`
+  name the device, model and effect and ask before it starts; stopping asks nothing. The earbuds
   only acknowledge the start and report no ringing state, so `dcx` says they acknowledged it, not
-  that they ring. Starting it needs `dcx`'s own connection: while Device Center runs, `dcx set …
-  oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it is an
+  that they ring; it then waits for Enter or Ctrl-C and stops them. Whether these earbuds are being worn is not
+  known to the app, so it cannot stop the sound when one goes into an ear: check first. Starting it from `dcx` needs
+  its own connection: while Device Center runs, `dcx set … oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it is an
   ordinary `dcx set`, which the running app takes like any other change.
 - **High-res audio** is read only on every model: an accepted change restarts the connection, so
   nothing on that connection could confirm it. After a 3D audio change it is read back and shown
@@ -370,12 +473,19 @@ model by model, and why it is changed or only read:
 - **Realme Buds T100, T110 and T01** answer with their own sequence numbers. Their first replies
   come before the model is known, so they are read about 5.5 s after they connect; until then
   their values say "not read yet".
+- **Bass level.** `dcx` and the app change it only where the earbuds report the range -5 to 5, which every
+  write carries. With another range it is shown and the change is refused.
+- **The realme Cobble, Brick and Pocket speakers** are recognised by name only and have no row above: no
+  source shows what their battery reports. `dcx` and the app name them once the speaker has reported its
+  product id, never call them earbuds, and read and change nothing.
 - **Neckbands.** The Neckband class in these tables is inferred from the battery layout (one
   battery, or parts taken from the battery reply); no source names the class. The app and `dcx`
   list every model of this family as earbuds. Two rows released in 0.1.14 as Earbuds are Neckband
   here, with nothing else about them changed: the Realme Buds Wireless 3 (`200005`) and Buds
   Wireless 5 ANC. A neckband whose battery parts no source gives shows the parts its battery reply
   names.
+- **Equalizer presets shown by number:** preset 4 of the Nord Buds 3 Pro and every preset of the realme Buds T01, because
+  the sources give them different names. The Nord Buds 3 Pro's can be changed, the T01's not.
 - **Nord Buds 4** dynamic bass is read only: only the maker's app data lists it, and its owner's
   report does not name it.
 - **Two product ids, one row.** The OnePlus Buds, the OnePlus Buds Z and the Realme Buds T100 each
@@ -388,21 +498,21 @@ model by model, and why it is changed or only read:
 BudsLink's `nothingBuds/` lists 19 model names with 22 model ids (`dc-protocol`
 `nothing/models.rs`). Every model is **Untested**: ported from upstream, replayed in tests on
 frames computed from upstream's algorithm, never run against a device. Linux, Windows and macOS
-are 🟡. The app lists a Nothing device with its battery and
-link and says its settings are in `dcx` (docs/m2-mock-gaps.md, G100); `dcx status <device>` shows
-every reading below and `dcx set <device> nothing <setting> <value>` changes it, waiting for the
-device to confirm.
+are 🟡. `dcx status <device>` shows every reading below and `dcx set <device> nothing <setting> <value>`
+changes it, waiting for the device to confirm. The device's page in the app has the same settings (G133).
+The CMF Clip Pro (0xB189) and Nothing Headphone (1) Pro (0xB192), which BudsLink does not have, are recognised:
+battery and firmware only.
 
 | Class | Model | Ids | Noise control | Equalizer | Enhanced bass | In-ear | Low latency | Personalised ANC | Spatial audio | Multipoint |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | Earbuds | CMF Buds 2 Plus | 0xB184 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | to 5 | yes | yes | — | yes | yes |
 | Earbuds | CMF Buds Pro 2 | 0xB172, 0xB187 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | yes | yes | — | disabled | read only (restarts) |
-| Earbuds | CMF Buds 2a | 0xB185 | disabled | 7 presets | to 5 | — | yes | — | — | yes |
+| Earbuds | CMF Buds 2a | 0xB185 | on, transparency, off | 7 presets | on or off shown only | — | yes | — | — | yes |
 | Earbuds | CMF Buds 2 | 0xB179 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | — | yes | — | yes | yes |
 | Earbuds | Buds Pro | 0xB163 | high, mid, low, transparency, off | 5 presets | — | yes | yes | — | — | — |
 | Earbuds | CMF Buds | 0xB168 | disabled | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
 | Earbuds | CMF Buds Neo | 0xB193 | disabled | disabled | disabled | — | yes | — | disabled | disabled |
-| Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | disabled | disabled | disabled | yes | — | — | yes |
+| Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | disabled | disabled | yes | — | — | yes |
 | Neckband | Neckband Pro | 0xB164 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | — | yes | — | disabled | read only (restarts) |
 | Headphones | Nothing Headphone (1) | 0xB170 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | — | — | yes |
 | Earbuds | Nothing Ear (a) | 0xB162, 0xB183 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | yes | yes | — | — | yes |
@@ -423,20 +533,23 @@ Notes on the Nothing rows:
 - CMF Buds, CMF Buds 2 and one CMF Buds Pro 2 (0xB187): the Dirac preset cannot be chosen and is not
   named as the current one, for the same reason. So too the Voice and More bass presets on the models
   with those presets, except the Ear (2) and Headphone (1).
-- Low latency mode can be changed only on the Ear (2) and Nothing Ear; other models show it. The
-  same goes for the equalizer, except on models with the CMF presets, where it can be changed.
+- Low latency mode can be changed only on the Ear (2), Ear (3), Nothing Ear, Headphone (1), CMF Headphone Pro, CMF
+  Buds 2 and CMF Buds 2 Plus; other models show it. The equalizer can be changed on the Ear (2), Nothing Ear and
+  Headphone (1), and on the models with the CMF presets.
+- Gestures: shown on the Ear (2), Headphone (1) and the CMF Buds Pro 2 with id 0xB172, and changed on the last two.
+  The custom equalizer curve: shown on the same three, and changed on the Ear (2) and that Buds Pro 2. The paired
+  devices, names only: shown on the Headphone (1) and that Buds Pro 2. No other model has these three here yet.
 - A feature a model lacks reads `Unsupported` and a write is refused before a byte is sent. The
   battery of a Buds layout is left, right and case; a headphone or neckband has one level. A part
   at 0 is "not reported", never 0%.
 - The model is the id the device reports (`0xC01C`); the name decides only before that. Models
   that share a name (Nothing Ear (a), CMF Buds Pro 2, Nothing Headphone (a)) differ by id only.
 - Equalizer: Dirac and the CMF presets are the "listening mode" kind (`eq_listening_mode_type`).
-  `Advanced` is shown when the device reports it but is never written. The custom curve's bands
-  are not read or written.
-- Enhanced bass: levels 1 to the number shown (at most 5).
+  `Advanced` is shown when the device reports it but is never written.
+- Enhanced bass: levels 1 to the number shown (at most 5). On the CMF Buds 2a the sources disagree on the levels, so
+  only on or off is shown and nothing is changed.
 - Multipoint on a model that restarts when it changes is shown and cannot be changed from here.
-- Not ported: the custom equalizer curve, gestures, LED colours, the paired-device list, the
-  serial number, find my earbuds and the fit test, firmware update, and setting the device clock
+- Not ported: LED colours, the serial number, find my earbuds and the fit test, firmware update, and setting the device clock
   (see [upstream-sync.md](upstream-sync.md) and [m1-follow-ups.md](m1-follow-ups.md)).
 
 ## Hardware checklist: Nothing and CMF (Linux)
@@ -461,9 +574,10 @@ Nothing plan and has not been done.
    `… latency …`, does the `0x7051` / `0x7040` frame carry the state the device applied, or just
    echo the request (it echoes the SET's sequence number)? We never confirm from it; if it does
    carry the real state, a later plan may use it.
-7. Pacing (M4): upstream sends one packet at a time and waits up to 100 ms for each reply. We send
-   a write's SET and read-back GET back to back. Does any device drop the GET when it is busy
-   applying the SET (a write that ends `Not confirmed` while the device did change)?
+7. Pacing (M4): we wait 150 ms after each of the first two requests of a link, and between a change and its read-back
+   300 ms on the CMF Buds Pro 2 and 500 ms on the CMF Headphone Pro; other models have no such pause
+   ([nothing-id-audit.md](nothing-id-audit.md), "Pauses between requests"). On those two, are the pauses long enough? On any
+   other model, does a write end `Not confirmed` while the device did change?
 8. The disabled features in the table: for each, record what the vendor app sends on that model and
    what the device answers, then follow [nothing-id-audit.md](nothing-id-audit.md). On a Headphone
    (a), also whether a bass level above 3 is ever reported (`bassEnhanceLevel: 3` is read as the
@@ -475,20 +589,19 @@ Notes on the Bose rows (nothing in them has been checked on hardware yet, so the
 columns are empty; ported from BudsLink `boseBuds/` at `c7d169b`, run against derived fixtures, and checked
 against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [bose-id-audit.md](bose-id-audit.md)):
 
-- Seven models are detected (the Bose service UUID, the serial service and a modalias
-  `v009Ep<id>d` naming one of them). Battery and firmware are read on all seven, in-ear on the
-  earbuds that report it, and charging on the QC Ultra Headphones (both generations).
-- Settings are read and written, in `dcx` only (`dcx set <device> bose …`, not in the app), on the
-  QuietComfort Ultra Earbuds, QuietComfort 35 and QuietComfort 35 II. The other four have every
-  setting commented out in their upstream config, so they show what they report
-  and no setting until upstream enables them. `QC35SE.js` upstream is the QuietComfort 35 II.
-- Read only or off, with the reason shown in `dcx`: the noise cancelling level on the QC Ultra Earbuds (choose
-  a mode instead), and multipoint on the QC35 and QC35 II.
+- 21 models are recognised by the Bose service and a modalias `v009Ep<id>d` naming one of them. Battery and firmware
+  are read on 17; the four oldest are sent nothing. Charging is read on the headphones except the QC35 and QC35 II.
+- A setting is changed only where two sources show it on that model, one of them from a real device. The others are
+  shown, with the reason. On most models the mode sets the noise cancelling level: choose a mode instead.
+- The sidetone and voice prompts of the QuietComfort Ultra Earbuds are only shown again: no source shows a pair accepting
+  the change.
+- The QC35 and QC35 II have no multipoint switch. `QC35SE.js` upstream is the QuietComfort 35 II.
 - Not ported: audio-mode lists, names and editing, buttons and gestures, device management
   (connect, disconnect, remove, routing, pairing mode), serial number. See
   [m1-follow-ups.md](m1-follow-ups.md).
 - On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and
-  nothing has been tried on hardware yet.
+  nothing has been tried on hardware yet. On macOS a Bose may not be recognised: another project did not find
+  the service it is recognised by among the records macOS keeps ([bose-id-audit.md](bose-id-audit.md)).
 - Writes are confirmed by the device or not at all (plan call 6): `dcx set` prints `Confirmed`
   only when the device reports the requested value within 5 s.
 - Hardware checklist for the first Bose owner (record model, firmware, OS and date; then commit a
@@ -525,20 +638,27 @@ published recordings of real devices, one or more for each model that is read):
   devices (owner ruling), and touch lock and the Rock preset (below): those are only shown.
 - **Space A40, P30i / R50i NC and Q20i:** only the settings that two sources have for the model are changed.
   - Space A40: the noise control mode, touch gestures (volume, tracks and play; noise control and the voice assistant
-    on a double tap or a long press only), the touch tone and gaming mode. Its equalizer is not changed, and this app
-    does not read or change its surround sound yet.
+    on a double tap or a long press only), the touch tone, gaming mode and the equalizer (every preset but Rock, and
+    custom bands). The equalizer write carries the hearing test back, and only its bytes for earbuds without a test
+    are known: with a HearID test on the earbuds, or with one earbud alone, the change is refused. This app does not
+    read or change its surround sound yet.
   - P30i / R50i NC: the noise control mode, type and level, wind noise reduction, the kind of place, touch gestures
-    and the modes they go through, the touch tone, surround sound, auto power off (10, 20 or 30 minutes; not off and
-    not an hour), and the equalizer (every preset but Rock, and custom bands). This app does not read or change its
-    gaming mode yet.
+    and the modes they go through, the touch tone, surround sound, auto power off (off, 10, 20 or 30 minutes;
+    not an hour), the equalizer (every preset but Rock, and custom bands), gaming mode (firmware 01.60 or newer) and
+    the low battery prompt (firmware 01.65 only: it is not known which others have it).
   - Q20i: the noise control mode and the equalizer (presets and custom bands).
-- **Display only (10):** P40i, Liberty 3 Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life
-  Q30 / Q30, Space One Pro and Space 2. `dcx status` shows what they report, and no setting of theirs can be
+- **Liberty 4 and Life Q30 / Q30:** only the noise control mode is changed. No recording shows a real one taking it:
+  the two sources are OpenSCQ30 and what PairFree got from the vendor's own code. The change is refused where the
+  earbuds or headphones report, next to the mode, a value the sources do not both send back.
+- **Display only (9):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune, Space One Pro
+  and Space 2. `dcx status` shows what they report, and no setting of theirs can be
   changed, in `dcx` or in the app.
-- **Recognised only (27):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
-  a newer protocol; of the other 26 no recording is published.
-- The app shows a Soundcore device with its connection and, where it is read, its battery. It has no Soundcore
-  settings page ([m2-mock-gaps.md](m2-mock-gaps.md), G101).
+- **Recognised only (26):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
+  a newer protocol; of the other 25 no recording is published.
+- The app's page for these devices (G131) has the settings `dcx` has, shows the values alone where nothing is changed,
+  and gives the reason for what cannot be changed. A model that is only recognised has a notice instead.
+- **Space A40 case battery:** firmware 04.19 and older count it in steps of ten, 05.33 and newer in percent. On the
+  firmware between them a low level is not shown, because its scale is not known.
 - A firmware whose status has another length than the recording shows no values and changes nothing; `dcx` says why.
 - Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
   state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
@@ -577,7 +697,8 @@ Record each result (model, firmware, OS, BlueZ version, date) in the table above
 
 For any other Soundcore model, first run `dcx list`: is it recognised? If not, the list of services that
 `bluetoothctl info` shows settles whether it lists the model's vendor UUID (the nine models above need this first).
-Then `dcx status`: do the values match the vendor's app? On the Space A40, the P30i / R50i NC and the Q20i, do items
+Then `dcx status`: do the values match the vendor's app? On the Space A40, the P30i / R50i NC, the Q20i, the
+Liberty 4 and the Life Q30 / Q30, do items
 5 to 7 for the settings listed in the notes.
 
 ## Pairing a device
@@ -596,9 +717,9 @@ settings, and it then appears in the sidebar.
   seconds, and removes anything half-paired when cancelled.
 - By model:
   - Galaxy Buds Pro: paired, then recognised, then its controls apply (untested on hardware).
-  - The other 12 Galaxy models: paired, then recognised, then read and changed in `dcx` (untested on hardware).
+  - The other 12 Galaxy models: paired, then recognised, then read and changed in `dcx` and on its pages in the app (untested on hardware).
   - Sony protocol v1 models: paired, then the app's pages apply (untested on hardware).
-  - Sony protocol v2 models (for example WH-1000XM5): paired and recognised; settings in `dcx` only.
+  - Sony protocol v2 models (for example WH-1000XM5): paired and recognised, then their page in the app applies (untested on hardware).
   - Any other device: listed as "Not recognised" and paired as a normal audio device.
 - Pairing itself has only been run against a scripted radio, not on real hardware for these
   models.
@@ -754,7 +875,8 @@ phones and the serial number; check that no address or serial is left).
 
 - Is the headset listed at all? It is recognised by its control service; if BlueZ does not list
   `a2129ff3-081b-4c45-8afe-469d9c4842ec`, report it (`bluetoothctl info`).
-- Does `dcx status` show "Momentum 4 Wireless", the battery, noise cancelling, adaptive and anti-wind within 5 s?
+- Does `dcx status` show "Momentum 4 Wireless", the battery, noise cancelling, adaptive, anti-wind and the other
+  settings within 5 s?
 - Does `dcx set <id> sennheiser noise-cancelling off` confirm within 5 s, and does the sound change? And `on`?
 - Does `dcx set <id> sennheiser adaptive off` confirm?
 - Change noise cancelling in the Sennheiser app or on the headset: does `dcx watch` show it?

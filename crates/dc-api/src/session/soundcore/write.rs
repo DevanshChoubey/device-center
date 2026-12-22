@@ -35,19 +35,22 @@
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqLayout, EqState, apply};
-use dc_protocol::soundcore::guard::{Refusal, mode_field_off, read_only};
+use dc_protocol::soundcore::eq::{
+    EqBlock, EqChange, EqError, EqLayout, EqState, HearingBytes, apply,
+};
+use dc_protocol::soundcore::guard::{Refusal, mode_field_off, mode_only, read_only};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, GestureAction, MessageError, ModeField, NcMode, OnByte,
-    Request, SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
+    Request, SoundModes, SoundcoreAutoPowerOff, State, TransparencyMode, TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
 use tracing::debug;
 
-use super::values::{ANOTHER_MODEL, NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN};
+use super::mode_gap::option_off;
+use super::values::{ANOTHER_MODEL, NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN, apply_state};
 use super::{Session, Stop};
-use crate::session::reading::{time_out, update};
+use crate::session::reading::{fail, reopen, waiting_since};
 use crate::soundcore::{SoundcoreReadings, SoundcoreSetting};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -56,11 +59,22 @@ const FEATURE_OTHER: &str = "settings of another brand";
 
 /// Why a setting of a state this app cannot read is not changed. Its reading says the length too.
 const LAYOUT_NOT_PORTED: &str =
-    "this firmware's status layout is not ported, so a change could not be confirmed";
+    "this firmware's status layout is not supported yet, so a change could not be confirmed";
 
 /// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
 /// the action for both, so it would not show up.
 const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a touch control";
+
+/// The same for the equalizer of the Space A40: the recording has both earbuds connected, and `OpenSCQ30` offers no change without them.
+pub(super) const EQUALIZER_ONE_EARBUD: &str =
+    "take both earbuds out of the case to change the equalizer of this model";
+
+/// Why the equalizer of the Space A40 is not changed when its `HearID` bytes are not the recorded ones.
+pub(super) const HEARING_TEST: &str = "these earbuds report HearID data that no recording shows how to send back, so this app does not \
+                            change their equalizer: that could damage a hearing profile";
+
+/// Why the equalizer is not changed when its block has no channel to carry the change on.
+pub(super) const NO_CHANNEL: &str = "these earbuds report no equalizer channel to carry the change";
 
 /// Why a touch control is not turned on or off on a model with a byte for that: the command for the byte is
 /// one this app never sends.
@@ -96,6 +110,8 @@ pub(super) enum Want {
 #[derive(Debug)]
 pub(super) struct PendingWrite {
     want: Want,
+    /// The id of its read-back request: only the state that pays it off decides the write.
+    own: u64,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -106,6 +122,8 @@ pub(super) struct Carry<'a> {
     pub(super) sound_modes: Option<&'a SoundModes>,
     /// The equalizer block as the state reported it.
     pub(super) equalizer: Option<&'a EqBlock>,
+    /// The `HearID` bytes as the state reported them, and whether both earbuds were connected, on a model whose write needs them.
+    pub(super) hearing: Option<(HearingBytes, bool)>,
     /// The noise control cycle byte as the state reported it.
     pub(super) cycle: Option<u8>,
 }
@@ -128,6 +146,12 @@ pub(super) fn request_for(
     model: &SoundcoreModel,
 ) -> Result<(Request, Want), ApiError> {
     if let Some(reason) = read_only(model) {
+        return Err(ApiError::NotSupported { reason });
+    }
+    // such a model answers every other setting alike, whether it has it or not: its row does not say what this app leaves out
+    if !matches!(setting, SoundcoreSetting::Ambient(_))
+        && let Some(reason) = mode_only(model)
+    {
         return Err(ApiError::NotSupported { reason });
     }
     if let Some(reason) = mode_field(setting).and_then(|field| mode_field_off(model, field)) {
@@ -194,8 +218,8 @@ fn on_model(
     })
 }
 
-/// The reading of an on/off setting. Without one the model lacks it, or its row says why this app does not read it. A low battery
-/// prompt that is not shown for its firmware is refused with the reason that its reading gives.
+/// The reading of an on/off setting. Without one the model lacks it, or its row says why this app does not read it. A setting
+/// that is not shown for its firmware is refused with the reason that its reading gives.
 fn flag_reading<'a>(
     r: &'a SoundcoreReadings,
     model: &SoundcoreModel,
@@ -213,6 +237,7 @@ fn flag_reading<'a>(
     if let Reading::Unsupported { reason: shown } = &slot.reading
         && let Some(reason) = [PROMPT_FIRMWARE_UNKNOWN, NO_PROMPT]
             .into_iter()
+            .chain(model.flag_firmware(flag).map(|needs| needs.outside))
             .find(|known| known == shown)
     {
         return Err(ApiError::NotSupported { reason });
@@ -370,11 +395,24 @@ fn equalizer(
     change: EqChange,
 ) -> Result<(Request, Want), ApiError> {
     usable(&r.equalizer, EQUALIZER)?;
-    if let Some((_, EqLayout::Shown(_))) = model.layout.equalizer {
+    if let Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(_))) = model.layout.equalizer {
         let want = change
             .state()
             .map_err(|e| refusal(&MessageError::Equalizer(e), model.name))?;
-        return Ok((Request::SetEqualizerDrc(change), Want::Equalizer(want)));
+        let request = if let Some((_, EqLayout::ShownWithHearing(_))) = model.layout.equalizer {
+            let (hearing, both) = carry
+                .hearing
+                .ok_or(ApiError::StateUnknown { feature: EQUALIZER })?;
+            if !both {
+                return Err(ApiError::NotSupported {
+                    reason: EQUALIZER_ONE_EARBUD,
+                });
+            }
+            Request::SetEqualizerWithHearing { change, hearing }
+        } else {
+            Request::SetEqualizerDrc(change)
+        };
+        return Ok((request, Want::Equalizer(want)));
     }
     let block = carry
         .equalizer
@@ -399,15 +437,18 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
             ApiError::InvalidValue { what }
         }
-        MessageError::Equalizer(EqError::NoChannel) => ApiError::NotSupported {
-            reason: "these earbuds report no equalizer channel to carry the change",
-        },
+        MessageError::Equalizer(EqError::NoChannel) => {
+            ApiError::NotSupported { reason: NO_CHANNEL }
+        }
         MessageError::Equalizer(EqError::OutOfRange) => ApiError::InvalidValue {
             what: "equalizer band",
         },
         MessageError::Equalizer(EqError::HearIdSwitch(_)) => {
             ApiError::InvalidValue { what: "HearID" }
         }
+        MessageError::Equalizer(EqError::HearingTest) => ApiError::NotSupported {
+            reason: HEARING_TEST,
+        },
         MessageError::Equalizer(EqError::Unknown) => ApiError::InvalidValue {
             what: "equalizer preset",
         },
@@ -460,8 +501,12 @@ trait Slot {
     fn is_pending(&self) -> bool;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// No report came in time: a pending write becomes not confirmed.
-    fn time_out(&mut self);
+    /// When the pending write was sent, for [`Self::reopen`].
+    fn waiting_since(&self) -> Option<Timestamp>;
+    /// What was just applied is not the answer: the write waits again.
+    fn reopen(&mut self, since: Timestamp);
+    /// The write ends without its value: not confirmed, beside what the device last reported.
+    fn fail(&mut self);
 }
 
 struct Target<'a, T> {
@@ -505,8 +550,16 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
         )
     }
 
-    fn time_out(&mut self) {
-        update(self.reading, time_out);
+    fn waiting_since(&self) -> Option<Timestamp> {
+        waiting_since(self.reading)
+    }
+
+    fn reopen(&mut self, since: Timestamp) {
+        reopen(self.reading, since);
+    }
+
+    fn fail(&mut self) {
+        fail(self.reading, self.want.clone());
     }
 }
 
@@ -559,7 +612,7 @@ impl Session {
         // will never run (a lost link is not a shutdown).
         let refuse = |reply: oneshot::Sender<Result<WriteOutcome, ApiError>>, stop: Stop| {
             let _ = reply.send(Err(match stop {
-                Stop::LinkLost => ApiError::NotConnected,
+                Stop::LinkLost | Stop::NotThisModel => ApiError::NotConnected,
                 Stop::Closed => ApiError::Shutdown,
             }));
             stop
@@ -587,7 +640,7 @@ impl Session {
                 return Ok(());
             }
         };
-        self.write = Some(PendingWrite { want, reply });
+        self.write = Some(PendingWrite { want, own, reply });
         self.send_now(&request).await?;
         let due = self.request(&Request::GetState).await?;
         self.state_due = Some(due);
@@ -633,9 +686,14 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Vivo(_)
+            | Setting::Jbl(_)
+            | Setting::Huawei(_)
+            | Setting::Jabra(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -655,6 +713,7 @@ impl Session {
         let carry = Carry {
             sound_modes: self.sound_modes.as_ref(),
             equalizer: self.equalizer.as_ref(),
+            hearing: self.hearing,
             cycle: self.cycle,
         };
         let mut result = Err(ApiError::StateUnknown {
@@ -665,6 +724,9 @@ impl Session {
                 return false;
             };
             result = request_for(setting, r, carry, model).and_then(|(request, want)| {
+                if let Some(reason) = option_off(model, r, setting) {
+                    return Err(ApiError::NotSupported { reason });
+                }
                 let mut slot = slot(r, &want).ok_or(ApiError::InvalidValue { what: "setting" })?;
                 slot.start(now)?;
                 Ok((request, want))
@@ -691,6 +753,24 @@ impl Session {
         settled
     }
 
+    /// Shows a state. One that is not the reply to the read-back of the write in flight leaves it
+    /// waiting.
+    pub(super) fn show_state(&mut self, state: &State, freshness: Freshness) {
+        let model = self.model;
+        let early = self.write.as_ref().filter(|w| self.paid_upto <= w.own);
+        self.state.send_modify(|s| {
+            let since = early
+                .and_then(|w| slot(s.soundcore.as_mut()?, &w.want))
+                .and_then(|slot| slot.waiting_since());
+            apply_state(s, model, state, freshness);
+            if let Some(since) = since
+                && let Some(mut slot) = early.and_then(|w| slot(s.soundcore.as_mut()?, &w.want))
+            {
+                slot.reopen(since);
+            }
+        });
+    }
+
     /// Answers the write in flight: `reported` says whether the device reported in time.
     fn conclude(&mut self, reported: bool) {
         let Some(write) = self.write.take() else {
@@ -699,10 +779,9 @@ impl Session {
         let mut confirmed = false;
         self.state.send_modify(|s| {
             if let Some(mut slot) = s.soundcore.as_mut().and_then(|r| slot(r, &write.want)) {
-                if reported {
-                    confirmed = slot.is_confirmed();
-                } else {
-                    slot.time_out();
+                confirmed = reported && slot.is_confirmed();
+                if !confirmed {
+                    slot.fail();
                 }
             }
         });

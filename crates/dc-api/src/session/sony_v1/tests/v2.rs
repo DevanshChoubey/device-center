@@ -16,8 +16,12 @@ use super::*;
 use crate::session::sony_v1::run_sony_v2;
 use crate::{
     AutoPowerOff, PairedHost, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    TenBandEqualizer, TenBandPreset,
 };
 
+mod firmware;
+mod hosts;
+mod modes;
 mod silence;
 mod streams;
 mod touch;
@@ -30,7 +34,9 @@ const WF_INIT: &str = include_str!("../../../../tests/fixtures/wf_xm5_init_deriv
 const NOTHING_LISTED: &str = "the device reported no supported functions";
 const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this part";
 const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
-const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
+// ours: the six-band reading of a ten-band model, whose equalizer is `ten_band_equalizer`.
+const TEN_BANDS: &str =
+    "Choosing a preset of this model's ten-band equalizer is not supported yet.";
 
 /// The last line of `xm5_init_derived.txt`'s host reply: `37 02 00 00`, device seq 0.
 const XM5_HOSTS_NONE: &str = "280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n";
@@ -52,6 +58,35 @@ const RET_BATTERY_101: &str = "100 in 3e 0c 00 00 00 00 04 23 08 65 00 a0 3c\n";
 // (13 replies came before), acknowledged with seq 0 (_encodeAck); c7d169b, computed by hand.
 const NTFY_60: &str = "2000 in 3e 0c 01 00 00 00 04 25 08 3d 2c 01 7b 3c\n\
 2000 out 3e 01 00 00 00 00 00 01 3c\n";
+
+/// The init stream of a WH-1000XM6: the XM5 one with the adaptive-ambient type
+/// ([`streams::XM5_ASM_NA`]), listing the equalizer function 0x57 (type `04`), which is asked and
+/// answered with ten bands.
+// provenance: derived-doc, a WH-1000XM6 answers `56 04` with `57 04 preset 0a band*10`
+// (Sony-Sound-Studio src-tauri/src/discovery.rs L2892, c089ec8f); derived-upstream, 0x57 is
+// PRESET_EQ_AND_ERRORCODE (BudsLink sonyConfig.js, c7d169b). The values are synthetic, the frames
+// computed by hand from the framing algorithm.
+fn xm6_init() -> String {
+    let mut text = streams::XM5_ASM_NA.to_owned();
+    for (from, to) in [
+        (
+            "60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6d 00 04 3c\n",
+            "60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 57 00 6d 00 0b 3c\n",
+        ),
+        (
+            "90 out 3e 0c 01 00 00 00 02 56 00 65 3c\n",
+            "90 out 3e 0c 01 00 00 00 02 56 04 69 3c\n",
+        ),
+        (
+            "120 in 3e 0c 01 00 00 00 0a 57 00 10 06 0a 0c 0d 0a 09 0b c5 3c\n",
+            "120 in 3e 0c 01 00 00 00 0e 57 04 a0 0a 08 09 06 06 05 04 06 07 08 0c 67 3c\n",
+        ),
+    ] {
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        text = text.replace(from, to);
+    }
+    text
+}
 
 fn model(name: &str) -> &'static ModelEntry {
     SONY_MODELS.iter().find(|m| m.name == name).unwrap()
@@ -344,8 +379,8 @@ async fn wf_xm5_init_reads_every_value() {
             280
         )
     );
-    // derived-upstream: _parseDeviceList (:1019, 37 02 00 00); the GET was 36 02, since upstream
-    // tests 0x30 against the T1 list (_getCurrentState :1461), and this device lists it in T2
+    // derived-upstream: _parseDeviceList (:1019, 37 02 00 00); the GET was 36 02, since
+    // the device lists 0x32 in T2
     assert_eq!(
         s.paired_hosts,
         Reading::Value {
@@ -656,15 +691,26 @@ async fn v2_refresh_after_a_failed_init_runs_init_again() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn v2_ten_band_model_does_not_read_eq() {
+async fn v2_ten_band_model_reads_its_ten_bands() {
     // The real WH-1000XM6 caps (derived-upstream: deviceConfigs/WH-1000XM6.js, c7d169b): the
-    // ten-band equalizer. Our deviation: it is not ported, so it is never read (upstream reads it,
-    // _getCurrentState :1414-1415). The reason is ours (rule A1).
-    let mut h = start_v2(streams::XM5_NO_EQ, model("WH-1000XM6"), None).await;
+    // ten-band equalizer, read as upstream does (_getCurrentState :1414-1415). A gain is the byte
+    // minus 6 (_parseEqualizer, L585-665). It has its own reading; the six-band one says why it
+    // has no value (ours, rule A1).
+    let mut h = start_v2(&xm6_init(), model("WH-1000XM6"), None).await;
     let s = hosts_done(&mut h).await;
     assert_eq!(s.equalizer, unsupported(TEN_BANDS));
+    assert_eq!(
+        s.ten_band_equalizer,
+        Some(value(
+            TenBandEqualizer {
+                preset: TenBandPreset::Custom,
+                bands: [2, 3, 0, 0, -1, -2, 0, 1, 2, 6],
+            },
+            120
+        ))
+    );
     assert_eq!(s.battery, xm5_battery());
-    // derived-upstream: _parseAmbientSoundControl (:343), at 120 here (no EQ exchange before it)
+    // derived-upstream: _parseAmbientSoundControl (:343)
     assert_eq!(
         s.listening,
         value(
@@ -673,16 +719,17 @@ async fn v2_ten_band_model_does_not_read_eq() {
                 focus_on_voice: true,
                 ambient_level: 12,
             },
-            120
+            140
         )
     );
     quiet_after(&h, 1000).await;
 }
 
-// A ten-band model's equalizer is not ported, whether or not a session runs: the reason is the
-// same one the running session and the write path give (ours, rule A1), never "not on <model>".
+// The six-band reading of a ten-band model has the same reason whether or not a session runs, and
+// the write path gives it too (ours, rule A1), never "not on <model>"; its ten-band reading shows
+// the error.
 #[test]
-fn unreadable_ten_band_model_says_not_ported() {
+fn unreadable_ten_band_model_says_why() {
     // derived-upstream: deviceConfigs/WH-1000XM6.js (ten-band equalizer), c7d169b
     let ten = model("WH-1000XM6");
     let mut s = DeviceSnapshot::not_connected(
@@ -693,6 +740,10 @@ fn unreadable_ten_band_model_says_not_ported() {
     );
     crate::session::sony_v1::unreadable(&mut s, ten, &ReadError::NotConnected);
     assert_eq!(s.equalizer, unsupported(TEN_BANDS));
+    assert_eq!(
+        s.ten_band_equalizer,
+        Some(Reading::Error(ReadError::NotConnected))
+    );
     // a six-band model's equalizer is readable, so it shows the error
     let six = xm5();
     crate::session::sony_v1::unreadable(&mut s, six, &ReadError::NotConnected);

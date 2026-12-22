@@ -1,14 +1,15 @@
 # Nothing and CMF command id audit
 
 Every command the Nothing and CMF port sends, checked against a second source, like
-`docs/galaxy-id-audit.md` and `docs/sony-id-audit.md`. Written 2026-12-05. The lists are in
+`docs/galaxy-id-audit.md` and `docs/sony-id-audit.md`. Written 2026-12-05, extended
+2026-12-21. The lists are in
 `crates/dc-protocol/src/nothing/guard/lists.rs` (`SENT_IDS`, `OFF_ON_MODEL`, `OFF_PRESETS`,
-`NEVER_SENT`); that file is the authority and `nothing/guard/tests.rs` checks it.
+`READS_BY_MODEL`, `WRITES_BY_MODEL`, `WRITES_OFF`, `ONE_BYTE`, `NEVER_SENT`); that file is the authority and `nothing/guard/tests.rs` checks it.
 
-**Result.** 23 command ids are sent, all with a second source. No id is off everywhere.
-20 feature and model pairs are off, because the bytes or the presence of the feature are disputed for
-that model. Two writes go only to the two models where our bytes are checked, and some equalizer
-presets are off where their number is disputed. 17 ids and two ranges of 256 are never sent. No
+**Result.** 28 command ids are sent, all with a second source. No id is off everywhere.
+18 feature and model pairs are off, because the bytes or the presence of the feature are disputed for
+that model. Four writes go only to the models where our bytes are checked, one is off on one model, three readings only to
+the models where a reply was seen, and some equalizer presets are off where their number is disputed. 17 ids and two ranges of 256 are never sent. No
 device of ours has answered any of this: the owner has no Nothing hardware.
 
 A Nothing command is one 16-bit id. The bytes after it, and whether a model has the feature at all,
@@ -18,7 +19,8 @@ lists (`Request::frame`, which the session uses for every frame). Anything not l
 ## Sources
 
 BudsLink is the first source: `nothingBuds/`, commit `c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5`.
-All the others were read on 2026-12-05 (`derived-doc`). Only names and values were taken, no code.
+The others were read on 2026-12-05 and again on 2026-12-21 (`derived-doc`). Only names and values
+were taken, no code.
 
 | Source | Commit | Licence | Independent of BudsLink? |
 | :--- | :--- | :--- | :--- |
@@ -32,6 +34,11 @@ All the others were read on 2026-12-05 (`derived-doc`). Only names and values we
 | SebastienDuruz/nothing-ear-linux `docs/PROTOCOL.md` | `613c0c4` | MIT | Reads checked on an Ear, B171 |
 | Zyrecx/noctalia-plugins `nothing-ear/PROTOCOL.md` | `3018710` | MIT | Partly: written from ear-web and earctl, then rows confirmed on an Ear (2), B155. Only confirmed rows are used |
 | ear-web | `108c854` | AGPL-3.0 | **No.** BudsLink credits it. Used only to find contradictions, never as agreement. It also carries a copy of the vendor app's model config ("vendor config" below) |
+| bestK1ngArthur/swift-nothing-ear | `24f3891` | GPL-3.0 | **No**: it credits ear-web, and carries the model list of the vendor app 3.10.6. Used for model names only |
+| Dospacite/NothingLinux | `a23369a` | GPL-3.0-or-later | Says it follows traffic seen on an Ear, B171. Used for the find command only |
+
+Looked for on 2026-12-21 and not reachable: earctl (its repositories are gone) and the current
+Gadgetbridge on Codeberg.
 
 earctl, ear-native, OtoControl and two smaller clients follow ear-web or BudsLink and were not used.
 
@@ -62,6 +69,11 @@ earctl, ear-native, OtoControl and two smaller clients follow ear-web or BudsLin
 | `0xF004` | `IN_EAR_SET` | Extra features F004 | [marc-alexis-com/nothing-toolbox L123](https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L123) |
 | `0xF052` | `SPATIAL_AUDIO_SET` | SET_SPATIAL_AUDIO | [LikelyLucid/nothing-headphone-cli L166](https://github.com/LikelyLucid/nothing-headphone-cli/blob/e72aa20ddf476fb48a46984a0a52b2d113ab002d/src/nothing_cli/commands.py#L166) |
 | `0xF01A` | `DUAL_CONNECTION_SET` | Multipoint F01A | [marc-alexis-com/nothing-toolbox L122](https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L122) |
+| `0xC044` | `CUSTOM_EQ_GET` | Custom EQ (3 bands) C044 | [marc-alexis-com/nothing-toolbox L117](https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L117) |
+| `0xC018` | `GESTURES_GET` | C018 | [marc-alexis-com/nothing-toolbox L147](https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L147) |
+| `0xC028` | `DUAL_CONNECTION_DEVICES_GET` | C028 <packet> paired devices | [marc-alexis-com/nothing-toolbox L102](https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L102) |
+| `0xF041` | `CUSTOM_EQ_SET` | Custom EQ 0xF041 | [arslanovngc/nada L51](https://github.com/arslanovngc/nada/blob/415eb848461126d9576febfbf8bd11ddcdc83b44/VERIFIED.md#L51) |
+| `0xF003` | `GESTURES_SET` | Set gestures 0xF003 | [arslanovngc/nada L55](https://github.com/arslanovngc/nada/blob/415eb848461126d9576febfbf8bd11ddcdc83b44/VERIFIED.md#L55) |
 
 Three of these (`0xC050`, `0xC04F`, `0xF052`) rest on the vendor app's own table in the cited row.
 Devices were also seen answering them: a B172 (`0xC050`, `0xC04F`; arslanovngc/nada `VERIFIED.md`)
@@ -75,16 +87,101 @@ The table above is about the id. The payload was compared separately.
 | Id | We send | Other sources | Decision |
 | :--- | :--- | :--- | :--- |
 | `0xC01E` | nothing | Gadgetbridge (`Ear1Support.java` L378): nothing. nothing-toolbox, arslanovngc/nada, the vendor app: `03` | Kept: a read, and one independent source sends the same |
-| `0xF010` | `preset 00` | noctalia-plugins (a real B155, L168), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), the vendor app: one byte | Written on B155 and B171 only; read elsewhere |
-| `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte | Written on B155 and B171 only; read elsewhere |
-| `0xF00F` | `01 mode 00` | the same everywhere | Sent |
+| `0xF010` | `preset 00` | noctalia-plugins (a real B155, L168), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), the vendor app: one byte | Two bytes on B155 and B171, one on B170 (`ONE_BYTE`); read elsewhere |
+| `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte. ncr/omarchy-headphones `docs/captures` (`a342576`): one byte set and read back on a real B173, B175 and B179. lucaciuc/NothingX `PROTOCOL.md` L106-108 (`95fddec`): the same on a B184. An owner of a B175 reports that two bytes work too (noctalia-plugins L377); the capture wins | Two bytes on B155 and B171; one on B170, B173, B175, B179 and B184; read elsewhere |
+| `0xF00F` | `01 mode 00` | the same everywhere | Sent; a mode the model's table does not have is refused |
 | `0xF01D` | `preset 00` | arslanovngc/nada (captured), Gadgetbridge: the same | Sent |
 | `0xF051` | `on`, twice the level | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
 | `0xF004` | `01 01 on` | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
 | `0xF01A`, `0xF011` | `on` | nothing-toolbox, noctalia-plugins: the same | Sent, except where listed below |
 | `0xF052` | `on` | Gadgetbridge: the same. ear-web: two bytes | Sent on B179 and B184 only |
+| `0xC028` | `00`, the number of the packet | nothing-toolbox, arslanovngc/nada (B172, live): the same | Sent on B170 and B172 only |
+| `0xF041` | 53 bytes, see "Custom equalizer" | see there | Written on B155 and B172 only |
+| `0xF003` | count, then four bytes for each press, see "Gestures" | see there | Written on B170 and B172 only |
 
 All other reads have an empty payload.
+
+## Custom equalizer
+
+`0xC044` answers with, and `0xF041` takes: `03`, the overall gain, then for each band its type, gain,
+frequency and Q, then nine zero bytes. Numbers are little-endian 32-bit floats. The write has the
+bands in the order mid (type 1), treble (2), bass (0). The overall gain is minus the highest boost,
+and `00 00 00 80` when nothing is boosted. Gains are whole decibels from -6 to 6; bass is 140 Hz with
+Q 0.8, mid 980 Hz, treble Q 1. A reply of zeros means that no curve was saved. Writing a curve does
+not select the custom preset. A reply that is not whole decibels is an invalid value, not rounded.
+
+| Model | Mid Q, treble | Evidence | Decision |
+| :--- | :--- | :--- | :--- |
+| B172 | 0.66, 3500 Hz | arslanovngc/nada `command.rs` L383-413: eight captured writes of the vendor app. ear-web says 0.7 and 6900 Hz; the capture wins | Read and written |
+| B155 | 0.7, 3400 Hz | noctalia-plugins L420-429: written to a real one and read back; ear-web has the same | Read and written |
+| B170 | disputed | nothing-toolbox (L117) read 6900 Hz and wrote curves; the vendor config says 3500 | Read only |
+| B171 | disputed | nothing-ear-linux: 0.66 and 3500 Hz on a real one; ear-web: 0.7 and 3400 | Off, see "The Nothing Ear" |
+| others | ear-web only | no reply from a real device | Off |
+
+## Gestures
+
+`0xC018` answers with, and `0xF003` takes: a count, then `device, context, gesture, action` for each
+press.
+
+| Byte | Values |
+| :--- | :--- |
+| device | 02 left, 03 right, 04 the dial on the case, 06 headphone |
+| context | 01 normal, 09 in a call; on a headphone the control: 01 wheel, 0A button |
+| gesture | 01 single, 02 double, 03 triple, 07 hold, 09 double and hold, 0A rotate |
+| action | 01 none, 02 play/pause, 08 back, 09 forward, 0A noise control cycle, 0B assistant, 11 low latency, 12 and 13 volume up and down, 14 noise cancelling/off, 15 transparency/off, 16 noise cancelling/transparency, 17 volume, 19 mute microphone, 1A hang up, 1B spatial audio, 1D mute microphone (headphone), 1F news, 20 channel hop, 21 Essential Space, 22 next equalizer preset |
+
+| Model | Evidence | Decision |
+| :--- | :--- | :--- |
+| B172 | arslanovngc/nada `gesture.rs` L128-190 and L220-269: 37 captured changes through every menu, the table read live. Only the changed press is written, and press and hold for both earbuds at once | Read and written |
+| B170 | nothing-toolbox L145-162 and `src/decode.rs` L437-447: every action offered was written and read back, always with the whole table of three. BudsLink sends one entry; we send the tested form | Read and written |
+| B155 | noctalia-plugins L217-222: the table was read, never written | Read only |
+| B171 | nothing-ear-linux read it; the write is disputed by nobody but not confirmed | Off, see "The Nothing Ear" |
+| B184 | chukfinley/nada has the vendor app's table, no reply | Off |
+| others | BudsLink and ear-web only | Off |
+
+`gesture::accepted` holds the actions of each press, per model; any other is refused. The actions 1F,
+20 and 21 drive a Nothing phone: they are shown when set and never offered.
+
+## Paired devices
+
+`0xC028` answers with `packets, index, count` and for each device `flags, address (6), length, name`;
+bit 7 of the length marks a name cut short. Confirmed on a B170 (nothing-toolbox L102) and a B172
+(arslanovngc/nada `command.rs` L418-431, `VERIFIED.md` L66). The high half of the flags is the device
+that asks. The low half is "connected" on a B170; on a B172 it was also set for a phone that was off,
+so there we do not say whether another device is connected. The addresses are not kept, and the
+recorder masks the whole reply. Connecting (`0xF01B`) and unpairing (`0xF066`) stay never sent.
+
+## The Nothing Ear (B171)
+
+The recorded connection our tests replay is a Nothing Ear's, request by request, and it holds none of
+the three requests above. They stay off on it until there is a new recording. The evidence is good
+enough for the gestures; the curve needs its frequencies settled first.
+
+## Find my earbuds
+
+Not sent. `0xF002` stays on the never-sent list.
+
+| Source | Payload |
+| :--- | :--- |
+| chukfinley/nada (vendor app 3.6.1) | `side on`, or `on` alone on some models |
+| ear-web | `02 on`, `03 on`; `06 on` on headphones; `on` on the Ear (1) |
+| Dospacite/NothingLinux (B171) | `02 on`, `03 on` |
+| nothing-ear-linux (B171, marked unconfirmed) | the same; 01 for both |
+
+No capture and no confirmed run on any model, and one source disagrees. It plays a loud tone, so it
+needs one of those first, then the confirmation the OPPO family's find feature has, and a check that
+the earbuds are not worn (`0xC00A`). A Nothing Ear is the best candidate.
+
+## Newer models
+
+| Model | Id | What we do |
+| :--- | :--- | :--- |
+| Ear (3), Ear (a), Headphone (1), Headphone (a), Ear (3a), CMF Buds 2, 2 Plus, 2a, CMF Headphone Pro | see the lists | Supported from BudsLink's tables, within the limits on this page |
+| CMF Clip Pro | `B189` | Recognised: battery and firmware only. The name and id are in the vendor's list (ear-web, swift-nothing-ear); no capture of its settings |
+| Nothing Headphone (1) Pro | `B192` | The same |
+| Nothing Ear (note) | `B191` | No public source for its connection: it may use another app and need a sign-in |
+| Unnamed ids | `B182`, `B195`, `B197`, `B201`, `B220` | In one list only, as variants of models above. Recognised by name, not by id |
+| CMF speakers | `E494`, `E495` | Not earbuds |
 
 ## Off on some models
 
@@ -95,11 +192,9 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | :--- | :--- | :--- | :--- |
 | Ear (Stick) | `B157` | noise control | BudsLink: off 01, noise cancelling 04. ear-web: off 05, noise cancelling 01 |
 | CMF Buds | `B168` | noise control | BudsLink: noise cancelling 04. ear-web and the vendor mask (49): 01 |
-| CMF Buds 2a | `B185` | noise control | BudsLink: noise cancelling 04. Gadgetbridge, ear-web and the vendor mask (49): 01 |
-| CMF Buds Neo | `B193` | noise control | No second source for this model; its BudsLink table has the 04 disputed on B168 and B185 |
+| CMF Buds Neo | `B193` | noise control | No second source for this model; its BudsLink table has the 04 disputed on B168 and wrong on B185 |
 | Nothing Ear | `B171` | personalised noise cancelling | BudsLink lists it. The vendor config does not, and a real one does not answer C020 (SebastienDuruz/nothing-ear-linux) |
 | Nothing Ear (3) | `B173` | personalised noise cancelling | BudsLink lists it. The vendor config does not |
-| CMF Headphone Pro | `B175` | equalizer | BudsLink: C01F and F010. ear-web: C050 and F01D |
 | CMF Buds Neo | `B193` | equalizer | No second source for this model |
 | CMF Headphone Pro | `B175` | enhanced bass | BudsLink lists five levels. The vendor config has no bass enhancement for it |
 | Nothing Headphone (a) | `B186` | enhanced bass | BudsLink: twice the level (02, 04, 06). ear-web: 00, 05, 0A |
@@ -117,9 +212,17 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | CMF Buds | `B168` | the Dirac preset | BudsLink: 00 is Dirac. something-x: 00 is Balanced |
 | All models on `0xC01F` except B155, B170 and B175 | 12 ids | the Voice and More bass presets | BudsLink: 01 voice, 03 more bass. something-x (and nothing-ear-linux for B171): the other way round. Real devices settle BudsLink's order for B155 and B170 only |
 
+The CMF Buds 2a (B185) was here for noise control until 2026-12-21. BudsLink has 04 for noise
+cancelling; on real ones the buds' own gesture reports 01 and 04 does not cancel noise
+(`abhinavbahadursingh/cmfBuds2` `CLAUDE.md` L91-92, `9772e36`, firmware 1.0.1.60), and
+`goesbyabhi/cmf_buds_control` (`a0b81ea`), Gadgetbridge, ear-web and the vendor mask have 01 too. We
+send 01, 05 (off) and 07 (transparency).
+
 Two of these are known to be real mistakes in BudsLink, not just disagreements: an owner of a CMF
 Headphone Pro reported that the equalizer and bass commands BudsLink lists do nothing on it
-(noctalia-plugins, "Hardware feedback", B175).
+(noctalia-plugins, "Hardware feedback", B175). The same owner reports that the presets work through
+`0xC050` and `0xF01D` (L377-384, L408), as ear-web has them, so the equalizer follows that and not
+BudsLink's table.
 
 Spatial audio stays on for the CMF Buds 2 and 2 Plus, where Gadgetbridge sends the same single byte
 as BudsLink; ear-web sends two there too. chukfinley/nada reports the one-byte form working on a
@@ -151,14 +254,63 @@ Names and values: LikelyLucid/nothing-headphone-cli `commands.py` L123-284, comm
 | `0xF800` to `0xF8FF` | `FIRMWARE_*` | firmware update |
 | `0xFC00` to `0xFCFF` | `DEBUG_*`, `RECORDING_*`, `ALERT_TONE_*` | test modes, logs, recordings and file transfer |
 
-Every other id, including the serial number (`0xC006`) and the paired-device list (`0xC028`), is on
+Every other id, including the serial number (`0xC006`), is on
 no list and is refused too.
 
 ## Found on the way: replies BudsLink misreads
 
 Each was fixed here with a failing test first (`nothing/frame/tests.rs`, `nothing/message/tests.rs`).
+The last two were added on 2026-12-21, with tests written from the captures.
 
 - The CMF Buds Pro 2 sends a CRC over the payload alone. We dropped every such reply.
 - The noise mode is the reply group of type 1. BudsLink reads a fixed byte, which is the last level
   on a device that sends that group first.
 - In-ear detection is the pair with id 1, not the first pair.
+- The ear (1) (B181) sets the CRC bit on its replies and sends no CRC. We dropped every reply, so
+  nothing could be read. Two clients run on an ear (1) say so: `Shaykhy/NothingBar` (`3dada21`,
+  capture, firmware 0.6700.1.88) and `iamsaqibs/EarPanel` (`5577f55`).
+- The Headphone (a) (B186) pushes a noise mode changed on the headset as `0x6003`, not `0xE003`. We
+  ignored it and kept showing the old mode. `bestK1ngArthur/swift-nothing-ear` (`24f3891`, three
+  captured frames).
+
+## Pauses between requests
+
+Some models drop a request that arrives right after another, or still report the old value just after
+a change, so a change that worked ended as "not confirmed". Read 2026-12-21; each client was run on
+real devices.
+
+| Where | Pause | Evidence |
+| :--- | :--- | :--- |
+| After each of the first two requests of a link, every model (the model is not known yet) | 150 ms | `faustyu1/nothinx` `BudsConnection.swift` L64-66 (`fd7b9c3`, B172, firmware 1.0.1.74); `romangobb/nothing-buds-windows` (`c75ef96`, B172) and `yaay/open-headphones-connect` `nothing_link.rs` L14 (`d0694a8`, Buds Pro 2) wait the same |
+| Between a change and its read-back, CMF Buds Pro 2 (B172, B187) | 300 ms | `Daaarlis/MuggleBuds` `CmfBudsHeadset.cs` L27-28 (`54a8b5e`); nothinx `BudsController.swift` L105-108: a read right after a change can return the old mode |
+| The same, CMF Headphone Pro (B175) | 500 ms | `SoftARV/cmfctl` `cli.py` (`4476a04`: requests back to back are ignored); `Garlics07/Nothing-Headphones` `session.py` L180-201 (`afe76a4`: reads back until the value settles) |
+| The same, other models | none | No source shows the problem. On a Headphone (1) (B170) a read right after a change returns the new value (ear-web issue 172) |
+
+A push in the pause that shows the new value confirms the change, and nothing is read. On the models
+with a pause, a read-back that still shows the old value is followed by one more `GET`. **That is a
+read, not a write:** the `SET` is sent once and never again, one change is in flight at a time, and
+all of it ends within the same 5 s.
+
+## Known and not changed
+
+- **Bass on the CMF Buds 2a (B185) is read and not written** (`WRITES_OFF`). Three clients run on real
+  buds give three sets of levels: twice the level (`abhinavbahadursingh/cmfBuds2`, `9772e36`,
+  firmware 1.0.1.60; BudsLink too), `00`, `05`, `0A` (`goesbyabhi/cmf_buds_control`, `a0b81ea`), and the
+  level itself (`howsillyistoosilly/nothingBluetooth`, `6896903`). ear-web issue 124 is an owner whose
+  bass did not change, closed without a cause. The three
+  agree on the first byte (`01` on, `00` off) and on no level: `02` is level 1 in one and level 2 in
+  another, `0A` is level 5 in one and the second of two stages in another. So on or off is shown, and the level is "not
+  known on this model yet"; its byte is in the debug log only. Missing: a capture of the vendor app at each of its levels.
+- **CMF Buds (B168): noise control and low latency stay off or read only.** `YTArmen/cmf-buds-linux`
+  (`1e4dc03`, a real one, firmware 1.0.5.050) uses `01`, `02`, `03` for noise cancelling, `05` for off
+  and `07` for transparency, and two bytes for low latency (`01` or `02`, then `00`). That is a
+  candidate for a later change; for low latency Gadgetbridge and the vendor app have one byte.
+- **No other row shows a value whose meaning is disputed on that model** (checked 2026-12-21): the noise
+  control of B157, B168 and B193 is not read at all, and a disputed preset number is shown as a number,
+  not a name. Bass levels elsewhere are twice the level in every source run on those models (the vendor config gives the other scheme to
+  B186, B189, B195, B197 and B198 only). On the B168 `YTArmen/cmf-buds-linux` reads the equalizer through
+  another command (`0xC01F`) with other names, marked not verified; we read `0xC050`, where BudsLink and
+  something-x agree on `01` to `06`.
+- ear-web's issue list was read in full (181 issues) on 2026-12-21. Issue 54 says that low latency goes
+  back to off at every connection on the Buds Pro 2: the buds do that, and we show what they report.
+  None of the others has bytes that change a row here.

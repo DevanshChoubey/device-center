@@ -52,29 +52,33 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
-use dc_protocol::oppo::answer::answer;
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, decode};
-use dc_protocol::oppo::models::{OppoModel, SessionRules, model_by_product_id};
+use dc_protocol::oppo::models::{
+    AncLevel, NoiseMode, OppoModel, SessionRules, model_by_product_id, speaker_by_product_id,
+};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
+mod answers;
+mod find;
 mod paced;
 mod probe;
 mod reads;
 mod values;
 mod write;
 
-use self::paced::{Outstanding, paced_by_name};
+use self::paced::{Outstanding, paced_by_name, quirky_by_name};
 use self::values::{
-    Target, apply, apply_one_switch, fail, identify, no_reply, read_error, restart, stale,
-    target_of_push, target_of_request, unrecognised,
+    Target, apply, apply_one_switch, fail, identify, no_reply, noise_seen, read_error,
+    recognised_speaker, restart, stale, target_of_push, target_of_request, unrecognised,
 };
 use self::write::PendingWrite;
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -86,6 +90,10 @@ use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Silence};
 const REGISTER_WAIT: Duration = Duration::from_millis(500);
 /// How long after the first product id request a second one is sent while the model is unknown.
 const PRODUCT_ID_REASK: Duration = Duration::from_secs(2);
+/// How long the first request waits before it is sent once more, on a model that sometimes leaves it
+/// unanswered ([`OppoModel::repeats_first_read`]). An owner's client calls a link silent after 3 s
+/// without this answer (S1M0N38/opnb3p `c034d1b`, `BluetoothLinkDelegate.swift` L96).
+const FIRST_READ_WAIT: Duration = Duration::from_secs(3);
 /// How long a setting may wait for the session to be free before it is refused (cross-brand
 /// ruling: a hold is at most 5 s and ends in a typed result).
 const HOLD_LIMIT: Duration = Duration::from_secs(5);
@@ -122,7 +130,8 @@ enum Stop {
     LinkLost,
     /// The owner asked to close, or dropped every command sender.
     Closed,
-    /// No byte came from the earbuds in the 8 s after the link opened (paced session only).
+    /// No byte came from the earbuds in the 8 s after the link opened
+    /// ([`OppoModel::ends_silent_link`]).
     Silent,
 }
 
@@ -150,6 +159,10 @@ struct Awaiting {
     answered: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one link, each set at its own moment"
+)]
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -184,6 +197,9 @@ struct Session {
     /// The gesture table the earbuds last reported on this link; `None` until a reply with
     /// entries came. A gesture write takes its buttons from it, and nothing else does.
     table: Option<Vec<GestureEntry>>,
+    /// The lowest and highest bass level the earbuds last reported on this link; `None` until they
+    /// did. A bass write carries a fixed range, so it is refused where theirs is another.
+    bass_range: Option<(i8, i8)>,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]).
     deferred: VecDeque<Held>,
@@ -195,12 +211,16 @@ struct Session {
     /// The model the session reads for: the remembered one, or the Nord row the name is.
     /// Nothing shows it; only the product id reply sets the model.
     expected: Option<&'static OppoModel>,
+    /// The noise mode the earbuds last pushed on this link; `None` before a push named one.
+    noise_pushed: Option<NoiseMode>,
+    /// The first request is sent once more if it gets no answer.
+    repeat_first: bool,
     /// The event codes the earbuds offer; `None` before their reply.
     offered: Option<Vec<u8>>,
     /// The reads of the paced init that wait for their reply.
     reads: Vec<Outstanding>,
-    /// When the link ends as silent if no byte has come by then (paced session only; `None` once
-    /// a byte came).
+    /// When the link ends as silent if no byte has come by then ([`OppoModel::ends_silent_link`];
+    /// `None` once a byte came).
     silent_at: Option<Instant>,
     /// When the battery is read again (paced session, after the init).
     battery_due: Option<Instant>,
@@ -217,6 +237,8 @@ impl Session {
         let expected = model.or_else(|| paced_by_name(state.borrow().name.as_deref()));
         let rules = expected.map_or(SessionRules::Lockstep, |m| m.session);
         let watchdog = Watchdog::new(Instant::now(), clock.now());
+        // Before the product id reply only an earlier link or the name says which model it is.
+        let likely = expected.or_else(|| quirky_by_name(state.borrow().name.as_deref()));
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -237,13 +259,17 @@ impl Session {
             initialised: false,
             caps: None,
             table: None,
+            bass_range: None,
             deferred: VecDeque::new(),
             refresh_due: false,
             rules,
             expected,
+            noise_pushed: None,
+            repeat_first: likely.is_some_and(OppoModel::repeats_first_read),
             offered: None,
             reads: Vec::new(),
-            silent_at: (rules == SessionRules::Paced)
+            silent_at: likely
+                .is_some_and(OppoModel::ends_silent_link)
                 .then(|| Instant::now().checked_add(paced::SILENT_AFTER))
                 .flatten(),
             battery_due: None,
@@ -254,6 +280,9 @@ impl Session {
         info!("session started");
         self.start();
         let Err(stop) = self.serve().await;
+        if matches!(stop, Stop::Closed) {
+            self.stop_ringing_before_close().await;
+        }
         self.finish(stop);
         info!(?stop, "session ended");
         SessionEnd {
@@ -263,6 +292,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -271,8 +301,10 @@ impl Session {
         let now = self.clock.now();
         self.caps = None;
         self.table = None;
+        self.bass_range = None;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             restart(s, now);
         });
@@ -284,7 +316,10 @@ impl Session {
         if self.rules == SessionRules::Paced {
             return self.init_paced().await;
         }
-        self.ask(Request::Handshake, REPLY_WAIT).await?;
+        // A read, so it may be sent again; once, and only on the model known to need it.
+        if !self.repeat_first || !self.ask(Request::Handshake, FIRST_READ_WAIT).await? {
+            self.ask(Request::Handshake, REPLY_WAIT).await?;
+        }
         self.ask(Request::RegisterNotification, REGISTER_WAIT)
             .await?;
         let asked_at = Instant::now();
@@ -378,6 +413,8 @@ impl Session {
                 command = self.commands.recv() => self.hold(command)?,
                 () = sleep_until(wake) => {
                     if Instant::now() >= deadline {
+                        // Both can fall due at once; nothing more is asked on a silent link.
+                        self.check_silent()?;
                         return Ok(false);
                     }
                 }
@@ -389,9 +426,14 @@ impl Session {
     /// write waits, else held for up to [`HOLD_LIMIT`] until the session is idle (the held queue
     /// is bounded, rule D2); a refresh is remembered and runs when the session is idle.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        if matches!(&command, Some(SessionCommand::Set(setting, _)) if find::is_stop(setting)) {
+            self.cancel_held_start();
+        }
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
-            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+            Some(SessionCommand::Set(setting, reply))
+                if self.write.is_some() && !find::is_stop(&setting) =>
+            {
                 // One write at a time, never queued behind another write.
                 let _ = reply.send(Err(ApiError::WritePending));
                 Ok(())
@@ -473,6 +515,7 @@ impl Session {
     /// that were waiting are handled first; an unanswered request turns what it asks about from
     /// "not read yet" into `NoReply`.
     async fn ask(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
+        self.send_held_stop().await?;
         self.drain()?;
         self.exchange(request, wait).await
     }
@@ -480,6 +523,18 @@ impl Session {
     /// [`Self::ask`] without the drain: the caller has drained and must not await before this.
     /// The wait also ends when the earbuds report the value of the write in flight.
     async fn exchange(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
+        self.exchange_until(request, wait, |s| s.write.is_some() && s.settled())
+            .await
+    }
+
+    /// Sends one request and waits up to `wait` for its reply, or until `over`. Returns whether the
+    /// reply came.
+    async fn exchange_until(
+        &mut self,
+        request: Request,
+        wait: Duration,
+        over: impl Fn(&Self) -> bool,
+    ) -> Result<bool, Stop> {
         self.awaiting = None;
         self.seq = self.next_seq();
         let seq = self.seq;
@@ -502,7 +557,7 @@ impl Session {
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
         let done = self
             .pump_until(due, |s| {
-                s.awaiting.as_ref().is_none_or(|a| a.answered) || (s.write.is_some() && s.settled())
+                s.awaiting.as_ref().is_none_or(|a| a.answered) || over(s)
             })
             .await?;
         let answered = self.awaiting.take().is_some_and(|a| a.answered);
@@ -569,6 +624,7 @@ impl Session {
         let model = self.model;
         if frame.command == Request::Handshake.reply_command() {
             self.caps = Capabilities::from_reply(&frame.payload);
+            self.show_link_switches();
         }
         match decode(frame) {
             Ok(Message::ProductId { id }) => self.product_id(id),
@@ -581,7 +637,12 @@ impl Session {
                     // A reply with no entry is no table: nothing is written from it.
                     self.table = (!entries.is_empty()).then(|| entries.clone());
                 }
+                self.note_bass_range(&message);
                 let freshness = Freshness::Snapshot { read_at: now };
+                if let Some(mode) = self.level_auto_may_hide(&message) {
+                    self.state.send_modify(|s| noise_seen(s, mode, freshness));
+                    return;
+                }
                 // The read of one switch alone: the row's other switches are not in it.
                 if let Some(Target::Feature(feature)) = target {
                     self.state.send_modify(|s| {
@@ -606,36 +667,36 @@ impl Session {
         }
     }
 
-    /// A request of the earbuds gets its answer at once, ahead of any request of ours that follows
-    /// (derived-private: PN-OPPO-400, PN-OPPO-402). Only a frame the earbuds sent is answered. It is
-    /// not a request of ours: nothing waits for a reply, and the request in flight is untouched. A
-    /// clock outside what four bytes of Unix seconds hold gives no time answer: no time is made up.
-    fn answer(&self, frame: &Frame) {
-        let Some(answer) = answer(frame, self.unix_seconds(frame)) else {
-            return;
+    /// What a noise mode read says where the earbuds answer the level Auto chose, not Auto
+    /// ([`OppoModel::read_hides_auto`]): the last pushed mode where the answer agrees with it, else
+    /// noise cancelling with no level, which is all that is known. `None` for any other message.
+    fn level_auto_may_hide(&self, message: &Message) -> Option<NoiseMode> {
+        let Message::NoiseControl { event } = message else {
+            return None;
         };
-        match answer.encode() {
-            // The channel is bounded and the link task drains it; a full one drops this answer.
-            Ok(bytes) => match self.tx.try_send(bytes) {
-                Ok(()) => debug!(
-                    command = answer.command,
-                    "answered a request of the earbuds"
-                ),
-                // Some earbuds drop the link when an answer does not come, so it is a warning.
-                Err(error) => warn!(command = answer.command, %error, "answer not sent"),
-            },
-            Err(error) => debug!(%error, "answer not sent"),
-        }
+        let read = self
+            .model
+            .filter(|m| m.read_hides_auto())?
+            .mode_of_event(event)?;
+        let NoiseMode::NoiseCancelling { level: Some(_) } = read else {
+            return None;
+        };
+        let auto = NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::Auto),
+        };
+        let known = self.noise_pushed.filter(|m| *m == auto || *m == read);
+        Some(known.unwrap_or(if read == auto {
+            auto
+        } else {
+            NoiseMode::NoiseCancelling { level: None }
+        }))
     }
 
-    /// The clock in the whole seconds of a time answer, or `None` when four bytes do not hold it; the
-    /// log then says why a time request gets no answer.
-    fn unix_seconds(&self, frame: &Frame) -> Option<u32> {
-        let seconds = u32::try_from(self.clock.now().as_millis().div_euclid(1000)).ok();
-        if seconds.is_none() && frame.command == 0x0500 {
-            debug!("time request not answered: the clock does not fit");
+    /// Keeps the bass range a reply or push reports, for the next bass write.
+    fn note_bass_range(&mut self, message: &Message) {
+        if let Message::BassLevel { min, max, .. } = message {
+            self.bass_range = Some((*min, *max));
         }
-        seconds
     }
 
     /// A push: the earbuds report a value on their own.
@@ -644,6 +705,10 @@ impl Session {
         let model = self.model;
         match decode(frame) {
             Ok(message) => {
+                self.note_bass_range(&message);
+                if let (Message::NoiseControl { event }, Some(model)) = (&message, model) {
+                    self.noise_pushed = model.mode_of_event(event);
+                }
                 let freshness = Freshness::Live { received_at: now };
                 self.state
                     .send_modify(|s| apply(s, model, &message, freshness, false));
@@ -655,17 +720,38 @@ impl Session {
         }
     }
 
-    /// The product id reply: the model, or an id outside the table.
+    /// Puts in the snapshot what this link's capabilities say about the model's switches. The model
+    /// is the one the product id named, here or on an earlier link; a write is checked again.
+    fn show_link_switches(&self) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let now = crate::oppo::link_switches(model, self.caps.as_ref());
+        self.state.send_if_modified(|s| {
+            let Some(o) = s.oppo.as_mut().filter(|o| o.link_switches != now) else {
+                return false;
+            };
+            o.link_switches = now;
+            true
+        });
+    }
+
+    /// The product id reply: the model, or an id outside the table (a speaker's is named, and like
+    /// every id outside the table nothing more is asked of it).
     fn product_id(&mut self, id: u32) {
         self.initialised = true;
         if let Some(model) = model_by_product_id(id) {
             self.identity = Identity::Known;
             self.model = Some(model);
             self.state.send_modify(|s| identify(s, model));
+            self.show_link_switches();
         } else {
             self.identity = Identity::NotInTable;
             self.model = None;
-            self.state.send_modify(|s| unrecognised(s, id));
+            self.state.send_modify(|s| match speaker_by_product_id(id) {
+                Some(speaker) => recognised_speaker(s, speaker),
+                None => unrecognised(s, id),
+            });
         }
     }
 
@@ -685,6 +771,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             stale(s, now);

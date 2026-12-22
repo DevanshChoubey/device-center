@@ -22,11 +22,12 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
-use crate::bose_snapshot::has_settings;
+use crate::bose_offer::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
-use crate::scan::{Support, Target, galaxy_support, sony_support};
+use crate::scan::{Support, Target, galaxy_support, jabra_support, sony_support};
 use crate::{ApiError, DeviceSnapshot};
+use dc_protocol::galaxy::buds_on;
 use dc_protocol::model::Family;
 use dc_protocol::soundcore::guard::read_only;
 
@@ -910,20 +911,41 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::Xiaomi => recognise_xiaomi(listed?),
         Kind::Sennheiser => recognise_sennheiser(listed?),
+        Kind::MaybeSoundcore(model) => match listed? {
+            s if s.soundcore.is_some() => recognise(Kind::Soundcore(model, model.vendor_uuid())),
+            s => s.identified.then_some(Recognition::NoMatch),
+        },
         Kind::NotRecognised
         | Kind::NotIdentifiedYet
         | Kind::NeedsModalias
         | Kind::SonyV1 { .. }
         | Kind::SonyV2 { .. }
         | Kind::Galaxy(..)
+        | Kind::GalaxyBudsOn
         | Kind::Pixel(_)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
         | Kind::Bose(_)
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::EdifierModel(_)
+        | Kind::CambridgeOther(_)
+        | Kind::Vivo(..)
+        | Kind::VivoListed(_)
+        | Kind::Jbl { .. }
+        | Kind::Huawei(_)
+        | Kind::Jabra(_)
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
+    }
+}
+
+/// A device of a model or brand we know.
+const fn known(name: &'static str, brand: Brand, support: Support) -> Recognition {
+    Recognition::Model {
+        name,
+        brand,
+        support,
     }
 }
 
@@ -934,63 +956,79 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Oppo { .. }
         | Kind::Xiaomi
         | Kind::Sennheiser
+        | Kind::MaybeSoundcore(_)
         | Kind::NeedsModalias
         | Kind::NotIdentifiedYet => None,
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
         // approved Add device mock has no state for it, so the flow says "no match" and the
         // device is listed with its Fast Pair readings afterwards.
-        Kind::NotRecognised | Kind::Gfps(_) => Some(Recognition::NoMatch),
-        Kind::SonyV1 { model, .. } => Some(Recognition::Model {
-            name: model.name,
-            brand: Brand::Sony,
-            support: sony_support(Family::SonyV1),
-        }),
-        Kind::SonyV2 { model, .. } => Some(Recognition::Model {
-            name: model.name,
-            brand: Brand::Sony,
-            support: sony_support(Family::SonyV2),
-        }),
+        Kind::NotRecognised | Kind::Gfps(_) | Kind::VivoListed(None) => Some(Recognition::NoMatch),
+        // As for Bose: a model that is sent nothing pairs as a plain audio device. That goes for a
+        // tried one too when its control service is missing.
+        Kind::VivoListed(Some(model)) => Some(known(
+            model.name,
+            crate::vivo::brand_of(Some(model)),
+            Support::NotPorted,
+        )),
+        Kind::Vivo(model, _) => Some(known(
+            model.name,
+            crate::vivo::brand_of(Some(model)),
+            crate::vivo::support(model),
+        )),
+        Kind::SonyV1 { model, .. } => {
+            Some(known(model.name, Brand::Sony, sony_support(Family::SonyV1)))
+        }
+        Kind::SonyV2 { model, .. } => {
+            Some(known(model.name, Brand::Sony, sony_support(Family::SonyV2)))
+        }
         Kind::Bose(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Bose,
-            support: if has_settings(model) {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
+            support: support_of(has_settings(model)),
         }),
         // As for Bose: a model with no setting to show pairs as a plain audio device.
         Kind::Airpods(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Apple,
-            support: if model.noise_control.is_some() {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
+            support: support_of(model.noise_control.is_some()),
         }),
         // The model is not known (the classic device lists Edifier's serial service only), so the
         // flow names the brand, as for a Nothing device whose name points at no model.
-        Kind::Edifier => Some(Recognition::Model {
-            name: EDIFIER_DEVICE,
-            brand: Brand::Edifier,
-            support: Support::CliOnly,
-        }),
-        Kind::Galaxy(model, _) => Some(Recognition::Model {
+        Kind::Edifier => Some(known(EDIFIER_DEVICE, Brand::Edifier, Support::CliOnly)),
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        Kind::EdifierModel(model) => Some(known(
+            model.name,
+            Brand::Edifier,
+            support_of(model.protocol.has_settings()),
+        )),
+        Kind::CambridgeOther(model) => Some(Recognition::Model {
             name: model.name,
-            brand: Brand::Samsung,
-            support: galaxy_support(),
-        }),
-        Kind::Cambridge => Some(Recognition::Model {
-            name: crate::cambridge::MODEL,
             brand: Brand::CambridgeAudio,
-            support: Support::CliOnly,
+            support: Support::NotPorted,
         }),
-        Kind::Pixel(model) => Some(Recognition::Model {
-            name: model.name,
-            brand: Brand::Google,
-            support: Support::CliOnly,
-        }),
+        // As for Bose: a model that is only read pairs as a plain audio device.
+        Kind::Jbl { model, .. } => Some(known(
+            model.name,
+            Brand::Jbl,
+            support_of(model.has_settings()),
+        )),
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        Kind::Huawei(model) => Some(known(
+            model.name,
+            crate::huawei::brand(model),
+            crate::huawei::support(model),
+        )),
+        // As for Bose: a model that is only read, or not at all, pairs as a plain audio device.
+        Kind::Jabra(model) => Some(known(model.name, Brand::Jabra, jabra_support(model))),
+        Kind::Galaxy(model, _) => Some(known(model.name, Brand::Samsung, galaxy_support())),
+        // No session: it pairs as a plain audio device.
+        Kind::GalaxyBudsOn => Some(known(buds_on::NAME, Brand::Samsung, Support::NotPorted)),
+        Kind::Cambridge => Some(known(
+            crate::cambridge::MODEL,
+            Brand::CambridgeAudio,
+            Support::CliOnly,
+        )),
+        Kind::Pixel(model) => Some(known(model.name, Brand::Google, Support::CliOnly)),
         // As for Bose: a model that is only read, or not at all, pairs as a plain audio device.
         Kind::Soundcore(model, _) => Some(Recognition::Model {
             name: model.name,
@@ -1000,11 +1038,20 @@ fn recognise(kind: Kind) -> Option<Recognition> {
                 None => Support::CliOnly,
             },
         }),
-        Kind::Nothing { by_name, .. } => Some(Recognition::Model {
-            name: by_name.map_or(NOTHING_DEVICE, |model| model.name),
-            brand: Brand::Nothing,
-            support: Support::CliOnly,
-        }),
+        Kind::Nothing { by_name, .. } => Some(known(
+            by_name.map_or(NOTHING_DEVICE, |model| model.name),
+            Brand::Nothing,
+            Support::CliOnly,
+        )),
+    }
+}
+
+/// What the flow promises of a model of which something, or nothing, can be changed.
+fn support_of(has_settings: bool) -> Support {
+    if has_settings {
+        Support::CliOnly
+    } else {
+        Support::NotPorted
     }
 }
 
@@ -1021,6 +1068,14 @@ fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
             name: model.name,
             brand: model.brand,
             support: Support::CliOnly,
+        });
+    }
+    // A speaker is named and not supported: as for Bose, it pairs as a plain audio device.
+    if let Some(speaker) = crate::oppo::speaker_of(listed) {
+        return Some(Recognition::Model {
+            name: speaker.name,
+            brand: speaker.brand,
+            support: Support::NotPorted,
         });
     }
     // With no model, the model reading says why the session could not name it: the product id is
@@ -1175,15 +1230,22 @@ mod recognise_tests {
         with_settings.sort_unstable();
         assert_eq!(
             with_settings,
-            ["Liberty 4 NC", "P30i / R50i NC", "Q20i", "Space A40"]
+            [
+                "Liberty 4",
+                "Liberty 4 NC",
+                "Life Q30 / Q30",
+                "P30i / R50i NC",
+                "Q20i",
+                "Space A40"
+            ]
         );
     }
 
-    // our rule A1: the Ultra Headphones have no setting in the CLI, so pairing does not promise one.
+    // our rule A1: these headphones have no setting in the CLI (only read), so pairing does not promise one.
     #[test]
     fn pairing_promises_no_settings_for_a_bose_model_without_any() {
         let model = dc_protocol::bose::models::model_by_id(
-            dc_protocol::bose::models::BoseModelId::QcUltraHeadphones,
+            dc_protocol::bose::models::BoseModelId::QcHeadphones2,
         );
         assert!(matches!(
             recognise(Kind::Bose(model)),
@@ -1236,6 +1298,23 @@ mod oppo_tests {
                 name: "Buds Air 7",
                 brand: Brand::Realme,
                 support: Support::CliOnly,
+            })
+        );
+    }
+
+    // our rule A1: a speaker is named, and pairing promises no settings for it (derived-private:
+    // PN-OPPO-153, the name).
+    #[test]
+    fn a_speaker_is_a_model_with_nothing_ported() {
+        let mut s = family();
+        s.brand = Some(Brand::Realme);
+        s.model = Some("Cobble Speaker");
+        assert_eq!(
+            recognise_listed(OPPO, Some(&s)),
+            Some(Recognition::Model {
+                name: "Cobble Speaker",
+                brand: Brand::Realme,
+                support: Support::NotPorted,
             })
         );
     }
@@ -1306,6 +1385,51 @@ mod sennheiser_tests {
 }
 
 #[cfg(test)]
+mod vivo_tests {
+    use super::*;
+    use crate::vivo::model_by_name;
+
+    #[test]
+    fn a_tried_model_has_settings_and_the_others_are_only_named() {
+        let tried = model_by_name("vivo TWS 4").unwrap();
+        let named = model_by_name("iQOO TWS 2").unwrap();
+        for (kind, name, brand, support) in [
+            (
+                Kind::Vivo(tried, tried.tested.unwrap()),
+                "vivo TWS 4",
+                Brand::Vivo,
+                Support::CliOnly,
+            ),
+            (
+                Kind::VivoListed(Some(named)),
+                "iQOO TWS 2",
+                Brand::Iqoo,
+                Support::NotPorted,
+            ),
+        ] {
+            assert_eq!(
+                recognise_listed(kind, None),
+                Some(Recognition::Model {
+                    name,
+                    brand,
+                    support
+                })
+            );
+            let hint = crate::likely_model_by_name(name).unwrap();
+            assert_eq!(
+                (hint.model, hint.brand, hint.support),
+                (name, brand, support)
+            );
+        }
+        assert_eq!(
+            recognise_listed(Kind::VivoListed(None), None),
+            Some(Recognition::NoMatch)
+        );
+        assert_eq!(crate::likely_model_by_name("vivo X200 Pro"), None);
+    }
+}
+
+#[cfg(test)]
 mod airpods_tests {
     use super::*;
     use crate::airpods::AIRPODS_MODELS;
@@ -1323,6 +1447,36 @@ mod airpods_tests {
                 Some(Recognition::Model {
                     name: model(name).name,
                     brand: Brand::Apple,
+                    support
+                })
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod huawei_tests {
+    use super::*;
+    use dc_protocol::huawei::models::model_by_name;
+
+    #[test]
+    fn huawei_and_honor_earbuds_say_what_the_app_can_do_with_them() {
+        for (name, brand, support) in [
+            ("HUAWEI FreeBuds 5", Brand::Huawei, Support::CliOnly),
+            (
+                "HONOR CHOICE Earbuds X5s Pro",
+                Brand::Honor,
+                Support::CliOnly,
+            ),
+            ("HUAWEI FreeClip", Brand::Huawei, Support::NotPorted),
+            ("HONOR Earbuds X9", Brand::Honor, Support::NotPorted),
+        ] {
+            let kind = Kind::Huawei(model_by_name(name).unwrap());
+            assert_eq!(
+                recognise_listed(kind, None),
+                Some(Recognition::Model {
+                    name,
+                    brand,
                     support
                 })
             );

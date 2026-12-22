@@ -53,12 +53,15 @@ mod probe;
 mod values;
 mod write;
 
+pub(crate) use self::write::request_for;
 use self::write::{FIRST_WRITE_CALL_ID, PendingWrite};
 
 use self::values::{
-    NewLink, NoReply, apply_battery, apply_change, apply_firmware, apply_gap, apply_no_reply,
-    apply_runtime_refused, apply_value, not_reported, refused, undecodable, visit,
+    AskedAgain, NewLink, NoReply, apply_battery, apply_change, apply_firmware, apply_gap,
+    apply_no_reply, apply_runtime_refused, apply_value, not_reported, refused, setting_name,
+    status_number, undecodable, visit,
 };
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::Watchdog;
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -225,12 +228,16 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             if s.pixel.is_none() {
                 pixel_unreadable(s, model, &ReadError::NotReadYet);
             } else {
                 visit(s, &mut Stale(now));
                 visit(s, &mut NewLink);
+            }
+            if let Some(p) = s.pixel.as_mut() {
+                p.mark_not_read(model);
             }
         });
     }
@@ -275,6 +282,9 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
+            if self.battery_due.is_none() {
+                first_read_over(&self.state);
+            }
             let wake = self.battery_due;
             let silence = self.silence_due();
             tokio::select! {
@@ -301,7 +311,7 @@ impl Session {
         }
     }
 
-    /// Reads the five settings again. Before the software info there is nothing to ask: we never
+    /// Reads the settings again. Before the software info there is nothing to ask: we never
     /// send first, and the software info starts the chain when it comes.
     async fn refresh(&mut self) -> Result<(), Stop> {
         if self.channel.is_some() {
@@ -500,7 +510,17 @@ impl Session {
         let now = self.clock.now();
         let versions = decode_firmware(&packet.payload);
         let len = packet.payload.len();
+        AskedAgain.reading(&mut self.gesture);
+        let gesture = &self.gesture;
         self.state.send_modify(|s| {
+            // Software info that came late still starts the reads.
+            if !s.awaiting_first_read {
+                s.awaiting_first_read = true;
+                visit(s, &mut AskedAgain);
+                if let Some(p) = s.pixel.as_mut() {
+                    values::derive(p, gesture);
+                }
+            }
             apply_firmware(s, &versions, len, Freshness::Snapshot { read_at: now });
         });
         self.battery_due = Instant::now().checked_add(READ_WAIT);
@@ -536,8 +556,11 @@ impl Session {
     fn runtime_refused(&mut self, packet: &RpcPacket) {
         self.runtime_seen = true;
         self.battery_due = None;
-        let status = packet.status;
-        self.state.send_modify(|s| apply_runtime_refused(s, status));
+        debug!(
+            status = status_number(packet.status),
+            "battery updates refused"
+        );
+        self.state.send_modify(apply_runtime_refused);
     }
 
     /// A settings-change push: the settings it carries, `Live`.
@@ -577,7 +600,32 @@ impl Session {
                 }
             }
         }
+        self.read_more().await
+    }
+
+    /// The settings beyond upstream's five that this model is asked for, each with a call id of its
+    /// own. After one that gets no reply the rest are not asked: each would wait as long.
+    async fn read_more(&mut self) -> Result<(), Stop> {
+        let mut answering = true;
+        for &id in self.model.more_reads {
+            if answering {
+                let call_id = self.fresh_ids();
+                answering = self.read_one(id, call_id).await?;
+            } else {
+                self.no_reply_to(id);
+            }
+        }
         Ok(())
+    }
+
+    /// A read got no reply, or was not sent because the buds had stopped answering.
+    fn no_reply_to(&mut self, id: SettingId) {
+        let gesture = &mut self.gesture;
+        self.state.send_modify(|s| {
+            if let Some(p) = s.pixel.as_mut() {
+                apply_no_reply(p, gesture, id);
+            }
+        });
     }
 
     /// Two call ids that were not used on this link: the one returned and the next.
@@ -602,12 +650,7 @@ impl Session {
             self.apply_read(id, &packet);
         } else {
             debug!(setting = values::setting_name(id), "no reply to a read");
-            let gesture = &mut self.gesture;
-            self.state.send_modify(|s| {
-                if let Some(p) = s.pixel.as_mut() {
-                    apply_no_reply(p, gesture, id);
-                }
-            });
+            self.no_reply_to(id);
         }
         Ok(answered)
     }
@@ -632,7 +675,12 @@ impl Session {
                 Err(error) => undecodable(id, &error, packet.payload.len()),
             }
         } else {
-            refused(id, packet.status)
+            debug!(
+                setting = setting_name(id),
+                status = status_number(packet.status),
+                "read refused"
+            );
+            refused(id)
         };
         let gesture = &mut self.gesture;
         self.state.send_modify(|s| {
@@ -652,6 +700,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             visit(s, &mut Stale(now));

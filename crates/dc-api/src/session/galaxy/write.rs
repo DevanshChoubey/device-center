@@ -9,8 +9,9 @@
 //! The same for every model: a noise control write is the 0x78 mode byte, 0x80 (ambient sound on or
 //! off, Buds and Buds+) or 0x98 (noise cancelling on or off, Buds Live), as `Request::frame` picks
 //! it from the model, and its 0x42 acknowledgement, 0x77, 0x81 or 0x9B push, or a status that shows the
-//! mode confirms it. A request the protocol refuses (a mode the model lacks, a wire form not ported,
-//! the equalizer) is refused before a byte is sent, as `FeatureNotOnModel`, `InvalidValue` or an honest
+//! mode confirms it. The equalizer (0x86) is confirmed by its 0x42 acknowledgement, or by a status that
+//! shows the preset. A request the protocol refuses (a mode the model lacks, a wire form not ported,
+//! the equalizer on a model it is not shown to work on) is refused before a byte is sent, as `FeatureNotOnModel`, `InvalidValue` or an honest
 //! `NotSupported`.
 //!
 //! Galaxy has no per-setting GET (plan call 1). A write sends the SET once and then one 0x61. It
@@ -36,9 +37,11 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::find::not_worn;
 use super::values::{NOT_IN_LAYOUT, touch_hold};
 use super::{Session, Stop};
 use crate::galaxy_snapshot::GalaxyReadings;
+use crate::oppo::FindAction;
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, GALAXY_EQ_OFF, GalaxySetting, Setting, WriteOutcome};
 
@@ -62,6 +65,10 @@ const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
+const FEATURE_VIVO: &str = "vivo and iQOO settings";
+const FEATURE_JBL: &str = "JBL settings";
+const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
+const FEATURE_JABRA: &str = "Jabra settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -73,7 +80,7 @@ const NOT_IN_LAYOUT_WRITE: &str =
 /// Reason for a feature turned off in this version, other than the equalizer.
 const DISABLED: &str = "this change is turned off in this version while a safety fix is checked";
 /// Why a setting whose wire form is not ported cannot be written.
-const NOT_PORTED: &str = "this model's form of this setting is not ported yet";
+const NOT_PORTED: &str = "this model's form of this setting is not supported yet";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const NOISE_CONTROL: &str = "noise control";
@@ -90,6 +97,7 @@ const SIDETONE: &str = "sidetone";
 const ONE_EARBUD: &str = "noise control with one earbud";
 const OUTSIDE_DOUBLE_TAP: &str = "double tap for volume";
 const AMBIENT_CUSTOM: &str = "custom ambient sound";
+const LOW_LATENCY: &str = "low latency";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -139,7 +147,8 @@ pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, reque
             now.outside_double_tap = before.outside_double_tap.clone();
         }
         Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
-        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {}
+        Request::SetLowLatency(_) => now.low_latency = before.low_latency.clone(),
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData | Request::Find(_) => {}
     }
 }
 
@@ -182,6 +191,8 @@ pub(crate) fn request_for(
         GalaxySetting::OneEarbud(on) => Request::SetOneEarbud(on),
         GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
         GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
+        GalaxySetting::LowLatency(on) => Request::SetLowLatency(on),
+        GalaxySetting::Find(action) => Request::Find(action == FindAction::Start),
     };
     // The model's table and ranges are the protocol's to judge; the frame is not kept.
     request
@@ -239,6 +250,7 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
             ApiError::InvalidValue { what }
         }
+        MessageError::Unproven { reason, .. } => ApiError::NotSupported { reason },
         MessageError::NotPorted { .. } => ApiError::NotSupported { reason: NOT_PORTED },
         // The equalizer has its own wording; any other disabled feature gets the general one.
         MessageError::Disabled { what: "equalizer" } => ApiError::NotSupported {
@@ -311,6 +323,9 @@ fn ready(request: &Request, g: &GalaxyReadings) -> Result<(), ApiError> {
             usable(&g.outside_double_tap, OUTSIDE_DOUBLE_TAP).map(drop)
         }
         Request::SetAmbientCustom(_) => usable(&g.ambient_custom, AMBIENT_CUSTOM).map(drop),
+        Request::SetLowLatency(_) => usable(&g.low_latency, LOW_LATENCY).map(drop),
+        Request::Find(true) => not_worn(&g.wear),
+        Request::Find(false) => Ok(()),
         // Not settings: never built by `request_for`.
         Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {
             Err(ApiError::InvalidValue { what: "setting" })
@@ -422,7 +437,11 @@ fn slot<'a>(
         Request::SetOneEarbud(v) => target(&mut g.one_earbud, v, ONE_EARBUD),
         Request::SetOutsideDoubleTap(v) => target(&mut g.outside_double_tap, v, OUTSIDE_DOUBLE_TAP),
         Request::SetAmbientCustom(v) => target(&mut g.ambient_custom, v, AMBIENT_CUSTOM),
-        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => return None,
+        Request::SetLowLatency(v) => target(&mut g.low_latency, v, LOW_LATENCY),
+        // Find my earbuds has no reading: `Session::find` sends it.
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData | Request::Find(_) => {
+            return None;
+        }
     };
     Some(slot)
 }
@@ -445,6 +464,9 @@ impl Session {
                 Stop::Closed => ApiError::Shutdown,
             }));
             return Err(stop);
+        }
+        if let Setting::Galaxy(GalaxySetting::Find(action)) = setting {
+            return self.find(action, reply).await;
         }
         let request = match self.begin(setting) {
             Ok(request) => request,
@@ -485,10 +507,15 @@ impl Session {
             Setting::Sennheiser(_) => Err(FEATURE_SENNHEISER),
             Setting::Airpods(_) => Err(FEATURE_AIRPODS),
             Setting::Edifier(_) => Err(FEATURE_EDIFIER),
+            Setting::Vivo(_) => Err(FEATURE_VIVO),
+            Setting::Jbl(_) => Err(FEATURE_JBL),
+            Setting::Huawei(_) => Err(FEATURE_HUAWEI),
+            Setting::Jabra(_) => Err(FEATURE_JABRA),
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

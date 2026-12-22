@@ -160,7 +160,7 @@ fn encode_refuses_what_the_guard_refuses_and_writes_what_it_allows() {
     assert_eq!(
         encode(Dialect::V2, &frame(MessageType::Command1, &[0x56, 0x31])),
         Err(FrameError::Disabled {
-            reason: "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command"
+            reason: "not confirmed on this model yet, so Device Center does not show it"
         })
     );
     assert_eq!(
@@ -204,6 +204,7 @@ kinds!(
     SetNcAsm,
     SetEqPreset,
     SetEqBands,
+    SetTenBands,
     SpeakToChat,
     SetSpeakToChat,
     SpeakToChatConfig,
@@ -235,6 +236,7 @@ fn kind_of(request: &Request) -> Kind {
         Request::SetNcAsm(_) => Kind::SetNcAsm,
         Request::SetEqPreset(_) => Kind::SetEqPreset,
         Request::SetEqBands { .. } => Kind::SetEqBands,
+        Request::SetTenBands(_) => Kind::SetTenBands,
         Request::SpeakToChat => Kind::SpeakToChat,
         Request::SetSpeakToChat(_) => Kind::SetSpeakToChat,
         Request::SpeakToChatConfig => Kind::SpeakToChatConfig,
@@ -337,6 +339,10 @@ fn values_of(kind: Kind) -> Vec<Request> {
                     .into_iter()
                     .map(move |bands| Request::SetEqBands { preset, bands })
             })
+            .collect(),
+        Kind::SetTenBands => [[0i8; 10], [-6; 10], [6; 10], [7; 10]]
+            .into_iter()
+            .map(Request::SetTenBands)
             .collect(),
         Kind::SpeakToChat => vec![Request::SpeakToChat],
         Kind::SetSpeakToChat => bools(Request::SetSpeakToChat),
@@ -441,7 +447,29 @@ fn caps_variants() -> Vec<SonyCaps> {
             });
         }
     }
+    // The ten-band equalizer and the adaptive-ambient noise control, both writable, and the same
+    // on a model that is only read.
+    for read_only in [false, true] {
+        all.push(SonyCaps {
+            ambient_sound_control: true,
+            equalizer_ten_bands: true,
+            ten_band_writes: true,
+            adaptive_ambient_writes: true,
+            read_only,
+            ..SonyCaps::NONE
+        });
+    }
     all
+}
+
+/// Adds the adaptive-ambient bytes a device reports before a write of type 0x19 can be built.
+// provenance: derived-doc, the ambient push a WH-1000XM6 sent (Sony-Sound-Studio
+// docs/research/v2-ncasm-19-schema.md, c089ec8f, read 2026-12-21).
+fn adaptive_reported(context: &mut Context) {
+    context.note_adaptive(
+        MessageType::Command1,
+        &[0x69, 0x19, 0x01, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00],
+    );
 }
 
 /// Contexts the support list can actually produce: each field takes every value
@@ -452,6 +480,12 @@ fn reachable_contexts() -> Vec<Context> {
         .collect();
     let mut all = vec![Context::default()];
     let base = Context::from_support(&[]);
+    // The paired-host type comes from the T2 list ([`Context::learn_t2`]).
+    for id in 0..=u8::MAX {
+        let mut c = base.clone();
+        c.learn_t2(&[id]);
+        all.push(c);
+    }
     for l in &listed {
         let mut c = base.clone();
         c.battery_single = l.battery_single;
@@ -464,12 +498,13 @@ fn reachable_contexts() -> Vec<Context> {
         all.push(c);
         let mut c = base.clone();
         c.eq_inquiry = l.eq_inquiry;
+        all.push(c.clone());
+        c.ten_bands = true;
         all.push(c);
         let mut c = base.clone();
         c.asm_type = l.asm_type;
-        all.push(c);
-        let mut c = base.clone();
-        c.connection_type = l.connection_type;
+        all.push(c.clone());
+        adaptive_reported(&mut c);
         all.push(c);
         let mut c = base.clone();
         c.touch = l.touch;
@@ -491,6 +526,8 @@ fn context_variants() -> Vec<Context> {
         connection_type: 0x02,
         touch: TouchListing::Listed,
         nc_cycle: true,
+        ten_bands: false,
+        adaptive: None,
     };
     let mut all = vec![Context::default(), base.clone()];
     for b in 0..=u8::MAX {
@@ -501,9 +538,13 @@ fn context_variants() -> Vec<Context> {
         all.push(c);
         let mut c = base.clone();
         c.eq_inquiry = b;
+        all.push(c.clone());
+        c.ten_bands = true;
         all.push(c);
         let mut c = base.clone();
         c.asm_type = Some(b);
+        all.push(c.clone());
+        adaptive_reported(&mut c);
         all.push(c);
         let mut c = base.clone();
         c.connection_type = b;

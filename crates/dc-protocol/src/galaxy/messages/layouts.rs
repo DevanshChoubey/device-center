@@ -15,7 +15,8 @@
 //! named where they are left unread:
 //!
 //! - the advanced touch lock byte (10) is never read, as before;
-//! - the charging byte of the Buds3 and later (BudsLink byte 42, PairFree 43);
+//! - the charging byte of the Buds3 and later (BudsLink byte 42, PairFree 43), except the Buds4
+//!   Pro, whose recordings settle it (43);
 //! - the noise cycle of the models whose bit order the two sources do not both give the same
 //!   way (see [`old_cycle_order_agreed`]);
 //! - the touch bytes of the 2019 Buds when the payload has 11 to 13 bytes (BudsLink reads the
@@ -70,6 +71,7 @@ fn blank(revision: Field<u8>) -> ExtendedStatus {
         one_earbud: Field::NotInLayout,
         ambient_custom: Field::NotInLayout,
         sidetone: Field::NotInLayout,
+        low_latency: Field::NotInLayout,
         charging: Field::NotInLayout,
     }
 }
@@ -109,8 +111,19 @@ pub(super) fn extended_status(p: &[u8], model: &GalaxyModel) -> ExtendedStatus {
             modern(p, model, base, &LATER_TAIL, charging, true)
         }
         // The charging byte of the Buds3 and later: BudsLink reads byte 42, PairFree 43 (its
-        // Buds Core and Buds3 FE notes: "the charging byte at 43"). They disagree, so it is not read.
-        Layout::Later => modern(p, model, base, &LATER_TAIL, Field::NotInLayout, true),
+        // Buds Core and Buds3 FE notes: "the charging byte at 43"). They disagree, so it is not read,
+        // except on the Buds4 Pro. observed: hmarquez-solutions/omarchy-buds 74fde21,
+        // tests/fixtures/buds4pro-capture-1.log and -3.log: byte 43 is 0x04 with the right earbud in
+        // the case and the next 0x60 says the same, 0 with both worn. matthewbpt/headphone-bridge
+        // e0af0c8, real-nc-level-set.frames: byte 42 is 1 with both worn, which is not charging.
+        Layout::Later => {
+            let charging = if model.id == GalaxyModelId::Buds4Pro {
+                has(caps.charging_state, charging_at(p, 43))
+            } else {
+                Field::NotInLayout
+            };
+            modern(p, model, base, &LATER_TAIL, charging, true)
+        }
     }
 }
 
@@ -148,6 +161,17 @@ fn ambient_level(p: &[u8], caps: &GalaxyCaps, at: usize) -> Field<u8> {
         caps.ambient_sound_volume,
         byte(p, at).and_then(|b| at_most(b, caps.ambient_volume_max)),
     )
+}
+
+/// The low latency switch at byte `at`: 10 on the Buds+, 8 on the Buds Live and later, on every
+/// revision. BudsLink does not read it.
+// derived-doc: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:299 (Buds+, `Payload[10] == 1`) and
+// :340 (Buds Live and later, `Payload[8] == 1`), commit 9896f5e; PairFree
+// docs/samsung/PROTOCOL.md:414 (read from Samsung's own apps: byte 10 on the Buds+, byte 8 on
+// later models) and, for the Buds4 family, :278 (Samsung's plugin has bytes 0 to 39 in the
+// same places), commit 0ebba78. Read 2026-12-21.
+fn low_latency(p: &[u8], caps: &GalaxyCaps, at: usize) -> Field<bool> {
+    has(caps.low_latency, byte(p, at).and_then(on_off))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -237,6 +261,7 @@ fn plus(p: &[u8], caps: &GalaxyCaps, base: ExtendedStatus) -> ExtendedStatus {
             caps.ambient_sidetone,
             since(base.revision, 8, byte(p, 19).and_then(on_off)),
         ),
+        low_latency: low_latency(p, caps, 10),
         ..base
     }
 }
@@ -258,6 +283,7 @@ fn live(p: &[u8], caps: &GalaxyCaps, base: ExtendedStatus) -> ExtendedStatus {
         touch: byte(p, 11).map(nibbles),
         noise_control: noise_control(p, caps, 12),
         stereo_balance: stereo_balance(p, caps, base.revision, 22, 7),
+        low_latency: low_latency(p, caps, 8),
         ..base
     }
 }
@@ -362,6 +388,53 @@ fn cycle_from_byte(b: u8) -> NoiseCycle {
     }
 }
 
+/// The newer order of the same byte: right in the low four bits, left in the high four, each a
+/// [`CycleSet::from_new_bits`].
+fn new_cycle_from_byte(b: u8) -> NoiseCycle {
+    NoiseCycle {
+        left: CycleSet::from_new_bits(b >> 4),
+        right: CycleSet::from_new_bits(b & 0x0F),
+    }
+}
+
+/// The noise cycle of byte 21, in the order that is settled for the model; else not read.
+fn noise_cycle(p: &[u8], model: &GalaxyModel) -> Field<NoiseCycle> {
+    if old_cycle_order_agreed(model) {
+        byte(p, 21).map(cycle_from_byte)
+    } else if new_cycle_order_settled(model.id) {
+        byte(p, 21).map(new_cycle_from_byte)
+    } else {
+        Field::NotInLayout
+    }
+}
+
+/// Whether byte 21 is in the newer order on this model, by a recording or by every source.
+///
+/// - Buds4 Pro: BudsLink, GalaxyBudsClient and PairFree agree, and GalaxyBudsClient's recorded
+///   state holds 0x9a (`Buds4Pro_rev4.bin`, 9896f5e).
+/// - Buds3 Pro: BudsLink and PairFree; two recorded states hold 0x99 and 0xbb (PairFree
+///   `data/samsung/reports/SM-R630_*.txt`, 0ebba78), whose bits 3 and 7 the old order does not have.
+///   GalaxyBudsClient still reads the old order for it (`ExtendedStatusUpdateDecoder.cs:468-493`).
+/// - Buds4: the same three as the Buds4 Pro, PairFree's from Samsung's plugin; no recording.
+///
+/// Not the Buds3 (BudsLink and GalaxyBudsClient read the old order, PairFree the new) nor the
+/// Buds3 FE (GalaxyBudsClient reads the old order, and there is no recording).
+fn new_cycle_order_settled(id: GalaxyModelId) -> bool {
+    match id {
+        GalaxyModelId::Buds3Pro | GalaxyModelId::Buds4 | GalaxyModelId::Buds4Pro => true,
+        GalaxyModelId::Buds
+        | GalaxyModelId::BudsPlus
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsPro
+        | GalaxyModelId::Buds2
+        | GalaxyModelId::Buds2Pro
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Fe
+        | GalaxyModelId::BudsCore => false,
+    }
+}
+
 /// Whether the touch-and-hold noise cycle byte (21) is in the order `CycleSet` holds (bit 0 off,
 /// 1 ambient, 2 anc; the left side four bits up), and both sources say so for this model.
 ///
@@ -369,10 +442,9 @@ fn cycle_from_byte(b: u8) -> NoiseCycle {
 /// modes, when the model has adaptive noise control; PairFree (`newCycleLayout`) when the model is
 /// a Buds3 or newer by GalaxyBudsClient's order (Buds3 is 9, the Core 8). They agree on the Pro,
 /// Buds2, Buds2 Pro and Buds Core (the old order) and on the Buds3 Pro, Buds3 FE, Buds4 and
-/// Buds4 Pro (the new order, which `CycleSet` cannot hold: it has no adaptive). They disagree on
-/// the Buds3. The Buds FE's BudsLink config says it has the new touch-and-hold
+/// Buds4 Pro (the new order, see [`new_cycle_order_settled`]). They disagree on the Buds3. The Buds FE's BudsLink config says it has the new touch-and-hold
 /// (`GalaxyBudsFe.js:27`, with the comment "Is new? Delete this line") although its read code
-/// takes the old order, so its own author doubts it. Those are not read.
+/// takes the old order, so its own author doubts it (still there in a7fce99). Those are not read.
 fn old_cycle_order_agreed(model: &GalaxyModel) -> bool {
     let caps = &model.caps;
     let budslink_old = !caps.adaptive_noise_control && !caps.noise_touch_and_hold_new_version;
@@ -415,10 +487,7 @@ fn modern(
         touch_lock: touch_lock(p, caps),
         touch: byte(p, 11).map(nibbles),
         noise_control: noise_control(p, caps, 12),
-        noise_cycle: has(
-            old_cycle_order_agreed(model),
-            byte(p, 21).map(cycle_from_byte),
-        ),
+        noise_cycle: noise_cycle(p, model),
         ambient_level: ambient_level(p, caps, 23),
         anc_level: has(
             caps.noise_reduction_adjustments,
@@ -461,6 +530,7 @@ fn modern(
                 byte(p, tail.sidetone.0).and_then(on_off),
             ),
         ),
+        low_latency: low_latency(p, caps, 8),
         charging,
         ..base
     }

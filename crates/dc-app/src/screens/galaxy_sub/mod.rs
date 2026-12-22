@@ -11,6 +11,7 @@ use crate::paint::svg::Svgs;
 use crate::route::SubPage;
 use crate::theme::tokens::Palette;
 use crate::view::device::{LinkView, Scope, fresh_line, link_view_for, model_label};
+use crate::view::galaxy::find::find_banner;
 use crate::view::galaxy::page::gs_banner;
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
 use crate::view::headphones::{hero_tone, link_banner};
@@ -46,9 +47,11 @@ pub fn show(
     // (mock :1076), so no page can forget either.
     let (at, tz) = core.now();
     let now = Now { at, tz };
+    let stop = find_banner_of(ui, core, device, svgs, pal);
     let open = status(device)
         .and_then(|st| gs_banner(device, st, &now, core.link_request(device.id)))
         .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
+    let open = stop.or(open);
     bluetooth_error(ui, core, svgs, pal);
     if gs_about(ui, device, false, svgs, pal) {
         return open;
@@ -65,11 +68,28 @@ pub fn show(
         SubPage::About => about::show(ui, core, device, svgs, pal),
         SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
         SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
-        // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
+        // The Sony and OPPO pages: the shell draws them with `screens::sub` and redirects them on a
         // Galaxy device that `is_galaxy`, so this is never asked to draw them.
-        SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::SonyTouch => None,
+        SubPage::Sound
+        | SubPage::Controls
+        | SubPage::Battery
+        | SubPage::SonyTouch
+        | SubPage::OppoTouch => None,
     };
     open.or(intent)
+}
+
+/// The banner of find my earbuds (mock `gxBanner`, G129), first on every page of the device, so Stop
+/// is always there while the earbuds may ring.
+pub(crate) fn find_banner_of(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    find_banner(device, &core.find_ask(device.id))
+        .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal))
 }
 
 /// The tone of a Galaxy sub page: the device's, grey while it is not live (mock :911, `--tone`
@@ -164,13 +184,19 @@ pub(crate) fn switch_row_of(
 /// whether "Try again" was clicked. `can_change` is [`crate::view::galaxy::can_change`] for the
 /// field: while it is false "Try again" is drawn disabled and is never clicked (plan :727).
 pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, can_change: bool, pal: &Palette) -> bool {
+    status_of(line, can_change).is_some_and(|line| status_line(ui, &line, pal))
+}
+
+/// What [`write_line`] draws, for a page that draws the line inside its card.
+pub(crate) fn status_of(line: &WriteLine, can_change: bool) -> Option<StatusLine<'_>> {
     let (text, error, spinning, retry) = match line {
-        WriteLine::None => return false,
+        WriteLine::None => return None,
         WriteLine::Waiting(text) => (text, false, true, false),
+        WriteLine::NotOffered(text) => (text, false, false, false),
         WriteLine::NotConfirmed { text } => (text, true, false, true),
         WriteLine::Refused(text) => (text, true, false, false),
     };
-    let line = StatusLine {
+    Some(StatusLine {
         text,
         error,
         spinning,
@@ -179,8 +205,7 @@ pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, can_change: bool, pal: &
             (true, false) => Retry::Off,
             (true, true) => Retry::On,
         },
-    };
-    status_line(ui, &line, pal)
+    })
 }
 
 /// A titled group with its write line and footnote (mock `grp`, :1070), for a group whose

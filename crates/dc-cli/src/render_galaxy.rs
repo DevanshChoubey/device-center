@@ -55,6 +55,7 @@ pub(crate) fn lines(g: &GalaxyReadings) -> Vec<(String, String)> {
                 write_state(w, |v| ambient_custom(*v))
             }),
         ),
+        setting("Low latency", switch_line(&g.low_latency)),
     ]
 }
 
@@ -82,8 +83,14 @@ pub(crate) fn confirmed_value(
         GalaxySetting::OneEarbud(_) => confirmed(&g.one_earbud, |v| switch(*v)),
         GalaxySetting::OutsideDoubleTap(_) => confirmed(&g.outside_double_tap, |v| switch(*v)),
         GalaxySetting::AmbientCustom(_) => confirmed(&g.ambient_custom, |v| ambient_custom(*v)),
+        GalaxySetting::LowLatency(_) => confirmed(&g.low_latency, |v| switch(*v)),
+        GalaxySetting::Find(_) => Err(FIND_NO_READING.to_owned()),
     }
 }
+
+/// Why `dcx set` cannot show a value of find my earbuds after a stop that was not confirmed.
+const FIND_NO_READING: &str =
+    "the earbuds did not say that they stopped; if they still beep, run the stop again";
 
 fn noise_control(m: NoiseControl) -> String {
     match m {
@@ -101,6 +108,7 @@ fn cycle_set(c: CycleSet) -> String {
         (c.off, "Off"),
         (c.ambient, "Ambient Sound"),
         (c.anc, "Noise Cancelling"),
+        (c.adaptive, "Adaptive"),
     ]
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))

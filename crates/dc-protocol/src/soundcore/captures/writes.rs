@@ -1,18 +1,22 @@
 //! What the vendor's app sent to three models, and that this app builds the same bytes from what the device
-//! reported before.
+//! reported before. Two more models have the noise control write in two sources and no recording of it.
 
-use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
-use super::super::frame::Frame;
+use super::super::eq::{
+    Channel, EqBlock, EqChange, EqError, EqFormat, EqPreset, HearingBytes, PRESETS,
+};
+use super::super::frame::{Direction, Frame, encode};
 use super::super::guard::{MODE_FIELDS, Refusal};
 use super::super::messages::{
-    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, Request,
-    SoundModes, SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, Message, MessageError, ModeField,
+    Request, SoundModes, SoundcoreAutoPowerOff, decode,
 };
 use super::super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 use super::frames_of;
 use super::states::{model_of, state};
 
 const A3936: &str = include_str!("a3936_06.43.txt");
+/// Another Space A40, with 0 where the recorded one has `ff` for a curve that is not there.
+const A3936_OLDER: &str = include_str!("a3936_05.33.txt");
 const A3959: &str = include_str!("a3959_01.65.txt");
 const A3004: &str = include_str!("a3004_05.08_app.txt");
 
@@ -128,6 +132,69 @@ fn the_guard_lists_only_noise_control_fields_a_recording_changes() {
     }
 }
 
+/// The noise control write of each mode, from a state with this block.
+fn mode_writes(model: &SoundcoreModel, block: &[u8]) -> [Vec<u8>; 3] {
+    let (_, format) = model.layout.sound_modes.unwrap();
+    let reported = SoundModes::decode(block, format).unwrap();
+    [
+        AmbientMode::NoiseCancelling,
+        AmbientMode::Transparency,
+        AmbientMode::Normal,
+    ]
+    .map(|ambient| {
+        let next = SoundModes {
+            ambient,
+            ..reported
+        };
+        let frame = Request::SetSoundModes(next).frame(model).unwrap();
+        assert_eq!(frame.command, 0x0681);
+        frame.body
+    })
+}
+
+// derived-doc: what the vendor's app 2.9.9 sent over Bluetooth to a simulated Life Q30, PairFree data/soundcore/emulator_vectors.json:285-324
+// (0ebba78, read 2026-12-21): 00000000, 01000000 and 02000000, with `00 00 00` after the mode in the state. The last is the whole frame. The
+// same bytes: OpenSCQ30 common/structures/sound_modes.rs:51-58, b9d2bab.
+#[test]
+fn the_life_q30_writes_are_those_of_the_vendors_app() {
+    let q30 = row(0x3028);
+    let expected = [[0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0]].map(|b| b.to_vec());
+    assert_eq!(mode_writes(q30, &[0, 0, 0, 0]), expected);
+    let normal = Frame {
+        command: 0x0681,
+        body: expected[2].clone(),
+    };
+    assert_eq!(
+        encode(Direction::HostToDevice, &normal).unwrap(),
+        [
+            0x08, 0xee, 0, 0, 0, 0x06, 0x81, 0x0e, 0, 0x02, 0, 0, 0, 0x8d
+        ]
+    );
+    // the kind of place and the rest of a real state (captures/a3028_05.19.txt: 01 01 00 00) go back as reported
+    let expected = [[0, 1, 0, 0], [1, 1, 0, 0], [2, 1, 0, 0]].map(|b| b.to_vec());
+    assert_eq!(mode_writes(q30, &[1, 1, 0, 0]), expected);
+}
+
+// derived-upstream: OpenSCQ30 a3953/structures.rs:36-46, b9d2bab: the mode, the level and option byte, the transparency option, the automation,
+// the wind noise setting alone, the sensitivity. derived-doc: the same six bytes in PairFree PROTOCOL_RESEARCH_2026_11_13.md:103-111, 0ebba78,
+// read 2026-12-21. The block is that of captures/a3953_03.23.txt; `03` is wind noise reduction on with wind heard (a3953/structures.rs:19).
+#[test]
+fn the_liberty_4_writes_are_those_of_two_sources() {
+    let liberty = row(0x3953);
+    let recorded = state(liberty, include_str!("a3953_03.23.txt"))
+        .sound_modes
+        .unwrap();
+    assert_eq!(recorded.raw[..6], [2, 0x30, 0, 0, 1, 1]);
+    for wind in [1, 3] {
+        let expected = [0, 1, 2].map(|mode| vec![mode, 0x30, 0, 0, 1, 1]);
+        assert_eq!(
+            mode_writes(liberty, &[2, 0x30, 0, 0, wind, 1]),
+            expected,
+            "{wind}"
+        );
+    }
+}
+
 // observed, second hand: both states of the P30i have ff in byte 5, and every write of the vendor's app has 00. No recording has another value, so
 // our rule: any other value goes back as it was reported.
 #[test]
@@ -219,8 +286,119 @@ fn short_equalizer_writes_are_built_the_same() {
     assert_eq!(built(row(0x3004), &flat).1, sent(A3004, 0x0283)[0]);
 }
 
+/// The hearing test bytes of the state in a capture.
+fn hearing(capture: &str) -> HearingBytes {
+    let equalizer = state(row(0x3936), capture).equalizer.unwrap();
+    equalizer.hearing().unwrap()
+}
+
+fn a40_equalizer(change: EqChange, hearing: HearingBytes) -> Request {
+    Request::SetEqualizerWithHearing { change, hearing }
+}
+
+// observed, second hand: a3936_06.43.txt, all seven 03 87 of the vendor's app 6.4.0 (Space A40, firmware 06.43), each from the state before it: two
+// of the custom curves have a band at +6 or -6 dB, and the last is preset 0. The same request goes through the guard.
+#[test]
+fn the_space_a40_equalizer_writes_are_built_the_same() {
+    let model = row(0x3936);
+    let mut last = None;
+    let mut changes = Vec::new();
+    for (sent, frame) in in_order(A3936) {
+        match (sent, frame.command) {
+            (false, 0x0101) => {
+                let Message::State(state) = decode(&frame, model).unwrap() else {
+                    panic!("not a state");
+                };
+                last = state.equalizer.unwrap().hearing();
+            }
+            (true, 0x0387) => {
+                let id = u16::from_le_bytes([frame.body[0], frame.body[1]]);
+                let change = if id == 0xFEFE {
+                    let mut bands = [0i8; 8];
+                    for (band, byte) in bands.iter_mut().zip(&frame.body[4..12]) {
+                        let tenths = i16::from(*byte) - 120;
+                        assert_eq!(tenths % 10, 0);
+                        *band = i8::try_from(tenths / 10).unwrap();
+                    }
+                    EqChange::Custom(bands)
+                } else {
+                    EqChange::Preset(EqPreset::from_id(id))
+                };
+                let request = a40_equalizer(change, last.unwrap());
+                assert_eq!(request.frame(model).unwrap(), frame, "{change:?}");
+                changes.push(change);
+            }
+            _ => {}
+        }
+    }
+    let flat = EqChange::Custom([0; 8]);
+    assert_eq!(
+        changes,
+        [
+            flat,
+            flat,
+            EqChange::Custom([6, 0, 0, 0, 0, 0, 0, 0]),
+            flat,
+            EqChange::Custom([0, 0, 0, 0, 0, 0, 0, -6]),
+            flat,
+            EqChange::Preset(EqPreset::SoundcoreSignature),
+        ]
+    );
+}
+
+// our rule H2: the write has the gender, which no state reports, and only earbuds that report the bytes of a3936_06.43.txt have a recorded
+// value for it. So a change of any one of the 49 bytes from the age to the genre refuses the write, and so does the state of
+// a3936_05.33.txt (observed, second hand), whose curves are 0.
+#[test]
+fn a_hearing_test_is_never_written_over() {
+    let model = row(0x3936);
+    let refused = Err(MessageError::Equalizer(EqError::HearingTest));
+    let pop = EqChange::Preset(EqPreset::Pop);
+    let body = super::states::state_frame(A3936).body;
+    let block = &body[32..103];
+    let unchanged = HearingBytes::decode(block).unwrap();
+    assert!(a40_equalizer(pop, unchanged).frame(model).is_ok());
+    for at in 22..71 {
+        let mut other = block.to_vec();
+        other[at] ^= 0x01;
+        let hearing = HearingBytes::decode(&other).unwrap();
+        assert_eq!(a40_equalizer(pop, hearing).frame(model), refused, "{at}");
+    }
+    assert_eq!(HearingBytes::decode(&block[..70]), None);
+    let older = hearing(A3936_OLDER);
+    assert_eq!(a40_equalizer(pop, older).frame(model), refused);
+    // the bytes are a test result, so they are not printed
+    assert_eq!(format!("{older:?}"), "HearingBytes { untested: false, .. }");
+}
+
+// derived-doc: PairFree docs/UPSTREAM.md:30, 0ebba78: the table of the vendor's app 3.3.0 for the A3936 ends Rock in +3 and +3 dB, and
+// OpenSCQ30's for it (a3936.rs:50, common_settings_type_2, b9d2bab) in +4 and +5 dB. The other 21 agree.
+#[test]
+fn the_space_a40_takes_every_preset_but_the_disputed_one() {
+    let hearing = hearing(A3936);
+    for preset in PRESETS {
+        let result = a40_equalizer(EqChange::Preset(preset), hearing).frame(row(0x3936));
+        assert_eq!(result.is_err(), preset == EqPreset::Rock, "{preset:?}");
+    }
+}
+
+// Two arrangements share 03 87 (93 bytes on the Liberty 4 NC, 92 on the Space A40), so neither model takes the other's.
+#[test]
+fn an_equalizer_write_of_another_model_is_refused() {
+    let what = "equalizer";
+    let block = EqBlock::decode(&super::states::state_frame(A3936).body[32..103]).unwrap();
+    assert_eq!(
+        Request::SetEqualizer(Box::new(block)).frame(row(0x3936)),
+        Err(MessageError::NotOnModel { what })
+    );
+    let request = a40_equalizer(EqChange::Custom([0; 8]), hearing(A3936));
+    for model in SOUNDCORE_MODELS.iter().filter(|m| m.name != "Space A40") {
+        assert!(request.frame(model).is_err(), "{}", model.name);
+    }
+}
+
 // observed, second hand: the same captures: touch tone and gaming mode of the Space A40, and the rest of the P30i. Its app sends
-// the next index with "off" (00 03); this app does not send "off" to it (guard/lists.rs, `OFF_POWER_OFF`).
+// index 3 with "off" (00 03), and so does this app.
 #[test]
 fn the_other_writes_of_these_models_are_built_the_same() {
     let a40 = row(0x3936);
@@ -230,6 +408,8 @@ fn the_other_writes_of_these_models_are_built_the_same() {
         (a40, A3936, 0x0187),
         (p30i, A3959, 0x0183),
         (p30i, A3959, 0x0286),
+        (p30i, A3959, 0x0187),
+        (p30i, A3959, 0x1082),
     ] {
         let slot = |f: &&super::super::models::FlagSlot| u16::from_be_bytes(f.command) == command;
         let flag = model.layout.flags.iter().find(slot).unwrap().flag;
@@ -240,10 +420,15 @@ fn the_other_writes_of_these_models_are_built_the_same() {
             assert_eq!(built(model, &request), (command, body));
         }
     }
-    for (minutes, body) in [(10, [1, 0]), (20, [1, 1]), (30, [1, 2])] {
-        assert!(sent(A3959, 0x0186).contains(&body.to_vec()));
-        let request = Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(minutes));
-        assert_eq!(built(p30i, &request).1, body);
+    // the settings that the recorded writes make, in their order
+    let minutes = SoundcoreAutoPowerOff::Minutes;
+    let off = SoundcoreAutoPowerOff::Off;
+    let expected = [minutes(10), minutes(20), minutes(30), off, minutes(30)];
+    let writes = sent(A3959, 0x0186);
+    assert_eq!(writes.len(), expected.len());
+    for (setting, body) in expected.into_iter().zip(writes) {
+        let request = Request::SetAutoPowerOff(setting);
+        assert_eq!(built(p30i, &request), (0x0186, body), "{setting:?}");
     }
     let reported = state(p30i, A3959).cycle.unwrap();
     for body in sent(A3959, 0x0682) {
@@ -268,7 +453,7 @@ fn gaming_mode_is_not_set_as_a_touch_action() {
     };
     assert!(request.build(row(0x3936)).is_err());
     // a Space A40 can have it on a touch (its action 9), so the reason is not that the model lacks it
-    let reason = "only one source shows how to set gaming mode as a touch control, so this app does not set it";
+    let reason = "not confirmed on this model yet, so Device Center does not set it";
     assert_eq!(
         request.frame(row(0x3936)),
         Err(MessageError::Refused(Refusal::Disabled { reason }))
@@ -292,7 +477,7 @@ fn gaming_mode_is_not_set_as_a_touch_action() {
 // sources is the Liberty 4 NC's (BudsLink, c7d169b, and a recording, see `guard::SENT_IDS`).
 #[test]
 fn a_host_list_that_is_not_asked_for_is_not_called_a_setting() {
-    let reason = "this app has no request for the paired devices of this model that two independent sources confirm";
+    let reason = "not confirmed on this model yet, so Device Center does not show it";
     assert_eq!(
         Request::GetHosts.frame(row(0x3936)),
         Err(MessageError::Refused(Refusal::NotForModel {
@@ -330,18 +515,50 @@ fn a_recorded_switch_is_never_called_missing() {
                 Err(MessageError::Refused(Refusal::Disabled { reason })) => {
                     not_yet.push((code, flag, reason));
                 }
-                // listed for the model, and not for this command (the low battery prompt)
-                Err(MessageError::Refused(Refusal::NotForModel { .. })) => {}
                 Err(other) => panic!("{} {flag:?}: {other}", model.name),
             }
         }
     }
     let reason = "this app does not read or change this setting on this model yet";
-    assert_eq!(
-        not_yet,
-        [
-            (0x3936, Flag::SurroundSound, reason),
-            (0x3959, Flag::GamingMode, reason)
-        ]
-    );
+    assert_eq!(not_yet, [(0x3936, Flag::SurroundSound, reason)]);
+}
+
+// derived-upstream: OpenSCQ30 a3959/packets/inbound/state_update.rs:86-88 (after the auto power off bytes, 75 and 76, the low battery
+// prompt and gaming mode), b9d2bab. observed, second hand: captures/a3959_01.65.txt, whose state before the writes has 01 and 00 there: the
+// vendor's app then turns the prompt off first and gaming mode on first.
+#[test]
+fn the_p30i_reads_the_prompt_and_gaming_mode_from_their_bytes() {
+    let model = row(0x3959);
+    let mut frame = frames_of(A3959, "<")
+        .into_iter()
+        .find(|f| f.command == 0x0101)
+        .unwrap();
+    assert_eq!(frame.body[77..79], [1, 0]);
+    assert_eq!(sent(A3959, 0x1082), [[0], [1]]);
+    assert_eq!(sent(A3959, 0x0187), [[1], [0]]);
+    for (prompt, gaming) in [(1, 0), (0, 0), (1, 1), (0, 1)] {
+        frame.body[77..79].copy_from_slice(&[prompt, gaming]);
+        let Ok(Message::State(state)) = decode(&frame, model) else {
+            panic!("not a state");
+        };
+        let read = |flag| state.flags.iter().find(|(f, _)| *f == flag).unwrap().1;
+        assert_eq!(read(Flag::LowBatteryPrompt), prompt);
+        assert_eq!(read(Flag::GamingMode), gaming);
+    }
+}
+
+// Rule A1: a setting that needs a certain firmware is one that the row reads, listed once, with its reason.
+#[test]
+fn every_firmware_entry_is_for_a_setting_of_the_row() {
+    use super::super::models::FLAG_FIRMWARE;
+    for (i, entry) in FLAG_FIRMWARE.iter().enumerate() {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == entry.model);
+        let flags = model.unwrap().layout.flags;
+        assert!(flags.iter().any(|slot| slot.flag == entry.flag));
+        assert!(!entry.ranges.is_empty() && !entry.sources.is_empty());
+        assert_ne!(entry.outside, "");
+        let key = (entry.model, entry.flag);
+        let mut rest = FLAG_FIRMWARE.iter().skip(i + 1);
+        assert!(rest.all(|o| (o.model, o.flag) != key));
+    }
 }

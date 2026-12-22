@@ -196,6 +196,12 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
         dc_core::Brand::Edifier => "Edifier",
         dc_core::Brand::Oppo => "OPPO",
         dc_core::Brand::Dizo => "DIZO",
+        dc_core::Brand::Vivo => "vivo",
+        dc_core::Brand::Iqoo => "iQOO",
+        dc_core::Brand::Jbl => "JBL",
+        dc_core::Brand::Huawei => "Huawei",
+        dc_core::Brand::Honor => "Honor",
+        dc_core::Brand::Jabra => "Jabra",
     }
 }
 
@@ -216,7 +222,7 @@ fn tag(row: &NearbyRow) -> String {
     }
     match row.hint {
         Some(h) => match h.support {
-            Support::NotPorted => format!("Likely {} (controls not ported yet)", h.model),
+            Support::NotPorted => format!("Likely {} (controls not supported yet)", h.model),
             Support::InApp | Support::CliOnly => format!("Likely {}", h.model),
         },
         None if row.audio_looking => "Not recognised".to_owned(),

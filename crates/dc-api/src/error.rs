@@ -5,8 +5,9 @@ use thiserror::Error;
 /// Why a Galaxy equalizer change is refused, as a sentence fragment. Front ends show it, with a
 /// capital letter where it starts a sentence, in place of the equalizer controls.
 ///
-/// The equalizer id BudsLink uses (0x56) is Samsung's RF test command, so equalizer writes are
-/// turned off until the right id (0x86 in `GalaxyBudsClient`) is checked on hardware.
+/// The equalizer id BudsLink uses (0x56) is Samsung's RF test command. The right one (0x86) is sent
+/// only to the models it is shown to work on; on every other, the Buds Pro among them, equalizer
+/// changes stay turned off until it is checked there (`docs/galaxy-id-audit.md`).
 pub const GALAXY_EQ_OFF: &str =
     "equalizer changes are turned off in this version while a safety fix is checked";
 
@@ -49,6 +50,15 @@ pub enum ApiError {
     /// Another program holds the device's control channel.
     #[error("another app is using the device's control channel; close it and try again")]
     ControlChannelBusy,
+    /// The computer's own Bluetooth service holds the device's control channel (BlueZ).
+    #[error(
+        "the computer's own Bluetooth service is using the device's control channel; turn off \
+         BlueZ's experimental features and try again"
+    )]
+    HeldBySystem,
+    /// The device refused the connection to its control channel; it is tried again.
+    #[error("the device refused the connection")]
+    ConnectionRefused,
     /// The Bluetooth link or stack failed.
     #[error("Bluetooth error: {0}")]
     Transport(String),

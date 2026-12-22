@@ -102,8 +102,12 @@
 //!   configuration (:1448). A list naming only the limited touch setting (0xFE, which mos9527
 //!   asks with inquiry type 0x0E) is not read; on v1 neither is read (upstream reads them in
 //!   `sonySocketV2.js` only).
-//! - The ten-band equalizer is not ported: it is `Unsupported` and never read (upstream reads
-//!   it, :1414-1415).
+//! - The ten-band equalizer (:1414-1415) has its own reading and setting; the six-band one is
+//!   `Unsupported` on such a model. Its bands are written as the custom preset, only on a model
+//!   two sources agree on; upstream writes them, and its presets, on every ten-band model.
+//! - Noise control of the adaptive-ambient type (0x19) is written with the auto and sensitivity
+//!   bytes the device last reported on this link, and refused before it reported them; upstream
+//!   sends its stored settings.
 //!
 //! [`v2::Context`]: dc_protocol::sony::v2::Context
 
@@ -136,13 +140,14 @@ use self::values::{
     Replies, Want, freshness, gate, parts_of, read_error, support_read_error, text_read_error,
     unsupported,
 };
-use self::write::PendingWrite;
-use super::reading::{observe, time_out, update};
+use self::write::{PendingWrite, equalizer_met};
+use super::reading::{first_read_over, observe, observe_as, time_out, update};
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::manager::EVENTS_CLOSED_HINT;
 use crate::{
-    ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, TouchFunctions, WriteOutcome,
+    ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, TenBandEqualizer, TouchFunctions,
+    WriteOutcome,
 };
 
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
@@ -166,6 +171,9 @@ const FEATURE_TOUCH: &str = "The touch sensor setting";
 const FEATURE_NC_CYCLE: &str = "The noise control cycle";
 /// Both touch settings on a v1 link: upstream reads and writes them in `sonySocketV2.js` only.
 const V2_ONLY: &str = "touch controls are read and set on protocol v2 only";
+/// The ten-band equalizer on a v1 link, which has no such message.
+const TEN_BANDS_V2_ONLY: &str =
+    "The ten-band equalizer is not supported yet on this connection: only protocol v2 has it.";
 
 /// The settings read at init after the state, in read order.
 const SETTING_READS: [Want; 9] = [
@@ -276,13 +284,14 @@ fn fill(s: &mut DeviceSnapshot, model: &ModelEntry, why: &Why<'_>) {
     s.equalizer = if model.caps.equalizer_six_bands {
         why.reading()
     } else if model.caps.equalizer_ten_bands {
-        // The model has an equalizer we do not port; say so, as a running session does.
+        // The model has another equalizer; say so, as a running session does.
         Reading::Unsupported {
             reason: reads::TEN_BANDS.to_owned(),
         }
     } else {
         unsupported(FEATURE_EQUALIZER, model)
     };
+    s.ten_band_equalizer = model.caps.equalizer_ten_bands.then(|| why.reading());
     s.firmware = why.reading();
     let caps = &model.caps;
     gate_why(
@@ -368,6 +377,22 @@ pub(crate) fn not_reported(reason: &str) -> bool {
         reads::NO_NC_CYCLE,
     ]
     .contains(&reason)
+}
+
+/// The ten-band equalizer of a model that has one; it is reached over the second protocol only.
+fn start_ten_bands(s: &mut DeviceSnapshot, model: &ModelEntry, v1: bool) {
+    if model.caps.equalizer_ten_bands {
+        let reading = s
+            .ten_band_equalizer
+            .get_or_insert(Reading::Error(ReadError::NotReadYet));
+        if v1 {
+            *reading = Reading::Unsupported {
+                reason: TEN_BANDS_V2_ONLY.to_owned(),
+            };
+        }
+    } else {
+        s.ten_band_equalizer = None;
+    }
 }
 
 /// [`gate`] for the two touch settings at link up; on v1 a model that has them gets [`V2_ONLY`]
@@ -470,6 +495,9 @@ fn reset_for_new_link(s: &mut DeviceSnapshot) {
     not_read_yet(&mut s.firmware);
     not_read_yet(&mut s.listening);
     not_read_yet(&mut s.equalizer);
+    if let Some(reading) = s.ten_band_equalizer.as_mut() {
+        not_read_yet(reading);
+    }
     not_read_yet(&mut s.speak_to_chat);
     not_read_yet(&mut s.speak_to_chat_config);
     not_read_yet(&mut s.dsee);
@@ -484,7 +512,11 @@ fn reset_for_new_link(s: &mut DeviceSnapshot) {
 fn not_read_yet<T>(reading: &mut Reading<T>) {
     match reading {
         Reading::Error(
-            ReadError::NotConnected | ReadError::ControlChannelBusy | ReadError::NotReported,
+            ReadError::NotConnected
+            | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
+            | ReadError::NotReported,
         ) => *reading = Reading::Error(ReadError::NotReadYet),
         Reading::Error(
             ReadError::NotReadYet
@@ -617,6 +649,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -629,6 +662,7 @@ impl Session {
         let v1 = matches!(self.protocol, Protocol::V1);
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
@@ -641,6 +675,7 @@ impl Session {
             if !equalizer_on {
                 s.equalizer = equalizer_unsupported;
             }
+            start_ten_bands(s, model, v1);
             let caps = &model.caps;
             gate(
                 &mut s.speak_to_chat,
@@ -801,7 +836,7 @@ impl Session {
         for kind in self.askable_kinds() {
             requests.push((Request::Battery(kind), Want::Battery(kind)));
         }
-        if self.equalizer_on() {
+        if self.equalizer_on() || self.ten_bands_on() {
             requests.push((Request::Equalizer, Want::Equalizer));
         }
         if self.listening_on() {
@@ -901,7 +936,14 @@ impl Session {
                 }
             }
             Want::Listening => self.state.send_modify(|s| off(&mut s.listening, reason)),
-            Want::Equalizer => self.state.send_modify(|s| off(&mut s.equalizer, reason)),
+            Want::Equalizer => {
+                let ten = self.ten_bands_on();
+                self.state
+                    .send_modify(|s| match s.ten_band_equalizer.as_mut() {
+                        Some(reading) if ten => off(reading, reason),
+                        Some(_) | None => off(&mut s.equalizer, reason),
+                    });
+            }
             Want::SpeakToChat => self
                 .state
                 .send_modify(|s| off(&mut s.speak_to_chat, reason)),
@@ -1133,6 +1175,9 @@ impl Session {
     }
 
     fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {
+        if self.protocol.note(kind, payload) {
+            self.offer_modes();
+        }
         match self.protocol.decode(kind, payload) {
             Ok(message) => self.apply(message),
             Err(error) => self.apply_error(kind, payload, &error),
@@ -1153,6 +1198,7 @@ impl Session {
                         freshness: Freshness::Snapshot { read_at: now },
                     };
                 });
+                self.offer_modes();
                 self.replies.bump(Want::Firmware);
             }
             Message::SupportFunctions(ids) => {
@@ -1160,8 +1206,8 @@ impl Session {
                 self.replies.bump(Want::Support);
             }
             Message::SupportFunctions2(ids) => {
-                // Only its arrival counts: no reading depends on the T2 list (upstream tests
-                // PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT against the T1 list, :1461).
+                // It decides which paired-host list is asked (`v2::Context::learn_t2`).
+                self.protocol.learn_t2(&ids);
                 debug!(count = ids.len(), "command-2 support list");
                 self.replies.bump(Want::Support2);
             }
@@ -1188,6 +1234,11 @@ impl Session {
                 bands,
                 pushed,
             } => self.apply_equalizer(Equalizer { preset, bands }, pushed, now),
+            Message::TenBandEqualizer {
+                preset,
+                bands,
+                pushed,
+            } => self.apply_ten_bands(TenBandEqualizer { preset, bands }, pushed, now),
             message @ (Message::SpeakToChat { .. }
             | Message::SpeakToChatConfig { .. }
             | Message::PauseWhenTakenOff { .. }
@@ -1291,6 +1342,7 @@ impl Session {
             | Message::Battery { .. }
             | Message::NcAsm { .. }
             | Message::Equalizer { .. }
+            | Message::TenBandEqualizer { .. }
             | Message::TouchFunctions { .. }
             | Message::NcCycle { .. }
             | Message::Unknown { .. } => {}
@@ -1446,12 +1498,56 @@ impl Session {
         if self.hold_report(Want::Equalizer, pushed) {
             debug!("equalizer report held: a write waits for its read-back");
         } else if self.equalizer_on() {
-            self.state
-                .send_modify(|s| observe(&mut s.equalizer, equalizer, freshness(pushed, now)));
+            let v1 = matches!(self.protocol, Protocol::V1);
+            let target = self.write.as_ref().map(|w| w.target);
+            self.state.send_modify(|s| {
+                observe_as(
+                    &mut s.equalizer,
+                    equalizer,
+                    freshness(pushed, now),
+                    |requested, reported| match target {
+                        Some(target) => equalizer_met(target, v1, *reported),
+                        None => requested == reported,
+                    },
+                );
+            });
         } else {
             debug!("equalizer report from a model without it ignored");
         }
         self.replies.report(Want::Equalizer, pushed);
+    }
+
+    fn apply_ten_bands(&mut self, equalizer: TenBandEqualizer, pushed: bool, now: Timestamp) {
+        if self.hold_report(Want::Equalizer, pushed) {
+            debug!("equalizer report held: a write waits for its read-back");
+        } else if self.ten_bands_on() {
+            self.state.send_modify(|s| {
+                if let Some(reading) = s.ten_band_equalizer.as_mut() {
+                    // Only the bands decide, as in `conclude`: the reply may name another preset.
+                    observe_as(
+                        reading,
+                        equalizer,
+                        freshness(pushed, now),
+                        |requested, reported| requested.bands == reported.bands,
+                    );
+                }
+            });
+        } else {
+            debug!("ten-band equalizer report from a model without it ignored");
+        }
+        self.replies.report(Want::Equalizer, pushed);
+    }
+
+    /// Puts `error` in the reading of the equalizer this link reads, if it reads one.
+    fn equalizer_error(&mut self, error: ReadError) {
+        let (six, ten) = (self.equalizer_on(), self.ten_bands_on());
+        self.state.send_modify(|s| {
+            if six {
+                s.equalizer = Reading::Error(error);
+            } else if ten {
+                s.ten_band_equalizer = Some(Reading::Error(error));
+            }
+        });
     }
 
     /// A message that did not decode: the reading it belongs to becomes an error (rule A9: the
@@ -1511,9 +1607,8 @@ impl Session {
     fn equalizer_undecodable(&mut self, error: ReadError, pushed: bool) {
         if self.hold_report(Want::Equalizer, pushed) {
             debug!("undecodable reply held: a write waits for its read-back");
-        } else if self.equalizer_on() {
-            self.state
-                .send_modify(|s| s.equalizer = Reading::Error(error));
+        } else {
+            self.equalizer_error(error);
         }
         self.replies.report(Want::Equalizer, pushed);
     }
@@ -1581,9 +1676,7 @@ impl Session {
             Want::Listening => self
                 .state
                 .send_modify(|s| s.listening = Reading::Error(error.clone())),
-            Want::Equalizer => self
-                .state
-                .send_modify(|s| s.equalizer = Reading::Error(error.clone())),
+            Want::Equalizer => self.equalizer_error(error.clone()),
             Want::SpeakToChat
             | Want::SpeakToChatConfig
             | Want::Dsee
@@ -1614,7 +1707,7 @@ impl Session {
         if self.listening_on() {
             self.unread(Want::Listening, error);
         }
-        if self.equalizer_on() {
+        if self.equalizer_on() || self.ten_bands_on() {
             self.unread(Want::Equalizer, error);
         }
         for want in SETTING_READS {
@@ -1635,10 +1728,14 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             update(&mut s.listening, time_out);
             update(&mut s.equalizer, time_out);
+            if let Some(reading) = s.ten_band_equalizer.as_mut() {
+                update(reading, time_out);
+            }
             update(&mut s.speak_to_chat, time_out);
             update(&mut s.speak_to_chat_config, time_out);
             update(&mut s.dsee, time_out);

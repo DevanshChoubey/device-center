@@ -9,7 +9,7 @@
 use dc_api::DeviceSnapshot;
 use dc_core::{DeviceClass, DeviceId};
 
-use super::device::art_for;
+use super::device::art_of;
 use super::home::{Card, Standing, home};
 use super::labels::{ModeBlock, ModeView, mode_block};
 use super::time::Now;
@@ -71,7 +71,7 @@ pub fn popover(
         let Some(device) = snapshot(card.id) else {
             continue;
         };
-        let art = art_for(device.class);
+        let art = art_of(device);
         match card.standing {
             Standing::NotConnected | Standing::Connecting => {
                 let state = if card.request == Some(LinkRequest::ConnectFailed) {
@@ -137,7 +137,7 @@ mod tests {
     // derived-doc: design/mock/index.html `trayHtml` (up, then down with values, then off rows).
     #[test]
     fn connected_then_dated_then_not_connected() {
-        let devices = [gym_buds(), lost(studio_cans(72)), commute_buds()];
+        let devices = vec![gym_buds(), lost(studio_cans(72)), commute_buds()];
         let p = popover(&devices, &now(), |_| None);
         assert_eq!(
             kinds(&p),

@@ -260,6 +260,7 @@ fn each_system_picks_its_own_way_and_needs_the_program() {
         program: None,
         xdg_config_home: Some(tmp.path().as_os_str().to_owned()),
         home: Some(tmp.path().as_os_str().to_owned()),
+        sandboxed: false,
     };
     assert!(for_this_system(&env).is_none());
     // Building one reads and writes nothing.
@@ -269,4 +270,18 @@ fn each_system_picks_its_own_way_and_needs_the_program() {
     };
     assert!(for_this_system(&env).is_some());
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_sandbox_has_no_way_to_open_at_login() {
+    // Even with an entry left in the sandbox's own folder, which would read back On.
+    let tmp = tempfile::tempdir().unwrap();
+    item(tmp.path()).set(true).unwrap();
+    let env = LoginEnv {
+        program: Some(PathBuf::from("/app/bin/device-center")),
+        xdg_config_home: Some(tmp.path().as_os_str().to_owned()),
+        home: Some(tmp.path().as_os_str().to_owned()),
+        sandboxed: true,
+    };
+    assert!(for_this_system(&env).is_none());
 }

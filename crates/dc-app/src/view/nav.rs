@@ -8,7 +8,7 @@ use crate::paint::svg::Art;
 
 use super::device::LinkView;
 use super::device::{
-    BatteryView, Level, Scope, art_for, batteries, display_name, fresh_line, link_view_for,
+    BatteryView, Level, Scope, art_of, batteries, display_name, fresh_line, link_view_for,
 };
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
@@ -128,6 +128,20 @@ pub struct Nav {
     pub badge: usize,
 }
 
+impl Nav {
+    /// The note of each device whose earbuds may ring after a stop that could not be sent
+    /// (`AppCore::find_note`), in place of what the snapshot alone says.
+    #[must_use]
+    pub fn with_find_notes(mut self, note: impl Fn(DeviceId) -> Option<&'static str>) -> Self {
+        for item in &mut self.connected {
+            if let (NavSub::Status { what, .. }, Some(note)) = (&mut item.sub, note(item.id)) {
+                note.clone_into(what);
+            }
+        }
+        self
+    }
+}
+
 /// The lowest known part: the one the ring and the status line report.
 fn lowest(parts: &[BatteryView]) -> Option<&BatteryView> {
     parts
@@ -245,7 +259,7 @@ fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
         id: snapshot.id,
         name: display_name(snapshot),
         sub: sub(snapshot, &link, &parts, now),
-        art: art_for(snapshot.class),
+        art: art_of(snapshot),
         ring: ring(&parts, live),
         charging: live && parts.iter().any(|p| p.charging),
         dim: !live,

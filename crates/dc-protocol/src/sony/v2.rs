@@ -11,12 +11,17 @@
 use super::frame::MessageType;
 use super::guard::{Dialect, check};
 use super::v1::{
-    AutoPowerOff, BatteryKind, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
+    AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MAX_AMBIENT_LEVEL, Message, MessageError,
     NcAsmSetting, PairedHostRaw, PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout,
     SpeakToChatConfig, band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq,
     too_short,
 };
 use crate::model::{NcCycle, SonyCaps, TouchFunction};
+
+mod ten_band;
+
+pub(super) use ten_band::check_bands as check_ten_bands;
+pub use ten_band::{TEN_BANDS_READ_ONLY, TenBandPreset};
 
 // Opcodes (`sonyConfig.js` `PayloadTypeV2T1` :318-357).
 const OP_GET_NC_ASM: u8 = 0x66;
@@ -76,6 +81,11 @@ const SUB_VOICE_NOTIFICATIONS: u8 = 0x03;
 const HOST_ADDRESS_LEN: usize = 17;
 /// Bytes after `conn` in a v2 host entry that upstream skips (`offset += 3`, :1042).
 const HOST_SKIPPED: usize = 3;
+/// `payload[1]` of a paired-host message without the class-of-device bytes
+/// (`PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT`).
+const HOSTS_CLASSIC_BT: u8 = 0x00;
+/// `payload[1]` of a paired-host message with the class-of-device bytes.
+const HOSTS_CLASS_OF_DEVICE: u8 = 0x02;
 
 // `AutoPowerOffState` (sonyConfig.js :191-194) and the highest `AutoPowerOffTime` (:196-201).
 const APO_ENABLE: u8 = 0x10;
@@ -91,6 +101,11 @@ const EQ_BANDS: u8 = 0x06;
 
 // Ambient-sound-control types (`AsmType` sonyConfig.js :92-107).
 const ASM_WIND: u8 = 0x15;
+/// `MODE_NC_ASM_DUAL_SINGLE_NC_MODE_SWITCH_AND_ASM_SEAMLESS` (mos9527 `ProtocolV2T1.hpp` L1139): the
+/// wind type's layout with another meaning of the byte before the voice byte. Read only.
+const ASM_DUAL_SINGLE: u8 = 0x16;
+/// `NcValue::ON_DUAL` in that byte (mos9527 `ProtocolV2T1.hpp` L1189).
+const NC_ON_DUAL: u8 = 0x02;
 const ASM_NA: u8 = 0x19;
 const ASM_ON_OFF: u8 = 0x21;
 const ASM_SEAMLESS: u8 = 0x22;
@@ -114,11 +129,13 @@ const FN_BATTERY_CASE: u8 = 0x22;
 const FN_BATTERY_SINGLE_THD: u8 = 0x28;
 const FN_BATTERY_DUAL_THD: u8 = 0x29;
 const FN_BATTERY_CASE_THD: u8 = 0x2A;
-// 0x30 is a `FunctionTypeV2T2` id (PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT), but upstream tests it
-// against the T1 list: `_getCurrentState` :1461 calls `_supports` (:82, reads the T1 list), not
-// `_supportsV2` (:86). We match upstream on purpose; do not "fix" this to read the T2 list.
-// [sonySocketV2.js, c7d169b]
-const FN_PAIRING_CLASSIC_BT: u8 = 0x30;
+// Ids of the T2 list. Our deviation: upstream tests them against the T1 list (`_getCurrentState`
+// :1461 calls `_supports` :82) [sonySocketV2.js, c7d169b], where 0x30 is FW_UPDATE_TANDEM. mos9527
+// reads the T2 list and prefers the class-of-device type (`HeadphonesV2.cpp` L130-157, 6d6296a),
+// after a WH-CH720N (pull request 34); a WF-C700N lists 0x30 in T2 (its device-support page).
+const FN2_PAIRING_CLASSIC_BT: u8 = 0x30;
+const FN2_PAIRING_CLASS_OF_DEVICE_BT: u8 = 0x32;
+const FN2_PAIRING_CLASS_OF_DEVICE_LE: u8 = 0x33;
 const FN_EQ_PRESET: u8 = 0x50;
 const FN_EQ_EBB: u8 = 0x51;
 const FN_EQ_NON_CUSTOMIZABLE: u8 = 0x52;
@@ -146,8 +163,8 @@ pub enum TouchListing {
 
 /// What the device's support list decided, needed to build requests and read replies.
 ///
-/// Built from the T1 support list with [`Context::from_support`]; [`Context::default`] is the
-/// state before any list arrived.
+/// Built from the T1 support list with [`Context::from_support`], then completed from the T2 list
+/// with [`Context::learn_t2`]; [`Context::default`] is the state before any list arrived.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Context {
     /// The T1 support list was not empty.
@@ -168,6 +185,45 @@ pub struct Context {
     pub touch: TouchListing,
     /// The device lists the noise control cycle (`AMBIENT_SOUND_CONTROL_MODE_SELECT`).
     pub nc_cycle: bool,
+    /// The model's equalizer has ten bands: an equalizer reply is read as one. Not from the
+    /// support list, which does not say; the session sets it from the model table.
+    pub ten_bands: bool,
+    /// The adaptive-ambient bytes the device last reported on this link; see [`AdaptiveAmbient`].
+    pub adaptive: Option<AdaptiveAmbient>,
+}
+
+/// The two bytes that end a noise-control message of the adaptive-ambient type (`0x19`): whether
+/// the ambient level follows the surroundings, and how sensitively. This app does not change them;
+/// a write sends back what the device last reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdaptiveAmbient {
+    auto: u8,
+    sensitivity: u8,
+}
+
+impl AdaptiveAmbient {
+    /// Reads them from a `67`/`69` message of type `0x19`; `None` when a byte is not one the
+    /// sources name (auto `00`/`01`; sensitivity `00` standard, `01` high, `02` low), so an unknown
+    /// value is never sent back.
+    fn from_report(payload: &[u8]) -> Option<Self> {
+        match payload {
+            [
+                OP_RET_NC_ASM | OP_NTFY_NC_ASM,
+                ASM_NA,
+                _,
+                _,
+                _,
+                _,
+                _,
+                auto @ 0x00..=0x01,
+                sensitivity @ 0x00..=0x02,
+            ] => Some(Self {
+                auto: *auto,
+                sensitivity: *sensitivity,
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl Default for Context {
@@ -179,9 +235,11 @@ impl Default for Context {
             battery_case: None,
             eq_inquiry: 0x01,
             asm_type: None,
-            connection_type: 0x02,
+            connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: TouchListing::NotListed,
             nc_cycle: false,
+            ten_bands: false,
+            adaptive: None,
         }
     }
 }
@@ -195,7 +253,20 @@ fn first_listed(list: &[u8], order: &[(u8, u8)]) -> Option<u8> {
 }
 
 impl Context {
-    /// Reads the T1 support-function ids (`_getCurrentState` :1383-1430, :1461-1466).
+    /// Reads the T2 support-function ids: which paired-host list the device answers.
+    pub fn learn_t2(&mut self, t2: &[u8]) {
+        self.connection_type = first_listed(
+            t2,
+            &[
+                (FN2_PAIRING_CLASS_OF_DEVICE_BT, HOSTS_CLASS_OF_DEVICE),
+                (FN2_PAIRING_CLASS_OF_DEVICE_LE, HOSTS_CLASS_OF_DEVICE),
+                (FN2_PAIRING_CLASSIC_BT, HOSTS_CLASSIC_BT),
+            ],
+        )
+        .unwrap_or(HOSTS_CLASS_OF_DEVICE);
+    }
+
+    /// Reads the T1 support-function ids (`_getCurrentState` :1383-1430).
     pub fn from_support(t1: &[u8]) -> Context {
         Context {
             listed: !t1.is_empty(),
@@ -221,12 +292,14 @@ impl Context {
                 &[
                     (0x6D, 0x19),
                     (0x6B, 0x17),
+                    // Not upstream: duckysilicon/BudsLink 61fb995 (a real WH-1000XM4C lists it).
+                    (0x6A, ASM_DUAL_SINGLE),
                     (0x68, 0x15),
                     (0x67, 0x22),
                     (0x66, 0x21),
                 ],
             ),
-            connection_type: first_listed(t1, &[(FN_PAIRING_CLASSIC_BT, 0x00)]).unwrap_or(0x02),
+            connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: if t1.contains(&FN_ASSIGNABLE_SETTING) {
                 TouchListing::Listed
             } else if t1.contains(&FN_ASSIGNABLE_SETTING_WITH_LIMITATION) {
@@ -235,7 +308,31 @@ impl Context {
                 TouchListing::NotListed
             },
             nc_cycle: t1.contains(&FN_NC_MODE_SELECT),
+            ten_bands: false,
+            adaptive: None,
         }
+    }
+
+    /// Keeps the adaptive-ambient bytes of a received noise-control message of type `0x19`. A
+    /// message of that type whose bytes cannot be used forgets the earlier ones. Any other
+    /// payload changes nothing.
+    ///
+    /// Returns whether `payload` was such a message, so a caller can ask again what it may write.
+    pub fn note_adaptive(&mut self, kind: MessageType, payload: &[u8]) -> bool {
+        if kind == MessageType::Command1
+            && matches!(payload, [OP_RET_NC_ASM | OP_NTFY_NC_ASM, ASM_NA, ..])
+        {
+            self.adaptive = AdaptiveAmbient::from_report(payload);
+            return true;
+        }
+        false
+    }
+
+    /// Whether a noise-control write needs the adaptive-ambient bytes and the device has not
+    /// reported them on this link.
+    #[must_use]
+    pub fn awaits_adaptive(&self) -> bool {
+        self.asm_type == Some(ASM_NA) && self.adaptive.is_none()
     }
 
     /// The battery type code to ask for `kind`, if the device listed one.
@@ -252,9 +349,14 @@ impl Context {
 pub const NO_TOUCH: &str = "the device lists no touch sensor function";
 /// The error for a touch-sensor request on a device that lists only the limited form.
 pub const LIMITED_TOUCH: &str =
-    "the device lists only the limited touch sensor setting, which is not ported";
+    "the device lists only the limited touch sensor setting, which is not supported yet";
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
+
+/// The error for a noise-control write on the adaptive-ambient type, on a model for which no
+/// second, independent source confirms the command. Its state is read.
+pub const ADAPTIVE_AMBIENT: &str =
+    "Not confirmed on this model yet, so Device Center only shows it.";
 
 /// The error for a noise-control request on a device that listed no ambient-sound type.
 const NO_NC: MessageError = MessageError::NotListed {
@@ -270,7 +372,8 @@ const NO_NC: MessageError = MessageError::NotListed {
 /// noise cancelling on a type
 /// without it, for wind reduction off the wind type and for an auto-power-off setting the model's
 /// kind cannot express (`WhenTakenOff` on a timed model, `After` on a plain one);
-/// [`MessageError::NotPorted`] for noise control on the adaptive-ambient type.
+/// [`MessageError::NotPorted`] for a write on a model that is only read, and for noise control on
+/// the adaptive-ambient type or a ten-band equalizer where no second source confirms it.
 ///
 /// The ASM type inside [`Request::NcAsm`] is ignored on v2: the GET uses the type the support
 /// list gave ([`Context::asm_type`]).
@@ -295,37 +398,38 @@ pub(super) fn build_unguarded(
     context: &Context,
 ) -> Result<Vec<u8>, MessageError> {
     request.validate()?;
+    request.check_writable(caps)?;
     match request {
         Request::ProtocolInfo => Ok(vec![OP_GET_PROTOCOL_INFO, VALUE_FIXED]),
         Request::Firmware => Ok(vec![OP_GET_DEVICE_INFO, VALUE_FW_VERSION]),
         Request::SupportFunctions | Request::SupportFunctions2 => {
             Ok(vec![OP_GET_SUPPORT, VALUE_FIXED])
         }
-        Request::Battery(kind) => {
-            let code = context.battery_code(*kind).ok_or(MessageError::NotListed {
-                what: "the device lists no battery function for this part",
-            })?;
-            Ok(vec![OP_GET_BATTERY, code])
+        Request::Battery(kind) => get_battery(*kind, context),
+        // This type is known on ten-band models only (Sony-Sound-Studio, WH-1000XM6).
+        Request::Equalizer | Request::SetEqPreset(_) | Request::SetEqBands { .. }
+            if context.eq_inquiry == ten_band::TYPE_ERRORCODE && !context.ten_bands =>
+        {
+            Err(MessageError::Disabled {
+                reason: ten_band::SIX_BANDS_ON_ERRORCODE,
+            })
         }
         Request::Equalizer => Ok(vec![OP_GET_EQ, context.eq_inquiry]),
+        Request::SetEqPreset(_) | Request::SetEqBands { .. } if context.ten_bands => {
+            not_ported("the presets of a ten-band equalizer cannot be chosen yet")
+        }
+        Request::SetTenBands(bands) => ten_band::set_bands(bands, caps, context),
         Request::SetEqPreset(preset) => {
             Ok(vec![OP_SET_EQ, context.eq_inquiry, preset.code(), 0x00])
         }
-        Request::SetEqBands { preset, bands } => {
-            // `payload` ran `request.validate()` first, which checks the preset and the bands.
-            let mut out = vec![OP_SET_EQ, context.eq_inquiry, preset.code(), EQ_BANDS];
-            for band in bands {
-                out.push(band_to_wire(*band)?);
-            }
-            Ok(out)
-        }
+        Request::SetEqBands { preset, bands } => set_eq_bands(*preset, bands, context),
         Request::NcAsm { .. } => {
             let asm = context.asm_type.ok_or(NO_NC)?;
             Ok(vec![OP_GET_NC_ASM, asm])
         }
         Request::SetNcAsm(setting) => {
             let asm = context.asm_type.ok_or(NO_NC)?;
-            set_nc_asm(asm, *setting)
+            set_nc_asm(asm, *setting, caps, context.adaptive)
         }
         Request::SpeakToChat => Ok(vec![OP_GET_SYSTEM_PARAM, SUB_SPEAK_TO_CHAT]),
         // `setSpeakToChatEnabled` :475: the second byte is the inverted "disable" flag.
@@ -377,6 +481,26 @@ pub(super) fn build_unguarded(
         }
         Request::SetNcCycle(cycle) => set_nc_cycle(*cycle, caps, context),
     }
+}
+
+fn get_battery(kind: BatteryKind, context: &Context) -> Result<Vec<u8>, MessageError> {
+    let code = context.battery_code(kind).ok_or(MessageError::NotListed {
+        what: "the device lists no battery function for this part",
+    })?;
+    Ok(vec![OP_GET_BATTERY, code])
+}
+
+/// `payload` ran `request.validate()` first, which checks the preset and the bands.
+fn set_eq_bands(
+    preset: EqPreset,
+    bands: &[i8],
+    context: &Context,
+) -> Result<Vec<u8>, MessageError> {
+    let mut out = vec![OP_SET_EQ, context.eq_inquiry, preset.code(), EQ_BANDS];
+    for band in bands {
+        out.push(band_to_wire(*band)?);
+    }
+    Ok(out)
 }
 
 /// `F8 03 02 left right`. `payload` ran `request.validate()` first, which refuses an unknown
@@ -456,10 +580,16 @@ pub fn as_sent(setting: NcAsmSetting) -> NcAsmSetting {
 }
 
 // `setAmbientSoundControl` :413-450: `[68, type, 01, on, amb?, sub?, voice, max(1, level)]`.
-// `amb` is left out on the no-NC types (:436), `sub` is only on the wind type (:439-440).
-fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
-    if asm == ASM_NA {
-        return not_ported("noise control on models with adaptive ambient sound is not ported yet");
+// `amb` is left out on the no-NC types (:436), `sub` is only on the wind type (:439-440), and the
+// NA type ends with the auto and sensitivity bytes (:445-448), sent back as the device reported them.
+fn set_nc_asm(
+    asm: u8,
+    setting: NcAsmSetting,
+    caps: &SonyCaps,
+    adaptive: Option<AdaptiveAmbient>,
+) -> Result<Vec<u8>, MessageError> {
+    if asm == ASM_NA && !caps.adaptive_ambient_writes {
+        return not_ported(ADAPTIVE_AMBIENT);
     }
     let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let mode = setting.mode;
@@ -491,6 +621,13 @@ fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
     }
     out.push(u8::from(setting.focus_on_voice));
     out.push(as_sent(setting).ambient_level);
+    if asm == ASM_NA {
+        let adaptive = adaptive.ok_or(MessageError::NotListed {
+            what: "the device has not reported its adaptive ambient setting on this link yet",
+        })?;
+        out.push(adaptive.auto);
+        out.push(adaptive.sensitivity);
+    }
     Ok(out)
 }
 
@@ -565,6 +702,7 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::SetNcAsm(_)
         | Request::SetEqPreset(_)
         | Request::SetEqBands { .. }
+        | Request::SetTenBands(_)
         | Request::SpeakToChat
         | Request::SetSpeakToChat(_)
         | Request::SpeakToChatConfig
@@ -606,6 +744,8 @@ pub fn decode(
             OP_NTFY_BATTERY => decode_battery(payload, true),
             OP_RET_NC_ASM => decode_nc_asm(payload, context, false),
             OP_NTFY_NC_ASM => decode_nc_asm(payload, context, true),
+            OP_RET_EQ if context.ten_bands => ten_band::decode(payload, false),
+            OP_NTFY_EQ if context.ten_bands => ten_band::decode(payload, true),
             OP_RET_EQ => decode_eq(payload, false),
             OP_NTFY_EQ => decode_eq(payload, true),
             OP_RET_SYSTEM_PARAM => decode_system_param(payload, false),
@@ -651,12 +791,16 @@ fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, M
 // (:1054) is the last host whose `conn` equals `pb`, also a disconnected host when `pb` is 0.
 // Deliberate deviation: `playing` needs `conn != 0`, so a disconnected host is never shown as
 // playing (rule A1).
+// The three `b` bytes are the class of device. Upstream skips them in both layouts; only sub-type
+// 02 has them (mos9527 `ProtocolV2T2.hpp` L1639-1660 and L4808-4836, 6d6296a, corrected there in
+// e9b5a66; also reported on BudsLink issue 158).
 fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
-    match payload.get(1) {
-        Some(0x00 | 0x02) => {}
+    let skipped = match payload.get(1) {
+        Some(&HOSTS_CLASSIC_BT) => 0,
+        Some(&HOSTS_CLASS_OF_DEVICE) => HOST_SKIPPED,
         Some(_) => return Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
         None => return Err(too_short(payload)),
-    }
+    };
     if payload.len() < 4 {
         return Err(too_short(payload));
     }
@@ -671,7 +815,7 @@ fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageE
             Some(bytes) => address.copy_from_slice(bytes),
             None => return Err(too_short(payload)),
         }
-        let len_at = address_end.saturating_add(1).saturating_add(HOST_SKIPPED);
+        let len_at = address_end.saturating_add(1).saturating_add(skipped);
         let (Some(&conn), Some(&name_len)) = (payload.get(address_end), payload.get(len_at)) else {
             return Err(too_short(payload));
         };
@@ -872,6 +1016,61 @@ fn decode_nc_cycle(payload: &[u8], pushed: bool) -> Result<Message, MessageError
     }
 }
 
+/// The listening mode the bytes of a noise control message of type `asm` say.
+fn listening_mode(
+    asm: u8,
+    on: u8,
+    amb: u8,
+    sub: Option<u8>,
+) -> Result<ListeningMode, MessageError> {
+    let ambient_or_nc = if amb == 0x00 {
+        ListeningMode::NoiseCancelling
+    } else {
+        ListeningMode::Ambient
+    };
+    let mode = if on == 0x00 {
+        ListeningMode::Off
+    } else if matches!(asm, ASM_ON_OFF | ASM_SEAMLESS) {
+        ListeningMode::Ambient
+    } else if asm == ASM_WIND {
+        match sub {
+            Some(0x03 | 0x05) => ListeningMode::Wind,
+            Some(0x02) => ambient_or_nc,
+            Some(sub) => {
+                return Err(MessageError::UnknownMode {
+                    m0: on,
+                    m1: amb,
+                    m2: sub,
+                });
+            }
+            // The wind type is read from eight bytes, `sub` among them, so this does not happen.
+            None => {
+                return Err(MessageError::OutOfRange {
+                    what: "noise-control type",
+                    raw: asm,
+                });
+            }
+        }
+    } else if asm == ASM_DUAL_SINGLE {
+        // `sub` says how the noise cancelling works. Ambient sound does not use it. Only "on, both
+        // microphones" is plainly noise cancelling: the device's owner did not decode the byte and
+        // takes it for the wind noise reduction switch, so any other value is not guessed.
+        match (ambient_or_nc, sub) {
+            (ListeningMode::NoiseCancelling, Some(sub)) if sub != NC_ON_DUAL => {
+                return Err(MessageError::UnknownMode {
+                    m0: on,
+                    m1: amb,
+                    m2: sub,
+                });
+            }
+            (mode, _) => mode,
+        }
+    } else {
+        ambient_or_nc
+    };
+    Ok(mode)
+}
+
 fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Message, MessageError> {
     let Some(&kind) = payload.get(1) else {
         return Err(too_short(payload));
@@ -888,10 +1087,9 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
             raw: kind,
         });
     }
-    let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let expected = match asm {
         ASM_ON_OFF | ASM_SEAMLESS => 6,
-        ASM_WIND => 8,
+        ASM_WIND | ASM_DUAL_SINGLE => 8,
         ASM_NA => 9,
         _ => 7,
     };
@@ -910,31 +1108,7 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
         [_, _, _, on, amb, sub, voice, level] => (*on, *amb, Some(*sub), *voice, *level),
         _ => return Err(too_short(payload)),
     };
-    let ambient_or_nc = if amb == 0x00 {
-        ListeningMode::NoiseCancelling
-    } else {
-        ListeningMode::Ambient
-    };
-    let mode = if on == 0x00 {
-        ListeningMode::Off
-    } else if no_nc {
-        ListeningMode::Ambient
-    } else if asm == ASM_WIND {
-        match sub {
-            Some(0x03 | 0x05) => ListeningMode::Wind,
-            Some(0x02) => ambient_or_nc,
-            Some(sub) => {
-                return Err(MessageError::UnknownMode {
-                    m0: on,
-                    m1: amb,
-                    m2: sub,
-                });
-            }
-            None => return Err(too_short(payload)),
-        }
-    } else {
-        ambient_or_nc
-    };
+    let mode = listening_mode(asm, on, amb, sub)?;
     let focus_on_voice = bool_byte(voice, "focus on voice")?;
     if level > MAX_AMBIENT_LEVEL {
         return Err(MessageError::OutOfRange {
@@ -953,7 +1127,12 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
 }
 
 #[cfg(test)]
+mod dual_single_tests;
+#[cfg(test)]
 mod touch_tests;
+
+#[cfg(test)]
+mod ten_band_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1041,14 +1220,23 @@ mod tests {
         assert!(!Context::from_support(&[]).listed);
     }
 
-    // derived-upstream: `_getCurrentState` :1461-1466 picks PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT
-    // (00) when listed, else the class-of-device type (02). The id is a T2 id tested against the T1
-    // list, as upstream does (`_supports` :82 reads T1). [sonySocketV2.js, c7d169b]
+    // provenance: derived-upstream, mos9527 `HeadphonesV2.cpp` L130-157 (6d6296a): classic (00)
+    // when the T2 list holds 0x30 and neither 0x32 nor 0x33, else class of device (02). In T1,
+    // 0x30 is FW_UPDATE_TANDEM (`ProtocolV2.hpp` L134) and picks nothing.
     #[test]
-    fn context_connection_type_reads_the_t1_list() {
-        assert_eq!(Context::from_support(&[0x30]).connection_type, 0x00);
-        assert_eq!(Context::from_support(&[0x32]).connection_type, 0x02);
-        assert_eq!(Context::from_support(&[]).connection_type, 0x02);
+    fn context_connection_type_reads_the_t2_list() {
+        let after = |t1: &[u8], t2: &[u8]| {
+            let mut context = Context::from_support(t1);
+            context.learn_t2(t2);
+            context.connection_type
+        };
+        assert_eq!(after(&[], &[0x30]), 0x00);
+        assert_eq!(after(&[], &[0x32]), 0x02);
+        assert_eq!(after(&[], &[0x33]), 0x02);
+        assert_eq!(after(&[], &[0x30, 0x32]), 0x02);
+        assert_eq!(after(&[], &[]), 0x02);
+        assert_eq!(after(&[0x30], &[]), 0x02);
+        assert_eq!(Context::from_support(&[0x30]).connection_type, 0x02);
     }
 
     // derived-upstream: `_parseProtocolInfo` :97-118 reads payload[1..5] as one big-endian u32
@@ -2192,11 +2380,14 @@ mod tests {
         );
     }
 
-    /// A v2 host entry: 17 address bytes, `conn`, three bytes upstream skips, the name.
-    fn host_v2(address: &str, conn: u8, name: &str) -> Vec<u8> {
+    /// A v2 host entry: 17 address bytes, `conn`, the class of device (sub-type 02 only), the name.
+    fn host_v2(sub: u8, address: &str, conn: u8, name: &str) -> Vec<u8> {
         let mut out = address.as_bytes().to_vec();
         out.push(conn);
-        out.extend_from_slice(&[0x00, 0x00, 0x00]);
+        // provenance: derived-upstream, mos9527 `ProtocolV2T2.hpp` L1639-1660 (6d6296a).
+        if sub == 0x02 {
+            out.extend_from_slice(&[0x00, 0x00, 0x00]);
+        }
         out.push(u8::try_from(name.len()).unwrap());
         out.extend_from_slice(name.as_bytes());
         out
@@ -2206,8 +2397,8 @@ mod tests {
     /// fictional hosts of the plan: Desk Laptop (conn 1) then Pocket Phone (conn 0).
     fn host_list_v2(opcode: u8, sub: u8, play: u8) -> Vec<u8> {
         let mut out = vec![opcode, sub, 0x02];
-        out.extend(host_v2("02:00:00:AA:00:01", 0x01, "Desk Laptop"));
-        out.extend(host_v2("02:00:00:AA:00:02", 0x00, "Pocket Phone"));
+        out.extend(host_v2(sub, "02:00:00:AA:00:01", 0x01, "Desk Laptop"));
+        out.extend(host_v2(sub, "02:00:00:AA:00:02", 0x00, "Pocket Phone"));
         out.push(play);
         out
     }
@@ -2298,7 +2489,7 @@ mod tests {
     #[test]
     fn paired_hosts_v2_bad_name_and_source_switch() {
         let mut bytes = vec![0x37, 0x00, 0x01];
-        let mut entry = host_v2("02:00:00:AA:00:01", 0x01, "xx");
+        let mut entry = host_v2(0x00, "02:00:00:AA:00:01", 0x01, "xx");
         let n = entry.len();
         entry[n - 2] = 0xff;
         entry[n - 1] = 0xfe;
@@ -2322,7 +2513,7 @@ mod tests {
     }
 
     // derived-upstream: `_getDeviceList` :1011 sends `[36, this._connectionType]`; the
-    // connection type is the T1 list's (`Context::connection_type`). [sonySocketV2.js, c7d169b]
+    // connection type is the T2 list's (`Context::learn_t2`). [sonySocketV2.js, c7d169b]
     #[test]
     fn paired_hosts_request_uses_connection_type() {
         let context = Context {

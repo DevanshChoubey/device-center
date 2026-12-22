@@ -1566,6 +1566,7 @@ fn mode_button(mode: ListeningMode, on: bool, pending: bool, enabled: bool) -> M
     ModeButton {
         mode,
         label: mode_label(mode),
+        short: None,
         face: Face::Mode,
         on,
         pending,

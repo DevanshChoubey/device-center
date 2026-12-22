@@ -1,10 +1,11 @@
 # Bose function id audit
 
 Every function the Bose port sends, checked against a second source: the id, the operator and the bytes
-after it. Written 2026-12-05. The lists are in `crates/dc-protocol/src/bose/guard/lists.rs` (`SENT`,
-`NEVER_SENT`, `OFF`); that file is the authority and `bose/guard/tests.rs` checks it.
+after it. Written 2026-12-05, more models added 2026-12-21. The lists are in `crates/dc-protocol/src/bose/guard/lists.rs` (`SENT`,
+`NEVER_SENT`, `OFF`, `NOT_READ`); that file is the authority and `bose/guard/tests.rs` checks it.
 
-**Result.** 18 functions are sent, all with a second source. Four are off or read-only on some models. 15
+**Result.** 21 models are recognised and 17 are read. 18 functions are sent, all with a second source; most are off
+or read-only on some models. No function was added for the new models, only the change of `0x0105`. 15
 functions or ranges are never sent, and any function or operator that is on no list is refused. No device of
 ours has answered any of this: the owner has no Bose hardware.
 
@@ -23,6 +24,13 @@ read on 2026-12-05. Only names, values and captured frames were taken, no code.
 | HellzYeahh/earshot `docs/bmap-from-bose-app-13.3.4.md`, `docs/bmap-tables/` | `2da98aa` | MIT | Yes: read from the vendor's app 13.3.4. That app does not support the QC35 family |
 | kaledcorona/bose-rfcomm `docs/PROTOCOL.md` | `bb97860` | docs CC BY 4.0 | Yes: the author's own captures of a QC35, Sport Earbuds, QC Earbuds II and QC Ultra Headphones |
 | Omega-Destroyer/PairFree `docs/bose/` | `46e760b` | GPL-3.0 | Yes: the vendor's app too |
+| PairFree again, for the models: `docs/bose/PROTOCOL.md`, `data/bose/devices.json`, and the device reports `data/bose/reports/4075_1.0.6.txt` and `4082_10.12.14_usb.txt` | `0ebba78`, read 2026-12-21 | GPL-3.0 | Yes: the reports are real devices' answers |
+| bosectl again: `NOTES.md`, `docs/quietcomfort-45-duran.md`, `docs/quietcomfort-headphones-prince.md`, `python/pybmap/devices/*.py` | `67386bf`, read 2026-12-21 | MIT | For ids, no (BudsLink credits it). Its bytes from its own 4024, 4039, 402F, 4062, 4068, 4075 and 4082 are observations of real devices, and count as such |
+| libreqc again: `captures/` | `df25b2d`, read 2026-12-21 | MIT | As bosectl: its own 4075, on Android |
+| BudsLink again: `deviceConfigs/QC2023Headphones.js` (4075) | `a7fce99`, read 2026-12-21 | GPL-3.0 | The first source for that model |
+| xinutec/volume `docs/bose-read-surface.md`, `docs/bose-settings.md` | `db0bd5a`, read 2026-12-21 | none given: facts only | Yes: its own QC35 and QC45, and captures of the vendor's apps |
+| mzbali/quietcontrol `docs/HARDWARE_CHECK.md` | `cc9abc7`, read 2026-12-21 | MIT | Ids no, observations yes: its own 4075, over Bluetooth LE |
+| depau/bosectl-android `docs/PROTOCOL.md` | `1ece0cd`, read 2026-12-21 | GPL-3.0 | Ids no (it starts from bosectl), observations yes: its own 4062 |
 | Published logs of a QC35, QC35 II, QC Ultra Earbuds and QuietComfort Headphones (4075), attached to BudsLink issues [36](https://github.com/maniacx/BudsLink/issues/36), [70](https://github.com/maniacx/BudsLink/issues/70) and [163](https://github.com/maniacx/BudsLink/issues/163) | | | Real devices' answers. BudsLink sent the requests, so they show what the devices accept, not what else they might |
 | aaronsb/bosectl, Denton-L/based-connect, myNameArnav/libreqc | `d712d95`, `ef66145`, `df25b2d` | MIT, GPL-3.0, MIT | **No:** BudsLink credits all three. Used only to find contradictions |
 
@@ -40,7 +48,7 @@ rebuilds the writes the QC35 II accepted.
 | `0x0005` | `FIRMWARE` | FirmwareVersion | [L23](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L23) | GET | empty: captures |
 | `0x0103` | `VOICE_PROMPTS` | VoicePrompts | [L51](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L51) | GET, SETGET | on and language in one byte, then the battery announcement if the device reports one: captures of 23 languages (QC35 II), and the vendor's layout |
 | `0x0104` | `AUTO_POWER_OFF_TIME` | StandbyTimer | [L52](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L52) | GET, SETGET | minutes, one byte: captures, all six values (QC35 II) |
-| `0x0105` | `CNC` | Cnc | [L53](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L53) | GET | empty. Not written, see "Off" |
+| `0x0105` | `CNC` | Cnc | [L53](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L53) | GET, SETGET | step, on: bosectl's bytes from an NC 700 and the vendor's layout. The step counts down from the most cancelling. Written on two models only, see "Off" |
 | `0x0106` | `ANR` | Anr | [L54](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L54) | GET, SETGET | one code, 0, 1 or 3: captures (QC35 II) |
 | `0x0107` | `EQ` | RangeControl | [L55](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L55) | GET, SETGET | gain, band: bose-rfcomm's own capture (QC Ultra Headphones), and the vendor's layout |
 | `0x010A` | `DUALCONNECTION` | Multipoint | [L58](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L58) | GET, SETGET | one byte, 0 or 1: the vendor's layout, and bose-rfcomm's capture |
@@ -61,6 +69,49 @@ out, which carries the battery, and an owner reports that its battery level then
 0, 1, 2, 4, 5, 7, 9, 13, 18 and 31. We leave out block 4: it carries the other paired devices' names and addresses.
 This exact set of blocks is in no capture.
 
+## Models
+
+A setting is changed on a model only where two independent sources show it, one of them from a real device of that
+model. Checked for every row on 2026-12-21; the two that missed it are off (sidetone and voice prompts on the QC Ultra
+Earbuds).
+
+"Read" and "changed" beyond the battery and firmware. The product ids and names are the vendor's (bose-rfcomm
+`docs/BMAP.md` lines 82 to 174, and PairFree `devices.json`). "Vendor" is the layout in earshot section 3, which is the
+second source of every payload. The QC35 family and the QC Ultra Earbuds are covered by the sections around this one.
+
+| Model | Read, and by whom | Changed, and who showed it on this model |
+| :--- | :--- | :--- |
+| QC Ultra Headphones (4066) | bose-rfcomm `PROTOCOL.md` lines 427 to 447 and 1422 to 1445 | Equalizer, voice prompts, sidetone, multipoint, auto pause, auto answer, auto power off: the vendor's app, captured by bose-rfcomm (lines 1229 to 1322). Mode: its own four switches (lines 3089 to 3104) |
+| QC Ultra Headphones 2 (4082) | PairFree's report; bosectl `NOTES.md` lines 515 to 540 | Equalizer, sidetone, multipoint, mode: bosectl, which reports that these work without authentication, and vendor. Auto pause, auto answer: earshot, tested on its own pair (`docs/supported-headsets.md` lines 32 to 40), and bosectl |
+| QC Ultra Earbuds 2 (4062) | Battery, mode, level: bosectl `NOTES.md` lines 24 to 52. The rest: the layout bosectl shares with the 4082; a refusal shows as not supported | Mode: bosectl, and vendor |
+| QC Earbuds II (4064) | bose-rfcomm `PROTOCOL.md` lines 222 to 299 | Nothing |
+| QC Headphones (4075) | Our capture, PairFree's report | Mode: our capture. Equalizer, multipoint: libreqc `captures/`. Sidetone: mzbali/quietcontrol changed it, read it back and restored it, and vendor |
+| QC45 (4039) | bosectl `docs/quietcomfort-45-duran.md` | Mode: the same report. Sidetone: xinutec/volume, with bytes and the answer (`02 02 01 03`, `03 01 03 0f`), and vendor |
+| NC 700 (4024) | bosectl `NOTES.md` lines 53 to 125 | Noise cancelling level and switch, equalizer, sidetone: the same lines, with bytes, and vendor |
+| QC Earbuds of 2020 (402F) | bosectl `qc_earbuds.py` | Noise cancelling level, mode: the same file and bosectl's README ("CNC 0-10 via direct SETGET", "4 fixed modes", verified on that device, firmware 2.0.7), and vendor |
+| Ultra Open Earbuds (4068) | bosectl `ultra_open.py`, from an owner's report | Equalizer, mode: the same file, and vendor. The names of its modes are in no source |
+| Sport Earbuds (402D) | bose-rfcomm `PROTOCOL.md` lines 291 to 301 | Nothing |
+| QC Headphones 2 (4083), Sport Open Earbuds (403A), Ultra Open Earbuds 2 (4089), Sport Open Earbuds of 2025 (4097) | Battery and firmware only: every model above answers both the same way. No source shows one of these four | Nothing |
+| SoundSport (4012), SoundSport Pulse (4013), QuietControl 30 (4014), SoundSport Free (4018) | Nothing is sent. They are recognised by product id | Nothing |
+
+- The QC Earbuds of 2020 list no standard serial port, only Bose's own service (PairFree `PROTOCOL.md` line 23, tried
+  with bosectl), so they are recognised by that service alone and opened on it. No other model is.
+- The QC45 is sent the init packet first, as bosectl does; its owner reports that firmware 4.0.4 answers without it.
+- NC 700: a write that switches noise cancelling on or off ignores its level, and switching on recalls a stored one. The
+  same bytes again then set the level (bosectl, lines 79 to 86). So switching on is one
+  change of two requests, always both. The second goes out after the first was answered with "on". It is not a retry: if
+  no answer comes, or an error, the change ends as not confirmed and nothing more is sent. A new level while it is off is
+  refused. The switch is seen on this model only, so it is off on the QC Earbuds of 2020 (`CNC_SWITCHED`).
+- The QC Ultra Headphones answer auto power off with three bytes (`05 00 00`). The vendor's app reads the first as the
+  low and the third as the high byte; a reply whose high byte is not 0 is refused. Offered: never, 5 minutes and
+  1 hour, the values seen on that model.
+- The QC Ultra Headphones 2 and QC Ultra Earbuds 2 have eleven modes (0 to 10). `dcx` takes the limit from the
+  model.
+
+**No public source**, so not recognised: the QuietComfort Earbuds of 2024 (0023), which do not speak this protocol
+(earshot), Hearphones (4015, 402B) and ProFlight (4021), and the Frames (402C, 404C, 4060, 4061). Speakers are out of
+scope.
+
 ## What confirms a write
 
 The device answers a SETGET with a STATUS that holds the value it now has, and that answer decides the write. The
@@ -69,9 +120,13 @@ vendor's app expects the same ("SET_GET replies with the same STATUS", earshot, 
 | Settings | Models | Evidence that the answer is really sent |
 | :--- | :--- | :--- |
 | Noise control, sidetone, voice prompts, auto power off | QC35 II | Captures: answered 10 to 60 ms after each write, with no subscription |
-| The same | QC35 | based-connect (`based.c`, `ef66145`) waits for that STATUS after noise control, language and auto power off. No capture of a write |
+| The same | QC35 | based-connect (`based.c`, `ef66145`) waits for that STATUS after noise control, language and auto power off. bose-rfcomm captured the noise control writes and their answers on its own QC35 (`PROTOCOL.md` lines 71 to 80), and read back the voice prompts and the auto power off time it had changed (lines 125 to 128 and 439) |
 | Mode | QC Ultra Earbuds | Capture of a 4075: PROCESSING, then a RESULT with the new mode. None on these earbuds |
-| Equalizer, spatial audio, sidetone, voice prompts, multipoint, auto answer, pause and transparency | QC Ultra Earbuds | bose-rfcomm, from captures of a QC Ultra Headphones: every accepted write is echoed back with a STATUS. **No capture on these earbuds, and not checked on a real device** |
+| Equalizer, spatial audio, auto answer, pause and transparency | QC Ultra Earbuds | bose-rfcomm, from captures of a QC Ultra Headphones: every accepted write is echoed back with a STATUS. **No capture on these earbuds, and not checked on a real device** |
+
+The new models: bose-rfcomm (4066), bosectl (4024, 4082) and libreqc (4075) each saw the STATUS that follows a write.
+For the 402F and 4068 only the working write is reported, not its answer. The 4039 answers a sidetone change
+(xinutec/volume). A mode change on it is only reported.
 
 A Noise Cancelling Headphones 700 applies a write but answers it only once it accepted the notification
 subscription (bosectl `NOTES.md`, `d712d95`). We subscribe the earbuds, but with a set of blocks that is in no
@@ -90,10 +145,24 @@ corrects the value shown.
 
 | What | Models | Why |
 | :--- | :--- | :--- |
-| Changing the noise cancelling level (`0x0105`); it is still shown | QC Ultra Earbuds | Their owner reports that it changes nothing in any mode (issue 36, same comment). bosectl notes that newer models refuse it without authentication |
+| Changing the noise cancelling level (`0x0105`); it is still shown | Every model with modes but the QC Earbuds of 2020 | On the QC Ultra Earbuds their owner reports that it changes nothing in any mode (issue 36, same comment). The 4039, 4075 and 4082 refuse it without authentication (bosectl, libreqc). The mode sets it |
 | Multipoint (`0x010A`) | QC35, QC35 II | A QC35 refuses the request with error 4 (bose-rfcomm, its own capture). bosectl lists it as not supported on the QC35 and QC35 II |
+| Multipoint (`0x010A`) | QC Earbuds II, Sport Earbuds | They answer `00`: the bit for "supported" is clear (bose-rfcomm lines 238 and 299), so "off" would be wrong |
+| Changing multipoint; it is still shown | NC 700 | It reports `03`: the bit for "can be turned off" is clear (bosectl) |
+| Changing voice prompts; they are still shown | QC Ultra Headphones 2 | It reports `41`: the bit for "the user may switch them" is clear (PairFree's report, bosectl) |
+| Changing multipoint; it is still shown | QC Ultra Earbuds, both generations | No source shows a form of the write that the first generation accepts, and the sources disagree on the second (see "Not settled") |
+| Changing sidetone and voice prompts; they are still shown | QC Ultra Earbuds | BudsLink and the vendor's app agree on the bytes, and no source shows a pair accepting them: their owner's report (issue 36) names other settings |
+| Changing voice prompts; they are still shown | QC45, QC Headphones | The change is applied and never answered, so it cannot be confirmed (xinutec/volume, mzbali/quietcontrol). On the QC45 the first one also cleared bit 6 for good |
+| Changing auto power off; it is still shown | QC Headphones | No source changed it on this model |
+| Changing the equalizer; it is still shown | QC Earbuds of 2020 | bosectl's file says that settings writes work in general and names no equalizer change |
+| Switching noise cancelling on or off | QC Earbuds of 2020 | In no source; bosectl only sends a level with "on" |
+| Changing the equalizer; it is still shown | QC45 | bosectl reports that it works in one place and error 6 in another |
+| Changing spatial audio; it is still shown | QC Ultra Headphones | bose-rfcomm saw 0, 1 and 2 as the mode changed. Nobody wrote it |
+| Every other change not named under "Models"; the value is still shown | 4024, 4039, 402D, 402F, 4062, 4064, 4068 | No source shows it on that model |
 | Charging (`0x0205`) | QC35, QC35 II | Both refuse it with error 4 (captures) |
-| Charging (`0x0205`) | the three earbuds | BudsLink shows it as the case charging. It follows both earbuds being in the case, and did not change when a charger was connected (bosectl, QC Ultra Earbuds 2nd Gen) |
+| Charging (`0x0205`) | every earbuds model | BudsLink shows it as the case charging. It follows both earbuds being in the case, and did not change when a charger was connected (bosectl, QC Ultra Earbuds 2nd Gen; bose-rfcomm, Sport Earbuds) |
+| In-ear (`0x0209`) | Sport Earbuds | It follows the right earbud being in the case, not in the ear (bose-rfcomm, thirteen labelled moves) |
+| In-ear (`0x0209`) | QC Earbuds II, QC Ultra Earbuds (2nd Gen), QC Earbuds of 2020 and the four open earbuds | In no source for them |
 | The subscription (`0x0902`) | QC35, QC35 II | The QC35's list is two bytes, not four (bose-rfcomm, its own capture). A captured QC35 II reports its changes without it |
 
 ## Never sent
@@ -126,6 +195,34 @@ The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`
 - The QC Ultra Earbuds report a battery record with id 4 and none with id 3 (the case). bosectl reads id 4 as both
   earbuds together. It is not shown, and the case says "not reported".
 - They refuse the in-ear request with error 4, so in-ear shows as not supported.
+- The vendor's layout of in-ear is bit 0 left, bit 1 right. On the Sport Earbuds, the only model where a source moved the
+  earbuds, the left bit never changed (bose-rfcomm lines 697 to 721). So a clear left bit shows as "not reported", never as
+  "not in the ear".
+- A QuietComfort Headphones does not push an equalizer changed in the vendor's app (BudsLink issue 163). Its equalizer is
+  shown with the time it was read, never as live, and is read again with the request sent after 60 s of silence, or by a
+  refresh.
+
+From notes other projects' authors made on their own devices (read 2026-12-21), not from frames kept here:
+
+- The current mode `0x1F03` reads `ff` when no saved mode is active. Seen on the QuietComfort Ultra Earbuds (2nd
+  Gen) with the buds in the case (depau/bosectl-android `1ece0cd`, `docs/PROTOCOL.md`), and on the QuietComfort
+  Ultra Headphones after a spatial audio write (narendran-kannan/quietcontrol `0030dd9`, `docs/hardware-notes.md`).
+  `dcx` says "no saved mode active".
+- A battery level of `ff` is an absent part (depau/bosectl-android, `docs/PROTOCOL.md` section 2; bosectl `NOTES.md` lines 48
+  to 50 treats it so for the combined record). No frame is shown. It is "not reported".
+
+## Which devices are taken as Bose
+
+The service id `00000000-deca-fade-deca-deafdecacaff` is not Bose's alone. A Sony WF-1000XM5, a Jabra Elite 8 Active
+Gen 2 and a Skullcandy Crusher Evo list it too (PairFree `docs/skullcandy/PROTOCOL.md` L656, `0ebba78`, read 2026-12-21).
+So a device is Bose only with that id, the serial port, and a modalias with Bose's vendor id `009E` and a product id of
+the seven models (`match_bose`). Without a modalias it is listed as not recognised, no link is opened and nothing is
+sent; the match is made again when the system reports one. With another vendor's modalias it is not Bose, and the other
+brands are tried. Checked on 2026-12-21 (`manager/bose_tests.rs`,
+`another_makers_device_with_the_same_service_is_sent_nothing`).
+
+One gap, on the safe side: a device of another maker with this id and a serial port, whose modalias the system never
+reports, stays not recognised even when another service of it names its brand. No report of such a device is known.
 
 ## Not settled
 
@@ -135,5 +232,15 @@ The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`
 - The vendor's app does not support the QC35 family, so those ids rest on the captures.
 - Some models accept a connection on several serial channels and answer on one (`docs/devices.md`, the hardware
   checklist). A silent channel reads as "no reply".
-- BudsLink has since added the QuietComfort Headphones (4075) and changed how it edits modes (`95b88ee`, `25f9013`).
-  Neither is ported.
+- BudsLink has since changed how it edits modes (`95b88ee`, `25f9013`). That is not ported.
+- What each new model still lacks is a capture of the change: any owner's log settles a row of "Off".
+- Whether the serial port of the QC Earbuds of 2020 opens by Bose's service on every system. On an NC 700 that
+  service leads to a channel that ignores requests (bosectl, line 57), which is why every other model uses the standard one.
+- The multipoint byte. The vendor's app sends a bare `00` or `01`, and a 4066, 4075, 4082 and QC45 accept that. On one QC
+  Ultra Earbuds (2nd Gen) it did nothing, and the write had to keep bits 1 and 2 (`06`, `07`; depau/bosectl-android,
+  `docs/PROTOCOL.md` section 4). Neither form is shown on the first generation, so both generations are only read.
+- On the QC45, xinutec/volume (`docs/bose-settings.md`) shows the vendor's app changing the equalizer (`[gain, band]`) and
+  multipoint (one byte), and the device answering both. That would settle two rows of "Off". They are not turned on yet.
+- On macOS one author did not find the `deca-fade` service among the records the system keeps for a QuietComfort Ultra
+  Headphones (2nd Gen) (NightMachinery/bosectl `f6d9966`, `docs/protocol.org`). We need it to recognise a Bose, so
+  such a device may not be recognised there. That is one source, so recognition is not loosened.

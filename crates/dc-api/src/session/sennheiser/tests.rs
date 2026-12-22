@@ -7,6 +7,13 @@
 //! L241-L243 gives the subscription frames verbatim, and L121-L134 the battery and charging layouts
 //! the Momentum True Wireless 4 answers are built from (its model id frame is ours). Both read
 //! 2026-12-05. The times are ours.
+//!
+//! observed: the other settings' frames are captures of a real Momentum 4 (firmware 3.37.3) in
+//! Ariazonaa/momentum-control tests/CapturedPackets at dee4ab1, read 2026-12-21:
+//! 2026-09-18_fw3.37.3_stage4-state.json (the questions and answers; the count of paired devices is
+//! ours), 2026-09-19_fw3.38.3_autopause.json (`1801`) and, for the changes, the files each test
+//! names. The Momentum True Wireless 4 answers to them are built from the layouts of
+//! gabors0/smartcontrol-linux docs/PROTOCOL.md L58-L82 at 786b396, a real one, read 2026-12-21.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -19,7 +26,7 @@ use tokio::sync::oneshot;
 use tokio::time::{advance, sleep};
 
 use super::*;
-use crate::sennheiser::{AntiWind, SennheiserSetting};
+use crate::sennheiser::{AntiWind, NoiseMode, SennheiserSetting};
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 use crate::{Setting, WriteOutcome};
@@ -30,7 +37,8 @@ const MODEL_ASK: &str = "out ff 03 00 00 04 95 12 06";
 /// "M4AEBT PRIDE", as a real Momentum 4 sent it.
 const MODEL_M4: &str = "in ff 03 00 0d 04 95 13 06 4d 34 41 45 42 54 20 50 52 49 44 45 00";
 const MODEL_TW4: &str = "in ff 04 00 05 04 95 13 06 4d 54 57 34 00";
-const MODEL_HDB: &str = "in ff 03 00 05 04 95 13 06 48 44 42 54 00";
+/// "HD450", an older model of another protocol.
+const MODEL_HD450: &str = "in ff 03 00 06 04 95 13 06 48 44 34 35 30 00";
 const SUB_BATTERY: &str = "out ff 03 00 01 04 95 00 07 03";
 const SUB_NOISE: &str = "out ff 03 00 01 04 95 00 07 0d";
 const SUBSCRIBED: &str = "in ff 04 00 00 04 95 01 07";
@@ -53,16 +61,71 @@ const NOISE_REFUSED: &str = "in ff 03 00 00 04 95 1b 84";
 const TO_ADAPTIVE_OFF: &str = "out ff 03 00 02 04 95 1a 00 03 00";
 const ADAPTIVE_ACK: &str = "in ff 03 00 00 04 95 1b 00";
 
+const SUB_TRANSPARENCY: &str = "out ff 03 00 01 04 95 00 07 0c";
+const SUB_EQ: &str = "out ff 03 00 01 04 95 00 07 08";
+const DIAL_ASK: &str = "out ff 03 00 00 04 95 1a 03";
+const DIAL_100: &str = "in ff 03 00 01 04 95 1b 03 64";
+const TRANSPARENCY_ASK: &str = "out ff 03 00 00 04 95 18 05";
+const TRANSPARENCY_ON: &str = "in ff 03 00 01 04 95 19 05 01";
+const TRANSPARENCY_OFF_TW4: &str = "in ff 04 00 01 04 95 19 05 00";
+const PAUSE_ASK: &str = "out ff 03 00 00 04 95 18 01";
+const PAUSE_OFF: &str = "in ff 03 00 01 04 95 19 01 00";
+const ON_HEAD_ASK: &str = "out ff 03 00 00 04 95 04 01";
+const ON_HEAD_ON: &str = "in ff 03 00 01 04 95 05 01 01";
+const SMART_PAUSE_ASK: &str = "out ff 03 00 00 04 95 08 0d";
+const SMART_PAUSE_OFF: &str = "in ff 03 00 01 04 95 09 0d 00";
+const AUTO_ANSWER_ASK: &str = "out ff 03 00 00 04 95 08 0b";
+const AUTO_ANSWER_OFF: &str = "in ff 03 00 01 04 95 09 0b 00";
+const COMFORT_ASK: &str = "out ff 03 00 00 04 95 08 15";
+const COMFORT_ON: &str = "in ff 03 00 01 04 95 09 15 01";
+const BASS_ASK: &str = "out ff 03 00 00 04 95 10 09";
+const BASS_ON: &str = "in ff 03 00 01 04 95 11 09 01";
+const TIMER_ASK: &str = "out ff 03 00 01 04 95 06 01 00";
+const TIMER_15: &str = "in ff 03 00 03 04 95 07 01 00 03 84";
+const GAINS_ASK: &str = "out ff 03 00 01 04 95 10 03 00";
+const GAINS: &str = "in ff 03 00 05 04 95 11 03 3c 3c 16 16 00";
+const PAIRED_ASK: &str = "out ff 03 00 00 04 95 14 00";
+const PAIRED_ONE: &str = "in ff 03 00 02 04 95 15 00 00 01";
+const PAIRED_0_ASK: &str = "out ff 03 00 01 04 95 14 01 00";
+/// "PC-A", the capture's own placeholder, connected.
+const PAIRED_0: &str = "in ff 03 00 08 04 95 15 01 00 00 01 50 43 2d 41 00";
+
 const SET_NOISE_OFF: Setting = Setting::Sennheiser(SennheiserSetting::NoiseCancelling(false));
 const SET_ADAPTIVE_OFF: Setting = Setting::Sennheiser(SennheiserSetting::Adaptive(false));
+
+fn switch(which: Switch, on: bool) -> Setting {
+    Setting::Sennheiser(SennheiserSetting::Switch(which, on))
+}
 
 type Outcome = Result<WriteOutcome, ApiError>;
 const CONFIRMED: Outcome = Ok(WriteOutcome::Confirmed);
 const NOT_CONFIRMED: Outcome = Ok(WriteOutcome::NotConfirmed);
 
-/// The first 60 ms of a Momentum 4 link: model, subscriptions and every value.
+/// The other values of a Momentum 4, asked for one after the other from `at`; 24 ms in all.
+fn m4_settings(at: u32) -> Vec<(u32, &'static str)> {
+    [
+        (DIAL_ASK, DIAL_100),
+        (TRANSPARENCY_ASK, TRANSPARENCY_ON),
+        (PAUSE_ASK, PAUSE_OFF),
+        (ON_HEAD_ASK, ON_HEAD_ON),
+        (SMART_PAUSE_ASK, SMART_PAUSE_OFF),
+        (AUTO_ANSWER_ASK, AUTO_ANSWER_OFF),
+        (COMFORT_ASK, COMFORT_ON),
+        (BASS_ASK, BASS_ON),
+        (TIMER_ASK, TIMER_15),
+        (GAINS_ASK, GAINS),
+        (PAIRED_ASK, PAIRED_ONE),
+        (PAIRED_0_ASK, PAIRED_0),
+    ]
+    .into_iter()
+    .zip((at..).step_by(2).zip((at..).step_by(2).skip(1)))
+    .flat_map(|((ask, answer), (asked, answered))| [(asked, ask), (answered, answer)])
+    .collect()
+}
+
+/// The first 90 ms of a Momentum 4 link: model, subscriptions and every value.
 fn m4_start() -> Vec<(u32, &'static str)> {
-    vec![
+    let mut lines = vec![
         (0, MODEL_ASK),
         (10, MODEL_M4),
         (10, SUB_BATTERY),
@@ -75,7 +138,13 @@ fn m4_start() -> Vec<(u32, &'static str)> {
         (50, NOISE_ON),
         (50, MODES_ASK),
         (60, MODES),
-    ]
+        (60, SUB_TRANSPARENCY),
+        (62, SUBSCRIBED),
+        (62, SUB_EQ),
+        (64, SUBSCRIBED),
+    ];
+    lines.extend(m4_settings(64));
+    lines
 }
 
 struct Device {
@@ -139,6 +208,11 @@ impl Device {
         self.state.borrow().sennheiser.clone().unwrap()
     }
 
+    fn mode(&self) -> Reading<NoiseMode> {
+        let model = crate::sennheiser::model_of(&self.state.borrow()).unwrap();
+        self.readings().noise_mode(model).unwrap()
+    }
+
     fn noise(&self) -> Option<WriteState<bool>> {
         self.readings().noise_cancelling.value().cloned()
     }
@@ -187,13 +261,45 @@ async fn a_momentum_4_is_named_and_read() {
         }
     );
     assert_eq!(r.adaptive.value(), Some(&WriteState::Confirmed(true)));
-    assert_eq!(r.anti_wind.value(), Some(&AntiWind::Auto));
+    assert_eq!(
+        r.anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Auto))
+    );
+    for (switch, on) in [
+        (Switch::Transparency, true),
+        (Switch::PauseInTransparency, false),
+        (Switch::OnHead, true),
+        (Switch::SmartPause, false),
+        (Switch::AutoAnswer, false),
+        (Switch::ComfortCall, true),
+        (Switch::BassBoost, true),
+    ] {
+        assert_eq!(r.switch(switch).value(), Some(&WriteState::Confirmed(on)));
+    }
+    assert_eq!(
+        r.transparency_level.value(),
+        Some(&WriteState::Confirmed(100))
+    );
+    assert_eq!(
+        r.auto_power_off.value(),
+        Some(&WriteState::Confirmed(PowerOff::Minutes15))
+    );
+    assert_eq!(
+        r.equalizer.value(),
+        Some(&WriteState::Confirmed([60, 60, 22, 22, 0]))
+    );
+    let paired = r.paired_devices.value().unwrap();
+    assert_eq!(
+        (paired[0].name.as_str(), paired[0].connected),
+        ("PC-A", true)
+    );
+    assert!(!format!("{r:?}").contains("PC-A"));
     e.check();
 }
 
-#[tokio::test(start_paused = true)]
-async fn true_wireless_4_reports_three_batteries_and_charging() {
-    let e = connect(&[
+/// The start of a Momentum True Wireless 4 link, which takes 78 ms.
+fn tw4_start() -> Vec<(u32, &'static str)> {
+    vec![
         (0, MODEL_ASK),
         (10, MODEL_TW4),
         (10, SUB_BATTERY),
@@ -202,10 +308,39 @@ async fn true_wireless_4_reports_three_batteries_and_charging() {
         (30, BATTERY_TW4),
         (30, CHARGING_ASK),
         (40, CHARGING_TW4),
-    ])
-    .await;
+        (40, TRANSPARENCY_ASK),
+        (45, TRANSPARENCY_OFF_TW4),
+        (45, NOISE_ASK),
+        (50, NOISE_ON),
+        (50, MODES_ASK),
+        // anti-wind at its strongest; what mode 3 says is not read on this model
+        (60, "in ff 04 00 06 04 95 1b 01 01 01 02 00 03 00"),
+        (60, SUB_NOISE),
+        (62, SUBSCRIBED),
+        (62, SUB_TRANSPARENCY),
+        (64, SUBSCRIBED),
+        (64, SUB_EQ),
+        (66, SUBSCRIBED),
+        (66, "out ff 03 00 00 04 95 18 03"),
+        (68, "in ff 04 00 01 04 95 19 03 32"),
+        (68, BASS_ASK),
+        (72, BASS_ON),
+        (72, TIMER_ASK),
+        (74, TIMER_15),
+        (74, ON_HEAD_ASK),
+        (76, ON_HEAD_ON),
+        (76, SMART_PAUSE_ASK),
+        (77, SMART_PAUSE_OFF),
+        (77, AUTO_ANSWER_ASK),
+        (78, AUTO_ANSWER_OFF),
+    ]
+}
+
+#[tokio::test(start_paused = true)]
+async fn true_wireless_4_reports_three_batteries_and_charging() {
+    let e = connect(&tw4_start()).await;
     assert_eq!(e.state.borrow().class, Some(DeviceClass::Earbuds));
-    assert_eq!(e.state.borrow().settings, SettingsSupport::ReadingsOnly);
+    assert_eq!(e.state.borrow().settings, SettingsSupport::CliOnly);
     assert_eq!(
         e.levels(),
         [
@@ -218,30 +353,49 @@ async fn true_wireless_4_reports_three_batteries_and_charging() {
         e.state.borrow().battery[1].reading,
         Reading::Error(ReadError::NotReported)
     );
-    assert!(matches!(
-        e.readings().noise_cancelling,
-        Reading::Unsupported { .. }
-    ));
-    let refused = e.set(SET_NOISE_OFF).await;
+    // derived-doc: gabors0/smartcontrol-linux docs/PROTOCOL.md L58-L61 at 786b396 and sandrolucy
+    // README.md L144-L146: noise cancelling, transparency and anti-wind work on this model.
+    let r = e.readings();
+    assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
     assert_eq!(
-        refused,
-        Err(ApiError::FeatureNotOnModel {
-            feature: "noise cancelling",
-            model: "Momentum True Wireless 4",
-        })
+        r.anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Max))
     );
+    assert_eq!(
+        r.transparency_level.value(),
+        Some(&WriteState::Confirmed(50))
+    );
+    // It has no adaptive mode, and nobody changed its smart pause.
+    assert!(matches!(r.adaptive, Reading::Unsupported { .. }));
+    assert!(matches!(r.equalizer, Reading::Unsupported { .. }));
+    for (setting, feature) in [
+        (SET_ADAPTIVE_OFF, "adaptive noise cancelling"),
+        (switch(Switch::SmartPause, true), "smart pause"),
+        (
+            Setting::Sennheiser(SennheiserSetting::AntiWind(AntiWind::Auto)),
+            "automatic anti-wind",
+        ),
+    ] {
+        assert_eq!(
+            e.set(setting).await,
+            Err(ApiError::FeatureNotOnModel {
+                feature,
+                model: "Momentum True Wireless 4",
+            })
+        );
+    }
     e.check();
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_unknown_model_is_not_read() {
-    let e = connect(&[(0, MODEL_ASK), (10, MODEL_HDB)]).await;
+    let e = connect(&[(0, MODEL_ASK), (10, MODEL_HD450)]).await;
     sleep(Duration::from_secs(10)).await;
     let s = e.state.borrow().clone();
     assert_eq!(s.model, Some(FAMILY_LABEL));
     assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
     assert!(
-        matches!(&s.battery[0].reading, Reading::Unsupported { reason } if reason.contains("HDBT"))
+        matches!(&s.battery[0].reading, Reading::Unsupported { reason } if reason.contains("HD450"))
     );
     assert!(matches!(
         s.sennheiser.unwrap().noise_cancelling,
@@ -312,7 +466,13 @@ async fn a_device_that_keeps_the_old_value_says_so() {
     }
     let e = connect(&lines).await;
     assert_eq!(e.set(SET_NOISE_OFF).await, NOT_CONFIRMED);
-    assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
+    assert_eq!(
+        e.noise(),
+        Some(WriteState::NotConfirmed {
+            requested: false,
+            last_confirmed: true
+        })
+    );
     e.check();
 }
 
@@ -356,7 +516,10 @@ async fn adaptive_is_confirmed_by_the_modes() {
     assert_eq!(e.set(SET_ADAPTIVE_OFF).await, CONFIRMED);
     let r = e.readings();
     assert_eq!(r.adaptive.value(), Some(&WriteState::Confirmed(false)));
-    assert_eq!(r.anti_wind.value(), Some(&AntiWind::Auto));
+    assert_eq!(
+        r.anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Auto))
+    );
     e.check();
 }
 
@@ -416,6 +579,9 @@ async fn a_late_answer_confirms_nothing() {
         (110, NOISE_ASK),
         (5110, MODES_ASK),
         (5120, MODES),
+    ]);
+    lines.extend(m4_settings(5120));
+    lines.extend([
         (5200, TO_NOISE_OFF),
         (5210, NOISE_ACK),
         (5210, NOISE_ASK),
@@ -437,9 +603,12 @@ async fn a_late_answer_confirms_nothing() {
 #[tokio::test(start_paused = true)]
 async fn modes_the_answer_leaves_out_are_not_reported() {
     let mut lines = m4_start();
-    lines.truncate(lines.len() - 1);
-    // only mode 2, which is not read
-    lines.push((60, "in ff 03 00 02 04 95 1b 01 02 00"));
+    for (_, frame) in &mut lines {
+        if *frame == MODES {
+            // only mode 2, which is not read
+            *frame = "in ff 03 00 02 04 95 1b 01 02 00";
+        }
+    }
     let e = connect(&lines).await;
     let r = e.readings();
     assert_eq!(r.adaptive, Reading::Error(ReadError::NotReported));
@@ -491,7 +660,12 @@ async fn a_model_id_question_after_the_model_is_known_changes_nothing() {
         (10140, NOISE_ON),
         (10140, MODES_ASK),
         (10150, MODES),
+        (10150, SUB_TRANSPARENCY),
+        (10152, SUBSCRIBED),
+        (10152, SUB_EQ),
+        (10154, SUBSCRIBED),
     ]);
+    lines.extend(m4_settings(10154));
     let e = connect(&lines).await;
     sleep(Duration::from_millis(5000)).await;
     e.commands.send(SessionCommand::Refresh).await.unwrap();
@@ -501,7 +675,10 @@ async fn a_model_id_question_after_the_model_is_known_changes_nothing() {
         e.state.borrow().battery[0].reading,
         Reading::Error(ReadError::NotReadYet)
     );
+    // and still awaited, though the link is 10 s old
+    assert!(e.state.borrow().awaiting_first_read);
     sleep(Duration::from_millis(200)).await;
+    assert!(!e.state.borrow().awaiting_first_read);
     assert_eq!(e.state.borrow().model, Some("Momentum 4 Wireless"));
     assert_eq!(e.levels(), [(Part::Single, Some(90), None)]);
     assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
@@ -532,6 +709,214 @@ async fn when_the_link_ends_nothing_stays_current_or_waiting() {
     }
 }
 
+// observed: stage6-8-anc-writes.json (a change of the modes puts the dial at 0 and turns
+// transparency off) and innerpulsenet/mo4 docs/PROTOCOL.md L451-L453 at c1ab451 (`1A 00 01 01`
+// alone, from auto to max).
+#[tokio::test(start_paused = true)]
+async fn anti_wind_is_confirmed_by_the_modes_and_what_it_moved_is_read() {
+    let mut lines = m4_start();
+    lines.extend([
+        (100, "out ff 03 00 02 04 95 1a 00 01 01"),
+        (110, ADAPTIVE_ACK),
+        (110, MODES_ASK),
+        // the old value first
+        (120, MODES),
+        (1120, MODES_ASK),
+        (1130, "in ff 03 00 06 04 95 1b 01 01 01 02 00 03 00"),
+        (1130, DIAL_ASK),
+        (1140, "in ff 03 00 01 04 95 1b 03 00"),
+        (1140, TRANSPARENCY_ASK),
+        (1150, "in ff 03 00 01 04 95 19 05 00"),
+    ]);
+    let e = connect(&lines).await;
+    let set = Setting::Sennheiser(SennheiserSetting::AntiWind(AntiWind::Max));
+    assert_eq!(e.set(set).await, CONFIRMED);
+    assert_eq!(
+        e.readings().anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Max))
+    );
+    sleep(Duration::from_millis(100)).await;
+    let r = e.readings();
+    assert_eq!(
+        r.transparency_level.value(),
+        Some(&WriteState::Confirmed(0))
+    );
+    assert_eq!(r.transparency.value(), Some(&WriteState::Confirmed(false)));
+    e.check();
+}
+
+// observed: 2026-09-19_fw3.37.3_eq-band-bass-boost.json, 2026-09-19_fw3.37.3_auto-power-off.json and
+// 2026-09-19_fw3.37.3_behavior-setters.json: each change, its acknowledgement and its read-back.
+#[tokio::test(start_paused = true)]
+async fn the_other_settings_are_confirmed_by_reading_them_back() {
+    let mut lines = m4_start();
+    lines.extend([
+        (100, "out ff 03 00 02 04 95 10 01 04 0a"),
+        (110, "in ff 03 00 00 04 95 11 01"),
+        (110, GAINS_ASK),
+        (120, "in ff 03 00 05 04 95 11 03 3c 3c 16 16 0a"),
+        (120, "out ff 03 00 03 04 95 06 00 00 00 00"),
+        (130, "in ff 03 00 00 04 95 07 00"),
+        (130, TIMER_ASK),
+        (140, "in ff 03 00 03 04 95 07 01 00 00 00"),
+        (140, "out ff 03 00 01 04 95 08 0c 01"),
+        (150, "in ff 03 00 00 04 95 09 0c"),
+        (150, SMART_PAUSE_ASK),
+        (160, "in ff 03 00 01 04 95 09 0d 01"),
+    ]);
+    let e = connect(&lines).await;
+    for setting in [
+        Setting::Sennheiser(SennheiserSetting::EqualizerBand { band: 4, gain: 10 }),
+        Setting::Sennheiser(SennheiserSetting::AutoPowerOff(PowerOff::Never)),
+        switch(Switch::SmartPause, true),
+    ] {
+        assert_eq!(e.set(setting).await, CONFIRMED, "{setting:?}");
+    }
+    let r = e.readings();
+    assert_eq!(
+        r.equalizer.value(),
+        Some(&WriteState::Confirmed([60, 60, 22, 22, 10]))
+    );
+    assert_eq!(
+        r.auto_power_off.value(),
+        Some(&WriteState::Confirmed(PowerOff::Never))
+    );
+    assert_eq!(r.smart_pause.value(), Some(&WriteState::Confirmed(true)));
+    e.check();
+}
+
+// derived-doc: innerpulsenet/mo4 docs/PROTOCOL.md at c1ab451: the dial is ignored while adaptive is on.
+#[tokio::test(start_paused = true)]
+async fn a_dial_the_device_ignores_is_not_confirmed() {
+    let mut lines = m4_start();
+    lines.extend([
+        (100, "out ff 03 00 01 04 95 1a 02 1e"),
+        (110, "in ff 03 00 00 04 95 1b 02"),
+    ]);
+    for i in 0..5 {
+        lines.extend([(110 + i * 1010, DIAL_ASK), (120 + i * 1010, DIAL_100)]);
+    }
+    let e = connect(&lines).await;
+    let set = Setting::Sennheiser(SennheiserSetting::TransparencyLevel(30));
+    assert_eq!(e.set(set).await, NOT_CONFIRMED);
+    assert_eq!(
+        e.readings().transparency_level.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: 30,
+            last_confirmed: 100
+        })
+    );
+    e.check();
+}
+
+// derived-doc: gabors0/smartcontrol-linux docs/PROTOCOL.md L59 (transparency wins over noise
+// cancelling) and sandrolucy README.md L146, L151: the two switches do not report each other.
+#[tokio::test(start_paused = true)]
+async fn on_true_wireless_4_a_change_of_transparency_reads_noise_cancelling_again() {
+    let mut lines = tw4_start();
+    lines.extend([
+        (100, "out ff 03 00 01 04 95 18 04 01"),
+        (110, "in ff 04 00 00 04 95 19 04"),
+        (110, TRANSPARENCY_ASK),
+        (120, "in ff 04 00 01 04 95 19 05 01"),
+        (120, NOISE_ASK),
+        (130, NOISE_OFF),
+        // changed on the earbuds: a report
+        (300, "in ff 04 00 01 04 95 18 85 00"),
+        (300, NOISE_ASK),
+        (310, NOISE_ON),
+    ]);
+    let e = connect(&lines).await;
+    assert_eq!(e.mode().value(), Some(&NoiseMode::NoiseCancelling));
+    assert_eq!(e.set(switch(Switch::Transparency, true)).await, CONFIRMED);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(e.mode().value(), Some(&NoiseMode::Transparency));
+    assert_eq!(e.noise(), Some(WriteState::Confirmed(false)));
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
+    let transparency = e.readings().transparency;
+    assert_eq!(transparency.value(), Some(&WriteState::Confirmed(false)));
+    e.check();
+}
+
+/// "ACAEBT SE", an Accentum Wireless, with this answer about transparency; noise cancelling is on.
+fn accentum_start(transparency: &'static str) -> Vec<(u32, &'static str)> {
+    vec![
+        (0, MODEL_ASK),
+        (
+            10,
+            "in ff 03 00 0a 04 95 13 06 41 43 41 45 42 54 20 53 45 00",
+        ),
+        (10, SUB_BATTERY),
+        (20, SUBSCRIBED),
+        (20, BATTERY_ASK),
+        (30, BATTERY_90),
+        (30, TRANSPARENCY_ASK),
+        (40, transparency),
+        (40, NOISE_ASK),
+        (50, NOISE_ON),
+        (50, SUB_NOISE),
+        (60, SUBSCRIBED),
+        (60, SUB_TRANSPARENCY),
+        (70, SUBSCRIBED),
+    ]
+}
+
+// derived-doc: onlyilkr/sennsei docs/PROTOCOL.md L139-L147 at d1f4165 (a real Accentum Wireless SE):
+// after `1804 [01]` both switches read 1, and transparency is what is heard; read 2026-12-21.
+#[tokio::test(start_paused = true)]
+async fn on_an_accentum_transparency_is_shown_over_noise_cancelling() {
+    let e = connect(&accentum_start(TRANSPARENCY_ON)).await;
+    assert_eq!(e.state.borrow().model, Some("Accentum Wireless"));
+    assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
+    assert_eq!(e.mode().value(), Some(&NoiseMode::Transparency));
+    // The switch is on already, so confirming it would say what is not heard.
+    let on = Setting::Sennheiser(SennheiserSetting::NoiseCancelling(true));
+    assert!(matches!(e.set(on).await, Err(ApiError::Refused { .. })));
+    e.check();
+}
+
+// Rule A1: without an answer about transparency, noise cancelling is not shown as on.
+#[tokio::test(start_paused = true)]
+async fn noise_cancelling_is_not_known_while_transparency_is_not() {
+    for refused in [
+        "in ff 03 00 01 04 95 19 85 05",
+        "in ff 03 00 01 04 95 19 05 07",
+    ] {
+        let e = connect(&accentum_start(refused)).await;
+        assert!(matches!(e.mode(), Reading::Error(_)));
+        let r = e.readings();
+        assert!(matches!(r.transparency, Reading::Error(_)));
+        assert!(matches!(r.noise_cancelling, Reading::Error(_)));
+        e.check();
+    }
+}
+
+// derived-doc: andr3's note for firmware 2.13.42: `1003` is refused there, with 05.
+#[tokio::test(start_paused = true)]
+async fn an_equalizer_the_firmware_does_not_have_is_not_changed() {
+    let mut lines = m4_start();
+    for (_, frame) in &mut lines {
+        if *frame == GAINS {
+            *frame = "in ff 03 00 01 04 95 11 83 05";
+        }
+    }
+    let e = connect(&lines).await;
+    let band = |band, gain| Setting::Sennheiser(SennheiserSetting::EqualizerBand { band, gain });
+    assert_eq!(
+        e.set(band(0, 10)).await,
+        Err(ApiError::StateUnknown {
+            feature: "equalizer"
+        })
+    );
+    let invalid = ApiError::InvalidValue {
+        what: "equalizer band or gain",
+    };
+    assert_eq!(e.set(band(5, 0)).await, Err(invalid.clone()));
+    assert_eq!(e.set(band(0, -61)).await, Err(invalid));
+    e.check();
+}
+
 /// `dcx` reads the app's snapshots and sends it settings over the local connection, as JSON.
 #[tokio::test(start_paused = true)]
 async fn a_snapshot_and_its_settings_survive_json() {
@@ -539,9 +924,54 @@ async fn a_snapshot_and_its_settings_survive_json() {
     let s = e.state.borrow().clone();
     let json = serde_json::to_string(&s).unwrap();
     assert_eq!(serde_json::from_str::<DeviceSnapshot>(&json).unwrap(), s);
-    for setting in [SET_NOISE_OFF, SET_ADAPTIVE_OFF] {
+    for setting in [
+        SET_NOISE_OFF,
+        SET_ADAPTIVE_OFF,
+        switch(Switch::BassBoost, true),
+        Setting::Sennheiser(SennheiserSetting::AutoPowerOff(PowerOff::Minutes60)),
+    ] {
         let json = serde_json::to_string(&setting).unwrap();
         assert_eq!(serde_json::from_str::<Setting>(&json).unwrap(), setting);
     }
     e.check();
+}
+
+// Rule A5: a change of anti-wind waits in the reading, and one that is never answered is shown as
+// not confirmed, with the last value. derived-doc: docs/sennheiser-id-audit.md, "What confirms a
+// write"; the first modes answer has auto (skurtz97/momentum-anc docs/protocol.md L76 at cc9d4a1).
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_anti_wind_change_is_not_confirmed() {
+    let mut lines = m4_start();
+    lines.push((100, "out ff 03 00 02 04 95 1a 00 01 01"));
+    let e = connect(&lines).await;
+    let set = Setting::Sennheiser(SennheiserSetting::AntiWind(AntiWind::Max));
+    assert_eq!(e.set(set).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        e.readings().anti_wind.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: AntiWind::Max,
+            last_confirmed: AntiWind::Auto,
+        })
+    );
+    e.check();
+}
+
+// derived-doc: docs/sennheiser-id-audit.md, "Models": what a front end only shows is what the
+// session refuses.
+#[test]
+fn a_setting_is_only_shown_where_the_session_refuses_it() {
+    use crate::sennheiser::{SENNHEISER_MODELS, Switch, has_settings, refused};
+    let model = |id: &str| SENNHEISER_MODELS.iter().find(|m| m.id == id).unwrap();
+    let pause = SennheiserSetting::Switch(Switch::SmartPause, true);
+    assert_eq!(refused(model("M4AEBT"), pause), None);
+    assert!(refused(model("MTW4"), pause).is_some());
+    let auto = SennheiserSetting::AntiWind(AntiWind::Auto);
+    assert_eq!(refused(model("M4AEBT"), auto), None);
+    assert!(refused(model("M5AEBT"), auto).is_some());
+    let without: Vec<&str> = SENNHEISER_MODELS
+        .iter()
+        .filter(|m| !has_settings(m))
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(without, ["ATW1", "MTW3", "MSPORT1"]);
 }

@@ -153,7 +153,7 @@ fn the_parts_carried_only_grow() {
 }
 
 // derived-private: a setting the source lists for a model and this app leaves out on purpose reads
-// "not ported yet", never "not on" the model: game mode with game sound (Buds Ace 3, PN-OPPO-168,
+// "not supported yet", never "not on" the model: game mode with game sound (Buds Ace 3, PN-OPPO-168,
 // PN-OPPO-18) or the byte-3 push (Enco Air Lite, PN-OPPO-183, PN-OPPO-102), high-res `18` with
 // `hiRes` (Enco X2, PN-OPPO-187, PN-OPPO-101), auto answer with `autoAnswer` (Buds Wireless 6 ANC,
 // PN-OPPO-221, PN-OPPO-145) and the bass level with `bassEngine` (Buds Ace 3, PN-OPPO-244). A
@@ -166,7 +166,7 @@ fn a_setting_left_out_on_purpose_is_not_ported_yet() {
         oppo_unreadable(&mut s, &ReadError::NotConnected);
         s.oppo.unwrap()
     };
-    let not_ported = Some("not ported yet");
+    let not_ported = Some("not supported yet");
     let ace3 = reasons(dc_core::Brand::OnePlus, "Buds Ace 3");
     assert_eq!(reason(&ace3.game_mode), not_ported);
     assert_eq!(reason(&ace3.bass_level), not_ported);
@@ -441,4 +441,45 @@ fn a_snapshot_without_the_new_readings_loads_them_as_not_read_yet() {
     );
     assert_eq!(loaded.custom_eq, Reading::Error(ReadError::NotReadYet));
     assert_eq!(loaded.noise_control, readings.noise_control);
+}
+
+// The reasons are the guard's lists (docs/oppo-id-audit.md): derived-private, PN-OPPO-140 (Buds T500)
+// and PN-OPPO-8 (Nord Buds 3 Pro).
+#[test]
+fn a_change_that_is_not_made_has_its_reason() {
+    let t500 = model_by_product_id(0x06_7052).unwrap();
+    assert_eq!(
+        change_refusal(t500, OppoSetting::NoiseControl(NoiseMode::Off)),
+        Some("not confirmed on this model yet, so Device Center only shows it")
+    );
+    assert_eq!(
+        change_refusal(t500, OppoSetting::Switch(Feature::AutoAnswer, true)),
+        None,
+        "not on the model"
+    );
+    let nord = model_by_product_id(0x06_4414).unwrap();
+    assert!(change_refusal(nord, OppoSetting::Switch(Feature::GameMode, true)).is_some());
+    let preset = |id| OppoSetting::EqPreset(OppoEqPreset::Unknown(id));
+    // observed: ids 3 to 5 (the guard's PRESETS_BY_MODEL); 3 and 5 have names, so only 4 is chosen by
+    // its number
+    assert!(changes(nord, preset(4)));
+    assert_eq!(change_refusal(nord, preset(4)), None);
+    for id in [0, 2, 3, 5, 6] {
+        assert!(!changes(nord, preset(id)), "{id}");
+    }
+    let t01 = model_by_product_id(0x06_4412).unwrap();
+    assert!(!changes(t01, preset(1)));
+    assert!(change_refusal(t01, preset(1)).is_some());
+}
+
+// One reason covers the Buds Wireless 3 of `200005`; the Buds T200 Lite changes nothing either, for
+// a reason per setting. The Buds Air 3 Neo has nothing but its battery, the Enco Buds its gestures.
+#[test]
+fn which_models_have_something_to_show_and_to_change() {
+    assert!(changes_nothing(budslink_wireless3()));
+    let t200_lite = model_by_product_id(0x06_5052).unwrap();
+    assert!(reads_only(t200_lite) && !changes_nothing(t200_lite));
+    assert!(has_settings(t200_lite));
+    assert!(!has_settings(model_by_product_id(0x06_1812).unwrap()));
+    assert!(has_settings(model_by_product_id(0x06_2410).unwrap()));
 }

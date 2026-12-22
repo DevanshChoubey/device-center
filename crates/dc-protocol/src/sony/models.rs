@@ -1,7 +1,8 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyConfig.js, deviceConfigs/*.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The Sony model table: one entry per upstream `deviceConfigs/<model>.js`, in upstream order.
+//! The Sony model table: one entry per upstream `deviceConfigs/<model>.js`, in upstream order,
+//! then the models upstream does not have.
 //!
 //! Upstream matches with the first entry (in this order) whose modalias prefix is contained in
 //! the device modalias or whose name pattern matches the device name. The order is therefore
@@ -12,7 +13,7 @@ use dc_core::{DeviceClass, Part};
 use crate::model::{DualConnection, ModelEntry, NameRule, SonyCaps, TouchFunction};
 
 /// Number of Sony models in [`SONY_MODELS`].
-pub const SONY_MODEL_COUNT: usize = 23;
+pub const SONY_MODEL_COUNT: usize = 25;
 
 /// All supported Sony models, in upstream `SonyConfiguration` order.
 pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
@@ -364,6 +365,33 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ..SonyCaps::NONE
         },
     },
+    // observed: the name, modalias and v2 service of a real device (BudsLink issue 158);
+    // derived-upstream: deviceConfigs/WH-1000XM4C.js in that owner's fork, duckysilicon/BudsLink
+    // 61fb995. Not in upstream. Before the WH-1000XM4, whose name rule matches it too. No second
+    // source has its settings, so it is only read (docs/sony-id-audit.md).
+    ModelEntry {
+        name: "WH-1000XM4C",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp1020"),
+        name_rule: NameRule::Contains("WH-1000XM4C"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            wind_noise_reduction: true,
+            equalizer_ten_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false,
+            }),
+            read_only: true,
+            ..SonyCaps::NONE
+        },
+    },
     // derived-upstream: deviceConfigs/WH-1000XM4.js, c7d169b (advertises v1 upstream)
     ModelEntry {
         name: "WH-1000XM4",
@@ -436,6 +464,9 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 active_fix: true,
             }),
             nc_cycle: true,
+            // ours: two sources, docs/sony-id-audit.md
+            ten_band_writes: true,
+            adaptive_ambient_writes: true,
             ..SonyCaps::NONE
         },
     },
@@ -524,6 +555,32 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ambient_sound_control: true,
             equalizer_six_bands: true,
             voice_notifications: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // observed: mos9527/SonyHeadphonesClient tests/WF-LC900-2.0.3* (a real device, firmware 2.0.3)
+    // and docs/device-support/WF-LC900.md, commit 6d6296ad; not in upstream. No second source, so
+    // it is only read. The captured support list has no noise control, speak-to-chat, wear pause or
+    // automatic power off.
+    ModelEntry {
+        name: "LinkBuds Clip",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: None,
+        name_rule: NameRule::Contains("LinkBuds Clip"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            equalizer_ten_bands: true,
+            audio_upsampling: true,
+            voice_notifications: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false,
+            }),
+            // observed: the right side reported Playback (`f7 03 02 46 20`); the left one's 0x46
+            // is a function this app does not name.
+            touch_functions: &[TouchFunction::Playback],
+            read_only: true,
             ..SonyCaps::NONE
         },
     },

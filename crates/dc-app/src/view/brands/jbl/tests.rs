@@ -1,0 +1,262 @@
+//! The lines of the kit's states are the kit's own tests; these are what this page decides.
+//! Expected texts are the mock's (design/mock/brands/jbl.js) or dc-api's reasons as sentences.
+
+use dc_api::{AncState, GfpsReadings};
+use dc_core::{DeviceClass, DeviceId, LinkState, ReadError, Reading, WriteState};
+
+use super::*;
+use crate::view::fixtures::{at, live_at, now};
+
+fn read<T>(value: T) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value: WriteState::Confirmed(value),
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    }
+}
+
+fn no<T>(reason: &str) -> Reading<T> {
+    Reading::Unsupported {
+        reason: reason.to_owned(),
+    }
+}
+
+/// A device of `model` with every reading; what `model` lacks is taken away by the caller.
+fn device(model: &'static str, class: DeviceClass) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes([6; 16]),
+        Some("Train Cans".to_owned()),
+        Some(model),
+        Some(class),
+    );
+    s.link = LinkState::Connected {
+        since: at("2026-11-25T14:00:00Z"),
+    };
+    s.jbl = Some(JblReadings {
+        noise_control: read(NoiseMode::NoiseCancelling),
+        noise_cancelling_level: read(6),
+        equalizer: read(Equalizer::Bass),
+        spatial_sound: read(SpatialSound::Music),
+        low_volume_equalizer: read(false),
+        link_refused: None,
+    });
+    s
+}
+
+fn drawn(s: &DeviceSnapshot) -> (Vec<Group>, String) {
+    match page(s, &Writes::new(), &now()) {
+        Some(Page::Groups { groups, footnote }) => (groups, footnote.unwrap_or_default()),
+        other => panic!("not groups: {other:?}"),
+    }
+}
+
+fn titles(groups: &[Group]) -> Vec<(&str, Vec<&str>)> {
+    groups
+        .iter()
+        .map(|g| {
+            let rows = g
+                .rows
+                .iter()
+                .map(|r| match r {
+                    Row::ModeStrip(_) => "strip",
+                    Row::Choice(c) => c.title.as_str(),
+                    Row::Switch(s) => s.title.as_str(),
+                    Row::Slider(s) => s.title.as_str(),
+                    Row::Value(v) => v.title.as_str(),
+                    Row::Reason(text) => text.as_str(),
+                })
+                .collect();
+            (g.title.as_str(), rows)
+        })
+        .collect()
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with what a control writes, which is an `Option`"
+)]
+fn set(setting: JblSetting) -> Option<Setting> {
+    Some(Setting::Jbl(setting))
+}
+
+#[test]
+fn a_device_without_jbl_readings_has_no_page() {
+    let mut s = device("JBL Live 770NC", DeviceClass::Headphones);
+    s.jbl = None;
+    assert_eq!(page(&s, &Writes::new(), &now()), None);
+}
+
+#[test]
+fn the_live_770nc_has_its_modes_and_sounds() {
+    let mut s = device("JBL Live 770NC", DeviceClass::Headphones);
+    s.jbl.as_mut().unwrap().noise_cancelling_level = no("this setting is not verified");
+    let (groups, note) = drawn(&s);
+    assert_eq!(
+        titles(&groups),
+        [
+            ("Noise control", vec!["strip"]),
+            (
+                "Sound",
+                vec!["Equalizer", "Spatial sound", "Low-volume equalizer"]
+            )
+        ]
+    );
+    assert_eq!(
+        note,
+        "Every setting shows what the headphones last confirmed."
+    );
+    let Row::ModeStrip(strip) = &groups[0].rows[0] else {
+        panic!("no strip");
+    };
+    let labels: Vec<_> = strip.block.buttons.iter().map(|b| b.label).collect();
+    assert_eq!(
+        labels,
+        ["Noise Cancelling", "Ambient Aware", "TalkThru", "Off"]
+    );
+    assert_eq!(strip.write(0), None, "it is on");
+    assert_eq!(
+        strip.write(2),
+        set(JblSetting::NoiseControl(NoiseMode::TalkThru))
+    );
+    assert_eq!(
+        strip.write(3),
+        set(JblSetting::NoiseControl(NoiseMode::Off))
+    );
+    let [Row::Choice(eq), Row::Choice(spatial), Row::Switch(low)] = groups[1].rows.as_slice()
+    else {
+        panic!("{:?}", groups[1].rows);
+    };
+    let presets: Vec<_> = eq.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(
+        presets,
+        ["Jazz", "Vocal", "Bass", "Club", "Studio", "Extreme bass"]
+    );
+    assert!(eq.options[2].on);
+    assert_eq!(eq.write(3), set(JblSetting::Equalizer(Equalizer::Club)));
+    assert_eq!(
+        spatial.write(0),
+        set(JblSetting::SpatialSound(SpatialSound::Off))
+    );
+    assert_eq!(low.write(), set(JblSetting::LowVolumeEqualizer(true)));
+}
+
+// A curve of the maker's app, or none, is said and selects no preset.
+#[test]
+fn a_curve_that_is_no_preset_selects_none() {
+    let mut s = device("JBL Live 770NC", DeviceClass::Headphones);
+    s.jbl.as_mut().unwrap().equalizer = read(Equalizer::Custom);
+    let (groups, _) = drawn(&s);
+    let Row::Choice(eq) = &groups[1].rows[0] else {
+        panic!("no choice");
+    };
+    assert!(eq.options.iter().all(|o| !o.on));
+    assert_eq!(eq.notes, ["Equalizer: Custom. No option is selected."]);
+}
+
+#[test]
+fn earbuds_have_the_level_as_a_slider() {
+    let mut s = device("JBL Tune Flex 2", DeviceClass::Earbuds);
+    let j = s.jbl.as_mut().unwrap();
+    j.spatial_sound = no("x");
+    j.low_volume_equalizer = no("x");
+    let (groups, _) = drawn(&s);
+    let Row::Slider(level) = &groups[0].rows[1] else {
+        panic!("no slider");
+    };
+    assert_eq!((level.words.as_str(), level.position()), ("6 of 7", 5));
+    assert_eq!(level.write(0), set(JblSetting::NoiseCancellingLevel(1)));
+    assert_eq!(titles(&groups)[1], ("Sound", vec!["Equalizer"]));
+}
+
+#[test]
+fn a_mode_that_is_not_verified_is_no_segment_and_is_named() {
+    let mut s = device("JBL Wave Buds 2", DeviceClass::Earbuds);
+    let j = s.jbl.as_mut().unwrap();
+    j.noise_cancelling_level = no("x");
+    j.equalizer = no("x");
+    j.spatial_sound = no("x");
+    j.low_volume_equalizer = no("x");
+    j.noise_control = read(NoiseMode::Off);
+    let (groups, _) = drawn(&s);
+    assert_eq!(
+        titles(&groups),
+        [(
+            "Noise control",
+            vec![
+                "strip",
+                "Switching noise control off is not confirmed on this model yet."
+            ]
+        )]
+    );
+    let Row::ModeStrip(strip) = &groups[0].rows[0] else {
+        panic!("no strip");
+    };
+    assert_eq!(strip.block.buttons.len(), 3);
+    assert!(strip.block.buttons.iter().all(|b| !b.on));
+}
+
+#[test]
+fn a_model_that_is_only_read_has_no_control() {
+    let mut s = device("JBL TUNE BUDS", DeviceClass::Earbuds);
+    let j = s.jbl.as_mut().unwrap();
+    j.noise_cancelling_level = no("x");
+    j.equalizer = no("x");
+    j.spatial_sound = no("x");
+    j.low_volume_equalizer = no("x");
+    j.noise_control = read(NoiseMode::TalkThru);
+    let (groups, note) = drawn(&s);
+    let [Row::Value(v)] = groups[0].rows.as_slice() else {
+        panic!("{:?}", groups[0].rows);
+    };
+    assert_eq!(v.value.as_deref(), Some("TalkThru"));
+    assert_eq!(
+        note,
+        "Device Center only shows the settings of this model. Change them in the JBL Headphones app."
+    );
+}
+
+const NO_LINK: &str = "no JBL control link was found; close the JBL app on your phone, then \
+                       reconnect the device to try again";
+const NO_LINK_LINE: &str = "No JBL control link was found; close the JBL app on your phone, then \
+                            reconnect the device to try again.";
+
+fn without_link(s: &mut DeviceSnapshot) {
+    s.jbl = Some(JblReadings {
+        noise_control: no(NO_LINK),
+        noise_cancelling_level: no(NO_LINK),
+        equalizer: no(NO_LINK),
+        spatial_sound: no(NO_LINK),
+        low_volume_equalizer: no(NO_LINK),
+        link_refused: Some(NO_LINK.to_owned()),
+    });
+}
+
+#[test]
+fn a_device_read_over_fast_pair_has_that_page_and_the_reason() {
+    let mut s = device("JBL Wave Buds 2", DeviceClass::Earbuds);
+    without_link(&mut s);
+    s.gfps = Some(GfpsReadings {
+        noise_control: read(AncState::Off),
+        noise_modes: Reading::Error(ReadError::NoReply),
+        noise_modes_now: Reading::Error(ReadError::NoReply),
+        model_id: Reading::Error(ReadError::NotReported),
+    });
+    let (groups, note) = drawn(&s);
+    assert_eq!(note, fastpair::NOTHING_TO_CHANGE);
+    let titles = titles(&groups);
+    assert_eq!(titles[1].0, "Google Fast Pair");
+    assert_eq!(titles[2], ("JBL controls", vec![NO_LINK_LINE]));
+}
+
+#[test]
+fn a_device_with_neither_link_says_why_in_the_row() {
+    let mut s = device("JBL Live 770NC", DeviceClass::Headphones);
+    without_link(&mut s);
+    let (groups, _) = drawn(&s);
+    let [Row::Value(v)] = groups[0].rows.as_slice() else {
+        panic!("{:?}", groups[0].rows);
+    };
+    assert_eq!(
+        (v.value.as_deref(), v.sub.as_deref()),
+        (None, Some(NO_LINK_LINE))
+    );
+}

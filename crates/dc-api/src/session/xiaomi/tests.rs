@@ -24,6 +24,9 @@ use crate::session::COMMAND_CAPACITY;
 use crate::xiaomi::{EqPreset, FAMILY_LABEL, GestureAction, NoiseControl, Side, XiaomiSetting};
 use crate::{Setting, WriteOutcome};
 
+mod repeats;
+mod reports;
+
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
 /// The challenge of the capture.
@@ -55,6 +58,15 @@ const SETTINGS: &str = "in fe dc ba 04 f3 00 19 00 03 0e 00 02 04 08 08 01 01 01
                         05 03 00 07 00 03 00 2f 00 ef";
 const BATTERY: &str = "in fe dc ba c7 0e 00 06 03 04 00 64 c6 64 ef";
 
+/// Our answer to [`BATTERY`], [`PUSH_BASS`] and [`PUSH_TRANSPARENCY`]: the report's number and nothing else.
+/// provenance: derived-doc: Sam11112222/xiaomi-buds-watch-control
+/// app/src/test/java/ProtocolSelfTest.java:57 (`FEDCBA040E00020003EF`, from the official app's log with a
+/// Redmi Buds 8 Pro), c4f9e0f; derived-upstream: BudsLink redmiBudsSocket.js:213, :226, a7fce99. Read
+/// 2026-12-21.
+const BATTERY_TAKEN: &str = "out fe dc ba 04 0e 00 02 00 03 ef";
+const PUSH_BASS_TAKEN: &str = "out fe dc ba 04 f4 00 02 00 09 ef";
+const PUSH_TRANSPARENCY_TAKEN: &str = "out fe dc ba 04 f4 00 02 00 4e ef";
+
 const SET_BASS: &str = "out fe dc ba c4 f2 00 05 04 03 00 07 05 ef";
 const ACK: &str = "in fe dc ba 04 f2 00 02 00 04 ef";
 const REFUSED: &str = "in fe dc ba 04 f2 00 02 01 04 ef";
@@ -66,6 +78,8 @@ const EQ_BASS_AGAIN: &str = "in fe dc ba 04 f3 00 06 00 06 03 00 07 05 ef";
 /// An answer numbered as the settings read: it answers that, not the read-back.
 const EQ_BASS_LATE: &str = "in fe dc ba 04 f3 00 06 00 03 03 00 07 05 ef";
 const PUSH_BASS: &str = "in fe dc ba c7 f4 00 05 09 03 00 07 05 ef";
+/// [`PUSH_BASS`] with the preset of [`EQ_STANDARD`].
+const PUSH_STANDARD: &str = "in fe dc ba c7 f4 00 05 09 03 00 07 00 ef";
 const SET_DOUBLE_LEFT_NEXT: &str = "out fe dc ba c4 f2 00 07 04 05 00 02 01 03 ff ef";
 const ASK_GESTURES: &str = "out fe dc ba c4 f3 00 03 05 00 02 ef";
 const GESTURES_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 03 01 02 03 02 03 \
@@ -73,19 +87,43 @@ const GESTURES_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 
 
 /// A target info reply with status `01`.
 const INFO_REFUSED: &str = "in fe dc ba 04 02 00 02 01 02 ef";
-/// Target info of other models, with BudsLink's ids (`deviceConfigs/RedmiBuds6Pro.js`,
-/// `RedmiBuds6.js`) and one in no table; the other attributes are those of frame 293.
+/// Target info of other models, with BudsLink's ids (`deviceConfigs/RedmiBuds5.js`,
+/// `XiaomiBuds4.js`, `RedmiBuds6Lite.js`, `RedmiBuds6Pro.js`), one of the vendor's list (a headphone,
+/// 20720) and one in no table; the other attributes are those of frame 293.
+const INFO_5: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 6a 04 07 e4 \
+                      ff 64 ef";
+const INFO_BUDS_4: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 44 04 07 \
+                           e4 ff 64 ef";
+const INFO_6_LITE: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 8b 04 07 \
+                           e4 ff 64 ef";
 const INFO_6_PRO: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 9d 04 07 \
                           e4 ff 64 ef";
-const INFO_6: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 9f 04 07 e4 \
-                      ff 64 ef";
+const INFO_HEADPHONES: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 f0 \
+                               04 07 e4 ff 64 ef";
 const INFO_UNKNOWN: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 5f ff 04 \
                             07 e4 ff 64 ef";
-/// The settings read of a Redmi Buds 6 Pro: equalizer preset, noise control, low latency.
-const READ_6_PRO: &str = "out fe dc ba c4 f3 00 07 03 00 07 00 0b 00 2f ef";
-/// Standard; noise cancelling; low latency off.
-const SETTINGS_6_PRO: &str = "in fe dc ba 04 f3 00 0f 00 03 03 00 07 00 04 00 0b 01 00 03 00 2f \
-                              00 ef";
+/// The settings read of a Redmi Buds 5 and 6 Lite: gestures, equalizer preset, noise control.
+const READ_NOISE: &str = "out fe dc ba c4 f3 00 07 03 00 02 00 07 00 0b ef";
+/// The gestures of [`SETTINGS`]; Standard; noise cancelling.
+const SETTINGS_NOISE: &str = "in fe dc ba 04 f3 00 1a 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
+                              04 05 03 00 07 00 04 00 0b 01 00 ef";
+/// The settings read of a Redmi Buds 6 Pro: the four, noise control before low latency.
+const READ_6_PRO: &str = "out fe dc ba c4 f3 00 09 03 00 02 00 07 00 0b 00 2f ef";
+const SETTINGS_6_PRO: &str = "in fe dc ba 04 f3 00 1e 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
+                              04 05 03 00 07 00 04 00 0b 01 00 03 00 2f 00 ef";
+
+// Switching a Redmi Buds 6 Lite to transparency. derived-doc: the order and layouts are muirbil/Komimi
+// docs/PROTOCOL.md:164-167 (a real Redmi Buds 6 Lite: the report comes before the answer), e1ffbd3,
+// read 2026-12-21; the refusal is the status a Redmi Buds 3 Pro gave
+// janKonicek/RedmiBuds3Pro_controller (src/frame.rs:252), b6497dc. The numbers are ours.
+const SET_TRANSPARENCY: &str = "out fe dc ba c4 08 00 04 04 02 04 02 ef";
+const PUSH_TRANSPARENCY: &str = "in fe dc ba c7 f4 00 06 4e 04 00 0b 02 03 ef";
+const NOISE_ACK: &str = "in fe dc ba 04 08 00 02 00 04 ef";
+const NOISE_REFUSED: &str = "in fe dc ba 04 08 00 02 09 04 ef";
+const ASK_NOISE: &str = "out fe dc ba c4 f3 00 03 05 00 0b ef";
+const NOISE_TRANSPARENCY: &str = "in fe dc ba 04 f3 00 07 00 05 04 00 0b 02 03 ef";
+const NOISE_STILL_ON: &str = "in fe dc ba 04 f3 00 07 00 05 04 00 0b 01 00 ef";
+const ASK_NOISE_AGAIN: &str = "out fe dc ba c4 f3 00 03 06 00 0b ef";
 
 /// A refresh: target info and the settings again, numbered 4 and 5.
 const ASK_INFO_AGAIN: &str = "out fe dc ba c4 02 00 05 04 ff ff ff ff ef";
@@ -100,6 +138,8 @@ const ACK_6: &str = "in fe dc ba 04 f2 00 02 00 06 ef";
 const ASK_EQ_7: &str = "out fe dc ba c4 f3 00 03 07 00 07 ef";
 const EQ_BASS_7: &str = "in fe dc ba 04 f3 00 06 00 07 03 00 07 05 ef";
 
+const TRANSPARENCY: Setting =
+    Setting::Xiaomi(XiaomiSetting::NoiseControl(NoiseControl::Transparency));
 const BASS: Setting = Setting::Xiaomi(XiaomiSetting::EqPreset(EqPreset::Bass));
 
 type Outcome = Result<WriteOutcome, ApiError>;
@@ -208,7 +248,7 @@ fn confirmed<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
 
 #[tokio::test(start_paused = true)]
 async fn the_handshake_names_the_model_and_reads_its_settings() {
-    let e = connect(&initialised(&[(100, BATTERY)])).await;
+    let e = connect(&initialised(&[(100, BATTERY), (100, BATTERY_TAKEN)])).await;
     let s = e.state.borrow().clone();
     assert_eq!(s.model, Some("Redmi Buds 6 Play"));
     assert_eq!(s.firmware.value().map(String::as_str), Some("2.0.2.2"));
@@ -328,6 +368,20 @@ async fn earbuds_that_keep_the_old_preset_are_asked_again_and_not_believed() {
     });
     assert_eq!(outcome, NOT_CONFIRMED);
     e.check();
+    let failed = WriteState::NotConfirmed {
+        requested: EqPreset::Bass,
+        last_confirmed: EqPreset::Standard,
+    };
+    assert_eq!(e.eq().value(), Some(&failed));
+
+    // The old preset reported again does not hide that.
+    let mut again = lines.clone();
+    again.extend([(7000, PUSH_STANDARD), (7000, PUSH_BASS_TAKEN)]);
+    let e = connect(&again).await;
+    assert_eq!(e.set(BASS).await, NOT_CONFIRMED);
+    sleep(Duration::from_secs(5)).await;
+    assert_eq!(e.eq().value(), Some(&failed));
+    e.check();
 
     // The second answer has the change.
     let mut lines = lines;
@@ -363,7 +417,12 @@ async fn a_late_answer_to_an_earlier_question_does_not_confirm() {
 
 #[tokio::test(start_paused = true)]
 async fn a_report_before_the_acknowledgement_does_not_confirm_one_after_does() {
-    let e = connect(&initialised(&[(60, SET_BASS), (65, PUSH_BASS)])).await;
+    let e = connect(&initialised(&[
+        (60, SET_BASS),
+        (65, PUSH_BASS),
+        (65, PUSH_BASS_TAKEN),
+    ]))
+    .await;
     assert_eq!(e.set(BASS).await, NOT_CONFIRMED);
     e.check();
 
@@ -372,6 +431,7 @@ async fn a_report_before_the_acknowledgement_does_not_confirm_one_after_does() {
         (70, ACK),
         (70, ASK_EQ),
         (75, PUSH_BASS),
+        (75, PUSH_BASS_TAKEN),
     ]))
     .await;
     assert_eq!(e.set(BASS).await, CONFIRMED);
@@ -387,7 +447,7 @@ async fn a_report_before_the_acknowledgement_does_not_confirm_one_after_does() {
 
 #[tokio::test(start_paused = true)]
 async fn a_report_nobody_asked_for_is_shown_live() {
-    let e = connect(&initialised(&[(100, PUSH_BASS)])).await;
+    let e = connect(&initialised(&[(100, PUSH_BASS), (100, PUSH_BASS_TAKEN)])).await;
     sleep(Duration::from_millis(100)).await;
     assert!(matches!(
         e.eq(),
@@ -448,8 +508,9 @@ async fn what_is_not_sent() {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_is_changed_before_the_model_is_known() {
-    // The handshake only: the earbuds never send their target info.
-    let lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    // The handshake only: the earbuds never send their target info, however often they are asked.
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.extend(repeats::ALL);
     let e = connect(&lines).await;
     let unknown = ApiError::StateUnknown {
         feature: "model of the earbuds",
@@ -510,22 +571,21 @@ async fn when_the_link_ends_nothing_stays_current_or_waiting() {
 #[tokio::test(start_paused = true)]
 async fn a_read_only_model_reads_its_settings_and_changes_none() {
     let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
-    lines.extend([(10, INFO_6_PRO), (10, READ_6_PRO), (20, SETTINGS_6_PRO)]);
+    // The Redmi Buds 5: only the vendor's list says what it takes.
+    lines.extend([(10, INFO_5), (10, READ_NOISE), (20, SETTINGS_NOISE)]);
     // No change is sent: one would match no line.
     let e = connect(&lines).await;
     let s = e.state.borrow().clone();
-    assert_eq!(s.model, Some("Redmi Buds 6 Pro"));
+    assert_eq!(s.model, Some("Redmi Buds 5"));
     assert_eq!(s.settings, crate::SettingsSupport::CliOnly);
     let x = e.readings();
-    assert!(matches!(
-        x.noise_control,
-        Reading::Value {
-            value: NoiseControl::NoiseCancelling,
-            ..
-        }
-    ));
+    assert_eq!(
+        confirmed(&x.noise_control),
+        Some(&NoiseControl::NoiseCancelling)
+    );
     assert_eq!(confirmed(&x.eq_preset), Some(&EqPreset::Standard));
-    assert!(matches!(x.gestures, Reading::Unsupported { .. }));
+    assert_eq!(confirmed(&x.gestures).map(Vec::len), Some(4));
+    assert!(matches!(x.low_latency, Reading::Unsupported { .. }));
     let refused = e.set(BASS).await;
     assert!(
         matches!(refused, Err(ApiError::NotSupported { .. })),
@@ -536,17 +596,163 @@ async fn a_read_only_model_reads_its_settings_and_changes_none() {
         e.set(low_latency).await,
         Err(ApiError::NotSupported { .. })
     ));
+    assert!(matches!(
+        e.set(TRANSPARENCY).await,
+        Err(ApiError::NotSupported { .. })
+    ));
+    e.check();
+}
+
+/// The handshake, a Redmi Buds 6 Lite's target info and settings, then `more`.
+fn six_lite(more: &[(u32, &'static str)]) -> Lines {
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.extend([(10, INFO_6_LITE), (10, READ_NOISE), (20, SETTINGS_NOISE)]);
+    lines.extend_from_slice(more);
+    lines
+}
+
+fn noise(e: &Earbuds) -> Option<NoiseControl> {
+    e.readings().noise_control.value().map(|w| *w.shown())
+}
+
+#[tokio::test(start_paused = true)]
+async fn noise_control_is_switched_and_read_back() {
+    let e = connect(&six_lite(&[
+        (60, SET_TRANSPARENCY),
+        (70, PUSH_TRANSPARENCY),
+        (70, PUSH_TRANSPARENCY_TAKEN),
+        (80, NOISE_ACK),
+        (80, ASK_NOISE),
+        (90, NOISE_TRANSPARENCY),
+    ]))
+    .await;
+    assert_eq!(noise(&e), Some(NoiseControl::NoiseCancelling));
+    let (outcome, ()) = tokio::join!(e.set(TRANSPARENCY), async {
+        // Asked for, and not shown before the earbuds say so.
+        sleep(Duration::from_millis(5)).await;
+        assert_eq!(noise(&e), Some(NoiseControl::NoiseCancelling));
+        assert!(matches!(
+            e.readings().noise_control.value(),
+            Some(WriteState::Pending {
+                requested: NoiseControl::Transparency,
+                ..
+            })
+        ));
+    });
+    assert_eq!(outcome, CONFIRMED);
+    assert_eq!(noise(&e), Some(NoiseControl::Transparency));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_noise_control_change_the_earbuds_do_not_take() {
+    let e = connect(&six_lite(&[(60, SET_TRANSPARENCY), (70, NOISE_REFUSED)])).await;
+    assert!(matches!(
+        e.set(TRANSPARENCY).await,
+        Err(ApiError::Refused { .. })
+    ));
+    assert_eq!(noise(&e), Some(NoiseControl::NoiseCancelling));
+    e.check();
+
+    // Acknowledged, and still the old mode when read back.
+    let e = connect(&six_lite(&[
+        (60, SET_TRANSPARENCY),
+        (70, NOISE_ACK),
+        (70, ASK_NOISE),
+        (80, NOISE_STILL_ON),
+        (1080, ASK_NOISE_AGAIN),
+    ]))
+    .await;
+    assert_eq!(e.set(TRANSPARENCY).await, NOT_CONFIRMED);
+    assert_eq!(noise(&e), Some(NoiseControl::NoiseCancelling));
+    assert!(matches!(
+        e.readings().noise_control.value(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseControl::Transparency,
+            ..
+        })
+    ));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_takes_only_the_changes_two_sources_show() {
+    let gesture = |kind, action| {
+        Setting::Xiaomi(XiaomiSetting::Gesture {
+            kind,
+            side: Side::Left,
+            action,
+        })
+    };
+    let low_latency = Setting::Xiaomi(XiaomiSetting::LowLatency(true));
+    // No change is sent: one would match no line.
+    let e = connect(&six_lite(&[])).await;
+    for setting in [
+        low_latency,
+        gesture(GestureKind::Double, GestureAction::Next),
+    ] {
+        let refused = e.set(setting).await;
+        assert!(
+            matches!(refused, Err(ApiError::NotSupported { .. })),
+            "{refused:?}"
+        );
+    }
+    let boost = Setting::Xiaomi(XiaomiSetting::EqPreset(EqPreset::BoostVolume));
+    assert!(matches!(
+        e.set(boost).await,
+        Err(ApiError::InvalidValue { .. })
+    ));
+    let unknown = Setting::Xiaomi(XiaomiSetting::NoiseControl(NoiseControl::Unknown(3)));
+    assert!(matches!(
+        e.set(unknown).await,
+        Err(ApiError::InvalidValue { .. })
+    ));
+    e.check();
+
+    // The Redmi Buds 6 Pro takes taps, but not "none" for a double tap, nor touch and hold.
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.extend([(10, INFO_6_PRO), (10, READ_6_PRO), (20, SETTINGS_6_PRO)]);
+    let e = connect(&lines).await;
+    assert!(matches!(
+        e.set(gesture(GestureKind::Double, GestureAction::NoAction))
+            .await,
+        Err(ApiError::InvalidValue { .. })
+    ));
+    for setting in [
+        low_latency,
+        gesture(GestureKind::Hold, GestureAction::VolumeUp),
+    ] {
+        assert!(matches!(
+            e.set(setting).await,
+            Err(ApiError::NotSupported { .. })
+        ));
+    }
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn headphones_are_named_and_their_battery_is_not_guessed() {
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.extend([(10, INFO_HEADPHONES), (20, BATTERY), (20, BATTERY_TAKEN)]);
+    let e = connect(&lines).await;
+    let s = e.state.borrow().clone();
+    assert_eq!(s.model, Some("Redmi Headphones Neo"));
+    assert_eq!(s.settings, crate::SettingsSupport::ReadingsOnly);
+    assert_eq!(s.parts, [Part::Single]);
+    assert_eq!(s.battery.len(), 1);
+    assert!(matches!(s.battery[0].reading, Reading::Unsupported { .. }));
+    assert_eq!(s.firmware.value().map(String::as_str), Some("2.0.2.2"));
     e.check();
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_model_without_settings_is_asked_for_none() {
     let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
-    lines.push((10, INFO_6));
+    lines.push((10, INFO_BUDS_4));
     let e = connect(&lines).await;
     sleep(Duration::from_secs(6)).await;
     let s = e.state.borrow().clone();
-    assert_eq!(s.model, Some("Redmi Buds 6"));
+    assert_eq!(s.model, Some("Xiaomi Buds 4"));
     assert_eq!(s.settings, crate::SettingsSupport::ReadingsOnly);
     assert_eq!(s.firmware.value().map(String::as_str), Some("2.0.2.2"));
     let x = e.readings();
@@ -624,6 +830,7 @@ async fn a_snapshot_and_its_settings_survive_json() {
     for setting in [
         BASS,
         Setting::Xiaomi(XiaomiSetting::LowLatency(true)),
+        TRANSPARENCY,
         gesture,
     ] {
         let json = serde_json::to_string(&setting).unwrap();

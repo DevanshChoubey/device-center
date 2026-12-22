@@ -8,7 +8,9 @@
 //! - [`super::frame::encode`] refuses a command id that is on [`NEVER_SENT`] or not on [`SENT_IDS`].
 //! - [`super::message::Request::frame`], the only way the session builds a frame, also refuses a
 //!   feature that is turned off on the connected model ([`OFF_ON_MODEL`], [`OFF_PRESETS`]), and a
-//!   write whose bytes are not checked there ([`WRITES_BY_MODEL`]).
+//!   write whose bytes are not checked there ([`WRITES_BY_MODEL`]). It also refuses a read whose
+//!   reply is not checked there ([`READS_BY_MODEL`]) and everything but the common reads on a
+//!   model that is only recognised ([`EXTRA_MODELS`]).
 //!
 //! Both fail closed. A Nothing command is one 16-bit id, but the bytes after it differ by model,
 //! so an id two sources agree on can still be wrong for a model: that is what the per-model lists
@@ -16,13 +18,17 @@
 
 use thiserror::Error;
 
-use super::message::Request;
-use super::models::{EqPreset, NothingModel};
+use super::custom_eq::Bands;
+use super::message::{Request, kind};
+use super::models::{EXTRA_MODELS, EqPreset, NothingModel};
 use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, OFF_ON_MODEL, OFF_PRESETS, SENT_IDS, WRITES_BY_MODEL};
+pub use lists::{
+    NEVER_SENT, OFF_ON_MODEL, OFF_PRESETS, ONE_BYTE, READS_BY_MODEL, SENT_IDS, WRITES_BY_MODEL,
+    WRITES_OFF,
+};
 
 /// One command id we deliberately send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +73,12 @@ pub enum Feature {
     Spatial,
     /// Multipoint (dual connection).
     Multipoint,
+    /// The custom equalizer curve.
+    CustomEq,
+    /// What each press does.
+    Gestures,
+    /// The list of paired devices.
+    PairedDevices,
 }
 
 /// A feature turned off on one model.
@@ -103,6 +115,32 @@ pub struct WriteByModel {
     /// The command id.
     pub id: u16,
     /// The model ids it may be sent to.
+    pub models: &'static [u16],
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user on every other model.
+    pub reason: &'static str,
+}
+
+/// A write that is off on one model. The setting is still read there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteOff {
+    /// The model id.
+    pub model: u16,
+    /// The command id.
+    pub id: u16,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// A feature whose reply is checked on some models only: neither read nor written on the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadByModel {
+    /// The feature.
+    pub feature: Feature,
+    /// The model ids it is read on.
     pub models: &'static [u16],
     /// What the sources say, for the audit.
     pub others: &'static str,
@@ -166,6 +204,60 @@ pub fn off(model: &NothingModel, feature: Feature) -> Option<&'static str> {
         .iter()
         .find(|o| o.model == model.id && o.feature == feature)
         .map(|o| o.reason)
+        .or_else(|| unchecked(model, feature))
+}
+
+/// Why `feature` is not supported on `model` yet, if no source shows it there. Unlike a row of
+/// [`OFF_ON_MODEL`] this is not a dispute: nobody has looked.
+#[must_use]
+pub fn unchecked(model: &NothingModel, feature: Feature) -> Option<&'static str> {
+    if EXTRA_MODELS.iter().any(|m| m.id == model.id) {
+        return Some(lists::NEW_MODEL);
+    }
+    READS_BY_MODEL
+        .iter()
+        .find(|r| r.feature == feature && !r.models.contains(&model.id))
+        .map(|r| r.reason)
+}
+
+/// Whether `model` takes the command `id` with its first byte alone, where others take two.
+pub(super) fn one_byte(model: &NothingModel, id: u16) -> bool {
+    ONE_BYTE.contains(&(model.id, id))
+}
+
+/// Why the values of a write are not checked on `model`, if they are not.
+fn value_off(model: &NothingModel, request: Request) -> Option<&'static str> {
+    let fits = match request {
+        Request::SetCustomEq { curve, bands } => {
+            curve.in_range() && Bands::of(model.id) == Some(bands)
+        }
+        Request::SetGesture(write) => write.fits(model.id),
+        Request::SetAnc(raw) => model.noise.mode(raw).is_some(),
+        Request::Protocol
+        | Request::ProtocolSet
+        | Request::Model
+        | Request::Battery
+        | Request::Firmware
+        | Request::Anc
+        | Request::PersonalizedAnc
+        | Request::Eq { .. }
+        | Request::Bass
+        | Request::Latency
+        | Request::InEar
+        | Request::Spatial
+        | Request::Dual
+        | Request::CustomEq
+        | Request::Gestures
+        | Request::PairedDevices
+        | Request::SetPersonalizedAnc(_)
+        | Request::SetEq { .. }
+        | Request::SetBass { .. }
+        | Request::SetLatency(_)
+        | Request::SetInEar(_)
+        | Request::SetSpatial(_)
+        | Request::SetDual(_) => true,
+    };
+    (!fits).then_some(lists::VALUE_OFF)
 }
 
 /// Why `preset` is neither written nor shown on `model`, if it is not.
@@ -183,25 +275,42 @@ fn write_off(model: &NothingModel, id: u16) -> Option<&'static str> {
         .iter()
         .find(|w| w.id == id && !w.models.contains(&model.id))
         .map(|w| w.reason)
+        .or_else(|| {
+            WRITES_OFF
+                .iter()
+                .find(|w| w.id == id && w.model == model.id)
+                .map(|w| w.reason)
+        })
+}
+
+/// Whether the sources disagree on what the enhanced bass level byte means on `model`: no level may
+/// be shown there. They agree on the byte before it, on or off.
+#[must_use]
+pub fn bass_level_disputed(model: &NothingModel) -> bool {
+    WRITES_OFF
+        .iter()
+        .any(|w| w.model == model.id && w.id == kind::BASS_SET)
 }
 
 /// Why `feature` can be read but not changed on `model`, if its write is not checked there.
 #[must_use]
 pub fn read_only(model: &NothingModel, feature: Feature) -> Option<&'static str> {
     let write = match feature {
-        Feature::Eq => Request::SetEq {
-            listening_mode: model.caps.eq_listening_mode_type,
-            raw: 0,
-        },
-        Feature::Latency => Request::SetLatency(true),
+        Feature::Eq if model.caps.eq_listening_mode_type => kind::LISTENING_MODE_SET,
+        Feature::Eq => kind::EQ_SET,
+        Feature::Latency => kind::LATENCY_SET,
+        Feature::Bass => kind::BASS_SET,
+        Feature::CustomEq => kind::CUSTOM_EQ_SET,
+        Feature::Gestures => kind::GESTURES_SET,
         Feature::Noise
         | Feature::PersonalizedAnc
-        | Feature::Bass
         | Feature::InEar
         | Feature::Spatial
-        | Feature::Multipoint => return None,
+        | Feature::Multipoint
+        // A list, not a setting.
+        | Feature::PairedDevices => return None,
     };
-    write_off(model, write.kind())
+    write_off(model, write)
 }
 
 /// The feature a request reads or writes; `None` for one every model answers alike.
@@ -220,6 +329,9 @@ fn feature(request: Request) -> Option<Feature> {
         Request::InEar | Request::SetInEar(_) => Some(Feature::InEar),
         Request::Spatial | Request::SetSpatial(_) => Some(Feature::Spatial),
         Request::Dual | Request::SetDual(_) => Some(Feature::Multipoint),
+        Request::CustomEq | Request::SetCustomEq { .. } => Some(Feature::CustomEq),
+        Request::Gestures | Request::SetGesture(_) => Some(Feature::Gestures),
+        Request::PairedDevices => Some(Feature::PairedDevices),
     }
 }
 
@@ -243,6 +355,7 @@ pub fn check_request(request: Request, model: Option<&NothingModel>) -> Result<(
     match off(model, feature)
         .or_else(|| write_off(model, id))
         .or_else(|| preset.and_then(|p| preset_off(model, p)))
+        .or_else(|| value_off(model, request))
     {
         Some(reason) => Err(Refusal::Disabled { reason }),
         None => Ok(()),

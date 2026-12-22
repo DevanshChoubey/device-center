@@ -7,6 +7,8 @@ use super::states::{model_of, state, state_frame};
 const A3004: &str = include_str!("a3004_05.08.txt");
 const A3028: &str = include_str!("a3028_04.33.txt");
 const A3028_LONGER: &str = include_str!("a3028_05.19.txt");
+const A3028_SHORTER: &str = include_str!("a3028_03.50.txt");
+const A3029: &str = include_str!("a3029_03.50.txt");
 const A3062: &str = include_str!("a3062_03.37.txt");
 const D1402: &str = include_str!("d1402_02.59.txt");
 const D1402_OLDER: &str = include_str!("d1402_01.59.txt");
@@ -43,7 +45,7 @@ fn every_code_is_recognised_as_headphones() {
 
 /// The headphones with a published capture.
 pub(super) fn captured_headphones() -> Vec<&'static SoundcoreModel> {
-    [0xb_3028, 0xb_3004, 0xb_3062, 0xd_1402]
+    [0xb_3028, 0xb_3029, 0xb_3004, 0xb_3062, 0xd_1402]
         .map(headphones)
         .to_vec()
 }
@@ -95,6 +97,51 @@ fn the_life_q30_states() {
         assert_exact_length(model, capture);
     }
     assert_eq!(model.unported, []);
+}
+
+// provenance: not observed: captures/a3028_03.50.txt, rebuilt from a summary of a user's log: 4 of 5, not charging, and no automatic power off, as the
+// state ends after the serial number.
+#[test]
+fn the_life_q30_state_of_older_firmware() {
+    let model = headphones(0xb_3028);
+    assert_eq!(state_frame(A3028_SHORTER).body.len(), 60);
+    let s = state(model, A3028_SHORTER);
+    assert_one_part(&s);
+    assert_eq!((s.left, s.left_charging), (4, Some(0)));
+    assert_eq!(s.firmware_left.as_deref(), Ok("03.50"));
+    assert_eq!(s.auto_power_off, None);
+    assert_exact_length(model, A3028_SHORTER);
+}
+
+// observed, second hand: captures/a3029_03.50.txt; the user's bytes in the order of OpenSCQ30 a3028/packets/state_update_packet.rs:56-67, which
+// it uses for this model (device_model.rs:98), b9d2bab. The report itself gives the firmware, 03.50. The state ends after the serial number.
+#[test]
+fn the_life_tune_state() {
+    let model = headphones(0xb_3029);
+    assert_eq!((model.battery_offset, model.battery_max), (0, 5));
+    assert_eq!(state_frame(A3029).body.len(), 60);
+    let s = state(model, A3029);
+    assert_one_part(&s);
+    assert_eq!((s.left, s.left_charging), (5, Some(0)));
+    assert_eq!(s.firmware_left.as_deref(), Ok("03.50"));
+    assert_eq!((s.cycle, s.ldac, s.dual_enabled), (None, None, None));
+    assert_eq!((s.flags, s.volume_limit), (vec![], None));
+    assert_eq!(s.auto_power_off, None);
+    assert!(model.unported(Feature::AutoPowerOff).is_some());
+    assert_exact_length(model, A3029);
+    // neither model is read as the other. provenance: a3028_03.50.txt, rebuilt from a summary, so a Life Q30 can send 60 bytes too
+    // and the code in the serial number tells them apart
+    let q30 = headphones(0xb_3028);
+    assert_eq!(
+        decode(&state_frame(A3028), model),
+        Ok(Message::StateLayoutNotPorted { len: 67 })
+    );
+    for (row, capture) in [(model, A3028_SHORTER), (q30, A3029)] {
+        assert_eq!(
+            decode(&state_frame(capture), row),
+            Ok(Message::StateOfAnotherModel)
+        );
+    }
 }
 
 // observed, second hand: captures/a3004_05.08.txt; the level, the firmware and the equalizer preset of the report in the

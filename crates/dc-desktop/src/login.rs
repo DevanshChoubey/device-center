@@ -216,12 +216,18 @@ pub struct LoginEnv {
     pub xdg_config_home: Option<std::ffi::OsString>,
     /// `$HOME` (Linux, macOS).
     pub home: Option<std::ffi::OsString>,
+    /// Whether the app runs in a Flatpak sandbox ([`crate::sandbox::in_flatpak`]).
+    pub sandboxed: bool,
 }
 
 /// This system's way to open at login: an XDG autostart entry (Linux), the `Run` key (Windows),
-/// a `LaunchAgent` (macOS). `None` when the program or the folder is not known.
+/// a `LaunchAgent` (macOS). `None` when the program or the folder is not known, and in a Flatpak
+/// sandbox: its autostart folder is its own, so the desktop would never read the entry.
 #[must_use]
 pub fn for_this_system(env: &LoginEnv) -> Option<Box<dyn LoginItem>> {
+    if env.sandboxed {
+        return None;
+    }
     let program = env.program.clone()?;
     #[cfg(windows)]
     {

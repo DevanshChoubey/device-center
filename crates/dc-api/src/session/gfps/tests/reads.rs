@@ -40,6 +40,11 @@ async fn buds_init_reads_everything() {
         confirmed(AncState::NoiseCancelling, snapshot_at(60))
     );
     assert_eq!(g.noise_modes, value(ALL_MODES.to_vec(), snapshot_at(60)));
+    // settable byte e8: all four are accepted now
+    assert_eq!(
+        g.noise_modes_now,
+        value(ALL_MODES.to_vec(), snapshot_at(60))
+    );
     assert_eq!(s.firmware, value("1.2.3".to_owned(), live_at(80)));
     assert_eq!(g.model_id, value(0x00aa_bbcc, live_at(20)));
 }
@@ -73,6 +78,7 @@ async fn headphones_single_battery_and_no_anc_reply() {
         .await;
     let g = s.gfps.as_ref().unwrap();
     assert_eq!(g.noise_modes, error(ReadError::NoReply));
+    assert_eq!(g.noise_modes_now, error(ReadError::NoReply));
     // the battery that was read stays
     assert_eq!(s.battery[0].reading, value(battery(82, true), live_at(25)));
 }
@@ -301,6 +307,7 @@ async fn drop_makes_everything_stale() {
     let g = s.gfps.as_ref().unwrap();
     assert_eq!(g.noise_control, confirmed(AncState::NoiseCancelling, stale));
     assert_eq!(g.noise_modes, value(ALL_MODES.to_vec(), stale));
+    assert_eq!(g.noise_modes_now, value(ALL_MODES.to_vec(), stale));
     assert_eq!(g.model_id, value(0x00aa_bbcc, stale));
     assert_eq!(s.firmware, value("1.2.3".to_owned(), stale));
 }
@@ -374,5 +381,26 @@ async fn only_a_device_with_noise_control_has_settings() {
         h.at(10_000).await;
         assert_eq!(h.state.borrow().settings, settings);
         h.close().await;
+    }
+}
+
+// The GET follows the battery, so its 5 s end later than the link's first 5 s; after a battery
+// that came too late the noise control is awaited again.
+#[tokio::test(start_paused = true)]
+async fn the_noise_control_is_awaited_for_5_s_after_a_late_battery() {
+    let battery = frame_hex(0x03, 0x03, &[0xd2]);
+    let text = format!("# provenance: derived-upstream\n6000 in {battery}\n6001 out {OUT_GET}\n");
+    let h = start(&text, None).await;
+    let noise = |s: &DeviceSnapshot| s.gfps.as_ref().unwrap().noise_control.clone();
+    for (at, awaited, reading) in [
+        (4_900, true, ReadError::NotReadYet),
+        (5_500, false, ReadError::NoReply),
+        (10_500, true, ReadError::NotReadYet),
+        (11_500, false, ReadError::NoReply),
+    ] {
+        h.at(at).await;
+        let s = h.state.borrow().clone();
+        assert_eq!(s.awaiting_first_read, awaited, "at {at}");
+        assert_eq!(noise(&s), error(reading), "at {at}");
     }
 }

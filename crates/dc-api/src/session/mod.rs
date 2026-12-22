@@ -19,6 +19,9 @@ pub(crate) mod cambridge;
 pub(crate) mod edifier;
 pub(crate) mod galaxy;
 pub(crate) mod gfps;
+pub(crate) mod huawei;
+pub(crate) mod jabra;
+pub(crate) mod jbl;
 pub(crate) mod nothing;
 pub(crate) mod oppo;
 pub(crate) mod pixel;
@@ -26,6 +29,7 @@ pub(crate) mod reading;
 pub(crate) mod sennheiser;
 pub(crate) mod sony_v1;
 pub(crate) mod soundcore;
+pub(crate) mod vivo;
 pub(crate) mod watchdog;
 pub(crate) mod xiaomi;
 

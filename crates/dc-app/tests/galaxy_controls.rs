@@ -45,12 +45,17 @@ fn state(variant: &str) -> Rig {
 fn labels(side: &dc_app::view::galaxy::controls::TouchSide) -> Vec<&'static str> {
     match &side.body {
         TouchBody::Options { options, .. } => options.iter().map(|o| o.label).collect(),
-        TouchBody::Missing(_) => Vec::new(),
+        TouchBody::Missing(_) | TouchBody::Shown(_) => Vec::new(),
     }
 }
 
 fn set(off: bool, ambient: bool, anc: bool) -> CycleSet {
-    CycleSet { off, ambient, anc }
+    CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    }
 }
 
 // derived-doc: design/mock/index.html:933, :1074 (`TL`, `tOpts`).
@@ -496,7 +501,7 @@ fn touch_pending_rings_both_earbuds() {
             .filter(|o| o.pending)
             .map(|o| o.label)
             .collect::<Vec<_>>(),
-        TouchBody::Missing(_) => Vec::new(),
+        TouchBody::Missing(_) | TouchBody::Shown(_) => Vec::new(),
     };
     assert_eq!(ringed(0), vec!["Other (left action)"]);
     assert_eq!(ringed(1), vec!["Noise control"]);
@@ -812,7 +817,8 @@ fn a_single_old_reading_on_a_live_link_is_marked_on_its_galaxy_page() {
             | SubPage::Battery
             | SubPage::Microphone
             | SubPage::Connection
-            | SubPage::SonyTouch => continue,
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch => continue,
         }
         assert!(
             marked(&painted_galaxy(&rig, &device, page)),

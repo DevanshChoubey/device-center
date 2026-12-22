@@ -23,8 +23,8 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::answer::NOT_NOW;
 use super::{Ghost, OWED_FORGET, REPLY_TIMEOUT, Session, Stop};
+use crate::gfps_gate::{NOISE_CONTROL, NOT_NOW, feature_of};
 use crate::gfps_snapshot::GfpsReadings;
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, GfpsSetting, Setting, WriteOutcome};
@@ -35,8 +35,6 @@ const FEATURE_SONY: &str = "Sony headphone settings";
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
 /// The feature named when a Fast Pair session is asked for a setting of any other brand.
 const FEATURE_OTHER: &str = "settings of another brand";
-/// The feature in [`ApiError::StateUnknown`] (it sits inside a sentence).
-const NOISE_CONTROL: &str = "noise control";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -84,17 +82,6 @@ impl PendingWrite {
     /// The state asked for.
     pub(super) fn requested(&self) -> AncState {
         self.requested
-    }
-}
-
-/// What `target` is called when the device does not list it.
-fn feature_of(target: AncState) -> &'static str {
-    match target {
-        AncState::Off => "noise control off",
-        AncState::Transparency => "transparency mode",
-        AncState::Adaptive => "adaptive noise control",
-        AncState::NoiseCancelling => "noise cancelling",
-        AncState::Unknown(_) => "this noise control state",
     }
 }
 
@@ -221,6 +208,7 @@ impl Session {
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -249,12 +237,16 @@ impl Session {
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
-            | Setting::Edifier(_) => {
+            | Setting::Edifier(_)
+            | Setting::Vivo(_)
+            | Setting::Huawei(_)
+            | Setting::Jabra(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: MODEL_LABEL,
                 });
             }
+            Setting::Jbl(_) => return Err(crate::jbl::NOT_ON_FAST_PAIR),
         };
         let last = self.last_anc.ok_or(ApiError::StateUnknown {
             feature: NOISE_CONTROL,

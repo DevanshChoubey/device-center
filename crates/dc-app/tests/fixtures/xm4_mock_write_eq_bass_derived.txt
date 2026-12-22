@@ -7,7 +7,7 @@
 # frames: frames computed by hand from the upstream framing algorithm (sonySocketBase.js _encodeSonyMessage: 3e, type, seq, length as 4 bytes, payload, checksum = sum of type to payload mod 256, 3c; _encodeAck: seq = 1 - seq) with a small independent script that does not use our encoder; every changed frame's checksum is recomputed; the script first reproduced all frames of xm4_settings_hosts_derived.txt exactly. Device and host sequence numbers alternate 0/1 over their data frames in line order; an ack carries 1 - the sequence of the frame it acks.
 # source: starts from crates/dc-api/tests/fixtures/xm4_settings_hosts_derived.txt (the init exchange; DSEE off there, auto power off when taken off, speak-to-chat off, two paired hosts with made-up addresses 02:00:00:aa:00:01 and :02), with the equalizer reply, the noise-control reply, the DSEE reply and the host list changed to the mock's values
 # note: times are milliseconds from the link's open; the init exchange ends at 260 ms. The rig clock starts at 14:28:00Z when the link opens, so t = 1000 ms is 14:28:01. Battery pushes are NTFY frames (opcode 0x13).
-# variant: write_eq_bass: Clear Bass (index 0) is set to 10 at t = 1000 ms, the other five bands as the base has them, under the current preset Custom1; the device confirms in the read-back 450 ms later
+# variant: write_eq_bass: Clear Bass (index 0) is set to 10 at t = 1000 ms, the other five bands as the base has them, with no preset named; the device confirms, as Manual (a0), in the read-back 450 ms later
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 03 01 00 40 50 3c
@@ -39,7 +39,7 @@
 140 out 3e 01 01 00 00 00 00 02 3c
 150 in 3e 01 00 00 00 00 00 01 3c
 150 out 3e 0c 00 00 00 00 02 f6 03 07 3c
-160 in 3e 0c 01 00 00 00 04 e7 01 00 01 fa 3c
+160 in 3e 0c 01 00 00 00 04 e7 02 00 01 fb 3c
 160 out 3e 01 00 00 00 00 00 01 3c
 170 in 3e 01 01 00 00 00 00 02 3c
 170 out 3e 0c 01 00 00 00 02 f6 04 09 3c
@@ -62,11 +62,11 @@
 260 out 3e 01 01 00 00 00 00 02 3c
 360 in 3e 0c 01 00 00 00 04 13 00 48 00 6c 3c
 360 out 3e 01 00 00 00 00 00 01 3c
-1000 out 3e 0c 01 00 00 00 0a 58 01 a1 06 14 0c 0d 0a 09 0b 62 3c
+1000 out 3e 0c 01 00 00 00 0a 58 01 ff 06 14 0c 0d 0a 09 0b c0 3c
 1010 in 3e 01 00 00 00 00 00 01 3c
 1010 out 3e 0c 00 00 00 00 02 56 01 65 3c
 1020 in 3e 01 01 00 00 00 00 02 3c
-1450 in 3e 0c 00 00 00 00 0a 57 01 a1 06 14 0c 0d 0a 09 0b 60 3c
+1450 in 3e 0c 00 00 00 00 0a 57 01 a0 06 14 0c 0d 0a 09 0b 5f 3c
 1450 out 3e 01 01 00 00 00 00 02 3c
 61450 out 3e 0c 01 00 00 00 02 10 00 1f 3c
 61450 in 3e 01 00 00 00 00 00 01 3c

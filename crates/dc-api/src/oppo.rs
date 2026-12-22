@@ -13,19 +13,23 @@
 //!
 //! This module is the only place a front end imports OPPO types from (`dc_api::oppo`).
 
-use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::guard::write_off;
+use dc_core::{LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::oppo::bitmap::Capabilities;
+use dc_protocol::oppo::guard::{
+    CAPS_NOT_READ, every_change_off, set_eq_preset, write_off, write_off_on_link,
+};
 use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
 pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
 pub use dc_protocol::oppo::hosts::{Host, HostState};
 pub use dc_protocol::oppo::models::{
-    AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
-    model_by_product_id, unconfirmed_models,
+    AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, SPEAKER_NOT_SUPPORTED,
+    Speaker, model_by_label, model_by_product_id, speaker_by_label, unconfirmed_models,
 };
 
 use crate::DeviceSnapshot;
+use crate::find_sound::FindSound;
 use crate::session::reading::time_out;
 
 /// The readings only OPPO-family earbuds have. Battery, parts and firmware are in the generic
@@ -82,6 +86,25 @@ pub struct OppoReadings {
     /// snapshot saved before the id was kept.
     #[serde(default)]
     pub product_id: Option<u32>,
+    /// What the capabilities read on this link say about the switches that wait for them (game mode,
+    /// 3D audio and dual connection, where the model's row leaves it to the link). Empty until they are read, and
+    /// again once the link ends: another link's say nothing. Read it with [`switch_refusal`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link_switches: Vec<LinkSwitch>,
+    /// The find-my-earbuds sound this app started. Not a reading: the earbuds report no ringing
+    /// state, so it only says what was sent and what they answered. Kept when the link ends, as
+    /// they may go on ringing.
+    #[serde(default)]
+    pub find: FindSound,
+}
+
+/// Whether the earbuds' capabilities, read on this link, let a switch be changed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LinkSwitch {
+    /// The switch.
+    pub feature: Feature,
+    /// Why a change is refused on this link; `None` where it is sent.
+    pub refused: Option<String>,
 }
 
 /// An OPPO-family setting a front end can ask the device to change. One variant per writable
@@ -112,7 +135,8 @@ pub enum OppoSetting {
 }
 
 /// What find my earbuds does. The command has no side byte, so both buds always ring together
-/// (derived-private: PN-OPPO-420).
+/// (derived-private: PN-OPPO-420). Also the action of
+/// [`GalaxySetting::Find`](crate::GalaxySetting::Find), which rings both earbuds too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FindAction {
     /// Both buds start playing a tone.
@@ -174,7 +198,8 @@ impl CustomCurve {
 /// Why a custom equalizer curve is never changed: no owner's confirmation names custom curves (the
 /// confirmations name the equalizer, and their test only selects presets), and saving a curve also
 /// selects it, which one source denies (`docs/oppo-id-audit.md`, "Custom equalizer").
-pub const CUSTOM_EQ_NOT_NAMED: &str = "no owner confirmation names custom equalizer curves on these earbuds, so this app only reads them";
+pub const CUSTOM_EQ_NOT_NAMED: &str =
+    "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why the custom equalizer is not read on a link whose command bitmap does not list it (bit 34).
 /// The next link reads it again where its bitmap allows.
@@ -415,38 +440,75 @@ pub fn model(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     model_of(s)
 }
 
+/// The speaker a snapshot names, set once the product id has been read: recognised, and nothing of it
+/// is read or changed ([`SPEAKER_NOT_SUPPORTED`]). `None` for every model of the table.
+#[must_use]
+pub fn speaker_of(s: &DeviceSnapshot) -> Option<&'static Speaker> {
+    s.oppo.as_ref()?;
+    speaker_by_label(s.brand?, s.model?)
+}
+
+/// The request that changes `setting` on `model`; `None` where the model does not have it, does not
+/// list the value, or it is never written (a custom curve, `CUSTOM_EQ_NOT_NAMED`). A gesture's names
+/// one button: the guard's checks do not depend on which.
+fn request_of(model: &OppoModel, setting: OppoSetting) -> Option<Request> {
+    match setting {
+        OppoSetting::NoiseControl(mode) => {
+            Some(Request::SetNoiseControl(model.noise_of(mode)?.set))
+        }
+        OppoSetting::EqPreset(preset) => Some(set_eq_preset(model, model.preset_id(preset)?)),
+        OppoSetting::BassLevel(level) => model.bass_level.then_some(Request::SetBassLevel(level)),
+        OppoSetting::Switch(feature, on) => model
+            .has(feature)
+            .then_some(Request::SetFeatureSwitch(feature, on)),
+        OppoSetting::Find(action) => Some(Request::Find(action == FindAction::Start)),
+        OppoSetting::Gesture(side, gesture, action) => {
+            gesture_request(model, side, gesture, action, 0b10)
+        }
+        OppoSetting::CustomEq(_) => None,
+    }
+}
+
 /// Whether this app sends `setting` to `model`: the model has it, and it is not on the protocol's
 /// list of changes not made (`docs/oppo-id-audit.md`), whose reason `dcx` shows and a write is
-/// refused with. A front end asks this rather than reading the reason. The value itself is not
-/// checked against the readings (a write still needs a current one).
+/// refused with. [`change_refusal`] gives that reason. The value itself is not checked against the
+/// readings (a write still needs a current one).
 #[must_use]
 pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
-    let request = match setting {
-        OppoSetting::NoiseControl(mode) => match model.noise_of(mode) {
-            Some(bytes) => Request::SetNoiseControl(bytes.set),
-            None => return false,
-        },
-        OppoSetting::EqPreset(preset) => match model.preset_id(preset) {
-            Some(id) => Request::SetEqPreset(id),
-            None => return false,
-        },
-        OppoSetting::BassLevel(level) if model.bass_level => Request::SetBassLevel(level),
-        OppoSetting::Switch(feature, on) if model.has(feature) => {
-            Request::SetFeatureSwitch(feature, on)
-        }
-        OppoSetting::Find(action) => Request::Find(action == FindAction::Start),
-        OppoSetting::Gesture(side, gesture, action) => {
-            // The guard also refuses a function byte it does not send (voice assistant).
-            return gesture_request(model, side, gesture, action, 0b10)
-                .is_some_and(|r| write_off(model, &r).is_none() && r.encode(0).is_ok());
-        }
-        // A bass level or a switch the model does not have, and a custom curve: none is ever
-        // written (`CUSTOM_EQ_NOT_NAMED`).
-        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) | OppoSetting::CustomEq(_) => {
-            return false;
-        }
+    let Some(request) = request_of(model, setting) else {
+        return false;
     };
-    write_off(model, &request).is_none()
+    // The guard also refuses a function byte it does not send (voice assistant).
+    let sent = !matches!(setting, OppoSetting::Gesture(..)) || request.encode(0).is_ok();
+    sent && write_off(model, &request).is_none()
+}
+
+/// Why this app only reads `setting` on `model`, as a sentence without its capital and full stop.
+/// `None` where it changes it, and where the model does not have it.
+#[must_use]
+pub fn change_refusal(model: &OppoModel, setting: OppoSetting) -> Option<&'static str> {
+    write_off(model, &request_of(model, setting)?)
+}
+
+/// Whether one reason covers every setting of `model` (the Buds Wireless 3 of `200005`): nothing
+/// shows how the model confirms a change. [`reads_only`] is also true for a model whose settings
+/// each have a reason of their own.
+#[must_use]
+pub fn changes_nothing(model: &OppoModel) -> bool {
+    every_change_off(model).is_some()
+}
+
+/// Whether `model` has anything besides its battery and firmware to show: a setting this app reads,
+/// an equalizer whose presets it cannot name yet, or gestures.
+#[must_use]
+pub fn has_settings(model: &OppoModel) -> bool {
+    !model.noise.is_empty()
+        || !model.eq_presets.is_empty()
+        || model.eq_not_ported()
+        || model.bass_level
+        || model.has_custom_eq()
+        || Feature::ALL.into_iter().any(|f| model.has(f))
+        || (model.gestures().is_some() && !model.gestures_not_ported())
 }
 
 /// Why this app does not ring `model` (find my earbuds), or `None` where an owner line names it.
@@ -461,6 +523,56 @@ pub fn find_refusal(model: &OppoModel) -> Option<&'static str> {
 pub fn changes_switch(model: &OppoModel, feature: Feature) -> bool {
     changes(model, OppoSetting::Switch(feature, true))
         && changes(model, OppoSetting::Switch(feature, false))
+}
+
+/// Why `feature` cannot be changed on `model` now, as a sentence without its capital and full stop,
+/// or `None` where a change is accepted. Game mode, 3D audio and dual connection of the models whose row leaves
+/// them to the link follow the capabilities read on it ([`OppoReadings::link_switches`]), by the check the
+/// session makes again before it sends; every other switch is as [`changes_switch`] says: the
+/// hearing profile keeps the answer it has with no link.
+#[must_use]
+pub fn switch_refusal(s: &DeviceSnapshot, model: &OppoModel, feature: Feature) -> Option<String> {
+    if changes_switch(model, feature) {
+        return None;
+    }
+    let linked = matches!(s.link, LinkState::Connected { .. });
+    let on_link = s
+        .oppo
+        .as_ref()
+        .filter(|_| linked)
+        .and_then(|o| o.link_switches.iter().find(|l| l.feature == feature));
+    if let Some(found) = on_link {
+        return found.refused.clone();
+    }
+    let why = [true, false]
+        .into_iter()
+        .find_map(|on| change_refusal(model, OppoSetting::Switch(feature, on)));
+    Some(why.unwrap_or(NOT_ON_MODEL).to_owned())
+}
+
+/// What `caps`, the capabilities read on a link, say about each switch of `model` that waits for
+/// them; none while they are not read.
+pub(crate) fn link_switches(model: &OppoModel, caps: Option<&Capabilities>) -> Vec<LinkSwitch> {
+    let Some(caps) = caps else {
+        return Vec::new();
+    };
+    let off = |feature, caps: Option<&Capabilities>| {
+        [true, false]
+            .into_iter()
+            .find_map(|on| write_off_on_link(model, &Request::SetFeatureSwitch(feature, on), caps))
+    };
+    [
+        Feature::GameMode,
+        Feature::SpatialAudio,
+        Feature::DualConnection,
+    ]
+    .into_iter()
+    .filter(|f| model.has(*f) && off(*f, None) == Some(CAPS_NOT_READ))
+    .map(|feature| LinkSwitch {
+        feature,
+        refused: off(feature, Some(caps)).map(str::to_owned),
+    })
+    .collect()
 }
 
 /// Whether this app changes `side`'s `gesture` on `model` to any action. `false` where it only reads
@@ -483,7 +595,7 @@ pub fn offered(model: &OppoModel, gesture: Gesture) -> Vec<GestureAction> {
 }
 
 /// Whether this app only reads every setting of `model` the app's page shows (the Buds Wireless 3):
-/// no change of any of them is sent to it. Gestures are not counted: the page does not show them
+/// no change of any of them is sent to it. Gestures are not counted: they have a page of their own
 /// ([`changes_gesture`] says whether they are changed).
 #[must_use]
 pub fn reads_only(model: &OppoModel) -> bool {
@@ -499,6 +611,9 @@ pub fn reads_only(model: &OppoModel) -> bool {
     let switch = model.features.iter().any(|f| changes_switch(model, *f));
     !(noise || eq || bass || switch)
 }
+
+/// Why a switch the model does not have is not changed.
+const NOT_ON_MODEL: &str = "these earbuds do not have it";
 
 fn error<T>(why: &ReadError) -> Reading<T> {
     Reading::Error(why.clone())
@@ -525,7 +640,7 @@ pub(crate) const GESTURES_NOT_LISTED: &str =
 /// Why a setting the source lists for a model, and this app leaves out on purpose, is neither read
 /// nor changed ([`OppoModel::switch_not_ported`], [`OppoModel::bass_level_not_ported`]). It is not
 /// called missing: the source says the model has it (rule A1).
-pub(crate) const NOT_PORTED: &str = "not ported yet";
+pub(crate) const NOT_PORTED: &str = "not supported yet";
 
 /// `Unsupported` as not ported where `out` says the model's setting is left out on purpose, else
 /// as [`gate_by`].
@@ -545,7 +660,7 @@ fn not_ported_or<T>(
 
 /// Why the equalizer of a model whose presets have no name of ours yet is neither read nor
 /// changed. It is not called missing: the model has one (rule A1).
-pub(crate) const EQ_NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
+pub(crate) const EQ_NOT_PORTED: &str = "this model's equalizer presets are not supported yet";
 
 /// The equalizer reading of a model: `error`, `Unsupported` as not ported where the model has an
 /// equalizer with no preset of ours, or as not on the model.
@@ -616,11 +731,13 @@ impl OppoReadings {
                 },
             }),
             product_id: model.map(|m| m.product_id),
+            link_switches: Vec::new(),
+            find: FindSound::Quiet,
         }
     }
 
-    /// Every reading `Unsupported` for `reason`: the earbuds named a model that is not in the
-    /// table, so nothing here can be read or written.
+    /// Every reading `Unsupported` for `reason`: the device named a model that is not in the
+    /// table (or a speaker, which has a name and no row), so nothing here can be read or written.
     pub(crate) fn unrecognised(reason: &str) -> Self {
         let no = || reason.to_owned();
         Self {
@@ -641,6 +758,8 @@ impl OppoReadings {
             hosts: Reading::Unsupported { reason: no() },
             gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
+            link_switches: Vec::new(),
+            find: FindSound::Quiet,
         }
     }
 
@@ -692,6 +811,7 @@ impl OppoReadings {
         self.hosts = hosts.make_stale(since);
         self.gestures
             .each_mut(|_, _, reading| stale(reading, since, end_writes));
+        self.link_switches.clear();
     }
 }
 
@@ -701,6 +821,7 @@ impl OppoReadings {
 /// reading carries `why`.
 fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
     let model = model_of(s);
+    let speaker = speaker_of(s).is_some();
     fill_sony_fields(s, model);
     s.parts = parts(model);
     s.battery = s
@@ -712,13 +833,29 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
         })
         .collect();
     s.firmware = error(why);
-    s.oppo = Some(OppoReadings::for_model(model, why));
+    let readings = if speaker {
+        // Still true with no link: these are not failed reads.
+        OppoReadings::unrecognised(SPEAKER_NOT_SUPPORTED)
+    } else {
+        OppoReadings::for_model(model, why)
+    };
+    put_readings(s, readings);
+}
+
+/// Gives the snapshot these readings. The earbuds may go on ringing whatever is read from them, so
+/// what is known of their sound stays.
+pub(crate) fn put_readings(s: &mut DeviceSnapshot, readings: OppoReadings) {
+    let find = s.oppo.as_ref().map_or_default(|o| o.find);
+    s.oppo = Some(OppoReadings { find, ..readings });
 }
 
 /// The Sony-only fields of an OPPO-family device: `Unsupported`, naming the model (or the family
 /// while the model is not known).
 pub(crate) fn fill_sony_fields(s: &mut DeviceSnapshot, model: Option<&OppoModel>) {
-    let name = model.map_or_else(|| FAMILY_LABEL.to_owned(), OppoModel::label);
+    let name = model
+        .map(OppoModel::label)
+        .or_else(|| speaker_of(s).map(|speaker| speaker.label.to_owned()))
+        .unwrap_or_else(|| FAMILY_LABEL.to_owned());
     let not_available = || format!("not available on {name}");
     s.listening = Reading::Unsupported {
         reason: not_available(),

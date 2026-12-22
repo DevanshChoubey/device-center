@@ -8,6 +8,7 @@ use crate::galaxy::messages::Field::{NotInLayout, NotInRevision, OutOfRange, Pre
 use crate::galaxy::messages::{Message, Request, decode};
 use crate::galaxy::models::GALAXY_MODELS;
 
+mod observed;
 mod recorded;
 
 fn model(id: GalaxyModelId) -> &'static GalaxyModel {
@@ -174,7 +175,7 @@ fn buds_fe_charging_is_byte_43_at_any_revision() {
 
 // BudsLink reads the charging byte of the Buds3 and later at 42 (`:675-677`); PairFree at 43
 // (`readBuds4`, and its Buds Core note). They disagree, so it is not read; the Pro, Live, Buds+
-// and Buds have none.
+// and Buds have none. The Buds4 Pro's is read: recordings show it at 43 (`tests/observed.rs`).
 #[test]
 fn charging_is_not_read_where_sources_disagree_or_there_is_no_byte() {
     for m in &GALAXY_MODELS {
@@ -184,7 +185,10 @@ fn charging_is_not_read_where_sources_disagree_or_there_is_no_byte() {
         let s = extended(m, &p);
         let reads = matches!(
             m.id,
-            GalaxyModelId::Buds2 | GalaxyModelId::Buds2Pro | GalaxyModelId::BudsFe
+            GalaxyModelId::Buds2
+                | GalaxyModelId::Buds2Pro
+                | GalaxyModelId::BudsFe
+                | GalaxyModelId::Buds4Pro
         );
         assert_eq!(matches!(s.charging, Present(_)), reads, "{}", m.name);
         if !reads {
@@ -421,16 +425,17 @@ fn legacy_touch_bytes_come_in_two_lengths() {
 }
 
 // BudsLink reads the cycle byte in the new order when the model has adaptive noise control and
-// PairFree when the model is a Buds3 or newer: the models where both read the old order are the
-// only ones read.
+// PairFree when the model is a Buds3 or newer: the models where both read the old order are read
+// so. The newer order is read where a recording or every source has it: the Buds3 Pro, Buds4 and
+// Buds4 Pro (`new_cycle_order_settled`; not read at all until 2026-12-21).
 #[test]
-fn noise_cycle_is_read_only_where_both_sources_give_the_old_order() {
+fn noise_cycle_is_read_only_where_its_order_is_settled() {
     for m in GALAXY_MODELS
         .iter()
         .filter(|m| m.caps.noise_control && !m.caps.legacy_header)
     {
         let mut p = zeros(20, 64);
-        p[21] = 0x25; // right: off, anc; left: ambient
+        p[21] = 0x25; // old order: right off, anc; left ambient. New: right ambient, off; left adaptive
         let got = extended(m, &p).noise_cycle;
         let reads = matches!(
             m.id,
@@ -446,12 +451,39 @@ fn noise_cycle_is_read_only_where_both_sources_give_the_old_order() {
                     left: CycleSet {
                         off: false,
                         ambient: true,
-                        anc: false
+                        anc: false,
+                        adaptive: false,
                     },
                     right: CycleSet {
                         off: true,
                         ambient: false,
-                        anc: true
+                        anc: true,
+                        adaptive: false,
+                    },
+                }),
+                "{}",
+                m.name
+            );
+        } else if matches!(
+            m.id,
+            GalaxyModelId::Buds3Pro | GalaxyModelId::Buds4 | GalaxyModelId::Buds4Pro
+        ) {
+            // provenance: derived-upstream: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:468-479
+            // (9896f5e), BudsLink galaxyBudsSocket.js:385-393 (a7fce99).
+            assert_eq!(
+                got,
+                Present(NoiseCycle {
+                    left: CycleSet {
+                        off: false,
+                        ambient: false,
+                        anc: false,
+                        adaptive: true,
+                    },
+                    right: CycleSet {
+                        off: true,
+                        ambient: true,
+                        anc: false,
+                        adaptive: false,
                     },
                 }),
                 "{}",
@@ -488,7 +520,8 @@ fn features_the_model_lacks_are_not_in_its_layout() {
     let buds2 = extended(model(GalaxyModelId::Buds2), &zeros(20, 64));
     assert_eq!(buds2.detect_conversations, NotInLayout);
     assert_eq!(buds2.conversation_timeout, NotInLayout);
-    assert_eq!(buds2.ambient_level, NotInLayout);
+    // provenance: observed, galaxy/captures/buds2_ambient_level.txt: the Buds2 has the level.
+    assert_eq!(buds2.ambient_level, Present(0));
     assert_eq!(buds2.anc_level, NotInLayout);
     let pro = extended(model(GalaxyModelId::BudsPro), &zeros(20, 64));
     assert_eq!(pro.charging, NotInLayout);
@@ -499,6 +532,45 @@ fn features_the_model_lacks_are_not_in_its_layout() {
     assert_eq!(buds3.sidetone, NotInLayout);
     assert_eq!(buds3.detect_conversations, NotInLayout);
     assert!(matches!(buds3.stereo_balance, Present(0)));
+}
+
+// derived-doc: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:299 (Buds+, byte 10) and :340 (Buds
+// Live and later, byte 8), commit 9896f5e; PairFree docs/samsung/PROTOCOL.md:414 (the same places,
+// read from Samsung's own apps), commit 0ebba78. The 2019 Buds have the ambient type in byte 8 and no
+// such switch in either source.
+#[test]
+fn the_low_latency_switch_is_byte_10_on_the_plus_and_byte_8_later() {
+    for m in &GALAXY_MODELS {
+        let at = match m.id {
+            GalaxyModelId::Buds => {
+                let ones = vec![1; 64];
+                assert_eq!(extended(m, &ones).low_latency, NotInLayout, "{}", m.name);
+                continue;
+            }
+            GalaxyModelId::BudsPlus => 10,
+            GalaxyModelId::BudsLive
+            | GalaxyModelId::BudsPro
+            | GalaxyModelId::Buds2
+            | GalaxyModelId::Buds2Pro
+            | GalaxyModelId::BudsFe
+            | GalaxyModelId::Buds3
+            | GalaxyModelId::Buds3Pro
+            | GalaxyModelId::Buds3Fe
+            | GalaxyModelId::BudsCore
+            | GalaxyModelId::Buds4
+            | GalaxyModelId::Buds4Pro => 8,
+        };
+        // No revision gate: revision 1 carries it too.
+        let mut p = zeros(1, 64);
+        assert_eq!(extended(m, &p).low_latency, Present(false), "{}", m.name);
+        p[at] = 1;
+        assert_eq!(extended(m, &p).low_latency, Present(true), "{}", m.name);
+        p[at] = 2;
+        let odd = extended(m, &p).low_latency;
+        assert_eq!(odd, OutOfRange { raw: 2 }, "{}", m.name);
+        let short = extended(m, &p[..at]).low_latency;
+        assert_eq!(short, Field::Absent, "{}", m.name);
+    }
 }
 
 // ---- 0x60 ----

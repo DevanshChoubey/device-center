@@ -15,6 +15,7 @@ use dc_core::{Brand, LinkState, ReadError, Reading};
 use crate::view::add::TagKind;
 use crate::view::device::{display_name, model_label};
 use crate::view::skeleton::reading_in_flight;
+use crate::view::sony_touch::HELD;
 use crate::view::time::Now;
 
 /// The group's title, and the title of its one row when there is no list.
@@ -31,6 +32,8 @@ pub const NOT_ON_MODEL: &str = "Device Center does not read the list on this mod
 pub const UNNAMED: &str = "Unnamed device";
 /// `devices`: the group's footnote under a list.
 pub const NOTE: &str = "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.";
+/// [`NOTE`] of earbuds.
+pub const NOTE_EARBUDS: &str = "The list comes from the earbuds. Device Center only reads it. Connect or disconnect the others from those devices.";
 /// A host playing audio to the device.
 pub const PLAYING: &str = "Playing";
 /// A host connected to the device.
@@ -143,7 +146,13 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Apple
             | Brand::Edifier
             | Brand::Oppo
-            | Brand::Dizo,
+            | Brand::Dizo
+            | Brand::Vivo
+            | Brand::Iqoo
+            | Brand::Huawei
+            | Brand::Honor
+            | Brand::Jbl
+            | Brand::Jabra,
         ) => DevicesGroup::NotOnModel(format!(
             "Device Center cannot change this on {}.",
             model_label(device)
@@ -203,6 +212,10 @@ fn hosts(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
                 DevicesGroup::Dash(format!("{name} did not answer."))
             }
             ReadError::ControlChannelBusy => DevicesGroup::Dash(BUSY.to_owned()),
+            ReadError::HeldBySystem => DevicesGroup::Dash(HELD.to_owned()),
+            ReadError::ConnectionRefused => {
+                DevicesGroup::Dash(format!("{name} refused the connection."))
+            }
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 DevicesGroup::Dash(format!("{name} sent a list Device Center could not read."))
             }

@@ -138,7 +138,7 @@ fn read_at(s: &DeviceSnapshot, at: Freshness) -> bool {
 }
 
 /// Why a part of noise control is shown and not changed.
-const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so this app only shows it";
+const ONE_SOURCE: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// The settings [`read_session`] tries on every model: each kind of command and each part of noise control.
 const TRIED: [SoundcoreSetting; 13] = [
@@ -164,8 +164,8 @@ const TRIED: [SoundcoreSetting; 13] = [
 /// What each model answers to [`TRIED`], written out here. `None` is a setting it takes, which `recorded.rs` writes and confirms.
 fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiError> {
     use SoundcoreSetting as S;
-    const NO_COMMAND: &str = "this app has no command for this setting of this model that two independent sources confirm";
-    // the recordings (a3959_01.65.txt, a3936_06.43.txt) have 01 87 on the P30i and 02 86 on the Space A40
+    const NO_COMMAND: &str = "not confirmed on this model yet, so Device Center only shows it";
+    // the recording (a3936_06.43.txt) has 02 86 on the Space A40
     const NOT_YET: &str = "this app does not read or change this setting on this model yet";
     let lacks = |feature| {
         Some(ApiError::FeatureNotOnModel {
@@ -175,10 +175,12 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
     };
     let reason = match (model.name, setting) {
         ("Space A40", S::Flag(Flag::TouchTone | Flag::GamingMode, _))
-        | ("P30i / R50i NC", S::Flag(Flag::TouchTone | Flag::SurroundSound, _)) => return None,
-        ("Space A40", S::Flag(Flag::SurroundSound, _))
-        | ("P30i / R50i NC", S::Flag(Flag::GamingMode, _)) => NOT_YET,
-        // what its reading says (`the_low_battery_prompt_is_refused_for_the_reason_it_is_not_shown`)
+        | (
+            "P30i / R50i NC",
+            S::Flag(Flag::TouchTone | Flag::SurroundSound | Flag::GamingMode, _),
+        ) => return None,
+        ("Space A40", S::Flag(Flag::SurroundSound, _)) => NOT_YET,
+        // what its reading says on firmware 01.64 (`the_low_battery_prompt_is_refused_for_the_reason_it_is_not_shown`)
         ("P30i / R50i NC", S::Flag(Flag::LowBatteryPrompt, _)) => {
             "it is not known which firmware of this model has this setting"
         }
@@ -186,15 +188,12 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Space A40" | "P30i / R50i NC" | "Q20i", S::Flag(..)) => return lacks("setting"),
         ("Space A40", S::AutoPowerOff(_) | S::NoiseCycle(_)) => NO_COMMAND,
         ("Space A40", S::Transport(_)) => return lacks("transport mode"),
-        // two sources have the command, which this app does not build
+        // the state these tests read, a3936_05.33.txt, has 0 where the recorded earbuds have ff (`recorded.rs` has their writes)
         ("Space A40", S::EqPreset(_) | S::EqCustom(_)) => {
-            "this app cannot write the equalizer of this model yet, only show it"
+            "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
+             their equalizer: that could damage a hearing profile"
         }
         ("Space A40", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
-        ("P30i / R50i NC", S::AutoPowerOff(_)) => {
-            "sources disagree on how automatic power off is turned off on this model, so this app only \
-             sets a time"
-        }
         ("P30i / R50i NC", S::Transparency(_)) => {
             return lacks("transparency mode");
         }
@@ -206,7 +205,11 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Q20i", S::AutoPowerOff(_)) => return lacks("auto power off"),
         ("Q20i", S::NoiseCycle(_)) => return lacks("noise control cycle"),
         ("P30i / R50i NC" | "Q20i", _) => return None,
-        _ => "this app only shows this model: it cannot change its settings yet",
+        // two sources have the mode for these, and no recording of a write (docs/soundcore-id-audit.md)
+        ("Liberty 4" | "Life Q30 / Q30", _) => {
+            "the noise control mode is the only setting of this model that this app changes yet"
+        }
+        _ => "Device Center only shows the settings of this model",
     };
     Some(ApiError::NotSupported { reason })
 }
@@ -368,7 +371,7 @@ async fn a_state_of_another_length_keeps_the_reasons() {
     let s = h
         .until("the state", |s| unsupported(&s.firmware).is_some())
         .await;
-    let layout = "this firmware's status layout is not ported (150 bytes, expected 143)";
+    let layout = "this firmware's status layout is not supported yet (150 bytes, expected 143)";
     assert_eq!(unsupported(&s.firmware), Some(layout));
     assert_eq!(
         part_battery(&s, Part::Left).and_then(unsupported),
@@ -684,7 +687,7 @@ fn a_state_without_a_firmware_version_says_where_it_is() {
     assert_eq!(s.firmware, before);
     assert_eq!(
         part_battery(&s, Part::Right).and_then(unsupported),
-        Some("this firmware's status layout is not ported (40 bytes, expected 36)")
+        Some("this firmware's status layout is not supported yet (40 bytes, expected 36)")
     );
 }
 

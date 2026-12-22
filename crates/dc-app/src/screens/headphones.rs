@@ -26,12 +26,12 @@ use crate::theme::size::{
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME, STATUS_LINE};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    Scope, art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    Scope, art_of, batteries as battery_views, can_write, display_name, fresh_line, link_view,
     model_label, settings_notice,
 };
 use crate::view::headphones::{
     DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, about_more_rows, footnote as footnote_text,
-    hero_is_off, hero_tone, link_banner, more_rows, offers_disconnect, touch_more_rows,
+    hero_is_off, hero_tone, link_banner, more_rows, offers_disconnect, sony_v2_more_rows,
 };
 use crate::view::labels::{ModeView, mode_block};
 use crate::view::loading::{
@@ -109,18 +109,18 @@ pub fn show(
             .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
         let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
-        // A Sony protocol v2 device with touch controls: Touch Controls and About, and its other
-        // settings in `dcx` (design/mock/index.html `pageWalk`, G124).
-        if crate::view::sony_touch::has_page(device) {
-            let go = more(ui, core, device, &now, svgs, pal);
-            let forget = forget(ui, core, device, svgs, pal);
-            footnote_of(ui, crate::view::sony_touch::PAGE_NOTE, pal);
-            return open.or(go).or(forget);
-        }
-        // An OPPO-family model whose settings the approved page draws: those settings, About and
+        // An OPPO-family model whose settings the approved page draws: those settings, More and
         // Forget, in place of the notice (design/mock/index.html `pageOppo`, G105).
         if crate::view::oppo::has_page(device) {
+            let stop = super::oppo::find::banner(ui, core, device, svgs, pal);
             let write = super::oppo::show(ui, core, device, svgs, pal);
+            let go = more(ui, core, device, &now, svgs, pal);
+            let forget = forget(ui, core, device, svgs, pal);
+            return stop.or(open).or(write).or(go).or(forget);
+        }
+        // A brand whose settings the page kit draws (`view::brands`).
+        if crate::view::brands::has_page(device) {
+            let write = super::kit::show(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             return open.or(write).or(go).or(forget);
@@ -211,14 +211,7 @@ fn hero(
     let style = ArtStyle::Stage {
         drop_shadow: HERO_ART_SHADOW,
     };
-    let texture = svgs.art(
-        ui.ctx(),
-        art_for(device.class),
-        style,
-        ink,
-        card,
-        HERO_ART_SIZE,
-    );
+    let texture = svgs.art(ui.ctx(), art_of(device), style, ink, card, HERO_ART_SIZE);
     let tint = if off {
         faded(Color32::WHITE, HERO_ART_OFF_OPACITY)
     } else {
@@ -416,9 +409,9 @@ fn more(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let rows = if crate::view::sony_touch::has_page(device) {
-        touch_more_rows(device, now)
-    } else if crate::view::oppo::has_page(device) {
+    let rows = if crate::view::brands::sonyv2::has_page(device) {
+        sony_v2_more_rows(device, now)
+    } else if crate::view::oppo::has_page(device) || crate::view::brands::has_page(device) {
         about_more_rows(device)
     } else {
         more_rows(device)
@@ -445,6 +438,7 @@ fn more(
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
+                SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
             };
             let codec_sub =
                 (more_row.page == SubPage::Connection).then(|| core.codec_row_sub(device));
@@ -460,7 +454,8 @@ fn more(
                 | SubPage::GalaxyAmbient
                 | SubPage::GalaxyControls
                 | SubPage::GalaxyEar
-                | SubPage::SonyTouch => more_row.sub.as_deref(),
+                | SubPage::SonyTouch
+                | SubPage::OppoTouch => more_row.sub.as_deref(),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),
@@ -491,6 +486,7 @@ fn more(
 /// unpair needs no link, and the listing says the device is paired (G7). It is off while a
 /// forget is outstanding or was answered Ok and the device has not left the list yet, and it
 /// shows why a refused one was refused, until the link changes or the user asks again (G38).
+/// Above it are find my earbuds, on a device this app rings (G142), and Disconnect.
 fn forget(
     ui: &mut Ui,
     core: &AppCore,
@@ -509,7 +505,9 @@ fn forget(
     let enabled = !pending;
     let mut clicked = false;
     let mut disconnect = None;
+    let mut find = None;
     group(ui, pal, |ui| {
+        find = super::oppo::find::row(ui, core, device, svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
@@ -521,7 +519,8 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    disconnect.or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
+    find.or(disconnect)
+        .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }
 
 /// The Disconnect row (design/mock/index.html `discRow`, New features, approved 2026-12-05),
@@ -563,8 +562,9 @@ pub(crate) fn disconnect_row(
     clicked.then_some(Intent::Disconnect(device.id))
 }
 
-/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8).
-fn busy(ui: &mut Ui, text: &str, pal: &Palette) {
+/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8). Shared
+/// with the find my earbuds rows.
+pub(crate) fn busy(ui: &mut Ui, text: &str, pal: &Palette) {
     let words = galley(ui, text, STATUS_LINE, pal.text_2a, f32::INFINITY);
     let size = vec2(
         STATUS_LINE_SPIN + STATUS_LINE_GAP + words.size().x,

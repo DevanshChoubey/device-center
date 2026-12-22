@@ -14,6 +14,11 @@
 //! The equalizer goes band by band, as upstream: only the bands that differ, in band order, each
 //! waiting for its STATUS; the first STATUS that differs stops the sequence.
 //!
+//! Switching noise cancelling on is one change of two requests, on the Noise Cancelling Headphones
+//! 700 only: the first switches it on at a level the device chooses, the second sets the level (see
+//! [`super::plan`]). The second is sent once the first is answered with "on". It is no retry: with no
+//! answer the change ends as not confirmed and nothing more is sent.
+//!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on this
 //! link.
 
@@ -29,7 +34,7 @@ use tracing::debug;
 
 use super::plan::{Plan, Target, plan_write, slot};
 use super::queue::{OWED_FORGET, Owed};
-use super::values::function_of;
+use super::values::{apply, function_of};
 use super::{Session, Stop};
 use crate::bose_snapshot::BoseSetting;
 use crate::{ApiError, Setting, WriteOutcome};
@@ -113,7 +118,7 @@ pub(super) struct QueuedWrite {
 enum Report {
     /// Not about the write: only apply it.
     Other,
-    /// An equalizer band is confirmed and more follow.
+    /// An equalizer band, or noise cancelling being on, is confirmed and more follows.
     Step,
     /// The last word: apply it, then judge it.
     Final,
@@ -134,6 +139,7 @@ impl Session {
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -158,7 +164,11 @@ impl Session {
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
-            | Setting::Edifier(_) => {
+            | Setting::Edifier(_)
+            | Setting::Vivo(_)
+            | Setting::Huawei(_)
+            | Setting::Jbl(_)
+            | Setting::Jabra(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;
             }
@@ -252,7 +262,7 @@ impl Session {
             // undone by timing the write out.
             self.state.send_modify(|s| {
                 if let Some(b) = s.bose.as_mut() {
-                    slot(b, &plan.target).time_out();
+                    slot(b, &plan.target).fail();
                 }
             });
             let _ = reply.send(Err(ApiError::InvalidValue { what: "setting" }));
@@ -305,8 +315,15 @@ impl Session {
             write.by_read_ghost |= read_ghost;
             return Report::Other;
         }
-        // Only an equalizer write has intermediate reports; every other request ends at the
-        // first report of its function.
+        // Only an equalizer write and switching noise cancelling on have intermediate reports;
+        // every other request ends at the first report of its function.
+        if let Request::SetCnc { enabled: true, .. } = &write.current
+            && let Message::Cnc(reported) = message
+            && reported.enabled
+            && !write.rest.is_empty()
+        {
+            return Report::Step;
+        }
         if let Request::SetEqBand { band, gain } = &write.current
             && let Message::Eq(bands) = message
         {
@@ -329,7 +346,7 @@ impl Session {
             self.report_of(message)
         };
         match report {
-            Report::Other => self.apply_reading(message, freshness),
+            Report::Other => self.show_no_answer(message, freshness),
             Report::Final => {
                 self.apply_reading(message, freshness);
                 self.settled_by(message);
@@ -337,26 +354,52 @@ impl Session {
             }
             Report::Step => {
                 self.settled_by(message);
-                self.next_band(message, freshness);
+                // Switching on may already have brought back the level asked for. The second request
+                // then has the same answer, so that answer is not taken for a repeat.
+                if let Message::Cnc(reported) = message {
+                    self.expect_answer_to(&Target::Cnc(*reported));
+                }
+                self.next_request(message, freshness);
             }
         }
     }
 
-    /// An equalizer band is confirmed: the write stays pending, shows what the device now holds,
-    /// and the next band's request is queued.
-    fn next_band(&mut self, message: &Message, freshness: Freshness) {
-        let Message::Eq(bands) = message else {
-            return;
-        };
+    /// Shows a reading that is not the answer to the write in flight: if it is of the setting being
+    /// changed, the write waits on.
+    fn show_no_answer(&mut self, message: &Message, freshness: Freshness) {
+        let model = self.model;
+        let write = self.write.as_ref();
+        let charging = &mut self.charging;
         self.state.send_modify(|s| {
-            if let Some(b) = s.bose.as_mut()
-                && let Reading::Value {
-                    value: WriteState::Pending { last_confirmed, .. },
-                    freshness: shown_at,
-                } = &mut b.eq
+            let since = write
+                .and_then(|w| Some(slot(s.bose.as_mut()?, &w.target)))
+                .and_then(|slot| slot.waiting_since());
+            apply(s, model, message, freshness, charging);
+            if let (Some(since), Some(w), Some(b)) = (since, write, s.bose.as_mut()) {
+                slot(b, &w.target).reopen(since);
+            }
+        });
+    }
+
+    /// One request of a write is confirmed: the write stays pending, shows what the device now
+    /// holds, and the next request is queued.
+    fn next_request(&mut self, message: &Message, freshness: Freshness) {
+        fn holds<T: Clone>(r: &mut Reading<WriteState<T>>, now: &T, at: Freshness) {
+            if let Reading::Value {
+                value: WriteState::Pending { last_confirmed, .. },
+                freshness,
+            } = r
             {
-                last_confirmed.clone_from(bands);
-                *shown_at = freshness;
+                last_confirmed.clone_from(now);
+                *freshness = at;
+            }
+        }
+        self.state.send_modify(|s| {
+            let Some(b) = s.bose.as_mut() else { return };
+            if let Message::Eq(bands) = message {
+                holds(&mut b.eq, bands, freshness);
+            } else if let Message::Cnc(cnc) = message {
+                holds(&mut b.noise_cancelling, cnc, freshness);
             }
         });
         let Some(write) = self.write.as_mut() else {
@@ -488,10 +531,9 @@ impl Session {
         self.state.send_modify(|s| {
             if let Some(b) = s.bose.as_mut() {
                 let mut slot = slot(b, &write.target);
-                if reported {
-                    confirmed = slot.is_confirmed();
-                } else {
-                    slot.time_out();
+                confirmed = reported && slot.is_confirmed();
+                if !confirmed {
+                    slot.fail();
                 }
             }
         });

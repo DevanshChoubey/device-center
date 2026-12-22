@@ -99,6 +99,12 @@ pub(super) fn paced_by_name(name: Option<&str>) -> Option<&'static OppoModel> {
     all_models().find(|m| m.session == SessionRules::Paced && m.label() == name)
 }
 
+/// The model with this name, where its link needs care before the product id reply names it.
+pub(super) fn quirky_by_name(name: Option<&str>) -> Option<&'static OppoModel> {
+    let name = name?;
+    all_models().find(|m| (m.ends_silent_link() || m.repeats_first_read()) && m.label() == name)
+}
+
 impl Session {
     /// The next sequence number of the counter.
     pub(super) fn next_seq(&self) -> u8 {
@@ -198,9 +204,13 @@ impl Session {
         Ok(unread)
     }
 
-    /// Handles frames until `at`; a command meanwhile is held.
+    /// Handles frames until `at`; a command meanwhile is held, but a stop of
+    /// find my earbuds goes out as soon as it may.
     async fn wait_until(&mut self, at: Instant) -> Result<(), Stop> {
-        self.pump_until(at, |_| false).await.map(|_| ())
+        while self.pump_until(at, |s| s.stop_held().is_some()).await? {
+            self.send_held_stop().await?;
+        }
+        Ok(())
     }
 
     /// Subscribes to the events the earbuds offer: in one `0x0205` when the bitmap lists it, else
@@ -364,8 +374,11 @@ impl Session {
                 break;
             };
             let bitmap_wanted = !unread.is_empty();
-            self.pump_until(first, |s| settled(s) || (bitmap_wanted && s.caps.is_some()))
-                .await?;
+            self.pump_until(first, |s| {
+                settled(s) || (bitmap_wanted && s.caps.is_some()) || s.stop_held().is_some()
+            })
+            .await?;
+            self.send_held_stop().await?;
             self.expire_reads();
             if bitmap_wanted && self.caps.is_some() {
                 let late = std::mem::take(&mut unread);

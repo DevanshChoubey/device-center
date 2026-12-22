@@ -12,8 +12,11 @@
 
 use thiserror::Error;
 
+use super::custom_eq::{self, Bands, Curve};
 use super::frame::{Frame, FrameError, encode};
+use super::gesture::{self, Gesture, GestureWrite};
 use super::guard;
+use super::hosts::{self, RawHost};
 use super::models::NothingModel;
 
 /// Message types (`PayloadType`, `nothingBudsConfig.js:51-135`). Requests are `0xC0xx`, setters
@@ -43,6 +46,9 @@ pub mod kind {
     pub const ANC_RET: u16 = 0x401E;
     /// Noise control push.
     pub const ANC_PUSH: u16 = 0xE003;
+    /// Noise control push as the Headphone (a) sends it: [`ANC_PUSH`] with bit 15 cleared. Not in
+    /// upstream; the capture is in `message/tests/headphone_a.rs`.
+    pub const ANC_PUSH_LOW: u16 = 0x6003;
     /// Set the noise control mode.
     pub const ANC_SET: u16 = 0xF00F;
     /// Read personalised ANC.
@@ -101,7 +107,21 @@ pub mod kind {
     pub const DUAL_PUSH: u16 = 0xE006;
     /// Serial number reply (never requested; listed so the recorder can mask it).
     pub const SERIAL_RET: u16 = 0x4006;
-    /// Connected hosts reply (never requested; listed so the recorder can mask it).
+    /// Read what each press does.
+    pub const GESTURES_GET: u16 = 0xC018;
+    /// Set what a press does.
+    pub const GESTURES_SET: u16 = 0xF003;
+    /// Gestures reply.
+    pub const GESTURES_RET: u16 = 0x4018;
+    /// Read the custom equalizer curve.
+    pub const CUSTOM_EQ_GET: u16 = 0xC044;
+    /// Set the custom equalizer curve.
+    pub const CUSTOM_EQ_SET: u16 = 0xF041;
+    /// Custom equalizer curve reply.
+    pub const CUSTOM_EQ_RET: u16 = 0x4044;
+    /// Read the paired devices.
+    pub const DUAL_DEVICES_GET: u16 = 0xC028;
+    /// Paired devices reply (it holds their addresses: the recorder masks it).
     pub const DUAL_DEVICES_RET: u16 = 0x4028;
     /// Connected hosts push (listed so the recorder can mask it).
     pub const DUAL_DEVICES_PUSH: u16 = 0xE00E;
@@ -114,7 +134,7 @@ pub mod kind {
         LISTED.contains(&kind)
     }
 
-    const LISTED: [u16; 44] = [
+    const LISTED: [u16; 52] = [
         PROTOCOL_GET,
         PROTOCOL_SET,
         MODEL_GET,
@@ -127,6 +147,7 @@ pub mod kind {
         ANC_GET,
         ANC_RET,
         ANC_PUSH,
+        ANC_PUSH_LOW,
         ANC_SET,
         PERSONALIZED_ANC_GET,
         PERSONALIZED_ANC_SET,
@@ -156,6 +177,13 @@ pub mod kind {
         DUAL_RET,
         DUAL_PUSH,
         SERIAL_RET,
+        GESTURES_GET,
+        GESTURES_SET,
+        GESTURES_RET,
+        CUSTOM_EQ_GET,
+        CUSTOM_EQ_SET,
+        CUSTOM_EQ_RET,
+        DUAL_DEVICES_GET,
         DUAL_DEVICES_RET,
         DUAL_DEVICES_PUSH,
         DUAL_DEVICES_SET,
@@ -195,6 +223,12 @@ pub enum Request {
     Spatial,
     /// Ask for dual connection.
     Dual,
+    /// Ask for the custom equalizer curve.
+    CustomEq,
+    /// Ask what each press does.
+    Gestures,
+    /// Ask for the paired devices (the first packet of the list).
+    PairedDevices,
     /// Set the noise control mode to this raw byte.
     SetAnc(u8),
     /// Set personalised ANC.
@@ -221,6 +255,15 @@ pub enum Request {
     SetSpatial(bool),
     /// Set dual connection.
     SetDual(bool),
+    /// Set the custom equalizer curve. It does not select the custom preset.
+    SetCustomEq {
+        /// The gains.
+        curve: Curve,
+        /// The model's frequencies.
+        bands: Bands,
+    },
+    /// Set what a press does.
+    SetGesture(GestureWrite),
 }
 
 impl Request {
@@ -252,6 +295,9 @@ impl Request {
             Self::InEar => kind::IN_EAR_GET,
             Self::Spatial => kind::SPATIAL_GET,
             Self::Dual => kind::DUAL_GET,
+            Self::CustomEq => kind::CUSTOM_EQ_GET,
+            Self::Gestures => kind::GESTURES_GET,
+            Self::PairedDevices => kind::DUAL_DEVICES_GET,
             Self::SetAnc(_) => kind::ANC_SET,
             Self::SetPersonalizedAnc(_) => kind::PERSONALIZED_ANC_SET,
             Self::SetEq {
@@ -267,10 +313,12 @@ impl Request {
             Self::SetInEar(_) => kind::IN_EAR_SET,
             Self::SetSpatial(_) => kind::SPATIAL_SET,
             Self::SetDual(_) => kind::DUAL_SET,
+            Self::SetCustomEq { .. } => kind::CUSTOM_EQ_SET,
+            Self::SetGesture(_) => kind::GESTURES_SET,
         }
     }
 
-    /// The payload to send.
+    /// The payload to send. [`Self::frame`] shortens it where the model takes one byte.
     #[must_use]
     pub fn payload(&self) -> Vec<u8> {
         match self {
@@ -286,7 +334,11 @@ impl Request {
             | Self::Latency
             | Self::InEar
             | Self::Spatial
-            | Self::Dual => Vec::new(),
+            | Self::Dual
+            | Self::CustomEq
+            | Self::Gestures => Vec::new(),
+            // The number of the packet, from 0.
+            Self::PairedDevices => vec![0],
             Self::SetAnc(mode) => vec![1, *mode, 0],
             Self::SetEq { raw, .. } => vec![*raw, 0],
             Self::SetBass { on, level } => vec![u8::from(*on), level.saturating_mul(2)],
@@ -295,6 +347,8 @@ impl Request {
             Self::SetPersonalizedAnc(on) | Self::SetSpatial(on) | Self::SetDual(on) => {
                 vec![u8::from(*on)]
             }
+            Self::SetCustomEq { curve, bands } => custom_eq::payload(*curve, *bands),
+            Self::SetGesture(write) => write.payload(),
         }
     }
 
@@ -306,7 +360,11 @@ impl Request {
     /// the model.
     pub fn frame(&self, model: Option<&NothingModel>, seq: u8) -> Result<Vec<u8>, FrameError> {
         guard::check_request(*self, model).map_err(FrameError::Refused)?;
-        encode(self.kind(), seq, &self.payload())
+        let mut payload = self.payload();
+        if model.is_some_and(|m| guard::one_byte(m, self.kind())) {
+            payload.truncate(1);
+        }
+        encode(self.kind(), seq, &payload)
     }
 
     /// The type of the reply to this request: the request with bit 15 cleared.
@@ -360,6 +418,8 @@ pub enum Message {
         /// The level (wire byte divided by two).
         level: u8,
     },
+    /// Enhanced bass on a model whose level byte is disputed (see [`bass_switch`]).
+    BassSwitch(bool),
     /// Low latency.
     Latency(bool),
     /// In-ear detection.
@@ -368,6 +428,17 @@ pub enum Message {
     Spatial(bool),
     /// Dual connection.
     Dual(bool),
+    /// The custom equalizer curve.
+    CustomEq(Curve),
+    /// What each press does.
+    Gestures(Vec<Gesture>),
+    /// The paired devices.
+    PairedDevices {
+        /// The devices in this packet.
+        list: Vec<RawHost>,
+        /// Whether more packets follow.
+        more: bool,
+    },
     /// A type the app does not read.
     Unknown {
         /// The message type.
@@ -522,6 +593,15 @@ fn in_ear(kind: u16, payload: &[u8]) -> Result<Message, MessageError> {
     }
 }
 
+/// Reads an enhanced bass reply or push as on or off alone, for a model whose level byte is
+/// disputed ([`super::guard::bass_level_disputed`]).
+///
+/// # Errors
+/// [`MessageError`] when the payload is empty or its first byte is not 00 or 01.
+pub fn bass_switch(frame: &Frame) -> Result<Message, MessageError> {
+    bool_at(frame.kind, frame.payload.as_slice(), 0).map(Message::BassSwitch)
+}
+
 /// Reads the payload of a frame.
 ///
 /// # Errors
@@ -542,7 +622,7 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
                 Err(MessageError::InvalidValue { kind })
             }
         }
-        kind::ANC_RET | kind::ANC_PUSH => noise(kind, p),
+        kind::ANC_RET | kind::ANC_PUSH | kind::ANC_PUSH_LOW => noise(kind, p),
         kind::PERSONALIZED_ANC_RET => Ok(Message::PersonalizedAnc(bool_at(kind, p, 0)?)),
         kind::EQ_RET | kind::LISTENING_MODE_RET => Ok(Message::Eq(byte_at(kind, p, 0)?)),
         kind::BASS_RET | kind::BASS_STATE => bass(kind, p),
@@ -550,6 +630,15 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
         kind::IN_EAR_RET => in_ear(kind, p),
         kind::SPATIAL_RET => Ok(Message::Spatial(bool_at(kind, p, 0)?)),
         kind::DUAL_RET | kind::DUAL_PUSH => Ok(Message::Dual(bool_at(kind, p, 0)?)),
+        kind::CUSTOM_EQ_RET => custom_eq::parse(p)
+            .map(Message::CustomEq)
+            .ok_or(MessageError::InvalidValue { kind }),
+        kind::GESTURES_RET => gesture::parse(p)
+            .map(Message::Gestures)
+            .ok_or(MessageError::InvalidValue { kind }),
+        kind::DUAL_DEVICES_RET => hosts::parse(p)
+            .map(|(list, more)| Message::PairedDevices { list, more })
+            .ok_or(MessageError::InvalidValue { kind }),
         _ => Ok(Message::Unknown { kind, len: p.len() }),
     }
 }

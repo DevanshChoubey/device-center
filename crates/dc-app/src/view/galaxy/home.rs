@@ -50,11 +50,15 @@ fn label(m: NoiseControl) -> &'static str {
 
 /// The line under the name of a Galaxy device on a card, and after the charge in the sidebar:
 /// the note of a state that replaces the settings (mock :980-983), else the mode, else why there
-/// is none (mock :656, :846, :974, :975). Empty for a device that is not a Galaxy one.
+/// is none (mock :656, :846, :974, :975). While the earbuds may ring (find my earbuds, G129) it says
+/// that instead. Empty for a device that is not a Galaxy one.
 pub fn mode_line(s: &DeviceSnapshot) -> String {
     let Some(st) = status(s) else {
         return String::new();
     };
+    if let Some(note) = super::find::find_note(s) {
+        return note.to_owned();
+    }
     if let Some(copy) = status_copy(st) {
         return copy.nav_note.to_owned();
     }
@@ -84,7 +88,8 @@ pub fn mode_line(s: &DeviceSnapshot) -> String {
         Cell::OutOfRange(n) => out_of_range(n),
         Cell::Missing(NO_ANSWER) => MODE_NO_ANSWER.to_owned(),
         Cell::Missing(text) => text.to_owned(),
-        Cell::Unsupported(text) | Cell::Error(text) => text,
+        Cell::Unsupported(text) => text.trim_end_matches('.').to_owned(),
+        Cell::Error(text) => text,
     }
 }
 
@@ -234,6 +239,8 @@ fn field_freshness(g: &GalaxyReadings, f: Field) -> Option<Freshness> {
         Field::Touch => freshness_of(&g.touch_and_hold),
         Field::Cycle => freshness_of(&g.noise_cycle),
         Field::Custom => freshness_of(&g.ambient_custom),
+        Field::LowLatency => freshness_of(&g.low_latency),
+        Field::Find => None,
     }
 }
 

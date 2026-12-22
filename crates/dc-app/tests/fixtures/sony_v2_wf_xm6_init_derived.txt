@@ -1,0 +1,64 @@
+# provenance: derived-upstream
+# upstream: BudsLink sonySocketV2.js (sendInit, _getCurrentState, _parseEqualizer, setEqualizer, _parseAmbientSoundControl, setAmbientSoundControl) and sonySocketBase.js (_encodeSonyMessage, _encodeAck), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5; derived-doc: Sony-Sound-Studio src-tauri/src/discovery.rs, commit c089ec8fa7766f6f0b5f0931c96be37a60739fcd
+# model: WF-1000XM6
+# protocol: v2
+# address: 02:00:00:00:00:01
+# name: WF-1000XM6
+# derived-from: crates/dc-api/tests/fixtures/wf_xm5_init_derived.txt, by gen_sony_xm6.py
+# note: T1 list 29 22 57 6D; Custom, bands 4 3 1 0 0 -1 0 2 3 1; Ambient, voice on, level 12, auto 00, sensitivity 00; values are synthetic inputs, not observed
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
+10 in 3e 01 01 00 00 00 00 02 3c
+20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c
+20 out 3e 01 01 00 00 00 00 02 3c
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c
+30 in 3e 01 00 00 00 00 00 01 3c
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c
+40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c
+40 out 3e 01 00 00 00 00 00 01 3c
+50 in 3e 01 01 00 00 00 00 02 3c
+60 in 3e 0c 00 00 00 00 0b 07 00 04 29 00 22 00 57 00 6d 00 31 3c
+60 out 3e 01 01 00 00 00 00 02 3c
+60 out 3e 0e 01 00 00 00 02 06 00 17 3c
+70 in 3e 01 00 00 00 00 00 01 3c
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c
+80 out 3e 01 00 00 00 00 00 01 3c
+80 out 3e 0c 00 00 00 00 02 22 09 39 3c
+90 in 3e 01 01 00 00 00 00 02 3c
+90 out 3e 0c 01 00 00 00 02 22 02 33 3c
+100 in 3e 0c 00 00 00 00 06 23 09 46 00 00 00 84 3c
+100 out 3e 01 01 00 00 00 00 02 3c
+110 in 3e 01 00 00 00 00 00 01 3c
+110 out 3e 0c 00 00 00 00 02 56 04 68 3c
+120 in 3e 0c 01 00 00 00 04 23 02 32 01 69 3c
+120 out 3e 01 00 00 00 00 00 01 3c
+130 in 3e 01 01 00 00 00 00 02 3c
+130 out 3e 0c 01 00 00 00 02 66 19 8e 3c
+140 in 3e 0c 00 00 00 00 0e 57 04 a0 0a 0a 09 07 06 06 05 06 08 09 07 68 3c
+140 out 3e 01 01 00 00 00 00 02 3c
+150 in 3e 01 00 00 00 00 00 01 3c
+160 in 3e 0c 01 00 00 00 09 67 19 01 01 01 01 0c 00 00 a6 3c
+160 out 3e 01 00 00 00 00 00 01 3c
+170 out 3e 0c 00 00 00 00 02 e6 01 f5 3c
+190 in 3e 01 01 00 00 00 00 02 3c
+190 out 3e 0c 01 00 00 00 02 f6 01 06 3c
+200 in 3e 0c 00 00 00 00 03 e7 01 00 f7 3c
+200 out 3e 01 01 00 00 00 00 02 3c
+210 in 3e 01 00 00 00 00 00 01 3c
+210 out 3e 0c 00 00 00 00 02 26 05 39 3c
+220 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c
+220 out 3e 01 00 00 00 00 00 01 3c
+230 in 3e 01 01 00 00 00 00 02 3c
+230 out 3e 0c 01 00 00 00 02 f6 0c 11 3c
+240 in 3e 0c 00 00 00 00 04 27 05 11 00 4d 3c
+240 out 3e 01 01 00 00 00 00 02 3c
+250 in 3e 01 00 00 00 00 00 01 3c
+250 out 3e 0c 00 00 00 00 02 fa 0c 14 3c
+260 in 3e 0c 01 00 00 00 04 f7 0c 00 01 15 3c
+260 out 3e 01 00 00 00 00 00 01 3c
+270 in 3e 01 01 00 00 00 00 02 3c
+270 out 3e 0e 01 00 00 00 02 36 02 49 3c
+280 in 3e 0c 00 00 00 00 04 fb 0c 00 01 18 3c
+280 out 3e 01 01 00 00 00 00 02 3c
+290 in 3e 01 00 00 00 00 00 01 3c
+300 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c
+300 out 3e 01 00 00 00 00 00 01 3c

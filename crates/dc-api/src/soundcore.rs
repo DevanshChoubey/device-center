@@ -9,8 +9,8 @@
 //!
 //! This module is the only place a front end imports Soundcore types from (`dc_api::soundcore`).
 
-use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::guard::{Refusal, nothing_sent};
+use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::soundcore::guard::{Refusal, nothing_sent, read_only};
 use dc_protocol::soundcore::messages::{MessageError, ModesFormat, Request};
 use dc_protocol::soundcore::models::{Body, Feature, SoundcoreModel};
 
@@ -23,6 +23,9 @@ pub use dc_protocol::soundcore::models::{Button, Flag, Press, Side};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::time_out;
+pub use crate::session::soundcore::noise_option_off;
+pub use crate::session::soundcore::offer::SoundcoreOffer;
+use crate::snapshot::SettingsSupport;
 
 /// One touch gesture and what it does now.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -85,6 +88,18 @@ pub struct SoundcoreReadings {
     pub multipoint: Reading<bool>,
     /// The devices the earbuds remember for dual connection.
     pub hosts: Reading<Vec<SoundcoreHost>>,
+    /// Why a setting is not changed whatever its value, for what the device last reported.
+    pub reported_off: ReportedOff,
+}
+
+/// Reasons that come from what this device reported and not from its model: a session refuses the
+/// change with the same words. A front end asks [`SoundcoreOffer`], which includes them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReportedOff {
+    /// Why no part of noise control is changed, if none is.
+    pub noise_control: Option<String>,
+    /// Why the equalizer is not changed, if it is not.
+    pub equalizer: Option<String>,
 }
 
 /// A Soundcore setting a front end can ask the device to change. One variant per writable
@@ -124,6 +139,38 @@ pub enum SoundcoreSetting {
     AutoPowerOff(SoundcoreAutoPowerOff),
 }
 
+/// The centre of each band of the custom equalizer curve, in Hz.
+///
+/// derived-upstream: `BudsLink` `deviceConfigs/Liberty-4-NC.js:64` (`equalizer.freqs`), a7fce99; `OpenSCQ30`
+/// `common/modules/equalizer.rs` (`band_hz`), b9d2bab.
+pub const EQ_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
+
+/// The highest gain of a band of the custom curve, in whole dB; the lowest is minus this.
+pub const EQ_RANGE_DB: i8 = 6;
+
+/// The curve of a preset in whole dB, to start a custom curve from. `None` for a preset this app does not know.
+#[must_use]
+pub fn preset_curve(preset: EqPreset) -> Option<[i8; 8]> {
+    let tenths = preset.bands_tenths()?;
+    let mut curve = [0; 8];
+    for (slot, t) in curve.iter_mut().zip(tenths) {
+        *slot = whole_db(t)?;
+    }
+    Some(curve)
+}
+
+/// A band the device reported, in whole dB. `None` when it is between two, or outside [`EQ_RANGE_DB`]: a
+/// write has whole dB only, so it could not carry the band back as it is.
+#[must_use]
+pub fn whole_db(tenths: i16) -> Option<i8> {
+    if tenths % 10 != 0 {
+        return None;
+    }
+    i8::try_from(tenths / 10)
+        .ok()
+        .filter(|db| db.unsigned_abs() <= EQ_RANGE_DB.unsigned_abs())
+}
+
 const HEADPHONES: [Part; 1] = [Part::Single];
 const EARBUDS: [Part; 2] = [Part::Left, Part::Right];
 const EARBUDS_AND_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
@@ -134,6 +181,25 @@ pub(crate) fn class(model: &SoundcoreModel) -> DeviceClass {
         Body::Earbuds => DeviceClass::Earbuds,
         Body::Headband => DeviceClass::Headphones,
     }
+}
+
+/// Where the settings of a Soundcore model that has a session are changed.
+pub(crate) fn settings_support(model: &SoundcoreModel) -> SettingsSupport {
+    if read_only(model).is_some() {
+        SettingsSupport::ReadingsOnly
+    } else {
+        SettingsSupport::CliOnly
+    }
+}
+
+/// A device that was tried by its name sent a state that names `model`: from now on it is this model.
+pub(crate) fn soundcore_identified(s: &mut DeviceSnapshot, model: &SoundcoreModel) {
+    s.model = Some(model.name);
+    s.class = Some(class(model));
+    s.brand = Some(Brand::Soundcore);
+    s.identified = true;
+    s.settings = settings_support(model);
+    soundcore_unreadable(s, model, &ReadError::NotReadYet);
 }
 
 /// The battery parts a Soundcore model reports: headphones are one part; earbuds are two, and the
@@ -174,8 +240,13 @@ pub(crate) fn gap_of<T>(reason: &str) -> Reading<T> {
     }
 }
 
+/// The reason of a reading the model does not have.
+pub(crate) fn not_available(model: &SoundcoreModel) -> String {
+    format!("not available on {}", model.name)
+}
+
 fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
-    gap_of(&format!("not available on {}", model.name))
+    gap_of(&not_available(model))
 }
 
 /// A Soundcore reading the model's row does not have. The row of a model that is sent nothing is not
@@ -218,7 +289,7 @@ fn sound_mode<T>(model: &SoundcoreModel, has: bool, why: &ReadError) -> Reading<
 
 impl SoundcoreReadings {
     /// Every reading for `why`, except those the model lacks (rule A1).
-    fn for_model(model: &SoundcoreModel, why: &ReadError) -> Self {
+    pub(crate) fn for_model(model: &SoundcoreModel, why: &ReadError) -> Self {
         let l = &model.layout;
         let flags = l
             .flags
@@ -262,7 +333,7 @@ impl SoundcoreReadings {
             gestures,
             cycle: field(model, l.ambient_cycle, None, why),
             flags,
-            auto_power_off: field(model, l.auto_power_off, None, why),
+            auto_power_off: field(model, l.auto_power_off, Some(Feature::AutoPowerOff), why),
             volume_limit: field(model, l.limit_volume, None, why),
             ldac: if model.ldac {
                 blank(model, why)
@@ -281,6 +352,7 @@ impl SoundcoreReadings {
             } else {
                 blank(model, why)
             },
+            reported_off: ReportedOff::default(),
         }
     }
 

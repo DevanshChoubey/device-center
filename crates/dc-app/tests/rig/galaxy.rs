@@ -49,8 +49,18 @@ mod label {
     pub const CYCLE_RIGHT_ANC: &str = "Right earbud: Noise Cancelling";
     /// The touchpad lock switch.
     pub const LOCK: &str = "Lock the touchpad";
+    /// The Adaptive button of the Listening mode (mock `gxView`, G127).
+    pub const ADAPTIVE: &str = "Adaptive";
+    /// The Bass boost preset (mock `gxEq`, G130).
+    pub const EQ_BASS: &str = "Bass boost";
+    /// The low latency switch (mock `gxLatency`, G128).
+    pub const LATENCY: &str = "Low latency";
     /// The forget row.
     pub const FORGET: &str = "Forget This Device\u{2026}";
+    /// The find my earbuds row (mock `gxFindRow`, G129), its dialog's button and its Stop.
+    pub const FIND: &str = "Find My Buds\u{2026}";
+    pub const PLAY: &str = "Play Sound";
+    pub const STOP: &str = "Stop the sound on Galaxy Buds Pro";
 }
 
 /// The ids that cannot be built from a replay yet, as (page, variant): `unread` is a device that
@@ -97,6 +107,21 @@ const IDS: [(&str, &[&str]); 7] = [
             "forget",
             "idle",
             "first-read",
+            "find",
+            "find-confirm",
+            "find-sent",
+            "find-stopping",
+            "find-unconfirmed",
+            "find-put-in",
+            "find-lost",
+            "adaptive",
+            "adaptive-on",
+            "adaptive-pending",
+            "adaptive-failed",
+            "adaptive-stale",
+            "adaptive-model",
+            "adaptive-unconf",
+            "adaptive-unconf-on",
         ],
     ),
     (
@@ -145,6 +170,17 @@ const IDS: [(&str, &[&str]); 7] = [
             "stale",
             "bal-pending",
             "bal-failed",
+            "eq",
+            "eq-pending",
+            "eq-failed",
+            "eq-stale",
+            "eq-unrec",
+            "latency",
+            "latency-on",
+            "latency-pending",
+            "latency-failed",
+            "latency-stale",
+            "latency-noanswer",
         ],
     ),
     (
@@ -168,6 +204,20 @@ const IDS: [(&str, &[&str]); 7] = [
 ];
 
 impl Rig {
+    /// The name of the device a Galaxy state id draws: the mock's Buds Pro, or the model of the
+    /// Adaptive, equalizer and low latency states (the mock's `GX_MODELS`).
+    pub fn galaxy_name_of(id: &str) -> &'static str {
+        match id.splitn(3, '.').nth(2).unwrap_or("") {
+            "adaptive" | "adaptive-on" | "adaptive-pending" | "adaptive-failed"
+            | "adaptive-stale" => "Galaxy Buds4 Pro",
+            "adaptive-unconf" | "adaptive-unconf-on" => "Galaxy Buds3 FE",
+            "adaptive-model" | "eq" | "eq-pending" | "eq-failed" | "eq-stale" | "eq-unrec"
+            | "latency" | "latency-on" | "latency-pending" | "latency-failed" | "latency-stale"
+            | "latency-noanswer" => "Galaxy Buds2 Pro",
+            _ => "Galaxy Buds Pro",
+        }
+    }
+
     /// The Galaxy state ids that `Rig::state` cannot build yet because an interface request is
     /// pending (see `PENDING_REQUEST`), in both themes.
     pub fn unbuildable_galaxy_state_ids() -> Vec<String> {
@@ -248,6 +298,17 @@ fn write_of(field: &str) -> Option<Write> {
             Some(label::SIDETONE),
         ),
         "bal" => ("bal", Screen::Sub(SubPage::GalaxySound), None),
+        "adaptive" => ("adaptive", device, Some(label::ADAPTIVE)),
+        "eq" => (
+            "eq",
+            Screen::Sub(SubPage::GalaxySound),
+            Some(label::EQ_BASS),
+        ),
+        "latency" => (
+            "latency",
+            Screen::Sub(SubPage::GalaxySound),
+            Some(label::LATENCY),
+        ),
         "touch" => (
             "touch",
             Screen::Sub(SubPage::GalaxyControls),
@@ -275,6 +336,9 @@ fn write_of(field: &str) -> Option<Write> {
             "custom" => "galaxy_mock_write_custom_never_derived.txt",
             "sidetone" => "galaxy_mock_write_sidetone_never_derived.txt",
             "bal" => "galaxy_mock_write_bal_never_derived.txt",
+            "adaptive" => "galaxy_mock_write_adaptive_never_derived.txt",
+            "eq" => "galaxy_mock_write_eq_never_derived.txt",
+            "latency" => "galaxy_mock_write_latency_never_derived.txt",
             "touch" => "galaxy_mock_write_touch_never_derived.txt",
             "cycle" => "galaxy_mock_write_cycle_never_derived.txt",
             "lock" => "galaxy_mock_write_lock_never_derived.txt",
@@ -307,6 +371,14 @@ fn data_fixture(variant: &str) -> Option<&'static str> {
         // first read waiting), and `Rig::state` fails for it.
         "first-read" | "connecting" | "unread" => "galaxy_mock_first_read_derived.txt",
         "cycle-refused" => "galaxy_mock_cycle_one_derived.txt",
+        "adaptive" => "galaxy_mock_buds4pro_derived.txt",
+        "adaptive-on" | "adaptive-stale" => "galaxy_mock_buds4pro_adaptive_derived.txt",
+        "adaptive-unconf" => "galaxy_mock_buds3fe_derived.txt",
+        "adaptive-unconf-on" => "galaxy_mock_buds3fe_adaptive_derived.txt",
+        "adaptive-model" | "eq" | "eq-stale" | "latency" => "galaxy_mock_buds2pro_derived.txt",
+        "eq-unrec" => "galaxy_mock_buds2pro_eq_unrec_derived.txt",
+        "latency-on" | "latency-stale" => "galaxy_mock_buds2pro_latency_derived.txt",
+        "latency-noanswer" => "galaxy_mock_buds2pro_noreply_derived.txt",
         _ => return None,
     })
 }
@@ -338,6 +410,64 @@ fn confirmed_mode(plan: &mut Plan, variant: &str) {
         Step::Click(if ambient { label::AMBIENT } else { label::OFF }),
         Step::At("14:28:02"),
     ];
+}
+
+/// The `find…` variants of the device page (G129): the row, the dialog, and what follows a start.
+fn find_plan(plan: &mut Plan, variant: &str) -> Option<()> {
+    let (fixture, steps): (_, &[Step]) = match variant {
+        "find" => ("galaxy_mock_find_derived.txt", &[]),
+        "find-confirm" => ("galaxy_mock_find_derived.txt", &[Step::Click(label::FIND)]),
+        "find-sent" | "find-lost" => (
+            "galaxy_mock_find_derived.txt",
+            &[
+                Step::Click(label::FIND),
+                Step::Click(label::PLAY),
+                // Back to the banner, at the top.
+                Step::Scroll(-3_000.0),
+                Step::At("14:28:02"),
+            ],
+        ),
+        "find-stopping" | "find-unconfirmed" => (
+            "galaxy_mock_find_silent_derived.txt",
+            &[
+                Step::Click(label::FIND),
+                Step::Click(label::PLAY),
+                // Back to the banner, at the top.
+                Step::Scroll(-3_000.0),
+                Step::At("14:28:02"),
+                Step::ClickFirst(label::STOP),
+                Step::At("14:28:03"),
+            ],
+        ),
+        // The left earbud goes in at 14:28:03, under the open dialog.
+        "find-put-in" => (
+            "galaxy_mock_find_put_in_derived.txt",
+            &[
+                Step::Click(label::FIND),
+                Step::At("14:28:04"),
+                Step::Click(label::PLAY),
+                Step::At("14:28:05"),
+            ],
+        ),
+        _ => return None,
+    };
+    plan.fixture = fixture;
+    plan.steps = vec![
+        Step::At("14:28:01"),
+        Step::Show(Screen::Device),
+        // To the end of the page, where the row is: below the fold at the window's size.
+        Step::Scroll(3_000.0),
+    ];
+    plan.steps.extend_from_slice(steps);
+    if variant == "find-unconfirmed" {
+        plan.steps.push(Step::At("14:28:10"));
+    }
+    if variant == "find-lost" {
+        plan.opts.disconnect_at_ms = Some(DROP_MS);
+        plan.opts.gone_at_ms = Some(DROP_MS);
+        plan.steps.push(Step::At(NOW));
+    }
+    Some(())
 }
 
 /// The plan of a Galaxy state id, or `None` when the id is not a Galaxy one.
@@ -380,6 +510,10 @@ pub fn plan_of(id: &str) -> Option<Plan> {
         plan.steps.push(Step::At(last));
         return Some(finish(plan, screen, variant));
     }
+    if page == "device" && variant.starts_with("find") {
+        find_plan(&mut plan, variant)?;
+        return Some(plan);
+    }
     match variant {
         "failed" => failed_home(&mut plan)?,
         "ambient" | "off" => confirmed_mode(&mut plan, variant),
@@ -390,7 +524,8 @@ pub fn plan_of(id: &str) -> Option<Plan> {
             // floored minutes read 2, as the mock's snapshot state does (design/mock/index.html:972).
             plan.steps = vec![Step::At("14:30:01")];
         }
-        "stale" => {
+        "stale" | "adaptive-stale" | "eq-stale" | "latency-stale" => {
+            plan.fixture = data_fixture(variant)?;
             plan.opts.disconnect_at_ms = Some(DROP_MS);
             plan.opts.gone_at_ms = Some(DROP_MS);
         }

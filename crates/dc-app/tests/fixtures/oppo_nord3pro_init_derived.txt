@@ -1,0 +1,27 @@
+# provenance: derived from third parties' observations and derived-private
+# upstream: observed by an owner, firmware 155.155: with Auto on, the noise read answers the bit of a level (chirag3082/nordbuds 4eba62d, PROTOCOL.md L44); presets 3, 4 and 5 (GazzasaurusRex/oneplus-buds-omarchy b85229d, docs/devices/oneplus-nord-buds-3-pro.md L118-132); derived-private: PN-OPPO-8 (id 064414, switch list)
+# model: OnePlus Nord Buds 3 Pro
+# address: 02:00:00:00:00:01
+# name: Trail Buds
+# derived-from: crates/dc-app/tests/fixtures/oppo_nord4_init_derived.txt, with the product id, the switches, the noise reply and the preset reply of the Nord Buds 3 Pro script of crates/dc-api/src/session/oppo/tests/nord3pro.rs, laid out by hand
+# note: levels, firmware and settings are synthetic inputs: noise control answers the bit of Low with no push after it, so its level is not known; preset 4; in-ear detection and dual connection on, the other switches off
+0 out aa 07 00 00 00 01 01 00 00
+10 in aa 08 00 00 00 81 01 01 00 00
+20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
+30 in aa 08 00 00 05 82 02 01 00 00
+40 out aa 07 00 00 03 01 03 00 00
+50 in aa 0b 00 00 03 81 03 04 00 00 14 44 06
+60 out aa 07 00 00 05 01 04 00 00
+70 in aa 14 00 00 05 81 04 0d 00 00 00 42 54 2c 31 2e 32 2e 33 2e 34 00
+80 out aa 07 00 00 06 01 05 00 00
+90 in aa 0f 00 00 06 81 05 08 00 00 03 01 48 02 46 03 30
+100 out aa 09 00 00 0c 01 06 02 00 01 01
+110 in aa 0b 00 00 0c 81 06 04 00 00 01 01 40
+120 out aa 0e 00 00 0d 01 07 07 00 06 04 11 18 06 1b 1d
+130 in aa 15 00 00 0d 81 07 0e 00 00 06 04 01 11 01 18 00 06 00 1b 00 1d 00
+140 out aa 07 00 00 0f 01 08 00 00
+150 in aa 09 00 00 0f 81 08 02 00 00 04
+160 out aa 07 00 00 08 01 09 00 00
+170 in aa 29 00 00 08 81 09 22 00 00 08 01 01 01 01 01 01 02 06 01 01 03 05 01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08
+180 out aa 09 00 00 0d 01 0a 02 00 01 0b
+190 in aa 0b 00 00 0d 81 0a 04 00 00 01 0b 00

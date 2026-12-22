@@ -10,15 +10,15 @@
 //! device confirms it (rule A5).
 
 use dc_api::{
-    ApiError, CycleSet, DeviceSnapshot, GalaxyReadings, GalaxySetting, NoiseCycle, Setting,
-    TouchAction, TouchHold, galaxy_can_set,
+    ApiError, CycleSet, DeviceSnapshot, GalaxyReadings, GalaxyRefusal, GalaxySetting, NoiseCycle,
+    Setting, TouchAction, TouchHold, galaxy_can_set,
 };
 use dc_core::{LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::noise::stale_of;
 use super::{
     CYCLE_REFUSED, Cell, CycleMode, Field, Side, WriteLine, can_change_field, cell, cycle_toggle,
-    field_of, out_of_range, unrecognised, write_line,
+    field_of, out_of_range, unrecognised, value_label, write_line,
 };
 use crate::writes::Writes;
 
@@ -33,6 +33,12 @@ pub const TOUCH_NOTE: &str = "Other is an action the Samsung app defines for tha
 /// The footnote of the noise control cycle group (mock :1090).
 pub const CYCLE_NOTE: &str =
     "Touch and hold steps through the modes you tick. Each earbud needs at least one.";
+/// The footnote of that group on a model whose cycle can hold Adaptive: its cycles have at least two
+/// modes (the protocol refuses a shorter one).
+pub const CYCLE_NOTE_TWO: &str =
+    "Touch and hold steps through the modes you tick. Each earbud needs at least two.";
+/// Under an earbud whose cycle has only as many modes as it must keep, on such a model.
+pub const TWO_MODES: &str = "At least two modes must stay on.";
 /// The title of the row that stands for both earbuds' cycles when the cycle has no value
 /// (mock :1090).
 pub const CYCLE_ROW: &str = "Modes in the cycle";
@@ -121,6 +127,8 @@ pub enum TouchBody {
         /// :1075).
         note: Option<String>,
     },
+    /// The model takes none of the options: the confirmed action, as a value.
+    Shown(String),
     /// The earbuds sent nothing for it: "— · why" at the right, and no segment (mock :1075).
     Missing(String),
 }
@@ -152,6 +160,15 @@ pub struct TouchGroup {
 }
 
 impl TouchGroup {
+    /// What "Other" is, where the group says "Other".
+    pub fn note(&self) -> Option<&'static str> {
+        let says_other = |side: &TouchSide| match &side.body {
+            TouchBody::Options { .. } | TouchBody::Missing(_) => true,
+            TouchBody::Shown(value) => value.starts_with("Other"),
+        };
+        self.sides.iter().any(says_other).then_some(TOUCH_NOTE)
+    }
+
     /// The write a click on option `index` of `side` makes: that earbud only, the other left
     /// `None` (the session keeps what that one last reported). `None` for a control that cannot
     /// be used and for the option that is already on.
@@ -178,6 +195,10 @@ impl TouchGroup {
 }
 
 /// One chip of the noise control cycle (mock `cycBtn`, :1072).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts of one chip"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chip {
     /// Which earbud.
@@ -194,6 +215,9 @@ pub struct Chip {
     pub pending: bool,
     /// Whether a click is accepted.
     pub enabled: bool,
+    /// The model takes no cycle with this chip flipped, for having too few modes: the chip is not
+    /// offered, and the earbud's row says why ([`CycleGroup::kept`]).
+    pub kept: bool,
 }
 
 /// What the noise control cycle group draws.
@@ -201,7 +225,8 @@ pub struct Chip {
 pub enum CycleBody {
     /// Chips for each earbud (mock :1090).
     Chips {
-        /// The left earbud's chips: Off, Ambient Sound, Noise Cancelling.
+        /// The left earbud's chips: Off, Ambient Sound, Noise Cancelling, and Adaptive where the
+        /// model's cycle can hold it.
         left: Vec<Chip>,
         /// The right earbud's chips.
         right: Vec<Chip>,
@@ -221,6 +246,8 @@ pub struct CycleGroup {
     pub retry: Option<GalaxySetting>,
     /// When the cycle went stale (the link dropped), if it did: each earbud's row says "as of" it.
     pub stale: Option<Timestamp>,
+    /// The footnote: how many modes each earbud needs.
+    pub note: &'static str,
     /// The cycle the chips show (what the earbuds confirmed), if there is one and it can be
     /// changed.
     changeable: Option<NoiseCycle>,
@@ -228,7 +255,7 @@ pub struct CycleGroup {
 
 impl CycleGroup {
     /// The write a click on a chip makes: the shown cycle with that chip flipped, both earbuds
-    /// in it. `Ok(None)` for a chip that cannot be used.
+    /// in it. `Ok(None)` for a chip that cannot be used, one that has to stay on among them.
     ///
     /// # Errors
     /// [`CYCLE_REFUSED`] when the flip leaves the earbud with no mode: nothing is sent.
@@ -240,7 +267,28 @@ impl CycleGroup {
         let Some(shown) = self.changeable else {
             return Ok(None);
         };
+        let of = |c: &&Chip| c.mode == mode;
+        if !self.chips(side).iter().find(of).is_some_and(|c| c.enabled) {
+            return Ok(None);
+        }
         cycle_toggle(shown, side, mode).map(|next| Some(GalaxySetting::NoiseCycle(next)))
+    }
+
+    /// The chips of an earbud; none for a cycle without a value.
+    fn chips(&self, side: Side) -> &[Chip] {
+        match (&self.body, side) {
+            (CycleBody::Chips { left, .. }, Side::Left) => left,
+            (CycleBody::Chips { right, .. }, Side::Right) => right,
+            (CycleBody::Missing(_), _) => &[],
+        }
+    }
+
+    /// The line under an earbud's title while modes of it have to stay on.
+    pub fn kept(&self, side: Side) -> Option<&'static str> {
+        self.chips(side)
+            .iter()
+            .any(|chip| chip.kept)
+            .then_some(TWO_MODES)
     }
 }
 
@@ -296,6 +344,8 @@ fn unread() -> GalaxyReadings {
         one_earbud: no(),
         outside_double_tap: no(),
         ambient_custom: no(),
+        low_latency: no(),
+        find: dc_api::FindSound::Quiet,
     }
 }
 
@@ -407,6 +457,23 @@ fn touch_side(
     .into_iter()
     .filter(|option| offered(option.action))
     .collect();
+    if options.is_empty() {
+        let value = match shown {
+            TouchAction::VoiceAssistant => "Assistant".to_owned(),
+            TouchAction::NoiseControl => "Noise control".to_owned(),
+            TouchAction::Volume => "Volume".to_owned(),
+            TouchAction::SpotifySpotOn => "Spotify".to_owned(),
+            TouchAction::OtherLeft => "Other (left action)".to_owned(),
+            TouchAction::OtherRight => "Other (right action)".to_owned(),
+            TouchAction::Unknown(n) => unrecognised(n),
+        };
+        return TouchSide {
+            side,
+            title: side_title(side),
+            body: TouchBody::Shown(value),
+            stale,
+        };
+    }
     // The earbud reports the other earbud's "Other" (spec section 4.1): drawn with that label
     // as its value line, and none of its own options is on.
     let value_line = (shown == other).then(|| other_label.to_owned());
@@ -493,42 +560,93 @@ fn touch_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> Touch
     }
 }
 
-fn chips_of(side: Side, shown: CycleSet, asked: Option<CycleSet>, enabled: bool) -> Vec<Chip> {
-    let chip = |mode, label: &'static str, on: bool, was: Option<bool>| Chip {
-        side,
-        mode,
-        label,
-        name: format!("{}: {label}", side_title(side)),
-        on,
-        pending: was.is_some_and(|w| w != on),
-        enabled,
+/// Whether the model takes a cycle with Adaptive in it (dc-api: the protocol's gate).
+fn holds_adaptive(s: &DeviceSnapshot) -> bool {
+    let every = CycleSet {
+        off: true,
+        ambient: true,
+        anc: true,
+        adaptive: true,
     };
-    vec![
-        chip(CycleMode::Off, "Off", shown.off, asked.map(|a| a.off)),
-        chip(
-            CycleMode::Ambient,
-            "Ambient Sound",
-            shown.ambient,
-            asked.map(|a| a.ambient),
-        ),
-        chip(
-            CycleMode::Anc,
-            "Noise Cancelling",
-            shown.anc,
-            asked.map(|a| a.anc),
-        ),
-    ]
+    let cycle = NoiseCycle {
+        left: every,
+        right: every,
+    };
+    galaxy_can_set(s, &GalaxySetting::NoiseCycle(cycle)).is_ok()
+}
+
+/// The chips of one earbud's cycle. `adaptive`: the model's cycle can hold it ([`holds_adaptive`]).
+fn chips_of(
+    s: &DeviceSnapshot,
+    side: Side,
+    (shown, asked): (NoiseCycle, Option<&NoiseCycle>),
+    adaptive: bool,
+    enabled: bool,
+) -> Vec<Chip> {
+    let set = |c: &NoiseCycle| match side {
+        Side::Left => c.left,
+        Side::Right => c.right,
+    };
+    let (on, asked) = (set(&shown), asked.map(set));
+    let chip = |mode, label: &'static str, of: fn(CycleSet) -> bool| {
+        // The other models keep the approved line, which a click brings (`CYCLE_REFUSED`).
+        let kept = adaptive
+            && cycle_toggle(shown, side, mode).map_or(true, |next| {
+                matches!(
+                    galaxy_can_set(s, &GalaxySetting::NoiseCycle(next)),
+                    Err(GalaxyRefusal::NoSuchValue { .. })
+                )
+            });
+        Chip {
+            side,
+            mode,
+            label,
+            name: format!("{}: {label}", side_title(side)),
+            on: of(on),
+            pending: asked.is_some_and(|asked| of(asked) != of(on)),
+            enabled: enabled && !kept,
+            kept,
+        }
+    };
+    let mut chips = vec![
+        chip(CycleMode::Off, "Off", |c| c.off),
+        chip(CycleMode::Ambient, "Ambient Sound", |c| c.ambient),
+        chip(CycleMode::Anc, "Noise Cancelling", |c| c.anc),
+    ];
+    if adaptive {
+        chips.push(chip(CycleMode::Adaptive, "Adaptive", |c| c.adaptive));
+    }
+    chips
+}
+
+/// The row of a cycle with Adaptive in it on a model that takes no change of such a cycle, whose
+/// chips have no place for it: the modes by name.
+fn adaptive_cycle(shown: NoiseCycle, stale: bool) -> CycleBody {
+    let modes = value_label(&GalaxySetting::NoiseCycle(shown));
+    let read = if stale {
+        "Last read: "
+    } else {
+        "The cycle is "
+    };
+    CycleBody::Missing(format!(
+        "{read}{modes}. Device Center shows it but does not offer it yet."
+    ))
 }
 
 fn cycle_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> CycleGroup {
     let r = &g.noise_cycle;
     let enabled = can_change_field(s, Field::Cycle, r, writes);
     let asked = pending_request(r);
+    let holds_adaptive = holds_adaptive(s);
+    let adaptive = |c: &NoiseCycle| !holds_adaptive && (c.left.adaptive || c.right.adaptive);
     let (body, changeable) = match split(cell(r)) {
+        Ok(shown) if adaptive(&shown) || asked.is_some_and(adaptive) => {
+            (adaptive_cycle(shown, stale_of(r).is_some()), None)
+        }
         Ok(shown) => (
             CycleBody::Chips {
-                left: chips_of(Side::Left, shown.left, asked.map(|a| a.left), enabled),
-                right: chips_of(Side::Right, shown.right, asked.map(|a| a.right), enabled),
+                left: chips_of(s, Side::Left, (shown, asked), holds_adaptive, enabled),
+                right: chips_of(s, Side::Right, (shown, asked), holds_adaptive, enabled),
             },
             enabled.then_some(shown),
         ),
@@ -542,6 +660,11 @@ fn cycle_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> Cycle
             .filter(|_| enabled)
             .map(GalaxySetting::NoiseCycle),
         stale: stale_of(r),
+        note: if holds_adaptive {
+            CYCLE_NOTE_TWO
+        } else {
+            CYCLE_NOTE
+        },
         changeable,
     }
 }

@@ -166,16 +166,26 @@ fn chips_in_lines(
     }
     rows.push(start..widths.len());
     let height = CHIP_HEIGHT * count(rows.len()) + CHIPS_GAP * count(rows.len().saturating_sub(1));
-    let (outer, _) = ui.allocate_exact_size(vec2(room, height), Sense::hover());
+    let line_width = |range: &std::ops::Range<usize>| {
+        widths
+            .get(range.clone())
+            .map_or(0.0, |w| w.iter().sum::<f32>())
+            + CHIPS_GAP * count(range.len().saturating_sub(1))
+    };
+    // Chips at the right of a row take no more than they need: the text beside them has the rest.
+    let widest = if from_left {
+        room
+    } else {
+        rows.iter().map(line_width).fold(0.0, f32::max).min(room)
+    };
+    let (outer, _) = ui.allocate_exact_size(vec2(widest, height), Sense::hover());
     let base = ui.auto_id_with("chips");
     let mut clicked = None;
     for (line, range) in rows.iter().enumerate() {
-        let line_width: f32 = widths.get(range.clone()).map_or(0.0, |w| w.iter().sum())
-            + CHIPS_GAP * count(range.len().saturating_sub(1));
         let mut x = if from_left {
             outer.left()
         } else {
-            outer.right() - line_width
+            outer.right() - line_width(range)
         };
         let y = outer.top() + (CHIP_HEIGHT + CHIPS_GAP) * count(line);
         for i in range.clone() {

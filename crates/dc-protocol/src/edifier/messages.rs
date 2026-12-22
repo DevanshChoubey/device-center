@@ -8,7 +8,8 @@
 
 //! The Edifier requests this app sends and the answers it reads.
 
-use super::frame::Frame;
+use super::catalog::{FAMILY, Protocol, X5_MODES};
+use super::frame::{Dialect, Frame, XOR};
 use super::guard::{Refusal, encode};
 
 /// Ask the device state (the batteries of earbuds).
@@ -19,6 +20,20 @@ pub(super) const NOISE_QUERY: u8 = 0xCC;
 pub(super) const NOISE_SET: u8 = 0xC1;
 /// Ask the firmware version.
 pub(super) const VERSION: u8 = 0xC6;
+/// Ask the battery of headphones, one percentage.
+pub(super) const BATTERY: u8 = 0xD0;
+/// Ask the sound mode (game mode).
+pub(super) const SOUND_QUERY: u8 = 0x08;
+/// Change the sound mode (game mode).
+pub(super) const SOUND_SET: u8 = 0x09;
+/// Ask the equalizer preset.
+pub(super) const EQ_QUERY: u8 = 0xD5;
+/// Change the equalizer preset.
+pub(super) const EQ_SET: u8 = 0xC4;
+/// Ask the LDAC setting.
+pub(super) const LDAC_QUERY: u8 = 0x48;
+/// The first byte of the device state of headphones, which have one battery.
+const HEADSET: u8 = 0x04;
 /// The noise control group whose modes are known (the X5 Pro's).
 pub const GROUP_X5: u8 = 0x17;
 
@@ -31,12 +46,24 @@ pub enum Request {
     NoiseControl,
     /// Ask the firmware version.
     Version,
-    /// Change the noise control mode, in group [`GROUP_X5`].
+    /// Change the noise control mode, in the group of the model.
     SetNoiseControl(NoiseMode),
+    /// Ask the battery of headphones.
+    Battery,
+    /// Ask the sound mode.
+    SoundMode,
+    /// Change the sound mode.
+    SetSoundMode(SoundMode),
+    /// Ask the equalizer preset.
+    Equalizer,
+    /// Change the equalizer preset.
+    SetEqualizer(EqPreset),
+    /// Ask the LDAC setting.
+    Ldac,
 }
 
 impl Request {
-    /// The bytes to send.
+    /// The bytes to send to a device whose model is not known.
     ///
     /// # Errors
     /// What the guard refuses.
@@ -45,37 +72,92 @@ impl Request {
     }
 }
 
-/// A noise control mode of group [`GROUP_X5`].
+/// A noise control mode. Which ones a model has, and their bytes, is in its
+/// [`Protocol`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NoiseMode {
-    /// Noise cancelling (`01`).
+    /// Noise cancelling, on a model with one strength.
     NoiseCancelling,
-    /// Ambient sound (`02`).
+    /// Ambient sound.
     Ambient,
-    /// Off (`03`).
+    /// Off.
     Off,
+    /// Deep noise cancelling.
+    Deep,
+    /// Comfort noise cancelling, a lighter one.
+    Comfort,
+    /// Light noise cancelling, the lightest one.
+    Light,
+    /// Broadband noise cancelling.
+    Broadband,
+    /// Wind noise reduction.
+    Wind,
+}
+
+/// A sound mode: what Edifier's app calls a scene. Game mode is one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum SoundMode {
+    /// The normal mode, for music.
+    Music,
+    /// Game mode, with less delay.
+    Game,
+    /// Spatial sound.
+    Spatial,
+}
+
+/// An equalizer preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum EqPreset {
+    /// The maker's own sound.
+    Classic,
+    /// Pop.
+    Pop,
+    /// Classical music.
+    Classical,
+    /// Rock.
+    Rock,
+    /// Dynamic.
+    Dynamic,
+    /// Clear vocals.
+    Vocal,
+    /// More bass.
+    Bass,
+    /// More treble.
+    Treble,
+    /// The curve set in the maker's app.
+    Custom,
+}
+
+/// The LDAC setting of the headphones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Ldac {
+    /// LDAC is off.
+    Off,
+    /// LDAC up to 48 kHz.
+    Khz48,
+    /// LDAC up to 96 kHz.
+    Khz96,
+}
+
+impl Ldac {
+    /// The setting of a byte.
+    #[must_use]
+    pub fn of(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Off),
+            1 => Some(Self::Khz48),
+            2 => Some(Self::Khz96),
+            _ => None,
+        }
+    }
 }
 
 impl NoiseMode {
-    /// The mode's byte in group [`GROUP_X5`].
-    #[must_use]
-    pub fn byte(self) -> u8 {
-        match self {
-            Self::NoiseCancelling => 0x01,
-            Self::Ambient => 0x02,
-            Self::Off => 0x03,
-        }
-    }
-
-    /// The mode of `byte` in `group`, if both are known.
+    /// The mode of `byte` in `group`, on a device whose model is not known: only group
+    /// [`GROUP_X5`] is.
     #[must_use]
     pub fn of(group: u8, byte: u8) -> Option<Self> {
-        if group != GROUP_X5 {
-            return None;
-        }
-        [Self::NoiseCancelling, Self::Ambient, Self::Off]
-            .into_iter()
-            .find(|m| m.byte() == byte)
+        (group == GROUP_X5).then(|| X5_MODES.value(byte)).flatten()
     }
 }
 
@@ -128,11 +210,36 @@ impl Noise {
     }
 }
 
+/// What an answer that was sent plain is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About {
+    /// The device state.
+    DeviceState,
+    /// Noise control.
+    NoiseControl,
+    /// The firmware version.
+    Version,
+}
+
 /// A message from the device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
     /// The device state; `Err` with the payload length when it is not 6 bytes.
     DeviceState(Result<Batteries, usize>),
+    /// The device state of headphones: their one battery.
+    HeadsetState(Level),
+    /// The battery of headphones; `Err` with the payload length when it is not 1 byte.
+    Battery(Result<Level, usize>),
+    /// The sound mode's byte; `Err` with the payload length when it is not 1 or 2 bytes.
+    SoundMode(Result<u8, usize>),
+    /// The answer to a sound mode change. It confirms nothing on its own.
+    SoundModeSet,
+    /// The equalizer preset's byte; `Err` with the payload length when it is not 1 byte.
+    Equalizer(Result<u8, usize>),
+    /// The answer to an equalizer change. It confirms nothing on its own.
+    EqualizerSet,
+    /// The LDAC setting's byte; `Err` with the payload length when it is not 1 byte.
+    Ldac(Result<u8, usize>),
     /// The noise control mode, asked for or reported on its own; `Err` with the payload length
     /// when it is too short.
     NoiseControl(Result<Noise, usize>),
@@ -141,15 +248,54 @@ pub enum Message {
     NoiseSet(Result<Noise, usize>),
     /// The firmware version, one number per byte.
     Version(Vec<u8>),
+    /// An answer whose payload was sent plain by a device taken to XOR it: nothing in it is read.
+    Plain {
+        /// What it was about.
+        about: About,
+        /// The first payload byte, as sent.
+        first: u8,
+    },
     /// Anything else, by command (now playing, name, settings this app does not read).
     Other(u8),
 }
 
-/// The message of a frame.
+/// The message of a frame of a device whose model is not known.
 #[must_use]
 pub fn decode(frame: &Frame) -> Message {
+    decode_for(&FAMILY, frame)
+}
+
+/// The message of a frame of a model that speaks `protocol`. What the model is not known to have is
+/// [`Message::Other`].
+#[must_use]
+pub fn decode_for(protocol: &Protocol, frame: &Frame) -> Message {
     let p = frame.payload.as_slice();
+    let one = || match p {
+        [byte] => Ok(*byte),
+        _ => Err(p.len()),
+    };
+    if let Some(plain) = sent_plain(protocol.dialect, frame) {
+        return plain;
+    }
     match frame.command {
+        BATTERY if protocol.battery_command() == Request::Battery => {
+            Message::Battery(one().map(Level::of))
+        }
+        // `[mode]`, or `[mode, menu]` with a menu this app does not read.
+        SOUND_QUERY if protocol.sound_modes.is_some() => Message::SoundMode(match p {
+            [mode] | [mode, _] => Ok(*mode),
+            _ => Err(p.len()),
+        }),
+        SOUND_SET if protocol.sound_modes.is_some() => Message::SoundModeSet,
+        EQ_QUERY if protocol.equalizer.is_some() => Message::Equalizer(one()),
+        EQ_SET if protocol.equalizer.is_some() => Message::EqualizerSet,
+        LDAC_QUERY if protocol.ldac => Message::Ldac(one()),
+        NOISE_QUERY if protocol.ungrouped_noise() => Message::NoiseControl(ungrouped(p)),
+        NOISE_SET if protocol.ungrouped_noise() => Message::NoiseSet(ungrouped(p)),
+        DEVICE_STATE if p.len() == 6 && p.first() == Some(&HEADSET) => {
+            // `04`, two bytes that are 0, the battery, two more this app does not read.
+            Message::HeadsetState(Level::of(p.get(3).copied().unwrap_or_default()))
+        }
         DEVICE_STATE => Message::DeviceState(match p {
             [_, left, right, case, _, _] => Ok(Batteries {
                 left: Level::of(*left),
@@ -165,11 +311,37 @@ pub fn decode(frame: &Frame) -> Message {
     }
 }
 
+/// [`Message::Plain`], when a device taken to XOR its payloads sent this one plain. The
+/// device state starts with a type (`03`, `04`), noise control with a group (`10` to `20`) and the
+/// version with a small number. The XOR sets the top bit of each on the wire, so a first byte
+/// without it was never XOR-ed.
+fn sent_plain(dialect: Dialect, frame: &Frame) -> Option<Message> {
+    let about = match frame.command {
+        DEVICE_STATE => About::DeviceState,
+        NOISE_QUERY | NOISE_SET => About::NoiseControl,
+        VERSION => About::Version,
+        _ => return None,
+    };
+    let first = *frame.payload.first()? ^ XOR;
+    (dialect == Dialect::V2Xor && first < 0x80).then_some(Message::Plain { about, first })
+}
+
 /// `[group, mode]`, and a level after it that this app does not read.
 fn noise(p: &[u8]) -> Result<Noise, usize> {
     match p {
         [group, mode, ..] if p.len() <= 3 => Ok(Noise {
             group: *group,
+            mode: *mode,
+        }),
+        _ => Err(p.len()),
+    }
+}
+
+/// `[mode]`, or `[mode, ambient level]`: a version 1 report names no group.
+fn ungrouped(p: &[u8]) -> Result<Noise, usize> {
+    match p {
+        [mode] | [mode, _] => Ok(Noise {
+            group: super::catalog::NO_GROUP,
             mode: *mode,
         }),
         _ => Err(p.len()),
@@ -270,6 +442,70 @@ mod tests {
             payload: vec![0x17],
         };
         assert_eq!(decode(&short), Message::NoiseControl(Err(1)));
+    }
+
+    // provenance: derived-doc: OldWooood/edifier-fit900nb docs/fit900nb-protocol.md (259d49b) L197
+    // (a Fit900NB at 96%); the layout is also in NeoBuds-Connect MECHANICS.md (302ec81) L63
+    #[test]
+    fn the_device_state_of_headphones_has_one_battery() {
+        let state = Frame {
+            command: DEVICE_STATE,
+            payload: vec![0x04, 0x00, 0x00, 0x60, 0x00, 0x00],
+        };
+        assert_eq!(decode(&state), Message::HeadsetState(Level::Percent(96)));
+    }
+
+    // provenance: derived-doc: xandroalmeida/edifier-atom-max investigacao-edifier-atom-max.md
+    // (b8dd216) L54 (payloads are plain, no XOR; the mode report `10 05 07`, L116) and
+    // OldWooood/edifier-fit900nb docs/fit900nb-protocol.md (259d49b) L197, L280 (a Fit900NB, plain).
+    // The sum bytes are computed from the layout; the version `01 00 01` is a value of ours.
+    #[test]
+    fn a_plain_payload_is_refused_when_the_model_is_not_known() {
+        let plain = |about, first| Message::Plain { about, first };
+        assert_eq!(
+            one("bb ec c6 00 03 01 00 01 72"),
+            plain(About::Version, 0x01)
+        );
+        assert_eq!(
+            one("bb ec f2 00 06 04 00 00 60 00 00 03"),
+            plain(About::DeviceState, 0x04)
+        );
+        assert_eq!(
+            one("bb ec cc 00 03 10 05 07 92"),
+            plain(About::NoiseControl, 0x10)
+        );
+        assert_eq!(
+            one("bb ec c1 00 02 10 05 7f"),
+            plain(About::NoiseControl, 0x10)
+        );
+    }
+
+    // provenance: derived-doc: mEDIFIER W820NB_Double_Gold.txt (10056b5) L173, L180, L183, L195 and
+    // L122, frames of real W820NB Double Gold headphones
+    #[test]
+    fn a_model_decodes_what_it_has_and_the_family_does_not() {
+        let gold = super::super::catalog::by_name(Some("EDIFIER W820NB Double Gold")).unwrap();
+        for (command, payload, want) in [
+            (0xD0, vec![0x4D], Message::Battery(Ok(Level::Percent(77)))),
+            (0x08, vec![0x00], Message::SoundMode(Ok(0))),
+            (
+                0xCC,
+                vec![0x01, 0x06],
+                Message::NoiseControl(Ok(Noise { group: 0, mode: 1 })),
+            ),
+            (0x48, vec![0x01], Message::Ldac(Ok(1))),
+            (0xD5, vec![0x02], Message::Equalizer(Ok(2))),
+        ] {
+            let frame = Frame { command, payload };
+            assert_eq!(decode_for(gold.protocol, &frame), want);
+            if command != 0xCC {
+                assert_eq!(decode(&frame), Message::Other(command));
+            }
+        }
+        assert_eq!(
+            [0, 1, 2, 3].map(Ldac::of),
+            [Some(Ldac::Off), Some(Ldac::Khz48), Some(Ldac::Khz96), None]
+        );
     }
 
     // observed: the X5 Pro log (`bb ec c6 00 03 a4 a5 a4 5d`)

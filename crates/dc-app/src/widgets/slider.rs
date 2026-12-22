@@ -1,15 +1,35 @@
 //! The slider (mock `input[type=range]`, design/mock/index.html:193-196; the vertical form is
 //! the EQ band, :312).
 
-use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
+use super::group::not_a_row;
 use super::{black_shadow, faded, radius};
 use crate::theme::effect::{RANGE_DISABLED_OPACITY, RANGE_THUMB_SHADOW};
 use crate::theme::size::{
     EQ_BAND_SLIDER_HEIGHT, RANGE_MARGIN, RANGE_THUMB, RANGE_TRACK_HEIGHT, RANGE_TRACK_RADIUS,
-    SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_VALUE_WIDTH,
+    SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP,
+    SLIDER_ROW_PAD_X, SLIDER_VALUE_WIDTH,
 };
 use crate::theme::tokens::Palette;
+
+/// The `.slider-row` under a row's title, which holds the slider `add` draws and nothing else. The
+/// row is as high as the input with its margin, so the thumb overflows that; the row below it has
+/// no separator (`.row + .row`, design/mock/index.html).
+pub(crate) fn slider_under_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let content = RANGE_TRACK_HEIGHT + 2.0 * RANGE_MARGIN;
+    let height = SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let middle = rect.top() + SLIDER_ROW_PAD_TOP + content / 2.0;
+    let side = SLIDER_ROW_PAD_X + RANGE_MARGIN;
+    let slider = Rect::from_min_max(
+        pos2(rect.left() + side, middle - RANGE_THUMB / 2.0),
+        pos2(rect.right() - side, middle + RANGE_THUMB / 2.0),
+    );
+    let drawn = add(&mut ui.new_child(UiBuilder::new().max_rect(slider)));
+    not_a_row(ui);
+    drawn
+}
 
 /// The widths a `.slider-row` gives its label, track and value (design/mock/index.html:273-275).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,6 +156,30 @@ pub fn range_of_length(
     length: f32,
     pal: &Palette,
 ) -> RangeOutcome {
+    drawn(ui, (value, min, max), vertical, enabled, length, None, pal)
+}
+
+/// A horizontal [`range`] whose accessible value is `words`, as its row shows them ("+5 dB"), not
+/// the number of its step.
+pub fn range_in_words(
+    ui: &mut Ui,
+    (value, min, max): (i8, i8, i8),
+    words: &str,
+    enabled: bool,
+    pal: &Palette,
+) -> RangeOutcome {
+    drawn(ui, (value, min, max), false, enabled, 0.0, Some(words), pal)
+}
+
+fn drawn(
+    ui: &mut Ui,
+    (value, min, max): (i8, i8, i8),
+    vertical: bool,
+    enabled: bool,
+    length: f32,
+    words: Option<&str>,
+    pal: &Palette,
+) -> RangeOutcome {
     let size = if vertical {
         vec2(RANGE_THUMB, length)
     } else {
@@ -148,6 +192,10 @@ pub fn range_of_length(
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| WidgetInfo::slider(enabled, f64::from(value), ""));
+    if let Some(words) = words {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_value(words));
+    }
     let length = if vertical {
         rect.height()
     } else {

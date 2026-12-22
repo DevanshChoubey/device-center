@@ -11,6 +11,7 @@ pub mod bluetooth_settings;
 pub mod boot;
 pub mod core;
 pub mod desktop;
+pub mod finds;
 pub mod forgets;
 pub mod link_requests;
 pub mod logging;
@@ -470,8 +471,11 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
     if args.is_replay() {
         return (DesktopHub::new(Desktop::none(), now), None, None);
     }
-    let login = dc_api::desktop::login::for_this_system(&login_env());
-    let (tray, host) = dc_api::desktop::tray::for_this_system(waker.repaint());
+    let sandboxed = dc_api::desktop::sandbox::in_flatpak(std::path::Path::new(
+        dc_api::desktop::sandbox::FLATPAK_INFO,
+    ));
+    let login = dc_api::desktop::login::for_this_system(&login_env(sandboxed));
+    let (tray, host) = dc_api::desktop::tray::for_this_system(waker.repaint(), sandboxed);
     let (proxy, keys) = dc_api::desktop::shortcuts::main_thread_for_this_system(waker.repaint());
     let wake = waker.repaint();
     let hub = DesktopHub::new(
@@ -514,7 +518,7 @@ fn id_key() -> Option<[u8; 32]> {
 /// What open at login needs from the environment, read here once (the backends read none of
 /// it). An `AppImage` is started through its own file, not the folder it is mounted at for this
 /// run.
-fn login_env() -> dc_api::desktop::login::LoginEnv {
+fn login_env(sandboxed: bool) -> dc_api::desktop::login::LoginEnv {
     let program = std::env::var_os("APPIMAGE")
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -523,6 +527,7 @@ fn login_env() -> dc_api::desktop::login::LoginEnv {
         program,
         xdg_config_home: std::env::var_os("XDG_CONFIG_HOME"),
         home: std::env::var_os("HOME"),
+        sandboxed,
     }
 }
 

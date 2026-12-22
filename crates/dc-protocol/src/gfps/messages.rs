@@ -139,6 +139,24 @@ pub struct AncStatus {
     pub state: AncState,
 }
 
+impl AncStatus {
+    /// The states a SET may ask for now, in upstream's button order: offered and accepted at this
+    /// moment, by the same check that builds the SET ([`request_frame`]).
+    pub fn settable_now(self) -> Vec<AncState> {
+        self.ui_toggles
+            .listed()
+            .into_iter()
+            .filter(|target| {
+                request_frame(&Request::SetAnc {
+                    last: self,
+                    target: *target,
+                })
+                .is_ok()
+            })
+            .collect()
+    }
+}
+
 /// Why a device refused a message (spec `acknowledgement`, read 2026-12-05).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefusedBecause {

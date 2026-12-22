@@ -29,6 +29,8 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{AncState, ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod confirm;
+mod gate;
+mod no_level;
 mod ordering;
 mod reads;
 mod writes;

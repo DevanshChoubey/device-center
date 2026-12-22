@@ -2,7 +2,8 @@
 //!
 //! A shimmer means "the device is being asked" (rule A1, design/mock/NOTES.md "Skeleton loading").
 //! So a value is a skeleton only when the link is [`LinkState::Connecting`], or is
-//! [`LinkState::Connected`] and younger than the session's reply deadline ([`REPLY_WAIT`]), and
+//! [`LinkState::Connected`] and younger than the session's reply deadline ([`REPLY_WAIT`]) or its
+//! session says it still waits for a first reading (`DeviceSnapshot::awaiting_first_read`), and
 //! the value is one nothing has answered yet. Everything else keeps its words: a stale value
 //! with its "values from" line, an unsupported feature, a typed error, a busy control channel,
 //! a pending write (its value is a value), a device never read that is not connecting, and a
@@ -72,9 +73,11 @@ pub fn time_left(link: &LinkState, now: &Now) -> Option<Duration> {
 /// has no reading of yet) or `Error(NotReadYet)`, on a link that is in flight. While the link is
 /// connecting, a device never read still carries `Error(NotConnected)`: that counts as not read.
 pub fn in_flight<T>(link: &LinkState, reading: Option<&Reading<T>>, now: &Now) -> bool {
-    if !link_in_flight(link, now) {
-        return false;
-    }
+    link_in_flight(link, now) && unanswered(link, reading)
+}
+
+/// Whether nothing has answered `reading` yet on this link.
+fn unanswered<T>(link: &LinkState, reading: Option<&Reading<T>>) -> bool {
     let connecting = matches!(link, LinkState::Connecting);
     match reading {
         None => true,
@@ -84,6 +87,8 @@ pub fn in_flight<T>(link: &LinkState, reading: Option<&Reading<T>>, now: &Now) -
             ReadError::NotConnected => connecting,
             // Typed results: the device answered, or cannot, or another app is in the way.
             ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NoReply
             | ReadError::ModelNotRecognised
             | ReadError::FeatureNotOnModel
@@ -94,9 +99,30 @@ pub fn in_flight<T>(link: &LinkState, reading: Option<&Reading<T>>, now: &Now) -
     }
 }
 
-/// [`in_flight`] for a reading that is there.
+/// Whether the device's session waits for a first reading past [`DEADLINE`]. The session ends it,
+/// so it needs no wake: the next snapshot draws the text.
+fn session_waits(snapshot: &DeviceSnapshot) -> bool {
+    snapshot.awaiting_first_read && matches!(snapshot.link, LinkState::Connected { .. })
+}
+
+/// [`link_in_flight`] for a device: also while its session still waits for a first reading.
+pub fn device_in_flight(snapshot: &DeviceSnapshot, now: &Now) -> bool {
+    session_waits(snapshot) || link_in_flight(&snapshot.link, now)
+}
+
+/// [`in_flight`] for a part of a device: also while its session still waits for a first reading.
+pub fn part_in_flight<T>(
+    snapshot: &DeviceSnapshot,
+    reading: Option<&Reading<T>>,
+    now: &Now,
+) -> bool {
+    in_flight(&snapshot.link, reading, now)
+        || (session_waits(snapshot) && unanswered(&snapshot.link, reading))
+}
+
+/// [`part_in_flight`] for a reading that is there.
 pub fn reading_in_flight<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>, now: &Now) -> bool {
-    in_flight(&snapshot.link, Some(reading), now)
+    part_in_flight(snapshot, Some(reading), now)
 }
 
 #[cfg(test)]
@@ -145,6 +171,32 @@ mod tests {
         // trust; a shimmer must always end, so it is past the deadline (rule A1, NOTES.md "Ends").
         assert!(!in_flight(&since(-3), UNREAD, &now()));
         assert_eq!(time_left(&since(-3), &now()), None);
+    }
+
+    // provenance: derived-doc, CLAUDE.md "Never show stale, partial or guessed device state as
+    // current": "did not answer" is not true while the session still waits.
+    #[test]
+    fn a_reading_the_session_still_awaits_is_in_flight_past_the_deadline() {
+        let unread: Reading<u8> = Reading::Error(ReadError::NotReadYet);
+        let mut s = crate::view::fixtures::studio_cans(80);
+        s.link = since(9);
+        s.awaiting_first_read = true;
+        assert!(reading_in_flight(&s, &unread, &now()));
+        assert!(part_in_flight::<u8>(&s, None, &now()));
+        assert!(device_in_flight(&s, &now()));
+        let silent: Reading<u8> = Reading::Error(ReadError::NoReply);
+        assert!(!reading_in_flight(&s, &silent, &now()));
+
+        s.awaiting_first_read = false;
+        assert!(!reading_in_flight(&s, &unread, &now()));
+        assert!(!device_in_flight(&s, &now()));
+
+        s.awaiting_first_read = true;
+        s.link = LinkState::Reconnecting {
+            lost_at: at("2026-11-25T14:31:58Z"),
+        };
+        assert!(!reading_in_flight(&s, &unread, &now()));
+        assert!(!device_in_flight(&s, &now()));
     }
 
     #[test]

@@ -211,8 +211,8 @@ async fn qc35_ii_init_reads_every_value() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn qc_ultra_headphones_reads_battery_and_firmware_only() {
-    let mut h = start(QCUH, BoseModelId::QcUltraHeadphones, None).await;
+async fn headphones_without_settings_read_battery_and_firmware_only() {
+    let mut h = start(QCH2, BoseModelId::QcHeadphones2, None).await;
     let s = h
         .until("the charging", |s| {
             s.battery
@@ -238,7 +238,7 @@ async fn qc_ultra_headphones_reads_battery_and_firmware_only() {
         }
     );
     let b = s.bose.as_ref().unwrap();
-    let name = "QuietComfort Ultra Headphones";
+    let name = "QuietComfort Headphones (2nd Gen)";
     assert_eq!(b.in_ear, Vec::new());
     assert_eq!(b.anr, unsupported(name));
     assert_eq!(b.noise_cancelling, unsupported(name));
@@ -365,9 +365,9 @@ async fn battery_edge_values() {
 async fn charging_before_level_is_held() {
     let text = format!(
         "{}700 in 02 02 03 04 3c 00 00 00\n",
-        QCUH.replace("62 in 02 02 03 04 3c 00 00 00\n", "")
+        QCH2.replace("62 in 02 02 03 04 3c 00 00 00\n", "")
     );
-    let mut h = start(&text, BoseModelId::QcUltraHeadphones, None).await;
+    let mut h = start(&text, BoseModelId::QcHeadphones2, None).await;
     h.at(600).await;
     let s = h.state.borrow().clone();
     // no level yet: no part has a value, so nothing claims to be charging
@@ -605,5 +605,66 @@ async fn empty_battery_reply_leaves_no_part_not_read_yet() {
             part_battery(&s, part)
         );
     }
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// provenance: observed, value only: the current mode `[31.3]` reads ff when no mode is active, on a
+// QuietComfort Ultra Earbuds (2nd Gen) with firmware 8.4.8 (depau/bosectl-android 1ece0cd
+// docs/PROTOCOL.md section 9) and on QuietComfort Ultra Headphones with firmware 1.6.7
+// (narendran-kannan/quietcontrol 0030dd9 docs/hardware-notes.md, 2026-12-17). The frame around it is
+// the one-byte STATUS of the QCUE fixture.
+#[tokio::test(start_paused = true)]
+async fn no_active_mode_is_read_and_has_no_name() {
+    let text = QCUE.replace("146 in 1f 03 03 01 00", "146 in 1f 03 03 01 ff");
+    assert_ne!(text, QCUE);
+    let (h, s) = qcue_init(&text).await;
+    let Reading::Value { value, .. } = &s.bose.as_ref().unwrap().audio_mode else {
+        panic!("the mode was answered");
+    };
+    assert_eq!(
+        *value,
+        WriteState::Confirmed(AudioMode {
+            index: AudioMode::NONE_ACTIVE,
+            name: None
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// observed, value only: a level of ff is a part that is absent (depau/bosectl-android 1ece0cd
+// docs/PROTOCOL.md section 2, on a QuietComfort Ultra Earbuds (2nd Gen), firmware 8.4.8; bosectl
+// 67386bf NOTES.md :48-50 says the same of its combined record). The frame around it is the fixture's.
+#[tokio::test(start_paused = true)]
+async fn an_absent_part_has_no_battery_level() {
+    let text = QCUE.replace("32 00 00 03", "ff ff ff 03");
+    assert_ne!(text, QCUE);
+    let (h, s) = qcue_init(&text).await;
+    assert_eq!(
+        part_battery(&s, Part::Case),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// observed: on Sport Earbuds the left bit never changed, whichever earbud was moved, and only the
+// right one did (bose-rfcomm docs/PROTOCOL.md :697-721, bb97860). So a clear left bit says nothing.
+#[tokio::test(start_paused = true)]
+async fn a_clear_left_bit_does_not_say_the_left_earbud_is_out() {
+    let text = QCUE.replace("104 in 02 09 03 01 03", "104 in 02 09 03 01 02");
+    assert_ne!(text, QCUE);
+    let (h, s) = qcue_init(&text).await;
+    assert_eq!(
+        in_ear(&s),
+        vec![
+            (Part::Left, Reading::Error(ReadError::NotReported)),
+            (
+                Part::Right,
+                Reading::Value {
+                    value: true,
+                    freshness: snapshot_at(104)
+                }
+            ),
+        ]
+    );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

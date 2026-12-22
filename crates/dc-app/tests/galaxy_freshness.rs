@@ -109,6 +109,7 @@ fn set_galaxy(device: &mut DeviceSnapshot, freshness: Freshness) {
     set(&mut g.one_earbud, freshness);
     set(&mut g.outside_double_tap, freshness);
     set(&mut g.ambient_custom, freshness);
+    set(&mut g.low_latency, freshness);
 }
 
 // ---- Live ----
@@ -240,6 +241,7 @@ fn mixed(rig: &Rig) -> DeviceSnapshot {
         set(&mut g.eq, stale("14:10")),
         set(&mut g.stereo_balance, stale("14:10")),
         set(&mut g.ambient_custom, stale("14:15")),
+        set(&mut g.low_latency, stale("14:05")),
         set(&mut g.sidetone, stale("14:15")),
         set(&mut g.touch_lock, stale("14:20")),
         set(&mut g.touch_and_hold, stale("14:20")),

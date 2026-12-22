@@ -40,3 +40,31 @@ fn a_listed_a100_says_what_it_has() {
     assert_eq!(c.mono, Reading::Error(ReadError::NotConnected));
     assert!(matches!(s.firmware, Reading::Unsupported { .. }));
 }
+
+// provenance: derived-upstream: the names are in PairFree data/identify.json:398-443 (0ebba78).
+// Another model gets no session, and its Fast Pair readings come first.
+#[test]
+fn another_melomania_is_named_and_never_opened() {
+    let uuids = [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat();
+    let id = dc_core::DeviceId::from_bytes([5; 16]);
+    for (name, parts) in [
+        ("Melomania A100 SE", 3),
+        ("Melomania M100", 3),
+        ("Melomania P100", 1),
+        ("Melomania 1+", 3),
+    ] {
+        let k = kind(Some(name), &uuids);
+        assert!(matches!(k, Kind::CambridgeOther(_)), "{name}: {k:?}");
+        assert!(session_kind(k).is_none());
+        let s = k.snapshot(id, None, None);
+        assert_eq!((s.model, s.battery.len()), (Some(name), parts));
+        assert_eq!(s.settings, SettingsSupport::NotSupported);
+        for part in &s.battery {
+            assert!(matches!(part.reading, Reading::Unsupported { .. }));
+        }
+    }
+    assert!(matches!(
+        kind(Some("Melomania M100"), &[SPP_UUID, GFPS_UUID]),
+        Kind::Gfps(_)
+    ));
+}

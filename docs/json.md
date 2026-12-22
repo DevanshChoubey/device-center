@@ -18,7 +18,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, `huawei`, `honor`, `jbl`, `jabra`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -35,7 +35,7 @@ All times are milliseconds since 1970 (UTC).
 | `read` | `value`, `at_ms` | It was asked for and answered at that time |
 | `stale` | `value`, `at_ms` | The last known value. It has not been current since that time |
 | `unsupported` | `reason` | Not available on this device |
-| `error` | `error`, `message` | There is no value. `error` is a fixed word such as `not-connected`, `not-read-yet`, `not-reported` or `control-channel-busy` |
+| `error` | `error`, `message` | There is no value. `error` is a fixed word such as `not-connected`, `not-read-yet`, `not-reported`, `control-channel-busy`, `held-by-system` (the computer's own Bluetooth service holds the channel) or `connection-refused` (by the device) |
 
 A setting that is being changed also has `change`, with `requested` and a `state` of `pending` or
 `not-confirmed`. `value` is still the last one the device confirmed.
@@ -82,6 +82,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `touch_and_hold` | `left` and `right`: `voice-assistant`, `noise-control`, `volume`, `spotify`, `other` |
 | `ambient_customization` | `enabled`, `left`, `right`, `tone` |
 | `detect_conversations`, `touch_lock`, `sidetone`, `noise_control_with_one_earbud`, `double_tap_volume` | On or off |
+| `low_latency` | On or off: the switch the earbuds keep (Samsung's "Gaming mode"), not a measured delay. Added 2026-12-21. Not on the first Galaxy Buds |
 
 ### Google Pixel Buds
 
@@ -92,6 +93,10 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `volume_eq` | On or off |
 | `equalizer`, `last_saved_equalizer` | `tenths_of_db` (five) |
 | `equalizer_preset` | `default`, `bass-boost`, `bass-reducer`, `balanced`, `vocal-boost`, `clarity`, `last-saved`, `custom` |
+| `hold_modes` | `off`, `transparency`, `noise_cancelling`, `adaptive`, each on or off: what press and hold cycles through. Added 2026-12-21 |
+| `hold_actions` | `left` and `right`: `noise-control`, `voice-assistant`. Added 2026-12-21 |
+| `stereo_balance` | -100 (only the left bud) to 100 (only the right one). Added 2026-12-21 |
+| `in_ear_detection`, `touch_controls`, `multipoint`, `mono`, `volume_notifications`, `conversation_detection`, `case_alerts`, `case_return_sound`, `head_gestures` | On or off. Added 2026-12-21. These, `hold_actions` and `stereo_balance` are `unsupported` when the app cannot tell which Pixel Buds model it is |
 
 ### OnePlus and Realme
 
@@ -125,9 +130,16 @@ object, its fields are listed. A setting the model does not have is `unsupported
 
 | Name | Value |
 | --- | --- |
-| `noise_cancelling` | On or off (Momentum 4 Wireless only) |
-| `adaptive` | On or off (Momentum 4 Wireless only) |
-| `anti_wind` | `off`, `max`, `auto`; read only (Momentum 4 Wireless only) |
+| `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (Momentum True Wireless 4 and Accentum Wireless only, left out on the others) |
+| `noise_cancelling`, `adaptive` | On or off. Where there is a `noise_mode`, noise cancelling can be on while only transparency is heard |
+| `anti_wind` | `off`, `max`, `auto` |
+| `transparency`, `pause_in_transparency` | On or off |
+| `transparency_level` | 0 to 100 |
+| `on_head_detection`, `smart_pause`, `auto_answer`, `comfort_call`, `bass_boost` | On or off |
+| `auto_power_off` | `off`, or `{"after_minutes": n}` |
+| `equalizer` | The gain of each of the five bands, lowest first, in tenths of a decibel (Momentum 4 Wireless only) |
+
+What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.
 
 ### Apple AirPods and Beats
 
@@ -135,12 +147,60 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | --- | --- |
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, `adaptive` (models with noise control only; adaptive is read, never set) |
 | `conversational_awareness` | Always unsupported: the earbuds report it only when they connect, not when it changes |
+| `ear_detection` | Two of `in-ear`, `out-of-ear`, `in-case`, `not-connected`, the most worn first; the earbuds do not say which is the left one (earbuds that report it only; not read until an earbud moves) |
 
 ### Edifier
 
 | Name | Value |
 | --- | --- |
-| `noise_control` | `noise-cancelling`, `ambient`, `off` (`unsupported` on earbuds whose mode group is not the X5 Pro's) |
+| `noise_control` | `noise-cancelling`, `ambient`, `off`, or on named models also `noise-cancelling-` with `deep`, `comfort`, `light` or `broadband`, and `wind` (`unsupported` when the mode group is not the one known for the model, or the X5 Pro's when the model is not known) |
+| `sound_mode` | `music`, `game`, `spatial`. Left out on models not known to have it |
+| `equalizer` | `classic`, `pop`, `classical`, `rock`, `dynamic`, `vocal`, `bass`, `treble`, `custom`. Left out on models not known to have it |
+| `ldac` | `off`, `48-khz`, `96-khz`. Left out on models not known to have it |
+
+### vivo and iQOO
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `noise-cancelling`, `transparency` |
+| `noise_cancelling_level` | `adaptive`, `mild`, `standard`, `deep`, `plane`, `metro`, `bus`, or `{"unknown": n}` |
+| `transparency` | `standard`, `voice`, or `{"unknown": n}` |
+| `equalizer` | `standard`, `vocal`, `bass`, `treble`, `audiobook`, `master-hi-fi`, or `{"unknown": n}` |
+| `game_mode`, `wear_detection` | On or off |
+| `wear` | `left` and `right`: `worn`, `in-case`, `out` |
+
+### JBL
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `noise-cancelling`, `ambient-aware`, `talkthru`, `off` |
+| `noise_cancelling_level` | 1 to 7 (Tune Flex 2 only) |
+| `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` (Live 770NC and Tune Flex 2 only) |
+| `spatial_sound` | `off`, `music`, `movie`, `game` (Live 770NC only) |
+| `low_volume_equalizer` | On or off (Live 770NC only) |
+
+What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
+instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.
+
+### Huawei and Honor
+
+A reading the model lacks is `unsupported` with the reason.
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `noise-cancelling`, `awareness`, `off` |
+| `noise_cancelling_level` | `dynamic`, `cozy`, `general`, `ultra` (`unsupported` while noise cancelling is not on) |
+| `in_ear_left`, `in_ear_right` | Whether the earbud is worn, true or false. The earbuds say it only when it changes: an error with `not-reported` until then |
+| `wear_detection`, `low_latency` | On or off |
+| `equalizer` | `default`, `bass`, `treble`, `voice`, `sport`, `movie`, `game`, `podcast`, `adaptive` |
+
+### Jabra
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `hear-through`, `noise-cancelling` |
+| `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most); Elite 8 Active only |
+| `equalizer` | `preset`: `neutral`, `bass-boost`, `smooth`, `speech`, `treble-boost`, `energize` or `custom`; `gains` with `custom` only, five numbers from the lowest band to the highest, in sixtieths of a decibel. The earbuds do not say whether the equalizer is on |
 
 ### Nothing and CMF
 
@@ -149,8 +209,11 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `model_id` | Text |
 | `noise_control` | `off`, `transparency`, `noise-cancelling`, or `noise-cancelling-` with `low`, `mid`, `high` or `adaptive` |
 | `equalizer` | `balanced`, `voice`, `more-treble`, `more-bass`, `custom`, `advanced`, `dirac`, `pop`, `rock`, `electronic`, `enhance-vocals`, `classical` |
-| `enhanced_bass` | `enabled`, `level` |
+| `enhanced_bass` | `enabled`, `level`. `level` is left out on models where its meaning is not known yet |
 | `personalised_noise_cancelling`, `low_latency`, `in_ear_detection`, `spatial_audio`, `multipoint` | On or off |
+| `custom_equalizer` | `bass`, `mid`, `treble`, each -6 to 6 dB. Left out on models where it is not supported yet |
+| `gestures` | List of `control` (`left`, `right`, `case-dial`, `case-dial-in-call`, `wheel`, `button`), `press` (`single`, `double`, `triple`, `hold`, `double-hold`, `rotate`) and `action` (as `dcx set … nothing gesture` spells it, or `news`, `channel-hop`, `essential-space`, or `{"unknown": n}`). Left out on models where it is not supported yet |
+| `paired_devices` | `devices`, a list of `name`, `this_computer`, `connected` (`null` when the headset does not say); `more`, whether it has others. Left out on models where it is not supported yet |
 
 ### Soundcore
 

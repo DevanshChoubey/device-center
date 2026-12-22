@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use dc_api::sennheiser::{Body, SENNHEISER_MODELS};
 use dc_api::{
     AdapterView, CancelReason, Hint, NearbyRow, PairDone, PairFailure, PairView, Prompt,
     Recognition, ScanView, Support,
@@ -122,8 +123,15 @@ impl Target {
                 // earbuds are drawn as earbuds.
                 Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
                 Brand::Bose if !h.model.contains("Earbuds") => ArtKind::Headphones,
-                // Sennheiser's earbuds are the True Wireless models.
-                Brand::Sennheiser if !h.model.contains("True Wireless") => ArtKind::Headphones,
+                // The model table says which Sennheiser models are earbuds (the Momentum Sport's
+                // name does not).
+                Brand::Sennheiser
+                    if !SENNHEISER_MODELS
+                        .iter()
+                        .any(|m| m.body == Body::Earbuds && h.model.ends_with(m.name)) =>
+                {
+                    ArtKind::Headphones
+                }
                 // Apple's headbands are the AirPods Max and the Beats Solo and Studio headphones.
                 Brand::Apple
                     if h.model.contains("Max")
@@ -131,6 +139,12 @@ impl Target {
                 {
                     ArtKind::Headphones
                 }
+                // vivo's and iQOO's headbands are the two models called "Headphones".
+                Brand::Vivo | Brand::Iqoo if h.model.ends_with("Headphones") => ArtKind::Headphones,
+                // JBL's Live 770NC is a headband.
+                Brand::Jbl if h.model.contains("770NC") => ArtKind::Headphones,
+                // The FreeBuds Studio are Huawei's only headband here.
+                Brand::Huawei if h.model.contains("Studio") => ArtKind::Headphones,
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -144,7 +158,19 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ArtKind::Earbuds,
+                | Brand::Dizo
+                | Brand::Vivo
+                | Brand::Iqoo
+                | Brand::Huawei
+                | Brand::Honor
+                | Brand::Jbl => ArtKind::Earbuds,
+                // The hint's model says its shape (Elite 45h, 85h and the Evolve headbands).
+                Brand::Jabra => match dc_api::jabra::model_by_name(h.model).map(|m| m.body) {
+                    Some(dc_api::jabra::Body::Headband) => ArtKind::Headphones,
+                    Some(dc_api::jabra::Body::Earbuds | dc_api::jabra::Body::Neckband) | None => {
+                        ArtKind::Earbuds
+                    }
+                },
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -174,7 +200,13 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ToneKind::Neutral,
+                | Brand::Dizo
+                | Brand::Vivo
+                | Brand::Iqoo
+                | Brand::Huawei
+                | Brand::Honor
+                | Brand::Jbl
+                | Brand::Jabra => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }
@@ -194,10 +226,18 @@ impl Target {
     /// protocol is not ported.
     #[must_use]
     pub fn audio_only(&self) -> bool {
-        match self.hint.map(|h| h.support) {
-            Some(Support::InApp | Support::CliOnly) => false,
-            Some(Support::NotPorted) | None => true,
-        }
+        !self.hint.is_some_and(|h| has_controls(h.support))
+    }
+}
+
+/// Whether the app has controls for a model. dc-api says [`Support::CliOnly`] of one its session
+/// changes; every brand has its page here, so that is a model with controls too
+/// (`tests/add.rs` opens a page of each brand).
+#[must_use]
+pub fn has_controls(support: Support) -> bool {
+    match support {
+        Support::InApp | Support::CliOnly => true,
+        Support::NotPorted => false,
     }
 }
 
@@ -426,8 +466,6 @@ pub const CONTROLS_NONE: &str = "None until it is recognised, normal audio devic
 /// Controls of an in-app model (mock :1200).
 pub const CONTROLS_IN_APP: &str =
     "Only if it is confirmed as that model once paired. Untested on hardware.";
-/// Controls of a command-line-only model (G52, ruling 16).
-pub const CONTROLS_CLI: &str = "In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.";
 
 impl ConfirmFacts {
     /// The dialog's text for `target`.
@@ -437,10 +475,10 @@ impl ConfirmFacts {
             || "Not recognised".to_owned(),
             |m| format!("Likely {m} (from its name)"),
         );
-        let controls = match target.hint.map(|h| h.support) {
-            Some(Support::InApp) => CONTROLS_IN_APP,
-            Some(Support::CliOnly) => CONTROLS_CLI,
-            Some(Support::NotPorted) | None => CONTROLS_NONE,
+        let controls = if target.audio_only() {
+            CONTROLS_NONE
+        } else {
+            CONTROLS_IN_APP
         };
         Self {
             title: format!("Pair {} with this computer?", target.name),
@@ -711,7 +749,7 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
                 Support::NotPorted => (
                     format!("Likely {}", h.model),
                     TagKind::Warn,
-                    "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device."
+                    "From its name only. Controls for this model are not supported yet. Pairs as a normal audio device."
                         .to_owned(),
                     RowButton::PairAsAudio,
                 ),
@@ -957,14 +995,10 @@ fn hero_of(
 
 /// The sub line of the "Recognised as" step (mock :1167, G51, G52).
 fn recognised_sub(support: Support) -> &'static str {
-    match support {
-        Support::InApp => {
-            "Matched by the model information it reported. Controls are untested on hardware."
-        }
-        Support::CliOnly => {
-            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
-        }
-        Support::NotPorted => "Controls for this model are not ported yet.",
+    if has_controls(support) {
+        "Matched by the model information it reported. Controls are untested on hardware."
+    } else {
+        "Controls for this model are not supported yet."
     }
 }
 
@@ -1097,7 +1131,7 @@ fn success_page(
     ];
     // Only a model the app has screens for, and that the manager lists, is read in the app; a
     // device that is not listed is not being read, so no step claims it (G64).
-    if support == Support::InApp && listed {
+    if has_controls(support) && listed {
         steps.push(step(
             StepKind::Busy,
             "Connecting to read battery and settings\u{2026}",
@@ -1110,7 +1144,7 @@ fn success_page(
         steps,
         tip: None,
         // G51: a model the app has no screens for yet has nothing to open.
-        buttons: finished_buttons(target, listed && support != Support::NotPorted),
+        buttons: finished_buttons(target, listed && has_controls(support)),
         footnote: None,
     }
 }
@@ -1338,6 +1372,26 @@ mod tests {
         }
     }
 
+    // derived-doc: docs/sennheiser-id-audit.md, "Models": the Momentum Sport has a left and a right
+    // earbud and a case, and its name does not say so.
+    #[test]
+    fn sennheiser_art_follows_the_model_table() {
+        for (model, art) in [
+            ("Momentum Sport", ArtKind::Earbuds),
+            ("Momentum True Wireless 4", ArtKind::Earbuds),
+            ("Momentum 4 Wireless", ArtKind::Headphones),
+            ("HDB 630", ArtKind::Headphones),
+        ] {
+            let mut t = nothing_target(model);
+            t.hint = Some(Hint {
+                model,
+                brand: Brand::Sennheiser,
+                support: Support::CliOnly,
+            });
+            assert_eq!(t.art(), art, "{model}");
+        }
+    }
+
     // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 (the over-ear models
     // say "Headphone" in their upstream names; the mock has no Nothing art or tone), 2026-11-30.
     #[test]
@@ -1379,6 +1433,47 @@ mod tests {
         };
         assert_eq!(target.art(), ArtKind::Earbuds);
         assert_eq!(target.tone(), ToneKind::Neutral);
+    }
+
+    // Every model that can be changed has its page, also one whose name two models share (the realme
+    // Buds Wireless 3): the page is found by the product id once it is connected.
+    #[test]
+    fn a_model_dc_api_changes_has_controls_in_the_app() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Travel Buds".to_owned(),
+            hint: Some(Hint {
+                model: "Buds Wireless 3",
+                brand: Brand::Realme,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        };
+        assert!(!target.audio_only());
+        assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_IN_APP);
+        let page = flow_page(&AddView::Success {
+            target,
+            model: "Buds Wireless 3",
+            brand: Brand::Realme,
+            support: Support::CliOnly,
+            listed: true,
+        });
+        let Some(page) = page else {
+            panic!("a success has a page");
+        };
+        assert_eq!(
+            page.steps[1].sub.as_deref(),
+            Some(
+                "Matched by the model information it reported. Controls are untested on hardware."
+            )
+        );
+        assert!(page.steps.iter().any(|s| s.kind == StepKind::Busy));
+    }
+
+    #[test]
+    fn what_is_not_supported_has_no_controls() {
+        assert!(!has_controls(Support::NotPorted));
+        assert!(has_controls(Support::InApp) && has_controls(Support::CliOnly));
     }
 
     #[test]

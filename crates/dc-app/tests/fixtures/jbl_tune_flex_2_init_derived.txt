@@ -1,0 +1,15 @@
+# provenance: derived-doc
+# source: https://github.com/edsuuu/OpenHeadphones/blob/dfb48e85d3b0394705d95a4cf999607b09679f6e/src/protocol/jbl.rs#L383-L403 (notifications of a real Tune Flex 2, 2026-11: the battery and the noise control and level frames verbatim; the device information with the paired address of this fixture; the equalizer frame, which is off, without the bytes the device leaves after it), read 2026-12-20
+# model: JBL Tune Flex 2
+# address: 02:00:00:00:00:01
+# name: JBL Tune Flex 2
+# note: the order of the requests and the times are ours
+100 in aa 12 1d 4a 42 4c 20 54 75 6e 65 20 46 6c 65 78 20 32 00 0e 21 00 64 01 00 00 00 00 02 03 05 00
+100 out aa 25 01 00
+150 in aa 25 0d 01 00 00 64 64 00 28 f8 10 64 00 28 00
+550 out aa 91 01 11
+600 in aa 91 07 12 01 00 02 01 03 00 aa 91 09 22 01 01 04 06 05 01 a1 06
+1000 out aa 91 01 21
+1050 in aa 91 09 22 01 01 04 06 05 01 a1 06
+1450 out aa a2 02 01 ff
+1500 in aa a2 10 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

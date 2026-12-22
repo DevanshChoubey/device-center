@@ -4,7 +4,7 @@
 
 use dc_api::bose::{
     AnrMode, AudioMode, BoseReadings, BoseSetting, Cnc, EqBand, Language, Sidetone, SpatialMode,
-    VoicePrompts,
+    VoicePrompts, bose_change_off,
 };
 use dc_core::{Freshness, Part, PartReading, Reading, WriteState};
 
@@ -13,8 +13,15 @@ use crate::render::{freshness, reading, switch, unrecognised, write_state};
 /// The start of the reason a reading has when the model does not have the feature.
 const NOT_ON_MODEL: &str = "not available on";
 
-/// The Bose lines of a status block, as (label, text), in a stable order.
-pub(crate) fn lines(b: &BoseReadings) -> Vec<(String, String)> {
+/// The Bose lines of a status block, as (label, text), in a stable order. `model` is the name of
+/// the model, which decides whether the noise cancelling level is its own setting.
+pub(crate) fn lines(b: &BoseReadings, model: Option<&str>) -> Vec<(String, String)> {
+    // Only read where the mode sets it (the wire guard says so).
+    let level = BoseSetting::NoiseCancelling {
+        level: None,
+        enabled: None,
+    };
+    let by_mode = model.is_some_and(|m| bose_change_off(m, level).is_some());
     let mut lines = Vec::new();
     let mut add = |label: &str, text: Option<String>| {
         if let Some(text) = text {
@@ -25,9 +32,12 @@ pub(crate) fn lines(b: &BoseReadings) -> Vec<(String, String)> {
     add("Noise cancelling", setting(&b.anr, |v| anr(*v)));
     add(
         "Noise cancelling level",
-        // Only read on every model listed (the wire guard says why).
         setting(&b.noise_cancelling, |v| {
-            format!("{}, set by the mode", cnc(*v))
+            if by_mode {
+                format!("{}, set by the mode", cnc(*v))
+            } else {
+                cnc(*v)
+            }
         }),
     );
     add("Mode", setting(&b.audio_mode, |v| audio_mode(*v)));
@@ -104,6 +114,7 @@ fn cnc(c: Cnc) -> String {
 fn audio_mode(m: AudioMode) -> String {
     match m.name {
         Some(name) => format!("{name} (mode {})", m.index),
+        None if m.index == AudioMode::NONE_ACTIVE => "no saved mode active".to_owned(),
         None => format!("mode {} (name not read)", m.index),
     }
 }
@@ -257,4 +268,29 @@ fn in_ear(parts: &[PartReading<bool>]) -> Option<String> {
         }
     };
     Some(format!("{}; {}", one("Left", left), one("Right", right)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mode_ff_is_no_mode_and_not_mode_255() {
+        // provenance: observed (two device owners' published notes, read 2026-12-21):
+        // QuietComfort Ultra Earbuds (2nd Gen), firmware 8.4.8, `[31.3]` = ff with the buds in the
+        // case (depau/bosectl-android 1ece0cd docs/PROTOCOL.md section 9); QuietComfort Ultra
+        // Headphones, firmware 1.6.7, `[31.3]` = ff after a spatial audio write, 2026-12-17
+        // (narendran-kannan/quietcontrol 0030dd9 docs/hardware-notes.md). The wording is ours.
+        let none = AudioMode {
+            index: 0xFF,
+            name: None,
+        };
+        assert_eq!(audio_mode(none), "no saved mode active");
+        // a user mode still says its name was not read
+        let user = AudioMode {
+            index: 4,
+            name: None,
+        };
+        assert_eq!(audio_mode(user), "mode 4 (name not read)");
+    }
 }

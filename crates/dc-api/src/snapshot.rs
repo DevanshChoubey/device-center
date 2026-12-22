@@ -24,6 +24,7 @@ pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig,
 };
+pub use dc_protocol::sony::v2::TenBandPreset;
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +33,16 @@ pub struct Equalizer {
     pub preset: EqPreset,
     /// Band gains, -10 to 10.
     pub bands: [i8; 6],
+}
+
+/// The state of a ten-band equalizer (Sony protocol v2): the preset and its ten band gains, each
+/// -6 to 6, at 31, 63, 125, 250 and 500 Hz and 1, 2, 4, 8 and 16 kHz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TenBandEqualizer {
+    /// The selected preset.
+    pub preset: TenBandPreset,
+    /// Band gains, -6 to 6, lowest frequency first.
+    pub bands: [i8; 10],
 }
 
 /// What each earbud's touch sensor does (Sony protocol v2). The device sets both in one message,
@@ -77,9 +88,10 @@ pub enum SettingsSupport {
     /// The settings can be read and written (Sony protocol v1), or the device has none to draw
     /// (a model that is not recognised).
     Full,
-    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, but that
-    /// the app has no screens for yet (every Galaxy Buds model, and Sony protocol v2: the approved
-    /// mock has no v2 screens or mode list). A front end draws the readings and no control.
+    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, and that the
+    /// app's generic (Sony protocol v1) pages must not draw. Some of them have pages of their own in
+    /// the app: every Galaxy Buds model, some OPPO-family models, and the touch controls of Sony
+    /// protocol v2. For the rest a front end draws the readings and no control.
     CliOnly,
     /// A model whose session reads its battery and firmware and has no setting to change yet, in the
     /// app or the CLI (four of the Bose models, a Fast Pair device that has not reported noise
@@ -130,7 +142,10 @@ pub struct DeviceSnapshot {
     /// The maker, if the model is recognised.
     pub brand: Option<Brand>,
     /// The listening modes the model has, in the model's order. Empty when the model is not
-    /// recognised or its listening control is not ported. The mode last read is
+    /// recognised or its listening control is not ported. On Sony protocol v2 the device's own
+    /// function list decides, so it is empty until that list was read, and stays empty for a type
+    /// this app reads and does not write, or a firmware that does not carry a change out
+    /// (`crate::sony::refuses_listening`). The mode last read is
     /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
     #[serde(deserialize_with = "listening_modes")]
     pub listening_modes: &'static [ListeningMode],
@@ -139,6 +154,11 @@ pub struct DeviceSnapshot {
     /// Whether the open link is answering. Always [`Silence::Answering`] unless `link` is
     /// connected. Front ends draw a silent link through [`DeviceSnapshot::shown`].
     pub silence: Silence,
+    /// Whether the session on this link still waits for a first reading: a reading that is
+    /// [`ReadError::NotReadYet`] may still come, however long the link has been up, so a front end
+    /// must not say the device did not answer. The session sets it when the link comes up and
+    /// clears it when its last first read was answered or given up. Always `false` with no session.
+    pub awaiting_first_read: bool,
     /// The battery parts the model reports (left, right, case, or the single battery), in the
     /// model's order. Empty when the model is not recognised. A front end lists every one of
     /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
@@ -150,6 +170,10 @@ pub struct DeviceSnapshot {
     pub listening: Reading<WriteState<NcAsmSetting>>,
     /// Equalizer.
     pub equalizer: Reading<WriteState<Equalizer>>,
+    /// The ten-band equalizer of the Sony models that have one; `None` on every other device. On
+    /// such a model [`DeviceSnapshot::equalizer`] is `Unsupported`.
+    #[serde(default)]
+    pub ten_band_equalizer: Option<Reading<WriteState<TenBandEqualizer>>>,
     /// Firmware version.
     pub firmware: Reading<String>,
     /// Speak-to-chat on or off.
@@ -219,8 +243,45 @@ pub struct DeviceSnapshot {
     /// batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub edifier: Option<crate::edifier::EdifierReadings>,
+    /// The readings only vivo and iQOO earbuds have; `None` on every other device. On such a device
+    /// the batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub vivo: Option<crate::vivo::VivoReadings>,
+    /// The readings only JBL devices have; `None` on every other device. On such a device the
+    /// batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`. A JBL device whose own control link is not used is read over Fast Pair: then
+    /// [`DeviceSnapshot::gfps`] is there too, and `link_refused` in here says why.
+    pub jbl: Option<crate::jbl::JblReadings>,
+    /// The readings only Huawei and Honor earbuds have; `None` on every other device. On such a
+    /// device the batteries and firmware are in the generic fields above, and every Sony-only field
+    /// is `Unsupported`.
+    pub huawei: Option<crate::huawei::HuaweiReadings>,
+    /// The readings only Jabra devices have; `None` on every other device. On such a device the
+    /// batteries, parts and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub jabra: Option<crate::jabra::JabraReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
+    /// Which stops of find my earbuds the Galaxy earbuds never answered. For the session only.
+    #[serde(default)]
+    pub find_answers: crate::FindAnswers,
+}
+
+/// Marks a reading stale as of `since`.
+fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
+    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+    *reading = old.make_stale(since);
+}
+
+/// A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
+fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end: bool) {
+    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+    *reading = if end {
+        crate::session::reading::time_out(old)
+    } else {
+        old
+    }
+    .make_stale(since);
 }
 
 impl DeviceSnapshot {
@@ -235,16 +296,6 @@ impl DeviceSnapshot {
     /// [`DeviceSnapshot::make_stale`]; with `end_writes` false a pending write stays pending
     /// (the link is up and its window is still open), only its freshness turns stale.
     fn stale_all(&mut self, since: Timestamp, end_writes: bool) {
-        use crate::session::reading::time_out;
-        fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
-            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-            *reading = old.make_stale(since);
-        }
-        // A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
-        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end: bool) {
-            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-            *reading = if end { time_out(old) } else { old }.make_stale(since);
-        }
         for part in &mut self.battery {
             stale(&mut part.reading, since);
         }
@@ -252,6 +303,9 @@ impl DeviceSnapshot {
         stale(&mut self.paired_hosts, since);
         stale_write(&mut self.listening, since, end_writes);
         stale_write(&mut self.equalizer, since, end_writes);
+        if let Some(reading) = self.ten_band_equalizer.as_mut() {
+            stale_write(reading, since, end_writes);
+        }
         stale_write(&mut self.speak_to_chat, since, end_writes);
         stale_write(&mut self.speak_to_chat_config, since, end_writes);
         stale_write(&mut self.dsee, since, end_writes);
@@ -260,6 +314,11 @@ impl DeviceSnapshot {
         stale_write(&mut self.voice_notifications, since, end_writes);
         stale_write(&mut self.touch_functions, since, end_writes);
         stale_write(&mut self.nc_cycle, since, end_writes);
+        self.stale_families(since, end_writes);
+    }
+
+    /// The part of [`DeviceSnapshot::stale_all`] that only one family of devices has.
+    fn stale_families(&mut self, since: Timestamp, end_writes: bool) {
         if let Some(g) = self.galaxy.as_mut() {
             if end_writes {
                 visit_galaxy(g, &mut Stale(since));
@@ -282,6 +341,7 @@ impl DeviceSnapshot {
         if let Some(g) = self.gfps.as_mut() {
             stale_write(&mut g.noise_control, since, end_writes);
             stale(&mut g.noise_modes, since);
+            stale(&mut g.noise_modes_now, since);
             stale(&mut g.model_id, since);
         }
         if let Some(o) = self.oppo.as_mut() {
@@ -301,6 +361,18 @@ impl DeviceSnapshot {
         }
         if let Some(e) = self.edifier.as_mut() {
             e.make_stale(since, end_writes);
+        }
+        if let Some(v) = self.vivo.as_mut() {
+            v.make_stale(since, end_writes);
+        }
+        if let Some(j) = self.jbl.as_mut() {
+            j.make_stale(since, end_writes);
+        }
+        if let Some(h) = self.huawei.as_mut() {
+            h.make_stale(since, end_writes);
+        }
+        if let Some(j) = self.jabra.as_mut() {
+            j.make_stale(since, end_writes);
         }
     }
 
@@ -337,10 +409,12 @@ impl DeviceSnapshot {
             listening_modes: &[],
             link: LinkState::NotConnected { last_seen: None },
             silence: Silence::Answering,
+            awaiting_first_read: false,
             parts: &[],
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),
             equalizer: Reading::Error(ReadError::NotConnected),
+            ten_band_equalizer: None,
             firmware: Reading::Error(ReadError::NotConnected),
             speak_to_chat: Reading::Error(ReadError::NotConnected),
             speak_to_chat_config: Reading::Error(ReadError::NotConnected),
@@ -363,7 +437,12 @@ impl DeviceSnapshot {
             sennheiser: None,
             airpods: None,
             edifier: None,
+            vivo: None,
+            jbl: None,
+            huawei: None,
+            jabra: None,
             settings: SettingsSupport::Full,
+            find_answers: crate::FindAnswers::default(),
         }
     }
 }
@@ -381,6 +460,12 @@ fn parts<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [Part], D::Error> {
     PARTS
         .keep(Deserialize::deserialize(d)?)
         .ok_or_else(|| D::Error::custom("too many different lists of parts"))
+}
+
+/// One kept copy of `modes`, for a list a session learned from the device; empty when too many
+/// different lists were asked for, so nothing is offered rather than a wrong list.
+pub(crate) fn keep_modes(modes: Vec<ListeningMode>) -> &'static [ListeningMode] {
+    MODES.keep(modes.into_boxed_slice()).unwrap_or(&[])
 }
 
 /// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
@@ -409,6 +494,9 @@ pub enum Setting {
     EqPreset(EqPreset),
     /// Set the six band gains of the current preset.
     EqBands([i8; 6]),
+    /// Set the ten band gains (each -6 to 6) of a ten-band equalizer, as the user's own preset
+    /// (Sony protocol v2; written whole).
+    TenBandEqBands([i8; 10]),
     /// Turn speak-to-chat on or off.
     SpeakToChat(bool),
     /// Set the speak-to-chat sensitivity and timeout together (written whole).
@@ -449,6 +537,14 @@ pub enum Setting {
     Airpods(crate::airpods::AirpodsSetting),
     /// An Edifier setting; only an Edifier session accepts it.
     Edifier(crate::edifier::EdifierSetting),
+    /// A vivo or iQOO setting; only a vivo session accepts it.
+    Vivo(crate::vivo::VivoSetting),
+    /// A JBL setting; only a JBL session accepts it.
+    Jbl(crate::jbl::JblSetting),
+    /// A Huawei or Honor setting; only a Huawei session accepts it.
+    Huawei(crate::huawei::HuaweiSetting),
+    /// A Jabra setting; only a Jabra session accepts it.
+    Jabra(crate::jabra::JabraSetting),
 }
 
 /// How a write ended.
@@ -843,6 +939,7 @@ mod tests {
             value: vec![crate::AncState::Off],
             freshness: live,
         };
+        g.noise_modes_now = g.noise_modes.clone();
         g.model_id = Reading::Value {
             value: 7,
             freshness: live,
@@ -853,6 +950,9 @@ mod tests {
         let stale = Freshness::Stale { since: t(9) };
         assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
         assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(
+            matches!(g.noise_modes_now, Reading::Value { freshness, .. } if freshness == stale)
+        );
         assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
     }
 

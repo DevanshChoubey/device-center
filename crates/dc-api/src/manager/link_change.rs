@@ -9,7 +9,8 @@
 //! Opening a control channel can bring a device back (BlueZ `ConnectProfile`), so while a
 //! disconnect waits for its answer no supervisor opens one: an open in flight is dropped first,
 //! and a dropped session waits. A running session is left alone; it ends when the OS drops its
-//! link. Once disconnected, nothing here opens the device until the OS lists it connected again.
+//! link. If it makes the earbuds ring (find my earbuds), they are told to stop first, see `sound`.
+//! Once disconnected, nothing here opens the device until the OS lists it connected again.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -292,12 +293,16 @@ impl Request {
 
     /// Whether the OS lists the device connected now.
     async fn listed(&self) -> Result<bool, ApiError> {
-        match self.shared.transport.paired_devices().await {
-            Ok(list) => list
-                .iter()
-                .find(|d| d.addr == self.addr)
-                .map(|d| d.connected)
-                .ok_or(ApiError::DeviceUnknown),
+        match self.shared.transport.list().await {
+            Ok(list) => {
+                if let Some(device) = list.devices.iter().find(|d| d.addr == self.addr) {
+                    return Ok(device.connected);
+                }
+                match list.unread.into_iter().find(|d| d.addr == self.addr) {
+                    Some(device) => Err(ApiError::Transport(device.error.to_string())),
+                    None => Err(ApiError::DeviceUnknown),
+                }
+            }
             Err(error) => Err(ApiError::Transport(error.to_string())),
         }
     }
@@ -311,6 +316,8 @@ impl Request {
             transport.connect(self.addr)
         } else {
             self.stop_opening().await;
+            // The OS drops the session's link, which then cannot stop earbuds that ring.
+            super::sound::stop(&self.shared, &self.id).await;
             transport.disconnect(self.addr)
         };
         tokio::pin!(call);
@@ -381,6 +388,8 @@ impl Request {
             TransportError::AdapterMissing => ApiError::NoBluetoothAdapter,
             TransportError::NotConnected
             | TransportError::ProfileBusy
+            | TransportError::HeldBySystem
+            | TransportError::ConnectionRefused
             | TransportError::Timeout
             | TransportError::ServiceNotFound
             | TransportError::Os(_) => {

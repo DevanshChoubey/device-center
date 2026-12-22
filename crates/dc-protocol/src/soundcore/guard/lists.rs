@@ -3,14 +3,16 @@
 // denylist are derived-doc: the command table of the vendor's app 3.3.0 as published by PairFree, read 2026-12-05
 // (facts only). The entries in MODEL_SENDS that name a capture (all but the Liberty 4 NC's) are from OpenSCQ30, commit
 // b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, read 2026-12-18 (facts only); the Q20i's capture is from PairFree, commit
-// 46e760b52cf5f172083491f3366afd7da3ee820b. See docs/soundcore-id-audit.md.
+// 46e760b52cf5f172083491f3366afd7da3ee820b. The noise control mode of the Liberty 4 and the Life Q30, and the Life Tune's
+// state, are from PairFree, commit 0ebba7871fb916dfbd3cf61c94c54fe7cfde4951, read 2026-12-21 (facts only).
+// See docs/soundcore-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
 use super::{
-    FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, NotBuilt, OffActions, OffFlag,
-    OffModel, OffPowerOff, OffPreset, Sends, SentId,
+    Carried, FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, NotBuilt, OffActions,
+    OffFlag, OffModel, OffPowerOff, OffPreset, Sends, SentId,
 };
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::messages::{GestureAction, ModeField, SoundcoreAutoPowerOff};
@@ -60,6 +62,21 @@ const A3936: &str = "crates/dc-protocol/src/soundcore/captures/a3936_06.43.txt";
 const A3959: &str = "crates/dc-protocol/src/soundcore/captures/a3959_01.65.txt";
 /// The vendor's app with a Q20i.
 const A3004: &str = "crates/dc-protocol/src/soundcore/captures/a3004_05.08_app.txt";
+
+/// The noise control write that `PairFree` built with the vendor's own code for the Liberty 4 (app 3.3.0, `A3953CmdService.q1`): each byte.
+const A3953_WRITE: Source = Source::Command {
+    name: "A3953CmdService.q1, 06 81",
+    id: 0x0681,
+    url: "https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md#L97-L122",
+    date: "2026-12-21",
+};
+/// The noise control writes that the vendor's app 2.9.9 sent over Bluetooth to a simulated Life Q30: `PairFree`'s record of them.
+const A3028_WRITE: Source = Source::Command {
+    name: "vendor_app_bluetooth_tx, Life Q30 / A3028, 0681",
+    id: 0x0681,
+    url: "https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/data/soundcore/emulator_vectors.json#L285-L324",
+    date: "2026-12-21",
+};
 
 const fn never(first: u16, last: u16, name: &'static str, what: &'static str) -> NeverSentRange {
     NeverSentRange {
@@ -210,8 +227,9 @@ pub const MODEL_SENDS: &[ModelSends] = &[
         model: SoundcoreModelId::Liberty4Nc,
         sends: Sends::EveryListedId,
     },
-    // The Space A40, the P30i and the Q20i have recordings of the vendor's app, which change settings. The others are read
-    // only: their captures are state replies.
+    // The Space A40, the P30i and the Q20i have recordings of the vendor's app, which change settings. The Liberty 4 and the Life Q30
+    // have the noise control write in two independent sources, and no recording of it with a real device (docs/soundcore-id-audit.md, "Two
+    // models without a recording of the write"). The others are read only: their captures are state replies.
     ModelSends {
         model: SoundcoreModelId::SpaceA40,
         sends: Sends::Only(&[
@@ -238,6 +256,13 @@ pub const MODEL_SENDS: &[ModelSends] = &[
             recorded(
                 0x0187,
                 "OpenSCQ30 a3936.rs:62 and common/packet/outbound.rs:43, b9d2bab. In the recording PairFree's own app sends it, not the vendor's",
+                A3936,
+            ),
+            recorded(
+                0x0387,
+                "OpenSCQ30 a3936.rs:49 and common/packet/outbound/set_equalizer_and_custom_hear_id.rs:51, b9d2bab. The vendor's app sends \
+                 the seven in the recording. The two differ on the gender (0 and ff) for earbuds without a hearing test: the recording's is \
+                 sent, and with any other hearing test bytes nothing is (eq/hearing.rs)",
                 A3936,
             ),
         ]),
@@ -272,10 +297,17 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::Liberty4,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 a3953.rs:91 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3953_03.23.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3953.rs:91 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3953_03.23.txt",
+            ),
+            ModelSend {
+                id: 0x0681,
+                first: "OpenSCQ30 a3953/structures.rs:14-46 (A3953CmdService.G1 of the vendor's app 6.4.0), b9d2bab",
+                second: A3953_WRITE,
+            },
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::Liberty5,
@@ -322,6 +354,16 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 A3959,
             ),
             recorded(
+                0x0187,
+                "OpenSCQ30 a3959.rs:59 and common/packet/outbound.rs:43, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x1082,
+                "OpenSCQ30 a3959.rs:58 and common/packet/outbound.rs:50, b9d2bab",
+                A3959,
+            ),
+            recorded(
                 0x0283,
                 "OpenSCQ30 a3959.rs:44 and common/packet/outbound/set_equalizer_with_drc.rs:22, b9d2bab",
                 A3959,
@@ -337,9 +379,23 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::LifeQ30,
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3028.rs:21 and common/device.rs:73 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3028_04.33.txt",
+            ),
+            ModelSend {
+                id: 0x0681,
+                first: "OpenSCQ30 a3028.rs:25 and common/packet/outbound/set_sound_modes.rs:9, b9d2bab",
+                second: A3028_WRITE,
+            },
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeTune,
         sends: Sends::Only(&[state_request(
-            "OpenSCQ30 a3028.rs:21 and common/device.rs:73 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3028_04.33.txt",
+            "OpenSCQ30 device_model.rs:98 (the A3029 as the A3028) and a3028.rs:21 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3029_03.50.txt",
         )]),
     },
     ModelSends {
@@ -484,6 +540,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             "OpenSCQ30 a3936/structures/sound_modes.rs:21, b9d2bab",
             A3936,
         )],
+        carried: &[],
     },
     ModeFields {
         model: SoundcoreModelId::P30i,
@@ -514,6 +571,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
                 A3959,
             ),
         ],
+        carried: &[],
     },
     ModeFields {
         model: SoundcoreModelId::Q20i,
@@ -522,6 +580,52 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             "OpenSCQ30 a3004.rs:24, b9d2bab",
             A3004,
         )],
+        carried: &[],
+    },
+    // Both sources limit the manual level (high half of byte 1) to 1 to 6 and the transparency option to 0 to 2. Bytes 3 and 5 go back
+    // as they are in OpenSCQ30; PairFree names them and gives no limit.
+    ModeFields {
+        model: SoundcoreModelId::Liberty4,
+        fields: &[FieldSend {
+            field: ModeField::Ambient,
+            first: "OpenSCQ30 a3953/structures.rs:39, and a3953.rs:287 (states of one device in each mode), b9d2bab",
+            second: A3953_WRITE,
+        }],
+        carried: &[
+            Carried {
+                at: 1,
+                known: &[(0x10, 0x6F)],
+            },
+            Carried {
+                at: 2,
+                known: &[(0, 2)],
+            },
+        ],
+    },
+    // OpenSCQ30 common/structures/sound_modes.rs:59-98 (b9d2bab) and PairFree docs/soundcore/PROTOCOL.md:402-409 (0ebba78, from the
+    // vendor's app 2.9.9 and 5.0.35): the kind of place is 0 to 3, and the level 0 to 10 or 255. For the transparency kind OpenSCQ30
+    // has 0 and 1, and the vendor's app 2 as well, so 2 is not carried.
+    ModeFields {
+        model: SoundcoreModelId::LifeQ30,
+        fields: &[FieldSend {
+            field: ModeField::Ambient,
+            first: "OpenSCQ30 common/structures/sound_modes.rs:51-65, b9d2bab",
+            second: A3028_WRITE,
+        }],
+        carried: &[
+            Carried {
+                at: 1,
+                known: &[(0, 3)],
+            },
+            Carried {
+                at: 2,
+                known: &[(0, 1)],
+            },
+            Carried {
+                at: 3,
+                known: &[(0, 10), (0xFF, 0xFF)],
+            },
+        ],
     },
 ];
 
@@ -534,18 +638,14 @@ pub const OFF_MODELS: &[OffModel] = &[OffModel {
     reason: "this model uses a newer Soundcore protocol that this app does not have yet",
 }];
 
-/// Settings whose command two sources have for the model, and that this app does not build.
-pub const NOT_BUILT: &[NotBuilt] = &[a40_equalizer(0x0283), a40_equalizer(0x0387)];
-
-const fn a40_equalizer(id: u16) -> NotBuilt {
-    NotBuilt {
-        model: SoundcoreModelId::SpaceA40,
-        id,
-        others: "OpenSCQ30 (a3936.rs:49, b9d2bab) and the vendor's app in PairFree's recording (A3936_06.43.txt, 46e760b) write it with 03 87 and 92 \
-                 bytes, which hold the hearing test. This app builds neither that body nor, for this model, 02 83",
-        reason: "this app cannot write the equalizer of this model yet, only show it",
-    }
-}
+/// Commands that this app does not build for the model, for a reason of their own.
+pub const NOT_BUILT: &[NotBuilt] = &[NotBuilt {
+    model: SoundcoreModelId::SpaceA40,
+    id: 0x0283,
+    others: "OpenSCQ30 (a3936.rs:49, b9d2bab) and the vendor's app in PairFree's recording (A3936_06.43.txt, 46e760b) write the equalizer \
+             with 03 87 and 92 bytes, which this app builds (eq/hearing.rs). Neither sends 02 83 to this model",
+    reason: "this app sets the equalizer of this model with another command",
+}];
 
 /// Equalizer presets that are shown but not written.
 pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
@@ -554,7 +654,7 @@ pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
     others: "the last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and \
              +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md). A recording of the vendor's app with a Q20i has +4 and \
              +5 dB",
-    reason: "sources disagree on this preset's curve, so this app does not set it",
+    reason: "not confirmed on this model yet, so Device Center does not set it",
 }];
 
 /// On/off settings that are shown but not written.
@@ -563,27 +663,18 @@ pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
     others: "04 86 is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's \
              command table; Gadgetbridge sets a touch lock with 04 83. A captured Liberty 4 NC answers \
              04 86, but no capture shows the setting change",
-    reason: "only one source has the command for touch lock, so this app does not change it",
+    reason: "not confirmed on this model yet, so Device Center only shows it",
 }];
 
-/// Values of automatic power off that are not set, as the sources have other bytes for them than ours or no recording has them.
-pub const OFF_POWER_OFF: &[OffPowerOff] = &[
-    OffPowerOff {
-        model: SoundcoreModelId::P30i,
-        value: SoundcoreAutoPowerOff::Off,
-        others: "the vendor's app sends 00 03 (captures/a3959_01.65.txt) and OpenSCQ30 b9d2bab 00 with the index of the \
-                 state (common/modules/auto_power_off/setting_handler.rs:107); we send 00 00",
-        reason: "sources disagree on how automatic power off is turned off on this model, so this app only \
-                 sets a time",
-    },
-    OffPowerOff {
-        model: SoundcoreModelId::P30i,
-        value: SoundcoreAutoPowerOff::Minutes(60),
-        others: "the recording (captures/a3959_01.65.txt) sets 10, 20 and 30 minutes, 01 00 to 01 02, and has index 3 only in 00 03 for off. \
-                 OpenSCQ30 b9d2bab has 60 minutes as index 3",
-        reason: "no recording shows this automatic power off time on this model, so this app does not set it",
-    },
-];
+/// Values of automatic power off that are not set, as no recording has them.
+pub const OFF_POWER_OFF: &[OffPowerOff] = &[OffPowerOff {
+    model: SoundcoreModelId::P30i,
+    value: SoundcoreAutoPowerOff::Minutes(60),
+    others: "the recording (captures/a3959_01.65.txt) sets 10, 20 and 30 minutes, 01 00 to 01 02, and has index 3 only in 00 03 for off. \
+                 OpenSCQ30 b9d2bab has 60 minutes as index 3. PairFree 0ebba78 offers it and names the recording as its source \
+                 (SoundcoreSession.kt:598), which has no 01 03",
+    reason: "not confirmed on this model yet, so Device Center does not set it",
+}];
 
 /// Touch actions that are not set for one kind of press.
 pub const OFF_ACTIONS: &[OffActions] = &[OffActions {
@@ -591,5 +682,5 @@ pub const OFF_ACTIONS: &[OffActions] = &[OffActions {
     press: Press::Single,
     actions: &[GestureAction::NoiseControl, GestureAction::VoiceAssistant],
     others: "OpenSCQ30 b9d2bab gives a single tap only volume, track and play (a3936.rs:104, COMMON_ACTIONS_MINIMAL), and PairFree follows it",
-    reason: "no source shows this action for a single tap on this model, so this app does not set it",
+    reason: "not confirmed on this model yet, so Device Center does not set it",
 }];

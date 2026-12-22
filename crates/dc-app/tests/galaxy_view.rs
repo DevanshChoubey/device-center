@@ -166,6 +166,9 @@ fn field_names_match_mock() {
         (Field::Touch, "touch and hold"),
         (Field::Cycle, "noise control cycle"),
         (Field::Custom, "custom ambient sound"),
+        // provenance: derived-doc: design/mock/index.html `gxLatency` ("to confirm low latency"),
+        // G128, approved 2026-12-21.
+        (Field::LowLatency, "low latency"),
     ];
     assert_eq!(expected.len(), FIELDS.len());
     for (field, name) in expected {
@@ -174,12 +177,35 @@ fn field_names_match_mock() {
     }
 }
 
+// Low latency is a field of the Sound page since its mock was approved (G128, 2026-12-21), so a
+// write of it that waits turns every control off.
+#[test]
+fn low_latency_is_a_field_and_its_waiting_write_locks_the_page() {
+    let field = field_of(&GalaxySetting::LowLatency(true));
+    assert_eq!(field, Field::LowLatency);
+    assert!(FIELDS.contains(&field));
+    let mut s = base();
+    let g = s.galaxy.as_mut().expect("galaxy");
+    g.low_latency = Reading::Value {
+        value: WriteState::Pending {
+            requested: true,
+            last_confirmed: false,
+            since: Timestamp::from_millis(0),
+        },
+        freshness: live(),
+    };
+    let g = s.galaxy.clone().expect("galaxy");
+    assert!(!can_change(&s, &g.eq, &Writes::new()));
+    assert!(!can_change(&s, &g.noise_control, &Writes::new()));
+}
+
 #[test]
 fn every_setting_belongs_to_its_field() {
     let side = CycleSet {
         off: true,
         ambient: false,
         anc: false,
+        adaptive: false,
     };
     let cases = [
         (GalaxySetting::NoiseControl(NoiseControl::Off), Field::Mode),
@@ -219,6 +245,7 @@ fn every_setting_belongs_to_its_field() {
             }),
             Field::Custom,
         ),
+        (GalaxySetting::LowLatency(true), Field::LowLatency),
     ];
     assert_eq!(cases.len(), FIELDS.len());
     for (setting, field) in cases {
@@ -262,11 +289,13 @@ fn value_labels_match_gval() {
         off: false,
         ambient: true,
         anc: true,
+        adaptive: false,
     };
     let off = CycleSet {
         off: true,
         ambient: false,
         anc: false,
+        adaptive: false,
     };
     assert_eq!(
         value_label(&GalaxySetting::NoiseCycle(NoiseCycle {
@@ -325,11 +354,13 @@ fn cycle_toggle_refuses_an_empty_side() {
         off: false,
         ambient: false,
         anc: true,
+        adaptive: false,
     };
     let two = CycleSet {
         off: false,
         ambient: true,
         anc: true,
+        adaptive: false,
     };
     let shown = NoiseCycle {
         left: two,
@@ -348,7 +379,8 @@ fn cycle_toggle_refuses_an_empty_side() {
             left: CycleSet {
                 off: false,
                 ambient: false,
-                anc: true
+                anc: true,
+                adaptive: false,
             },
             right: one,
         }
@@ -359,7 +391,8 @@ fn cycle_toggle_refuses_an_empty_side() {
     assert_eq!(more.left, two);
 }
 
-// derived-doc: ruling 19 (a refused request shows the manager's own sentence, no "Try again"),
+// derived-doc: ruling 19 (a refused request shows the manager's own words, no "Try again"; as a
+// sentence since the coordinator's ruling of 2026-12-21, NOTES.md),
 // commit ad7aa27 (mock :1025 draws a refusal as an error status line).
 #[test]
 fn refused_write_shows_the_api_sentence() {
@@ -368,7 +401,9 @@ fn refused_write_shows_the_api_sentence() {
     let busy = ApiError::ControlChannelBusy;
     assert_eq!(
         write_line(&s, g, Some(&busy), &[Field::Eq]),
-        WriteLine::Refused(ApiError::ControlChannelBusy.to_string())
+        WriteLine::Refused(
+            "Another app is using the device's control channel; close it and try again.".to_owned()
+        )
     );
     assert_eq!(write_line(&s, g, None, &[Field::Eq]), WriteLine::None);
 }
@@ -457,6 +492,7 @@ fn every_control_locked_while_a_write_waits() {
                 can_change(s, &g.one_earbud, &writes),
                 can_change(s, &g.outside_double_tap, &writes),
                 can_change(s, &g.ambient_custom, &writes),
+                can_change(s, &g.low_latency, &writes),
             ];
             assert_eq!(got.len(), FIELDS.len());
             assert!(got.iter().all(|c| *c == $want), "{got:?}");
@@ -533,14 +569,20 @@ fn cells_name_their_reason() {
 // sentences (`dc-api/src/session/galaxy/write.rs:165`, `galaxy_snapshot.rs:146`).
 #[test]
 fn an_unsupported_reason_is_shown_verbatim_never_as_not_on_this_model() {
-    for reason in [
-        "the advanced touch lock on Galaxy Buds Pro is not ported yet",
-        "this model's status layout is not ported yet",
+    for (reason, shown) in [
+        (
+            "the advanced touch lock on Galaxy Buds Pro is not supported yet",
+            "The advanced touch lock on Galaxy Buds Pro is not supported yet.",
+        ),
+        (
+            "this model's status layout is not supported yet",
+            "This model's status layout is not supported yet.",
+        ),
     ] {
         let r: Reading<WriteState<u8>> = Reading::Unsupported {
             reason: reason.to_owned(),
         };
-        assert_eq!(cell(&r), Cell::Unsupported(reason.to_owned()));
+        assert_eq!(cell(&r), Cell::Unsupported(shown.to_owned()));
     }
 }
 

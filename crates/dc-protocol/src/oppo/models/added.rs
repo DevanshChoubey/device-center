@@ -52,12 +52,47 @@ const PRESETS_BUDS_PRO_3: [(OppoEqPreset, u8); 3] = [
     (OppoEqPreset::Bass, 0x03),
 ];
 
-/// Nord Buds 3 and 3 Pro: Balanced 3, Vocal 4, Bass 5 (PN-OPPO-3, PN-OPPO-4).
+/// Nord Buds 3: Balanced 3, Vocal 4, Bass 5 (PN-OPPO-4).
 const PRESETS_3_4_5: [(OppoEqPreset, u8); 3] = [
     (OppoEqPreset::Balanced, 0x03),
     (OppoEqPreset::Vocal, 0x04),
     (OppoEqPreset::Bass, 0x05),
 ];
+
+/// Nord Buds 3 Pro: Balanced 3, Bass 5 (PN-OPPO-3). Preset 4 is shown by its number: its owners call
+/// it Serenade (GazzasaurusRex/oneplus-buds-omarchy `b85229d`) and Clear Vocals (S1M0N38/opnb3p
+/// `c034d1b`).
+const PRESETS_NORD_BUDS_3_PRO: [(OppoEqPreset, u8); 3] = [
+    (OppoEqPreset::Balanced, 0x03),
+    (OppoEqPreset::Unknown(0x04), 0x04),
+    (OppoEqPreset::Bass, 0x05),
+];
+
+/// The Nord Buds 3 Pro (`064414`).
+const NORD_BUDS_3_PRO: u32 = 0x06_4414;
+
+/// What owners of the Nord Buds 3 Pro recorded about its link (docs/oppo-id-audit.md, "Owners'
+/// recordings"); no other model is known to do so.
+impl OppoModel {
+    /// With Auto on, a read of the noise mode answers the level Auto chose; only a push names Auto.
+    #[must_use]
+    pub fn read_hides_auto(&self) -> bool {
+        self.product_id == NORD_BUDS_3_PRO
+    }
+
+    /// A link that delivers nothing is known on this model, so a silent one is ended: the paced
+    /// models, and the Nord Buds 3 Pro.
+    #[must_use]
+    pub fn ends_silent_link(&self) -> bool {
+        self.session == SessionRules::Paced || self.product_id == NORD_BUDS_3_PRO
+    }
+
+    /// The first request on a link sometimes gets no answer, so it is sent once more.
+    #[must_use]
+    pub fn repeats_first_read(&self) -> bool {
+        self.product_id == NORD_BUDS_3_PRO
+    }
+}
 
 /// The added models, in the order of the source's list. Switches in its `statusQuery` order, only
 /// the ids we handle. Game mode `06` is left out where the model has game sound, because there it
@@ -122,7 +157,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
         left_right_case: true,
         noise: &NOISE_NORD4,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_3_4_5,
+        eq_presets: &PRESETS_NORD_BUDS_3_PRO,
         features: &[
             InEarDetection,
             DualConnection,

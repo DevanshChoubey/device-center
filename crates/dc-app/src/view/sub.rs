@@ -140,6 +140,15 @@ pub fn power_off_sub(view: PowerOffView) -> String {
     }
 }
 
+/// An auto power off setting in words, as one of several choices.
+pub fn power_off_words(setting: AutoPowerOff) -> String {
+    match setting {
+        AutoPowerOff::Off => "Off".to_owned(),
+        AutoPowerOff::WhenTakenOff => "When taken off".to_owned(),
+        AutoPowerOff::After(time) => time_text(time),
+    }
+}
+
 /// An idle time in words.
 fn time_text(time: PowerOffTime) -> String {
     match time {
@@ -209,7 +218,9 @@ pub fn pause_row(device: &DeviceSnapshot, refusal: Option<&ApiError>) -> Option<
                     Some(Setting::PauseWhenTakenOff(*requested)),
                 ),
                 WriteState::Confirmed(_) => (
-                    refusal.map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+                    refusal.map_or(WriteLine::None, |e| {
+                        WriteLine::Refused(crate::view::kit::sentence(&e.to_string()))
+                    }),
                     None,
                 ),
             };
@@ -460,7 +471,10 @@ mod tests {
             Some(PauseRow::Switch {
                 on: false,
                 pending: false,
-                line: WriteLine::Refused(busy.to_string()),
+                line: WriteLine::Refused(
+                    "Another app is using the device's control channel; close it and try again."
+                        .to_owned()
+                ),
                 retry: None,
             })
         );

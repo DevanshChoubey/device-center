@@ -3,10 +3,16 @@
 //!
 //! The page draws the view model of [`crate::view::oppo`] and returns one [`Intent::Write`] built
 //! from it. A click never moves a control: the page shows what the earbuds last confirmed (rule
-//! A5). The hero, the link banner, More and Forget are drawn by `screens::headphones` around this.
+//! A5). The groups under the approved ones, the Touch Controls page and find my earbuds are in
+//! [`extras`], [`touch`] and [`find`] (gap G142). The hero, the link banner, More and Forget are drawn by
+//! `screens::headphones` around this.
+
+pub mod extras;
+pub mod find;
+pub mod touch;
 
 use dc_api::{DeviceSnapshot, Setting};
-use egui::{Color32, Frame, Margin, Ui};
+use egui::{Color32, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
@@ -16,6 +22,7 @@ use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
+use crate::view::oppo::extras::groups;
 use crate::view::oppo::{
     BASS_RANGE, BASS_ROW, BassRow, CONTROLS_GROUP, Control, EQ_ROW, EqChips, Groups, LEVEL_ROW,
     Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage, READING_NOTE, SETTINGS_GROUP, SOUND_GROUP,
@@ -25,14 +32,11 @@ use crate::view::time::Now;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
-use crate::widgets::slider::{RangeOutcome, range};
+use crate::widgets::slider::{RangeOutcome, range, slider_under_row};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// The dash of a row with no value (`fdash`).
 const DASH: &str = "\u{2014}";
-
-/// The slider's padding in its row (`.slider-row`: 16 px at the sides).
-const SLIDER_PAD: Margin = Margin::symmetric(16, 6);
 
 fn spec<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> RowSpec<'a> {
     RowSpec {
@@ -59,27 +63,31 @@ pub fn show(
     let model = page(device, &core.writes, &now)?;
     let tone = hero_tone(core.devices(), device);
     let write = ui
-        .push_id(("oppo", device.id), |ui| match &model {
-            OppoPage::Reading(skeleton) => {
-                reading(ui, skeleton, svgs, pal);
-                None
-            }
-            OppoPage::Lines { rows, note } => {
-                // A model with no data has no row (G125).
-                if !rows.is_empty() {
-                    group_title(ui, SETTINGS_GROUP, pal);
-                    group(ui, pal, |ui| {
-                        for (title, line) in rows {
-                            row(ui, svgs, &spec(title, Some(line.as_str()), Some(DASH)), pal);
-                        }
-                    });
+        .push_id(("oppo", device.id), |ui| {
+            let write = match &model {
+                OppoPage::Reading(skeleton) => {
+                    reading(ui, skeleton, svgs, pal);
+                    None
                 }
-                if let Some(note) = note {
-                    footnote_of(ui, note, pal);
+                OppoPage::Lines { rows, note } => {
+                    // A model with no data has no row (G125).
+                    if !rows.is_empty() {
+                        group_title(ui, SETTINGS_GROUP, pal);
+                        group(ui, pal, |ui| {
+                            for (title, line) in rows {
+                                row(ui, svgs, &spec(title, Some(line.as_str()), Some(DASH)), pal);
+                            }
+                        });
+                    }
+                    if let Some(note) = note {
+                        footnote_of(ui, note, pal);
+                    }
+                    None
                 }
-                None
-            }
-            OppoPage::Groups(groups) => groups_of(ui, device, groups, tone, svgs, pal),
+                OppoPage::Groups(groups) => groups_of(ui, device, groups, tone, svgs, pal),
+            };
+            let more = extras::groups_of(ui, &groups(device, &core.writes, &now), tone, svgs, pal);
+            write.or(more)
         })
         .inner;
     write.map(|w| Intent::Write(device.id, w))
@@ -149,6 +157,14 @@ fn groups_of(
                     pal,
                 );
             }
+            Noise::ReadOnly { value, line } => {
+                row(
+                    ui,
+                    svgs,
+                    &spec(NOISE_GROUP, Some(line.as_str()), Some(value.as_str())),
+                    pal,
+                );
+            }
         });
     }
     for (title, controls) in [
@@ -202,7 +218,7 @@ fn level_rows(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Setting> {
-    row(ui, svgs, &spec(LEVEL_ROW, None, None), pal);
+    row(ui, svgs, &spec(LEVEL_ROW, levels.note, None), pal);
     let names: Vec<String> = levels.chips.iter().map(|c| c.label.to_owned()).collect();
     pick(ui, &levels.chips, &names, levels.enabled, tone, pal).and_then(|i| levels.write(i))
 }
@@ -271,10 +287,7 @@ fn bass_rows(ui: &mut Ui, bass: &BassRow, svgs: &mut Svgs, pal: &Palette) -> Opt
 fn bass_slider(ui: &mut Ui, bass: &BassRow, pal: &Palette) -> RangeOutcome {
     let (min, max) = BASS_RANGE;
     let (level, enabled) = (bass.level, bass.enabled);
-    Frame::new()
-        .inner_margin(SLIDER_PAD)
-        .show(ui, |ui| range(ui, level, min, max, false, enabled, pal))
-        .inner
+    slider_under_row(ui, |ui| range(ui, level, min, max, false, enabled, pal))
 }
 
 fn switch_rows(ui: &mut Ui, s: &SwitchRow, svgs: &mut Svgs, pal: &Palette) -> Option<Setting> {

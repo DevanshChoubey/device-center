@@ -301,7 +301,7 @@ fn page_spins(view: &AddView) -> bool {
         | AddView::Confirm { .. }
         | AddView::Pairing { .. }
         | AddView::Checking { .. } => true,
-        AddView::Success { support, .. } => *support == dc_api::Support::InApp,
+        AddView::Success { support, .. } => dc_app::view::add::has_controls(*support),
         AddView::BtOff
         | AddView::NoAdapter
         | AddView::BtUnavailable { .. }

@@ -8,6 +8,7 @@ use dc_api::{
 
 use crate::Failure;
 use crate::args::OnOff;
+use crate::oppo::FindArg;
 
 /// A Galaxy Buds setting to change, on any Galaxy Buds model. A setting the model has no feature
 /// for, or whose change the protocol does not carry yet (the equalizer, the touch lock of a model
@@ -18,9 +19,10 @@ use crate::args::OnOff;
 /// accept before anything is sent.
 #[derive(Debug, Subcommand)]
 pub(crate) enum GalaxyChange {
-    /// Noise control: off, ambient sound or noise cancelling, whichever the model has. The
-    /// Galaxy Buds and Buds+ have ambient sound only and the Buds Live noise cancelling only; a
-    /// mode the model lacks is refused and nothing is sent.
+    /// Noise control: off, ambient sound, noise cancelling or adaptive, whichever the model has.
+    /// The Galaxy Buds and Buds+ have ambient sound only and the Buds Live noise cancelling only;
+    /// adaptive is taken on the Buds3 Pro, Buds4 and Buds4 Pro. A mode the model lacks, or one not
+    /// confirmed for it, is refused and nothing is sent.
     NoiseControl {
         /// The mode.
         mode: NoiseControlArg,
@@ -36,7 +38,7 @@ pub(crate) enum GalaxyChange {
         level: u8,
     },
     /// The modes touch and hold cycles through, per earbud: a comma-separated list of off,
-    /// ambient and anc.
+    /// ambient, anc and, on the Buds4 and Buds4 Pro, adaptive.
     NoiseCycle {
         /// The left earbud's modes, for example off,anc.
         #[arg(long, required = true, value_delimiter = ',')]
@@ -55,9 +57,10 @@ pub(crate) enum GalaxyChange {
         /// The wait.
         timeout: TimeoutArg,
     },
-    /// Equalizer preset (turned off in this version while a safety fix is checked).
+    /// Equalizer preset (Buds2, Buds2 Pro, Buds3 Pro, Buds4 and Buds4 Pro).
     ///
-    /// The command is refused and nothing is sent.
+    /// On every other Galaxy model it is turned off in this version while a safety fix is
+    /// checked: the command is refused and nothing is sent.
     EqPreset {
         /// The preset.
         preset: GalaxyEqArg,
@@ -113,6 +116,22 @@ pub(crate) enum GalaxyChange {
         #[arg(long)]
         tone: Option<u8>,
     },
+    /// Low latency (Samsung's Gaming mode) on or off.
+    ///
+    /// Sets the switch the earbuds keep. How much delay it removes is not known, and the sound may
+    /// break up where many wireless devices are in use.
+    LowLatency {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Find my earbuds: both earbuds beep until you stop them. `start` asks first and stays open;
+    /// press Enter or Ctrl-C to stop. It is refused while an earbud is in your ear, when that is
+    /// not known, and on models with no proven safe start (Buds+, FE, Core, 3, 3 Pro, 3 FE, 4
+    /// and 4 Pro). `stop` works on every model and does not ask.
+    Find {
+        /// Start or stop.
+        action: FindArg,
+    },
 }
 
 /// A noise control mode on the command line.
@@ -124,6 +143,8 @@ pub(crate) enum NoiseControlArg {
     Ambient,
     /// Noise cancelling.
     Anc,
+    /// Adaptive noise control.
+    Adaptive,
 }
 
 impl NoiseControlArg {
@@ -132,6 +153,7 @@ impl NoiseControlArg {
             Self::Off => NoiseControl::Off,
             Self::Ambient => NoiseControl::Ambient,
             Self::Anc => NoiseControl::NoiseReduction,
+            Self::Adaptive => NoiseControl::Adaptive,
         }
     }
 }
@@ -145,6 +167,8 @@ pub(crate) enum CycleArg {
     Ambient,
     /// Noise cancelling.
     Anc,
+    /// Adaptive noise control.
+    Adaptive,
 }
 
 /// The set of modes a list names. A mode named twice is the same as once.
@@ -153,6 +177,7 @@ fn cycle(modes: &[CycleArg]) -> CycleSet {
         off: modes.contains(&CycleArg::Off),
         ambient: modes.contains(&CycleArg::Ambient),
         anc: modes.contains(&CycleArg::Anc),
+        adaptive: modes.contains(&CycleArg::Adaptive),
     }
 }
 
@@ -289,6 +314,8 @@ impl GalaxyChange {
                 *right,
                 *tone,
             )?),
+            Self::LowLatency { state } => GalaxySetting::LowLatency(state.is_on()),
+            Self::Find { action } => GalaxySetting::Find(action.action()),
         };
         Ok(Setting::Galaxy(galaxy))
     }
@@ -400,10 +427,19 @@ mod tests {
             GalaxySetting::OutsideDoubleTap(true)
         );
         assert_eq!(
+            built(&["low-latency", "on"]),
+            GalaxySetting::LowLatency(true)
+        );
+        assert_eq!(
             built(&["one-earbud-anc", "off"]),
             GalaxySetting::OneEarbud(false)
         );
-        assert!(rejected(&["noise-control", "adaptive"]));
+        // provenance: derived-upstream: BudsLink galaxyBudsConfig.js:127-132 (a7fce99), 3 is
+        // adaptive; which models take it is the device API's answer, not the parser's.
+        assert_eq!(
+            built(&["noise-control", "adaptive"]),
+            GalaxySetting::NoiseControl(NoiseControl::Adaptive)
+        );
         assert!(rejected(&["conversation-timeout", "20s"]));
     }
 
@@ -424,12 +460,37 @@ mod tests {
                 left: CycleSet {
                     off: true,
                     ambient: false,
-                    anc: true
+                    anc: true,
+                    adaptive: false,
                 },
                 right: CycleSet {
                     off: false,
                     ambient: true,
-                    anc: true
+                    anc: true,
+                    adaptive: false,
+                },
+            })
+        );
+        assert_eq!(
+            built(&[
+                "noise-cycle",
+                "--left",
+                "adaptive,anc",
+                "--right",
+                "off,adaptive"
+            ]),
+            GalaxySetting::NoiseCycle(NoiseCycle {
+                left: CycleSet {
+                    off: false,
+                    ambient: false,
+                    anc: true,
+                    adaptive: true
+                },
+                right: CycleSet {
+                    off: true,
+                    ambient: false,
+                    anc: false,
+                    adaptive: true
                 },
             })
         );

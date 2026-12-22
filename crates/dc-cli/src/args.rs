@@ -8,10 +8,14 @@ use crate::args_cambridge::CambridgeChange;
 use crate::args_edifier::EdifierChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
+use crate::args_huawei::HuaweiChange;
+use crate::args_jabra::JabraChange;
+use crate::args_jbl::JblChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
 use crate::args_sennheiser::SennheiserChange;
 use crate::args_soundcore::SoundcoreChange;
+use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::oppo::OppoChange;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -175,6 +179,17 @@ pub(crate) enum Change {
         )]
         bands: Vec<i8>,
     },
+    /// Set the bands of a ten-band equalizer (Sony WH-1000XM6), each -6 to 6, as your own preset.
+    EqTenBands {
+        /// Ten gains, -6 to 6, for 31, 63, 125, 250, 500 Hz and 1, 2, 4, 8, 16 kHz.
+        #[arg(
+            num_args = 10,
+            required = true,
+            allow_negative_numbers = true,
+            value_parser = clap::value_parser!(i8).range(-6..=6)
+        )]
+        bands: Vec<i8>,
+    },
     /// Speak-to-chat on or off.
     SpeakToChat {
         /// On or off.
@@ -270,14 +285,18 @@ pub(crate) enum Change {
         change: CambridgeChange,
     },
     /// Settings of Xiaomi and Redmi earbuds.
-    #[command(about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 6 Play)")]
+    #[command(
+        about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 3 Pro, 5 Pro, 6 Lite, 6 Play, 6 Pro, 8 Lite, 8 Pro and OpenWear Pro)"
+    )]
     Xiaomi {
         /// The setting to change.
         #[command(subcommand)]
         change: XiaomiChange,
     },
-    /// Settings of Sennheiser headphones.
-    #[command(about = "Settings of Sennheiser headphones (Momentum 4 Wireless)")]
+    /// Settings of Sennheiser headphones and earbuds.
+    #[command(
+        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 4, Accentum, HDB 630)"
+    )]
     Sennheiser {
         /// The setting to change.
         #[command(subcommand)]
@@ -296,6 +315,38 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: EdifierChange,
+    },
+    /// Settings of vivo earbuds.
+    #[command(
+        about = "Settings of vivo earbuds (TWS Air3 Pro, 3e, 4, 5 and 5 Hi-Fi; each takes some of them)"
+    )]
+    Vivo {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: VivoChange,
+    },
+    /// Settings of JBL headphones and earbuds.
+    #[command(about = "Settings of JBL headphones and earbuds (noise control, equalizer and more)")]
+    Jbl {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: JblChange,
+    },
+    /// Settings of Huawei and Honor earbuds.
+    #[command(
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC and Pro 2 to Pro 5, FreeClip 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
+    )]
+    Huawei {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: HuaweiChange,
+    },
+    /// Settings of Jabra earbuds.
+    #[command(about = "Settings of Jabra earbuds (Elite 8 Active and Elite 10)")]
+    Jabra {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: JabraChange,
     },
 }
 
@@ -547,6 +598,25 @@ mod tests {
         assert_eq!(preset.preset(), EqPreset::BassBoost);
     }
 
+    // provenance: derived-upstream, ten gains of -6 to 6 (BudsLink sonySocketV2.js L585-665).
+    #[test]
+    fn eq_ten_bands_take_ten_values_from_minus_6_to_6() {
+        let parse = |values: &[&str]| {
+            Cli::try_parse_from(["dcx", "set", "x", "eq-ten-bands"].iter().chain(values))
+        };
+        let cli = parse(&["-6", "0", "1", "2", "3", "4", "5", "6", "-1", "0"]).unwrap();
+        let Command::Set {
+            change: Change::EqTenBands { bands },
+            ..
+        } = cli.command
+        else {
+            panic!("not eq-ten-bands");
+        };
+        assert_eq!(bands, vec![-6, 0, 1, 2, 3, 4, 5, 6, -1, 0]);
+        assert!(parse(&["0"; 9]).is_err());
+        assert!(parse(&["0", "0", "0", "0", "0", "0", "0", "0", "0", "7"]).is_err());
+    }
+
     #[test]
     fn eq_bands_take_six_values_from_minus_10_to_10() {
         let cli = Cli::try_parse_from([
@@ -774,6 +844,18 @@ mod tests {
             return Err(format!("{cli:?}"));
         };
         change.setting()
+    }
+
+    // A preset with no agreed name is chosen by its number, as `dcx status` shows it.
+    #[test]
+    fn an_oppo_preset_is_a_name_or_a_number() {
+        let preset = |word| oppo_change(&["dc", "set", "x", "oppo", "eq-preset", word]);
+        let chosen = |p| Ok(Setting::Oppo(OppoSetting::EqPreset(p)));
+        assert_eq!(preset("4"), chosen(OppoEqPreset::Unknown(4)));
+        assert_eq!(preset("clear-bass"), chosen(OppoEqPreset::ClearBass));
+        for word in ["256", "-1", "loud", ""] {
+            assert!(preset(word).is_err(), "{word}");
+        }
     }
 
     #[test]

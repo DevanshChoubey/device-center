@@ -19,13 +19,17 @@
 //!   battery of a headphone at 0 is 0%.
 
 use dc_core::{Battery, Freshness, Part, Percent, ReadError, Reading, WriteState};
+use dc_protocol::nothing::frame::Frame;
 use dc_protocol::nothing::guard;
+use dc_protocol::nothing::hosts;
 use dc_protocol::nothing::message::{self, BatteryLevel, Message, MessageError, kind};
 use dc_protocol::nothing::models::NothingModel;
+use tracing::debug;
 
+use super::write::bass_met;
 use crate::DeviceSnapshot;
 use crate::nothing::{EnhancedBass, NothingReadings};
-use crate::session::reading::observe;
+use crate::session::reading::{observe, observe_as};
 
 /// One thing the session reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,13 +44,16 @@ pub(super) enum Feature {
     Bass,
     Spatial,
     Dual,
+    CustomEq,
+    Gestures,
+    PairedDevices,
 }
 
 impl Feature {
     /// In the order upstream asks for them after the model is known
-    /// (`_onModelInitialized`, `nothingBudsSocket.js:295-332`). The requests upstream makes for
-    /// the serial number, the clock, the gestures and the paired devices are never sent.
-    pub(super) const IN_ORDER: [Feature; 10] = [
+    /// (`_onModelInitialized`, `nothingBudsSocket.js:295-332`), then ours. The requests upstream
+    /// makes for the serial number and the clock are never sent.
+    pub(super) const IN_ORDER: [Feature; 13] = [
         Feature::Battery,
         Feature::Eq,
         Feature::Firmware,
@@ -57,6 +64,9 @@ impl Feature {
         Feature::Bass,
         Feature::Spatial,
         Feature::Dual,
+        Feature::CustomEq,
+        Feature::Gestures,
+        Feature::PairedDevices,
     ];
 
     /// The wire guard's name for this; `None` for what every model answers alike.
@@ -71,6 +81,9 @@ impl Feature {
             Self::Bass => Some(guard::Feature::Bass),
             Self::Spatial => Some(guard::Feature::Spatial),
             Self::Dual => Some(guard::Feature::Multipoint),
+            Self::CustomEq => Some(guard::Feature::CustomEq),
+            Self::Gestures => Some(guard::Feature::Gestures),
+            Self::PairedDevices => Some(guard::Feature::PairedDevices),
         }
     }
 
@@ -100,6 +113,10 @@ impl Feature {
             Self::Bass => caps.enhanced_bass.map(|_| Request::Bass),
             Self::Spatial => caps.spatial_audio.then_some(Request::Spatial),
             Self::Dual => caps.dual_connection.then_some(Request::Dual),
+            // In no model table: `off` above decides.
+            Self::CustomEq => Some(Request::CustomEq),
+            Self::Gestures => Some(Request::Gestures),
+            Self::PairedDevices => Some(Request::PairedDevices),
         }
     }
 
@@ -116,6 +133,9 @@ impl Feature {
             Self::Bass => "enhanced bass",
             Self::Spatial => "spatial audio",
             Self::Dual => "multipoint",
+            Self::CustomEq => "custom equalizer curve",
+            Self::Gestures => "gestures",
+            Self::PairedDevices => "paired devices",
         }
     }
 
@@ -125,7 +145,7 @@ impl Feature {
         match kind_ {
             kind::BATTERY_RET | kind::BATTERY_PUSH => Some(Self::Battery),
             kind::FIRMWARE_RET => Some(Self::Firmware),
-            kind::ANC_RET | kind::ANC_PUSH => Some(Self::Noise),
+            kind::ANC_RET | kind::ANC_PUSH | kind::ANC_PUSH_LOW => Some(Self::Noise),
             kind::PERSONALIZED_ANC_RET => Some(Self::PersonalizedAnc),
             kind::EQ_RET | kind::LISTENING_MODE_RET => Some(Self::Eq),
             kind::BASS_RET | kind::BASS_STATE => Some(Self::Bass),
@@ -133,6 +153,9 @@ impl Feature {
             kind::IN_EAR_RET => Some(Self::InEar),
             kind::SPATIAL_RET => Some(Self::Spatial),
             kind::DUAL_RET | kind::DUAL_PUSH => Some(Self::Dual),
+            kind::CUSTOM_EQ_RET => Some(Self::CustomEq),
+            kind::GESTURES_RET => Some(Self::Gestures),
+            kind::DUAL_DEVICES_RET => Some(Self::PairedDevices),
             _ => None,
         }
     }
@@ -148,7 +171,10 @@ impl Feature {
             | Self::Latency
             | Self::PersonalizedAnc
             | Self::Spatial
-            | Self::Dual => 0,
+            | Self::Dual
+            | Self::CustomEq
+            | Self::Gestures
+            | Self::PairedDevices => 0,
         }
     }
 }
@@ -207,6 +233,11 @@ fn fill_feature(s: &mut DeviceSnapshot, feature: Feature, when: When, error: &Re
         Feature::Bass => on_nothing(s, |n| fill(&mut n.enhanced_bass, when, error.clone())),
         Feature::Spatial => on_nothing(s, |n| fill(&mut n.spatial_audio, when, error.clone())),
         Feature::Dual => on_nothing(s, |n| fill(&mut n.multipoint, when, error.clone())),
+        Feature::CustomEq => on_nothing(s, |n| fill(&mut n.custom_eq, when, error.clone())),
+        Feature::Gestures => on_nothing(s, |n| fill(&mut n.gestures, when, error.clone())),
+        Feature::PairedDevices => {
+            on_nothing(s, |n| fill(&mut n.paired_devices, when, error.clone()));
+        }
     }
 }
 
@@ -234,6 +265,12 @@ pub(super) fn bad_reply(s: &mut DeviceSnapshot, kind_: u16, payload: &[u8], erro
     let raw = match error {
         MessageError::TooShort { len, .. } => u32::try_from(len).unwrap_or(u32::MAX),
         MessageError::UnknownPart { id } => u32::from(id),
+        // The byte that is wrong is on or off, not the level.
+        MessageError::InvalidValue { .. }
+            if feature == Feature::Bass && payload.first() > Some(&1) =>
+        {
+            payload.first().map_or(0, |byte| u32::from(*byte))
+        }
         MessageError::InvalidValue { .. } => payload
             .get(feature.raw_index())
             .map_or(0, |byte| u32::from(*byte)),
@@ -250,7 +287,7 @@ pub(super) fn settle(s: &mut DeviceSnapshot) {
 }
 
 /// Sets a readable value, unless the model lacks the feature (the reading stays `Unsupported`).
-fn put<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+fn put<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
     if !matches!(reading, Reading::Unsupported { .. }) {
         observe(reading, value, freshness);
     }
@@ -305,6 +342,39 @@ fn apply_battery(
     }
 }
 
+/// Decodes `frame` as `model` means it: where the enhanced bass level is disputed, only on or off is
+/// read (rule A1), and the level byte goes to the debug log for a later capture to settle.
+pub(super) fn decoded(
+    model: Option<&NothingModel>,
+    frame: &Frame,
+) -> Result<Message, MessageError> {
+    if Feature::of_kind(frame.kind) == Some(Feature::Bass)
+        && model.is_some_and(guard::bass_level_disputed)
+    {
+        debug!(level_byte = ?frame.payload.get(1), "enhanced bass level not known on this model");
+        return message::bass_switch(frame);
+    }
+    message::decode(frame)
+}
+
+/// The equalizer preset with this number. A number whose preset is disputed on this model is not named
+/// (rule A: never a guess).
+fn apply_eq(s: &mut DeviceSnapshot, model: &NothingModel, raw: u8, freshness: Freshness) {
+    match model
+        .eq
+        .mode(raw)
+        .filter(|preset| guard::preset_off(model, *preset).is_none())
+    {
+        Some(preset) => on_nothing(s, |n| put(&mut n.eq_preset, preset, freshness)),
+        None => fill_feature(
+            s,
+            Feature::Eq,
+            When::Always,
+            &invalid(Feature::Eq, u32::from(raw)),
+        ),
+    }
+}
+
 /// Applies a decoded message that carries a reading. `freshness` is `Snapshot` for the reply to
 /// our request and `Live` for a push.
 pub(super) fn apply(
@@ -338,27 +408,18 @@ pub(super) fn apply(
                 &invalid(Feature::Noise, u32::from(raw)),
             ),
         },
-        // A number whose preset is disputed on this model is not named (rule A: never a guess).
-        Message::Eq(raw) => match model
-            .eq
-            .mode(raw)
-            .filter(|preset| guard::preset_off(model, *preset).is_none())
-        {
-            Some(preset) => on_nothing(s, |n| put(&mut n.eq_preset, preset, freshness)),
-            None => fill_feature(
-                s,
-                Feature::Eq,
-                When::Always,
-                &invalid(Feature::Eq, u32::from(raw)),
-            ),
-        },
+        Message::Eq(raw) => apply_eq(s, model, raw, freshness),
         Message::Bass { on, level } => match model.caps.enhanced_bass {
             Some(cap) if level <= cap => on_nothing(s, |n| {
-                put(
-                    &mut n.enhanced_bass,
-                    EnhancedBass { enabled: on, level },
-                    freshness,
-                );
+                if !matches!(n.enhanced_bass, Reading::Unsupported { .. }) {
+                    let value = EnhancedBass {
+                        enabled: on,
+                        level: Some(level),
+                    };
+                    observe_as(&mut n.enhanced_bass, value, freshness, |want, got| {
+                        bass_met(*want, *got)
+                    });
+                }
             }),
             // Above the model's highest level, or a model that has no enhanced bass at all.
             Some(_) | None => fill_feature(
@@ -368,6 +429,16 @@ pub(super) fn apply(
                 &invalid(Feature::Bass, u32::from(level)),
             ),
         },
+        Message::BassSwitch(enabled) => on_nothing(s, |n| {
+            put(
+                &mut n.enhanced_bass,
+                EnhancedBass {
+                    enabled,
+                    level: None,
+                },
+                freshness,
+            );
+        }),
         Message::Latency(on) => on_nothing(s, |n| put(&mut n.low_latency, on, freshness)),
         Message::InEar(on) => on_nothing(s, |n| put(&mut n.in_ear_detection, on, freshness)),
         Message::PersonalizedAnc(on) => {
@@ -375,6 +446,16 @@ pub(super) fn apply(
         }
         Message::Spatial(on) => on_nothing(s, |n| put(&mut n.spatial_audio, on, freshness)),
         Message::Dual(on) => on_nothing(s, |n| put(&mut n.multipoint, on, freshness)),
+        Message::CustomEq(curve) => on_nothing(s, |n| put(&mut n.custom_eq, curve, freshness)),
+        Message::Gestures(table) => on_nothing(s, |n| put(&mut n.gestures, table, freshness)),
+        Message::PairedDevices { list, more } => on_nothing(s, |n| {
+            if !matches!(n.paired_devices, Reading::Unsupported { .. }) {
+                n.paired_devices = Reading::Value {
+                    value: hosts::named(model.id, list, more),
+                    freshness,
+                };
+            }
+        }),
         // The session handles the model reply; a type the app does not read changes nothing.
         Message::Model(_) | Message::Unknown { .. } => {}
     }
@@ -456,6 +537,45 @@ mod tests {
         let (mut s, model) = ear();
         apply(&mut s, model, Message::Bass { on: true, level: 6 }, live());
         assert_eq!(raw_of(&s.nothing.as_ref().unwrap().enhanced_bass), Some(6));
+    }
+
+    // Three clients run on real CMF Buds 2a agree on the first byte and on no level (`WRITES_OFF`).
+    // The bytes are derived-doc: 02, 05, 06 and 0A are each a level in at least one of them.
+    #[test]
+    fn a_disputed_bass_level_is_never_read() {
+        let buds_2a = model_by_id(0xB185).unwrap();
+        let (mut s, _) = ear();
+        set_identity(&mut s, buds_2a);
+        for kind_ in [kind::BASS_RET, kind::BASS_STATE] {
+            for (enabled, byte) in [(true, 2), (true, 5), (true, 6), (true, 0x0A), (false, 0)] {
+                let frame = Frame {
+                    control: 0x0160,
+                    kind: kind_,
+                    seq: 1,
+                    payload: vec![u8::from(enabled), byte],
+                };
+                let message = decoded(Some(buds_2a), &frame).unwrap();
+                apply(&mut s, buds_2a, message, live());
+                assert_eq!(
+                    s.nothing.as_ref().unwrap().enhanced_bass,
+                    Reading::Value {
+                        value: WriteState::Confirmed(EnhancedBass {
+                            enabled,
+                            level: None
+                        }),
+                        freshness: live()
+                    },
+                    "{byte:#04x}"
+                );
+            }
+        }
+        // A first byte that is neither says so, and does not pass the level off as the fault.
+        let (mut s, _) = ear();
+        let bad = MessageError::InvalidValue {
+            kind: kind::BASS_RET,
+        };
+        bad_reply(&mut s, kind::BASS_RET, &[9, 6], bad);
+        assert_eq!(raw_of(&s.nothing.as_ref().unwrap().enhanced_bass), Some(9));
     }
 
     // A reply that does not decode: a reading with no value says why; one that holds a value

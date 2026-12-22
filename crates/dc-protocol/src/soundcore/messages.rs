@@ -16,7 +16,7 @@
 
 use thiserror::Error;
 
-use super::eq::{EqBlock, EqChange, EqError, EqLayout, Equalizer, encode_set};
+use super::eq::{EqBlock, EqChange, EqError, EqLayout, Equalizer, HearingBytes, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
 use super::models::{Body, Button, Feature, Flag, SoundcoreModel};
@@ -321,6 +321,8 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         .transpose()?;
     let auto_power_off = l
         .auto_power_off
+        // a shorter state of older firmware (`StateLayout::other_lens`) ends before it
+        .filter(|_| body.len() >= l.body_len)
         .map(|offset| {
             Ok::<_, MessageError>(auto_power_off(
                 model,
@@ -474,6 +476,13 @@ pub enum Request {
     SetEqualizer(Box<EqBlock>),
     /// Set the equalizer of a model with one channel and no `HearID` (`02 83`).
     SetEqualizerDrc(EqChange),
+    /// Set the equalizer of the Space A40 (`03 87`, in another arrangement than the block's).
+    SetEqualizerWithHearing {
+        /// The change.
+        change: EqChange,
+        /// The `HearID` bytes as reported, which go back.
+        hearing: HearingBytes,
+    },
 }
 
 fn frame(command: u16, body: Vec<u8>) -> Frame {
@@ -517,26 +526,7 @@ impl Request {
                 Ok(frame(u16::from_be_bytes(slot.command), vec![u8::from(*on)]))
             }
             Request::SetAutoPowerOff(setting) => {
-                let body = match setting {
-                    SoundcoreAutoPowerOff::Off => vec![0, 0],
-                    SoundcoreAutoPowerOff::Minutes(minutes) => {
-                        let index = model
-                            .auto_power_off_minutes
-                            .iter()
-                            .position(|m| m == minutes)
-                            .and_then(|i| u8::try_from(i).ok())
-                            .ok_or(MessageError::NotOnModel {
-                                what: "this auto power off time",
-                            })?;
-                        vec![1, index]
-                    }
-                    SoundcoreAutoPowerOff::Unknown { enabled, .. } => {
-                        return Err(MessageError::Unknown {
-                            what: "auto power off",
-                            raw: *enabled,
-                        });
-                    }
-                };
+                let body = auto_power_off_body(*setting, model)?;
                 Ok(frame(cmd::SET_AUTO_POWER_OFF, body))
             }
             Request::SetGesture {
@@ -564,7 +554,21 @@ impl Request {
                 let body = vec![(current_raw & 0xF0) | set.mask()];
                 Ok(frame(cmd::SET_AMBIENT_CYCLE, body))
             }
-            Request::SetEqualizer(block) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
+            // two arrangements share this command, so the row decides which one a model takes
+            Request::SetEqualizer(block) => match model.layout.equalizer {
+                Some((_, EqLayout::Block)) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
+                Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(_))) | None => {
+                    Err(MessageError::NotOnModel { what: "equalizer" })
+                }
+            },
+            Request::SetEqualizerWithHearing { change, hearing } => match model.layout.equalizer {
+                Some((_, EqLayout::ShownWithHearing(_))) => {
+                    Ok(frame(cmd::SET_EQUALIZER, hearing.set_body(*change)?))
+                }
+                Some((_, EqLayout::Shown(_) | EqLayout::Block)) | None => {
+                    Err(MessageError::NotOnModel { what: "equalizer" })
+                }
+            },
             Request::SetEqualizerDrc(change) => {
                 let Some((_, EqLayout::Shown(format))) = model.layout.equalizer else {
                     return Err(MessageError::NotOnModel { what: "equalizer" });
@@ -572,6 +576,32 @@ impl Request {
                 Ok(frame(cmd::SET_EQUALIZER_DRC, format.set_body(*change)?))
             }
         }
+    }
+}
+
+/// The body of an auto power off request: on or off, then the index of the time in the model's
+/// list.
+fn auto_power_off_body(
+    setting: SoundcoreAutoPowerOff,
+    model: &SoundcoreModel,
+) -> Result<Vec<u8>, MessageError> {
+    match setting {
+        SoundcoreAutoPowerOff::Off => Ok(vec![0, model.power_off_index_of_off()]),
+        SoundcoreAutoPowerOff::Minutes(minutes) => {
+            let index = model
+                .auto_power_off_minutes
+                .iter()
+                .position(|m| *m == minutes)
+                .and_then(|i| u8::try_from(i).ok())
+                .ok_or(MessageError::NotOnModel {
+                    what: "this auto power off time",
+                })?;
+            Ok(vec![1, index])
+        }
+        SoundcoreAutoPowerOff::Unknown { enabled, .. } => Err(MessageError::Unknown {
+            what: "auto power off",
+            raw: enabled,
+        }),
     }
 }
 

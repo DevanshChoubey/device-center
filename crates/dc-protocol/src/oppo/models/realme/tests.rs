@@ -238,13 +238,14 @@ fn clip_row() {
 }
 
 // derived-private: PN-OPPO-114 (`statusQuery` "05 06"; `eqPresets` 105/0, 11/1, 106/2): 11 is
-// Balanced (PN-OPPO-95); 105 and 106 have no name in the source either (PN-OPPO-142).
+// Balanced (PN-OPPO-95). provenance: derived-upstream: PairFree data/oneplus/realme.json gives 0
+// Balanced, 1 Bass Boost+, 2 Bright. The two disagree and no reading settles it: no id is named.
 #[test]
 fn t01_row() {
     let m = model(T01);
     assert_eq!(m.noise, []);
-    assert_eq!(m.eq_presets, &[(OppoEqPreset::Balanced, 1)]);
-    assert_eq!(m.preset_of(0), OppoEqPreset::Unknown(0));
+    let unnamed = [0, 1, 2].map(|id| (OppoEqPreset::Unknown(id), id));
+    assert_eq!(m.eq_presets, unnamed);
     assert_eq!(ids(m), vec![0x06]);
 }
 
@@ -348,7 +349,7 @@ fn the_new_rows_use_the_presets_of_the_budslink_realme_rows() {
 }
 
 // No new realme row has an equalizer whose presets are not ported: each lists realme Link's four,
-// one preset of ours (T01), or no equalizer data at all (PN-OPPO-106, PN-OPPO-115, PN-OPPO-116).
+// three presets with no name (T01), or no equalizer data at all (PN-OPPO-106, PN-OPPO-115, PN-OPPO-116).
 #[test]
 fn no_realme_row_is_unported() {
     for m in &REALME_MODELS {

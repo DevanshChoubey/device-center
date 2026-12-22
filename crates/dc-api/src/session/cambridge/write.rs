@@ -53,8 +53,6 @@ enum Change {
         on: bool,
         /// How many answers are still to come to questions from before the change.
         earlier: usize,
-        /// The earbuds reported another value since the change.
-        reported: bool,
         ask_at: Option<Instant>,
     },
 }
@@ -123,7 +121,6 @@ impl Session {
                 let change = Change::Mono {
                     on,
                     earlier: self.mono_asked.len(),
-                    reported: false,
                     ask_at: None,
                 };
                 Ok((change, Request::SetMono(on)))
@@ -172,7 +169,6 @@ impl Session {
                 Change::Mono {
                     on,
                     earlier,
-                    reported,
                     ask_at,
                 },
             ..
@@ -190,7 +186,6 @@ impl Session {
         }
         *ask_at = Instant::now().checked_add(ASK_AGAIN);
         if let Ok(value) = value {
-            *reported |= !late;
             self.readings(|c| keep_pending(c, value, freshness));
         }
         true
@@ -224,18 +219,7 @@ impl Session {
                 mode,
                 sent: Instant::now(),
             }),
-            Change::Mono { reported, .. } => self.readings(|c| {
-                update(&mut c.mono, |old| match old {
-                    // The earbuds said that they kept the other value.
-                    Reading::Value { value, freshness } if reported => Reading::Value {
-                        value: WriteState::Confirmed(*value.shown()),
-                        freshness,
-                    },
-                    Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                        time_out(old)
-                    }
-                });
-            }),
+            Change::Mono { .. } => self.readings(|c| update(&mut c.mono, time_out)),
         }
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -255,6 +239,7 @@ fn own(setting: Setting) -> Result<CambridgeSetting, ApiError> {
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -273,7 +258,11 @@ fn own(setting: Setting) -> Result<CambridgeSetting, ApiError> {
         | Setting::Xiaomi(_)
         | Setting::Sennheiser(_)
         | Setting::Airpods(_)
-        | Setting::Edifier(_) => "settings of another brand",
+        | Setting::Edifier(_)
+        | Setting::Vivo(_)
+        | Setting::Huawei(_)
+        | Setting::Jbl(_)
+        | Setting::Jabra(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {
         feature,

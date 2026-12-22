@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -10,6 +11,11 @@ use tokio::task::JoinHandle;
 
 use crate::raw::{LINK_CAPACITY, RawLink};
 use crate::stream::{EndReason, Half, LinkEnd, read_end_reason, teardown};
+
+/// How long closing the channel may take before nobody waits for it any more.
+const CLOSE_LIMIT: Duration = Duration::from_secs(1);
+/// What a close that did not end in time reports: `HRESULT_FROM_WIN32(ERROR_TIMEOUT)`.
+const CLOSE_TIMED_OUT: u32 = 0x8007_05B4;
 
 /// The byte I/O of one open link: the one seam between the pump and the OS.
 ///
@@ -51,7 +57,7 @@ pub fn start<I: LinkIo>(handle: &Handle, io: Arc<I>) -> (RawLink, JoinHandle<Lin
     let reader = handle.spawn(read_loop(Arc::clone(&io), to_host));
     let writer = handle.spawn(write_loop(Arc::clone(&io), from_host));
     let supervisor = handle.spawn(async move {
-        let closed = supervise(&*io, reader, writer, watch).await;
+        let closed = supervise(io, reader, writer, watch).await;
         let reason = closed.reason.map_or_else(
             || "host closed or task aborted".to_owned(),
             |r| r.to_string(),
@@ -68,7 +74,7 @@ pub fn start<I: LinkIo>(handle: &Handle, io: Arc<I>) -> (RawLink, JoinHandle<Lin
 
 /// Waits for the first end of the link, then aborts what is still alive and closes `io`.
 async fn supervise<I: LinkIo>(
-    io: &I,
+    io: Arc<I>,
     mut reader: JoinHandle<EndReason>,
     mut writer: JoinHandle<EndReason>,
     watch: mpsc::Sender<Vec<u8>>,
@@ -94,7 +100,12 @@ async fn supervise<I: LinkIo>(
         }
     }
     // An aborted reader has cancelled its own read. The channel is always closed, whatever the end.
-    let close = io.close();
+    // On a thread of its own: a close that blocks must not hold a worker of the runtime.
+    let closing = tokio::task::spawn_blocking(move || io.close());
+    let close = match tokio::time::timeout(CLOSE_LIMIT, closing).await {
+        Ok(Ok(closed)) => closed,
+        Ok(Err(_)) | Err(_) => Err(CLOSE_TIMED_OUT),
+    };
     drop(watch);
     LinkClosed { reason, close }
 }
@@ -364,7 +375,7 @@ mod tests {
         let (reader_abort, writer_abort) = (reader.abort_handle(), writer.abort_handle());
         let supervised = tokio::spawn({
             let io = Arc::clone(&io);
-            async move { supervise(&*io, reader, writer, to_host).await }
+            async move { supervise(io, reader, writer, to_host).await }
         });
         tokio::task::yield_now().await;
         assert!(!supervised.is_finished());
@@ -394,5 +405,37 @@ mod tests {
             io.cancelled_at_close.load(Ordering::SeqCst),
             "close ran while the read was still pending"
         );
+    }
+
+    /// A link whose close blocks until the test lets it go.
+    struct Wedged(Mutex<std::sync::mpsc::Receiver<()>>);
+
+    impl LinkIo for Wedged {
+        fn read(&self) -> impl Future<Output = Result<Vec<u8>, u32>> + Send {
+            std::future::ready(Ok(Vec::new()))
+        }
+
+        fn write(&self, _chunk: &[u8]) -> impl Future<Output = Result<(), EndReason>> + Send {
+            std::future::ready(Ok(()))
+        }
+
+        fn close(&self) -> Result<(), u32> {
+            if let Ok(stuck) = self.0.lock() {
+                let _ = stuck.recv_timeout(Duration::from_secs(20));
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_close_that_never_returns_holds_nothing_up() {
+        // Behaviour defined here, as for BlueZ. Real time: a blocking thread stops the paused clock.
+        let (release, stuck) = std::sync::mpsc::channel();
+        let begun = std::time::Instant::now();
+        let (_link, supervisor) = start(&Handle::current(), Arc::new(Wedged(Mutex::new(stuck))));
+        let closed = supervisor.await.expect("supervisor");
+        assert_eq!(closed.close, Err(CLOSE_TIMED_OUT));
+        assert!(begun.elapsed() < Duration::from_secs(10));
+        drop(release);
     }
 }

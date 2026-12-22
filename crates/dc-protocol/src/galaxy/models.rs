@@ -139,6 +139,11 @@ pub struct GalaxyCaps {
     pub quick_launch_advance: bool,
     /// Find-my-earbuds ring while wearing (`fmgRingWhileWearing`).
     pub fmg_ring_while_wearing: bool,
+    /// Low latency, Samsung's "Gaming mode" ("Minimize audio delay"). Not a BudsLink key: from
+    /// `GalaxyBudsClient` (`AdjustSoundSync`) and `PairFree`'s reading of Samsung's own apps
+    /// (`docs/galaxy-id-audit.md`, "0x85"). It says the status reports the switch; whether it may
+    /// be written is `messages/send_gate.rs`'s.
+    pub low_latency: bool,
     /// Highest ambient volume level (`ambientVolumeMax`); 0 when upstream has none.
     pub ambient_volume_max: u8,
     /// Number of noise reduction levels (`noiseReductionLevels`); 0 when upstream has none.
@@ -182,6 +187,7 @@ impl GalaxyCaps {
         lighting_control: false,
         quick_launch_advance: false,
         fmg_ring_while_wearing: false,
+        low_latency: false,
         ambient_volume_max: 0,
         noise_reduction_levels: 0,
         ambient_customize_volume: 0,
@@ -319,6 +325,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_volume_max: 3,
             noise_reduction_levels: 1,
             ambient_customize_volume: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -350,6 +357,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_sidetone: true,
             double_tap_volume: true,
             ambient_volume_max: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: PLUS_TOUCH,
@@ -363,6 +371,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             case_battery: true,
             noise_cancellation: true,
             stereo_pan: true,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: LIVE_TOUCH,
@@ -376,6 +385,8 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             charging_state: true,
             case_battery: true,
             ambient_sound: true,
+            // Not in the upstream file. observed: captures/buds2_ambient_level.txt.
+            ambient_sound_volume: true,
             ambient_customize: true,
             ambient_sidetone: true,
             noise_cancellation: true,
@@ -389,6 +400,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -416,6 +428,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -442,6 +455,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -462,6 +476,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             advanced_touch_lock_for_calls: true,
             advanced_touch_is_pinch: true,
             fmg_ring_while_wearing: true,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -496,6 +511,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_volume_max: 4,
             noise_reduction_levels: 4,
             ambient_customize_volume: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -527,6 +543,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 4,
             noise_reduction_levels: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -553,6 +570,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -577,6 +595,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             advanced_touch_lock_for_calls: true,
             advanced_touch_is_pinch: true,
             fmg_ring_while_wearing: true,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -610,6 +629,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_volume_max: 4,
             noise_reduction_levels: 4,
             ambient_customize_volume: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -635,8 +655,16 @@ fn model_entry(id: GalaxyModelId) -> Option<&'static GalaxyModel> {
     GALAXY_MODELS.iter().find(|m| m.id == id)
 }
 
+/// The id in the first advertised colour-id UUID.
+pub(super) fn color_id(uuids: &[Uuid128]) -> Option<u16> {
+    uuids.iter().find_map(|u| {
+        let [prefix @ .., hi, lo] = u.0;
+        (prefix == ID_PREFIX).then(|| u16::from_be_bytes([hi, lo]))
+    })
+}
+
 /// The model for a colour id (`galaxyBudsDetector.js:20-78`).
-fn model_for_color_id(id: u16) -> Option<GalaxyModelId> {
+pub(super) fn model_for_color_id(id: u16) -> Option<GalaxyModelId> {
     match id {
         0x0101 => Some(GalaxyModelId::Buds),
         0x0102..=0x010A => Some(GalaxyModelId::BudsPlus),
@@ -712,14 +740,12 @@ pub fn match_galaxy(facts: &DeviceFacts<'_>) -> Option<GalaxyMatch> {
     let profile = [SPP_UUID, GALAXY_NEW_SPP_UUID]
         .into_iter()
         .find(|u| facts.uuids.contains(u))?;
-    let by_id = facts
-        .uuids
-        .iter()
-        .find_map(|u| {
-            let [prefix @ .., hi, lo] = u.0;
-            (prefix == ID_PREFIX).then(|| u16::from_be_bytes([hi, lo]))
-        })
-        .and_then(model_for_color_id);
+    let color_id = color_id(facts.uuids);
+    // The Galaxy Buds On has no entry here, and its name can say anything (`super::buds_on`).
+    if color_id.is_some_and(super::buds_on::is_color_id) {
+        return None;
+    }
+    let by_id = color_id.and_then(model_for_color_id);
     let id = by_id.or_else(|| {
         facts
             .name
@@ -938,6 +964,8 @@ mod tests {
                 "chargingState",
                 "caseBattery",
                 "ambientSound",
+                // not upstream's: observed, captures/buds2_ambient_level.txt
+                "ambientSoundVolume",
                 "ambientCustomize",
                 "ambientSidetone",
                 "noiseCancellation",

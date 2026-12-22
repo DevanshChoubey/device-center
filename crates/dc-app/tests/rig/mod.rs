@@ -78,6 +78,8 @@ pub enum Step {
     Show(Screen),
     /// Click the widget with this label.
     Click(&'static str),
+    /// Click the first button with this name, where the page has it twice (a banner's and a row's).
+    ClickFirst(&'static str),
     /// Scroll the content by this many points.
     Scroll(f32),
 }
@@ -613,8 +615,9 @@ impl Rig {
                 Step::At(time) => rig.at(time),
                 Step::Show(screen) => rig.show(screen),
                 Step::Click(label) if with_ui_steps => rig.click(label),
+                Step::ClickFirst(label) if with_ui_steps => rig.click_first(label),
                 Step::Scroll(points) if with_ui_steps => rig.scroll(points),
-                Step::Click(_) | Step::Scroll(_) => break,
+                Step::Click(_) | Step::ClickFirst(_) | Step::Scroll(_) => break,
             }
         }
         rig
@@ -692,6 +695,23 @@ impl Rig {
         } else {
             self.harness.get_by_label(label).click();
         }
+        self.settle_spinning();
+    }
+
+    /// Clicks the first button with this name: a page can have it twice (a banner's and a row's).
+    ///
+    /// # Panics
+    /// When no button has this name.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a button that is not there must stop the test"
+    )]
+    pub fn click_first(&mut self, name: &str) {
+        self.harness
+            .query_all_by_role_and_label(egui::accesskit::Role::Button, name)
+            .next()
+            .unwrap_or_else(|| panic!("no button is named {name:?}"))
+            .click();
         self.settle_spinning();
     }
 
@@ -1056,6 +1076,22 @@ impl Rig {
                 .then(a.0.left().total_cmp(&b.0.left()))
         });
         found
+    }
+
+    /// The value each slider has for a screen reader, from the top.
+    pub fn slider_words(&self) -> Vec<String> {
+        let mut found: Vec<(f32, String)> = self
+            .harness
+            .query_all_by_role(egui::accesskit::Role::Slider)
+            .map(|n| {
+                (
+                    n.rect().top(),
+                    n.accesskit_node().value().unwrap_or_default(),
+                )
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|(_, words)| words).collect()
     }
 
     /// Presses the `n`th slider (see [`Rig::sliders`]) at its middle and drags it past its
@@ -1575,6 +1611,11 @@ impl Rig {
             core.write_pending(d.id)
                 // The Disconnect row's "Disconnecting…" turns while the OS has not answered.
                 || core.link_request(d.id) == Some(dc_app::link_requests::LinkRequest::Disconnecting)
+                // The find row's "Starting…" and "Stopping…" turn while the earbuds have not answered.
+                || matches!(
+                    core.find_ring(d.id),
+                    Some(dc_app::finds::Ring::Starting | dc_app::finds::Ring::Stopping(_))
+                )
                 || matches!(
                     &d.listening,
                     Reading::Value {

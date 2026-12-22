@@ -18,10 +18,14 @@ mod args_cambridge;
 mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
+mod args_huawei;
+mod args_jabra;
+mod args_jbl;
 mod args_nothing;
 mod args_pixel;
 mod args_sennheiser;
 mod args_soundcore;
+mod args_vivo;
 mod args_xiaomi;
 mod connect;
 mod find;
@@ -35,11 +39,15 @@ mod render_cambridge;
 mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
+mod render_huawei;
+mod render_jabra;
+mod render_jbl;
 mod render_nothing;
 mod render_oppo;
 mod render_pixel;
 mod render_sennheiser;
 mod render_soundcore;
+mod render_vivo;
 mod render_xiaomi;
 mod select;
 mod shortcut;
@@ -150,6 +158,10 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     }
     // The same for find my earbuds: nothing is sent without a person to confirm (rule A4).
     let find_start = find::start_of(&cli.command);
+    let galaxy_start = find::galaxy::start_of(&cli.command);
+    if galaxy_start.is_some() && !pair::Terminal::is_tty(&pair::StdTerminal::default()) {
+        return Err(Failure::new(USAGE, find::galaxy::NEEDS_TERMINAL));
+    }
     if find_start.is_some() && !pair::Terminal::is_tty(&pair::StdTerminal::default()) {
         return Err(Failure::new(USAGE, find::NEEDS_TERMINAL));
     }
@@ -164,6 +176,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::List => list(&app, cli.json),
         Command::Status { device } => status(&app, device, cli.json),
         Command::Set { .. } if let Some(device) = find_start => find::start(&app, device),
+        Command::Set { .. } if let Some(device) = galaxy_start => find::galaxy::start(&app, device),
         Command::Set { device, change } => set(&app, device, change),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
@@ -312,6 +325,9 @@ fn status(app: &App, query: &str, json: bool) -> Result<u8, Failure> {
     if select::busy(&s) {
         return Err(Failure::new(1, render::busy(&s)));
     }
+    if select::refused(&s) {
+        return Err(Failure::new(1, render::refused(&s)));
+    }
     if json {
         return Ok(0);
     }
@@ -427,9 +443,16 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Sennheiser { change } => Ok(change.setting()),
         Change::Airpods { change } => Ok(change.setting()),
         Change::Edifier { change } => Ok(change.setting()),
+        Change::Vivo { change } => Ok(change.setting()),
+        Change::Jbl { change } => Ok(change.setting()),
+        Change::Huawei { change } => Ok(change.setting()),
+        Change::Jabra { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
+        Change::EqTenBands { bands } => <[i8; 10]>::try_from(bands.as_slice())
+            .map(Setting::TenBandEqBands)
+            .map_err(|_| Failure::new(USAGE, "eq-ten-bands takes exactly ten values")),
     }
 }
 
@@ -540,6 +563,15 @@ fn confirmed<T>(
     }
 }
 
+/// What `show` says of the readings only `brand` has, or that the device has none.
+fn of_brand<R>(
+    readings: Option<&R>,
+    brand: &str,
+    show: impl FnOnce(&R) -> Result<(String, Freshness), String>,
+) -> Result<(String, Freshness), String> {
+    readings.map_or_else(|| Err(format!("the device has no {brand} readings")), show)
+}
+
 /// "Not confirmed: still on `value` (`freshness`)", the value being the one the device last
 /// confirmed.
 fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
@@ -548,6 +580,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::EqPreset(_) | Setting::EqBands(_) => {
             confirmed(&s.equalizer, |v| render::equalizer(*v))
         }
+        Setting::TenBandEqBands(_) => match &s.ten_band_equalizer {
+            Some(reading) => confirmed(reading, |v| render::ten_band_equalizer(*v)),
+            None => Err("the device has no ten-band equalizer".to_owned()),
+        },
         Setting::SpeakToChat(_) => confirmed(&s.speak_to_chat, |v| render::switch(*v)),
         Setting::SpeakToChatConfig(_) => confirmed(&s.speak_to_chat_config, |v| {
             render::speak_to_chat_config(*v)
@@ -560,54 +596,54 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             confirmed(&s.touch_functions, |v| render::touch_functions(*v))
         }
         Setting::NcCycle(_) => confirmed(&s.nc_cycle, |v| render::nc_cycle(*v)),
-        Setting::Galaxy(galaxy) => match &s.galaxy {
-            Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
-            None => Err("the device has no Galaxy Buds readings".to_owned()),
-        },
-        Setting::Pixel(pixel) => match &s.pixel {
-            Some(readings) => render_pixel::confirmed_value(readings, pixel),
-            None => Err("the device has no Pixel Buds readings".to_owned()),
-        },
-        Setting::Gfps(gfps) => match &s.gfps {
-            Some(readings) => render_gfps::confirmed_value(readings, gfps),
-            None => Err("the device has no Fast Pair readings".to_owned()),
-        },
-        Setting::Bose(bose) => match &s.bose {
-            Some(readings) => render_bose::confirmed_value(readings, bose),
-            None => Err("the device has no Bose readings".to_owned()),
-        },
-        Setting::Nothing(nothing) => match &s.nothing {
-            Some(readings) => render_nothing::confirmed_value(readings, nothing),
-            None => Err("the device has no Nothing readings".to_owned()),
-        },
-        Setting::Soundcore(soundcore) => match &s.soundcore {
-            Some(readings) => render_soundcore::confirmed_value(readings, soundcore),
-            None => Err("the device has no Soundcore readings".to_owned()),
-        },
-        Setting::Oppo(oppo) => match &s.oppo {
-            Some(readings) => render_oppo::confirmed_value(readings, oppo),
-            None => Err("the device has no OPPO readings".to_owned()),
-        },
-        Setting::Cambridge(cambridge) => match &s.cambridge {
-            Some(readings) => render_cambridge::confirmed_value(readings, cambridge),
-            None => Err("the device has no Cambridge Audio readings".to_owned()),
-        },
-        Setting::Xiaomi(xiaomi) => match &s.xiaomi {
-            Some(readings) => render_xiaomi::confirmed_value(readings, xiaomi),
-            None => Err("the device has no Xiaomi readings".to_owned()),
-        },
-        Setting::Sennheiser(sennheiser) => match &s.sennheiser {
-            Some(readings) => render_sennheiser::confirmed_value(readings, sennheiser),
-            None => Err("the device has no Sennheiser readings".to_owned()),
-        },
-        Setting::Airpods(airpods) => match &s.airpods {
-            Some(readings) => render_airpods::confirmed_value(readings, airpods),
-            None => Err("the device has no AirPods readings".to_owned()),
-        },
-        Setting::Edifier(edifier) => match &s.edifier {
-            Some(readings) => render_edifier::confirmed_value(readings, edifier),
-            None => Err("the device has no Edifier readings".to_owned()),
-        },
+        Setting::Galaxy(galaxy) => of_brand(s.galaxy.as_ref(), "Galaxy Buds", |r| {
+            render_galaxy::confirmed_value(r, galaxy)
+        }),
+        Setting::Pixel(pixel) => of_brand(s.pixel.as_ref(), "Pixel Buds", |r| {
+            render_pixel::confirmed_value(r, pixel)
+        }),
+        Setting::Gfps(gfps) => of_brand(s.gfps.as_ref(), "Fast Pair", |r| {
+            render_gfps::confirmed_value(r, gfps)
+        }),
+        Setting::Bose(bose) => of_brand(s.bose.as_ref(), "Bose", |r| {
+            render_bose::confirmed_value(r, bose)
+        }),
+        Setting::Nothing(nothing) => of_brand(s.nothing.as_ref(), "Nothing", |r| {
+            render_nothing::confirmed_value(r, nothing)
+        }),
+        Setting::Soundcore(soundcore) => of_brand(s.soundcore.as_ref(), "Soundcore", |r| {
+            render_soundcore::confirmed_value(r, soundcore)
+        }),
+        Setting::Oppo(oppo) => of_brand(s.oppo.as_ref(), "OPPO", |r| {
+            render_oppo::confirmed_value(r, oppo)
+        }),
+        Setting::Cambridge(cambridge) => of_brand(s.cambridge.as_ref(), "Cambridge Audio", |r| {
+            render_cambridge::confirmed_value(r, cambridge)
+        }),
+        Setting::Xiaomi(xiaomi) => of_brand(s.xiaomi.as_ref(), "Xiaomi", |r| {
+            render_xiaomi::confirmed_value(r, xiaomi)
+        }),
+        Setting::Sennheiser(sennheiser) => of_brand(s.sennheiser.as_ref(), "Sennheiser", |r| {
+            render_sennheiser::confirmed_value(r, sennheiser)
+        }),
+        Setting::Airpods(airpods) => of_brand(s.airpods.as_ref(), "AirPods", |r| {
+            render_airpods::confirmed_value(r, airpods)
+        }),
+        Setting::Edifier(edifier) => of_brand(s.edifier.as_ref(), "Edifier", |r| {
+            render_edifier::confirmed_value(r, edifier)
+        }),
+        Setting::Vivo(vivo) => of_brand(s.vivo.as_ref(), "vivo", |r| {
+            render_vivo::confirmed_value(r, vivo)
+        }),
+        Setting::Jbl(jbl) => of_brand(s.jbl.as_ref(), "JBL", |r| {
+            render_jbl::confirmed_value(r, jbl)
+        }),
+        Setting::Huawei(huawei) => of_brand(s.huawei.as_ref(), "Huawei", |r| {
+            render_huawei::confirmed_value(r, huawei)
+        }),
+        Setting::Jabra(jabra) => of_brand(s.jabra.as_ref(), "Jabra", |r| {
+            render_jabra::confirmed_value(r, jabra)
+        }),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
@@ -631,6 +667,12 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
         ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
         ApiError::ControlChannelBusy => render::busy(s),
+        ApiError::HeldBySystem => format!(
+            "The computer's own Bluetooth service is using the control channel of {device}. Turn \
+             off BlueZ's experimental features (`Experimental` in /etc/bluetooth/main.conf), \
+             restart Bluetooth and try again."
+        ),
+        ApiError::ConnectionRefused => render::refused(s),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
         ApiError::StateUnknown { feature } => {
             format!("{device} has not reported its current {feature} yet. Try again in a moment.")
@@ -762,8 +804,7 @@ mod tests {
             setting(&s, &Change::Oppo { change }).ok(),
             Some(Setting::Oppo(off))
         );
-        let reason =
-            "changes are not confirmed on this model yet, so this app only reads its settings";
+        let reason = "not confirmed on this model yet, so Device Center only shows its settings";
         let text = api_error(&s, &ApiError::NotSupported { reason });
         assert_eq!(
             text,

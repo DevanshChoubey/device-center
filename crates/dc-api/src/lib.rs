@@ -11,14 +11,24 @@
 mod address;
 pub mod airpods;
 pub mod alerts;
+mod bose_offer;
 mod bose_snapshot;
 
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {
+    pub use crate::bose_offer::{
+        BoseFeature, BoseSupport, bose_auto_power_off_minutes, bose_change_off, bose_eq_read_at,
+        bose_highest_noise_cancelling_level, bose_languages, bose_named_modes, bose_offered_modes,
+        bose_reports_in_ear, bose_support,
+    };
     pub use crate::bose_snapshot::{
         AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
-        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains, bose_highest_mode,
     };
+    /// Why a setting is only shown on a model: no real device was shown taking the change there. The
+    /// reason of [`BoseSupport::ReadOnly`] for it, so a page where most settings have it can say it
+    /// once.
+    pub use dc_protocol::bose::guard::NOT_CONFIRMED;
 }
 
 pub mod cambridge;
@@ -33,7 +43,7 @@ pub mod desktop {
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
     pub use dc_desktop::{
-        DesktopError, codec, login, mic, notify, output, player, service, shortcuts, tray,
+        DesktopError, codec, login, mic, notify, output, player, sandbox, service, shortcuts, tray,
     };
 
     pub mod press;
@@ -53,12 +63,17 @@ mod device_id;
 pub mod edifier;
 mod error;
 mod events;
+mod find_sound;
 pub mod frames;
 mod galaxy_gate;
 mod galaxy_snapshot;
+mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
 mod hosts;
+pub mod huawei;
+pub mod jabra;
+pub mod jbl;
 pub mod json;
 mod manager;
 pub mod nothing;
@@ -72,19 +87,21 @@ mod scan;
 pub mod sennheiser;
 mod session;
 mod snapshot;
+pub mod sony;
 pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
 mod touch;
 pub mod ui_guard;
+pub mod vivo;
 pub mod xiaomi;
 
 use std::time::Duration;
 
 /// How long a session waits for the reply to a request (upstream `waitForResponse`'s 5 s). A
-/// front end uses it as the deadline of "the first read is in flight": past it on a young link, a
-/// reading still not read is no longer being waited for, so no placeholder may shimmer for it.
+/// front end uses it as the deadline of "the first read is in flight": past it, a reading still
+/// not read is awaited only while [`DeviceSnapshot::awaiting_first_read`] says so.
 pub const REPLY_WAIT: Duration = Duration::from_secs(5);
 
 /// The `tracing` targets of device-center's own crates that `dcx --log` may show. No third-party
@@ -109,10 +126,13 @@ pub use dc_transport::winrt::AUDIO_ONLY;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
+pub use find_sound::{FindAnswers, FindSound};
 pub use galaxy_gate::{
     GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
     galaxy_reports_charging,
 };
+pub use galaxy_snapshot::{FindWear, GALAXY_FIND_WEAR_NOT_KNOWN, GALAXY_FIND_WORN};
+pub use gfps_gate::gfps_can_set;
 pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;
 pub use manager::{
@@ -129,7 +149,8 @@ pub use snapshot::{
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
     NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting,
     SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchAction, TouchFunction, TouchFunctions, TouchHold, WearState, WriteOutcome,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchFunction, TouchFunctions, TouchHold,
+    WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
 pub use touch::{TouchControls, not_reported_by_device, touch_controls};

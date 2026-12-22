@@ -266,7 +266,10 @@ async fn earbuds_that_keep_the_old_value_say_so() {
     assert!(matches!(
         e.mono(),
         Reading::Value {
-            value: WriteState::Confirmed(false),
+            value: WriteState::NotConfirmed {
+                requested: true,
+                last_confirmed: false,
+            },
             ..
         }
     ));

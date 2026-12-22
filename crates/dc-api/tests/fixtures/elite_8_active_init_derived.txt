@@ -1,0 +1,24 @@
+# provenance: derived-doc
+# source: https://github.com/Kindleshard/unofficial-jabra-elite-8-active/blob/cb19218d1bf535a738b22f8545177d3b2dba8793/jabra-protocol-notes.md#L113-L251 and android/app/src/test/java/io/github/kindleshard/elite8active/gnp/GnpTest.kt there (a real Elite 8 Active, firmware 4.6.0: the payload of every answer), read 2026-12-21; the frame heads are built by the layout there
+# model: Jabra Elite 8 Active
+# address: 02:00:00:00:00:01
+# name: Jabra Elite 8 Active
+# note: the times and sequence numbers are ours
+0 out 04 09 01 46 02 11
+10 in 09 04 01 c8 02 11 47 2e
+10 out 04 09 02 8a 0d 4c 00 00 02 96
+20 in 09 04 02 ca ff 04 09 02 8a 0d
+22 in 09 04 00 09 0d 4c 07 01 00
+20 out 04 09 03 46 12 02
+30 in 09 04 03 d1 12 02 80 50 00 00 02 15 00 5a 05 00 55
+30 out 04 09 04 8a 0d 4c 00 00 02 96
+40 in 09 04 04 ca ff 04 09 04 8a 0d
+42 in 09 04 00 09 0d 4c 07 01 00
+40 out 04 09 05 46 02 03
+50 in 09 04 05 cc 02 03 05 34 2e 36 2e 30
+50 out 04 09 06 47 13 be 01
+60 in 09 04 06 c7 13 be 04
+60 out 04 09 07 47 13 be 02
+70 in 09 04 07 c7 13 be 01
+70 out 04 09 08 47 13 7d 00
+80 in 09 04 08 ec 13 7d 05 00 00 1e 00 b4 01 0e 06 c2 18 02 ee ff 8a 06 76 18 0b b8 00 00 06 29 18 2e e0 00 00 06 3d 28 59 10 00 00 08 28

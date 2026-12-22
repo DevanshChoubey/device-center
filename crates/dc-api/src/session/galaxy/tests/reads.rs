@@ -45,6 +45,7 @@ fn freshnesses(s: &DeviceSnapshot) -> Vec<(&'static str, Option<Freshness>)> {
         ("one earbud", f(&g.one_earbud)),
         ("outside double tap", f(&g.outside_double_tap)),
         ("ambient custom", f(&g.ambient_custom)),
+        ("low latency", f(&g.low_latency)),
     ]);
     out
 }
@@ -140,11 +141,13 @@ async fn init_reads_every_pro_reading_as_snapshot() {
             off: true,
             ambient: false,
             anc: true,
+            adaptive: false,
         },
         right: CycleSet {
             off: false,
             ambient: true,
             anc: true,
+            adaptive: false,
         },
     };
     assert_eq!(g.noise_cycle, confirmed(cycle, at));
@@ -169,6 +172,8 @@ async fn init_reads_every_pro_reading_as_snapshot() {
         )
     );
     assert_eq!(g.sidetone, confirmed(false, at));
+    // derived-doc: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:340 (byte 8), 9896f5e; it is 0x00.
+    assert_eq!(g.low_latency, confirmed(false, at));
     // our rule A2: every reading but the firmware (no 0x68 yet) is a snapshot at 40, and the
     // link shows connected from the start (rule D3)
     let s = h.state.borrow().clone();
@@ -439,7 +444,8 @@ async fn disconnect_makes_values_stale() {
     assert_eq!(s.link, LinkState::Lost { at: ms(2000) });
     let stale = Freshness::Stale { since: ms(2000) };
     let all = freshnesses(&s);
-    assert_eq!(all.len(), 20);
+    // the readings `freshnesses` lists, low latency (6d1986a) among them
+    assert_eq!(all.len(), 21);
     for (name, freshness) in all {
         assert_eq!(freshness, Some(stale), "{name}");
     }
@@ -817,7 +823,7 @@ async fn an_advanced_touch_lock_is_never_read_from_the_status() {
     assert_eq!(
         g.touch_lock,
         Reading::Unsupported {
-            reason: "the advanced touch lock on Galaxy Buds Pro is not ported yet".to_owned()
+            reason: "the advanced touch lock on Galaxy Buds Pro is not supported yet".to_owned()
         }
     );
     assert_eq!(g.eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));

@@ -3,10 +3,12 @@
 // `docs/edifier-id-audit.md`. Only numbers and layouts are taken; the code is ours.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Edifier earbuds that are controlled over Bluetooth LE: the batteries, the firmware version and
-//! noise control. The link is a GATT characteristic pair on a separate LE address that advertises
-//! the earbuds' classic address (`docs/edifier-id-audit.md`).
+//! Edifier earbuds and headphones: the batteries, the firmware version, noise control and, on some
+//! models, the sound mode, the equalizer and LDAC. What a model has and how it is reached is in
+//! [`catalog`]. A device whose model is not known is reached over a GATT characteristic pair on a
+//! separate LE address that advertises its classic address (`docs/edifier-id-audit.md`).
 
+pub mod catalog;
 pub mod frame;
 pub mod guard;
 pub mod messages;

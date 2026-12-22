@@ -28,6 +28,141 @@ fn every_sent_id_has_a_second_source_that_agrees() {
     }
 }
 
+// The extra sources name the ids of the lists, at a pinned line, and never the file the row already
+// has as its second source.
+#[test]
+fn the_extra_sources_agree_and_are_not_the_second_source_again() {
+    let commands = MORE_COMMANDS.iter().map(|m| {
+        let row = SENT.iter().find(|s| s.command == m.id).map(|s| s.second);
+        (m, row)
+    });
+    let switches = MORE_SWITCHES.iter().map(|m| {
+        let row = SWITCHES
+            .iter()
+            .find(|s| u16::from(s.feature.id()) == m.id)
+            .map(|s| s.second);
+        (m, row)
+    });
+    for (more, second) in commands.chain(switches) {
+        assert!(more.source.agrees_id(more.id), "{:#x}", more.id);
+        let (Source::Command { url, date, .. }, Some(Source::Command { url: second, .. })) =
+            (more.source, second)
+        else {
+            panic!("{:#x} has no row or no pinned source", more.id);
+        };
+        assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
+        assert_eq!(date, "2026-12-21");
+        let file = |u: &'static str| {
+            let (path, _) = u.split_once("#L").unwrap();
+            let (repo, path) = path.split_once("/blob/").unwrap();
+            (repo, path.split_once('/').unwrap().1)
+        };
+        assert_ne!(file(url), file(second), "{:#x}", more.id);
+    }
+}
+
+// Typed out: which writes a second origin gives with their payload, besides BudsLink and the row's
+// second source. provenance: derived-doc, the sources of each row (docs/oppo-id-audit.md "Extra
+// sources"). Find my earbuds is not among them: its byte comes from one reading of the maker's app.
+#[test]
+fn five_writes_have_their_payload_from_both_makers_apps() {
+    let with_payload = |id: u16, origin: Origin| {
+        MORE_COMMANDS
+            .iter()
+            .any(|m| m.id == id && m.origin == origin && m.gives == Gives::Payload)
+    };
+    let writes: Vec<u16> = SENT
+        .iter()
+        .map(|s| s.command)
+        .filter(|c| with_payload(*c, Origin::HeyMelody) && with_payload(*c, Origin::RealmeLink))
+        .collect();
+    assert_eq!(writes, [0x0401, 0x0403, 0x0404, 0x0406, 0x041B]);
+    let id_only: Vec<u16> = SENT
+        .iter()
+        .map(|s| s.command)
+        .filter(|c| {
+            !MORE_COMMANDS
+                .iter()
+                .any(|m| m.id == *c && m.gives == Gives::Payload)
+        })
+        .collect();
+    assert_eq!(id_only, [0x0112, 0x0205, 0x0400]);
+    // every command and every switch has at least one
+    assert!(
+        SENT.iter()
+            .all(|s| MORE_COMMANDS.iter().any(|m| m.id == s.command))
+    );
+    assert!(SWITCHES.iter().all(|s| {
+        let id = u16::from(s.feature.id());
+        MORE_SWITCHES.iter().any(|m| m.id == id)
+    }));
+}
+
+// provenance: derived-doc, Omega-Destroyer/PairFree data/oneplus/emulator_vectors.json at 0ebba78
+// (HeyMelody 117.6.6, unmodified, to a made-up Buds Pro 2; not a hardware capture): the frames at
+// L114-125, L135-146, L156-181 and L191-202.
+#[test]
+fn the_frames_of_the_makers_app_are_the_ones_the_guard_builds() {
+    let frames: [(u16, u8, &[u8], &[u8]); 10] = [
+        (
+            0x0401,
+            17,
+            &[1, 1, 1, 2, 6],
+            &[0xaa, 0x0c, 0, 0, 1, 4, 0x11, 5, 0, 1, 1, 1, 2, 6],
+        ),
+        (
+            0x0401,
+            19,
+            &[1, 2, 1, 2, 5],
+            &[0xaa, 0x0c, 0, 0, 1, 4, 0x13, 5, 0, 1, 2, 1, 2, 5],
+        ),
+        (
+            0x0404,
+            21,
+            &[1, 1, 4],
+            &[0xaa, 0x0a, 0, 0, 4, 4, 0x15, 3, 0, 1, 1, 4],
+        ),
+        (
+            0x0404,
+            23,
+            &[1, 1, 2],
+            &[0xaa, 0x0a, 0, 0, 4, 4, 0x17, 3, 0, 1, 1, 2],
+        ),
+        (0x0406, 25, &[3], &[0xaa, 8, 0, 0, 6, 4, 0x19, 1, 0, 3]),
+        (0x0406, 27, &[2], &[0xaa, 8, 0, 0, 6, 4, 0x1b, 1, 0, 2]),
+        (0x0406, 29, &[1], &[0xaa, 8, 0, 0, 6, 4, 0x1d, 1, 0, 1]),
+        (0x0406, 31, &[0], &[0xaa, 8, 0, 0, 6, 4, 0x1f, 1, 0, 0]),
+        (
+            0x0403,
+            33,
+            &[6, 1],
+            &[0xaa, 9, 0, 0, 3, 4, 0x21, 2, 0, 6, 1],
+        ),
+        (
+            0x0403,
+            35,
+            &[6, 0],
+            &[0xaa, 9, 0, 0, 3, 4, 0x23, 2, 0, 6, 0],
+        ),
+    ];
+    for (command, seq, payload, frame) in frames {
+        assert_eq!(encode(command, seq, payload).unwrap(), frame);
+    }
+}
+
+// provenance: derived-doc, realme-buds-control buds/protocol.py L301-303 at e095201: its write has the
+// band as a fourth byte, the three-band form; no model we write has three bands, so it never leaves.
+#[test]
+fn the_three_band_bass_write_is_refused() {
+    assert_eq!(refusal(0x041B, &[0xFB, 5, 3]), None);
+    for band in 1..=3 {
+        assert_eq!(
+            refusal(0x041B, &[0xFB, 5, 3, band]),
+            Some(Refusal::Payload(0x041B))
+        );
+    }
+}
+
 // Typed out, so a change to the lists cannot move with the test. The gesture read and write
 // (`0x0108`, `0x0401`) joined in their own change (rule H4). The custom equalizer list (`0x0122`, read
 // only: `0x0418` stays never sent) joined with the hearing profile switch, whose new `Feature` forces
@@ -392,7 +527,8 @@ fn added_requests_pass_with_their_bytes() {
         for (_, preset) in m.eq_presets {
             let passes = Request::SetEqPreset(*preset).encode(1).is_ok();
             assert_eq!(passes, *preset <= 3, "{} {preset}", m.name);
-            if !passes {
+            // provenance: observed: the Nord Buds 3 Pro's own list (`PRESETS_BY_MODEL`).
+            if !passes && id != NORD_BUDS_3_PRO {
                 assert!(write_off(m, &Request::SetEqPreset(*preset)).is_some());
             }
         }
@@ -435,7 +571,9 @@ fn added_writes_that_are_off() {
     // Equalizer: on where the owner line names it and the ids are 0 to 3.
     assert!(!off(BUDS_3, &Request::SetEqPreset(1)));
     assert!(!off(BUDS_PRO_3, &Request::SetEqPreset(3)));
-    for id in [BUDS_PRO_2, NORD_BUDS_3_PRO, NORD_BUDS_3] {
+    // provenance: observed: the Nord Buds 3 Pro's presets (`PRESETS_BY_MODEL`).
+    assert!(!off(NORD_BUDS_3_PRO, &Request::SetEqPreset(3)));
+    for id in [BUDS_PRO_2, NORD_BUDS_3] {
         assert!(off(id, &Request::SetEqPreset(3)), "{id:#x}");
     }
     // Wear detection as named; 3D audio is read only (spatial_audio_is_read_only_where_the_bitmap_picks_it).
@@ -621,7 +759,7 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 // T500, and wear detection on the Air 5 Pro (not named); noise control on the T500 (not named);
 // the equalizer of the Air 5 Pro and Air8 Pro (not named), of the T200 Lite (its line names no
 // feature: "every feature except find my earbuds", PN-OPPO-137) and of the T01 (not named, and
-// Balanced is its only preset of ours); high-res audio and dual connection on every model. The Air 5 Pro's line
+// its presets have no name here); high-res audio and dual connection on every model. The Air 5 Pro's line
 // names noise control and says the switches are read back, so noise control is its only write.
 #[test]
 fn realme_writes_that_are_off() {
@@ -815,16 +953,8 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
         );
         for on in [true, false] {
             let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
-            // Without a link (the app's page) it stays read only, and the reason says that `dcx`
-            // changes it once the link's capabilities settle it (before 2026-12-17 the reason said it
-            // was not known at all).
-            assert!(write_off(m, &sw).is_some(), "{}", m.name);
-            assert!(
-                write_off(m, &sw)
-                    .is_some_and(|r| r.starts_with("game mode is changed only from dcx")),
-                "{}",
-                m.name
-            );
+            // Without a link it stays read only, for the reason of a link whose bitmap was not read.
+            assert_eq!(write_off(m, &sw), Some(CAPS_NOT_READ), "{}", m.name);
             assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
             assert_eq!(
                 write_off_on_link(m, &sw, Some(&caps(&[7]))),
@@ -858,12 +988,15 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
             m.name
         );
     }
-    // The rest of the row is not opened by the bitmap: the Nord Buds 3 Pro's equalizer stays off.
+    // The rest of the row is not opened by the bitmap: the Nord Buds 3's equalizer stays off.
+    // provenance: observed: the Nord Buds 3 Pro's is on, on any link (`PRESETS_BY_MODEL`).
+    let nord3 = by_id(0x06_5014);
+    assert!(write_off_on_link(nord3, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_some());
     let nord3pro = by_id(0x06_4414);
-    assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_some());
+    assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_none());
     assert!(
-        CAPS_NOT_READ.contains("capabilities are not read yet")
-            && CAPS_DISPUTED.contains("capability bit is disputed")
+        CAPS_NOT_READ.contains("have not said yet how they switch it")
+            && CAPS_DISPUTED.contains("not confirmed on this model yet")
             && NO_SWITCH_SET.contains("do not list")
     );
 }
@@ -884,6 +1017,12 @@ fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
         let m = by_id(id);
         for on in [true, false] {
             let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
+            // provenance: derived-private: PN-OPPO-247: bit 7 is `0403`. A status alone reaches no bit.
+            let status_only = crate::oppo::bitmap::Capabilities::from_reply(&[0x00]).unwrap();
+            assert_eq!(
+                write_off_on_link(m, &sw, Some(&status_only)),
+                Some(CAPS_NOT_READ)
+            );
             for bytes in [1, 5, 6] {
                 assert_eq!(
                     write_off_on_link(m, &sw, Some(&bitmap(bytes))),
@@ -915,12 +1054,7 @@ fn spatial_audio_follows_the_bitmap_read_on_the_link() {
             m.name
         );
         let sw = Request::SetFeatureSwitch(Feature::SpatialAudio, true);
-        assert!(write_off(m, &sw).is_some(), "{}", m.name);
-        assert!(
-            write_off(m, &sw).is_some_and(|r| r.starts_with("3D audio is changed only from dcx")),
-            "{}",
-            m.name
-        );
+        assert_eq!(write_off(m, &sw), Some(CAPS_NOT_READ), "{}", m.name);
         assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
         assert_eq!(
             write_off_on_link(m, &sw, Some(&caps(&[7, 43]))),
@@ -1132,7 +1266,7 @@ fn a_gesture_change_needs_bit_3_on_the_link() {
     let write = set_gesture(0x06);
     assert_eq!(
         write_off_on_link(air7pro, &write, None),
-        Some(CAPS_NOT_READ)
+        Some(GESTURES_CAPS_NOT_READ)
     );
     assert_eq!(
         write_off_on_link(air7pro, &write, Some(&caps(&[7]))),
@@ -1443,11 +1577,11 @@ fn find_needs_bit_5_and_goes_out_as_one_byte() {
     let buds3 = by_id(0x06_3C14);
     for on in [true, false] {
         let r = Request::Find(on);
-        assert_eq!(write_off_on_link(buds3, &r, None), Some(CAPS_NOT_READ));
+        assert_eq!(write_off_on_link(buds3, &r, None), Some(FIND_CAPS_NOT_READ));
         let status_only = crate::oppo::bitmap::Capabilities::from_reply(&[0x00]).unwrap();
         assert_eq!(
             write_off_on_link(buds3, &r, Some(&status_only)),
-            Some(CAPS_NOT_READ)
+            Some(FIND_CAPS_NOT_READ)
         );
         assert_eq!(
             write_off_on_link(buds3, &r, Some(&caps(&[3, 7]))),

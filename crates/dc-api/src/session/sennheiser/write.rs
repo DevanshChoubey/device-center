@@ -1,7 +1,7 @@
 // What confirms each change is derived-doc: skurtz97/momentum-anc docs/protocol.md (read-back after
 // the change on a real Momentum 4) and sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol
-// README.md (the acknowledgement says nothing; reports can be lost), read 2026-12-05. The code is
-// ours.
+// README.md (the acknowledgement says nothing; reports can be lost), read 2026-12-05; for the other
+// settings, the captures named in docs/sennheiser-id-audit.md, read 2026-12-21. The code is ours.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Writes in the Sennheiser session: one at a time, sent once, with 5 s to be confirmed.
@@ -15,13 +15,19 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::sennheiser::messages::{Raw, Request};
+use dc_protocol::sennheiser::messages::{
+    AntiWind, Dial, EQ_BANDS, EQ_LIMIT, Gains, Request, Switch,
+};
+use dc_protocol::sennheiser::models::{Feature, SennheiserModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Fit, Session};
-use crate::sennheiser::{FAMILY_LABEL, SennheiserReadings, SennheiserSetting};
+use crate::sennheiser::{
+    FAMILY_LABEL, SennheiserReadings, SennheiserSetting, can_change, feature,
+    noise_cancelling_covered,
+};
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -32,10 +38,11 @@ const ASK_AGAIN: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub(super) struct Write {
     setting: SennheiserSetting,
+    feature: Feature,
+    change: Request,
+    read_back: Request,
     stage: Stage,
     due: Instant,
-    /// The read-back answered with another value since the change was sent.
-    reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -59,41 +66,126 @@ impl Write {
             Stage::Queued | Stage::Sent | Stage::Asking => self.due,
         }
     }
+}
 
-    const fn change(&self) -> Request {
-        match self.setting {
-            SennheiserSetting::NoiseCancelling(on) => Request::SetNoiseCancelling(on),
-            SennheiserSetting::Adaptive(on) => Request::SetAdaptive(on),
+/// The request that makes the change.
+const fn change(setting: SennheiserSetting, feature: Feature) -> Request {
+    match setting {
+        SennheiserSetting::NoiseCancelling(on) => Request::SetNoiseCancelling(on),
+        SennheiserSetting::Adaptive(on) => Request::SetAdaptive(on),
+        SennheiserSetting::AntiWind(wind) => Request::SetAntiWind(wind),
+        SennheiserSetting::Switch(switch, on) => Request::SetSwitch(switch, on),
+        SennheiserSetting::TransparencyLevel(level) => {
+            let dial = match feature {
+                Feature::TransparencyLevel(dial) => dial,
+                Feature::NoiseCancelling
+                | Feature::Adaptive
+                | Feature::AntiWind
+                | Feature::Switch(_)
+                | Feature::PowerOff
+                | Feature::Equalizer
+                | Feature::PairedDevices => Dial::NoiseControl,
+            };
+            Request::SetDial(dial, level)
+        }
+        SennheiserSetting::AutoPowerOff(after) => Request::SetPowerOff(after),
+        SennheiserSetting::EqualizerBand { band, gain } => Request::SetBand { band, gain },
+    }
+}
+
+/// The question that says whether a change of `feature` was made.
+const fn read_back(feature: Feature) -> Request {
+    match feature {
+        Feature::NoiseCancelling => Request::NoiseCancelling,
+        Feature::Adaptive | Feature::AntiWind => Request::Modes,
+        Feature::Switch(switch) => Request::Switch(switch),
+        Feature::TransparencyLevel(dial) => Request::Dial(dial),
+        Feature::PowerOff => Request::PowerOff,
+        Feature::Equalizer => Request::Equalizer,
+        Feature::PairedDevices => Request::PairedCount,
+    }
+}
+
+/// What else a change moves without a report of it, to be read again once it is confirmed.
+fn moved(model: &SennheiserModel, setting: SennheiserSetting) -> Vec<Request> {
+    let transparency = Feature::Switch(Switch::Transparency);
+    let two_switches = model.transparency_wins();
+    let features = match setting {
+        SennheiserSetting::NoiseCancelling(_) if two_switches => vec![transparency],
+        SennheiserSetting::Switch(Switch::Transparency, _) if two_switches => {
+            vec![Feature::NoiseCancelling]
+        }
+        // On the headphones the dial and the switch are two views of the same thing.
+        SennheiserSetting::TransparencyLevel(_) if !two_switches => vec![transparency],
+        SennheiserSetting::Switch(Switch::Transparency, _) => model
+            .dial()
+            .map(Feature::TransparencyLevel)
+            .into_iter()
+            .collect(),
+        // Seen on a Momentum 4: a change of the modes turned the dial to 0 and transparency off.
+        SennheiserSetting::AntiWind(_) if !two_switches => model
+            .dial()
+            .map(Feature::TransparencyLevel)
+            .into_iter()
+            .chain([transparency])
+            .collect(),
+        SennheiserSetting::Switch(Switch::OnHead, _) => vec![
+            Feature::Switch(Switch::SmartPause),
+            Feature::Switch(Switch::AutoAnswer),
+            Feature::PowerOff,
+        ],
+        // Adaptive and noise cancelling on the headphones: the device reports what they move.
+        SennheiserSetting::NoiseCancelling(_)
+        | SennheiserSetting::Adaptive(_)
+        | SennheiserSetting::AntiWind(_)
+        | SennheiserSetting::Switch(..)
+        | SennheiserSetting::TransparencyLevel(_)
+        | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::EqualizerBand { .. } => Vec::new(),
+    };
+    features
+        .into_iter()
+        .filter(|f| model.reads(*f))
+        .map(read_back)
+        .collect()
+}
+
+/// Marks the reading of `setting` as waiting for its value, if the device reported one on this
+/// link.
+fn mark(h: &mut SennheiserReadings, setting: SennheiserSetting, now: Timestamp) -> bool {
+    match setting {
+        SennheiserSetting::NoiseCancelling(on) => start(&mut h.noise_cancelling, on, now),
+        SennheiserSetting::Adaptive(on) => start(&mut h.adaptive, on, now),
+        SennheiserSetting::AntiWind(wind) => start(&mut h.anti_wind, wind, now),
+        SennheiserSetting::Switch(switch, on) => start(h.switch_mut(switch), on, now),
+        SennheiserSetting::TransparencyLevel(level) => start(&mut h.transparency_level, level, now),
+        SennheiserSetting::AutoPowerOff(after) => start(&mut h.auto_power_off, after, now),
+        SennheiserSetting::EqualizerBand { band, gain } => {
+            let gains = current(&h.equalizer).map(|w| *w.shown());
+            gains
+                .and_then(|gains| with_band(gains, band, gain))
+                .is_some_and(|gains| start(&mut h.equalizer, gains, now))
         }
     }
-
-    const fn read_back(&self) -> Request {
-        match self.setting {
-            SennheiserSetting::NoiseCancelling(_) => Request::NoiseCancelling,
-            SennheiserSetting::Adaptive(_) => Request::Modes,
-        }
-    }
 }
 
-/// The reading a setting changes.
-fn field(h: &mut SennheiserReadings, setting: SennheiserSetting) -> &mut Reading<WriteState<bool>> {
-    match setting {
-        SennheiserSetting::NoiseCancelling(_) => &mut h.noise_cancelling,
-        SennheiserSetting::Adaptive(_) => &mut h.adaptive,
-    }
+fn with_band(mut gains: Gains, band: u8, gain: i8) -> Option<Gains> {
+    *gains.get_mut(usize::from(band))? = gain;
+    Some(gains)
 }
 
-const fn wanted(setting: SennheiserSetting) -> bool {
-    match setting {
-        SennheiserSetting::NoiseCancelling(on) | SennheiserSetting::Adaptive(on) => on,
-    }
-}
-
-/// The feature in [`ApiError::StateUnknown`].
-const fn feature(setting: SennheiserSetting) -> &'static str {
-    match setting {
-        SennheiserSetting::NoiseCancelling(_) => "noise cancelling",
-        SennheiserSetting::Adaptive(_) => "adaptive noise cancelling",
+/// The change of `feature` was not confirmed. The reading shows what the device last reported.
+fn end(h: &mut SennheiserReadings, feature: Feature) {
+    match feature {
+        Feature::NoiseCancelling => update(&mut h.noise_cancelling, time_out),
+        Feature::Adaptive => update(&mut h.adaptive, time_out),
+        Feature::Switch(switch) => update(h.switch_mut(switch), time_out),
+        Feature::TransparencyLevel(_) => update(&mut h.transparency_level, time_out),
+        Feature::PowerOff => update(&mut h.auto_power_off, time_out),
+        Feature::Equalizer => update(&mut h.equalizer, time_out),
+        Feature::AntiWind => update(&mut h.anti_wind, time_out),
+        // It is only read.
+        Feature::PairedDevices => {}
     }
 }
 
@@ -109,18 +201,20 @@ impl Session {
             self.receive(&bytes);
         }
         match self.begin(setting) {
-            Ok(setting) => {
+            Ok((setting, feature)) => {
                 let now = Instant::now();
                 // Time to wait for the request in flight, then the change's own time.
                 let wait = REPLY_WAIT.saturating_mul(2);
                 let write = Write {
                     setting,
+                    feature,
+                    change: change(setting, feature),
+                    read_back: read_back(feature),
                     stage: Stage::Queued,
                     due: now.checked_add(wait).unwrap_or(now),
-                    reported: false,
                     reply,
                 };
-                self.queue.push_front(write.change());
+                self.queue.push_front(write.change);
                 self.write = Some(write);
             }
             Err(error) => {
@@ -129,34 +223,55 @@ impl Session {
         }
     }
 
-    fn begin(&mut self, setting: Setting) -> Result<SennheiserSetting, ApiError> {
+    fn begin(&mut self, setting: Setting) -> Result<(SennheiserSetting, Feature), ApiError> {
         let name = self.model.map_or(FAMILY_LABEL, |m| m.name);
         let setting = own(setting, name)?;
         if self.write.is_some() {
             return Err(ApiError::WritePending);
         }
-        if !self.model.is_some_and(|m| m.noise_control) {
-            return Err(ApiError::FeatureNotOnModel {
-                feature: feature(setting),
+        let feature = self
+            .model
+            .filter(|m| can_change(m, setting))
+            .and_then(|m| feature(m, setting))
+            .ok_or(ApiError::FeatureNotOnModel {
+                feature: called(setting),
                 model: name,
-            });
-        }
+            })?;
+        in_range(setting)?;
+        self.heard(setting)?;
         let now = self.clock.now();
         let mut begun = false;
-        self.readings(|h| begun = start(field(h, setting), wanted(setting), now));
+        self.readings(|h| begun = mark(h, setting, now));
         if !begun {
             return Err(ApiError::StateUnknown {
-                feature: feature(setting),
+                feature: called(setting),
             });
         }
-        Ok(setting)
+        Ok((setting, feature))
+    }
+
+    /// Refuses to turn noise cancelling on under transparency: the Accentum would say that it is
+    /// on, and it would not be heard.
+    fn heard(&self, setting: SennheiserSetting) -> Result<(), ApiError> {
+        let covered = setting == SennheiserSetting::NoiseCancelling(true)
+            && self.model.is_some_and(|m| {
+                let state = self.state.borrow();
+                let h = state.sennheiser.as_ref();
+                h.is_some_and(|h| noise_cancelling_covered(m, h))
+            });
+        if covered {
+            return Err(ApiError::Refused {
+                reason: "transparency is on and wins over noise cancelling; turn transparency off",
+            });
+        }
+        Ok(())
     }
 
     /// `request` went out.
     pub(super) fn sent(&mut self, request: Request) {
         if let Some(write) = self.write.as_mut()
             && write.stage == Stage::Queued
-            && request == write.change()
+            && request == write.change
         {
             write.stage = Stage::Sent;
             let now = Instant::now();
@@ -168,7 +283,7 @@ impl Session {
     fn ask_back(&mut self) {
         if let Some(write) = self.write.as_mut() {
             write.stage = Stage::Asking;
-            self.queue.push_front(write.read_back());
+            self.queue.push_front(write.read_back);
         }
     }
 
@@ -177,7 +292,7 @@ impl Session {
         let ours = self
             .write
             .as_ref()
-            .is_some_and(|w| w.stage == Stage::Sent && w.change().command() == command);
+            .is_some_and(|w| w.stage == Stage::Sent && w.change.command() == command);
         if ours && fit == Fit::Current {
             self.ask_back();
         }
@@ -186,12 +301,12 @@ impl Session {
     /// The device refused the request with `command`.
     pub(super) fn failed(&mut self, command: u16, fit: Fit) {
         if let Some(write) = &self.write {
-            if write.stage == Stage::Sent && write.change().command() == command {
+            if write.stage == Stage::Sent && write.change.command() == command {
                 debug!(command, "change refused");
                 self.not_confirmed();
                 return;
             }
-            if write.stage == Stage::Asking && write.read_back().command() == command {
+            if write.stage == Stage::Asking && write.read_back.command() == command {
                 self.ask_again();
                 return;
             }
@@ -200,10 +315,18 @@ impl Session {
             debug!(command, "request refused");
             match command {
                 0x1206 => self.unrecognised("the device refused to say its model"),
-                0x0603 => self.unanswered(Request::Battery),
-                0x1A05 => self.unanswered(Request::NoiseCancelling),
-                0x1A01 => self.unanswered(Request::Modes),
-                _ => {}
+                0x1401 => self.unanswered(Request::Paired(0)),
+                _ => {
+                    let request = self.model.and_then(|m| {
+                        Self::reads(m)
+                            .into_iter()
+                            .chain(Self::more_reads(m))
+                            .find(|r| r.command() == command)
+                    });
+                    if let Some(request) = request {
+                        self.unanswered(request);
+                    }
+                }
             }
         }
     }
@@ -220,92 +343,86 @@ impl Session {
         let Some(write) = &self.write else {
             return false;
         };
-        if write.stage == Stage::Sent && request == write.change() {
+        if write.stage == Stage::Sent && request == write.change {
             // No acknowledgement within the change's own time: `write_timer` ends it next.
             return true;
         }
-        if write.stage == Stage::Asking && request == write.read_back() {
+        if write.stage == Stage::Asking && request == write.read_back {
             self.ask_again();
             return true;
         }
         false
     }
 
-    /// The device said whether noise cancelling is on. Returns whether the write took it.
-    pub(super) fn noise_during_write(
+    /// The value the device sent for `feature`, or why it is none. During a change of it, only the
+    /// answer to the read-back can confirm; any other value keeps the change waiting.
+    pub(super) fn value<T: Clone + PartialEq>(
         &mut self,
-        on: Raw<bool>,
-        fit: Fit,
-        freshness: Freshness,
-    ) -> bool {
-        match self.write.as_ref().map(|w| w.setting) {
-            Some(setting @ SennheiserSetting::NoiseCancelling(_)) => {
-                self.value_during_write(setting, on, fit, freshness);
-                true
-            }
-            Some(SennheiserSetting::Adaptive(_)) | None => false,
-        }
-    }
-
-    /// The device said whether adaptive noise cancelling is on. Returns whether the write took it.
-    pub(super) fn adaptive_during_write(
-        &mut self,
-        on: Raw<bool>,
-        fit: Fit,
-        freshness: Freshness,
-    ) -> bool {
-        match self.write.as_ref().map(|w| w.setting) {
-            Some(setting @ SennheiserSetting::Adaptive(_)) => {
-                self.value_during_write(setting, on, fit, freshness);
-                true
-            }
-            Some(SennheiserSetting::NoiseCancelling(_)) | None => false,
-        }
-    }
-
-    /// The device answered the modes without the adaptive pair. During an adaptive change an
-    /// answer to the read-back asks again and anything else leaves the change waiting; otherwise
-    /// adaptive is not reported.
-    pub(super) fn adaptive_left_out(&mut self, fit: Fit) {
-        match self.write.as_ref().map(|w| (w.setting, w.stage)) {
-            Some((SennheiserSetting::Adaptive(_), stage)) => {
-                if fit == Fit::Current && stage == Stage::Asking {
-                    self.ask_again();
-                }
-            }
-            Some((SennheiserSetting::NoiseCancelling(_), _)) | None => {
-                self.readings(|h| h.adaptive = Reading::Error(ReadError::NotReported));
-            }
-        }
-    }
-
-    /// Only the answer to the read-back can confirm; any other value keeps the write waiting.
-    fn value_during_write(
-        &mut self,
-        setting: SennheiserSetting,
-        on: Raw<bool>,
+        feature: Feature,
+        field: impl Fn(&mut SennheiserReadings) -> &mut Reading<WriteState<T>>,
+        got: Result<T, ReadError>,
         fit: Fit,
         freshness: Freshness,
     ) {
-        let read_back = fit == Fit::Current
+        if !self.reads_feature(feature) {
+            return;
+        }
+        if self.write.as_ref().is_none_or(|w| w.feature != feature) {
+            self.readings(|h| match got {
+                Ok(value) => observe(field(h), value, freshness),
+                Err(why) => *field(h) = Reading::Error(why),
+            });
+            return;
+        }
+        let read_back = self.is_read_back(fit);
+        let mut confirmed = false;
+        if let Ok(value) = got {
+            self.readings(|h| {
+                let reading = field(h);
+                if read_back && wants(reading, &value) {
+                    observe(reading, value, freshness);
+                    confirmed = true;
+                } else {
+                    keep_pending(reading, value, freshness);
+                }
+            });
+        }
+        if confirmed {
+            self.confirmed();
+        } else if read_back {
+            self.ask_again();
+        }
+    }
+
+    /// The device answered the modes without `feature`. Returns whether a change of it is waiting:
+    /// an answer to its read-back asks again, and anything else leaves it waiting.
+    pub(super) fn left_out(&mut self, feature: Feature, fit: Fit) -> bool {
+        if self.write.as_ref().is_none_or(|w| w.feature != feature) {
+            return false;
+        }
+        if self.is_read_back(fit) {
+            self.ask_again();
+        }
+        true
+    }
+
+    /// Whether an answer that fits like this is the one to the read-back.
+    fn is_read_back(&self, fit: Fit) -> bool {
+        fit == Fit::Current
             && self
                 .write
                 .as_ref()
-                .is_some_and(|w| w.stage == Stage::Asking);
-        let want = wanted(setting);
-        if read_back && on == Ok(want) {
-            self.readings(|h| observe(field(h, setting), want, freshness));
-            self.conclude(WriteOutcome::Confirmed);
-            return;
-        }
-        if read_back {
-            if let (Some(write), Ok(_)) = (self.write.as_mut(), on) {
-                write.reported = true;
+                .is_some_and(|w| w.stage == Stage::Asking)
+    }
+
+    /// The read-back has the wanted value. What the change moved is read again.
+    fn confirmed(&mut self) {
+        let setting = self.write.as_ref().map(|w| w.setting);
+        self.conclude(WriteOutcome::Confirmed);
+        if let (Some(model), Some(setting)) = (self.model, setting) {
+            for request in moved(model, setting) {
+                self.ask(request);
             }
-            self.ask_again();
-        }
-        if let Ok(value) = on {
-            self.readings(|h| keep_pending(field(h, setting), value, freshness));
         }
     }
 
@@ -330,24 +447,12 @@ impl Session {
         let Some(write) = &self.write else {
             return;
         };
-        let (setting, change, read_back) = (write.setting, write.change(), write.read_back());
-        let reported = write.reported;
+        let (feature, change, read_back) = (write.feature, write.change, write.read_back);
         if write.stage == Stage::Queued {
             self.queue.retain(|r| *r != change);
         }
         self.queue.retain(|r| *r != read_back);
-        self.readings(|h| {
-            update(field(h, setting), |old| match old {
-                // The device answered that it kept the other value.
-                Reading::Value { value, freshness } if reported => Reading::Value {
-                    value: WriteState::Confirmed(*value.shown()),
-                    freshness,
-                },
-                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                    time_out(old)
-                }
-            });
-        });
+        self.readings(|h| end(h, feature));
         self.conclude(WriteOutcome::NotConfirmed);
     }
 
@@ -359,6 +464,43 @@ impl Session {
     }
 }
 
+/// What a setting is called in an error.
+const fn called(setting: SennheiserSetting) -> &'static str {
+    match setting {
+        SennheiserSetting::NoiseCancelling(_) => "noise cancelling",
+        SennheiserSetting::Adaptive(_) => "adaptive noise cancelling",
+        SennheiserSetting::AntiWind(AntiWind::Auto) => "automatic anti-wind",
+        SennheiserSetting::AntiWind(AntiWind::Off | AntiWind::Max) => "anti-wind",
+        SennheiserSetting::Switch(switch, _) => switch.name(),
+        SennheiserSetting::TransparencyLevel(_) => "transparency level",
+        SennheiserSetting::AutoPowerOff(_) => "auto power off",
+        SennheiserSetting::EqualizerBand { .. } => "equalizer",
+    }
+}
+
+/// Refuses a value no device accepts.
+const fn in_range(setting: SennheiserSetting) -> Result<(), ApiError> {
+    match setting {
+        SennheiserSetting::TransparencyLevel(101..) => Err(ApiError::InvalidValue {
+            what: "transparency level",
+        }),
+        SennheiserSetting::EqualizerBand { band, gain }
+            if band as usize >= EQ_BANDS || gain.unsigned_abs() > EQ_LIMIT.unsigned_abs() =>
+        {
+            Err(ApiError::InvalidValue {
+                what: "equalizer band or gain",
+            })
+        }
+        SennheiserSetting::NoiseCancelling(_)
+        | SennheiserSetting::Adaptive(_)
+        | SennheiserSetting::AntiWind(_)
+        | SennheiserSetting::Switch(..)
+        | SennheiserSetting::TransparencyLevel(_)
+        | SennheiserSetting::AutoPowerOff(_)
+        | SennheiserSetting::EqualizerBand { .. } => Ok(()),
+    }
+}
+
 /// The setting, if it is one of ours.
 fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiError> {
     let feature = match setting {
@@ -366,6 +508,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -377,6 +520,9 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         Setting::Galaxy(_) => "Galaxy Buds settings",
         Setting::Airpods(_) => "AirPods and Beats settings",
         Setting::Edifier(_) => "Edifier settings",
+        Setting::Jbl(_) => "JBL settings",
+        Setting::Huawei(_) => "Huawei and Honor settings",
+        Setting::Jabra(_) => "Jabra settings",
         Setting::Pixel(_)
         | Setting::Nothing(_)
         | Setting::Soundcore(_)
@@ -384,18 +530,43 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         | Setting::Gfps(_)
         | Setting::Oppo(_)
         | Setting::Cambridge(_)
-        | Setting::Xiaomi(_) => "settings of another brand",
+        | Setting::Xiaomi(_)
+        | Setting::Vivo(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })
 }
 
-/// Marks the reading as waiting for `on`, if the device reported a value on this link.
-fn start(reading: &mut Reading<WriteState<bool>>, on: bool, now: Timestamp) -> bool {
+/// The value the device reported on this link.
+const fn current<T>(reading: &Reading<T>) -> Option<&T> {
     match reading {
         Reading::Value {
             value,
             freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
-        } => match value.clone().request(on, now) {
+        } => Some(value),
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+        | Reading::Unsupported { .. }
+        | Reading::Error(_) => None,
+    }
+}
+
+/// Whether the reading waits for `value`.
+fn wants<T: PartialEq>(reading: &Reading<WriteState<T>>, value: &T) -> bool {
+    matches!(
+        reading,
+        Reading::Value { value: WriteState::Pending { requested, .. }, .. } if requested == value
+    )
+}
+
+/// Marks the reading as waiting for `value`, if the device reported one on this link.
+fn start<T: Clone>(reading: &mut Reading<WriteState<T>>, wanted: T, now: Timestamp) -> bool {
+    match reading {
+        Reading::Value {
+            value,
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+        } => match value.clone().request(wanted, now) {
             Ok(pending) => {
                 *value = pending;
                 true
@@ -412,7 +583,7 @@ fn start(reading: &mut Reading<WriteState<bool>>, on: bool, now: Timestamp) -> b
 }
 
 /// The device reported `reported`, and the write keeps waiting.
-fn keep_pending(reading: &mut Reading<WriteState<bool>>, reported: bool, now: Freshness) {
+fn keep_pending<T>(reading: &mut Reading<WriteState<T>>, reported: T, now: Freshness) {
     if let Reading::Value {
         value: WriteState::Pending { last_confirmed, .. },
         freshness,

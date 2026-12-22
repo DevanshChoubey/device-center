@@ -5,11 +5,13 @@
 //! earlier snapshot than the one it was handed.
 
 pub mod add;
+pub mod brands;
 pub mod connection;
 pub mod device;
 pub mod galaxy;
 pub mod headphones;
 pub mod home;
+pub mod kit;
 pub mod labels;
 pub mod loading;
 pub mod microphone;

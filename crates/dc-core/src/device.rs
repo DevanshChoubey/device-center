@@ -58,6 +58,18 @@ pub enum Brand {
     Oppo,
     /// DIZO (earbuds that speak the OPPO-family protocol).
     Dizo,
+    /// vivo.
+    Vivo,
+    /// iQOO, vivo's second brand (the same protocol).
+    Iqoo,
+    /// JBL.
+    Jbl,
+    /// Huawei (`FreeBuds`, `FreeClip` and `FreeLace`).
+    Huawei,
+    /// Honor.
+    Honor,
+    /// Jabra.
+    Jabra,
 }
 
 /// A stable 16-byte device identifier.

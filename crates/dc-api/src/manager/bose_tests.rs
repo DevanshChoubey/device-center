@@ -48,6 +48,30 @@ fn bose_waits_for_modalias() {
     assert!(matches!(Kind::of(&device), Kind::NeedsModalias));
 }
 
+// The service id is not Bose's alone: a Sony WF-1000XM5, a Jabra Elite 8 Active Gen 2 and a Skullcandy
+// Crusher Evo list it too. provenance: derived-doc: Omega-Destroyer/PairFree
+// docs/skullcandy/PROTOCOL.md:656, 0ebba78, read 2026-12-21. The product ids are made up but the vendors are
+// not Bose's 009E. Such a device with a serial port gets no session, so nothing is sent to it, and it is not
+// called Bose, with or without its modalias.
+#[test]
+fn another_makers_device_with_the_same_service_is_sent_nothing() {
+    for modalias in [
+        None,
+        Some(""),
+        Some("bluetooth:v0067p0000d0100"),
+        Some("bluetooth:v054Cp0000d0100"),
+        Some("usb:v05A7p4072d0100"),
+    ] {
+        let device = bose_device(modalias);
+        let kind = Kind::of(&device);
+        assert!(!matches!(kind, Kind::Bose(_)), "{modalias:?}");
+        assert!(kind.session().is_none(), "{modalias:?}");
+        let s = kind.snapshot(DeviceId::from_bytes([1; 16]), device.name.clone(), None);
+        assert_eq!((s.brand, s.model), (None, None), "{modalias:?}");
+        assert!(s.bose.is_none(), "{modalias:?}");
+    }
+}
+
 #[test]
 fn bose_device_opens_on_spp() {
     let device = bose_device(Some("bluetooth:v009Ep4072d0100"));
@@ -124,4 +148,32 @@ async fn the_manager_and_the_tap_agree_on_which_devices_are_bose() {
         assert_eq!(matches!(Kind::of(&device), Kind::Bose(_)), bose, "Kind::of");
         assert_eq!(tap.chooses_bose(device.addr), bose, "the tap");
     }
+}
+
+// derived-doc: docs/bose-id-audit.md, "Models": the QuietComfort Earbuds of 2020 list Bose's
+// service and no serial port, and are opened on it.
+#[test]
+fn the_earbuds_without_a_serial_port_open_on_the_bose_service() {
+    let mut device = bose_device(Some("bluetooth:v009Ep402Fd0100"));
+    device.uuids = vec![BOSE_UUID];
+    let Kind::Bose(model) = Kind::of(&device) else {
+        panic!("not Bose");
+    };
+    assert_eq!(model.id, BoseModelId::QcEarbuds);
+    let kind = supervisor::SessionKind::Bose { model };
+    assert!(matches!(
+        kind.profile(),
+        LinkProfile::Rfcomm { service } if service == BOSE_UUID
+    ));
+}
+
+// our rule A1: a model that is only recognised gets no session, and says it is not supported.
+#[test]
+fn a_recognised_bose_model_that_is_not_read_has_no_session() {
+    let device = bose_device(Some("bluetooth:v009Ep4014d0100"));
+    let kind = Kind::of(&device);
+    assert!(kind.session().is_none());
+    let s = kind.snapshot(DeviceId::from_bytes([1; 16]), device.name.clone(), None);
+    assert_eq!(s.model, Some("QuietControl 30"));
+    assert_eq!(s.settings, SettingsSupport::NotSupported);
 }

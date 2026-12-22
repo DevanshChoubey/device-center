@@ -10,7 +10,7 @@ use dc_api::soundcore::{
 };
 use dc_core::{Freshness, Reading, WriteState};
 
-use crate::render::{reading, switch, unrecognised, write_state};
+use crate::render::{printable, reading, switch, unrecognised, write_state};
 
 /// The Soundcore lines of a status block, as (label, text). A reading the model lacks (LDAC,
 /// dual connection) has no line.
@@ -322,14 +322,30 @@ fn volume_limit(v: VolumeLimit) -> String {
 
 /// The devices the earbuds remember: the connected ones by name, or how many are remembered.
 fn hosts(hosts: &[SoundcoreHost]) -> String {
-    let connected: Vec<&str> = hosts
+    let connected: Vec<String> = hosts
         .iter()
         .filter(|h| h.connected)
-        .map(|h| h.name.as_str())
+        .map(|h| printable(&h.name))
         .collect();
     if connected.is_empty() {
         format!("none connected ({} remembered)", hosts.len())
     } else {
         connected.join(", ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Rule D5: a host name from the earbuds is untrusted. The input is made up; U+FFFD is
+    // `printable`'s own replacement (its doc comment).
+    #[test]
+    fn a_host_name_cannot_control_the_terminal() {
+        let evil = SoundcoreHost {
+            name: "Desk\u{1b}[2J\nLaptop".to_owned(),
+            connected: true,
+        };
+        assert_eq!(hosts(&[evil]), "Desk\u{fffd}[2J\u{fffd}Laptop");
     }
 }

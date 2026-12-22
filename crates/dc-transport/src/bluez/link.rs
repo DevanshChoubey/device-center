@@ -3,35 +3,72 @@
 //! `bluez.rs` unchanged.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bluer::Device;
 use bluer::Uuid;
 use bluer::l2cap::SeqPacket;
 use bluer::rfcomm::stream::{OwnedReadHalf, OwnedWriteHalf};
-use bluer::rfcomm::{ProfileHandle, ReqError, Stream};
-use futures_util::stream::StreamExt;
+use bluer::rfcomm::{ReqError, Stream};
+use futures_util::FutureExt as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::mpsc;
-use tokio::time::{Instant, sleep_until};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
+use super::profiles::Registration;
 use super::{
     CONNECT_GRACE, ConnectState, PACKET_MAX, READ_CHUNK, Stage, map_bluer_error, no_stream_error,
 };
 use crate::TransportError;
 
+/// How long to wait before asking a busy BlueZ again.
+const BUSY_RETRY: Duration = Duration::from_millis(500);
+/// How long shutting the stream down may take before nobody waits for it any more.
+const CLOSE_LIMIT: Duration = Duration::from_secs(1);
+
+/// Whether BlueZ refused `ConnectProfile` because it is still connecting something else on this
+/// device, its audio for example. Nothing was started, so asking again is safe.
+///
+/// derived-doc: bluez `fc302ab` src/device.c `device_connect_profiles` answers `InProgress`,
+/// `br-connection-busy`, before it does anything. Seen on real devices right after they connect:
+/// Oppzippy/OpenSCQ30 issues 433 (Liberty 4 NC, BlueZ 5.87) and 462 (R60i NC, BlueZ 5.88), read
+/// 2026-12-21.
+fn still_connecting(error: &bluer::Error) -> bool {
+    error.kind == bluer::ErrorKind::InProgress || error.message.contains("br-connection-busy")
+}
+
+/// Makes `call` until its answer is not "busy". `busy` is true while it waits to ask again.
+async fn while_busy<F>(mut call: impl FnMut() -> F, busy: &AtomicBool) -> bluer::Result<()>
+where
+    F: Future<Output = bluer::Result<()>>,
+{
+    loop {
+        match call().await {
+            Err(e) if still_connecting(&e) => {
+                busy.store(true, Ordering::Relaxed);
+                sleep(BUSY_RETRY).await;
+                busy.store(false, Ordering::Relaxed);
+            }
+            answer => return answer,
+        }
+    }
+}
+
 /// Calls `ConnectProfile` and accepts our `NewConnection`, by `deadline`.
 ///
 /// Both run together: bluer answers BlueZ's `NewConnection` only after we accept or reject, and
-/// BlueZ holds the `ConnectProfile` reply until then. Requests for other devices are rejected.
+/// BlueZ holds the `ConnectProfile` reply until then. A BlueZ that is busy until `deadline` is
+/// `ProfileBusy`.
 pub(super) async fn connect_and_accept(
     device: &Device,
-    mut handle: ProfileHandle,
+    mut handle: Registration,
     uuid: Uuid,
     deadline: Instant,
-) -> Result<(Stream, ProfileHandle), TransportError> {
-    let address = device.address();
+) -> Result<(Stream, Registration), TransportError> {
     let conn_err = |e: bluer::Error| map_bluer_error(&e, Stage::Connect);
-    let connect = device.connect_profile(&uuid);
+    let busy = AtomicBool::new(false);
+    let connect = while_busy(|| device.connect_profile(&uuid), &busy);
     tokio::pin!(connect);
     let mut state = ConnectState::Pending;
     let give_up = sleep_until(deadline);
@@ -49,14 +86,16 @@ pub(super) async fn connect_and_accept(
                 let Some(request) = request else {
                     return Err(TransportError::Os("BlueZ released the profile".to_owned()));
                 };
-                if request.device() != address {
-                    request.reject(ReqError::Rejected);
-                    continue;
-                }
                 let stream = request.accept().map_err(conn_err)?;
                 return Ok((stream, handle));
             }
-            () = &mut give_up => return Err(no_stream_error(state)),
+            () = &mut give_up => {
+                return Err(if busy.load(Ordering::Relaxed) {
+                    TransportError::ProfileBusy
+                } else {
+                    no_stream_error(state)
+                });
+            }
         }
     }
 }
@@ -65,22 +104,28 @@ pub(super) async fn connect_and_accept(
 ///
 /// The link ends when the device closes the stream, on an I/O error, or when either half of the
 /// `Link` is dropped (the reader watches `rx` closing even while blocked, the writer ends when
-/// `tx` is dropped). The supervisor then aborts both tasks, which drops the socket halves, and
-/// drops the profile, which unregisters it. Further `NewConnection` requests to this profile are
-/// rejected so BlueZ never waits on them.
+/// `tx` is dropped). The supervisor then ends both tasks and drops its share of the profile. The
+/// stream is shut down explicitly: BlueZ keeps a descriptor of its own for the connection, so
+/// closing ours would not end it while another device keeps the profile registered. Further
+/// `NewConnection` requests to this link are rejected so BlueZ never waits on them.
 pub(super) async fn supervise(
     stream: Stream,
-    mut profile: ProfileHandle,
+    mut profile: Registration,
     from_host: mpsc::Receiver<Vec<u8>>,
     to_host: mpsc::Sender<Vec<u8>>,
 ) {
     let (reader, writer) = stream.into_split();
     let mut reading = tokio::spawn(read_loop(reader, to_host));
-    let mut writing = tokio::spawn(write_loop(writer, from_host));
+    let (stop, stopped) = oneshot::channel();
+    let mut writing = tokio::spawn(write_loop(writer, from_host, stopped));
+    let mut written = false;
     loop {
         tokio::select! {
             _ = &mut reading => break,
-            _ = &mut writing => break,
+            _ = &mut writing => {
+                written = true;
+                break;
+            }
             request = profile.next() => match request {
                 Some(request) => request.reject(ReqError::Rejected),
                 None => break,
@@ -88,7 +133,10 @@ pub(super) async fn supervise(
         }
     }
     reading.abort();
-    writing.abort();
+    drop(stop);
+    if !written && timeout(CLOSE_LIMIT, &mut writing).await.is_err() {
+        writing.abort();
+    }
     drop(profile);
 }
 
@@ -153,12 +201,119 @@ async fn send_packets(packets: Arc<SeqPacket>, mut from_host: mpsc::Receiver<Vec
     }
 }
 
-/// Host to device, until `tx` is dropped or a write fails.
-async fn write_loop(mut writer: OwnedWriteHalf, mut from_host: mpsc::Receiver<Vec<u8>>) {
-    while let Some(chunk) = from_host.recv().await {
-        if writer.write_all(&chunk).await.is_err() {
-            break;
+/// Host to device, until `tx` is dropped, a write fails or `stopped` resolves; then the stream is
+/// shut down (see [`bounded`]).
+async fn write_loop(
+    mut writer: OwnedWriteHalf,
+    mut from_host: mpsc::Receiver<Vec<u8>>,
+    stopped: oneshot::Receiver<()>,
+) {
+    let write = async {
+        while let Some(chunk) = from_host.recv().await {
+            if writer.write_all(&chunk).await.is_err() {
+                break;
+            }
         }
+    };
+    tokio::select! {
+        () = write => {}
+        _ = stopped => {}
     }
-    let _ = writer.shutdown().await;
+    bounded(move || {
+        let _ = writer.shutdown().now_or_never();
+    })
+    .await;
+}
+
+/// Runs `close` on a thread of its own and waits [`CLOSE_LIMIT`] for it.
+///
+/// The kernel's `shutdown` of an RFCOMM socket can block for good on a wedged link
+/// (maniacx/BudsLink issue 95, Realme Buds Air 7, BlueZ 5.72, read 2026-12-21). On a worker of
+/// the runtime it would take the device manager with it, and no timeout ends it there.
+async fn bounded(close: impl FnOnce() + Send + 'static) {
+    let _ = timeout(CLOSE_LIMIT, tokio::task::spawn_blocking(close)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use bluer::{Error, ErrorKind};
+
+    use super::*;
+
+    fn refused(kind: ErrorKind, message: &str) -> bluer::Result<()> {
+        Err(Error {
+            kind,
+            message: message.to_owned(),
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_busy_bluez_is_asked_again_until_it_answers() {
+        // provenance: observed by the reporters of Oppzippy/OpenSCQ30 issues 433 and 462 (error
+        // name and message; see `still_connecting`). The waits are defined here.
+        let start = Instant::now();
+        let calls = Cell::new(0);
+        let busy = AtomicBool::new(false);
+        let answer = while_busy(
+            || {
+                calls.set(calls.get() + 1);
+                let n = calls.get();
+                async move {
+                    if n < 3 {
+                        refused(ErrorKind::InProgress, "br-connection-busy")
+                    } else {
+                        Ok(())
+                    }
+                }
+            },
+            &busy,
+        )
+        .await;
+        assert!(answer.is_ok());
+        assert_eq!(calls.get(), 3);
+        assert_eq!(start.elapsed(), BUSY_RETRY * 2);
+        assert!(!busy.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bluez_that_stays_busy_is_known_as_busy_at_the_deadline() {
+        let busy = AtomicBool::new(false);
+        let call = while_busy(
+            || async { refused(ErrorKind::InProgress, "br-connection-busy") },
+            &busy,
+        );
+        assert!(timeout(BUSY_RETRY * 5 / 2, call).await.is_err());
+        assert!(busy.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn any_other_answer_is_not_asked_again() {
+        let calls = Cell::new(0);
+        let answer = while_busy(
+            || {
+                calls.set(calls.get() + 1);
+                async { refused(ErrorKind::Failed, "br-connection-refused") }
+            },
+            &AtomicBool::new(false),
+        )
+        .await;
+        assert!(answer.is_err());
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_shutdown_that_never_returns_holds_nothing_up() {
+        // Behaviour defined here (see `bounded`). Real time: a blocking thread stops the paused
+        // clock.
+        let (release, stuck) = std::sync::mpsc::channel::<()>();
+        let start = std::time::Instant::now();
+        bounded(move || {
+            let _ = stuck.recv_timeout(Duration::from_secs(20));
+        })
+        .await;
+        assert!(start.elapsed() < Duration::from_secs(10));
+        drop(release);
+    }
 }

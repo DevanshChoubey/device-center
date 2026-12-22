@@ -4,7 +4,7 @@
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, NcCycle,
     PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchFunction, TouchFunctions,
+    TenBandEqualizer, TenBandPreset, TouchFunction, TouchFunctions,
 };
 use dc_core::{
     Battery, Brand, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
@@ -109,8 +109,31 @@ pub(crate) fn listening(s: NcAsmSetting) -> String {
 }
 
 pub(crate) fn equalizer(e: Equalizer) -> String {
-    let bands: Vec<String> = e
-        .bands
+    format!("{}, bands {}", preset(e.preset), signed(&e.bands))
+}
+
+pub(crate) fn ten_band_equalizer(e: TenBandEqualizer) -> String {
+    format!("{}, bands {}", ten_band_preset(e.preset), signed(&e.bands))
+}
+
+fn ten_band_preset(p: TenBandPreset) -> String {
+    match p {
+        TenBandPreset::Off => "Off",
+        TenBandPreset::Heavy => "Heavy",
+        TenBandPreset::Clear => "Clear",
+        TenBandPreset::Hard => "Hard",
+        TenBandPreset::Soft => "Soft",
+        TenBandPreset::Custom => "Custom",
+        TenBandPreset::User1 => "User 1",
+        TenBandPreset::User2 => "User 2",
+        TenBandPreset::Unknown(raw) => return format!("unknown preset 0x{raw:02x}"),
+    }
+    .to_owned()
+}
+
+/// The gains with their sign: "+3 0 -2".
+fn signed(bands: &[i8]) -> String {
+    let bands: Vec<String> = bands
         .iter()
         .map(|b| {
             if *b > 0 {
@@ -120,7 +143,7 @@ pub(crate) fn equalizer(e: Equalizer) -> String {
             }
         })
         .collect();
-    format!("{}, bands {}", preset(e.preset), bands.join(" "))
+    bands.join(" ")
 }
 
 /// A code this version does not know, as an error rather than a guess.
@@ -215,9 +238,9 @@ pub(crate) fn paired_hosts(hosts: &[PairedHost]) -> String {
         .filter(|h| h.connected)
         .map(|h| {
             if h.playing {
-                format!("{} (playing)", h.name)
+                format!("{} (playing)", printable(&h.name))
             } else {
-                h.name.clone()
+                printable(&h.name)
             }
         })
         .collect();
@@ -271,6 +294,8 @@ fn read_error(e: &ReadError) -> String {
         | ReadError::NoReply
         | ReadError::LinkDropped
         | ReadError::ControlChannelBusy
+        | ReadError::HeldBySystem
+        | ReadError::ConnectionRefused
         | ReadError::NotReported
         | ReadError::InvalidValue { .. } => e.to_string(),
     }
@@ -345,10 +370,12 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_pixel::lines(pixel);
     }
     if let Some(gfps) = &s.gfps {
-        return crate::render_gfps::lines(gfps);
+        let mut lines = crate::render_gfps::lines(gfps);
+        lines.extend(crate::render_jbl::over_fast_pair(s));
+        return lines;
     }
     if let Some(bose) = &s.bose {
-        return crate::render_bose::lines(bose);
+        return crate::render_bose::lines(bose, s.model);
     }
     if let Some(nothing) = &s.nothing {
         return crate::render_nothing::lines(nothing);
@@ -362,16 +389,26 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_soundcore::lines(soundcore);
     }
     if let Some(oppo) = &s.oppo {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // A realme speaker: named, and nothing of it is read.
+            let why = reading(&oppo.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
         return crate::render_oppo::lines(oppo);
     }
     if let Some(cambridge) = &s.cambridge {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Another Melomania: named, and nothing of it is read.
+            let why = reading(&cambridge.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
         return crate::render_cambridge::lines(cambridge);
     }
     if let Some(xiaomi) = &s.xiaomi {
         return crate::render_xiaomi::lines(xiaomi);
     }
     if let Some(sennheiser) = &s.sennheiser {
-        return crate::render_sennheiser::lines(sennheiser);
+        return crate::render_sennheiser::lines(s, sennheiser);
     }
     if let Some(airpods) = &s.airpods {
         return crate::render_airpods::lines(airpods);
@@ -379,6 +416,28 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(edifier) = &s.edifier {
         return crate::render_edifier::lines(edifier);
     }
+    if let Some(huawei) = &s.huawei {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Known by name only: one line, not a list of guesses.
+            let why = reading(&huawei.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
+        return crate::render_huawei::lines(huawei);
+    }
+    if let Some(jabra) = &s.jabra {
+        return crate::render_jabra::lines(jabra);
+    }
+    if let Some(vivo) = &s.vivo {
+        return crate::render_vivo::lines(s, vivo);
+    }
+    if let Some(jbl) = &s.jbl {
+        return crate::render_jbl::lines(jbl);
+    }
+    sony_lines(s)
+}
+
+/// The settings of a Sony device, after its noise control and equalizer.
+fn sony_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -434,6 +493,12 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
             // OPPO-family earbuds name their model themselves: until they do, it is not known.
             LinkState::Connected { .. } => match s.oppo.as_ref().map(|o| &o.noise_control) {
                 Some(Reading::Error(why)) => why.to_string(),
+                // Recognised, and nothing of it is read (a realme speaker).
+                Some(Reading::Unsupported { reason })
+                    if s.settings == dc_api::SettingsSupport::NotSupported =>
+                {
+                    reason.clone()
+                }
                 None if s.model.is_some() => not_read(),
                 Some(Reading::Value { .. } | Reading::Unsupported { .. }) | None => {
                     ReadError::ModelNotRecognised.to_string()
@@ -461,22 +526,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair, Pixel, OPPO-family, Cambridge, Xiaomi,
-    // Sennheiser or AirPods device has none of the Sony noise control and equalizer lines: its own come with
-    // `settings_lines`.
-    if s.galaxy.is_none()
-        && s.nothing.is_none()
-        && s.soundcore.is_none()
-        && s.bose.is_none()
-        && s.gfps.is_none()
-        && s.pixel.is_none()
-        && s.oppo.is_none()
-        && s.cambridge.is_none()
-        && s.xiaomi.is_none()
-        && s.sennheiser.is_none()
-        && s.airpods.is_none()
-        && s.edifier.is_none()
-    {
+    if sony_only(s) {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -490,12 +540,39 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         ));
         lines.push((
             "Equalizer".to_owned(),
-            reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
+            match &s.ten_band_equalizer {
+                Some(ten) => reading(ten, |w| write_state(w, |e| ten_band_equalizer(*e))),
+                None => reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
+            },
         ));
     }
-    lines.push(("Firmware".to_owned(), reading(&s.firmware, String::clone)));
+    lines.push((
+        "Firmware".to_owned(),
+        reading(&s.firmware, |f| printable(f)),
+    ));
     lines.extend(settings_lines(s));
     lines
+}
+
+/// Whether the device has the Sony noise control and equalizer lines: every other family has lines
+/// of its own, which come with `settings_lines`.
+fn sony_only(s: &DeviceSnapshot) -> bool {
+    s.galaxy.is_none()
+        && s.nothing.is_none()
+        && s.soundcore.is_none()
+        && s.bose.is_none()
+        && s.gfps.is_none()
+        && s.pixel.is_none()
+        && s.oppo.is_none()
+        && s.cambridge.is_none()
+        && s.xiaomi.is_none()
+        && s.sennheiser.is_none()
+        && s.airpods.is_none()
+        && s.edifier.is_none()
+        && s.vivo.is_none()
+        && s.huawei.is_none()
+        && s.jbl.is_none()
+        && s.jabra.is_none()
 }
 
 /// `  Label                      text`
@@ -546,7 +623,13 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Xiaomi
             | Brand::Sennheiser
             | Brand::Apple
-            | Brand::Edifier,
+            | Brand::Edifier
+            | Brand::Vivo
+            | Brand::Iqoo
+            | Brand::Huawei
+            | Brand::Honor
+            | Brand::Jbl
+            | Brand::Jabra,
         )
         | None => model.to_owned(),
     }
@@ -561,10 +644,22 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     format!(
         "{}  {:<20}  {:<16}  {}",
         s.id.short(),
-        s.name.as_deref().unwrap_or("(no name)"),
+        s.name
+            .as_deref()
+            .map_or_else(|| "(no name)".to_owned(), printable),
         s.model
             .map_or_else(|| model_text(s, "not recognised").to_owned(), |_| model(s)),
         link_of(s)
+    )
+}
+
+/// What to do about a device that refuses the connection (design/mock/NOTES.md "Why a connected
+/// device cannot be read", approved 2026-12-21). A command ends here, so it promises no retry.
+pub(crate) fn refused(s: &DeviceSnapshot) -> String {
+    format!(
+        "{} refused the connection. Another phone or computer may be using its controls. If so, \
+         close the headphone app there, or disconnect the device from it, and try again.",
+        device(s)
     )
 }
 
@@ -583,14 +678,19 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.xiaomi.as_ref().map(drop))
         .or(s.sennheiser.as_ref().map(drop))
         .or(s.airpods.as_ref().map(drop))
-        .or(s.edifier.as_ref().map(drop));
+        .or(s.edifier.as_ref().map(drop))
+        .or(s.vivo.as_ref().map(drop))
+        .or(s.huawei.as_ref().map(drop))
+        .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop))
+        .or(s.jabra.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             let what = match s.class {
-                Some(dc_core::DeviceClass::Headphones) => "headphones",
-                Some(_) | None => "earbuds",
+                Some(dc_core::DeviceClass::Headphones) => "headphones'",
+                Some(dc_core::DeviceClass::Other) => "device's",
+                Some(_) | None => "earbuds'",
             };
-            format!("Another app is using the {what}' control channel; close it and try again")
+            format!("Another app is using the {what} control channel; close it and try again")
         }
         (None, Some(_)) => format!(
             "Another app is using the control channel of {}. Close it and try again.",
@@ -646,6 +746,7 @@ mod tests {
             ldac: unread(),
             multipoint: unread(),
             hosts: unread(),
+            reported_off: dc_api::soundcore::ReportedOff::default(),
         }
     }
 
@@ -821,6 +922,20 @@ mod tests {
         );
     }
 
+    // provenance: observed, the Soft preset of a LinkBuds Clip (mos9527
+    // tests/WF-LC900-2.0.3-equalizer, 6d6296ad); the wording is ours.
+    #[test]
+    fn ten_band_equalizer_names_its_preset_and_signs_its_bands() {
+        let e = TenBandEqualizer {
+            preset: TenBandPreset::Soft,
+            bands: [-3, -2, -1, 1, 1, 1, 0, 0, -2, -3],
+        };
+        assert_eq!(
+            ten_band_equalizer(e),
+            "Soft, bands -3 -2 -1 +1 +1 +1 0 0 -2 -3"
+        );
+    }
+
     fn connected(mut s: DeviceSnapshot) -> DeviceSnapshot {
         s.link = LinkState::Connected {
             since: Timestamp::from_millis(0),
@@ -968,6 +1083,38 @@ mod tests {
             ]),
             "Desk Laptop (playing), Pocket Phone"
         );
+    }
+
+    // Rule D5: text from a device is untrusted. The input is made up, with an escape sequence and a
+    // line break; U+FFFD is `printable`'s own replacement (its doc comment).
+    #[test]
+    fn text_from_a_device_cannot_control_the_terminal() {
+        let evil = "Desk\u{1b}[2J\nLaptop";
+        let shown = "Desk\u{fffd}[2J\u{fffd}Laptop";
+        let host = |playing| PairedHost {
+            name: evil.to_owned(),
+            connected: true,
+            playing,
+        };
+        assert_eq!(paired_hosts(&[host(false)]), shown);
+        assert_eq!(paired_hosts(&[host(true)]), format!("{shown} (playing)"));
+
+        let mut s = snapshot();
+        s.name = Some(evil.to_owned());
+        s.firmware = Reading::Value {
+            value: evil.to_owned(),
+            freshness: Freshness::Live {
+                received_at: dc_core::Timestamp::from_millis(1),
+            },
+        };
+        assert!(list_line(&s).contains(shown));
+        let lines = status_lines(&s);
+        assert!(
+            lines
+                .iter()
+                .any(|(l, t)| l == "Firmware" && t.contains(shown))
+        );
+        assert!(lines.iter().all(|(_, t)| !t.contains(char::is_control)));
     }
 
     #[test]

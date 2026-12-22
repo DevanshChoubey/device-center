@@ -38,6 +38,17 @@ async fn outcome(
         .unwrap()
 }
 
+/// The device answered the change to `requested` with `value` (`WriteState::observe`).
+fn kept<T>(requested: T, value: T, freshness: Freshness) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value: WriteState::NotConfirmed {
+            requested,
+            last_confirmed: value,
+        },
+        freshness,
+    }
+}
+
 fn bands(gains: [i8; 3]) -> Vec<EqBand> {
     gains
         .iter()
@@ -195,10 +206,10 @@ async fn eq_stops_at_first_unconfirmed_band() {
     let rx = h.set(bose(BoseSetting::Eq([Some(3), None, Some(4)]))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
-    // the device still holds what it held: the reported value is shown
+    // the device still holds what it held: its value is shown, and that the change was not made
     assert_eq!(
         s.bose.unwrap().eq,
-        confirmed(bands([0, 2, -2]), snapshot_at(1020))
+        kept(bands([3, 2, 4]), bands([0, 2, -2]), snapshot_at(1020))
     );
     h.at(10_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -223,29 +234,29 @@ async fn eq_unchanged_sends_a_get() {
 // last confirmed one.
 #[tokio::test(start_paused = true)]
 async fn error_reply_is_not_confirmed() {
-    let text = with(QCUE, "1000 out 01 0b 02 02 01 01\n1020 in 01 0b 04 01 05\n");
+    let text = with(QCUE, "1000 out 01 1b 02 01 01\n1020 in 01 1b 04 01 05\n");
     let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
-    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    let rx = h.set(bose(BoseSetting::AutoAnswer(true))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
     let b = s.bose.unwrap();
     assert_eq!(
-        b.sidetone,
+        b.auto_answer,
         Reading::Value {
             value: WriteState::NotConfirmed {
-                requested: Sidetone::High,
-                last_confirmed: Sidetone::Low
+                requested: true,
+                last_confirmed: false
             },
-            freshness: snapshot_at(230)
+            freshness: snapshot_at(251)
         }
     );
-    assert_eq!(*b.sidetone.value().unwrap().shown(), Sidetone::Low);
+    assert_eq!(b.auto_answer.value().map(WriteState::shown), Some(&false));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 // ours (plan call 6): a report of another value is not a confirmation, and the SET is not
-// re-sent; the device's value is what is shown.
+// re-sent; the device's value is what is shown, with the change that was not made.
 #[tokio::test(start_paused = true)]
 async fn other_value_is_not_confirmed_and_not_resent() {
     let text = with(QCUE, "1000 out 01 18 02 01 00\n1020 in 01 18 03 01 01\n");
@@ -256,7 +267,7 @@ async fn other_value_is_not_confirmed_and_not_resent() {
     let s = h.state.borrow().clone();
     assert_eq!(
         s.bose.unwrap().auto_pause,
-        confirmed(true, snapshot_at(1020))
+        kept(false, true, snapshot_at(1020))
     );
     h.at(20_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -302,14 +313,15 @@ async fn silence_is_not_confirmed_after_5s() {
 }
 
 // derived-upstream: setVoicePrompts (`01 03`, payload [enabled << 5 | language, announce]) and
-// _parseVoicePrompts, c7d169b. Language and announcement come from the Snapshot (plan call 8).
+// _parseVoicePrompts, c7d169b; the two-byte form was captured on these headphones (bose-rfcomm
+// `PROTOCOL.md`, "`01 03`"). Language and announcement come from the Snapshot (plan call 8).
 #[tokio::test(start_paused = true)]
 async fn voice_prompts_write_keeps_given_parts() {
     let text = with(
-        QCUE,
-        "1000 out 01 03 02 02 01 00\n1020 in 01 03 03 07 01 00 00 00 03 01 00\n",
+        ULTRA_HEADPHONES,
+        "1000 out 01 03 02 02 01 00\n1020 in 01 03 03 07 01 00 00 00 7f 01 00\n",
     );
-    let (h, _) = qcue_init(&text).await;
+    let h = start(&text, BoseModelId::QcUltraHeadphones, None).await;
     h.at(1000).await;
     let rx = h
         .set(bose(BoseSetting::VoicePrompts {
@@ -326,7 +338,7 @@ async fn voice_prompts_write_keeps_given_parts() {
             VoicePrompts {
                 enabled: false,
                 language: Language::EnglishUs,
-                supported: 3,
+                supported: 0x7f,
                 battery_announce: Some(false)
             },
             snapshot_at(1020)
@@ -354,7 +366,7 @@ async fn auto_off_write_confirmed() {
 // ours (plan call 6, rule A5): the link dropping with a write in flight leaves it not confirmed.
 #[tokio::test(start_paused = true)]
 async fn link_drop_leaves_the_write_not_confirmed() {
-    let text = with(QCUE, "1000 out 01 0a 02 01 00\n");
+    let text = with(QCUE, "1000 out 01 1b 02 01 01\n");
     let mut h = start(&text, BoseModelId::QcUltraEarbuds, Some(2000)).await;
     h.until("the voice prompts", |s| {
         s.bose
@@ -363,12 +375,12 @@ async fn link_drop_leaves_the_write_not_confirmed() {
     })
     .await;
     h.at(1000).await;
-    let rx = h.set(bose(BoseSetting::Multipoint(false))).await;
+    let rx = h.set(bose(BoseSetting::AutoAnswer(true))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
     let (s, transport, _) = h.ended().await;
     let stale = Freshness::Stale { since: ms(2000) };
     assert!(matches!(
-        s.bose.unwrap().multipoint,
+        s.bose.unwrap().auto_answer,
         Reading::Value {
             value: WriteState::NotConfirmed { .. },
             freshness
@@ -400,20 +412,30 @@ async fn refusals_send_nothing() {
             what: "equalizer gain"
         })
     );
-    // a language the device does not list (mask 0x3: UK and US English)
-    let rx = h
-        .set(bose(BoseSetting::VoicePrompts {
-            enabled: None,
-            language: Some(Language::French),
-            battery_announce: None,
-        }))
-        .await;
+    // a mode the model lacks: these earbuds have modes 0 to 9 (QCUltraEarbuds.js
+    // `totalModes`, c7d169b)
+    let rx = h.set(bose(BoseSetting::AudioMode(10))).await;
     assert_eq!(
         outcome(rx).await,
-        Err(ApiError::InvalidValue {
-            what: "voice prompt language"
-        })
+        Err(ApiError::InvalidValue { what: "audio mode" })
     );
+    // derived-doc: docs/bose-id-audit.md, "Off": no source shows a pair of these earbuds accepting
+    // one of these changes
+    for setting in [
+        BoseSetting::Multipoint(false),
+        BoseSetting::Sidetone(Sidetone::High),
+        BoseSetting::VoicePrompts {
+            enabled: Some(false),
+            language: None,
+            battery_announce: None,
+        },
+    ] {
+        let rx = h.set(bose(setting)).await;
+        assert!(matches!(
+            outcome(rx).await,
+            Err(ApiError::NotSupported { .. })
+        ));
+    }
     // a stale reading and a part not given
     let mut stale: BoseReadings = s.bose.clone().unwrap();
     stale.make_stale(ms(900), true);
@@ -425,7 +447,7 @@ async fn refusals_send_nothing() {
                 battery_announce: None
             },
             &stale,
-            crate::session::bose::tests::model(BoseModelId::QcUltraEarbuds),
+            crate::session::bose::tests::model(BoseModelId::QcUltraHeadphones),
         ),
         Err(ApiError::StateUnknown {
             feature: "voice prompts"
@@ -446,6 +468,28 @@ async fn refusals_send_nothing() {
         Err(ApiError::FeatureNotOnModel {
             feature: "Sony headphone settings",
             model: NAME
+        })
+    );
+    h.at(5_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 8): a language the device does not list (the fixture's mask 0x3: UK and US
+// English) is refused before any byte is sent.
+#[tokio::test(start_paused = true)]
+async fn a_language_the_device_does_not_list_is_refused() {
+    let (h, _) = qc35_init(QC35II).await;
+    let rx = h
+        .set(bose(BoseSetting::VoicePrompts {
+            enabled: None,
+            language: Some(Language::French),
+            battery_announce: None,
+        }))
+        .await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::InvalidValue {
+            what: "voice prompt language"
         })
     );
     h.at(5_000).await;
@@ -487,11 +531,11 @@ async fn a_write_queued_behind_a_refresh_is_not_refused() {
         })
         .collect::<Vec<String>>()
         .concat();
-    let text = format!("{QCUE}{extra}2000 out 01 0b 02 02 01 01\n2020 in 01 0b 03 02 01 01\n");
+    let text = format!("{QCUE}{extra}2000 out 01 1b 02 01 01\n2020 in 01 1b 03 01 01\n");
     let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
     h.refresh().await;
-    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    let rx = h.set(bose(BoseSetting::AutoAnswer(true))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -828,6 +872,38 @@ async fn ghost_queue_path_status_refusal_is_not_confirmed() {
     let tail = "32010 in 05 0f 03 01 01\n32020 in 05 0f 03 01 00\n";
     let (result, _) = ghost_queue_run(32_000, tail).await;
     assert_eq!(result, Ok(WriteOutcome::NotConfirmed));
+}
+
+// The same refusal in the reading: the late reply showed the target, the device then kept Off.
+#[tokio::test(start_paused = true)]
+async fn ghost_queue_path_status_refusal_is_told_by_the_reading() {
+    let tail = "32010 in 05 0f 03 01 01\n32020 in 05 0f 03 01 00\n";
+    let (_, shown) = ghost_queue_run(32_000, tail).await;
+    assert_eq!(
+        shown.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: SpatialMode::Still,
+            last_confirmed: SpatialMode::Off
+        })
+    );
+}
+
+// A late reply that differs is not the answer: the write waits on.
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_with_the_old_value_leaves_the_write_waiting() {
+    let (h, _) = qcue_init(&ghost_queue_text(32_000, "32010 in 05 0f 03 01 00\n")).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(32_000).await;
+    let _rx = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    h.at(32_015).await;
+    let shown = h.state.borrow().bose.as_ref().unwrap().spatial.clone();
+    assert!(
+        matches!(shown.value(), Some(WriteState::Pending { .. })),
+        "{shown:?}"
+    );
 }
 
 // G4, queue path, ERROR refusal.

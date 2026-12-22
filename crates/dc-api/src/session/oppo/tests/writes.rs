@@ -152,7 +152,16 @@ async fn a_read_back_of_another_value_is_not_confirmed_and_shown() {
     let script = asked_again(script, 0x010C, &[1, 1], &[0, 1, 1, 8], 2030);
     let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
     assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
-    assert_eq!(oppo(&s).noise_control, confirmed(high(), snapshot_at(5070)));
+    assert_eq!(
+        oppo(&s).noise_control,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: transparency(),
+                last_confirmed: high(),
+            },
+            freshness: snapshot_at(5070),
+        }
+    );
     h.at(9000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -431,6 +440,35 @@ async fn bass_refused_while_dynamic_bass_is_unknown() {
     );
 }
 
+// A change of dynamic bass that got no answer: what the earbuds last reported (on) still counts.
+// provenance: switch id 1D as in `bass_refused_while_dynamic_bass_is_off`, the bass frames as in the test
+// of a confirmed bass level; the refusal is synthetic.
+#[tokio::test(start_paused = true)]
+async fn bass_follows_the_last_reported_dynamic_bass_after_a_failed_change() {
+    let script = Script::buds4()
+        .push_step(set_step(0x0403, &[0x1d, 0], &[1], Some(1000)))
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], Some(2000)))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]));
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let dynamic = OppoSetting::Switch(Feature::DynamicBass, false);
+    let failed = h.set(Setting::Oppo(dynamic)).await.await.unwrap();
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert_ne!(failed, Ok(WriteOutcome::Confirmed));
+    let shown = h.state.borrow().oppo.clone().unwrap().dynamic_bass;
+    assert_eq!(
+        shown.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: false,
+            last_confirmed: true
+        })
+    );
+    h.at(2000).await;
+    let bass = h.set(Setting::Oppo(OppoSetting::BassLevel(3))).await;
+    assert_eq!(bass.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}
+
 #[tokio::test(start_paused = true)]
 async fn bass_refused_on_a_model_without_it() {
     assert_eq!(
@@ -440,6 +478,23 @@ async fn bass_refused_on_a_model_without_it() {
             model: "Buds Air 7"
         }
     );
+}
+
+// provenance: derived-doc, Sony-Sound-Studio docs/research/bass-controls.md L34-36 (c089ec8): the write
+// carries the minimum and maximum, which are what the earbuds reported. Ours are always -5 and 5
+// (opoBudsSocket.js `setBassLevel`), so earbuds with another range get no write.
+#[tokio::test(start_paused = true)]
+async fn bass_refused_where_the_earbuds_report_another_range() {
+    for (min, max) in [(0xfa, 6), (0xfb, 6), (0xfa, 5), (0, 5)] {
+        let mut script = Script::buds4();
+        script.reply(0x0124, &[0, min, max, 2]);
+        assert_eq!(
+            refused(&script, OppoSetting::BassLevel(2)).await,
+            ApiError::NotSupported {
+                reason: "these earbuds report another bass range, so Device Center only shows the bass level"
+            }
+        );
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -616,7 +671,13 @@ async fn late_reply_does_not_confirm_a_later_write() {
     let s = h.state.borrow().clone();
     assert_eq!(
         oppo(&s).eq_preset,
-        confirmed(OppoEqPreset::DeepBass, snapshot_at(10_340))
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: OppoEqPreset::Vocal,
+                last_confirmed: OppoEqPreset::DeepBass,
+            },
+            freshness: snapshot_at(10_340),
+        }
     );
     h.at(13_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

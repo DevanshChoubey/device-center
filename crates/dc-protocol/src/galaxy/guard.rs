@@ -36,7 +36,7 @@ const fn gbc(id: u8, budslink: &'static str, name: &'static str, value: u16) -> 
 /// `galaxyBudsConfig.js:82-112`) and its `GalaxyBudsClient` name and value (`MsgIds`,
 /// `SppMessageEnums.cs`, commit da9da27, read 2026-12-01, decimal values). Adding an id here is a
 /// safety decision: it needs a second source or a hardware capture (`docs/galaxy-id-audit.md`).
-pub const SENT_IDS: [SentId; 17] = [
+pub const SENT_IDS: [SentId; 19] = [
     gbc(
         0x61,
         "EXTENDED_STATUS_UPDATED",
@@ -100,10 +100,19 @@ pub const SENT_IDS: [SentId; 17] = [
     // 0 off`). Neither id is on `NEVER_SENT_IDS`.
     gbc(0x80, "SET_AMBIENT_MODE", "SET_AMBIENT_MODE", 128),
     gbc(0x98, "SET_NOISE_REDUCTION", "SET_NOISE_REDUCTION", 152),
+    // Find my earbuds, both with an empty payload. Off `NEVER_SENT_IDS` since 2026-12-21: a start is
+    // sent only after a confirmation (rule A4), and only to the models `messages/find.rs` lists.
+    // BudsLink a7fce99: `galaxyBudsConfig.js:108-109`, `galaxyBudsSocket.js:889-899`.
+    // GalaxyBudsClient 9896f5e: `SppMessageEnums.cs:190-191`, `FindMyBudsPageViewModel.cs:39-53`.
+    // BudsLink's Galaxy table is partly taken from GalaxyBudsClient, so a third client was read,
+    // which names no other: Gadgetbridge a0948ee `GalaxyBudsProtocol.java:68-69`, `:321-324`
+    // (0xa0 and 0xa1, no payload). docs/galaxy-id-audit.md, section "Find my earbuds".
+    gbc(0xA0, "FIND_MY_EARBUDS_START", "FIND_MY_EARBUDS_START", 160),
+    gbc(0xA1, "FIND_MY_EARBUDS_STOP", "FIND_MY_EARBUDS_STOP", 161),
 ];
 
-/// One message id we send that BudsLink does not have: two other sources that agree on the value,
-/// and why it is safe to send.
+/// One message id we send that BudsLink does not have for this use, or has under another value: two
+/// other sources that agree on the value, and why it is safe to send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OtherSentId {
     /// The id.
@@ -118,8 +127,13 @@ pub struct OtherSentId {
     pub why: &'static str,
 }
 
-/// Message ids we send that BudsLink does not have. Each needs two sources besides BudsLink that
-/// agree on the value, one of them `GalaxyBudsClient` or a capture (`docs/galaxy-id-audit.md`).
+/// Message ids we send that BudsLink does not have for this use. Each needs two sources besides
+/// BudsLink that agree on the value, one of them `GalaxyBudsClient` or a capture
+/// (`docs/galaxy-id-audit.md`).
+///
+/// The equalizer is here because BudsLink's id for it, 0x56, is the RF test command: BudsLink is not
+/// a source for 0x86. The id alone lets no model through: `messages/send_gate.rs` `equalizer` lists
+/// the models the write is shown to work on.
 // derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs:68`
 // (`DEBUG_GET_ALL_DATA = 38`) and `Interface/ViewModels/Pages/HomePageViewModel.cs:31-46` (sent
 // on every connect, every 12 s and after each status update), commit
@@ -127,25 +141,67 @@ pub struct OtherSentId {
 // `Sources/Bluetooth/MessageId.swift:7` (`debugGetAllData = 38`) and `BluetoothManager.swift:875`
 // (sent for the About screen), commit c2b4ebb50638daa320a05261831a57be6744d37e; both read
 // 2026-12-09.
-pub const OTHER_SENT_IDS: [OtherSentId; 1] = [OtherSentId {
-    id: 0x26,
-    name: "DEBUG_GET_ALL_DATA",
-    second: Source::GalaxyBudsClient {
+// derived-doc (0x86): GalaxyBudsClient `SppMessageEnums.cs:164` (`EQUALIZER = 134`) and
+// `Encoder/SetEqualizerEncoder.cs:17-36`, commit 9896f5eac3bee0a45e4e29f1fceb265dce0935f7, read
+// 2026-12-21. observed (0x86): the two files in `galaxy/captures`, real Galaxy Buds2 and Buds4 Pro.
+//
+// 0x85, low latency (read 2026-12-21). BudsLink knows the id only as the 2019 Buds' voice focus
+// (`LegacyMsgIds.AMBIENT_VOICE_FOCUS`, galaxyBudsConfig.js:117, a7fce99), so it is no source here.
+// Second: GalaxyBudsClient commit 9896f5e, `SppMessageEnums.cs:163` (`ADJUST_SOUND_SYNC = 133`),
+// written as one boolean byte in `AdvancedPageViewModel.cs:104-105`. Third: PairFree commit 0ebba78,
+// `docs/samsung/PROTOCOL.md:410-422`: Samsung's own app of each model "writes message 133 with 1 or
+// 0". PairFree's name and number in messages.json come from GalaxyBudsClient; that section does
+// not: it was read from the Samsung apps, which GalaxyBudsClient's lists do not match model for model.
+pub const OTHER_SENT_IDS: [OtherSentId; 3] = [
+    OtherSentId {
+        id: 0x26,
         name: "DEBUG_GET_ALL_DATA",
-        value: 38,
-    },
-    third: Source::Command {
-        name: "debugGetAllData = 38",
-        id: 38,
-        url: "https://github.com/vedatkilic/galaxy-buds-mac/blob/c2b4ebb50638daa320a05261831a57be6744d37e/Sources/Bluetooth/MessageId.swift#L7",
-        date: "2026-12-09",
-    },
-    why: "a read with an empty payload: both clients send it as an ordinary request on connect; \
+        second: Source::GalaxyBudsClient {
+            name: "DEBUG_GET_ALL_DATA",
+            value: 38,
+        },
+        third: Source::Command {
+            name: "debugGetAllData = 38",
+            id: 38,
+            url: "https://github.com/vedatkilic/galaxy-buds-mac/blob/c2b4ebb50638daa320a05261831a57be6744d37e/Sources/Bluetooth/MessageId.swift#L7",
+            date: "2026-12-09",
+        },
+        why: "a read with an empty payload: both clients send it as an ordinary request on connect; \
           the reply carries the firmware version (and the earbuds' addresses, which we drop)",
-}];
+    },
+    OtherSentId {
+        id: 0x85,
+        name: "ADJUST_SOUND_SYNC",
+        second: Source::GalaxyBudsClient {
+            name: "ADJUST_SOUND_SYNC",
+            value: 133,
+        },
+        third: Source::Command {
+            name: "Gaming mode: message 133 with 1 or 0 (Samsung's own apps)",
+            id: 133,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/docs/samsung/PROTOCOL.md#L410",
+            date: "2026-12-21",
+        },
+        why: "a reversible on/off setting, one byte, that the earbuds keep and report in their status; \
+              never sent to the 2019 Buds, where the id is the voice focus",
+    },
+    OtherSentId {
+        id: 0x86,
+        name: "EQUALIZER",
+        second: Source::GalaxyBudsClient {
+            name: "EQUALIZER",
+            value: 134,
+        },
+        third: Source::Observed {
+            capture: "crates/dc-protocol/src/galaxy/captures/buds2_equalizer.txt",
+        },
+        why: "a preset number, 0 to 5: real Galaxy Buds2 and Buds4 Pro answered each one with an \
+          acknowledgement that names it, and it is undone by sending another",
+    },
+];
 
 /// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
-/// find-my-earbuds and similar. Values and names are copied exactly.
+/// ringing earbuds that are worn, and similar. Values and names are copied exactly.
 // derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs`
 // (`MsgIds`, decimal values written here in hex) and `GalaxyBudsClient/Message/HiddenCmds.cs`
 // (`HiddenCmds.Commands`), commit da9da2783f865b97c560e78c5153bc0228c72674, read 2026-12-01.
@@ -192,8 +248,8 @@ pub const NEVER_SENT_IDS: &[(u8, &str)] = &[
     (103, "SET_HEARING_TEST_RESULT"),
     (114, "PAIRING_MODE"),
     (141, "TAP_TEST_MODE"),
-    (160, "FIND_MY_EARBUDS_START"),
-    (161, "FIND_MY_EARBUDS_STOP"),
+    // 160 and 161 (find my earbuds, start and stop) are not here: see `SENT_IDS`. 166 stays: it
+    // rings earbuds that are in someone's ears, whatever they report (hearing risk, rule A4).
     (166, "FIND_MY_EARBUDS_ON_WEARING_START"),
     (169, "COUPLING_HELPER_READ"),
     (170, "COUPLING_HELPER_WRITE"),

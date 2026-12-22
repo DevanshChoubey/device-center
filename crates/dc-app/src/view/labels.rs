@@ -24,6 +24,8 @@ pub fn sub_title(page: SubPage) -> &'static str {
         SubPage::Connection => crate::view::connection::ROW_TITLE,
         // design/mock/index.html `SUB_TITLE["s-touch"]`, G124.
         SubPage::SonyTouch => crate::view::sony_touch::TITLE,
+        // design/mock/index.html `SUB_TITLE["o-touch"]`, G142.
+        SubPage::OppoTouch => crate::view::oppo::touch::TITLE,
     }
 }
 
@@ -46,6 +48,18 @@ pub enum EarlierWhy {
     Reconnecting,
     /// The link is up but the device stopped answering.
     NotResponding,
+}
+
+impl EarlierWhy {
+    /// Why the controls are off, as the end of a dated line (design/mock/index.html:867, commit
+    /// 49b3c2b; a Galaxy equalizer's line ends the same way).
+    pub(crate) fn tail(self) -> &'static str {
+        match self {
+            EarlierWhy::Disconnected => "controls are off while disconnected",
+            EarlierWhy::Reconnecting => "controls come back when it reconnects",
+            EarlierWhy::NotResponding => "controls are off while it is not responding",
+        }
+    }
 }
 
 /// What the line under the mode buttons says. Chosen in this order: not live, waiting, failed,
@@ -139,8 +153,9 @@ impl AmbientPending {
 pub enum Face {
     /// As its listening mode: the mode's icon, and the strip's shorter label where it has one.
     Mode,
-    /// With the mode's icon and the label as given, never shortened (an OPPO-family strip, whose
-    /// "Transparency" is not Sony's "Ambient Sound").
+    /// With the mode's icon and the label as given, shortened only to its own
+    /// [`ModeButton::short`] (an OPPO-family strip, whose "Transparency" is not Sony's "Ambient
+    /// Sound").
     Kept,
     /// The Adaptive icon and the label as given: an OPPO-family Adaptive mode, which is none of
     /// the listening modes; `mode` only names the segment for the click.
@@ -154,13 +169,17 @@ pub struct ModeButton {
     pub mode: ListeningMode,
     /// Its label.
     pub label: &'static str,
+    /// The label drawn from four segments on, where [`Self::label`] is too long for one. The
+    /// tooltip, the accessible name and the status line keep the full name.
+    pub short: Option<&'static str>,
     /// How it is drawn.
     pub face: Face,
     /// The device confirmed this mode.
     pub on: bool,
     /// A change to this mode is waiting for the device.
     pub pending: bool,
-    /// Whether it can be clicked.
+    /// Whether the strip can be used: not while it is locked, not connected, or a write waits. The
+    /// segment that is on is drawn at full strength then, though a click on it sends nothing.
     pub enabled: bool,
 }
 
@@ -190,12 +209,7 @@ impl ModeBlock {
             }
             // design/mock/index.html:867 (commit 49b3c2b), one line per link state.
             ModeStatus::Earlier { from, why } => {
-                let tail = match why {
-                    EarlierWhy::Disconnected => "controls are off while disconnected",
-                    EarlierWhy::Reconnecting => "controls come back when it reconnects",
-                    EarlierWhy::NotResponding => "controls are off while it is not responding",
-                };
-                format!("Mode from {from} \u{b7} {tail}")
+                format!("Mode from {from} \u{b7} {}", why.tail())
             }
             // design/mock/index.html:614
             ModeStatus::Waiting { mode } => {
@@ -277,16 +291,26 @@ pub fn mode_block(snapshot: &DeviceSnapshot, now: &Now, refusal: Option<&ApiErro
 
 /// The line for a mode that cannot be changed, by the state of the link
 /// (design/mock/index.html:867).
-fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
-    let own = match mode {
+pub(crate) fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
+    match earlier(snapshot, mode, now) {
+        Some((from, why)) => ModeStatus::Earlier { from, why },
+        None => ModeStatus::LastKnown,
+    }
+}
+
+/// When a value that cannot be changed is from, never later than the moment the link was last up,
+/// and why its controls are off; `None` where no link state names a time.
+pub(crate) fn earlier(
+    snapshot: &DeviceSnapshot,
+    value: &Freshness,
+    now: &Now,
+) -> Option<(String, EarlierWhy)> {
+    let own = match value {
         Freshness::Live { received_at } => *received_at,
         Freshness::Snapshot { read_at } => *read_at,
         Freshness::Stale { since } => *since,
     };
-    let dated = |link_time: Timestamp, why| ModeStatus::Earlier {
-        from: day_time(own.min(link_time), now),
-        why,
-    };
+    let dated = |link_time: Timestamp, why| Some((day_time(own.min(link_time), now), why));
     match link_view(snapshot) {
         LinkView::Lost { at } => dated(at, EarlierWhy::Disconnected),
         LinkView::Reconnecting { values_from }
@@ -300,7 +324,7 @@ fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> Mod
         | LinkView::NoValues
         | LinkView::Busy
         | LinkView::Connecting { earlier: None }
-        | LinkView::NotConnected { .. } => ModeStatus::LastKnown,
+        | LinkView::NotConnected { .. } => None,
     }
 }
 
@@ -322,6 +346,7 @@ fn build(
         .map(|&mode| ModeButton {
             mode,
             label: mode_label(mode),
+            short: None,
             face: Face::Mode,
             on: shown.mode == mode,
             pending: requested.is_some_and(|r| r.mode == mode && r.mode != shown.mode),
@@ -359,7 +384,7 @@ fn status(
             still: last_confirmed.mode,
         },
         WriteState::Confirmed(confirmed) => match refusal {
-            Some(error) => ModeStatus::Refused(error.to_string()),
+            Some(error) => ModeStatus::Refused(crate::view::kit::sentence(&error.to_string())),
             None => ModeStatus::Confirmed {
                 mode: confirmed.mode,
             },
@@ -657,11 +682,12 @@ mod tests {
     #[test]
     fn refusal_follows_failed_and_precedes_confirmed() {
         let refusal = ApiError::ControlChannelBusy;
-        let text = refusal.to_string();
+        // design/mock/NOTES.md "Strips and reasons" item 9: the text as a sentence.
+        let text = "Another app is using the device's control channel; close it and try again.";
         let b = mode_block(&studio_cans(72), &now(), Some(&refusal))
             .into_block()
             .unwrap();
-        assert_eq!(b.status, ModeStatus::Refused(text.clone()));
+        assert_eq!(b.status, ModeStatus::Refused(text.to_owned()));
         assert_eq!(b.status_text("Studio Cans"), text);
         assert!(b.status_is_error());
         let failed = with(not_confirmed(

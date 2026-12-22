@@ -1,13 +1,14 @@
 # Xiaomi and Redmi message audit
 
-Every message the Xiaomi and Redmi port sends or reads, checked against a second source. Written 2026-12-05. The lists
-are in `crates/dc-protocol/src/xiaomi/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its tests
+Every message the Xiaomi and Redmi port sends or reads, checked against a second source. Written 2026-12-05,
+widened 2026-12-21. The lists
+are in `crates/dc-protocol/src/xiaomi/guard.rs` (`SENT`, `REPORT_ANSWERS`, `NEVER_SENT`); that file is the authority and its tests
 check it.
 
-**Result.** All 32 models of BudsLink's table are recognised and read their batteries and firmware. Six also read some
-settings, as in BudsLink's model files. Only the Redmi Buds 6 Play has settings that can be changed: the equalizer
-preset, low latency and the touch gestures. Both second sources watched the official app change exactly those on a 6
-Play. Noise control is read and never changed. The owner has tested none of this.
+**Result.** 38 models are recognised: the 32 of BudsLink's table and six only the vendor's lists name. 36 read their
+batteries, and all read their firmware. 24 also read some settings. Eight have settings that can be changed, and only
+those two independent sources agree on, or a real pair was seen to take: the Redmi Buds 3 Pro, 5 Pro, 6 Lite, 6 Play,
+6 Pro, 8 Lite and 8 Pro and the Xiaomi OpenWear Pro ("Changes per model" below). The owner has tested none of this.
 
 ## Sources
 
@@ -16,12 +17,21 @@ Play. Noise control is read and never changed. The owner has tested none of this
 | BudsLink, `redmiBuds/` | `c7d169b` | GPL-3.0-or-later | Mostly Gadgetbridge, its author says (BudsLink issue 46). Gadgetbridge is AGPL-3.0, so our ported files carry the Gadgetbridge line and `NOTICE` names it |
 | thetriu/OpenXia | `f2650cf` | MIT | Captures of the official Xiaomi Earbuds app with a Redmi Buds 6 Play (`docs/auth-validation-results.md`, `docs/feature-capture-findings.md`), and the client built from them |
 | creeperkafasi/redmi-buds-linux | `e8a9b48` | MIT | Notes from the vendor app and a capture, tried on a Redmi Buds 6 Play and a 6 Lite (`PROTOCOL.md`) |
+| Omega-Destroyer/PairFree | `0ebba78` | GPL-3.0 | The vendor app 1.39.0 and its server's product list (`docs/xiaomi/PROTOCOL.md`, `data/xiaomi/products.json`). Below: "the vendor's list". No device was tried |
+| muirbil/Komimi | `e1ffbd3` | MIT | Notes tried on a Redmi Buds 6 Lite (`docs/PROTOCOL.md`) |
+| Sam11112222/xiaomi-buds-watch-control | `c4f9e0f` | None stated | Frames from the official app's log with a Redmi Buds 8 Pro, and changes tried on it |
+| chenshuyushuaima-eng/Redmibuds6proComputer-Control-Center | `af92889` | AGPL-3.0 | The vendor app 1.38.0, and reports logged from a Redmi Buds 6 Pro (`docs/noise-strength.md`) |
+| robin-liquidium/redmi-buds-bar | `eb4a233` | GPL-3.0 | Tried on a Redmi Buds 8 Pro. Its ids trace to Gadgetbridge, so it counts only for what that pair did |
+| janKonicek/RedmiBuds3Pro_controller | `b6497dc` | AGPL-3.0 | Its ids are Gadgetbridge's, so it counts only for what its real Redmi Buds 3 Pro answered |
+| Gadgetbridge (GitHub mirror) | `a0948ee` | AGPL-3.0 | `RedmiBuds5ProProtocol.java`, for the Redmi Buds 5 Pro. The same family as BudsLink, never a second source to it |
+| web1n/xiaomi-tws-models | `dd9c92d` | None stated | Model ids only (`README.md`) |
 
-All were read on 2026-12-05. From the two second sources only names, numbers and single frames were taken, no code.
-Neither credits BudsLink or Gadgetbridge.
+The first three were read on 2026-12-05, the others and BudsLink `a7fce99` on 2026-12-21. From all but BudsLink only
+names, numbers and single frames were taken, no code. OpenXia and redmi-buds-linux credit neither BudsLink nor
+Gadgetbridge. CesurPolat/MiBudsClient (`fcce0e7`) holds the same vendor list as PairFree, so the two count once.
 
-**Not used as second sources.** Gadgetbridge, because BudsLink took its Redmi ids from it (rule H2). web1n/XiaomiTWS,
-because BudsLink credits it. FallenLeeee, HansZC, SKVhacks, redmi-buds-bar and BudsTray, because their ids trace to
+**Not used as second sources.** Gadgetbridge beside BudsLink, which took its Redmi ids from it (rule H2). web1n/XiaomiTWS,
+because BudsLink credits it. FallenLeeee, HansZC, SKVhacks and BudsTray, because their ids trace to
 Gadgetbridge or BudsLink. WearEars, because it says it was written by an AI from many of the projects above.
 
 ## Handshake
@@ -39,6 +49,35 @@ secret key. Two challenge and answer pairs from OpenXia and three from redmi-bud
 (`auth.rs`, `captured_pairs`). Our answers take no sequence number of ours, as in the capture: after them our target
 info request is number 2.
 
+**The first target info request often goes unanswered.** BudsLink sends it right behind the last acknowledgement, as we
+do. In its users' logs number 2 is never answered and the repeat, number 3, is within 45 to 85 ms: Redmi Buds 6 Play on
+firmware 2.0.2.2 (issue 46, three connections), 6 Pro on 1.3.9.9 (pull request 110) and 8 Lite on 1.1.0.7 (issue 79),
+read 2026-12-21. We ask up to five times, 500 ms apart, within the same 5 s, and take an answer to any of them. The
+request is the same read each time.
+
+## Answering the earbuds' reports
+
+`0E` (status) and `F4` (a changed setting) come from the earbuds on their own, with bit 6 of the first byte set, which
+asks for an answer. Since 2026-12-21 we answer each: `04`, the same opcode, length 2, status `00` and the report's number
+(`fedcba040e00020003ef`). Without it the earbuds send the report again, and an old value could replace a newer one.
+
+| Source | First byte | What it shows |
+| :--- | :--- | :--- |
+| xiaomi-buds-watch-control `ProtocolSelfTest.java` L57 | `04` | **A frame of the official app**, for `0E`, from its log with a real Redmi Buds 8 Pro (the file's header says so). Its own client answers `0E` and `F4` so on that pair (`Session.java` L254-L259). It names neither BudsLink nor Gadgetbridge |
+| BudsLink `redmiBudsSocket.js` L213, L226 (`a7fce99`) | `04` | The same for both opcodes, once its first questions are through |
+| Komimi `docs/PROTOCOL.md` L65-L71, L121-L122, L165-L166 | `00` | A real Redmi Buds 6 Lite: "otherwise they keep repeating it" |
+| redmi-buds-bar `PROTOCOL.md` L40, `Protocol.swift` L54-L57 | `00` | A real 8 Pro: the answer stopped the repeated reports |
+| PairFree `XiaomiSession.kt` `receiveCommand`, `XiaomiFrame.kt` `answer` | the report's own (`07`) | From the vendor's app, `F4` only, no device |
+| OpenXia `auth-validation-results.md` L242-L244 | (none) | A real 6 Play that got no answer sent the same `0E` again 3 s later. The link stayed up |
+
+The opcode, status, number and length agree in all of them. The low bits of the first byte name the app the frame is
+for, and there the sources differ. We send the official app's `04`, which it also uses for its handshake answers to a
+6 Play (OpenXia L102, L114). Its own frame is recorded for `0E` alone; for `F4` the two sources are BudsLink and the
+xiaomi-buds-watch-control client.
+
+A report during the handshake is read and not answered (BudsLink waits too, and no source shows an answer there). One
+that does not ask for an answer gets none. Not tested on our own hardware.
+
 ## Sent
 
 | Kind, opcode | Config | Name | BudsLink | OpenXia | redmi-buds-linux |
@@ -52,15 +91,23 @@ info request is number 2.
 | `C4 F3` | `0007` | Read the equalizer preset | `EQ_PRESET` | `feature-capture-findings.md` L83 | `PROTOCOL.md` L293 |
 | `C4 F3` | `000B` | Read noise control | `ANC` | `feature-capture-findings.md` L58 | `PROTOCOL.md` L296 |
 | `C4 F3` | `002F` | Read low latency | `LOW_LATENCY` | `LowLatency.kt` L29 | `PROTOCOL.md` L380 |
+| `C4 08` | | Switch noise control (attribute 4) | `SET_DEVICE_INFO`, named and not sent | `xiaomi-earbuds-analysis.md` L154 | `PROTOCOL.md` L317 |
 | `C4 F2` | `0002` | Change one gesture | `GESTURES` | `feature-capture-findings.md` L186 | `PROTOCOL.md` L381 |
 | `C4 F2` | `0007` | Change the equalizer preset | `EQ_PRESET` | `feature-capture-findings.md` L84 | `PROTOCOL.md` L379 |
 | `C4 F2` | `002F` | Change low latency | `LOW_LATENCY` | `feature-capture-findings.md` L98 | `PROTOCOL.md` L380 |
 
+Beside these, two answers to reports: `04 0E` and `04 F4` (`REPORT_ANSWERS` in `guard.rs`, "Answering the earbuds'
+reports" above).
+
 A settings change is one `len id value` record, where `len` counts the id and the value. The guard also checks the
 values:
 
-- **Equalizer preset:** `00` Standard, `01` Voice, `05` Bass, `06` Treble, `07` Boost volume: the five of the 6 Play
-  (`RedmiBuds6Play.js`). `0A` (Custom, on other models) is not sent: no second source shows it written.
+- **Noise control:** `02 04 mode` and nothing else, mode `00` off, `01` noise cancelling, `02` transparency. The other
+  attributes of the command switch voice and wear detection and are refused. The official app sent
+  `fedcbac408000401020402ef` to a Redmi Buds 8 Pro (xiaomi-buds-watch-control `ProtocolSelfTest.java` L56).
+- **Equalizer preset:** `00` Standard, `01` Voice, `05` Bass, `06` Treble, `07` Boost volume (6 Play,
+  `RedmiBuds6Play.js`), `0A` Custom, the curve set in the Xiaomi app (Komimi `docs/PROTOCOL.md` L267 and the vendor's
+  list). Which of them a model takes is in "Changes per model".
 - **Low latency:** `00` or `01`.
 - **Gesture:** `kind left right`, kind `04` single tap, `01` double tap, `02` triple tap, `03` touch and hold. One side
   is the new action and the other is `FF`, which leaves that earbud as it is (OpenXia's captured triple tap change,
@@ -68,8 +115,26 @@ values:
   volume down, `08` none. Touch and hold: `01` to `05` only. BudsLink swaps `00` and `08` for touch and hold, so the
   sources disagree on what "none" is there, and neither is sent.
 
-A change goes only to a Redmi Buds 6 Play, the model both second sources saw. On every other model `dcx set` says the
-model is read only.
+A change goes only to the models of the next section. On every other model `dcx set` says the model is read only.
+
+## Changes per model
+
+Each needs two independent sources for that model, or a real pair seen taking it. "List" is the vendor's list
+(PairFree `products.json`, the line of the function); "BL" is BudsLink's model file (`a7fce99`, the line).
+
+| Model | Noise control | Equalizer presets | Low latency | Gestures |
+| :--- | :--- | :--- | :--- | :--- |
+| Redmi Buds 3 Pro | Real pair: accepted, and `09` with one earbud worn (RedmiBuds3Pro_controller `src/frame.rs` L252-L257, `README.md` L89-L91) | None | No | Read only: BL alone |
+| Redmi Buds 5 Pro | Gadgetbridge `RedmiBuds5ProProtocol.java` L230; list L534 with PairFree `PROTOCOL.md` L40 | `00 01 05 06 0A`: BL L12, list L509 | Read only: not in the list | Single `01`-`05 08` (BL L60, list L499); double `01`-`05` (BL L71, list L547); triple `01`-`05` (BL L81, list L556, which has no `08`) |
+| Redmi Buds 6 Lite | Real pairs: redmi-buds-linux `PROTOCOL.md` L317-L319, Komimi `docs/PROTOCOL.md` L164-L167 | `00 01 05 06 0A`: Komimi L263-L267, list L676 | No | Read only: the list alone |
+| Redmi Buds 6 Play | None on the model | `00 01 05 06 07`: BL, OpenXia, redmi-buds-linux | OpenXia, redmi-buds-linux | All four, hold `01`-`05`: OpenXia, redmi-buds-linux |
+| Redmi Buds 6 Pro | Reports of a real pair, and the vendor app 1.38.0 (`docs/noise-strength.md` L29-L32); list L1168 | `00 01 05 06 0A`: BL L13, list L1213 | Read only: not in the list | Single and triple `01`-`05 08` (BL L67, L88; list L1222, L1242); double `01`-`05` (BL L78, list L1232) |
+| Redmi Buds 8 Lite | Read only: the list alone | Read only: BL calls `00` the standard preset, the list `15` | No | Taps `01`-`05 08`: BL L43-L66, list L1726-L1758 |
+| Redmi Buds 8 Pro | The official app's frame, and tried on a real pair (`ProtocolSelfTest.java` L56, `README.md` L17-L20) | `00 01 05 06 0A`: BL L13, list L1362; `05` in the official app's log (`ProtocolSelfTest.java` L46) | No | Single and triple `01`-`05 08` (BL L64, L85; list L1272, L1292); double `01`-`05` (BL L75, list L1282) |
+| Xiaomi OpenWear Pro | None on the model | Read only: this app has no name for the standard preset (`15`), so there would be no way back | No | Taps `01`-`05 08`: BL L35-L57, list L1459-L1494 |
+
+Touch and hold changes on the 6 Play only. On the others it offers the voice assistant, noise control and none, and the
+sources swap the first and the last.
 
 ## Never sent
 
@@ -77,12 +142,11 @@ model is read only.
 | :--- | :--- | :--- | :--- |
 | `03` | | Reboot | Restarts the earbuds |
 | `06` | | Disconnect | Drops the earbuds' link |
-| `08` | | Set target info | Switches noise control on a Redmi Buds 6 Lite, but only redmi-buds-linux shows it |
 | `09` | | Device run info | Its reply carries the earbuds' addresses, and the sources disagree on what it says |
 | `42` | | Find the earbuds | Rings them |
 | `E1` to `E7` | | Firmware update | Firmware |
 | `F2` | `0009` | Ring my buds | Rings them |
-| `F2` | `000B` | Change noise control | A Redmi Buds 6 Lite stores it and reads it back, but the sound does not change (redmi-buds-linux `PROTOCOL.md` L311-L360). BudsLink sends it |
+| `F2` | `000B` | Store the noise control mode and level | A Redmi Buds 6 Lite stores it and reads it back, but the sound does not change (redmi-buds-linux `PROTOCOL.md` L311-L360, Komimi `docs/PROTOCOL.md` L175-L177). BudsLink sends it; we send `08` |
 | `F2` | `0037` | Equalizer curve | The sources disagree on what config `0x37` is |
 | `F3` | `0027` | Serial number | The serial number is never read |
 
@@ -98,18 +162,31 @@ Anything else is refused because it is not on the list. Nothing is sent in reply
 | Settings reply (`04 F3`) | Status, then `len id value` records | OpenXia `feature-capture-findings.md` L58-L62 |
 | Setting report (`C7 F4`) | `len id value` | OpenXia `feature-capture-findings.md` L192-L193 |
 
-The model comes from the vendor and product id in the target info, in BudsLink's table. Earbuds whose ids are in no
+The model comes from the vendor and product id in the target info, in BudsLink's table completed with the vendor's
+lists. Earbuds whose ids are in no
 table show their batteries and nothing else. A level above 100 is an invalid value, and `FF` is "not reported", never
 0%.
 
-Which settings a model reads follows BudsLink's model files: noise control on the 3 Pro, 5 Pro, 6 Pro, 8 Lite and 8 Pro;
-the equalizer preset on the 5 Pro, 6 Pro, 6 Play, 8 Lite and 8 Pro; low latency on the 5 Pro, 6 Pro and 6 Play; the
-gestures on the 6 Play. Every other model reads battery and firmware only.
+Which settings a model reads follows BudsLink's model files and, for models without settings there, the vendor's list.
+A read changes nothing, so one source is enough for it. An unknown setting reads back as `00`, so a firmware without a
+setting of its list can show it as "off" or "standard".
+
+**Ids that differ from BudsLink.** The vendor's list and xiaomi-tws-models give `507F` and `5080` to the OpenWear and
+`50B8` to the OpenWear Pro; BudsLink has them the other way round. `5066` is in two of BudsLink's files; it is the
+Disney edition of the Xiaomi Buds 3 (xiaomi-tws-models `README.md` L44). `5034` (Redmi Buds 4, xiaomi-tws-models `README.md`
+L19), `50EB` (Xiaomi Buds 6) and `50F3` (Redmi Buds 8) are added.
+
+**Headphones.** The Redmi Headphones Neo and the Xiaomi Bone Conduction Headphones 2 are named, and their battery is
+"not supported": no source shows what a one-piece headphone puts in the three battery bytes.
+
+**No public source for settings.** These read battery and firmware only: Xiaomi FlipBuds Pro, Redmi AirDots 3 Pro, Redmi
+Buds 3, 6s, 7s, 8S and SE, Xiaomi Air SE and Air 5, Xiaomi Buds 3 Pro and 4, Redmi Clip Neo.
 
 ## What confirms a write
 
 | Setting | Confirmed by | Limits |
 | :--- | :--- | :--- |
+| Noise control | The same: after the acknowledgement of `08`, config `000B` reads back, or the earbuds report, the new mode within 5 s | We never write `000B`, so a new mode there is the earbuds' own doing (Komimi `docs/PROTOCOL.md` L164-L173). The old mode stays shown until then. Noise cancelling with one earbud worn is refused with status `09` on a Redmi Buds 3 Pro |
 | Equalizer preset, low latency, a gesture | After the acknowledgement, reading the setting back (`F3`) shows the new value, or the earbuds report it (`F4`), within 5 s | The acknowledgement alone confirms nothing: the earbuds acknowledge a change to a setting they do not have too, and an unknown setting reads back as `00` (redmi-buds-linux `PROTOCOL.md` L366-L370) |
 
 A read-back with the old value is asked again a second later, until the 5 s are up; the write is then not confirmed and
@@ -123,8 +200,12 @@ updates nobody asked for.
 
 - **Silence check.** None (rule H6): nobody has shown that idle earbuds of every model answer a request. Quiet earbuds
   stay connected.
-- **Models without a capture.** Only the 6 Play and the 6 Lite were seen by a second source. The other 30 models'
-  handshake and target info are BudsLink's alone. If some firmware answers differently, `dcx status` shows the
+- **Models without a capture.** Only the 3 Pro, 6 Lite, 6 Play, 6 Pro and 8 Pro were seen with a real pair. The other
+  models' handshake and target info are the family's. If some firmware answers differently, `dcx status` shows the
   handshake error or "not reported".
-- **Noise control changes.** Left out until a second source confirms how to switch it (`08` attribute 4 or `F2 000B`).
+- **Changes with one source.** Noise control, presets and gestures of the models that only read them (Redmi Buds 4,
+  4 Pro, 5, 6, 6 Active, 8, 8 Active; Xiaomi Buds 3, 3T Pro, 4 Pro, 5, 5 Pro, 6; OpenWear, Clip) are in the vendor's
+  list alone. A capture of the official app changing one of them would do.
+- **Not done yet.** Noise control levels, automatic noise cancelling, spatial audio, dual connection and automatic
+  answering are in several of the sources above. The app has no setting for them on these earbuds.
 - **One connection.** The earbuds accept one control connection. The Xiaomi Earbuds app must be closed.

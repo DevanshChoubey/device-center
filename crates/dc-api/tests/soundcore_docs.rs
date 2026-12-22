@@ -29,6 +29,12 @@ const BUDS_LINK: [SoundcoreModelId; 2] =
 /// The models 0.1.17 adds; every other one but `BUDS_LINK`'s is in the notes of 0.1.16.
 const NEW_IN_0_1_17: [&str; 3] = ["P31i", "R60i NC", "Sleep A30"];
 
+/// The models that were display only in 0.1.16 and take a setting since.
+const SETTINGS_SINCE_0_1_16: [&str; 2] = ["Liberty 4", "Life Q30 / Q30"];
+
+/// The models that were only recognised in 0.1.16 and are read since.
+const SHOWN_SINCE_0_1_16: [&str; 1] = ["Life Tune"];
+
 /// What this app does with a model, from the guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Tier {
@@ -122,7 +128,8 @@ fn device_rows() -> BTreeMap<&'static str, Vec<&'static str>> {
 }
 
 // our rule E2: nothing was tried on hardware, so every model is Untested with no firmware and no reporter. The expected
-// notes are the model table and the wire guard (`SOUNDCORE_MODELS`, `MODEL_SENDS`, `OFF_MODELS`).
+// notes are the model table and the wire guard (`SOUNDCORE_MODELS`, `MODEL_SENDS`, `OFF_MODELS`). The app's page draws
+// what `SoundcoreOffer` answers from the same guard (`dc-app` `view::brands::soundcore`, whose tests cover each tier).
 #[test]
 fn devices_md_has_one_true_row_per_model() {
     let rows = device_rows();
@@ -138,9 +145,11 @@ fn devices_md_has_one_true_row_per_model() {
         assert_eq!(&c[3..8], ["🟡", "🟡", "🟡", "", ""], "{}", m.name);
         let mut note = String::from("not tested on hardware; ");
         note.push_str(match tier(m) {
-            Tier::Full => "settings in `dcx`, not in the app",
-            Tier::Partly => "some settings in `dcx`, not in the app",
-            Tier::Shown => "display only: `dcx` shows what it reports and changes nothing",
+            Tier::Full => "settings in the app (G131) and `dcx`",
+            Tier::Partly => "some settings in the app (G131) and `dcx`",
+            Tier::Shown => {
+                "display only: the app and `dcx` show what it reports and change nothing"
+            }
             Tier::Recognised if model_off(m).is_some() => {
                 "recognised only, nothing is read: it uses a newer protocol"
             }
@@ -186,7 +195,7 @@ fn the_text_counts_what_the_table_has() {
         .expect("the brand row");
     for want in [
         format!("{total} models"),
-        format!("**Settings in `dcx`:** {}", list(&full)),
+        format!("**Settings in the app and `dcx`:** {}", list(&full)),
         format!("some settings of the {}", list(&partly)),
         format!("**Display only** ({}): {}.", shown.len(), list(&shown)),
         format!("**Recognised only, sent nothing** ({})", recognised.len()),
@@ -267,15 +276,24 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         assert!(added.contains(name), "CHANGELOG 0.1.17: {name}");
     }
 
+    for name in SETTINGS_SINCE_0_1_16 {
+        assert!(partly.contains(&name), "{name} takes a setting");
+    }
+    for name in SHOWN_SINCE_0_1_16 {
+        assert!(shown.contains(&name), "{name} is read");
+    }
     let changelog = section("0.1.16");
     let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len() - NEW_IN_0_1_17.len();
     for want in [
         format!("{new} more Soundcore earbuds and headphones"),
-        format!("{} are display only", shown.len()),
+        format!(
+            "{} are display only",
+            shown.len() + SETTINGS_SINCE_0_1_16.len() - SHOWN_SINCE_0_1_16.len()
+        ),
         // without the Liberty 5 Pro, which 0.1.15 recognises already
         format!(
             "The other {} are only recognised",
-            recognised.len() - turned_off() - NEW_IN_0_1_17.len()
+            recognised.len() + SHOWN_SINCE_0_1_16.len() - turned_off() - NEW_IN_0_1_17.len()
         ),
         "Nine of them may never be recognised".to_owned(),
     ] {

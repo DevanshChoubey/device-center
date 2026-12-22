@@ -29,9 +29,11 @@ use std::time::Duration;
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::bitmap::{Capabilities, DUAL_HOSTS};
 use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
-use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
+use dc_protocol::oppo::guard::{NOT_CONFIRMED, set_eq_preset, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel};
+use dc_protocol::oppo::models::{
+    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel, SPEAKER_NOT_SUPPORTED,
+};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -82,18 +84,22 @@ const CUSTOM_EQ: &str = "custom equalizer";
 
 /// Why the hold of a model whose hold cycles noise control is not changed: which modes it cycles is
 /// another command, not sent.
-const HOLD_CYCLES: &str =
-    "this hold cycles noise control; which modes it cycles is not ported yet, so it is only read";
+const HOLD_CYCLES: &str = "this hold cycles noise control; changing which modes it cycles is not supported yet, so it is only read";
 /// Why voice assistant is never written: the sources disagree on its byte (`03` in the capture and
 /// the maker's table, `04` in BudsLink), and a disputed byte is never written.
 const VOICE_ASSISTANT_DISPUTED: &str =
-    "the sources disagree on which value sets the voice assistant, so this app only reads it";
+    "not confirmed on this model yet, so Device Center does not set it";
 /// Why a gesture is not changed while the gesture table has not been read on this link: the write
 /// takes its buttons from it.
 const NO_TABLE: &str = "gestures";
 
 /// The range the bass level is written in (`setBassLevel` always sends -5 and 5, :633-634).
 const BASS_RANGE: std::ops::RangeInclusive<i8> = -5..=5;
+/// Why the bass level is not changed where the earbuds report another range: the write carries the
+/// range, and the makers' apps send the one the earbuds reported (Sony-Sound-Studio
+/// `docs/research/bass-controls.md` L34-36, c089ec8).
+const OTHER_BASS_RANGE: &str =
+    "these earbuds report another bass range, so Device Center only shows the bass level";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -124,19 +130,15 @@ fn usable<'a, T>(
     }
 }
 
-/// Whether dynamic bass is confirmed on, as the device last reported it.
+/// Whether dynamic bass is on, as the device last reported it: a change of it that was not
+/// confirmed does not take that away.
 fn dynamic_bass_on(current: &OppoReadings) -> Result<(), ApiError> {
-    match usable(&current.dynamic_bass, DYNAMIC_BASS)? {
-        WriteState::Confirmed(true) => Ok(()),
-        WriteState::Confirmed(false) => Err(ApiError::NotSupported {
+    if *usable(&current.dynamic_bass, DYNAMIC_BASS)?.shown() {
+        Ok(())
+    } else {
+        Err(ApiError::NotSupported {
             reason: BASS_NEEDS_DYNAMIC,
-        }),
-        // A write that did not get its confirmation says nothing about the value.
-        WriteState::NotConfirmed { .. } | WriteState::Pending { .. } => {
-            Err(ApiError::StateUnknown {
-                feature: DYNAMIC_BASS,
-            })
-        }
+        })
     }
 }
 
@@ -214,7 +216,7 @@ pub(crate) fn request_for(
             let id = model.preset_id(preset).ok_or(ApiError::InvalidValue {
                 what: "equalizer preset",
             })?;
-            let request = Request::SetEqPreset(id);
+            let request = set_eq_preset(model, id);
             allowed(model, &request, link)?;
             usable(&current.eq_preset, EQUALIZER)?;
             Ok(request)
@@ -412,9 +414,8 @@ trait Slot {
     fn is_pending(&self) -> bool;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// The write ends without its value: what the device reported since is shown as such, or with no
-    /// report the write is not confirmed.
-    fn end(&mut self, reported: bool);
+    /// The write ends without its value: not confirmed, beside what the device last reported.
+    fn time_out(&mut self);
 }
 
 struct Target<'a, T> {
@@ -458,16 +459,8 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
         )
     }
 
-    fn end(&mut self, reported: bool) {
-        match &mut *self.reading {
-            Reading::Value {
-                value: value @ WriteState::Pending { .. },
-                ..
-            } if reported => *value = WriteState::Confirmed(value.shown().clone()),
-            Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                update(self.reading, time_out);
-            }
-        }
+    fn time_out(&mut self) {
+        update(self.reading, time_out);
     }
 }
 
@@ -491,7 +484,7 @@ impl Slot for NeverWritten {
         false
     }
 
-    fn end(&mut self, _reported: bool) {}
+    fn time_out(&mut self) {}
 }
 
 /// The reading `setting` writes.
@@ -561,25 +554,22 @@ impl Session {
         self.refused = None;
         self.exchange(request, ACK_WAIT).await?;
         if let Some(status) = self.refused.take() {
-            self.conclude(
-                false,
-                Some(ApiError::Refused {
-                    reason: refusal(setting, status),
-                }),
-            );
+            self.conclude(Some(ApiError::Refused {
+                reason: refusal(setting, status),
+            }));
             return Ok(());
         }
-        let mut reported = false;
         while let Some(back) = read_back(setting, model)
             && !self.settled()
             && Instant::now() < due
         {
             let left = due.saturating_duration_since(Instant::now());
-            reported |= self.ask(back, left).await?;
+            self.ask(back, left).await?;
             let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
-            self.pump_until(again.min(due), Self::settled).await?;
+            self.pump_until(again.min(due), |s| s.settled() || s.stop_held().is_some())
+                .await?;
         }
-        self.conclude(reported, None);
+        self.conclude(None);
         // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
         // read again where this link reads it (bit 29), after the write is answered.
         if let OppoSetting::Switch(Feature::DualConnection, _) = setting
@@ -593,8 +583,8 @@ impl Session {
     /// Find my earbuds: refused before any byte where it may not be sent, else sent once. Only the
     /// earbuds' acknowledgement with status 0 confirms it; another status refuses it; no answer, or
     /// one with no status byte, leaves it not confirmed. Nothing is sent again and no reading
-    /// changes.
-    async fn find(
+    /// changes; the snapshot says what is known of the sound ([`super::find`]).
+    pub(super) async fn find(
         &mut self,
         action: FindAction,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -609,7 +599,9 @@ impl Session {
         };
         self.refused = None;
         self.ack_status = None;
-        let answered = self.exchange(request, ACK_WAIT).await?;
+        let before = self.sound_asked(action);
+        // A write that settles meanwhile does not end this wait.
+        let answered = self.exchange_until(request, ACK_WAIT, |_| false).await?;
         self.refused = None;
         let outcome = match self.ack_status.take().filter(|_| answered) {
             Some(0) => Ok(WriteOutcome::Confirmed),
@@ -619,19 +611,15 @@ impl Session {
             None => Ok(WriteOutcome::NotConfirmed),
         };
         debug!(?outcome, "find finished");
+        self.sound_answered(action, before, &outcome);
         let _ = reply.send(outcome);
         Ok(())
     }
 
     /// The request of find my earbuds, checked as [`Self::begin`] checks a write; nothing is marked.
-    fn find_request(&self, setting: OppoSetting) -> Result<Request, ApiError> {
+    pub(super) fn find_request(&self, setting: OppoSetting) -> Result<Request, ApiError> {
         let Some(model) = self.model else {
-            return Err(match self.identity {
-                Identity::NotInTable => ApiError::NotSupported {
-                    reason: NOT_IN_TABLE,
-                },
-                Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
-            });
+            return Err(self.no_model());
         };
         let state = self.state.borrow();
         let Some(o) = state.oppo.as_ref() else {
@@ -640,6 +628,19 @@ impl Session {
             });
         };
         request_for(setting, model, o, self.caps.as_ref(), None)
+    }
+
+    /// Why nothing is changed while no model of the table is known.
+    fn no_model(&self) -> ApiError {
+        match self.identity {
+            Identity::NotInTable => ApiError::NotSupported {
+                reason: match crate::oppo::speaker_of(&self.state.borrow()) {
+                    Some(_) => SPEAKER_NOT_SUPPORTED,
+                    None => NOT_IN_TABLE,
+                },
+            },
+            Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
+        }
     }
 
     /// The OPPO setting inside `setting`; another brand's is refused.
@@ -660,6 +661,10 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Vivo(_)
+            | Setting::Jbl(_)
+            | Setting::Huawei(_)
+            | Setting::Jabra(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,
@@ -667,6 +672,7 @@ impl Session {
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -684,12 +690,7 @@ impl Session {
     /// Checks the setting and, if it can be written, marks it pending, in one step.
     fn begin(&self, setting: OppoSetting) -> Result<(&'static OppoModel, Request), ApiError> {
         let Some(model) = self.model else {
-            return Err(match self.identity {
-                Identity::NotInTable => ApiError::NotSupported {
-                    reason: NOT_IN_TABLE,
-                },
-                Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
-            });
+            return Err(self.no_model());
         };
         let now = self.clock.now();
         let mut result = Err(ApiError::StateUnknown {
@@ -702,6 +703,7 @@ impl Session {
             let table = self.table.as_deref();
             result =
                 request_for(setting, model, o, self.caps.as_ref(), table).and_then(|request| {
+                    self.bass_range_fits(&request)?;
                     slot(o, setting).start(now)?;
                     Ok((model, request))
                 });
@@ -709,6 +711,22 @@ impl Session {
         });
         debug!(ok = result.is_ok(), "write requested");
         result
+    }
+
+    /// Refuses a bass write whose range is not the one the earbuds reported on this link.
+    fn bass_range_fits(&self, request: &Request) -> Result<(), ApiError> {
+        if !matches!(request, Request::SetBassLevel(_)) {
+            return Ok(());
+        }
+        match self.bass_range {
+            Some((min, max)) if (min..=max) == BASS_RANGE => Ok(()),
+            Some(_) => Err(ApiError::NotSupported {
+                reason: OTHER_BASS_RANGE,
+            }),
+            None => Err(ApiError::StateUnknown {
+                feature: BASS_LEVEL,
+            }),
+        }
     }
 
     /// Whether the write in flight no longer waits: the device reported its value, or one that
@@ -728,9 +746,8 @@ impl Session {
         settled
     }
 
-    /// Answers the write in flight. `reported` says whether the device answered the read-back; `refused`
-    /// is its refusal.
-    fn conclude(&mut self, reported: bool, refused: Option<ApiError>) {
+    /// Answers the write in flight. `refused` is the device's refusal.
+    fn conclude(&mut self, refused: Option<ApiError>) {
         let Some(write) = self.write.take() else {
             return;
         };
@@ -739,7 +756,7 @@ impl Session {
             if let Some(o) = s.oppo.as_mut() {
                 let mut slot = slot(o, write.setting);
                 confirmed = slot.is_confirmed();
-                slot.end(reported);
+                slot.time_out();
             }
         });
         let outcome = match refused {

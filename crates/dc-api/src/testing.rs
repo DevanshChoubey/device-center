@@ -19,7 +19,14 @@
 //!   earbuds then report their own ids). `Pixel Buds`
 //!   presents the device with the Maestro service UUID only, and no modalias. `Edifier earbuds`
 //!   presents the device with Edifier's serial service UUID alone; its link is a GATT one on the
-//!   earbuds' second LE address. Without `model` it advertises no Sony UUID and is listed as not
+//!   earbuds' second LE address. An Edifier model name such as `W820NB` presents it the same way,
+//!   and the device's name then names the model.
+//!   A JBL model name such as `JBL Live 770NC` presents the device with
+//!   that name (unless `name` gives another) and no service; its link is a GATT one as well.
+//!   A Huawei or Honor model name such as `HUAWEI FreeBuds 5` presents
+//!   the device with the SPP UUID alone; the `name` must be that name too, since it decides the
+//!   model. A Jabra model name such as `Jabra Elite 8 Active` presents the device the same way.
+//!   Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
 //!   `gfps` advertises the Google Fast Pair message stream UUID and no model (a `model` header
@@ -48,14 +55,18 @@ use dc_core::Clock;
 use dc_protocol::airpods::models::{AIRPODS_MODELS, AIRPODS_UUID};
 use dc_protocol::bose::models::BOSE_MODELS;
 use dc_protocol::cambridge::models::{MODEL as CAMBRIDGE_MODEL, QUALCOMM_UUIDS};
+use dc_protocol::edifier::catalog::MODELS as EDIFIER_MODELS;
 use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::galaxy::models::match_galaxy;
+use dc_protocol::huawei::models::model_by_name as model_by_huawei_name;
+use dc_protocol::jbl::models::JBL_MODELS;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
-use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
-use dc_protocol::oppo::models::{FAMILY_LABEL, all_models};
+use dc_protocol::nothing::models::{EXTRA_MODELS, NOTHING_MODELS, NOTHING_UUID};
+use dc_protocol::oppo::models::{FAMILY_LABEL, SPEAKERS, all_models};
 use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::SOUNDCORE_MODELS;
+use dc_protocol::vivo::models::{VIVO_MODELS, VIVO_UUID};
 use dc_protocol::xiaomi::frame::decode_frame;
 use dc_protocol::xiaomi::messages::{OP_CHALLENGE, PHONE_REQUEST};
 use dc_protocol::xiaomi::models::{XIAOMI_MODELS, XIAOMI_UUID};
@@ -103,8 +114,8 @@ pub enum ReplayError {
     /// The `address` header is not an address.
     #[error("the fixture's address header is not of the form 02:00:00:00:00:01")]
     BadAddress,
-    /// The `model` header names no model in the table, or one without a modalias prefix.
-    #[error("the fixture's model `{0}` is not in the model table or has no modalias prefix")]
+    /// The `model` header names no model in the table.
+    #[error("the fixture's model `{0}` is not in the model table")]
     UnknownModel(String),
     /// Two fixtures replay the same address.
     #[error("two fixtures use the same address")]
@@ -120,6 +131,25 @@ pub enum ReplayError {
         /// What it said.
         value: String,
     },
+}
+
+/// A Nothing or CMF device that was never read, of the model with the id it reports (`0xB171`):
+/// the features and choices of that model, and no value. `None` for an id no model has. For tests
+/// of a front end over every model.
+#[must_use]
+pub fn nothing_snapshot(name: &str, model_id: u16) -> Option<crate::DeviceSnapshot> {
+    let model = dc_protocol::nothing::models::model_by_id(model_id)?;
+    let mut s = crate::DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([7; 16]),
+        Some(name.to_owned()),
+        None,
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Nothing);
+    s.settings = crate::SettingsSupport::CliOnly;
+    crate::nothing::apply(&mut s, Some(model), &dc_core::ReadError::NotConnected);
+    crate::nothing::set_identity(&mut s, model);
+    Some(s)
 }
 
 /// A transport replaying one fixture as one paired device.
@@ -285,7 +315,14 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         .header_value("address")
         .ok_or(ReplayError::MissingHeader("address"))?;
     let addr = BtAddr::parse(addr).ok_or(ReplayError::BadAddress)?;
-    let name = fixture.header_value("name").map(str::to_owned);
+    let name = fixture
+        .header_value("name")
+        .or_else(|| {
+            // JBL models are recognised by their name.
+            let model = fixture.header_value("model")?;
+            JBL_MODELS.iter().map(|m| m.name).find(|n| *n == model)
+        })
+        .map(str::to_owned);
     let service = match fixture.header_value(PROTOCOL_HEADER) {
         None => SONY_V1_UUID,
         Some(PROTOCOL_V2) => SONY_V2_UUID,
@@ -304,26 +341,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 "protocol gfps takes no model header".to_owned(),
             ));
         }
-        Some(model) => {
-            if let Some(uuids) = uuids_alone(model) {
-                (uuids, None)
-            } else if model == PIXEL_MODEL {
-                (vec![GOOGLE_MAESTRO_UUID], None)
-            } else if NOTHING_MODELS.iter().any(|m| m.name == model) {
-                (vec![NOTHING_UUID], None)
-            } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
-                (vec![SPP_UUID, m.vendor_uuid()], None)
-            } else if let Some((uuids, modalias)) = by_product_id(model) {
-                (uuids, Some(modalias))
-            } else {
-                let prefix = SONY_MODELS
-                    .iter()
-                    .find(|m| m.name == model)
-                    .and_then(|m| m.modalias_prefix)
-                    .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
-                (vec![service], Some(format!("bluetooth:{prefix}")))
-            }
-        }
+        Some(model) => services_of(model, service)?,
         None => (Vec::new(), None),
     };
     if let Some(m) = fixture.header_value("modalias") {
@@ -361,6 +379,38 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
     })
 }
 
+/// The services and modalias a fixture's model is recognised by; `service` is the one of a Sony.
+fn services_of(
+    model: &str,
+    service: Uuid128,
+) -> Result<(Vec<Uuid128>, Option<String>), ReplayError> {
+    if let Some(uuids) = uuids_alone(model) {
+        Ok((uuids, None))
+    } else if model == PIXEL_MODEL {
+        Ok((vec![GOOGLE_MAESTRO_UUID], None))
+    } else if NOTHING_MODELS
+        .iter()
+        .chain(&EXTRA_MODELS)
+        .any(|m| m.name == model)
+    {
+        Ok((vec![NOTHING_UUID], None))
+    } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
+        Ok((vec![SPP_UUID, m.vendor_uuid()], None))
+    } else if let Some((uuids, modalias)) = by_product_id(model) {
+        Ok((uuids, Some(modalias)))
+    } else {
+        let entry = SONY_MODELS
+            .iter()
+            .find(|m| m.name == model)
+            .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
+        // A model without a known product id is recognised by the device's name, so its fixture
+        // names the device after it. The table still asks for a modalias: product 0000 is no
+        // model's.
+        let prefix = entry.modalias_prefix.unwrap_or("v054Cp0000");
+        Ok((vec![service], Some(format!("bluetooth:{prefix}"))))
+    }
+}
+
 /// The services and modalias of a model recognised by the product id in its modalias.
 fn by_product_id(model: &str) -> Option<(Vec<Uuid128>, String)> {
     if let Some(m) = AIRPODS_MODELS.iter().find(|m| m.name == model) {
@@ -386,7 +436,18 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(cambridge)
         .or_else(|| xiaomi_uuids(model))
         .or_else(|| sennheiser_uuids(model))
-        .or_else(|| (model == crate::edifier::FAMILY_LABEL).then(|| vec![EDIFIER_UUID]))
+        .or_else(|| vivo_uuids(model))
+        .or_else(|| JBL_MODELS.iter().any(|m| m.name == model).then(Vec::new))
+        .or_else(|| model_by_huawei_name(model).map(|_| vec![SPP_UUID]))
+        // The name decides for a Jabra device: a fixture's `name` header has to be the model's.
+        .or_else(|| crate::jabra::model_by_name(model).map(|_| vec![SPP_UUID]))
+        .or_else(|| edifier_uuids(model))
+}
+
+/// Edifier devices are recognised by their serial service; the name then gives the model.
+fn edifier_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    let known = EDIFIER_MODELS.iter().any(|m| m.name == model);
+    (model == crate::edifier::FAMILY_LABEL || known).then(|| vec![EDIFIER_UUID])
 }
 
 /// Sennheiser devices are recognised by their service alone; the model is read from the model id
@@ -394,6 +455,15 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
 fn sennheiser_uuids(model: &str) -> Option<Vec<Uuid128>> {
     let known = SENNHEISER_MODELS.iter().any(|m| m.name == model);
     (model == crate::sennheiser::FAMILY_LABEL || known).then(|| vec![SENNHEISER_UUID])
+}
+
+/// vivo and iQOO earbuds are recognised by their service and name, so a fixture's `name` header must
+/// be the model name.
+fn vivo_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    VIVO_MODELS
+        .iter()
+        .any(|m| m.name == model)
+        .then(|| vec![VIVO_UUID])
 }
 
 /// Xiaomi and Redmi earbuds are recognised by their service alone; the model is read from the ids
@@ -424,7 +494,10 @@ pub fn replay_challenge(fixture_text: &str) -> Option<[u8; 16]> {
 /// An OPPO-family device is recognised by its service alone; the model is read from the product id
 /// the fixture replays.
 fn oppo_uuids(model: &str) -> Option<Vec<Uuid128>> {
-    (model == FAMILY_LABEL || all_models().any(|m| m.label() == model)).then(|| vec![OPPO_UUID])
+    (model == FAMILY_LABEL
+        || all_models().any(|m| m.label() == model)
+        || SPEAKERS.iter().any(|s| s.label == model))
+    .then(|| vec![OPPO_UUID])
 }
 
 fn header_millis(
@@ -761,11 +834,14 @@ pub use dc_transport::{BtAddr, PairedDevice};
 
 #[cfg(feature = "fake-radio")]
 mod radio;
+mod soundcore;
+
 #[cfg(feature = "fake-radio")]
 pub use radio::{
     AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
     ScanEvent, radio,
 };
+pub use soundcore::soundcore_state;
 
 /// What a [`relay`] does to the pairing's events and to the paired-device list.
 #[cfg(feature = "fake-radio")]

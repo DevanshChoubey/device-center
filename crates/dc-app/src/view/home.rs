@@ -7,7 +7,7 @@ use egui::Color32;
 
 use super::device::{
     BatteryView, FreshKind, FreshLine, LinkView, Scope, batteries, display_name, fresh_line,
-    link_is_connected, link_view, link_view_for, settings_in_app,
+    generic_pages, link_is_connected, link_view, link_view_for,
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::labels::mode_label;
@@ -265,6 +265,18 @@ impl HomeView {
         self
     }
 
+    /// The note of each card whose earbuds may ring after a stop that could not be sent
+    /// (`AppCore::find_note`), in place of what the snapshot alone says.
+    #[must_use]
+    pub fn with_find_notes(mut self, note: impl Fn(DeviceId) -> Option<&'static str>) -> Self {
+        for card in &mut self.connected {
+            if let Some(note) = note(card.id) {
+                note.clone_into(&mut card.mode_line);
+            }
+        }
+        self
+    }
+
     /// The same page with each card's connect or disconnect asked for here (`request`). A card
     /// waiting for its connect draws a short "Reconnecting…" and no old batteries; one whose
     /// connect failed says "Could not connect" (design/mock/index.html `freshness` and `mini`,
@@ -509,14 +521,14 @@ pub(super) fn tone(family: ToneFamily, position: usize, live: bool) -> Color32 {
 /// - A reading in error: the error's message (G8). A device that is not connected says that in
 ///   its freshness line, so its line is empty.
 pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
-    // A Galaxy device is answered before `settings_in_app`: its screens draw the settings, and a
+    // A Galaxy device is answered before `generic_pages`: its screens draw the settings, and a
     // Sony v2 card keeps its empty line (no mock draws its mode).
     if is_galaxy(snapshot) {
         return galaxy_home::mode_line(snapshot);
     }
     // The app has no mode control for this model, and `listening` holds a reason written for the
     // generic snapshot, not a fact the card should state.
-    if !settings_in_app(snapshot) {
+    if !generic_pages(snapshot) {
         return String::new();
     }
     match &snapshot.listening {
@@ -829,8 +841,9 @@ mod tests {
         // the non-zero parts, "never 0 not connected". Replaces design/mock/index.html:598 of
         // commit 2428585 (`${live.length} connected · ${off.length} not connected`).
         assert_eq!(home(&[studio_cans(72)], &now()).head, "1 connected");
+        let devices = vec![studio_cans(72), commute_buds(), gym_buds()];
         assert_eq!(
-            home(&[studio_cans(72), commute_buds(), gym_buds()], &now()).head,
+            home(&devices, &now()).head,
             "2 connected \u{b7} 1 not connected"
         );
     }
@@ -1221,7 +1234,8 @@ mod tests {
     #[test]
     fn card_lines() {
         // derived-doc: design/mock/index.html:589, commit 2428585 (mode name), :539/:542/:544 (short freshness).
-        let h = home(&[studio_cans(72), lost(commute_buds()), gym_buds()], &now());
+        let devices = vec![studio_cans(72), lost(commute_buds()), gym_buds()];
+        let h = home(&devices, &now());
         assert_eq!(h.connected[0].mode_line, "Noise Cancelling");
         assert_eq!(h.connected[0].fresh.text, "Connected");
         // The last known mode of a device that dropped is shown on a grey card.

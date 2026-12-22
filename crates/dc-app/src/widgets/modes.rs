@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use dc_api::ListeningMode;
 use egui::{
-    Align, Color32, CursorIcon, Galley, Layout, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder,
-    WidgetInfo, WidgetType, pos2, text::LayoutJob, vec2,
+    Align, Color32, CursorIcon, Galley, Layout, Pos2, Rect, Response, Sense, Shape, Stroke, Ui,
+    UiBuilder, WidgetInfo, WidgetType, pos2, text::LayoutJob, vec2,
 };
 
 use super::button::btn_small_inked;
@@ -93,15 +93,17 @@ fn short_label(mode: ListeningMode) -> &'static str {
 
 /// The strip's label when it has four modes or more (mock `modesBlock`: `short`, design/mock/
 /// index.html:859, UX review P0-7): the long names drop to "Wind" and "Ambient"; the full name
-/// stays in the tooltip, the accessible name and the status line.
+/// stays in the tooltip, the accessible name and the status line. Any other face has the short
+/// label it was given.
 fn strip_label(button: &ModeButton, many: bool) -> &str {
-    if !many || button.face != Face::Mode {
+    if !many {
         return button.label;
     }
-    match button.mode {
-        ListeningMode::Wind => "Wind",
-        ListeningMode::Ambient => "Ambient",
-        ListeningMode::NoiseCancelling | ListeningMode::Off => button.label,
+    match (button.face, button.mode) {
+        (Face::Mode, ListeningMode::Wind) => "Wind",
+        (Face::Mode, ListeningMode::Ambient) => "Ambient",
+        (Face::Mode, ListeningMode::NoiseCancelling | ListeningMode::Off)
+        | (Face::Kept | Face::Adaptive, _) => button.short.unwrap_or(button.label),
     }
 }
 
@@ -181,6 +183,35 @@ pub fn modes_galaxy(
     modes_in(ui, block, name, (tone, false, true), svgs, pal)
 }
 
+/// What [`modes_kit`] reports in one frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StripOutcome {
+    /// Nothing to send.
+    None,
+    /// The segment at this place was clicked.
+    Pick(usize),
+    /// "Try again" was clicked.
+    TryAgain,
+}
+
+/// As [`modes_galaxy`], for a strip whose segments are not all listening modes: a click names the
+/// segment by its place. The ambient controls are not drawn.
+pub fn modes_kit(
+    ui: &mut Ui,
+    block: &ModeBlock,
+    name: &str,
+    tone: Color32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> StripOutcome {
+    let busy = write_in_flight(block);
+    let picked = segments(ui, block, (tone, false, true), busy, svgs, pal);
+    if status(ui, block, name, pal) {
+        return StripOutcome::TryAgain;
+    }
+    picked.map_or(StripOutcome::None, StripOutcome::Pick)
+}
+
 /// [`modes`] and [`modes_galaxy`]: `(tone, compact, galaxy)`.
 fn modes_in(
     ui: &mut Ui,
@@ -192,8 +223,10 @@ fn modes_in(
 ) -> ModesOutcome {
     let busy = write_in_flight(block);
     let mut outcome = ModesOutcome::None;
-    if let Some(mode) = segments(ui, block, (tone, compact, galaxy), busy, svgs, pal) {
-        outcome = ModesOutcome::Pick(mode);
+    if let Some(button) = segments(ui, block, (tone, compact, galaxy), busy, svgs, pal)
+        .and_then(|i| block.buttons.get(i))
+    {
+        outcome = ModesOutcome::Pick(button.mode);
     }
     if compact {
         return outcome;
@@ -353,7 +386,7 @@ fn allocate_pill(ui: &mut Ui, height: f32, compact: bool, pal: &Palette) -> Rect
     pill
 }
 
-/// The pill of segments. Returns the mode picked, if a click is allowed to send one.
+/// The pill of segments. Returns the place of the one picked, if a click is allowed to send one.
 fn segments(
     ui: &mut Ui,
     block: &ModeBlock,
@@ -361,7 +394,7 @@ fn segments(
     busy: bool,
     svgs: &mut Svgs,
     pal: &Palette,
-) -> Option<ListeningMode> {
+) -> Option<usize> {
     let (mut form, pad, gap) = pill_form(compact);
     form.galaxy = galaxy;
     // `.tray .modes.many .mode svg { display: none }`: four modes or more drop the icons.
@@ -400,15 +433,17 @@ fn segments(
                 button.label,
             )
         });
-        let hovered = response.hovered() && button.enabled;
+        // The one that is on has nothing to send: full strength, and no hover, pointer or click.
+        let clickable = button.enabled && !button.on;
+        let hovered = response.hovered() && clickable;
         paint_segment(ui, svgs, rect, button, (label, &form), tone, hovered, pal);
         // The full name, as the mock's `title`, for the short label.
         let response = response.on_hover_text(button.label);
-        if button.enabled {
+        if clickable {
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
-        if response.clicked() && button.enabled && !busy && !button.on {
-            picked = Some(button.mode);
+        if response.clicked() && clickable && !busy {
+            picked = Some(index);
         }
     }
     picked
@@ -526,15 +561,41 @@ fn label_galley(ui: &Ui, label: &str, spec: TextSpec, color: Color32, room: f32)
 
 /// The status line under the pill. Returns whether "Try again" was clicked.
 fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
-    let ink = if block.status_is_error() {
-        pal.red_text
-    } else {
-        pal.text_2a
-    };
     let retry = matches!(
         block.status,
         ModeStatus::Failed { .. } | ModeStatus::Line { failed: true, .. }
     );
+    let line = ModeStatusLine {
+        text: &block.status_text(name),
+        error: block.status_is_error(),
+        retry: retry.then_some(block.retry_enabled),
+    };
+    mode_status_line(ui, &line, pal).1
+}
+
+/// A line under a strip of segments (`.mode-status`).
+#[derive(Clone, Copy, Debug)]
+pub struct ModeStatusLine<'a> {
+    /// The words.
+    pub text: &'a str,
+    /// An error: the words are red (`.mode-status.err`).
+    pub error: bool,
+    /// Whether "Try again" is drawn after the words, and whether it can be clicked.
+    pub retry: Option<bool>,
+}
+
+/// Draws a [`ModeStatusLine`]. Returns the line's response and whether "Try again" was clicked.
+pub(crate) fn mode_status_line(
+    ui: &mut Ui,
+    line: &ModeStatusLine<'_>,
+    pal: &Palette,
+) -> (Response, bool) {
+    let ink = if line.error {
+        pal.red_text
+    } else {
+        pal.text_2a
+    };
+    let retry = line.retry.is_some();
     let retry_width = if retry {
         galley(ui, "Try again", BTN_SMALL, pal.text, f32::INFINITY)
             .size()
@@ -550,7 +611,7 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
     } else {
         room
     };
-    let text = galley(ui, &block.status_text(name), MODE_STATUS, ink, text_room);
+    let text = galley(ui, line.text, MODE_STATUS, ink, text_room);
     let content = text
         .size()
         .y
@@ -559,15 +620,15 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
     // border-box }` (design/mock/index.html:63, :271): the minimum includes the padding.
     let total = (content + MODE_STATUS_PAD_BOTTOM).max(MODE_STATUS_MIN_HEIGHT);
     let content = total - MODE_STATUS_PAD_BOTTOM;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
     let center_y = rect.top() + content / 2.0;
     let left = rect.left() + MODE_STATUS_PAD_X;
     let text_width = text.size().x;
     ui.painter()
         .galley(pos2(left, center_y - text.size().y / 2.0), text, ink);
-    if !retry {
-        return false;
-    }
+    let Some(enabled) = line.retry else {
+        return (response, false);
+    };
     let button = Rect::from_min_size(
         pos2(
             left + text_width + MODE_STATUS_GAP,
@@ -575,10 +636,12 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
         ),
         vec2(retry_width, BTN_SMALL_HEIGHT),
     );
-    ui.scope_builder(UiBuilder::new().max_rect(button), |ui| {
-        btn_small_inked(ui, "Try again", ink, block.retry_enabled, pal).clicked()
-    })
-    .inner
+    let clicked = ui
+        .scope_builder(UiBuilder::new().max_rect(button), |ui| {
+            btn_small_inked(ui, "Try again", ink, enabled, pal).clicked()
+        })
+        .inner;
+    (response, clicked)
 }
 
 /// The ambient level row: the label, the slider, the value. Returns the slider's outcome.

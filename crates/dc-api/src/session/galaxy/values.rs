@@ -11,6 +11,8 @@
 //! - A byte outside the field's allowed values is `Error(InvalidValue)`, never clamped.
 //! - A bud at level 0, or a case at 0 or above 100, is `Error(NotReported)` (upstream treats
 //!   both as disconnected, `_processBattery`). A bud above 100 is `Error(InvalidValue)`.
+//! - A case at 0 in a 0x61 is that message not knowing the case: a level already read on this link
+//!   stays, with the time it was read (rule A2). See [`case_known`].
 //! - A field the model's status message does not carry (`Field::NotInLayout`) is `Unsupported`
 //!   with [`NOT_IN_LAYOUT`], which does not blame the firmware; it never replaces a value a push
 //!   delivered, and a write waiting on it is left to its own window.
@@ -210,6 +212,20 @@ fn set_batteries(
     }
 }
 
+/// Whether the case has a level read on this link: a `Stale` one is from the link before.
+fn case_known(s: &DeviceSnapshot) -> bool {
+    s.battery.iter().any(|p| {
+        p.part == Part::Case
+            && matches!(
+                p.reading,
+                Reading::Value {
+                    freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                    ..
+                }
+            )
+    })
+}
+
 /// An extended status: every reading it carries. `freshness` says whether it answered our 0x61
 /// (`Snapshot`) or the device pushed it (`Live`).
 #[expect(
@@ -243,15 +259,24 @@ pub(super) fn apply_extended(
         one_earbud,
         ambient_custom,
         sidetone,
+        low_latency,
         charging,
     } = *status;
     let charging = ChargingOf::of_field(charging);
+    // observed: hmarquez-solutions/omarchy-buds 74fde21, buds4pro-capture-2.log: a Buds4 Pro pushes
+    // case 100 in a 0x60 and 14 s later 0 in a 0x61. A Buds3 Pro owner reports the same
+    // (jcarmog/galaxybook-settings 277defa, PLAN.md:75).
+    let case = if matches!(case, Field::Present(0)) && case_known(s) {
+        None
+    } else {
+        Some(battery_field(case, charging.case(), freshness, case_level))
+    };
     set_batteries(
         s,
         model,
         battery_field(left, charging.left(), freshness, bud_level),
         battery_field(right, charging.right(), freshness, bud_level),
-        Some(battery_field(case, charging.case(), freshness, case_level)),
+        case,
     );
     // The device answers, but firmware comes only from a 0x68 push or the reply to the 0x26 we
     // send after the first status: until one arrives it was not reported, which is not "no reply"
@@ -382,6 +407,14 @@ pub(super) fn apply_extended(
         has.ambient_custom,
         ambient_custom,
         "custom ambient sound",
+        freshness,
+        |v| v,
+    );
+    setting(
+        &mut g.low_latency,
+        has.low_latency,
+        low_latency,
+        "low latency",
         freshness,
         |v| v,
     );
@@ -525,6 +558,7 @@ pub(super) fn pushed_mode(model: &GalaxyModel, message: &Message) -> Option<Nois
         | Message::Touch(_)
         | Message::Firmware(_)
         | Message::FirmwareRead(_)
+        | Message::FindStopped
         | Message::Ack { .. }
         | Message::Unknown { .. } => None,
     }
@@ -617,6 +651,9 @@ pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
         one_earbud,
         outside_double_tap,
         ambient_custom,
+        low_latency,
+        // What this app sent, not a reading: `find` keeps it.
+        find: _,
     } = g;
     for part in wear {
         v.reading(&mut part.reading);
@@ -635,6 +672,7 @@ pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
     v.write(one_earbud);
     v.write(outside_double_tap);
     v.write(ambient_custom);
+    v.write(low_latency);
 }
 
 /// The link dropped at `.0`: a pending write is not confirmed and every value is stale.
@@ -671,7 +709,12 @@ impl Visitor for NotBusy {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
         if matches!(
             reading,
-            Reading::Error(ReadError::ControlChannelBusy | ReadError::NotConnected)
+            Reading::Error(
+                ReadError::ControlChannelBusy
+                    | ReadError::HeldBySystem
+                    | ReadError::ConnectionRefused
+                    | ReadError::NotConnected
+            )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);
         }
@@ -690,6 +733,8 @@ impl Visitor for NoReply {
             Reading::Error(error) => match error {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
+                | ReadError::HeldBySystem
+                | ReadError::ConnectionRefused
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply => true,

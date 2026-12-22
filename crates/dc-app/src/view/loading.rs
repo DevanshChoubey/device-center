@@ -1,6 +1,6 @@
 //! What of a device page is a skeleton, for a Sony device page and for the parts every page
 //! shares: the batteries, the listening mode strip and the "More" rows. Pure functions of the
-//! snapshot the screen draws and [`Now`]; the rule is [`super::skeleton::in_flight`].
+//! snapshot the screen draws and [`Now`]; the rule is [`super::skeleton::part_in_flight`].
 //!
 //! Copy and placement follow design/mock/index.html `pageHeadphones` (:772-781, commit c447411).
 
@@ -9,7 +9,7 @@ use dc_core::{LinkState, Reading};
 
 use super::device::{LinkView, link_view};
 use super::headphones::{BannerTone, LinkBanner};
-use super::skeleton::{in_flight, reading_in_flight};
+use super::skeleton::{part_in_flight, reading_in_flight};
 use super::time::Now;
 use crate::route::SubPage;
 
@@ -25,7 +25,7 @@ pub fn battery_loading(snapshot: &DeviceSnapshot, now: &Now) -> Vec<bool> {
                 .iter()
                 .find(|r| r.part == *part)
                 .map(|r| &r.reading);
-            in_flight(&snapshot.link, reading, now)
+            part_in_flight(snapshot, reading, now)
         })
         .collect()
 }
@@ -86,7 +86,9 @@ pub fn more_row_loading(snapshot: &DeviceSnapshot, page: SubPage, now: &Now) -> 
         | SubPage::Microphone
         | SubPage::Connection
         // `stSub` says "Reading…" in words (`view::sony_touch::row_sub`).
-        | SubPage::SonyTouch => false,
+        | SubPage::SonyTouch
+        // Its line names the model's gestures, which need no read (`view::oppo::touch::row_sub`).
+        | SubPage::OppoTouch => false,
     }
 }
 
@@ -99,7 +101,9 @@ pub fn more_row_width(page: SubPage) -> f32 {
         SubPage::About => 110.0,
         SubPage::GalaxyNoise | SubPage::GalaxyEar => 210.0,
         SubPage::GalaxySound => 190.0,
-        SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch => 100.0,
+        SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch | SubPage::OppoTouch => {
+            100.0
+        }
     }
 }
 

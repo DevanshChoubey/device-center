@@ -10,7 +10,7 @@ use dc_core::{DeviceClass, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{
-    LinkView, Scope, busy_note, display_name, link_view, link_view_for, model_label,
+    LinkView, Scope, busy_note, display_name, link_view, link_view_for, model_label, refused,
 };
 use super::galaxy::tone_family;
 use super::home::{device_standing, is_live, recognised, standing, tone};
@@ -62,9 +62,10 @@ impl LinkBanner {
             .copied()
             .filter(|a| match a {
                 BannerAction::OpenBluetoothSettings => false,
-                BannerAction::Connect | BannerAction::TryConnect | BannerAction::TryDisconnect => {
-                    true
-                }
+                BannerAction::Connect
+                | BannerAction::TryConnect
+                | BannerAction::TryDisconnect
+                | BannerAction::StopSound => true,
             })
             .collect();
         if kept.is_empty() && self.retry_without_settings {
@@ -85,6 +86,8 @@ pub enum BannerAction {
     TryDisconnect,
     /// Open the system's Bluetooth settings (`btBtn`).
     OpenBluetoothSettings,
+    /// Stop the sound of find my earbuds (`gxStop`, G129).
+    StopSound,
 }
 
 impl BannerAction {
@@ -94,13 +97,14 @@ impl BannerAction {
             BannerAction::Connect => "Connect",
             BannerAction::TryConnect | BannerAction::TryDisconnect => "Try again",
             BannerAction::OpenBluetoothSettings => "Open Bluetooth settings",
+            BannerAction::StopSound => "Stop",
         }
     }
 
-    /// Whether the button is `.btn.primary` (a Connect is; the others are plain).
+    /// Whether the button is `.btn.primary` (a Connect and a Stop are; the others are plain).
     pub fn primary(self) -> bool {
         match self {
-            BannerAction::Connect | BannerAction::TryConnect => true,
+            BannerAction::Connect | BannerAction::TryConnect | BannerAction::StopSound => true,
             BannerAction::TryDisconnect | BannerAction::OpenBluetoothSettings => false,
         }
     }
@@ -392,6 +396,15 @@ fn plain_banner(snapshot: &DeviceSnapshot, link: &LinkView, now: &Now) -> Option
             ),
             &[Connect],
         )),
+        // design/mock/NOTES.md "Why a connected device cannot be read" (approved 2026-12-21).
+        LinkView::Busy if refused(snapshot) => Some(make(
+            BannerTone::Err,
+            &format!("{name} refused the connection."),
+            format!(
+                "Device Center tries again every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect {name} from it."
+            ),
+            &[],
+        )),
         // G8: another app holds the control channel; the `ReadError` message.
         LinkView::Busy => busy_note(snapshot)
             .map(|text| make(BannerTone::Err, &sentence(&text), String::new(), &[])),
@@ -520,29 +533,42 @@ fn powers_off(setting: AutoPowerOff) -> bool {
     }
 }
 
-/// The rows of "More" on a Sony protocol v2 device with touch controls (design/mock/index.html
-/// `pageWalk`, G124, a deliberate partial override of G66): Touch Controls and About. The device's
-/// other settings are in `dcx`.
-pub fn touch_more_rows(snapshot: &DeviceSnapshot, now: &Now) -> Vec<MoreRow> {
-    vec![
-        MoreRow {
-            page: SubPage::SonyTouch,
-            sub: crate::view::sony_touch::row_sub(snapshot, now),
-        },
-        MoreRow {
-            page: SubPage::About,
-            sub: Some(about_sub(snapshot)),
-        },
-    ]
+/// The rows of "More" on a Sony protocol v2 device, whose settings are on its page (G141): Touch
+/// Controls on a model that has them (design/mock/index.html `pageWalk`, G124), the Connection row
+/// of the WH-1000XM4's page, and About.
+pub fn sony_v2_more_rows(snapshot: &DeviceSnapshot, now: &Now) -> Vec<MoreRow> {
+    let touch = crate::view::sony_touch::has_page(snapshot).then(|| MoreRow {
+        page: SubPage::SonyTouch,
+        sub: crate::view::sony_touch::row_sub(snapshot, now),
+    });
+    touch
+        .into_iter()
+        .chain([
+            // Its line is the sound system's, filled in by the screen (`AppCore::codec_row_sub`).
+            MoreRow {
+                page: SubPage::Connection,
+                sub: None,
+            },
+            MoreRow {
+                page: SubPage::About,
+                sub: Some(about_sub(snapshot)),
+            },
+        ])
+        .collect()
 }
 
-/// The rows of "More" on an OPPO-family device's page: About alone (design/mock/index.html
-/// `pageOppo`, G105).
+/// The rows of "More" on an OPPO-family device's page: About (design/mock/index.html
+/// `pageOppo`, G105), under Touch Controls on a model whose gestures this app reads (G142).
 pub fn about_more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
-    vec![MoreRow {
+    let touch = crate::view::oppo::touch::row_sub(snapshot).map(|sub| MoreRow {
+        page: SubPage::OppoTouch,
+        sub: Some(sub),
+    });
+    let about = MoreRow {
         page: SubPage::About,
         sub: Some(about_sub(snapshot)),
-    }]
+    };
+    touch.into_iter().chain([about]).collect()
 }
 
 /// "Firmware 2.5.0" (design/mock/index.html:644); the model when the firmware has no value, or
@@ -839,6 +865,22 @@ mod tests {
             "Another app is using the device's control channel"
         );
         assert_eq!(banner.rest, "");
+    }
+
+    #[test]
+    fn a_refused_connection_says_so_and_what_may_help() {
+        // design/mock/NOTES.md "Why a connected device cannot be read" (approved 2026-12-21).
+        let mut s = studio_cans(72);
+        s.battery = Vec::new();
+        s.listening = Reading::Error(ReadError::ConnectionRefused);
+        let banner = link_banner(&s, &now(), Scope::Device, None).expect("a banner");
+        assert_eq!(banner.tone, BannerTone::Err);
+        assert_eq!(banner.bold, "Studio Cans refused the connection.");
+        assert_eq!(
+            banner.rest,
+            "Device Center tries again every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect Studio Cans from it."
+        );
+        assert_eq!(banner.actions, []);
     }
 
     // derived-doc: design/mock/index.html:640-644, commit 2428585; Connection after Battery (the

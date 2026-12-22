@@ -232,9 +232,14 @@ what we may send is data, checked in production.
    Cambridge Audio: `cambridge/guard.rs`. Xiaomi and Redmi: `xiaomi/guard.rs`. Sennheiser:
    `sennheiser/guard.rs`. AirPods and Beats: `airpods/guard.rs`.
    Edifier: `edifier/guard.rs`.
+   vivo and iQOO: `vivo/guard.rs`.
+   JBL: `jbl/guard.rs`.
+   Huawei and Honor: `huawei/guard.rs`, one list of sent commands each.
+   Jabra: `jabra/guard.rs`.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
-   device (rule G). The second source (GalaxyBudsClient, Gadgetbridge,
+   device (rule G). For a brand BudsLink does not have, an id needs two independent sources, at least one
+   of them a capture or a read-back from real hardware (owner, 2026-12-21). The second source (GalaxyBudsClient, Gadgetbridge,
    mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
    a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and
    `docs/sony-id-audit.md` list every id and its sources.

@@ -64,6 +64,22 @@ fn brand_wins_over_fast_pair() {
     );
 }
 
+// provenance: observed, the LinkBuds Clip speaks protocol v2 and reports this name (mos9527
+// docs/device-support/WF-LC900.md, 6d6296ad); only one source knows it, so it is only read (ours).
+#[test]
+fn linkbuds_clip_gets_a_sony_session_and_is_only_read() {
+    let clip = device(
+        vec![SONY_V2_UUID, GFPS_UUID],
+        Some("LinkBuds Clip"),
+        Some("bluetooth:v0000p0000"),
+    );
+    let kind = Kind::of(&clip);
+    assert!(matches!(kind, Kind::SonyV2 { .. }), "{kind:?}");
+    let s = kind.snapshot(dc_core::DeviceId::from_bytes([1; 16]), None, None);
+    assert_eq!(s.model, Some("LinkBuds Clip"));
+    assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
+}
+
 // derived-upstream: galaxyBudsDetector.js (MEP + SPP + colour id 0x0116 is a Buds Live), c7d169b:
 // a Galaxy model that also advertises Fast Pair stays Galaxy; it does not fall back to Fast Pair
 // (plan call 1). (Written while only the Buds Pro layout was decoded, so the Live had no session;
@@ -107,6 +123,21 @@ fn sony_uuid_without_table_entry_falls_back() {
     assert_eq!(Kind::of(&d), Kind::Gfps(GFPS_UUID));
 }
 
+// derived-doc: GalaxyBudsClient GalaxyBudsRFCommProtocol.md:302-306, 9896f5e (the id 0x016B). The kind
+// holds the service and nothing of the model, so a Galaxy Buds On gets what any unknown device gets.
+#[test]
+fn a_buds_on_with_fast_pair_is_any_unknown_fast_pair_device() {
+    let id = Uuid128::parse("d908aab5-7a90-4cbe-8641-86a553db016b").unwrap();
+    let buds_on = device(
+        vec![GALAXY_MEP_UUID, SPP_UUID, id, GFPS_UUID],
+        Some("Galaxy Buds On"),
+        None,
+    );
+    let unknown = device(vec![GFPS_UUID], Some("Pocket Buds"), None);
+    assert_eq!(Kind::of(&buds_on), Kind::of(&unknown));
+    assert_eq!(Kind::of(&buds_on), Kind::Gfps(GFPS_UUID));
+}
+
 // derived-upstream: gfpsDevice.js:17-19 (the Maestro UUID is skipped), c7d169b
 #[test]
 fn maestro_uuid_is_not_fast_pair() {
@@ -145,4 +176,22 @@ fn nothing_soundcore_and_bose_win_over_fast_pair() {
     for uuids in [vec![SPP_UUID, GFPS_UUID], vec![soundcore, GFPS_UUID]] {
         assert_eq!(Kind::of(&device(uuids, None, None)), Kind::Gfps(GFPS_UUID));
     }
+}
+
+// provenance: observed, a real WH-1000XM4C gives this name and modalias and offers protocol v2
+// (BudsLink issue 158, duckysilicon/BudsLink 61fb995); one source has its settings, so it is only
+// read (ours).
+#[test]
+fn xm4c_is_its_own_model_and_is_only_read() {
+    let xm4c = device(
+        vec![SONY_V2_UUID],
+        Some("WH-1000XM4C"),
+        Some("usb:v054Cp1020d0112"),
+    );
+    let kind = Kind::of(&xm4c);
+    assert!(matches!(kind, Kind::SonyV2 { .. }), "{kind:?}");
+    let s = kind.snapshot(dc_core::DeviceId::from_bytes([1; 16]), None, None);
+    assert_eq!(s.model, Some("WH-1000XM4C"));
+    assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
+    assert_eq!(s.listening_modes, []);
 }

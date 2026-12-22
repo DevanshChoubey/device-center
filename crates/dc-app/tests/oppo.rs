@@ -17,21 +17,20 @@
 mod rig;
 
 use dc_api::testing::ReplayOptions;
+use dc_app::route::{Route, SubPage};
 use dc_app::view::labels::ModeStatus;
-use dc_core::LinkState;
+use dc_core::{Freshness, LinkState, Reading, WriteState};
 use egui::accesskit::Role;
 use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only page says in place of the settings.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 /// Why dynamic bass is read only on the Nord Buds 4.
-const DYNAMIC_BASS_LINE: &str = "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.";
-/// Why dual connection is read only, on a `OnePlus` page.
-const ONEPLUS_DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
-/// Why dual connection is read only, on a Realme page.
-const REALME_DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the Realme app.";
+const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
+/// Why dual connection is read only while the capabilities are not read, on a `OnePlus` page.
+const ONEPLUS_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
+/// The same, on a Realme page.
+const REALME_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the Realme app.";
 
 fn air7() -> Rig {
     let mut rig = Rig::new(
@@ -188,6 +187,25 @@ fn nord_buds_4_transparency_waits_for_the_earbuds() {
     assert!(!rig.disabled("Vocal"));
 }
 
+// The settings are on the device page, so About must not send the user to `dcx`: it draws the model and the
+// firmware (design/mock/index.html `pageOppo`, the About row, G105 and G125).
+#[test]
+fn about_shows_the_firmware_and_not_the_dcx_notice() {
+    for (fixture, model) in [
+        ("oppo_nord4_init_derived.txt", "OnePlus Nord Buds 4"),
+        ("oppo_free4_unconfirmed_derived.txt", "OPPO Enco Free4"),
+    ] {
+        let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+        rig.at("14:28:02");
+        rig.show(Screen::Sub(SubPage::About));
+        assert!(!rig.has(NOTICE), "{model}");
+        for text in ["Page title: About", "Model", "Firmware"] {
+            assert!(rig.has(text), "{model}: {text}");
+        }
+        assert!(painted(&rig).iter().any(|t| t == model), "{model}");
+    }
+}
+
 /// The footnote of a model no owner has confirmed (design/mock/index.html `pageOppoMore`,
 /// readOnly "unconfirmed", scene `oppo-unconf`; approved by the owner on 2026-12-17, G125).
 fn unconfirmed_note(model: &str, brand: &str) -> String {
@@ -197,7 +215,7 @@ fn unconfirmed_note(model: &str, brand: &str) -> String {
 }
 
 /// The footnote of the Buds Wireless 3, which an unconfirmed model never shows.
-const W3_WORDS: &str = "nothing shows how they confirm a change";
+const W3_WORDS: &str = "Device Center only shows the settings of this model.";
 
 /// Every text the last frame painted.
 fn painted(rig: &Rig) -> Vec<String> {
@@ -263,4 +281,286 @@ fn an_unconfirmed_model_with_no_data_shows_its_battery_and_the_footnote() {
         assert!(!shown.iter().any(|t| t == text), "{text} is on the page");
     }
     assert!(rig.has("About"));
+}
+
+// G142 (design/mock/index.html `oppo-extra`, `oppo-touch`): the Nord Buds 4's hearing profile is
+// off in the fixture, and its capability list was not read, so its two lists say they were not
+// reported. The gestures are the fixture's table reply (`8108`), the same on both earbuds: single
+// play or pause, double next, triple previous, hold noise control.
+#[test]
+fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
+    let mut rig = nord("oppo_nord4_init_derived.txt");
+    for title in ["Hearing", "Custom EQ", "Connected devices"] {
+        assert!(rig.has(title), "{title}");
+    }
+    assert!(!rig.switch_on("Hearing profile"));
+    let shown = painted(&rig);
+    assert!(
+        shown.iter().any(|t| t == "Custom presets"),
+        "a list that was not read: {shown:?}"
+    );
+    to_the_end(&mut rig);
+    rig.click("Touch Controls");
+    let id = rig.device().id;
+    assert_eq!(rig.route(), Route::Sub(id, SubPage::OppoTouch));
+    assert!(!rig.has(NOTICE), "the page in place of the notice");
+    for side in ["Left earbud", "Right earbud"] {
+        for (gesture, action) in [
+            ("single tap", "Play or pause"),
+            ("double tap", "Next track"),
+            ("triple tap", "Previous track"),
+            ("touch and hold", "Noise control"),
+        ] {
+            let chip = format!("{side}, {gesture}: {action}");
+            assert_eq!(rig.selected(&chip), Some(true), "{chip}");
+        }
+    }
+    let before = rig.written_chunks().len();
+    rig.click("Left earbud, double tap: Next track");
+    assert_eq!(rig.written_chunks().len(), before, "it is on already");
+}
+
+/// Scrolls to the end of the page: More and the rows under it are below the window's first 780
+/// points, where a click does not reach them.
+fn to_the_end(rig: &mut Rig) {
+    rig.scroll(3_000.0);
+}
+
+const FIND: &str = "Find My Buds\u{2026}";
+const FIND_TITLE: &str = "Play a sound on Trail Buds?";
+
+// Rule A4: the row sends nothing, and neither does Cancel or Escape.
+#[test]
+fn find_my_buds_asks_first() {
+    let mut rig = nord("oppo_nord4_init_derived.txt");
+    let before = rig.written_chunks().len();
+    to_the_end(&mut rig);
+    for how in ["button", "escape"] {
+        rig.click(FIND);
+        assert!(rig.has(FIND_TITLE), "{how}: the dialog opened");
+        for fact in [
+            "Device Trail Buds",
+            "Model OnePlus Nord Buds 4",
+            "Plays on Left and right bud",
+        ] {
+            assert!(rig.has(fact), "{how}: {fact}");
+        }
+        assert!(rig.has(&format!("Effect {}", dc_api::FIND_EFFECT)), "{how}");
+        if how == "button" {
+            rig.click("Cancel");
+        } else {
+            rig.press_escape();
+        }
+        assert!(!rig.has(FIND_TITLE), "{how}: the dialog closed");
+    }
+    rig.advance_ms(5_000);
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+    assert_eq!(rig.core().find_ring(rig.device().id), None);
+}
+
+// The fixture's earbuds never reported their capabilities, so dc-api refuses the start before any
+// byte (`guard::FIND_CAPS_NOT_READ`), and the row says that nothing was played.
+#[test]
+fn a_start_the_session_refuses_says_nothing_was_played() {
+    let mut rig = nord("oppo_nord4_init_derived.txt");
+    let before = rig.written_chunks().len();
+    to_the_end(&mut rig);
+    rig.click(FIND);
+    rig.click("Play Sound");
+    rig.advance_ms(1_000);
+    let id = rig.device().id;
+    assert_eq!(rig.core().find_ring(id), None);
+    assert!(rig.core().find_refusal(id).is_some());
+    let shown = painted(&rig);
+    assert!(
+        shown.iter().any(|t| t.starts_with("No sound was played: ")),
+        "{shown:?}"
+    );
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+}
+
+const STOP: &str = "Stop the sound on Trail Buds";
+// provenance: derived-private, PN-OPPO-420 (`0400 01` starts, `0400 00` stops), numbered after the
+// init of the fixture.
+const START_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0b, 0x01, 0, 0x01];
+const STOP_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0c, 0x01, 0, 0x00];
+
+fn sent(rig: &Rig, frame: [u8; 10]) -> usize {
+    let written = rig.written_chunks();
+    written.iter().filter(|c| c.as_slice() == frame).count()
+}
+
+/// The Nord Buds 4 after a start it accepted.
+fn ringing() -> Rig {
+    let mut rig = nord("oppo_nord4_find_derived.txt");
+    to_the_end(&mut rig);
+    rig.click(FIND);
+    rig.click("Play Sound");
+    rig.at("14:28:02");
+    assert_eq!(sent(&rig, START_FRAME), 1);
+    rig
+}
+
+// The coordinator's rulings of 2026-12-21: a Stop button's name says the device, on the banner as on
+// the row, and an acknowledged stop ends the sound.
+#[test]
+fn a_ringing_device_has_a_stop_that_names_it() {
+    let mut rig = ringing();
+    assert!(rig.has("The earbuds should be ringing."));
+    assert_eq!(rig.count(STOP), 2, "on the banner and on the row");
+    assert_eq!(rig.count("Stop"), 0, "its name says what it stops");
+    // the banner is at the top, the row at the end
+    rig.scroll(-3_000.0);
+    rig.click_first(STOP);
+    rig.advance_ms(1_000);
+    assert_eq!(sent(&rig, STOP_FRAME), 1);
+    assert_eq!(rig.core().find_ring(rig.device().id), None);
+    assert!(!rig.has("The earbuds should be ringing."));
+}
+
+// The OS takes the link from under the session, so the stop goes first.
+#[test]
+fn disconnect_stops_the_sound_first() {
+    let mut rig = ringing();
+    rig.click("Disconnect Trail Buds from this computer");
+    rig.advance_ms(3_000);
+    assert_eq!(sent(&rig, STOP_FRAME), 1);
+    assert!(!matches!(rig.device().link, LinkState::Connected { .. }));
+    assert_eq!(rig.core().find_ring(rig.device().id), None);
+}
+
+// The Enco Free4 is not one an owner line names: its page has no way to ring it.
+#[test]
+fn an_unconfirmed_model_has_no_find_row() {
+    let rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
+    assert!(!rig.has(FIND));
+}
+
+// `oppo-nord3pro-preset` and `oppo-nord3pro-level` (design/mock/index.html): preset 4 by its number,
+// and noise cancelling whose level the earbuds did not say.
+#[test]
+fn nord_buds_3_pro_has_its_page() {
+    #[cfg(feature = "snapshots")]
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let mut rig = Rig::new(
+            "oppo_nord3pro_init_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:01");
+        rig.show(Screen::Device);
+        assert!(rig.has("OnePlus Nord Buds 3 Pro"));
+        assert!(!rig.has(NOTICE), "the settings in place of the notice");
+        assert_eq!(
+            rig.drawn_mode_status(),
+            line("Noise cancelling \u{b7} confirmed by the device")
+        );
+        assert_eq!(
+            rig.sub_of("Noise cancelling level").as_deref(),
+            Some("The earbuds have not said which level is on, so none is marked.")
+        );
+        for level in ["Auto", "Low", "Mid", "High"] {
+            assert_eq!(rig.selected(level), Some(false), "{level}");
+        }
+        assert_eq!(rig.selected("Preset 4"), Some(true));
+        assert_eq!(rig.selected("Balanced"), Some(false));
+        assert_eq!(
+            rig.sub_of("Dual connection").as_deref(),
+            Some(ONEPLUS_DUAL_LINE)
+        );
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_nord3pro_{theme}"));
+        to_the_end(&mut rig);
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_nord3pro_end_{theme}"));
+        assert!(rig.has(FIND), "{theme}: an owner line names it");
+        #[cfg(feature = "snapshots")]
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
+// `oppo-nord3pro-link`: the capabilities read on the link list switch changes, so game mode is a switch;
+// it changes only when the earbuds report the new value.
+#[test]
+fn game_mode_is_changed_where_the_link_lists_it() {
+    let mut rig = Rig::new(
+        "oppo_nord3pro_link_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    // Controls is under the first window height and above the end
+    rig.scroll(400.0);
+    let before = rig.written_chunks().len();
+    assert!(!rig.switch_on("Game mode"));
+    #[cfg(feature = "snapshots")]
+    rig.snapshot("oppo_nord3pro_link_dark");
+    rig.click("Game mode");
+    rig.advance_ms(5);
+    assert!(rig.has("Waiting for Trail Buds to confirm\u{2026}"));
+    assert!(!rig.switch_on("Game mode"), "not before it is confirmed");
+    rig.advance_ms(3_000);
+    // derived-private: PN-OPPO-18: SET `0403`, switch `06` on.
+    let sent = rig.written_chunks()[before..].concat();
+    assert!(
+        sent.windows(4).any(|w| w == [0x02, 0x00, 0x06, 0x01]),
+        "{sent:02x?}"
+    );
+    assert!(rig.switch_on("Game mode"));
+}
+
+// Turning dual connection off can end this computer's own link. The earbuds acknowledge the change and
+// drop the link before their switches are read: it is neither confirmed nor shown as the old value.
+#[test]
+fn dual_connection_that_ends_the_link_is_not_shown_as_done() {
+    let mut rig = Rig::new(
+        "oppo_nord3pro_dual_derived.txt",
+        ReplayOptions {
+            gone_at_ms: Some(1_015),
+            ..ReplayOptions::default()
+        },
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    rig.scroll(400.0);
+    let id = rig.device().id;
+    assert!(rig.switch_on("Dual connection"));
+    assert_eq!(
+        rig.sub_of("Dual connection").as_deref(),
+        Some("Turning it off disconnects the other device.")
+    );
+    let before = rig.written_chunks().len();
+    rig.click("Dual connection");
+    rig.advance_ms(5);
+    assert!(rig.core().write_pending(id));
+    assert!(rig.has("Waiting for Trail Buds to confirm\u{2026}"));
+    assert!(
+        rig.switch_on("Dual connection"),
+        "not before it is confirmed"
+    );
+    rig.advance_ms(3_000);
+    // derived-private: PN-OPPO-9; realme-buds-control protocol.py L45, L80: SET `0403`, switch `11` off,
+    // once.
+    let sent = rig.written_chunks()[before..].concat();
+    let sets = sent.windows(4).filter(|w| *w == [0x02, 0x00, 0x11, 0x00]);
+    assert_eq!(sets.count(), 1, "{sent:02x?}");
+    assert!(!matches!(rig.device().link, LinkState::Connected { .. }));
+    assert!(!rig.core().write_pending(id));
+    assert!(matches!(
+        rig.device().oppo.as_ref().map(|o| &o.dual_connection),
+        Some(Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: false,
+                last_confirmed: true,
+            },
+            freshness: Freshness::Stale { .. },
+        })
+    ));
+    assert_eq!(
+        rig.sub_of("Dual connection").as_deref(),
+        Some("Not connected")
+    );
 }

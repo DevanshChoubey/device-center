@@ -1,11 +1,14 @@
 //! Tests of the Nothing session's write checks and the bytes each setting builds.
 
-use dc_core::Timestamp;
+use dc_core::{ReadError, Timestamp};
 use dc_protocol::nothing::frame::encode;
 use dc_protocol::nothing::models::{NothingModel, model_by_id, model_by_name};
 
 use super::*;
-use crate::nothing::NothingNoise;
+use crate::nothing::{
+    NothingAction, NothingControl, NothingCurve, NothingFeature, NothingGesture, NothingNoise,
+    NothingPress,
+};
 
 fn live() -> Freshness {
     Freshness::Live {
@@ -20,6 +23,14 @@ fn confirmed<T>(value: T) -> Reading<WriteState<T>> {
     }
 }
 
+fn press(control: NothingControl, press: NothingPress, action: NothingAction) -> NothingGesture {
+    NothingGesture {
+        control,
+        press,
+        action,
+    }
+}
+
 /// Readings of `model` as a finished init leaves them.
 fn readings(model: &NothingModel) -> NothingReadings {
     let mut n = NothingReadings::for_model(Some(model), &dc_core::ReadError::NotReadYet);
@@ -28,12 +39,35 @@ fn readings(model: &NothingModel) -> NothingReadings {
     n.eq_preset = confirmed(EqPreset::Balanced);
     n.enhanced_bass = confirmed(EnhancedBass {
         enabled: true,
-        level: 3,
+        level: Some(3),
     });
     n.low_latency = confirmed(false);
     n.in_ear_detection = confirmed(true);
     n.spatial_audio = confirmed(false);
     n.multipoint = confirmed(true);
+    n.custom_eq = confirmed(NothingCurve {
+        bass: 0,
+        mid: 0,
+        treble: 0,
+    });
+    // What a real Headphone (1) reports: nothing-toolbox `src/decode.rs` L606, commit eaa27f1.
+    n.gestures = confirmed(vec![
+        press(
+            NothingControl::Wheel,
+            NothingPress::Hold,
+            NothingAction::None,
+        ),
+        press(
+            NothingControl::Button,
+            NothingPress::Single,
+            NothingAction::NoiseAncTransparency,
+        ),
+        press(
+            NothingControl::Button,
+            NothingPress::Hold,
+            NothingAction::Assistant,
+        ),
+    ]);
     n
 }
 
@@ -98,7 +132,7 @@ fn bass_off_carries_the_reported_level() {
     let ear = model_by_id(0xB171).unwrap();
     let off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
     assert_eq!(wire(ear, off).unwrap(), {
         let bytes = encode(0xF051, 13, &[0, 6]).unwrap();
@@ -143,7 +177,7 @@ fn refusals_are_typed_and_build_nothing() {
     let bass = |level| {
         NothingSetting::EnhancedBass(EnhancedBass {
             enabled: true,
-            level,
+            level: Some(level),
         })
     };
     // (enhanced bass is turned off on this model, so its range check is asked directly)
@@ -188,26 +222,139 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     };
     let bass_off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
-    assert!(off(0xB186, bass_off).contains("enhanced bass is turned off for this model"));
+    assert!(
+        off(0xB186, bass_off)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
     let anc = NothingSetting::NoiseControl(NothingNoise::NoiseCancelling);
-    assert!(off(0xB185, anc).contains("noise control is turned off for this model"));
+    // A CMF Buds. (A CMF Buds 2a stood here until real ones settled its byte: abhinavbahadursingh/
+    // cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36.)
+    assert!(
+        off(0xB168, anc)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
+    let buds_2a = model_by_id(0xB185).unwrap();
+    assert!(wire(buds_2a, anc).is_ok());
+    for enabled in [true, false] {
+        let bass = NothingSetting::EnhancedBass(EnhancedBass {
+            enabled,
+            level: Some(1),
+        });
+        assert!(
+            off(0xB185, bass)
+                .contains("not confirmed on this model yet, so Device Center only shows it")
+        );
+    }
     let personal = NothingSetting::PersonalizedAnc(true);
-    assert!(off(0xB171, personal).contains("personalised noise cancelling is turned off"));
+    assert!(
+        off(0xB171, personal)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
     let dirac = NothingSetting::EqPreset(EqPreset::Dirac);
-    assert!(off(0xB179, dirac).contains("the Dirac preset is turned off"));
+    assert!(
+        off(0xB179, dirac)
+            .contains("not confirmed on this model yet, so Device Center does not set it")
+    );
     let latency = NothingSetting::LowLatency(true);
-    assert!(off(0xB170, latency).contains("low latency mode can only be read on this model"));
+    // An Ear (a): no source shows its payload. (A B170 stood here until a source confirmed its
+    // one-byte form on a real one: nothing-toolbox `docs/PROTOCOL.md` L115, L121, eaa27f1.)
+    assert!(
+        off(0xB162, latency)
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
     let balanced = NothingSetting::EqPreset(EqPreset::Balanced);
-    assert!(off(0xB170, balanced).contains("the equalizer can only be read on this model"));
+    assert!(
+        off(0xB162, balanced)
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
+    assert!(wire(model_by_id(0xB170).unwrap(), latency).is_ok());
+    assert!(wire(model_by_id(0xB170).unwrap(), balanced).is_ok());
     let voice = NothingSetting::EqPreset(EqPreset::Voice);
-    assert!(off(0xB171, voice).contains("this preset is turned off"));
+    assert!(
+        off(0xB171, voice)
+            .contains("not confirmed on this model yet, so Device Center does not set it")
+    );
     // and it is written where the sources agree
     assert!(wire(model_by_id(0xB155).unwrap(), voice).is_ok());
     assert!(wire(model_by_id(0xB171).unwrap(), balanced).is_ok());
     assert!(wire(model_by_id(0xB155).unwrap(), personal).is_ok());
     assert!(wire(model_by_id(0xB172).unwrap(), dirac).is_ok());
+}
+
+// A front end shows a control by `change_refusal` and `choices`: on every model
+// they say what the session does (rules A10 and H3). The expected side is the session's own
+// refusal, so this pins agreement, not values.
+#[test]
+fn what_a_front_end_is_told_is_what_the_session_refuses() {
+    use crate::nothing::NothingFeature as F;
+    use dc_protocol::nothing::models::NOTHING_MODELS;
+    let reason = |model, setting| match wire(model, setting) {
+        Ok(_) => None,
+        Err(ApiError::NotSupported { reason }) => Some(reason),
+        Err(other) => panic!("{}: {setting:?}: {other:?}", model.name),
+    };
+    let lacks = |model, setting| {
+        matches!(
+            wire(model, setting),
+            Err(ApiError::FeatureNotOnModel { .. })
+        )
+    };
+    for model in &NOTHING_MODELS {
+        let n = readings(model);
+        let bass = NothingSetting::EnhancedBass(EnhancedBass {
+            enabled: true,
+            level: Some(1),
+        });
+        for (feature, setting) in [
+            (F::PersonalizedAnc, NothingSetting::PersonalizedAnc(true)),
+            (F::Bass, bass),
+            (F::Latency, NothingSetting::LowLatency(true)),
+            (F::InEar, NothingSetting::InEarDetection(true)),
+            (F::Spatial, NothingSetting::SpatialAudio(true)),
+            (F::Multipoint, NothingSetting::Multipoint(true)),
+        ] {
+            if !lacks(model, setting) {
+                let told = n.change_refusal(feature);
+                assert_eq!(told, reason(model, setting), "{} {feature:?}", model.name);
+            }
+        }
+        // Read on some models only; the others say so in the reading.
+        let unread = NothingReadings::for_model(Some(model), &dc_core::ReadError::NotReadYet);
+        if !matches!(unread.custom_eq, Reading::Unsupported { .. }) {
+            let curve = crate::nothing::NothingCurve {
+                bass: 1,
+                mid: 0,
+                treble: -1,
+            };
+            let refused = reason(model, NothingSetting::CustomEq(curve));
+            assert_eq!(n.change_refusal(F::CustomEq), refused, "{}", model.name);
+            assert_eq!(n.choices.custom_eq, refused.is_none(), "{}", model.name);
+        }
+        if !matches!(unread.gestures, Reading::Unsupported { .. }) {
+            let settable = n.change_refusal(F::Gestures).is_none();
+            assert_eq!(settable, !n.choices.gestures.is_empty(), "{}", model.name);
+        }
+        for (_, mode) in model.noise.0 {
+            let setting = NothingSetting::NoiseControl(*mode);
+            let told = n.change_refusal(F::Noise);
+            assert_eq!(told, reason(model, setting), "{} {mode:?}", model.name);
+        }
+        for (_, preset) in model.eq.0 {
+            if *preset == EqPreset::Advanced {
+                continue; // never asked for: the device sets it itself
+            }
+            let refused = reason(model, NothingSetting::EqPreset(*preset));
+            if let Some(told) = n.change_refusal(F::Eq) {
+                assert_eq!(Some(told), refused, "{} {preset:?}", model.name);
+            } else {
+                let offered = n.choices.eq.contains(preset);
+                assert_eq!(offered, refused.is_none(), "{} {preset:?}", model.name);
+                assert_eq!(n.choices.eq_off.contains(preset), !offered);
+            }
+        }
+    }
 }
 
 // A reading that is stale, unread or pending cannot be written on.
@@ -257,4 +404,128 @@ fn eq_replies_are_gated_by_the_models_type() {
     assert!(!eq_reply_unused(Some(plus), kind::LISTENING_MODE_RET));
     assert!(!eq_reply_unused(None, kind::EQ_RET));
     assert!(!eq_reply_unused(Some(ear), kind::BATTERY_RET));
+}
+
+// provenance: derived-doc: the payload is the table of `readings` with one action changed, the
+// form nothing-toolbox writes (`src/main.rs` L1149-1157, commit eaa27f1).
+#[test]
+fn a_headphone_gesture_sends_the_reported_table_with_the_change() {
+    let headphone = model_by_id(0xB170).unwrap();
+    let change = NothingSetting::Gesture(press(
+        NothingControl::Button,
+        NothingPress::Hold,
+        NothingAction::NextEqPreset,
+    ));
+    let (_, set, get) = request_for(change, headphone, &readings(headphone)).unwrap();
+    assert_eq!(
+        set.payload(),
+        [3, 6, 1, 7, 1, 6, 0x0A, 1, 0x16, 6, 0x0A, 7, 0x22]
+    );
+    assert_eq!(get.kind(), 0xC018);
+}
+
+#[test]
+fn a_gesture_or_curve_that_is_not_checked_is_refused() {
+    let button =
+        |action| NothingSetting::Gesture(press(NothingControl::Button, NothingPress::Hold, action));
+    let headphone = model_by_id(0xB170).unwrap();
+    // For a Nothing phone, and not on a button at all.
+    for action in [NothingAction::ChannelHop, NothingAction::VolumeUp] {
+        assert_eq!(
+            wire(headphone, button(action)),
+            Err(ApiError::InvalidValue {
+                what: "gesture action"
+            })
+        );
+    }
+    let reason = |id: u16, setting| match wire(model_by_id(id).unwrap(), setting) {
+        Err(ApiError::NotSupported { reason }) => reason,
+        other => panic!("{id:#06x}: {other:?}"),
+    };
+    let left = NothingSetting::Gesture(press(
+        NothingControl::Left,
+        NothingPress::Double,
+        NothingAction::Next,
+    ));
+    assert!(
+        reason(0xB155, left)
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
+    assert!(
+        reason(0xB171, left)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
+    let curve = |treble| {
+        NothingSetting::CustomEq(NothingCurve {
+            bass: 0,
+            mid: 0,
+            treble,
+        })
+    };
+    assert!(
+        reason(0xB170, curve(1))
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
+    assert!(wire(model_by_id(0xB172).unwrap(), curve(1)).is_ok());
+    assert_eq!(
+        wire(model_by_id(0xB172).unwrap(), curve(7)),
+        Err(ApiError::InvalidValue {
+            what: "equalizer gain"
+        })
+    );
+    // A press the device did not report cannot be changed.
+    assert_eq!(
+        wire(model_by_id(0xB172).unwrap(), left),
+        Err(ApiError::StateUnknown {
+            feature: "gestures"
+        })
+    );
+}
+
+// A gesture write waits for a table that shows the change, and for that alone.
+#[test]
+fn a_gesture_is_confirmed_by_the_table_that_shows_it() {
+    let headphone = model_by_id(0xB170).unwrap();
+    let change = press(
+        NothingControl::Wheel,
+        NothingPress::Hold,
+        NothingAction::NoiseCycle,
+    );
+    let setting = NothingSetting::Gesture(change);
+    let mut n = readings(headphone);
+    let before = n.gestures.value().unwrap().shown().clone();
+    assert!(on_slot(
+        &mut n,
+        setting,
+        Op::Start(Timestamp::from_millis(9))
+    ));
+    assert!(on_slot(&mut n, setting, Op::Pending));
+    assert!(!on_slot(&mut n, setting, Op::Confirmed));
+    let mut refused = n.clone();
+    crate::session::reading::observe(&mut refused.gestures, before.clone(), live());
+    assert!(!on_slot(&mut refused, setting, Op::Confirmed));
+    let after = dc_protocol::nothing::gesture::changed(&before, change);
+    crate::session::reading::observe(&mut n.gestures, after, live());
+    assert!(on_slot(&mut n, setting, Op::Confirmed));
+}
+
+// Rows: `guard::WRITES_OFF` and `models::NC_BUDS_2A`.
+#[test]
+fn a_buds_2a_offers_noise_control_and_only_shows_its_bass() {
+    let n = NothingReadings::for_model(model_by_id(0xB185), &ReadError::NotReadYet);
+    assert_eq!(n.change_refusal(NothingFeature::Noise), None);
+    let mut noise = n.choices.noise.clone();
+    noise.sort_by_key(|mode| format!("{mode:?}"));
+    assert_eq!(
+        noise,
+        [
+            NothingNoise::NoiseCancelling,
+            NothingNoise::Off,
+            NothingNoise::Transparency
+        ]
+    );
+    // It is read.
+    assert_eq!(n.enhanced_bass, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(n.choices.bass_max, None);
+    assert!(n.read_only_reason(NothingFeature::Bass).is_some());
 }

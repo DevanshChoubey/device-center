@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dc_core::{DeviceId, LinkState, Timestamp};
-use dc_transport::{BtAddr, PairedDevice, TransportError};
+use dc_transport::{BtAddr, PairedDevice, TransportError, Unread};
 use tokio::sync::watch;
 use tracing::{debug, info_span};
 
@@ -12,6 +12,7 @@ use super::kind::Kind;
 use super::refusal::follow_refused;
 use super::{Control, Entry, Shared, Supervisors, error_kind, link_change, supervisor};
 use crate::device_id::device_id;
+use crate::refused::errors_to_refusal;
 use crate::{ApiError, DeviceSnapshot};
 
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
@@ -30,7 +31,7 @@ pub(super) async fn relist(
     for entry in shared.devices().values_mut() {
         entry.link.listing_starts();
     }
-    let list = match shared.transport.paired_devices().await {
+    let list = match shared.transport.list().await {
         Ok(list) => list,
         Err(error) => {
             debug!(error = error_kind(&error), "listing paired devices failed");
@@ -45,12 +46,11 @@ pub(super) async fn relist(
     let mut start = Vec::new();
     {
         let mut devices = shared.devices();
-        let seen: Vec<DeviceId> = list
-            .iter()
-            .map(|d| device_id(&shared.config.id_key, d.addr))
-            .collect();
+        let id_of = |addr| device_id(&shared.config.id_key, addr);
+        let unread: Vec<DeviceId> = list.unread.iter().map(|d| id_of(d.addr)).collect();
+        let seen: Vec<DeviceId> = list.devices.iter().map(|d| id_of(d.addr)).collect();
         devices.retain(|id, entry| {
-            let keep = seen.contains(id);
+            let keep = seen.contains(id) || unread.contains(id);
             if !keep {
                 entry.os_connected.send_replace(false);
                 changed.push(*id);
@@ -62,7 +62,10 @@ pub(super) async fn relist(
                 entry.clear_refusal(now);
             }
         }
-        for (device, id) in list.iter().zip(seen) {
+        for (device, id) in list.unread.iter().zip(unread) {
+            upsert_unread(shared, &mut devices, device, id, now, &mut changed);
+        }
+        for (device, id) in list.devices.iter().zip(seen) {
             if let Some(ready) = upsert(
                 shared,
                 &mut devices,
@@ -111,6 +114,8 @@ fn radio_unavailable(error: &TransportError) -> bool {
         TransportError::NotPaired
         | TransportError::NotConnected
         | TransportError::ProfileBusy
+        | TransportError::HeldBySystem
+        | TransportError::ConnectionRefused
         | TransportError::Timeout
         | TransportError::NotOnThisPlatform
         | TransportError::ServiceNotFound
@@ -206,15 +211,17 @@ fn upsert(
             control: Control::Idle,
             os_connected: watch::Sender::new(device.connected),
             supervised: false,
+            unread: false,
             refused: None,
             link: link_change::LinkRequests::new(),
         }
     });
     entry.os_connected.send_replace(device.connected);
     entry.link.listed(device.connected);
-    if entry.kind != kind && !entry.supervised {
+    if (entry.kind != kind || entry.unread) && !entry.supervised {
         debug!(device = %id.short(), ?kind, "model match changed");
         entry.kind = kind;
+        entry.unread = false;
         entry
             .state
             .send_replace(kind.snapshot(id, device.name.clone(), since));
@@ -243,6 +250,52 @@ fn upsert(
     } else {
         start_when_connected(id, entry, device.connected, session)
     }
+}
+
+/// Whether a device is listed without its facts.
+pub(super) fn any_unread(shared: &Shared) -> bool {
+    shared.devices().values().any(|entry| entry.unread)
+}
+
+/// A device the OS failed to read. One listed before keeps what it shows, and its supervisor: a
+/// failed read is no evidence about the device (rule A1). A new one is listed as not identified,
+/// with the error as the reason of every reading.
+fn upsert_unread(
+    shared: &Arc<Shared>,
+    devices: &mut BTreeMap<DeviceId, Entry>,
+    device: &Unread,
+    id: DeviceId,
+    now: Timestamp,
+    changed: &mut Vec<DeviceId>,
+) {
+    debug!(device = %id.short(), error = error_kind(&device.error), "device not read");
+    if let Some(entry) = devices.get_mut(&id) {
+        if entry.unread {
+            entry.os_connected.send_replace(device.connected);
+            follow_os_link(entry, device.connected, now);
+        }
+        return;
+    }
+    let kind = Kind::NotIdentifiedYet;
+    let mut snapshot = kind.snapshot(id, device.name.clone(), device.connected.then_some(now));
+    errors_to_refusal(&mut snapshot, &device.error.to_string());
+    let state = watch::Sender::new(snapshot);
+    forward_changes(shared, id, &state);
+    changed.push(id);
+    devices.insert(
+        id,
+        Entry {
+            addr: device.addr,
+            kind,
+            state,
+            control: Control::Idle,
+            os_connected: watch::Sender::new(device.connected),
+            supervised: false,
+            unread: true,
+            refused: None,
+            link: link_change::LinkRequests::new(),
+        },
+    );
 }
 
 /// A device no session reads: only its link is shown, as the system reports it.

@@ -14,7 +14,7 @@ pub(crate) fn lines(x: &XiaomiReadings) -> Vec<(String, String)> {
     let mut lines = vec![
         (
             "Noise control".to_owned(),
-            reading(&x.noise_control, |v| noise_control(*v)),
+            reading(&x.noise_control, |w| write_state(w, |v| noise_control(*v))),
         ),
         (
             "EQ preset".to_owned(),
@@ -39,6 +39,7 @@ pub(crate) fn confirmed_value(
 ) -> Result<(String, Freshness), String> {
     use crate::confirmed;
     match setting {
+        XiaomiSetting::NoiseControl(_) => confirmed(&x.noise_control, |v| noise_control(*v)),
         XiaomiSetting::EqPreset(_) => confirmed(&x.eq_preset, |v| eq_preset(*v)),
         XiaomiSetting::LowLatency(_) => confirmed(&x.low_latency, |v| switch(*v)),
         XiaomiSetting::Gesture { kind, side, .. } => confirmed(&x.gestures, |g| {

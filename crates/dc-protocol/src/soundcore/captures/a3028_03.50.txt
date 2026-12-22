@@ -1,0 +1,11 @@
+# provenance: not observed: rebuilt from a summary of the text of the issue named here, which has a user's log. The issue itself could
+#   not be read, so these bytes were never compared with it.
+# model: Soundcore Life Q30 (A3028)
+# firmware: 03.50
+# os: not stated
+# date: not stated (OpenSCQ30 issue 123; answered in its release 1.10.5, 2024-01-23)
+# source: https://github.com/Oppzippy/OpenSCQ30/issues/123, read 2026-12-21
+# What this is: the state reply that OpenSCQ30 could not read then: direction (< from the headphones), command, body.
+#   It ends after the serial number, without the 7 or 10 bytes of newer firmware. A second user there has the same firmware.
+# Changed: the serial number (bytes 44 to 59) is fictional.
+< 0101 04 00 00 00 78 78 78 78 78 78 78 78 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 ff ff ff 30 33 2e 35 30 33 30 32 38 46 49 43 54 49 4f 4e 30 30 30 30 31

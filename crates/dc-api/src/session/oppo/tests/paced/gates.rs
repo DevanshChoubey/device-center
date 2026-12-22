@@ -4,7 +4,10 @@
 //! The sources are the parent module's; `oppo/bitmap.rs` cites each bit. The lists are the
 //! synthetic ones of the session tests.
 
-use dc_protocol::oppo::guard::{CAPS_NOT_READ, NO_FIND, NO_GESTURE_SET, NO_SWITCH_SET};
+use dc_protocol::oppo::guard::{
+    CAPS_NOT_READ, FIND_CAPS_NOT_READ, GESTURES_CAPS_NOT_READ, NO_FIND, NO_GESTURE_SET,
+    NO_SWITCH_SET,
+};
 use dc_protocol::oppo::models::Feature;
 
 use super::*;
@@ -344,11 +347,11 @@ async fn without_a_bitmap_no_gated_write_goes_out_after_the_paced_init() {
         let gestures = if what == "status alone" {
             NO_GESTURE_SET
         } else {
-            CAPS_NOT_READ
+            GESTURES_CAPS_NOT_READ
         };
         all_refused(
             &h,
-            [gestures, CAPS_NOT_READ, CAPS_NOT_READ, CAPS_NOT_READ],
+            [gestures, CAPS_NOT_READ, CAPS_NOT_READ, FIND_CAPS_NOT_READ],
             what,
         )
         .await;
@@ -384,7 +387,17 @@ async fn the_next_paced_link_starts_with_the_gates_closed() {
     buds.after_write = Some((0x0106, BATTERY.to_vec()));
     let h = paced(buds, NORD4, Some(earlier));
     h.at(7000).await;
-    all_refused(&h, [CAPS_NOT_READ; 4], "second link").await;
+    all_refused(
+        &h,
+        [
+            GESTURES_CAPS_NOT_READ,
+            CAPS_NOT_READ,
+            CAPS_NOT_READ,
+            FIND_CAPS_NOT_READ,
+        ],
+        "second link",
+    )
+    .await;
 }
 
 // One time answer per request on the paced session too, init, batch and idle alike, and the

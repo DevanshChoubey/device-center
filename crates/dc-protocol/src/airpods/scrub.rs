@@ -4,7 +4,8 @@
 //!
 //! One chunk of an L2CAP link is one packet. A packet passes whole only when it is one this app
 //! sends or decodes, at its exact length: the handshake and its answer, the request for reports, a
-//! battery report, and the noise control and conversational awareness settings. Every other packet
+//! battery report, an ear detection report, and the noise control and conversational awareness
+//! settings. Every other packet
 //! keeps its header and opcode (six bytes) and the rest becomes `00`, counted once in
 //! [`Scrubbed::masked`]: the device info packet (`1D`) holds the name and serial numbers, and the
 //! device sends it as soon as reports are asked for.
@@ -63,7 +64,8 @@ fn passes(packet: &[u8]) -> bool {
         Message::HandshakeAck => packet.len() == 4,
         Message::Battery(Ok(_))
         | Message::NoiseControl(_)
-        | Message::ConversationalAwareness(_) => true,
+        | Message::ConversationalAwareness(_)
+        | Message::EarDetection(_) => true,
         Message::Battery(Err(_)) | Message::Other => [
             Request::Handshake,
             Request::Notifications,
@@ -96,6 +98,8 @@ mod tests {
             "04 00 04 00 04 00 03 02 01 64 02 01 04 01 63 01 01 08 01 11 02 01",
             "04 00 04 00 09 00 0d 02 00 00 00",
             "04 00 04 00 09 00 28 01 00 00 00",
+            // Masked, this would say that both earbuds are in the ear.
+            "04 00 04 00 06 00 00 01",
         ] {
             let p = hex(p);
             let out = AirpodsScrubber::new().push(&p);
@@ -105,11 +109,11 @@ mod tests {
 
     #[test]
     fn everything_else_keeps_only_its_header() {
-        // a device info packet with a name, a longer handshake answer, ear detection
+        // a device info packet with a name, a longer handshake answer, an earbud role report
         for (p, kept) in [
             ("04 00 04 00 1d 00 41 69 72 00", 6),
             ("01 00 04 00 05 06 07", 6),
-            ("04 00 04 00 06 00 00 01", 6),
+            ("04 00 04 00 08 00 01 02", 6),
         ] {
             let p = hex(p);
             let out = AirpodsScrubber::new().push(&p);

@@ -11,15 +11,18 @@ use dc_protocol::oppo::gestures::{
 };
 use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
 use dc_protocol::oppo::models::{
-    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoEqPreset, OppoModel,
+    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, NoiseMode, OppoEqPreset, OppoModel,
+    SPEAKER_NOT_SUPPORTED, Speaker,
 };
 
 use crate::DeviceSnapshot;
 use crate::oppo::{
     CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, GESTURES_NOT_LISTED, HOSTS_CAPS_NOT_READ,
     HOSTS_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
+    put_readings,
 };
 use crate::session::reading::{observe, time_out, update};
+use crate::snapshot::SettingsSupport;
 
 /// The readings a request, or a push, is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +72,7 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         | Request::SetNoiseControl(_)
         | Request::SetFeatureSwitch(..)
         | Request::SetEqPreset(_)
+        | Request::SetModelEqPreset(..)
         | Request::SetBassLevel(_)
         | Request::SetGesture { .. }
         | Request::Find(_) => None,
@@ -150,6 +154,10 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
     }
     restart_plain(&mut s.firmware, now);
     if let Some(o) = s.oppo.as_mut() {
+        // An earlier link's capabilities say nothing about this one's.
+        o.link_switches.clear();
+        // A sound an earlier link left behind can still be stopped.
+        o.find = o.find.link_ended();
         restart_write(&mut o.noise_control, now);
         restart_write(&mut o.eq_preset, now);
         restart_write(&mut o.bass_level, now);
@@ -190,6 +198,7 @@ pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
     s.model = Some(model.name);
     s.brand = Some(model.brand);
     s.class = Some(DeviceClass::Earbuds);
+    s.settings = SettingsSupport::CliOnly;
     fill_sony_fields(s, Some(model));
     s.parts = parts(Some(model));
     s.battery = s
@@ -200,7 +209,10 @@ pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
             reading: Reading::Error(ReadError::NotReadYet),
         })
         .collect();
-    s.oppo = Some(OppoReadings::for_model(Some(model), &ReadError::NotReadYet));
+    put_readings(
+        s,
+        OppoReadings::for_model(Some(model), &ReadError::NotReadYet),
+    );
 }
 
 /// The product id is not in the table: nothing of the model can be read.
@@ -210,10 +222,25 @@ pub(super) fn unrecognised(s: &mut DeviceSnapshot, id: u32) {
     // a first link to an unlisted model shows, so no battery or name stays stale.
     s.model = Some(FAMILY_LABEL);
     s.brand = None;
+    s.class = Some(DeviceClass::Earbuds);
+    s.settings = SettingsSupport::CliOnly;
     s.parts = parts(None);
     s.battery = Vec::new();
     fill_sony_fields(s, None);
-    s.oppo = Some(OppoReadings::unrecognised(&reason));
+    put_readings(s, OppoReadings::unrecognised(&reason));
+}
+
+/// The product id is a speaker's: it is named, never as earbuds, and has no battery part and no
+/// setting (`docs/oppo-id-audit.md`, "The realme speakers").
+pub(super) fn recognised_speaker(s: &mut DeviceSnapshot, speaker: &'static Speaker) {
+    s.model = Some(speaker.name);
+    s.brand = Some(speaker.brand);
+    s.class = Some(DeviceClass::Other);
+    s.settings = SettingsSupport::NotSupported;
+    s.parts = parts(None);
+    s.battery = Vec::new();
+    put_readings(s, OppoReadings::unrecognised(SPEAKER_NOT_SUPPORTED));
+    fill_sony_fields(s, None);
 }
 
 fn put<T>(reading: &mut Reading<T>, error: &ReadError) {
@@ -379,6 +406,13 @@ fn seen<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness:
     }
 }
 
+/// The earbuds reported this noise mode.
+pub(super) fn noise_seen(s: &mut DeviceSnapshot, mode: NoiseMode, freshness: Freshness) {
+    if let Some(o) = s.oppo.as_mut() {
+        seen(&mut o.noise_control, mode, freshness);
+    }
+}
+
 fn invalid<T>(reading: &mut Reading<T>, what: &'static str, raw: u32) {
     put(reading, &ReadError::InvalidValue { what, raw });
 }
@@ -429,6 +463,10 @@ pub(super) fn apply(
         Message::EqPreset(id) => {
             if let Some(o) = s.oppo.as_mut() {
                 match model.preset_of(*id) {
+                    // An id the table lists without a name is a value; any other is not.
+                    listed @ OppoEqPreset::Unknown(_) if model.preset_id(listed).is_some() => {
+                        seen(&mut o.eq_preset, listed, freshness);
+                    }
                     OppoEqPreset::Unknown(raw) => {
                         invalid(&mut o.eq_preset, "equalizer preset", u32::from(raw));
                     }
@@ -723,5 +761,7 @@ pub(super) fn stale(s: &mut DeviceSnapshot, now: Timestamp) {
     update(&mut s.firmware, |old| old.make_stale(now));
     if let Some(o) = s.oppo.as_mut() {
         o.make_stale(now, true);
+        // The earbuds may go on ringing, and the snapshot says so.
+        o.find = o.find.link_ended();
     }
 }

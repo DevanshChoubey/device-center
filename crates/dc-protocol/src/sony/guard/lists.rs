@@ -76,6 +76,32 @@ const fn doc(
     }
 }
 
+/// A v2 Command 1 row whose second source was read on `date`, not on [`READ`].
+const fn doc_read(
+    date: &'static str,
+    budslink: &'static str,
+    name: &'static str,
+    url: &'static str,
+    at: &'static str,
+    [opcode, sub]: [u8; 2],
+) -> SentCommand {
+    SentCommand {
+        dialect: V2,
+        kind: C1,
+        opcode,
+        sub,
+        budslink,
+        second: Source::DerivedDoc {
+            name,
+            opcode,
+            sub,
+            url,
+            at,
+            date,
+        },
+    }
+}
+
 const fn off(
     dialect: Dialect,
     kind: MessageType,
@@ -96,7 +122,7 @@ const fn off(
     }
 }
 
-/// The date every `derived-doc` second source below was read.
+/// The date a `derived-doc` second source below was read, unless its row gives another.
 const READ: &str = "2026-12-01";
 
 const V1: Dialect = Dialect::V1;
@@ -123,12 +149,18 @@ const DSEE1: &str = "SonyProtocolImplV1.getAudioUpsampling/setAudioUpsampling";
 const DSEE2: &str = "SonyProtocolImplV2.getAudioUpsampling/setAudioUpsampling";
 const VOICE1: &str = "SonyProtocolImplV1.getVoiceNotifications/setVoiceNotifications";
 
-/// Shown for an equalizer type other than the preset one.
-const EQ_OFF: &str = "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command";
-/// Shown for the ambient-sound on/off type.
-const NC_OFF: &str = "this kind of noise control is turned off until it is verified on hardware: no second source confirms its command";
-/// Shown for voice notifications on v2.
-const VOICE_OFF: &str = "voice notifications are turned off until they are verified on hardware: the sources for the command disagree";
+/// Shown for an equalizer type other than the preset one, which is not read either: no second source
+/// confirms its command.
+const EQ_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
+/// Shown for the noise-control write of type `0x16`: what one byte of the command does is not known.
+/// Its state is read.
+const NC_BYTE_OFF: &str = "not confirmed on this model yet, so Device Center only shows it";
+/// Shown for the ambient-sound on/off type, which is not read either: no second source confirms its
+/// command.
+const NC_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
+/// Shown for voice notifications on v2, which are not read either: the sources for the command
+/// disagree.
+const VOICE_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
 
 /// Every command we send, with BudsLink's name and a second source.
 ///
@@ -632,6 +664,14 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         "https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1142",
         "mos9527 ProtocolV2T1.hpp L1142; HeadphonesV2.cpp L111-118 sends it; BudsLink sonySocketV2.js L1421-1422",
     ),
+    doc_read(
+        "2026-12-21",
+        "PTV2T1.NCASM_GET_PARAM / type 0x16 (dual/single noise cancelling; duckysilicon/BudsLink 61fb995)",
+        "NcAsmInquiredType::MODE_NC_ASM_DUAL_SINGLE_NC_MODE_SWITCH_AND_ASM_SEAMLESS = 0x16",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1139",
+        "mos9527 ProtocolV2T1.hpp L1139, reply struct L5725-5744 (6d6296a); duckysilicon/BudsLink 61fb995 sonySocketV2.js sends it to a real WH-1000XM4C, whose T1 list names 0x6A (BudsLink issue 158)",
+        [0x66, 0x16],
+    ),
     doc(
         V2,
         C1,
@@ -671,6 +711,32 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         "SystemSetParamCommon (F8 01 on=0x00, off=0x01)",
         "https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9813",
         "mos9527 ProtocolV2T1.hpp L9813-9820, ProtocolV2.hpp L54-57 (ON = 0x00, OFF = 0x01), HeadphonesV2.cpp L905-912; Gadgetbridge SonyProtocolImplV2.java L506-515 sends F8 01 (on?00:01); BudsLink sonySocketV2.js L877-883",
+    ),
+    // The three rows below reach a device only on models the capability flags name
+    // (`SonyCaps::ten_band_writes`, `SonyCaps::adaptive_ambient_writes`).
+    doc_read(
+        "2026-12-21",
+        "PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE",
+        "equalizer_settings (56 04)",
+        "https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L2892",
+        "Sony-Sound-Studio discovery.rs L2892 sends it to a WH-1000XM6 on firmware 3.1.5 (docs/compatibility/evidence.md, XM6 EQ); mos9527 names the type (ProtocolV2T1.hpp L736-748, 40f6d291)",
+        [0x56, 0x04],
+    ),
+    doc_read(
+        "2026-12-21",
+        "PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE",
+        "SettingChange::Equalizer (58 04 A0 0A band*10, each 0-12)",
+        "https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L1352",
+        "Sony-Sound-Studio discovery.rs L1343-1353; one write with a matching read-back on a WH-1000XM6, firmware 3.1.5 (docs/compatibility/evidence.md, XM6 EQ); same bytes as BudsLink sonySocketV2.js L585-665",
+        [0x58, 0x04],
+    ),
+    doc_read(
+        "2026-12-21",
+        "PTV2T1.NCASM_SET_PARAM / type 0x19 (adaptive ambient)",
+        "noise control on inquiry 0x19 (68 19 01 on mode voice level auto sensitivity)",
+        "https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L2439",
+        "Sony-Sound-Studio discovery.rs L2439-2453, confirmed on a WH-1000XM6, firmware 3.1.5 (docs/research/v2-ncasm-19-schema.md); mos9527 ProtocolV2T1.hpp L6040-6058 and HeadphonesV2.cpp L411-428 (6d6296ad) send the same layout; built for the WH-1000XM6 only (SonyCaps::adaptive_ambient_writes); BudsLink sonySocketV2.js L413-450",
+        [0x68, 0x19],
     ),
     // ---- protocol v2, Command 2 ----
     doc(
@@ -777,15 +843,6 @@ pub const DISABLED_COMMANDS: &[DisabledCommand] = &[
         V2,
         C1,
         0x56,
-        0x04,
-        "PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE",
-        "mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read",
-        EQ_OFF,
-    ),
-    off(
-        V2,
-        C1,
-        0x56,
         0x31,
         "PTV2T1.EQEBB_GET_PARAM / EqInquiredType.CUSTOM_EQ",
         "mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read",
@@ -813,15 +870,6 @@ pub const DISABLED_COMMANDS: &[DisabledCommand] = &[
         V2,
         C1,
         0x58,
-        0x04,
-        "PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE",
-        "mos9527 names the type (ProtocolV2T1.hpp L736-748) but writes type 0x00, as Gadgetbridge does; no second source has this layout",
-        EQ_OFF,
-    ),
-    off(
-        V2,
-        C1,
-        0x58,
         0x31,
         "PTV2T1.EQEBB_SET_PARAM / EqInquiredType.CUSTOM_EQ",
         "mos9527 ProtocolV2T1.hpp L10663-10669: the bands follow the type with no preset byte; BudsLink writes `58 31 preset count bands`",
@@ -835,6 +883,15 @@ pub const DISABLED_COMMANDS: &[DisabledCommand] = &[
         "PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)",
         "mos9527 ProtocolV2T1.hpp L1143 and L5636 name it; no second client sends this read",
         NC_OFF,
+    ),
+    off(
+        V2,
+        C1,
+        0x68,
+        0x16,
+        "PTV2T1.NCASM_SET_PARAM / type 0x16 (dual/single noise cancelling; duckysilicon/BudsLink 61fb995)",
+        "mos9527 ProtocolV2T1.hpp L6066 (6d6296a) has the layout `68 16 01 on mode nc voice level` and names the `nc` byte's values, but does not send it; the fork sends back the byte the device last reported and says it is not decoded",
+        NC_BYTE_OFF,
     ),
     off(
         V2,

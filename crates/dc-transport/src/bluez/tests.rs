@@ -341,3 +341,46 @@ async fn removed_device_stream_is_dropped() {
     }
     assert_eq!(seen, 1);
 }
+
+#[test]
+fn a_service_the_device_does_not_have_is_not_an_unknown_error() {
+    // provenance: observed, Oppzippy/OpenSCQ30 issue 370 (R50i A3949, BlueZ 5.87, read
+    // 2026-12-21): the name and message `ConnectProfile` answered with.
+    let e = err(
+        ErrorKind::Internal(InternalErrorKind::DBus(
+            "org.bluez.Error.BREDR.ProfileUnavailable".to_owned(),
+        )),
+        "No more profiles to connect to",
+    );
+    assert_eq!(
+        map_bluer_error(&e, Stage::Connect),
+        TransportError::ServiceNotFound
+    );
+}
+
+#[test]
+fn a_connect_the_device_refused_is_named() {
+    // provenance: derived-doc, see `is_refused`: bluez fc302ab src/error.h
+    // ERR_BREDR_CONN_REFUSED, and glibc's strerror(ECONNREFUSED) in bluez 5.55.
+    for message in ["br-connection-refused", "Connection refused"] {
+        assert_eq!(
+            map_bluer_error(&err(ErrorKind::Failed, message), Stage::Connect),
+            TransportError::ConnectionRefused
+        );
+        assert!(matches!(
+            map_bluer_error(&err(ErrorKind::Failed, message), Stage::Register),
+            TransportError::Os(_)
+        ));
+    }
+    // Other failures of the same kind keep their text.
+    for message in [
+        "br-connection-page-timeout",
+        "br-connection-aborted-by-remote",
+        "br-connection-unknown",
+    ] {
+        assert!(matches!(
+            map_bluer_error(&err(ErrorKind::Failed, message), Stage::Connect),
+            TransportError::Os(_)
+        ));
+    }
+}

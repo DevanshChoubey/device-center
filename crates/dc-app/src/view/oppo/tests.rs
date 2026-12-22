@@ -7,7 +7,7 @@
 //! owner's request on 2026-12-16) are checked against dc-protocol's `oppo::models` the same way.
 
 use dc_api::oppo::{
-    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
+    AncLevel, Feature, LinkSwitch, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
     model_by_label, model_by_product_id,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting, SettingsSupport};
@@ -18,30 +18,29 @@ use dc_core::{
 use super::*;
 use crate::view::fixtures::{at, live_at, now};
 
-const NAME: &str = "Trail Buds";
+pub(super) const NAME: &str = "Trail Buds";
 const AUTO: NoiseMode = NoiseMode::NoiseCancelling {
     level: Some(AncLevel::Auto),
 };
 const LOW: NoiseMode = NoiseMode::NoiseCancelling {
     level: Some(AncLevel::Low),
 };
-const DYNAMIC_BASS_LINE: &str = "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.";
-const DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
-const REALME_DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the Realme app.";
+const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
+const DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
+const REALME_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the Realme app.";
 const HIRES_LINE: &str = "Read only: changing it drops the connection or is refused by the earbuds. Change it in the OnePlus app.";
 const BASS_NOTE: &str = "Turn on Dynamic bass to change the level.";
-const W3_NOTE: &str = "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change them in the Realme app.";
+const W3_NOTE: &str =
+    "Device Center only shows the settings of this model. Change them in the Realme app.";
 
-fn live<T>(value: T) -> Reading<WriteState<T>> {
+pub(super) fn live<T>(value: T) -> Reading<WriteState<T>> {
     Reading::Value {
         value: WriteState::Confirmed(value),
         freshness: live_at("2026-11-25T14:32:00Z"),
     }
 }
 
-fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+pub(super) fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     Reading::Value {
         value: WriteState::Pending {
             requested,
@@ -52,7 +51,7 @@ fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     }
 }
 
-fn not_confirmed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+pub(super) fn not_confirmed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     Reading::Value {
         value: WriteState::NotConfirmed {
             requested,
@@ -62,7 +61,7 @@ fn not_confirmed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     }
 }
 
-fn not_read<T>() -> Reading<T> {
+pub(super) fn not_read<T>() -> Reading<T> {
     Reading::Error(ReadError::NotReadYet)
 }
 
@@ -75,7 +74,7 @@ fn not_on_model<T>() -> Reading<T> {
 /// The mock's Trail Buds (`D.oppo`): a `OnePlus` Nord Buds 4, connected, with `OP_DEF`: noise
 /// cancelling auto, Balanced, spatial audio off, in-ear detection on; dynamic bass off and dual
 /// connection on (`pageOppo`'s read-only rows).
-fn trail() -> DeviceSnapshot {
+pub(super) fn trail() -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(
         DeviceId::from_bytes([9; 16]),
         Some(NAME.to_owned()),
@@ -100,14 +99,16 @@ fn trail() -> DeviceSnapshot {
         high_res: not_on_model(),
         dynamic_bass: live(false),
         auto_answer: not_on_model(),
-        // the hearing profile and custom curves are not on this page (no screen for them yet)
+        // the groups under this page are tested in `extras`
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
-        // gestures are not on this page (no gesture screen yet)
+        // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
         // found by its name, as a snapshot saved before the product id was kept
         product_id: None,
+        link_switches: Vec::new(),
+        find: dc_api::FindSound::Quiet,
     });
     s
 }
@@ -147,7 +148,7 @@ const MODEL_NAMES: [&str; 8] = [
 /// A connected `model` called Trail Buds, with a value for each of its settings: its first noise
 /// mode (noise cancelling auto when it has it), its first preset, bass level +2, dynamic bass on
 /// and every other switch off.
-fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
+pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
     let model = by_label(brand, label).expect("in the table");
     let mut s = trail();
     s.brand = Some(brand);
@@ -182,13 +183,15 @@ fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         high_res: switch(Feature::HighRes, false),
         dynamic_bass: switch(Feature::DynamicBass, true),
         auto_answer: switch(Feature::AutoAnswer, false),
-        // the hearing profile and custom curves are not on this page (no screen for them yet)
+        // the groups under this page are tested in `extras`
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
-        // gestures are not on this page (no gesture screen yet)
+        // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(model.product_id),
+        link_switches: Vec::new(),
+        find: dc_api::FindSound::Quiet,
     });
     s
 }
@@ -211,11 +214,11 @@ fn bass(g: &Groups) -> &BassRow {
     clippy::unnecessary_wraps,
     reason = "compared with a control's `write`, which is an `Option`"
 )]
-fn oppo(o: OppoSetting) -> Option<Setting> {
+pub(super) fn oppo(o: OppoSetting) -> Option<Setting> {
     Some(Setting::Oppo(o))
 }
 
-fn readings(s: &mut DeviceSnapshot) -> &mut OppoReadings {
+pub(super) fn readings(s: &mut DeviceSnapshot) -> &mut OppoReadings {
     s.oppo.as_mut().unwrap()
 }
 
@@ -233,7 +236,9 @@ fn groups(p: &OppoPage) -> &Groups {
 fn strip(g: &Groups) -> &NoiseStrip {
     match &g.noise {
         Some(Noise::Strip(s)) => s,
-        Some(Noise::Dash(line) | Noise::Value(line)) => panic!("a strip expected, got {line}"),
+        Some(Noise::Dash(line) | Noise::Value(line) | Noise::ReadOnly { line, .. }) => {
+            panic!("a strip expected, got {line}")
+        }
         None => panic!("a strip expected, got no noise control"),
     }
 }
@@ -342,7 +347,7 @@ fn the_page_has_the_mock_rows() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
         ]
     );
     assert_eq!(
@@ -731,9 +736,59 @@ fn a_refused_change_is_said_under_its_control() {
     let g = groups(&p);
     assert_eq!(
         eq(g).line,
-        WriteLine::Refused(ApiError::NotConnected.to_string())
+        WriteLine::Refused("The device is not connected; connect it and try again.".to_owned())
     );
     assert_eq!(switch_row(g, "Spatial audio").line, WriteLine::None);
+}
+
+// The rule of `view::kit` (design/mock/NOTES.md, "A refusal is said in every state of its row"): the
+// refusal stands in place of "did not confirm" and its "Try again".
+#[test]
+fn a_refusal_is_said_in_every_state_of_its_row() {
+    let words = "The device is not connected; connect it and try again.".to_owned();
+    let refused = |o| {
+        let mut writes = Writes::new();
+        writes.refuse(trail().id, Setting::Oppo(o), ApiError::NotConnected);
+        writes
+    };
+    for make in [not_confirmed::<bool>, pending::<bool>] {
+        let mut s = trail();
+        readings(&mut s).spatial_audio = make(true, false);
+        let writes = refused(OppoSetting::Switch(Feature::SpatialAudio, true));
+        let p = page(&s, &writes, &now()).unwrap();
+        let row = switch_row(groups(&p), "Spatial audio");
+        assert_eq!(row.line, WriteLine::Refused(words.clone()));
+        assert_eq!(row.retry, None);
+        // the refusal of another row's change is not said here
+        let writes = refused(OppoSetting::Switch(Feature::InEarDetection, true));
+        let p = page(&s, &writes, &now()).unwrap();
+        let row = switch_row(groups(&p), "Spatial audio");
+        assert!(!matches!(row.line, WriteLine::Refused(_)));
+    }
+
+    let mut s = trail();
+    readings(&mut s).eq_preset = not_confirmed(OppoEqPreset::Bass, OppoEqPreset::Balanced);
+    let writes = refused(OppoSetting::EqPreset(OppoEqPreset::Bass));
+    let p = page(&s, &writes, &now()).unwrap();
+    assert_eq!(eq(groups(&p)).line, WriteLine::Refused(words.clone()));
+    assert_eq!(eq(groups(&p)).retry, None);
+
+    let mut s = trail();
+    readings(&mut s).noise_control = not_confirmed(NoiseMode::Off, AUTO);
+    let writes = refused(OppoSetting::NoiseControl(NoiseMode::Off));
+    let p = page(&s, &writes, &now()).unwrap();
+    assert_eq!(
+        strip(groups(&p)).block.status,
+        ModeStatus::Refused(words.clone())
+    );
+    assert_eq!(strip(groups(&p)).retry, None);
+
+    let mut s = of(Brand::OnePlus, "Buds 4");
+    readings(&mut s).bass_level = not_confirmed(4, 2);
+    let writes = refused(OppoSetting::BassLevel(4));
+    let p = page(&s, &writes, &now()).unwrap();
+    assert_eq!(bass(groups(&p)).line, WriteLine::Refused(words));
+    assert_eq!(bass(groups(&p)).retry, None);
 }
 
 // The Buds 4: an Adaptive segment after noise cancelling, with its own face; the bass level after
@@ -748,7 +803,7 @@ fn the_buds_4_page_has_adaptive_and_the_bass_level() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
             ("Adaptive", false, false, true),
         ]
     );
@@ -911,29 +966,393 @@ fn devices_md_rows() -> Vec<(Brand, &'static str, &'static str)> {
         .collect()
 }
 
-// Each row of `docs/devices.md` says where the model's settings are as this page draws them: a
-// confirmed model the page covers has them in the app (G105, or read only there when it changes
-// none), any other confirmed model points at `dcx`, and every unconfirmed model has its values
-// page (G125). Which rows change something is checked in dc-api (`tests/oppo_docs.rs`).
+/// The model of a row: its cell gives the product id (`` (`200005`) ``) where two rows share the name.
+fn devices_md_model(brand: Brand, cell: &'static str) -> &'static OppoModel {
+    let model = match cell.split_once(" (`") {
+        Some((_, id)) => model_by_product_id(
+            u32::from_str_radix(id.trim_end_matches("`)"), 16).expect("a hex id"),
+        ),
+        None => model_by_label(brand, cell),
+    }
+    .unwrap_or_else(|| panic!("{cell} is not in the table"));
+    assert_eq!(model.brand, brand, "{cell}");
+    model
+}
+
+// Each row of `docs/devices.md` says that the model's settings are in the app: every model of the
+// table has the page (since 2026-12-21; only some confirmed models had it before). Which rows change
+// something is checked in dc-api (`tests/oppo_docs.rs`).
 #[test]
 fn devices_md_says_which_models_have_their_settings_in_the_app() {
     let rows = devices_md_rows();
     assert_ne!(rows.len(), 0);
     for (brand, cell, note) in rows {
-        // A model cell gives the product id (`` (`200005`) ``) where two rows share the name.
-        let model = match cell.split_once(" (`") {
-            Some((_, id)) => model_by_product_id(
-                u32::from_str_radix(id.trim_end_matches("`)"), 16).expect("a hex id"),
-            ),
-            None => model_by_label(brand, cell),
-        }
-        .unwrap_or_else(|| panic!("{cell} is not in the table"));
-        assert_eq!(model.brand, brand, "{cell}");
+        let model = devices_md_model(brand, cell);
         let in_app = note.contains("settings in the app (G105)")
             || note.contains("the app and `dcx` read its");
-        let not_in_app = note.ends_with("not in the app");
-        assert_ne!(in_app, not_in_app, "{cell}: {note}");
-        let drawn = model.is_unconfirmed() || page_covers(model, brand_label(model.brand));
-        assert_eq!(in_app, drawn, "{cell}: {note}");
+        assert!(in_app, "{cell}: {note}");
+        assert!(!note.ends_with("not in the app"), "{cell}: {note}");
+        assert!(has_page(&row_of(model)), "{cell}");
     }
+}
+
+/// A connected `model` called Trail Buds with a value for each setting its row has: its first noise
+/// mode, its first preset, every switch off.
+fn row_of(model: &'static OppoModel) -> DeviceSnapshot {
+    let mut s = trail();
+    s.brand = Some(model.brand);
+    s.model = Some(model.name);
+    let o = readings(&mut s);
+    o.product_id = Some(model.product_id);
+    o.noise_control = model
+        .noise
+        .first()
+        .map_or_else(not_on_model, |n| live(n.mode));
+    o.eq_preset = model
+        .eq_presets
+        .first()
+        .map_or_else(not_on_model, |(p, _)| live(*p));
+    o.bass_level = if model.bass_level {
+        live(0)
+    } else {
+        not_on_model()
+    };
+    let switch = |f: Feature| {
+        if model.has(f) {
+            live(false)
+        } else {
+            not_on_model()
+        }
+    };
+    o.in_ear_detection = switch(Feature::InEarDetection);
+    o.game_mode = switch(Feature::GameMode);
+    o.dual_connection = switch(Feature::DualConnection);
+    o.wind_noise = switch(Feature::WindNoise);
+    o.vocal_enhancement = switch(Feature::VocalEnhancement);
+    o.spatial_audio = switch(Feature::SpatialAudio);
+    o.high_res = switch(Feature::HighRes);
+    o.dynamic_bass = switch(Feature::DynamicBass);
+    o.auto_answer = switch(Feature::AutoAnswer);
+    s
+}
+
+fn by_id(id: u32) -> DeviceSnapshot {
+    row_of(model_by_product_id(id).expect("in the table"))
+}
+
+fn control<'a>(g: &'a Groups, title: &str) -> &'a Control {
+    let at = titles(&g.sound)
+        .iter()
+        .chain(&titles(&g.controls))
+        .position(|t| *t == title)
+        .unwrap_or_else(|| panic!("the {title} row"));
+    g.sound.iter().chain(&g.controls).nth(at).expect("a row")
+}
+
+/// The value and the line of a row this app only reads.
+fn read_only<'a>(g: &'a Groups, title: &str) -> (&'a str, &'a str) {
+    match control(g, title) {
+        Control::ReadOnly {
+            value,
+            line: Some(line),
+            ..
+        } => (value, line),
+        other @ (Control::Eq(_)
+        | Control::Bass(_)
+        | Control::Switch(_)
+        | Control::ReadOnly { .. }
+        | Control::Dash { .. }) => panic!("{title} is not a value with its reason: {other:?}"),
+    }
+}
+
+const NORD_BUDS_3_PRO: u32 = 0x06_4414;
+
+// Every confirmed model: a row for each setting of its table row and no other, a chip for each
+// preset it changes, and a value with a reason for each setting that is not changed.
+#[test]
+fn every_setting_of_a_confirmed_model_has_its_row() {
+    let mut seen = 0;
+    for (brand, cell, _) in devices_md_rows() {
+        let model = devices_md_model(brand, cell);
+        if model.is_unconfirmed() || dc_api::oppo::changes_nothing(model) {
+            continue;
+        }
+        seen += 1;
+        let g = match page_of(&row_of(model)) {
+            OppoPage::Groups(g) => g,
+            OppoPage::Lines { rows, .. } => {
+                assert!(rows.is_empty(), "{cell}: {rows:?}");
+                assert!(
+                    model.noise.is_empty() && model.eq_presets.is_empty(),
+                    "{cell}"
+                );
+                assert!(model.features.is_empty(), "{cell}");
+                continue;
+            }
+            OppoPage::Reading(_) => panic!("{cell}: every value was read"),
+        };
+        assert_eq!(g.noise.is_some(), !model.noise.is_empty(), "{cell}");
+        let shown = [titles(&g.sound), titles(&g.controls)].concat();
+        let has_eq = !model.eq_presets.is_empty() || model.eq_not_ported();
+        assert_eq!(shown.contains(&EQ_ROW), has_eq, "{cell}");
+        for (feature, _, title, _) in SWITCHES {
+            assert_eq!(
+                shown.contains(&title),
+                model.has(feature),
+                "{cell}: {title}"
+            );
+        }
+        for c in g.sound.iter().chain(&g.controls) {
+            match c {
+                Control::Eq(eq) => {
+                    assert_eq!(eq.chips.len(), model.eq_presets.len(), "{cell}");
+                    assert_eq!(on(&eq.chips).len(), 1, "{cell}");
+                    assert_eq!(eq.unknown, None, "{cell}");
+                }
+                Control::ReadOnly { title, line, .. } => {
+                    let line = line.as_deref().unwrap_or_default();
+                    assert!(line.ends_with(" app."), "{cell}, {title}: {line}");
+                }
+                Control::Dash { title, .. } => {
+                    assert!(*title == EQ_ROW && model.eq_not_ported(), "{cell}: {title}");
+                }
+                Control::Bass(_) | Control::Switch(_) => {}
+            }
+        }
+    }
+    // derived-doc: docs/brands.md, the confirmed models: 18 OnePlus, 13 OPPO and 24 Realme, less the
+    // Buds Wireless 3 of `200005`
+    assert_eq!(seen, 54);
+}
+
+// `oppo-nord3pro`, `oppo-nord3pro-preset`: preset 4 has no agreed name, so its chip has its number.
+#[test]
+fn a_preset_without_a_name_is_a_chip_with_its_number() {
+    let mut s = by_id(NORD_BUDS_3_PRO);
+    let p = page_of(&s);
+    let chips = eq(groups(&p));
+    assert_eq!(labels(&chips.chips), ["Balanced", "Preset 4", "Bass"]);
+    assert_eq!(on(&chips.chips), ["Balanced"]);
+    let preset_4 = OppoEqPreset::Unknown(4);
+    assert_eq!(chips.write(1), oppo(OppoSetting::EqPreset(preset_4)));
+    readings(&mut s).eq_preset = live(preset_4);
+    let p = page_of(&s);
+    assert_eq!(on(&eq(groups(&p)).chips), ["Preset 4"]);
+    assert_eq!(eq(groups(&p)).unknown, None, "it is in the model's list");
+    readings(&mut s).eq_preset = not_confirmed(OppoEqPreset::Bass, preset_4);
+    assert_eq!(
+        eq(groups(&page_of(&s))).line,
+        WriteLine::NotConfirmed {
+            text: "Trail Buds did not confirm the change. Still Preset 4.".to_owned()
+        }
+    );
+}
+
+// `oppo-nord3pro-level`: the earbuds report noise cancelling and not its level.
+#[test]
+fn a_level_the_earbuds_did_not_say_marks_none() {
+    let mut s = by_id(NORD_BUDS_3_PRO);
+    readings(&mut s).noise_control = live(NoiseMode::NoiseCancelling { level: None });
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(status(g), "Noise cancelling \u{b7} confirmed by the device");
+    let levels = strip(g).levels.as_ref().expect("the level chips");
+    assert_eq!(labels(&levels.chips), ["Auto", "Low", "Mid", "High"]);
+    assert_eq!(on(&levels.chips), [] as [&str; 0]);
+    assert_eq!(
+        levels.note,
+        Some("The earbuds have not said which level is on, so none is marked.")
+    );
+    assert_eq!(levels.write(0), oppo(OppoSetting::NoiseControl(AUTO)));
+    readings(&mut s).noise_control = live(LOW);
+    let p = page_of(&s);
+    let levels = strip(groups(&p)).levels.as_ref().expect("the level chips");
+    assert_eq!((on(&levels.chips), levels.note), (vec!["Low"], None));
+}
+
+// `oppo-nord3pro`, `oppo-t500`, `oppo-t01`: a setting that is not changed is its value and why.
+#[test]
+fn a_setting_that_is_not_changed_is_its_value_and_why() {
+    let p = page_of(&by_id(NORD_BUDS_3_PRO));
+    assert_eq!(
+        read_only(groups(&p), "Game mode"),
+        (
+            "Off",
+            "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app."
+        )
+    );
+    let p = page_of(&by_id(0x06_7052));
+    assert_eq!(
+        groups(&p).noise,
+        Some(Noise::ReadOnly {
+            value: "Off".to_owned(),
+            line: "Not confirmed on this model yet, so Device Center only shows it. You can change it in the Realme app.".to_owned(),
+        })
+    );
+    let mut t01 = by_id(0x06_4412);
+    readings(&mut t01).eq_preset = live(OppoEqPreset::Unknown(1));
+    let p = page_of(&t01);
+    assert_eq!(groups(&p).noise, None);
+    let why = "Device Center does not know the names of these earbuds' presets yet, so it only shows the preset. You can change it in the Realme app.";
+    assert_eq!(read_only(groups(&p), EQ_ROW), ("Preset 1", why));
+    // a number that is not in the list is still what they reported
+    readings(&mut t01).eq_preset = Reading::Error(ReadError::InvalidValue {
+        what: "equalizer preset",
+        raw: 7,
+    });
+    let p = page_of(&t01);
+    assert_eq!(read_only(groups(&p), EQ_ROW), ("Preset 7", why));
+}
+
+/// Game mode and 3D audio as the capabilities read on the link leave them.
+fn on_link(game: Option<&str>, spatial: Option<&str>) -> Vec<LinkSwitch> {
+    [(Feature::GameMode, game), (Feature::SpatialAudio, spatial)]
+        .map(|(feature, refused)| LinkSwitch {
+            feature,
+            refused: refused.map(str::to_owned),
+        })
+        .to_vec()
+}
+
+// `oppo-nord3pro-link`, `-link-wait`, `-link-phone`: a switch once the link's capabilities accept the
+// change, the reason where they do not, and no switch without a link.
+#[test]
+fn game_mode_and_3d_audio_are_switches_once_the_link_accepts_them() {
+    let mut s = by_id(NORD_BUDS_3_PRO);
+    let before = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
+    for title in ["Game mode", "Spatial audio"] {
+        assert_eq!(read_only(groups(&page_of(&s)), title), ("Off", before));
+    }
+    readings(&mut s).link_switches = on_link(None, None);
+    let p = page_of(&s);
+    let game = switch_row(groups(&p), "Game mode");
+    assert_eq!(game.sub, Some("Less audio delay, for games"));
+    assert!(game.enabled && !game.on);
+    assert_eq!(
+        game.write(),
+        oppo(OppoSetting::Switch(Feature::GameMode, true))
+    );
+    assert_eq!(
+        switch_row(groups(&p), "Spatial audio").write(),
+        oppo(OppoSetting::Switch(Feature::SpatialAudio, true))
+    );
+    readings(&mut s).game_mode = pending(true, false);
+    let p = page_of(&s);
+    let game = switch_row(groups(&p), "Game mode");
+    assert!(
+        game.pending && !game.on,
+        "nothing is shown before it is confirmed"
+    );
+    nothing_can_change(groups(&p));
+
+    let phone = "these earbuds leave 3D audio to the phone, so Device Center only shows it";
+    let mut s = by_id(NORD_BUDS_3_PRO);
+    readings(&mut s).link_switches = on_link(None, Some(phone));
+    let p = page_of(&s);
+    assert_eq!(
+        read_only(groups(&p), "Spatial audio"),
+        (
+            "Off",
+            "These earbuds leave 3D audio to the phone, so Device Center only shows it. You can change it in the OnePlus app."
+        )
+    );
+    assert!(switch_row(groups(&p), "Game mode").enabled);
+}
+
+fn dual_on_link(refused: Option<&str>) -> Vec<LinkSwitch> {
+    vec![LinkSwitch {
+        feature: Feature::DualConnection,
+        refused: refused.map(str::to_owned),
+    }]
+}
+
+// `oppo`, `oppo-dual-wait`: dual connection is a switch once the link's capabilities accept the change,
+// with the approved line of the other brands' multipoint rows; the reason elsewhere.
+#[test]
+fn dual_connection_is_a_switch_once_the_link_accepts_it() {
+    let mut s = trail();
+    assert_eq!(
+        read_only(groups(&page_of(&s)), "Dual connection"),
+        ("On", DUAL_LINE)
+    );
+    readings(&mut s).link_switches = dual_on_link(None);
+    let p = page_of(&s);
+    let dual = switch_row(groups(&p), "Dual connection");
+    assert!(dual.on && dual.enabled);
+    assert_eq!(
+        dual.sub,
+        Some("Turning it off disconnects the other device.")
+    );
+    let off = OppoSetting::Switch(Feature::DualConnection, false);
+    assert_eq!(dual.write(), oppo(off));
+
+    readings(&mut s).dual_connection = pending(false, true);
+    let p = page_of(&s);
+    let dual = switch_row(groups(&p), "Dual connection");
+    assert!(
+        dual.pending && dual.on,
+        "on until the earbuds report it off"
+    );
+    nothing_can_change(groups(&p));
+
+    readings(&mut s).dual_connection = live(false);
+    let p = page_of(&s);
+    assert_eq!(
+        switch_row(groups(&p), "Dual connection").sub,
+        Some("The earbuds keep one connection at a time.")
+    );
+
+    let not_listed = "these earbuds do not list switch changes, so Device Center only shows it";
+    readings(&mut s).link_switches = dual_on_link(Some(not_listed));
+    assert_eq!(
+        read_only(groups(&page_of(&s)), "Dual connection"),
+        (
+            "Off",
+            "These earbuds do not list switch changes, so Device Center only shows it. You can change it in the OnePlus app."
+        )
+    );
+    // The Buds 4's owner line does not name it (derived-private: PN-OPPO-257).
+    let buds4 = of(Brand::OnePlus, "Buds 4");
+    assert_eq!(
+        read_only(groups(&page_of(&buds4)), "Dual connection").1,
+        "Not confirmed on this model yet, so Device Center only shows it. You can change it in the OnePlus app."
+    );
+}
+
+// Turning it off can end this computer's own link: the change is then not confirmed, and no value is
+// shown on the page (rules A1, A5).
+#[test]
+fn a_link_lost_by_dual_connection_leaves_no_value() {
+    let mut s = trail();
+    let lost = at("2026-11-25T14:32:00Z");
+    s.link = LinkState::Lost { at: lost };
+    readings(&mut s).dual_connection = not_confirmed(false, true).make_stale(lost);
+    let (titles, texts, note) = lines(&page_of(&s));
+    let dual = titles.iter().position(|t| *t == "Dual connection").unwrap();
+    assert_eq!(texts[dual], "Not connected");
+    assert_eq!(note, Some("Changes are off while not connected."));
+}
+
+// `oppo-air5pro`: the presets are not known, so nothing was read, and the row does not blame the
+// earbuds.
+#[test]
+fn an_equalizer_whose_presets_are_not_known_says_so() {
+    let p = page_of(&by_id(0x06_C410));
+    assert_eq!(
+        control(groups(&p), EQ_ROW),
+        &Control::Dash {
+            title: EQ_ROW,
+            line: "Device Center does not know this model's presets yet, so it does not read them. You can change them in the OPPO app.".to_owned(),
+        }
+    );
+}
+
+// `oppo-encobuds`, `oppo-battery`.
+#[test]
+fn a_model_with_no_setting_row_says_only_what_is_true() {
+    let (rows, _, note) = lines(&page_of(&by_id(0x06_2410)));
+    assert_eq!((rows, note), (vec![], None), "its gestures are under More");
+    let (rows, _, note) = lines(&page_of(&by_id(0x06_1812)));
+    let battery = "Device Center reads only the battery and the firmware version of these earbuds.";
+    assert_eq!((rows, note), (vec![], Some(battery)));
 }

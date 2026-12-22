@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Clock, DeviceId};
+use dc_protocol::bose::guard::nothing_sent as bose_nothing_sent;
 use dc_protocol::soundcore::guard::nothing_sent;
 use dc_transport::{BtAddr, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
@@ -40,12 +41,14 @@ use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
-use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
+use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 
 mod kind;
 mod link_change;
 mod refusal;
+mod sound;
 mod start;
+mod steady;
 mod supervisor;
 mod table;
 
@@ -58,6 +61,9 @@ pub use start::SYSTEM_START_TIMEOUT;
 
 /// The default reconnect backoff, in milliseconds; the last delay repeats.
 pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
+
+/// How long until the devices are listed again after one could not be read.
+const UNREAD_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The shortest reconnect delay, in milliseconds: a shorter configured delay is raised to this,
 /// so a reopen never runs in a busy loop (rule D9).
@@ -83,7 +89,8 @@ pub struct ManagerConfig {
     /// [`load_or_create_id_key`]: crate::load_or_create_id_key
     pub id_key: [u8; 32],
     /// Delays before each reopen attempt, in milliseconds; the last one repeats, and the
-    /// schedule starts over after a successful init. Empty means [`DEFAULT_BACKOFF_MS`]. A delay
+    /// schedule starts over after a successful init, unless the device's last sessions were all
+    /// short (`manager/steady.rs`). Empty means [`DEFAULT_BACKOFF_MS`]. A delay
     /// below 100 ms is raised to 100 ms, so a reopen never runs in a busy loop.
     pub reconnect_backoff_ms: Vec<u64>,
     /// Where every raw chunk of every control-channel link goes, if anywhere (for
@@ -104,6 +111,14 @@ impl ManagerConfig {
             reconnect_backoff_ms: DEFAULT_BACKOFF_MS.to_vec(),
             frames: None,
             xiaomi_challenge: None,
+        }
+    }
+
+    /// How many attempts make one round: one per delay of the schedule.
+    pub(crate) fn round(&self) -> usize {
+        match self.reconnect_backoff_ms.len() {
+            0 => DEFAULT_BACKOFF_MS.len(),
+            delays => delays,
         }
     }
 
@@ -146,6 +161,8 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::NotPaired => "not paired",
         TransportError::NotConnected => "not connected",
         TransportError::ProfileBusy => "profile busy",
+        TransportError::HeldBySystem => "profile held by the system",
+        TransportError::ConnectionRefused => "refused by the device",
         TransportError::Timeout => "timeout",
         TransportError::NotOnThisPlatform => "not on this platform",
         TransportError::ServiceNotFound => "no such control channel",
@@ -179,6 +196,12 @@ pub(crate) enum Control {
     Idle,
     /// Another program holds the channel.
     Busy,
+    /// The computer's own Bluetooth service holds it.
+    HeldBySystem,
+    /// The device has not answered an open for a whole round of attempts; more follow.
+    NoAnswer,
+    /// A whole round of attempts failed, and the device refused the last one; more follow.
+    RefusedByDevice,
     /// The OS refused the open; requests are answered `NotSupported` with its reason.
     Refused(Refusal),
     /// A session runs; requests go here.
@@ -193,6 +216,8 @@ struct Entry {
     /// Whether the OS reported the device connected at the last listing.
     os_connected: watch::Sender<bool>,
     supervised: bool,
+    /// Whether it was listed without its facts, because the OS failed to read them.
+    unread: bool,
     /// Why the OS refused to open the control channel, while that refusal stands. While it is
     /// `Some`, no supervisor is spawned. It is cleared by a `Connected` event for this device,
     /// by a listing that reports the device disconnected, and by a listing that succeeds after
@@ -254,8 +279,11 @@ impl Shared {
     /// Whether the OS reports `addr` connected right now (asked directly; a failed listing
     /// counts as not connected).
     pub(crate) async fn os_connected(&self, addr: BtAddr) -> bool {
-        match self.transport.paired_devices().await {
-            Ok(list) => list.iter().any(|d| d.addr == addr && d.connected),
+        match self.transport.list().await {
+            Ok(list) => {
+                list.devices.iter().any(|d| d.addr == addr && d.connected)
+                    || list.unread.iter().any(|d| d.addr == addr && d.connected)
+            }
             Err(error) => {
                 debug!(error = error_kind(&error), "listing paired devices failed");
                 false
@@ -468,7 +496,9 @@ impl DeviceManager {
     /// ([`crate::oppo::FIND_NEEDS_CONFIRMATION`]): it is a sensitive action, made only by
     /// [`DeviceManager::find_earbuds`]. Stopping it is not refused.
     pub fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
-        if setting == Setting::Oppo(OppoSetting::Find(FindAction::Start)) {
+        if setting == Setting::Oppo(OppoSetting::Find(FindAction::Start))
+            || setting == Setting::Galaxy(GalaxySetting::Find(FindAction::Start))
+        {
             return Ticket::ready(Err(ApiError::NotSupported {
                 reason: FIND_NEEDS_CONFIRMATION,
             }));
@@ -476,12 +506,18 @@ impl DeviceManager {
         self.send_setting(id, setting)
     }
 
-    /// Makes both earbuds of an OPPO-family device play a tone (find my earbuds), a sensitive action
+    /// Makes both earbuds of an OPPO-family or Galaxy Buds device play a tone (find my earbuds), a
+    /// sensitive action
     /// (rule A4): it needs a [`Confirmation`] made by [`Confirmation::shown`] once the user has seen
     /// a dialog naming the device, its model and [`FIND_EFFECT`]. The start is sent once and never
     /// again; the ticket answers [`WriteOutcome::Confirmed`] when the earbuds acknowledge it, an
     /// [`ApiError::Refused`] when they refuse it, and [`WriteOutcome::NotConfirmed`] with no answer.
     /// Stop it with [`DeviceManager::set`] and [`crate::oppo::FindAction::Stop`].
+    ///
+    /// Galaxy Buds are not known to acknowledge a start, so theirs always answers
+    /// [`WriteOutcome::NotConfirmed`]. It is refused while an earbud is worn or it is not known
+    /// whether one is, and the session stops the tone when an earbud goes into an ear and when it
+    /// closes.
     ///
     /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
     /// another device or an effect other than [`FIND_EFFECT`], before anything else; then those of
@@ -493,7 +529,16 @@ impl DeviceManager {
                 what: "confirmation",
             }));
         }
-        self.send_setting(id, Setting::Oppo(OppoSetting::Find(FindAction::Start)))
+        let galaxy = matches!(
+            self.shared.devices().get(id).map(|entry| &entry.kind),
+            Some(Kind::Galaxy(..))
+        );
+        let start = if galaxy {
+            Setting::Galaxy(GalaxySetting::Find(FindAction::Start))
+        } else {
+            Setting::Oppo(OppoSetting::Find(FindAction::Start))
+        };
+        self.send_setting(id, start)
     }
 
     /// Hands `setting` to the device's session.
@@ -519,15 +564,23 @@ impl DeviceManager {
     /// for a Sony device on the v2 profile, `None` for every other device (a Sony v1 device
     /// included, since an absent header means v1) and for an unknown one.
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
-        match self.shared.devices().get(id).map(|e| e.kind) {
+        let devices = self.shared.devices();
+        let entry = devices.get(id);
+        match entry.map(|e| e.kind) {
+            // Its frames are Fast Pair frames while its own control link is not used.
+            Some(Kind::Jbl { .. }) if entry.is_some_and(|e| e.state.borrow().gfps.is_some()) => {
+                Some(PROTOCOL_GFPS)
+            }
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(Kind::Gfps(_)) => Some(PROTOCOL_GFPS),
             Some(
                 Kind::SonyV1 { .. }
                 | Kind::Galaxy(..)
+                | Kind::GalaxyBudsOn
                 | Kind::Pixel(_)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
+                | Kind::MaybeSoundcore(_)
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
@@ -535,6 +588,13 @@ impl DeviceManager {
                 | Kind::Sennheiser
                 | Kind::Airpods(_)
                 | Kind::Edifier
+                | Kind::EdifierModel(_)
+                | Kind::CambridgeOther(_)
+                | Kind::Vivo(..)
+                | Kind::VivoListed(_)
+                | Kind::Jbl { .. }
+                | Kind::Huawei(_)
+                | Kind::Jabra(_)
                 | Kind::NotRecognised
                 | Kind::NotIdentifiedYet
                 | Kind::NeedsModalias,
@@ -603,10 +663,16 @@ impl DeviceManager {
         };
         let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
         let shared = Arc::clone(&self.shared);
+        let id = *id;
         let device = id.short();
         self.shared.runtime.spawn(async move {
             let mut cancel = shared.cancel.subscribe();
-            let result = match or_cancelled(&mut cancel, shared.transport.forget(addr)).await {
+            // Unpairing drops the link, after which earbuds that ring cannot be told to stop.
+            let work = async {
+                sound::stop(&shared, &id).await;
+                shared.transport.forget(addr).await
+            };
+            let result = match or_cancelled(&mut cancel, work).await {
                 Some(Ok(())) => {
                     // The device leaves the list because the manager lists again and the OS no
                     // longer has it, whether or not the OS's own event arrives.
@@ -693,7 +759,34 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::NotIdentifiedYet => Err(ApiError::NotSupported {
             reason: NOT_IDENTIFIED,
         }),
+        Kind::GalaxyBudsOn => Err(ApiError::NotSupported {
+            reason: kind::BUDS_ON_UNPROVEN,
+        }),
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
+            Err(ApiError::NotSupported { reason })
+        }
+        Kind::CambridgeOther(_) => Err(ApiError::NotSupported {
+            reason: crate::cambridge::NOT_SUPPORTED_YET,
+        }),
+        Kind::Bose(model) if let Some(reason) = bose_nothing_sent(model) => {
+            Err(ApiError::NotSupported { reason })
+        }
+        Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
+            Err(ApiError::NotSupported {
+                reason: if entry.state.borrow().identified {
+                    NOT_RECOGNISED
+                } else {
+                    NOT_IDENTIFIED
+                },
+            })
+        }
+        Kind::VivoListed(model) => Err(ApiError::NotSupported {
+            reason: crate::vivo::nothing_sent(model),
+        }),
+        Kind::Huawei(model) if let Some(reason) = model.nothing_sent() => {
+            Err(ApiError::NotSupported { reason })
+        }
+        Kind::Jabra(model) if let Some(reason) = crate::jabra::nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
         Kind::SonyV1 { .. }
@@ -701,6 +794,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Galaxy(..)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
+        | Kind::MaybeSoundcore(_)
         | Kind::Bose(_)
         | Kind::Pixel(_)
         | Kind::Oppo { .. }
@@ -709,9 +803,17 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Sennheiser
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::EdifierModel(_)
+        | Kind::Vivo(..)
+        | Kind::Jbl { .. }
+        | Kind::Huawei(_)
+        | Kind::Jabra(_)
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::HeldBySystem => Err(ApiError::HeldBySystem),
+            Control::RefusedByDevice => Err(ApiError::ConnectionRefused),
+            Control::NoAnswer => Err(ApiError::Transport(TransportError::Timeout.to_string())),
             Control::Refused(refusal) => Err(ApiError::NotSupported {
                 reason: refusal.reason(),
             }),
@@ -722,6 +824,23 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
 
 /// The supervisor tasks; each ends with its device's id and snapshot channel.
 type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>, Option<Refusal>)>;
+
+/// Frees the entry a supervisor served. Only that one: a device removed and listed again is a new
+/// entry with its own supervisor.
+fn supervisor_ended(
+    shared: &Shared,
+    id: DeviceId,
+    state: &watch::Sender<DeviceSnapshot>,
+    refused: Option<Refusal>,
+) {
+    if let Some(entry) = shared.devices().get_mut(&id)
+        && entry.state.same_channel(state)
+    {
+        entry.supervised = false;
+        entry.refused = refused;
+        entry.control = refused.map_or(Control::Idle, Control::Refused);
+    }
+}
 
 /// The manager task: list, react to events and supervisor exits, shut down (also when the
 /// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
@@ -748,20 +867,15 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 biased;
                 () = cancelled(&mut cancel) => return,
                 Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
-                    // Only the entry this supervisor served: a device removed and listed again
-                    // is a new entry with its own supervisor.
-                    if let Ok((id, state, refused)) = done
-                        && let Some(entry) = shared.devices().get_mut(&id)
-                        && entry.state.same_channel(&state)
-                    {
-                        entry.supervised = false;
-                        entry.refused = refused;
-                        entry.control = refused.map_or(Control::Idle, Control::Refused);
+                    if let Ok((id, state, refused)) = done {
+                        supervisor_ended(&shared, id, &state, refused);
                     }
                 }
                 // The OS unpaired a device on our request: list again without waiting for its
                 // own event, which a lost one would never deliver.
                 () = shared.relist.notified() => {}
+                // A device the OS failed to read may send no event when it can be read again.
+                () = tokio::time::sleep(UNREAD_RETRY), if table::any_unread(&shared) => {}
                 event = events.recv(), if events_open => {
                     let Some(event) = event else {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
@@ -856,6 +970,8 @@ mod nothing_tests;
 
 #[cfg(test)]
 mod gfps_tests;
+#[cfg(test)]
+mod soundcore_named_tests;
 
 #[cfg(test)]
 mod pixel_tests;
@@ -867,9 +983,17 @@ mod cambridge_tests;
 #[cfg(test)]
 mod edifier_tests;
 #[cfg(test)]
+mod huawei_tests;
+#[cfg(test)]
+mod jabra_tests;
+#[cfg(test)]
+mod jbl_tests;
+#[cfg(test)]
 mod oppo_tests;
 #[cfg(test)]
 mod sennheiser_tests;
+#[cfg(test)]
+mod vivo_tests;
 #[cfg(test)]
 mod xiaomi_tests;
 

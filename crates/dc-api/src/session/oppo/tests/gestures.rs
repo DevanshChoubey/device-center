@@ -173,9 +173,9 @@ async fn a_gesture_change_is_confirmed_by_the_table_read_back() {
     );
 }
 
-// The acknowledgement alone confirms nothing: the read-back still says next track, which is then
-// what the reading shows (the earbuds' report, not the value asked for), and the SET is not sent
-// again.
+// The acknowledgement alone confirms nothing: the read-back still says next track, so the change is not
+// confirmed (`dc_core::WriteState`: an answer with the old value), next track is what the earbuds
+// still have, and the SET is not sent again.
 #[tokio::test(start_paused = true)]
 async fn an_acknowledged_gesture_the_table_does_not_show_is_not_confirmed() {
     let mut script = air7_bit3()
@@ -192,7 +192,10 @@ async fn an_acknowledged_gesture_the_table_does_not_show_is_not_confirmed() {
     assert!(matches!(
         gesture(&s, Side::Left, Gesture::DoubleTap),
         Reading::Value {
-            value: WriteState::Confirmed(GestureAction::NextTrack),
+            value: WriteState::NotConfirmed {
+                requested: GestureAction::PlayPause,
+                last_confirmed: GestureAction::NextTrack,
+            },
             ..
         }
     ));
@@ -357,7 +360,7 @@ async fn voice_assistant_is_refused_as_disputed() {
     );
     let (outcome, _) = write(&air7_bit3(), va).await;
     assert!(
-        matches!(outcome, Err(ApiError::NotSupported { reason }) if reason.contains("sources disagree")),
+        matches!(outcome, Err(ApiError::NotSupported { reason }) if reason.contains("not confirmed on this model yet, so Device Center does not set it")),
         "{outcome:?}"
     );
 }

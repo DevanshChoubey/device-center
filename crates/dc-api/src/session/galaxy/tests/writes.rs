@@ -172,8 +172,9 @@ async fn touch_confirmed_by_0x92() {
     nothing_else_sent(&h, 10_000).await;
 }
 
-// galaxy-rf-hotfix: equalizer writes are turned off. BudsLink's id (0x56) is Samsung's RF test
-// command, so no equalizer request may reach the wire, whatever the readings say. The answer says
+// galaxy-rf-hotfix: equalizer writes are turned off on the Buds Pro. BudsLink's id (0x56) is
+// Samsung's RF test command, and 0x86 is not checked on a Buds Pro, so no equalizer request may
+// reach its wire, whatever the readings say. The answer says
 // why, nothing is sent (the fixture has no `out` line after the init) and the reading is kept.
 #[tokio::test(start_paused = true)]
 async fn equalizer_write_is_refused_and_nothing_is_sent() {
@@ -200,7 +201,7 @@ async fn equalizer_write_is_refused_and_nothing_is_sent() {
 
 // plan call 1 and risk 4: the reply still holds the old ambient level (byte 23 = 2): the write is
 // not confirmed, the reply's value is what is shown, and the SET went out exactly once.
-// (Converted from the equalizer version of this test, which cannot run: EQ writes are off.)
+// (Converted from the equalizer version of this test, which cannot run: EQ writes are off on the Buds Pro.)
 #[tokio::test(start_paused = true)]
 async fn old_value_in_reply_is_not_confirmed() {
     let tail = format!(
@@ -211,7 +212,16 @@ async fn old_value_in_reply_is_not_confirmed() {
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
-    assert_eq!(g(&s).ambient_level, confirmed(2, snapshot_at(1100)));
+    assert_eq!(
+        g(&s).ambient_level,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: 3,
+                last_confirmed: 2,
+            },
+            freshness: snapshot_at(1100),
+        }
+    );
     // never re-sent: the one `out` SET line of the fixture is the only one the session wrote
     nothing_else_sent(&h, 20_000).await;
 }
@@ -279,7 +289,13 @@ async fn a_different_report_is_not_confirmed_and_shown() {
     let s = h.state.borrow().clone();
     assert_eq!(
         g(&s).noise_control,
-        confirmed(NoiseControl::Ambient, live_at(1100))
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: NoiseControl::NoiseReduction,
+                last_confirmed: NoiseControl::Ambient,
+            },
+            freshness: live_at(1100),
+        }
     );
     nothing_else_sent(&h, 10_000).await;
 }
@@ -384,11 +400,13 @@ async fn all_off_cycle_is_refused() {
         off: false,
         ambient: false,
         anc: false,
+        adaptive: false,
     };
     let some = CycleSet {
         off: true,
         ambient: false,
         anc: true,
+        adaptive: false,
     };
     for cycle in [
         NoiseCycle {
@@ -636,7 +654,7 @@ async fn confirmed_by_status(
         "1000 out {set_hex}\n1000 out {OUT_STATUS}\n1100 in {}\n",
         frame_hex(0x61, &reply)
     );
-    let h = session(&tail).await;
+    let h = Box::pin(session(&tail)).await;
     let before = h.state.borrow().clone();
     let answer = h.set(Setting::Galaxy(setting)).await;
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
@@ -670,11 +688,13 @@ async fn noise_cycle_confirmed_by_extended_status() {
             off: true,
             ambient: true,
             anc: false,
+            adaptive: false,
         },
         right: CycleSet {
             off: false,
             ambient: true,
             anc: true,
+            adaptive: false,
         },
     };
     let (before, after) = confirmed_by_status(

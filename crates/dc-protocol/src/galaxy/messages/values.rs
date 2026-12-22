@@ -76,6 +76,19 @@ impl WearState {
             other => WearState::Unknown(other),
         }
     }
+
+    /// Whether the earbud is in an ear: `None` when that is not known, which is so for an earbud
+    /// that is not connected and for a code we do not know. An earbud of the 2019 Buds that is not
+    /// worn reads as `Unknown(0)` (they do not say where it is), and that is a "no".
+    #[must_use]
+    pub fn worn(self) -> Option<bool> {
+        match self {
+            WearState::Wearing => Some(true),
+            WearState::Idle | WearState::Case | WearState::ClosedCase => Some(false),
+            state if state == super::layouts::NOT_WORN => Some(false),
+            WearState::Disconnected | WearState::Unknown(_) => None,
+        }
+    }
 }
 
 /// The wear state of both earbuds.
@@ -186,6 +199,10 @@ impl ConversationTimeout {
 }
 
 /// The modes one earbud's touch-and-hold cycles through.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one independent bit per mode, as on the wire"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CycleSet {
     /// Off is in the cycle.
@@ -194,6 +211,9 @@ pub struct CycleSet {
     pub ambient: bool,
     /// Noise cancelling is in the cycle.
     pub anc: bool,
+    /// Adaptive is in the cycle. Only the newer layout of the cycle has a bit for it.
+    #[serde(default)]
+    pub adaptive: bool,
 }
 
 impl CycleSet {
@@ -203,13 +223,36 @@ impl CycleSet {
             off: bits & 1 != 0,
             ambient: bits & 2 != 0,
             anc: bits & 4 != 0,
+            adaptive: false,
         }
     }
 
-    pub(super) fn is_empty(self) -> bool {
-        !(self.off || self.ambient || self.anc)
+    /// Reads the newer layout, the inverse of [`CycleSet::new_bits`].
+    pub(super) fn from_new_bits(bits: u8) -> Self {
+        CycleSet {
+            ambient: bits & 1 != 0,
+            adaptive: bits & 2 != 0,
+            off: bits & 4 != 0,
+            anc: bits & 8 != 0,
+        }
     }
 
+    /// The newer layout: bit 0 ambient, 1 adaptive, 2 off, 3 anc (BudsLink `setNcCycle`,
+    /// `galaxyBudsSocket.js:815-848`, a7fce99; GalaxyBudsClient `NoiseControlCycleModes`,
+    /// `Constants.cs:380-411`, 9896f5e; PairFree `PROTOCOL.md:302-303`, 0ebba78, which read it in
+    /// Samsung's plugin).
+    pub(super) fn new_bits(self) -> u8 {
+        u8::from(self.ambient)
+            | u8::from(self.adaptive) << 1
+            | u8::from(self.off) << 2
+            | u8::from(self.anc) << 3
+    }
+
+    pub(super) fn is_empty(self) -> bool {
+        !(self.off || self.ambient || self.anc || self.adaptive)
+    }
+
+    /// The three bytes of the legacy form, which has none for adaptive.
     pub(super) fn bytes(self) -> [u8; 3] {
         [
             u8::from(self.off),

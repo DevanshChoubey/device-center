@@ -15,8 +15,8 @@ use egui::{
 use super::bar::{Bar, bar_of, main_bar};
 use super::sidebar::sidebar;
 use super::{
-    Intent, KeysIntent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub, headphones, home,
-    settings, sub,
+    FindIntent, Intent, KeysIntent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub,
+    headphones, home, settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
@@ -59,7 +59,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         pos2(window.min.x + column, window.max.y - SIDEBAR_MARGIN_BOTTOM),
     );
     let main_rect = Rect::from_min_max(pos2(window.min.x + column, window.min.y), window.max);
-    let nav = nav::nav(core.devices(), &Now { at, tz });
+    let nav = nav::nav(core.devices(), &Now { at, tz }).with_find_notes(|id| core.find_note(id));
     let route = *core.route();
     // Under every control, so a control wins where they overlap.
     chrome::drag_region(ui, window, chrome);
@@ -68,7 +68,9 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
     let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal, rail);
     let (back, intent) = main_area(ui, main_rect, core, svgs, pal, frame);
     // An open dialog is over everything, so only it can be clicked this frame.
-    let intent = confirm::show(ui.ctx(), core, svgs, pal).or(intent);
+    let intent = confirm::show(ui.ctx(), core, svgs, pal)
+        .or_else(|| super::oppo::find::dialog(ui.ctx(), core, svgs, pal))
+        .or(intent);
     // The Add flow's dialogs are over the Add page the same way.
     let intent = if route == Route::AddDevice {
         add_dialogs::show(ui.ctx(), core, svgs, pal).or(intent)
@@ -95,6 +97,17 @@ fn apply_keys(ui: &Ui, core: &mut AppCore, keys: KeysIntent) -> Option<Route> {
         KeysIntent::CancelRecord => core.cancel_record(),
         KeysIntent::Set(action, keys) => core.set_keys(action, Some(keys)),
     }
+    ui.ctx().request_repaint();
+    None
+}
+
+/// Applies a find-my-earbuds step; it asks for no page.
+fn apply_find(ui: &Ui, core: &mut AppCore, find: FindIntent) -> Option<Route> {
+    match find {
+        FindIntent::Open(id) => core.open_find(id),
+        FindIntent::Confirm => core.confirm_find(),
+        FindIntent::Stop(id) => core.stop_find(id),
+    };
     ui.ctx().request_repaint();
     None
 }
@@ -137,6 +150,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Find(find)) => apply_find(ui, core, find),
         Some(Intent::SetAppearance(appearance)) => {
             core.set_appearance(appearance);
             crate::prefs::apply(ui.ctx(), appearance);
@@ -231,7 +245,8 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 
 /// A page that does not belong to its device goes to the device's own page. A relist can change
 /// a device's family under an open page (`manager::upsert`): a Galaxy page of a device that is
-/// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `is_galaxy`.
+/// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `is_galaxy` or one whose
+/// settings are all on its device page (`view::brands`).
 fn redirect_a_mismatched_route(core: &mut AppCore) {
     let (id, page) = match *core.route() {
         Route::Sub(id, page) => (id, page),
@@ -246,9 +261,13 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => !is_galaxy(device),
-        SubPage::Sound | SubPage::Controls | SubPage::Battery => is_galaxy(device),
+        SubPage::Sound | SubPage::Controls | SubPage::Battery => {
+            is_galaxy(device) || crate::view::brands::has_page(device)
+        }
         // Only a device whose page lists it (a Sony protocol v2 model with touch controls).
         SubPage::SonyTouch => !crate::view::sony_touch::has_page(device),
+        // Only an OPPO-family model whose gestures this app reads.
+        SubPage::OppoTouch => !crate::view::oppo::touch::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
         // computer's, the same for every family, and so is the codec.
         SubPage::About | SubPage::Microphone | SubPage::Connection => false,
@@ -513,7 +532,8 @@ fn sub_screen(
         | SubPage::About
         | SubPage::Microphone
         | SubPage::Connection
-        | SubPage::SonyTouch => sub::show(ui, core, device, page, svgs, pal),
+        | SubPage::SonyTouch
+        | SubPage::OppoTouch => sub::show(ui, core, device, page, svgs, pal),
     }
 }
 

@@ -12,6 +12,7 @@
 use thiserror::Error;
 
 use super::eq::EqBands;
+use super::extra;
 use super::hdlc::{self, Channel};
 use super::proto::{Field, WireValue, fields};
 use super::rpc::{self, MAESTRO_SERVICE, Method, PacketType, RpcPacket, Status};
@@ -49,8 +50,10 @@ pub struct SentSetting {
     pub id: u32,
     /// Whether we also write it.
     pub written: bool,
-    /// BudsLink's name for it (first source).
-    pub budslink: &'static str,
+    /// BudsLink's name for it (first source), if it has the setting.
+    pub budslink: Option<&'static str>,
+    /// The name in `maestro_pw.proto` of qzed/pbpctrl, the first source where BudsLink has none.
+    pub pbpctrl: Option<&'static str>,
     /// The second source.
     pub second: Second,
 }
@@ -161,11 +164,29 @@ fn write(payload: &[u8]) -> Result<(), Refusal> {
     let known = match (setting.number, setting.value) {
         // 1 to 4: off, noise cancelling, transparency, adaptive.
         (13, WireValue::Varint(mode)) => (1..=4).contains(&mode),
-        (15, WireValue::Varint(on)) => on <= 1,
+        (2 | 4 | 11 | 15 | 19 | 22 | 27 | 28, WireValue::Varint(on)) => on <= 1,
+        // 1 is off and 2 is on.
+        (29, WireValue::Varint(on)) => (1..=2).contains(&on),
+        (17, WireValue::Varint(balance)) => balance <= extra::BALANCE_WIRE_MAX,
+        (7, WireValue::Bytes(actions)) => extra::hold_is_sendable(actions),
+        (12, WireValue::Bytes(modes)) => gesture_loop(modes),
         (16, WireValue::Bytes(bands)) => equalizer(bands),
         _ => false,
     };
     if known { Ok(()) } else { Err(Refusal::Payload) }
+}
+
+/// The four flags of the press-and-hold modes, in order, with at least two of them on (Google's app
+/// never leaves fewer, `docs/pixel-id-audit.md`).
+fn gesture_loop(message: &[u8]) -> bool {
+    let Ok(all) = fields(message) else {
+        return false;
+    };
+    let flag = |field: &Field<'_>, number| {
+        field.number == number && matches!(field.value, WireValue::Varint(0 | 1))
+    };
+    let on = all.iter().filter(|f| f.value == WireValue::Varint(1));
+    all.len() == 4 && all.iter().zip(1_u32..).all(|(f, n)| flag(f, n)) && on.count() >= 2
 }
 
 /// Five gains, in order, each finite and -6 to 6 dB.

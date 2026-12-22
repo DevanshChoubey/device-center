@@ -590,7 +590,7 @@ mod snapshots {
 
     /// Every `galaxy-device.*` id of the checklist except the ones the interface request
     /// blocks (`device.unread`); `amb-*` need a drag, which a step cannot make.
-    const VARIANTS: [&str; 26] = [
+    const VARIANTS: [&str; 34] = [
         "",
         "snapshot",
         "stale",
@@ -617,6 +617,14 @@ mod snapshots {
         "forget",
         "idle",
         "first-read",
+        "adaptive",
+        "adaptive-on",
+        "adaptive-pending",
+        "adaptive-failed",
+        "adaptive-stale",
+        "adaptive-model",
+        "adaptive-unconf",
+        "adaptive-unconf-on",
     ];
 
     #[test]
@@ -771,6 +779,7 @@ fn galaxy_stale(device: &mut DeviceSnapshot, since: Timestamp) {
     old(&mut g.eq, since);
     old(&mut g.stereo_balance, since);
     old(&mut g.ambient_custom, since);
+    old(&mut g.low_latency, since);
     old(&mut g.sidetone, since);
     old(&mut g.touch_and_hold, since);
     old(&mut g.touch_lock, since);
@@ -1003,4 +1012,147 @@ fn mode_line_over_stale_values_on_a_connected_link_does_not_say_connect() {
     assert!(!text.contains("Connect the device"), "{text}");
     assert!(text.starts_with("Last known mode."), "{text}");
     assert!(mode.block.buttons.iter().all(|b| !b.enabled));
+}
+
+// ---- Adaptive (G127) ----
+//
+// provenance: derived-doc: design/mock/index.html `gxView`, `gxModeNote` and `modesBlock` (scenes
+// `galaxy-adaptive*`) and design/mock/NOTES.md "Galaxy settings not in the app yet", approved
+// 2026-12-21. Which model gets which is dc-api's answer.
+
+const ADAPTIVE_NOTE: &str = "Device Center cannot set Adaptive on the Galaxy Buds3 FE yet, because it has not been checked on this model. Use the Galaxy Wearable app.";
+
+/// Whether the last frame painted a text containing `text`.
+fn paints(rig: &Rig, text: &str) -> bool {
+    rig.painted_texts().iter().any(|(t, ..)| t.contains(text))
+}
+
+/// The mode writes (0x78) the app sent.
+fn mode_writes(rig: &Rig) -> usize {
+    rig.written_chunks()
+        .iter()
+        .filter(|c| c.get(3) == Some(&0x78))
+        .count()
+}
+
+/// The Listening mode buttons, as (label, on, pending, enabled), and the line under them.
+fn strip(rig: &Rig) -> (Vec<(&'static str, bool, bool, bool)>, String) {
+    let block = page_of(rig, rig.device())
+        .mode
+        .expect("the mode group")
+        .block;
+    let line = block.status_text(&display_name(rig.device()));
+    let buttons = block
+        .buttons
+        .iter()
+        .map(|b| (b.label, b.on, b.pending, b.enabled))
+        .collect();
+    (buttons, line)
+}
+
+#[test]
+fn adaptive_is_the_second_segment_where_the_model_takes_it() {
+    let rig = state("adaptive");
+    let (buttons, line) = strip(&rig);
+    assert_eq!(
+        buttons,
+        [
+            ("Noise Cancelling", true, false, true),
+            ("Adaptive", false, false, true),
+            ("Ambient Sound", false, false, true),
+            ("Off", false, false, true),
+        ]
+    );
+    assert_eq!(line, "Noise Cancelling \u{b7} confirmed by the device");
+    assert!(!paints(&rig, "cannot set Adaptive"));
+    // The level row of the approved strip (mock :1050), with the levels a real Buds4 Pro takes: 0 to
+    // 4 (dc-protocol galaxy/captures/buds4_pro_anc_level.txt). The recorded status is on level 4.
+    assert!(paints(&rig, "Noise cancelling level"));
+    for (level, on) in [(0, false), (1, false), (2, false), (3, false), (4, true)] {
+        let name = format!("Level {level}");
+        assert_eq!(rig.selected(&name), Some(on), "{name}");
+        assert!(!rig.disabled(&name), "{name}");
+    }
+    // NOTES.md, 1: no level row where the levels are disputed or the model has none.
+    for variant in ["adaptive-model", "adaptive-unconf"] {
+        assert!(
+            !paints(&state(variant), "Noise cancelling level"),
+            "{variant}"
+        );
+    }
+
+    let (buttons, line) = strip(&state("adaptive-on"));
+    let on: Vec<_> = buttons.iter().filter(|b| b.1).map(|b| b.0).collect();
+    assert_eq!(on, ["Adaptive"]);
+    assert_eq!(line, "Adaptive \u{b7} confirmed by the device");
+}
+
+#[test]
+fn adaptive_waits_with_the_confirmed_mode_still_on() {
+    let rig = state("adaptive-pending");
+    let (buttons, line) = strip(&rig);
+    assert_eq!(
+        buttons,
+        [
+            ("Noise Cancelling", true, false, false),
+            ("Adaptive", false, true, false),
+            ("Ambient Sound", false, false, false),
+            ("Off", false, false, false),
+        ]
+    );
+    assert_eq!(
+        line,
+        "Waiting for Galaxy Buds4 Pro to confirm Adaptive\u{2026}"
+    );
+    assert_eq!(mode_writes(&rig), 1);
+}
+
+#[test]
+fn adaptive_not_confirmed_offers_try_again_which_sends_one_request() {
+    let mut rig = state("adaptive-failed");
+    let (buttons, line) = strip(&rig);
+    assert!(buttons.iter().all(|b| b.1 == (b.0 == "Noise Cancelling")));
+    assert_eq!(
+        line,
+        "Galaxy Buds4 Pro did not confirm Adaptive. Still on Noise Cancelling."
+    );
+    assert_eq!(mode_writes(&rig), 1, "no silent retry");
+    rig.click("Try again");
+    rig.advance_ms(500);
+    assert_eq!(mode_writes(&rig), 2, "exactly one more request");
+}
+
+#[test]
+fn adaptive_from_before_the_link_dropped_is_dated_and_off() {
+    let (buttons, line) = strip(&state("adaptive-stale"));
+    assert!(buttons.iter().all(|b| !b.3));
+    assert_eq!(
+        line,
+        "Mode from 14:29 \u{b7} controls are off while disconnected"
+    );
+}
+
+#[test]
+fn a_model_without_adaptive_has_no_segment_and_no_line() {
+    for variant in ["adaptive-model", ""] {
+        let rig = state(variant);
+        let labels: Vec<_> = strip(&rig).0.iter().map(|b| b.0).collect();
+        assert_eq!(labels, MODE_BUTTONS, "{variant}");
+        assert!(!paints(&rig, "Adaptive"), "{variant}");
+    }
+}
+
+#[test]
+fn a_model_whose_adaptive_is_not_checked_says_so_and_still_names_the_mode() {
+    let rig = state("adaptive-unconf");
+    let labels: Vec<_> = strip(&rig).0.iter().map(|b| b.0).collect();
+    assert_eq!(labels, MODE_BUTTONS);
+    assert!(paints(&rig, ADAPTIVE_NOTE), "{:?}", rig.painted_texts());
+
+    // Set to Adaptive in another app: told by name, no segment on, the same line.
+    let rig = state("adaptive-unconf-on");
+    let (buttons, line) = strip(&rig);
+    assert!(buttons.iter().all(|b| !b.1 && b.3), "{buttons:?}");
+    assert_eq!(line, "Adaptive \u{b7} confirmed by the device");
+    assert!(paints(&rig, ADAPTIVE_NOTE));
 }

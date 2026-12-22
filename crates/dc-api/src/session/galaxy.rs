@@ -80,6 +80,9 @@
 //!   write slot late is indistinguishable from the honest run: after a single late ghost reply,
 //!   back-to-back writes whose replies each come one slot late are each decided by the previous
 //!   write's reply.
+//! - Find my earbuds (0xA0, 0xA1) is not a setting and has no reading; see `find`. A start is
+//!   refused unless both earbuds are known not to be worn, and the session stops the beeping when
+//!   an earbud goes into an ear and before it closes.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -98,17 +101,22 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
 
+mod find;
+mod pushes;
 mod values;
 mod write;
 
 pub(crate) use self::values::{Stale, StaleKeepingWrites, visit_galaxy};
 
+use self::find::{Beeping, overdue};
+use self::pushes::{is_held_push, pushed_setting};
 use self::values::{
     NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
     apply_status_update, apply_touch, apply_touch_lock, pushed_mode, revision_of, trusted_charging,
     visit,
 };
 use self::write::{PendingWrite, keep_slot};
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::galaxy_snapshot::galaxy_unreadable;
@@ -200,6 +208,7 @@ struct Session {
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
+    beeping: Beeping,
 }
 
 impl Session {
@@ -235,6 +244,7 @@ impl Session {
             last_status: None,
             newer: Vec::new(),
             deferred: VecDeque::new(),
+            beeping: Beeping::default(),
         }
     }
 
@@ -242,6 +252,9 @@ impl Session {
         info!(model = self.model.name, "session started");
         self.start();
         let Err(stop) = self.serve().await;
+        if matches!(stop, Stop::Closed) {
+            self.stop_ringing_before_close().await;
+        }
         self.finish(stop);
         info!(?stop, "session ended");
         SessionEnd {
@@ -251,6 +264,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -260,8 +274,10 @@ impl Session {
     fn start(&mut self) {
         let now = self.clock.now();
         let model = self.model;
+        self.take_over_beeping();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             if s.galaxy.is_none() {
                 galaxy_unreadable(s, model, &ReadError::NotReadYet);
@@ -348,12 +364,14 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
+            let stop_due = self.stop_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = overdue(stop_due) => self.stop_overdue().await?,
             }
         }
     }
@@ -401,9 +419,11 @@ impl Session {
                 self.handle_frame(frame).await?;
                 continue;
             }
+            let stop_due = self.stop_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
-                command = self.commands.recv() => self.hold(command)?,
+                command = self.commands.recv() => self.stop_or_hold(command).await?,
+                () = overdue(stop_due) => self.stop_overdue().await?,
                 () = sleep_until(deadline) => return Ok(false),
             }
         }
@@ -471,7 +491,7 @@ impl Session {
             // Only the id: nothing from the payload goes to a log, and nothing is applied.
             Err(_) => debug!(id = frame.id, "message did not decode; nothing changed"),
         }
-        Ok(())
+        self.stop_ringing_if_worn().await
     }
 
     /// An extended status: our reply (`Snapshot`) inside the 5 s after our request, else a push
@@ -647,11 +667,7 @@ impl Session {
                 self.state
                     .send_modify(|s| apply_status_update(s, model, update, freshness));
             }
-            // The mode byte exists on some models only: a 0x77 from another is not read.
-            Message::NoiseControl(mode) if model.caps.noise_control => self.modify(keep, |s| {
-                apply_noise_control(s, model, mode, freshness);
-            }),
-            Message::NoiseControl(_) => debug!("noise control push of a model without it ignored"),
+            Message::NoiseControl(mode) => self.apply_mode_push(mode, keep, freshness),
             Message::AmbientLevel(level) => self.modify(keep, |s| {
                 apply_ambient_level(s, model, level, freshness);
             }),
@@ -672,12 +688,28 @@ impl Session {
             Message::AmbientOn(_) | Message::NoiseReduction(_) => {
                 self.apply_on_off_push(pushed, keep, freshness);
             }
-            // Only the id is logged.
-            Message::Ack { id, value } => {
-                let taken = self.acknowledge(id, &value, freshness);
-                trace!(id, taken, "acknowledgement");
+            Message::FindStopped => {
+                debug!("the earbuds stopped beeping");
+                self.beeping_stopped();
             }
+            Message::Ack { id, value } => self.apply_ack(id, &value, freshness),
             Message::Unknown { id, len } => debug!(id, len, "message not handled"),
+        }
+    }
+
+    /// An acknowledgement. Only the id is logged.
+    fn apply_ack(&mut self, id: u8, value: &[u8], freshness: Freshness) {
+        let taken = self.acknowledge(id, value, freshness);
+        trace!(id, taken, "acknowledgement");
+    }
+
+    /// The mode byte exists on some models only: a 0x77 from another is not read.
+    fn apply_mode_push(&mut self, mode: NoiseControl, keep: &[Request], freshness: Freshness) {
+        let model = self.model;
+        if model.caps.noise_control {
+            self.modify(keep, |s| apply_noise_control(s, model, mode, freshness));
+        } else {
+            debug!("noise control push of a model without it ignored");
         }
     }
 
@@ -700,6 +732,7 @@ impl Session {
     /// The session ends: every value turns stale, a write in flight is not confirmed, queued
     /// writes are refused.
     fn finish(&mut self, stop: Stop) {
+        self.leave_beeping();
         let now = self.clock.now();
         let link = match stop {
             Stop::LinkLost => LinkState::Lost { at: now },
@@ -708,6 +741,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             visit(s, &mut Stale(now));
@@ -731,42 +765,6 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
-
-/// The pushes a write in flight holds while it waits for the answer to its own 0x61.
-fn is_held_push(message: &Message) -> bool {
-    matches!(
-        message,
-        Message::NoiseControl(_)
-            | Message::AmbientOn(_)
-            | Message::NoiseReduction(_)
-            | Message::AmbientLevel(_)
-            | Message::TouchLock(_)
-            | Message::Touch(_)
-    )
-}
-
-/// The setting a push reports, as the request that writes it. An on/off push (0x81, 0x9B) reports
-/// the noise control mode only on a model whose noise control it is (see [`pushed_mode`]).
-fn pushed_setting(model: &GalaxyModel, message: &Message) -> Option<Request> {
-    match message {
-        Message::NoiseControl(mode) if model.caps.noise_control => {
-            Some(Request::SetNoiseControl(*mode))
-        }
-        Message::AmbientOn(_) | Message::NoiseReduction(_) => {
-            pushed_mode(model, message).map(Request::SetNoiseControl)
-        }
-        Message::AmbientLevel(level) => Some(Request::SetAmbientLevel(*level)),
-        Message::TouchLock(locked) => Some(Request::SetTouchLock(*locked)),
-        Message::Touch(raw) => Some(Request::SetTouch(*raw)),
-        Message::NoiseControl(_)
-        | Message::ExtendedStatus(_)
-        | Message::Status(_)
-        | Message::Firmware(_)
-        | Message::FirmwareRead(_)
-        | Message::Ack { .. }
-        | Message::Unknown { .. } => None,
-    }
-}
 
 /// An owed 0x61: its number in the order sent, and when it is forgotten.
 #[derive(Debug)]

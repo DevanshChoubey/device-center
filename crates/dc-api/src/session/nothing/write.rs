@@ -7,11 +7,13 @@
 //! Writes in the Nothing session: refuse, mark pending, send once, confirm by what the device
 //! reports.
 //!
-//! A write sends the SET once and then the matching GET once. It is `Confirmed` by the first
+//! A write sends the SET once and then the matching GET: at once, or after a pause on the models that
+//! need one ([`pace`]). It is `Confirmed` by the first
 //! report of that setting that shows exactly the requested value: the reply that echoes the
 //! GET's sequence number, or a later push of the setting. A report that shows another value ends
 //! it as `NotConfirmed` and the reported value is shown; 5 s without a report ends it the same
-//! way. The SET is never re-sent.
+//! way. The SET is never re-sent. On a model with a pause, a reply that still shows the old value
+//! does not end the write yet: the GET, a read, is sent once more, and its reply decides.
 //!
 //! The reply to the SET itself (`0x7051` bass state, `0x7040` latency state, which echo the SET's
 //! sequence number: `0xF051 & 0x7FFF`) never confirms: it may only repeat the request. Bass and
@@ -33,19 +35,25 @@
 //! unread or being read.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_protocol::nothing::custom_eq::Bands;
 use dc_protocol::nothing::frame::Frame;
+use dc_protocol::nothing::gesture::{self, Gesture, GestureWrite};
 use dc_protocol::nothing::guard::{self, Refusal};
 use dc_protocol::nothing::message::{Request, kind};
-use dc_protocol::nothing::models::{EqPreset, NothingModel};
+use dc_protocol::nothing::models::{BatteryLayout, EqPreset, NothingModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
 use super::read::Feature;
 use super::{Session, Stop};
-use crate::nothing::{EnhancedBass, NothingReadings, NothingSetting, bass_max};
+use crate::nothing::{
+    EnhancedBass, MULTIPOINT_RESTARTS, NothingReadings, NothingSetting, bass_max,
+};
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
+
+mod pace;
 
 /// How long a write waits for the device to report the value.
 const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -72,6 +80,10 @@ const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
+const FEATURE_VIVO: &str = "vivo and iQOO settings";
+const FEATURE_JBL: &str = "JBL settings";
+const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
+const FEATURE_JABRA: &str = "Jabra settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -82,6 +94,11 @@ pub(super) struct PendingWrite {
     /// The sequence number of the read-back GET, once sent: only the reply that echoes it decides
     /// the write.
     read_back: Option<u8>,
+    /// How many read-back GETs may still go out. While one may, a report of the old value does not
+    /// decide the write (see [`pace`]).
+    reads_left: u8,
+    /// The reply to the last GET still showed the old value.
+    read_old: bool,
 }
 
 /// A refusal because the model lacks `feature`.
@@ -121,6 +138,8 @@ fn feature_name(setting: NothingSetting) -> &'static str {
         NothingSetting::InEarDetection(_) => "in-ear detection",
         NothingSetting::SpatialAudio(_) => "spatial audio",
         NothingSetting::Multipoint(_) => "multipoint",
+        NothingSetting::CustomEq(_) => "custom equalizer curve",
+        NothingSetting::Gesture(_) => "gestures",
     }
 }
 
@@ -134,6 +153,8 @@ fn feature_of(setting: NothingSetting) -> Feature {
         NothingSetting::InEarDetection(_) => Feature::InEar,
         NothingSetting::SpatialAudio(_) => Feature::Spatial,
         NothingSetting::Multipoint(_) => Feature::Dual,
+        NothingSetting::CustomEq(_) => Feature::CustomEq,
+        NothingSetting::Gesture(_) => Feature::Gestures,
     }
 }
 
@@ -185,6 +206,12 @@ fn run_op<T: Clone>(
     }
 }
 
+/// Whether the enhanced bass `reported` is the one asked for: off is off whatever level the device
+/// reports with it.
+pub(super) fn bass_met(want: EnhancedBass, reported: EnhancedBass) -> bool {
+    reported.enabled == want.enabled && (!want.enabled || reported.level == want.level)
+}
+
 /// Applies `op` to the reading `setting` writes.
 fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
     fn exact<T: PartialEq>(a: &T, b: &T) -> bool {
@@ -194,19 +221,26 @@ fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
         NothingSetting::NoiseControl(v) => run_op(&mut n.noise_control, &v, exact, op),
         NothingSetting::PersonalizedAnc(v) => run_op(&mut n.personalized_anc, &v, exact, op),
         NothingSetting::EqPreset(v) => run_op(&mut n.eq_preset, &v, exact, op),
-        // Off is off whatever level the device reports with it.
         NothingSetting::EnhancedBass(v) => run_op(
             &mut n.enhanced_bass,
             &v,
-            |reported, want| {
-                reported.enabled == want.enabled && (!want.enabled || reported.level == want.level)
-            },
+            |reported, want| bass_met(*want, *reported),
             op,
         ),
         NothingSetting::LowLatency(v) => run_op(&mut n.low_latency, &v, exact, op),
         NothingSetting::InEarDetection(v) => run_op(&mut n.in_ear_detection, &v, exact, op),
         NothingSetting::SpatialAudio(v) => run_op(&mut n.spatial_audio, &v, exact, op),
         NothingSetting::Multipoint(v) => run_op(&mut n.multipoint, &v, exact, op),
+        NothingSetting::CustomEq(v) => run_op(&mut n.custom_eq, &v, exact, op),
+        // The table shown with this press changed. Once the device reported, that is the reported
+        // table itself exactly when the press does what was asked.
+        NothingSetting::Gesture(change) => {
+            let want = n
+                .gestures
+                .value()
+                .map(|w| gesture::changed(w.shown(), change));
+            want.is_some_and(|want| run_op(&mut n.gestures, &want, exact, op))
+        }
     }
 }
 
@@ -222,6 +256,8 @@ fn ready(n: &NothingReadings, setting: NothingSetting) -> Result<(), ApiError> {
         NothingSetting::InEarDetection(_) => usable(&n.in_ear_detection, feature).map(drop),
         NothingSetting::SpatialAudio(_) => usable(&n.spatial_audio, feature).map(drop),
         NothingSetting::Multipoint(_) => usable(&n.multipoint, feature).map(drop),
+        NothingSetting::CustomEq(_) => usable(&n.custom_eq, feature).map(drop),
+        NothingSetting::Gesture(_) => usable(&n.gestures, feature).map(drop),
     }
 }
 
@@ -321,13 +357,70 @@ fn set_request(
             }
             if caps.dual_connection_reboot {
                 return Err(ApiError::NotSupported {
-                    reason: "changing multipoint restarts this device, so it can only be read here",
+                    reason: MULTIPOINT_RESTARTS,
                 });
             }
             (setting, Request::SetDual(on))
         }
+        NothingSetting::CustomEq(curve) => {
+            if !curve.in_range() {
+                return Err(ApiError::InvalidValue {
+                    what: "equalizer gain",
+                });
+            }
+            let bands = Bands::of(model.id).ok_or_else(|| read_only(model, Feature::CustomEq))?;
+            (setting, Request::SetCustomEq { curve, bands })
+        }
+        NothingSetting::Gesture(change) => (setting, gesture_request(change, model, n)?),
     };
     Ok((setting, set))
+}
+
+/// The refusal of a write that is not checked on `model`, with the guard's reason.
+fn read_only(model: &NothingModel, feature: Feature) -> ApiError {
+    let reason = feature
+        .guarded()
+        .and_then(|f| guard::read_only(model, f))
+        .unwrap_or("this can only be read on this model");
+    ApiError::NotSupported { reason }
+}
+
+/// The gesture SET: one that is on the model, with an action it takes, in the form checked there.
+/// A Headphone (1) gets the table it reported with one action changed.
+fn gesture_request(
+    change: Gesture,
+    model: &NothingModel,
+    n: &NothingReadings,
+) -> Result<Request, ApiError> {
+    if guard::read_only(model, guard::Feature::Gestures).is_some() {
+        return Err(read_only(model, Feature::Gestures));
+    }
+    let taken = gesture::accepted(model.id, change.control, change.press);
+    if taken.is_empty() {
+        return Err(ApiError::InvalidValue { what: "gesture" });
+    }
+    if change.action.needs_nothing_phone() || !taken.contains(&change.action) {
+        return Err(ApiError::InvalidValue {
+            what: "gesture action",
+        });
+    }
+    let feature = "gestures";
+    let table = usable(&n.gestures, feature)?.shown();
+    if !table.iter().any(|g| g.same_press(&change)) {
+        return Err(ApiError::StateUnknown { feature });
+    }
+    let write = match model.battery {
+        BatteryLayout::Buds => GestureWrite::Changed(change),
+        BatteryLayout::Single => {
+            let whole = gesture::changed(table, change);
+            GestureWrite::WholeHeadphone(
+                whole
+                    .try_into()
+                    .map_err(|_| ApiError::StateUnknown { feature })?,
+            )
+        }
+    };
+    Ok(Request::SetGesture(write))
 }
 
 /// The equalizer SET: the model's own byte for the preset, through its own message.
@@ -363,22 +456,26 @@ fn bass_request(
         return Err(lacks(feature, model));
     };
     if asked.enabled {
-        if asked.level == 0 || asked.level > bass_max(cap) {
+        let Some(level) = asked
+            .level
+            .filter(|level| (1..=bass_max(cap)).contains(level))
+        else {
             return Err(ApiError::InvalidValue {
                 what: "enhanced bass level",
             });
-        }
-        let request = Request::SetBass {
-            on: true,
-            level: asked.level,
         };
+        let request = Request::SetBass { on: true, level };
         return Ok((NothingSetting::EnhancedBass(asked), request));
     }
-    let kept = usable(&n.enhanced_bass, feature)?.shown().level;
+    let Some(kept) = usable(&n.enhanced_bass, feature)?.shown().level else {
+        return Err(ApiError::InvalidValue {
+            what: "enhanced bass level",
+        });
+    };
     Ok((
         NothingSetting::EnhancedBass(EnhancedBass {
             enabled: false,
-            level: kept,
+            level: Some(kept),
         }),
         Request::SetBass {
             on: false,
@@ -388,7 +485,7 @@ fn bass_request(
 }
 
 impl Session {
-    /// One write: refuse it, or mark it pending, send the SET once and the GET once, and answer
+    /// One write: refuse it, or mark it pending, send the SET once, read it back, and answer
     /// when the device reports on it or 5 s have passed.
     pub(super) async fn set(
         &mut self,
@@ -415,18 +512,24 @@ impl Session {
             setting,
             reply,
             read_back: None,
+            reads_left: 0,
+            read_old: false,
         });
-        // No frame is handled between these sends (the session awaits nothing else), so the
-        // numbers are in place before anything can arrive.
         self.send(&set).await?;
-        let read_back = self.send(&get).await?;
-        if let Some(write) = self.write.as_mut() {
-            write.read_back = read_back;
-        }
         let deadline = Instant::now()
             .checked_add(WRITE_WAIT)
             .unwrap_or_else(Instant::now);
-        let reported = self.pump_until(deadline, Self::settled).await?;
+        let reported = if let Some(pause) = pace::read_back_pause(self.model) {
+            self.read_back_after(&get, pause, deadline).await?
+        } else {
+            // No frame is handled between these sends (the session awaits nothing else), so the
+            // number is in place before anything can arrive.
+            let read_back = self.send(&get).await?;
+            if let Some(write) = self.write.as_mut() {
+                write.read_back = read_back;
+            }
+            self.pump_until(deadline, Self::settled).await?
+        };
         self.conclude(reported);
         Ok(())
     }
@@ -463,9 +566,14 @@ impl Session {
             Setting::Sennheiser(_) => return Err(self.not_on_model(FEATURE_SENNHEISER)),
             Setting::Airpods(_) => return Err(self.not_on_model(FEATURE_AIRPODS)),
             Setting::Edifier(_) => return Err(self.not_on_model(FEATURE_EDIFIER)),
+            Setting::Vivo(_) => return Err(self.not_on_model(FEATURE_VIVO)),
+            Setting::Jbl(_) => return Err(self.not_on_model(FEATURE_JBL)),
+            Setting::Huawei(_) => return Err(self.not_on_model(FEATURE_HUAWEI)),
+            Setting::Jabra(_) => return Err(self.not_on_model(FEATURE_JABRA)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

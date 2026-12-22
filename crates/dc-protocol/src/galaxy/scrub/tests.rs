@@ -288,12 +288,14 @@ fn masking_twice_changes_nothing_more() {
 
 fn all_requests() -> Vec<Request> {
     use super::super::messages::{
-        AmbientCustom, ConversationTimeout, CycleSet, NoiseControl, NoiseCycle, TouchAndHold,
+        AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle,
+        TouchAndHold,
     };
     let set = CycleSet {
         off: true,
         ambient: true,
         anc: true,
+        adaptive: false,
     };
     vec![
         Request::ExtendedStatus,
@@ -302,7 +304,7 @@ fn all_requests() -> Vec<Request> {
         Request::SetNoiseControl(NoiseControl::Off),
         Request::SetAmbientLevel(1),
         Request::SetAncLevel(0),
-        // No SetEq: equalizer writes are turned off and encode no frame.
+        Request::SetEq(GalaxyEq::BassBoost),
         Request::SetTouchLock(true),
         Request::SetTouch(TouchAndHold { left: 1, right: 1 }),
         Request::SetNoiseCycle(NoiseCycle {
@@ -321,6 +323,9 @@ fn all_requests() -> Vec<Request> {
             right: 0,
             tone: 0,
         }),
+        Request::SetLowLatency(true),
+        Request::Find(true),
+        Request::Find(false),
     ]
 }
 

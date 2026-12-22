@@ -39,7 +39,8 @@ pub enum LinkView {
         /// old, never current.
         earlier: Option<Timestamp>,
     },
-    /// Connected, but another app holds the control channel, so nothing can be read (G8).
+    /// Connected, but another app or the computer's own Bluetooth service holds the control
+    /// channel, or the device refused the connection to it, so nothing can be read (G8).
     Busy,
     /// The link dropped and nothing is reconnecting it.
     Lost {
@@ -138,9 +139,18 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             freshness_of(&snapshot.touch_functions),
             freshness_of(&snapshot.nc_cycle),
         ],
+        // So does an OPPO-family device's (`view::oppo::touch`, `oppo-touch-nc`).
+        Scope::Sub(SubPage::OppoTouch) if link_is_connected(snapshot) => {
+            crate::view::oppo::touch::readings(snapshot)
+                .into_iter()
+                .flat_map(|g| g.all().map(|(_, _, r)| freshness_of(r)).collect::<Vec<_>>())
+                .collect()
+        }
         // The microphone and the codec are read from this computer's sound system, not from
         // the device; Touch Controls on a link that is not connected draws no value.
-        Scope::Sub(SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch) => Vec::new(),
+        Scope::Sub(
+            SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch | SubPage::OppoTouch,
+        ) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise
@@ -189,7 +199,11 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
         ],
         // `view::galaxy::sound`.
         Scope::Sub(SubPage::GalaxySound) => {
-            vec![freshness_of(&g.eq), freshness_of(&g.stereo_balance)]
+            vec![
+                freshness_of(&g.eq),
+                freshness_of(&g.stereo_balance),
+                freshness_of(&g.low_latency),
+            ]
         }
         // `view::galaxy::ambient::page`.
         Scope::Sub(SubPage::GalaxyAmbient) => {
@@ -216,7 +230,8 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Battery
             | SubPage::Microphone
             | SubPage::Connection
-            | SubPage::SonyTouch,
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch,
         ) => Vec::new(),
     }
 }
@@ -312,7 +327,7 @@ fn connected_view(snapshot: &DeviceSnapshot, scope: Scope) -> LinkView {
     if let (Some(_), Some(at)) = (earlier, drawn_since(snapshot, scope)) {
         return LinkView::Earlier { at };
     }
-    if any_busy(snapshot) {
+    if any_busy(snapshot).is_some() {
         LinkView::Busy
     } else {
         LinkView::NoValues
@@ -326,8 +341,18 @@ fn freshness_of<T>(reading: &Reading<T>) -> Option<Freshness> {
     }
 }
 
-fn is_busy<T>(reading: &Reading<T>) -> bool {
-    matches!(reading, Reading::Error(ReadError::ControlChannelBusy))
+/// Why the control channel is not ours, if `reading` says so.
+fn holder<T>(reading: &Reading<T>) -> Option<&ReadError> {
+    if let Reading::Error(error) = reading
+        && matches!(
+            error,
+            ReadError::ControlChannelBusy | ReadError::HeldBySystem | ReadError::ConnectionRefused
+        )
+    {
+        Some(error)
+    } else {
+        None
+    }
 }
 
 /// The freshness of every reading that has a value, a Galaxy device's own readings included.
@@ -375,31 +400,36 @@ fn galaxy_values(s: &DeviceSnapshot) -> Vec<Option<Freshness>> {
             freshness_of(&g.one_earbud),
             freshness_of(&g.outside_double_tap),
             freshness_of(&g.ambient_custom),
+            freshness_of(&g.low_latency),
         ])
         .collect()
 }
 
-fn any_busy(s: &DeviceSnapshot) -> bool {
-    s.battery.iter().any(|p| is_busy(&p.reading))
-        || [
-            is_busy(&s.listening),
-            is_busy(&s.equalizer),
-            is_busy(&s.firmware),
-            is_busy(&s.speak_to_chat),
-            is_busy(&s.speak_to_chat_config),
-            is_busy(&s.dsee),
-            is_busy(&s.pause_when_taken_off),
-            is_busy(&s.auto_power_off),
-            is_busy(&s.voice_notifications),
-            is_busy(&s.paired_hosts),
-        ]
-        .contains(&true)
+fn any_busy(s: &DeviceSnapshot) -> Option<&ReadError> {
+    s.battery
+        .iter()
+        .find_map(|p| holder(&p.reading))
+        .or_else(|| holder(&s.listening))
+        .or_else(|| holder(&s.equalizer))
+        .or_else(|| holder(&s.firmware))
+        .or_else(|| holder(&s.speak_to_chat))
+        .or_else(|| holder(&s.speak_to_chat_config))
+        .or_else(|| holder(&s.dsee))
+        .or_else(|| holder(&s.pause_when_taken_off))
+        .or_else(|| holder(&s.auto_power_off))
+        .or_else(|| holder(&s.voice_notifications))
+        .or_else(|| holder(&s.paired_hosts))
 }
 
-/// The text of the `.banner.err` that says another app holds the control channel (G8): the
+/// The text of the `.banner.err` that says who holds the control channel (G8): the
 /// `ReadError` message, or `None` when no reading is blocked that way.
 pub fn busy_note(snapshot: &DeviceSnapshot) -> Option<String> {
-    any_busy(snapshot).then(|| ReadError::ControlChannelBusy.to_string())
+    any_busy(snapshot).map(ToString::to_string)
+}
+
+/// Whether nothing is read because the device refused the connection.
+pub fn refused(snapshot: &DeviceSnapshot) -> bool {
+    any_busy(snapshot) == Some(&ReadError::ConnectionRefused)
 }
 
 /// How a freshness line is styled (the mock's `.fresh`, `.live`, `.stale`, `.off`).
@@ -523,8 +553,8 @@ pub struct BatteryView {
     pub charging: bool,
     /// The bar colour.
     pub level: Level,
-    /// What follows the label: "charging", "not reported", "not read yet", or the reason there
-    /// is no value.
+    /// What follows the label: "charging", "not reported", "not read yet", or the error that
+    /// left no value.
     pub note: Option<String>,
 }
 
@@ -576,7 +606,8 @@ fn battery_view(
                 note: charging.then(|| "charging".to_owned()),
             }
         }
-        Some(Reading::Unsupported { reason }) => unknown(reason.clone()),
+        // The reason is dc-api's and too long for the note; the page has it where there is room.
+        Some(Reading::Unsupported { .. }) => unknown(NOT_REPORTED.to_owned()),
         Some(Reading::Error(e)) => unknown(read_error_note(e)),
     }
 }
@@ -594,13 +625,17 @@ fn level(percent: u8, old: bool) -> Level {
     }
 }
 
+/// A part whose level the device does not say, or this app cannot (design/mock/index.html,
+/// `.batt-label`).
+const NOT_REPORTED: &str = "not reported";
+
 /// Why a battery has no value, in the words after the label. "Not reported" is the device not
 /// saying (the mock's copy); "not read yet" is this app not having an answer yet; both are
 /// different from 0%. Everything else is G8: the error's own message.
 fn read_error_note(error: &ReadError) -> String {
     match error {
         // design/mock/index.html:558
-        ReadError::NotReported => "not reported".to_owned(),
+        ReadError::NotReported => NOT_REPORTED.to_owned(),
         // The mock has no copy for these: the error's own message.
         ReadError::NotReadYet
         | ReadError::NotConnected
@@ -609,6 +644,8 @@ fn read_error_note(error: &ReadError) -> String {
         | ReadError::NoReply
         | ReadError::LinkDropped
         | ReadError::ControlChannelBusy
+        | ReadError::HeldBySystem
+        | ReadError::ConnectionRefused
         | ReadError::InvalidValue { .. } => error.to_string(),
     }
 }
@@ -657,8 +694,8 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
-/// What a device page says for a model with a session (a Galaxy Buds Pro, a Sony protocol v2
-/// model): its settings have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
+/// What a device page says for a model with a session and no page of its own: its settings
+/// have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
 pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// What a device page says for a model dc-api has no session for (a Soundcore model that is sent
@@ -670,15 +707,24 @@ pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported
 pub const NO_SETTINGS_YET: &str =
     "Settings for this model aren't supported yet; what it reports is shown";
 
-/// Whether the app draws the device's settings: only for a model with an approved mock (Sony
-/// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
-/// [`settings_notice`] and no control; the one exception is a Sony v2 model with touch controls,
-/// whose page has Touch Controls and About instead of the notice (`view::sony_touch`, G124), and
-/// another is an OPPO-family model the approved page covers, whose page has its settings
-/// (`view::oppo`, G105).
+/// What a device page says while the model is not known: the system has not read what identifies the
+/// device, or it is being asked (design/mock/brands/soundcore.js, `soundcore-checking`).
+pub const MODEL_NOT_KNOWN: &str = "Device Center shows no controls until it knows the model.";
+
+/// Whether the app draws the device's settings: the generic pages ([`generic_pages`]), or a brand's
+/// page of the kit ([`super::brands`]).
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
+    generic_pages(snapshot) || super::brands::has_page(snapshot)
+}
+
+/// Whether the device's settings are the generic ones, drawn by the pages of the first approved
+/// mock: only for Sony v1. A device without them shows the notice from [`settings_notice`] and no
+/// control, unless a page of its own draws its settings: a brand's ([`super::brands`], Sony v2
+/// among them) or the OPPO family's (`view::oppo`, G105).
+pub fn generic_pages(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
-        SettingsSupport::Full => true,
+        // it is not known whose settings these would be
+        SettingsSupport::Full => snapshot.identified,
         SettingsSupport::CliOnly
         | SettingsSupport::ReadingsOnly
         | SettingsSupport::NotSupported => false,
@@ -687,6 +733,12 @@ pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
 
 /// The notice a device page shows in place of the settings, if it has none to draw.
 pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
+    if settings_in_app(snapshot) {
+        return None;
+    }
+    if !snapshot.identified {
+        return Some(MODEL_NOT_KNOWN);
+    }
     match snapshot.settings {
         SettingsSupport::Full => None,
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
@@ -708,12 +760,24 @@ pub fn art_for(class: Option<DeviceClass>) -> Art {
     }
 }
 
+/// The drawing of a device: its class's, and earbuds for one of no known class that has a left and a
+/// right part, as an Edifier device whose model is not known (design/mock/brands/edifier.js).
+pub fn art_of(s: &DeviceSnapshot) -> Art {
+    let pair = [Part::Left, Part::Right];
+    let earbuds = s.class.is_none() && pair.iter().all(|part| s.parts.contains(part));
+    art_for(if earbuds {
+        Some(DeviceClass::Earbuds)
+    } else {
+        s.class
+    })
+}
+
 /// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:500; Samsung, :516, commit ad7aa27).
 pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
-        // A factual compatibility label (rule F5); the mock has no Pixel copy (docs/m2-mock-gaps.md).
+        // A factual compatibility label (rule F5; design/mock/brands/pixel.js, G134).
         Brand::Google => "Google",
         Brand::OnePlus => "OnePlus",
         Brand::Realme => "Realme",
@@ -724,6 +788,12 @@ pub fn brand_label(brand: Brand) -> &'static str {
         Brand::Edifier => "Edifier",
         Brand::Oppo => "OPPO",
         Brand::Dizo => "DIZO",
+        Brand::Vivo => "vivo",
+        Brand::Iqoo => "iQOO",
+        Brand::Jbl => "JBL",
+        Brand::Huawei => "Huawei",
+        Brand::Honor => "Honor",
+        Brand::Jabra => "Jabra",
         Brand::Bose => "Bose",
         Brand::Soundcore => "Soundcore",
         Brand::Nothing => "Nothing",
@@ -754,6 +824,7 @@ pub fn model_label(snapshot: &DeviceSnapshot) -> String {
     match (snapshot.brand, snapshot.model) {
         (Some(brand), Some(model)) => brand_model_label(brand, model),
         (None, Some(model)) => model.to_owned(),
+        (Some(_) | None, None) if !snapshot.identified => "Model not known yet".to_owned(),
         (Some(_) | None, None) => "Unrecognised device".to_owned(),
     }
 }
@@ -764,6 +835,12 @@ pub fn display_name(snapshot: &DeviceSnapshot) -> String {
         Some(name) if !name.is_empty() => name.to_owned(),
         Some(_) | None => model_label(snapshot),
     }
+}
+
+/// The accessible name of a button that stops the find-my-earbuds sound: "Stop" alone does not say
+/// on which device.
+pub fn stop_sound_name(snapshot: &DeviceSnapshot) -> String {
+    format!("Stop the sound on {}", display_name(snapshot))
 }
 
 #[cfg(test)]
@@ -780,10 +857,10 @@ mod tests {
     };
 
     // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
-    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // settings are on its page (`view::brands::fastpair`, G140), so there is no notice; the class comes
     // from the first battery message (earbuds for three parts) and is drawn as the mic until then
     #[test]
-    fn gfps_device_lists_battery_and_cli_notice() {
+    fn gfps_device_has_its_settings_and_no_notice() {
         let mut s = DeviceSnapshot::not_connected(
             DeviceId::from_bytes([7; 16]),
             None,
@@ -792,10 +869,16 @@ mod tests {
         );
         s.settings = dc_api::SettingsSupport::CliOnly;
         s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.gfps = Some(dc_api::GfpsReadings {
+            noise_control: Reading::Error(ReadError::NoReply),
+            noise_modes: Reading::Error(ReadError::NoReply),
+            noise_modes_now: Reading::Error(ReadError::NoReply),
+            model_id: Reading::Error(ReadError::NotReported),
+        });
         assert_eq!(model_label(&s), "Fast Pair device");
         assert_eq!(display_name(&s), "Fast Pair device");
-        assert!(!settings_in_app(&s));
-        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert!(settings_in_app(&s));
+        assert_eq!(settings_notice(&s), None);
         assert_eq!(art_for(s.class), Art::Earbuds);
         s.class = None;
         assert_eq!(art_for(s.class), Art::Mic);
@@ -817,6 +900,18 @@ mod tests {
         for (class, art) in cases {
             assert_eq!(art_for(class), art, "{class:?}");
         }
+    }
+
+    // Scene `edifier` (design/mock/brands/edifier.js): the model is not known, the earbuds are.
+    #[test]
+    fn a_left_and_a_right_part_are_earbuds_whatever_the_model() {
+        let mut s = studio_cans(72);
+        s.class = None;
+        assert_eq!(art_of(&s), Art::Mic, "one battery says nothing");
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        assert_eq!(art_of(&s), Art::Earbuds);
+        s.class = Some(DeviceClass::Headphones);
+        assert_eq!(art_of(&s), Art::Headphones, "a known class decides");
     }
 
     /// `ReadError::NotReadYet`'s message (dc-core reading.rs).
@@ -1107,6 +1202,18 @@ mod tests {
         }
     }
 
+    // The sentence the coordinator asked for on 2026-12-21, in design/mock/NOTES.md.
+    #[test]
+    fn a_channel_the_computer_holds_is_not_blamed_on_another_app() {
+        let mut s = studio_cans(72);
+        s.battery = Vec::new();
+        s.listening = Reading::Error(ReadError::HeldBySystem);
+        assert_eq!(
+            busy_note(&s).as_deref(),
+            Some("the computer's own Bluetooth service is using the device's control channel")
+        );
+    }
+
     // derived-doc: docs/m2-mock-gaps.md G8 ("Busy: .banner.err with the ReadError message"); the
     // message is dc-core's `ReadError::ControlChannelBusy` Display.
     #[test]
@@ -1200,8 +1307,8 @@ mod tests {
     }
 
     // derived-upstream: googleBuds/googleBudsDevice.js:92 (the device is named "Pixel Buds"), c7d169b.
-    // "Google" is the maker's name as a factual compatibility label (rule F5); the mock has no
-    // Pixel copy, so there is no mock line to match (recorded in docs/m2-mock-gaps.md).
+    // "Google" is the maker's name as a factual compatibility label (rule F5), as the mock
+    // has it (design/mock/brands/pixel.js, G134).
     #[test]
     fn brand_label_google() {
         assert_eq!(brand_label(Brand::Google), "Google");
@@ -1395,13 +1502,22 @@ mod tests {
         let b = only(&s);
         assert_eq!(b.percent, None);
         assert_eq!(b.note.as_deref(), Some("the device did not reply"));
+    }
+
+    // The mock's word for every part without a level (`jabra-read`, `jabra-name`): the note is one line
+    // beside the part's name, and dc-api's reason ran out of the card.
+    #[test]
+    fn a_battery_this_app_cannot_say_is_not_reported() {
+        let mut s = studio_cans(72);
         s.battery = vec![PartReading {
             part: Part::Single,
             reading: Reading::Unsupported {
-                reason: "no battery on this model".to_owned(),
+                reason: "this model reports the level of the earbud that holds the link".to_owned(),
             },
         }];
-        assert_eq!(only(&s).note.as_deref(), Some("no battery on this model"));
+        let b = only(&s);
+        assert_eq!(b.percent, None);
+        assert_eq!(b.note.as_deref(), Some("not reported"));
     }
 
     // derived-doc: design/mock/index.html:554 (<= 15 low, <= 30 mid), commit 2428585.

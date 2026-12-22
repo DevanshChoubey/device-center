@@ -69,7 +69,7 @@ pub enum WindByte {
     Switch(usize),
     /// Bit 0 is the setting and bit 1 says that wind is heard. A write changes bit 0 and no other.
     Bits(usize),
-    /// The same, on a model whose app sends the setting alone (the Q20i: a recorded `8d` goes back as `01`).
+    /// The same, on a model whose app sends the setting alone (the Q20i: a recorded `8d` goes back as `01`; the Liberty 4).
     BitAlone(usize),
 }
 
@@ -177,10 +177,11 @@ impl ModesFormat {
         ..NOTHING
     };
     /// The Liberty 4, whose app offers only the ambient mode and wind noise reduction
-    /// (`OpenSCQ30` `a3953/structures.rs`); the rest is carried.
+    /// (`OpenSCQ30` `a3953/structures.rs`); the rest is carried. The app sends the wind noise setting alone (`OpenSCQ30`
+    /// `a3953/structures.rs:43`, b9d2bab; `PairFree` `docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md:109`, 0ebba78).
     pub const LIBERTY_4: Self = Self {
         len: 6,
-        wind: Some(WindByte::Bits(4)),
+        wind: Some(WindByte::BitAlone(4)),
         ..NOTHING
     };
     /// The P40i. The sixth byte is carried.

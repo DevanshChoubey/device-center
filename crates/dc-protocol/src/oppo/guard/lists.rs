@@ -5,13 +5,21 @@
 // docs/oneplus/CATALOG_MAPPING.md at 46e760b (the gesture function bytes; requests 0200 and 0201), and OP22007/Sony-Sound-Studio
 // src-tauri/src/oneplus_models.json at c089ec8 (`BY_LINK` game mode ids), read 2026-12-17 (facts
 // only). The denylist is
-// derived-private: PN-OPPO-43. See docs/oppo-id-audit.md.
+// derived-private: PN-OPPO-43. See docs/oppo-id-audit.md. The extra sources (`MORE_COMMANDS`,
+// `MORE_SWITCHES`) are derived-doc: PairFree at 0ebba78, Sony-Sound-Studio at c089ec8,
+// realme-buds-control at e095201 and hakimifr/realme-buds at b8122f9, read 2026-12-21 (facts only).
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{Answered, ByLink, Feature, Function, InitSent, NeverSent, Off, Sent, Switch, Target};
+use super::{
+    Answered, ByLink, Feature, Function, Gives, InitSent, MoreSource, NeverSent, Off, Origin, Sent,
+    Switch, Target,
+};
 use crate::wire::Source;
+
+use Gives::{IdOnly, Payload};
+use Origin::{Air7Pro, HeyMelody, RealmeControl, RealmeLink};
 
 /// A row of the command or switch tables in realme-buds-control's `buds/protocol.py`.
 macro_rules! rbc {
@@ -513,46 +521,62 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x0F00, 0x0FFF, "Private channel", "vendor debug commands"),
 ];
 
+/// The models whose preset ids go above 3, with the ids `0406` may carry for them; every other model
+/// takes 0 to 3.
+///
+/// observed: Nord Buds 3 Pro (`064414`), ids 3, 4 and 5 written and read back by two owners:
+/// GazzasaurusRex/oneplus-buds-omarchy `b85229d`, `docs/devices/oneplus-nord-buds-3-pro.md` L118-132,
+/// and S1M0N38/opnb3p `c034d1b`, `docs/wire.md` L74-81 (firmware 155.155).
+pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[(0x06_4414, &[3, 4, 5])];
+
 /// What is read but not changed, and why (`docs/oppo-id-audit.md`).
 pub static OFF: &[Off] = &[
     Off {
         models: &[0x20_0005],
         what: Target::Every,
-        reason: "nothing shows how the Buds Wireless 3 confirm a change, so this app only reads their settings",
+        // Nothing shows how the Buds Wireless 3 confirm a change.
+        reason: "Device Center only shows the settings of this model",
     },
     Off {
         models: &[0x06_7014],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-6 to PN-OPPO-10 (no owner line names bass boost).
     Off {
         models: &[0x06_2014, 0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-3, PN-OPPO-4: preset ids 3 to 5; the guard sends 0 to 3 only.
+    // derived-private: PN-OPPO-4: preset ids 3 to 5; the guard sends 0 to 3 only (the Nord Buds 3
+    // Pro has its own list, `PRESETS_BY_MODEL`).
     Off {
-        models: &[0x06_4414, 0x06_5014],
+        models: &[0x06_5014],
         what: Target::Equalizer,
-        reason: "these earbuds number their presets 3 to 5, and this app does not send preset numbers above 3 yet, so it only reads the preset",
+        // The guard does not send preset numbers above 3 to the Nord Buds 3 yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // PN-OPPO-10: the Buds Pro 2's owner line names noise control alone among its settings, and
     // says low latency does not work yet.
     Off {
         models: &[0x06_2014],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on the Buds Pro 2, so this app only reads it",
+        // Nothing shows the equalizer working on the Buds Pro 2.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_2014],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Buds Pro 2, so this app only reads it",
+        // Nothing shows in-ear detection working on the Buds Pro 2.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_2014],
         what: Target::Switch(Feature::GameMode),
-        reason: "game mode is reported not to work on the Buds Pro 2 yet, so this app only reads it",
+        // Game mode is reported not to work on the Buds Pro 2 yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-72 to PN-OPPO-81 (no owner line names bass boost).
     Off {
@@ -560,38 +584,44 @@ pub static OFF: &[Off] = &[
             0x06_2814, 0x06_7814, 0x06_3414, 0x05_0C14, 0x05_1014, 0x06_2414,
         ],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-75: the Buds Pro 2R's owner line names neither noise control nor
     // wear detection, and says low latency does not work yet.
     Off {
         models: &[0x06_3414],
         what: Target::NoiseControl,
-        reason: "nothing shows noise control working on the Buds Pro 2R, so this app only reads it",
+        // Nothing shows noise control working on the Buds Pro 2R.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_3414],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Buds Pro 2R, so this app only reads it",
+        // Nothing shows in-ear detection working on the Buds Pro 2R.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_3414],
         what: Target::Switch(Feature::GameMode),
-        reason: "game mode is reported not to work on the Buds Pro 2R yet, so this app only reads it",
+        // Game mode is reported not to work on the Buds Pro 2R yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-72: the Buds Ace's owner line names noise control and low latency
     // only.
     Off {
         models: &[0x06_2814],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on the Buds Ace, so this app only reads it",
+        // Nothing shows the equalizer working on the Buds Ace.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-51 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
     // on this model, which this app does not send.
     Off {
         models: &[0x06_7814],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
+        // These earbuds may switch 3D audio another way than this app does.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-82, PN-OPPO-89, PN-OPPO-91: the Enco Air2 Pro's and Buds2 Pro's owner
     // lines do not name low latency, and the Enco Free2's owner says the app shows it off. (Game mode
@@ -599,32 +629,37 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_3810, 0x06_8010, 0x06_2010],
         what: Target::Switch(Feature::GameMode),
-        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+        // Which switch turns game mode on these earbuds is not known for sure yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-86, PN-OPPO-93 (no owner line names bass boost).
     Off {
         models: &[0x06_C410, 0x06_EC10],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-70 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
     // on this model, which this app does not send.
     Off {
         models: &[0x06_EC10],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
+        // These earbuds may switch 3D audio another way than this app does.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-92: the Enco Free3's owner line does not name 3D audio.
     Off {
         models: &[0x06_6010],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "nothing shows 3D audio working on the Enco Free3, so this app only reads it",
+        // Nothing shows 3D audio working on the Enco Free3.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-86: the Enco Air5 Pro's owner line does not name wear detection.
     Off {
         models: &[0x06_C410],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Enco Air5 Pro, so this app only reads it",
+        // Nothing shows in-ear detection working on the Enco Air5 Pro.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-59, PN-OPPO-60, PN-OPPO-65, PN-OPPO-67, PN-OPPO-68, PN-OPPO-95: of
     // these earbuds' presets only Clear Vocals has a name of ours, so a change could not be undone
@@ -632,7 +667,7 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_3810, 0x06_7010, 0x06_4810, 0x06_A850, 0x06_2010],
         what: Target::Equalizer,
-        reason: "this app knows only one of these earbuds' presets, so it only reads the preset",
+        reason: "Device Center knows only one of these earbuds' presets, so it only shows the preset",
     },
     // derived-private: PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137: the owner lines of the
     // Buds Air 3S, Air 5 Pro, Clip and T200 Lite do not name low latency. (Game mode of the other
@@ -640,7 +675,8 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_1012, 0x06_1C12, 0x06_5C12, 0x06_5052],
         what: Target::Switch(Feature::GameMode),
-        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+        // Which switch turns game mode on these earbuds is not known for sure yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-124 to PN-OPPO-141: no realme owner line names voice boost (`09`).
     Off {
@@ -648,7 +684,8 @@ pub static OFF: &[Off] = &[
             0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_0020, 0x06_3C12, 0x06_6452,
         ],
         what: Target::Switch(Feature::VocalEnhancement),
-        reason: "only the maker's model data lists voice boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists voice boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-143 (`1D` is realme's dynamic sound); no owner line names it.
     Off {
@@ -656,52 +693,59 @@ pub static OFF: &[Off] = &[
             0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_3C12, 0x06_7052, 0x06_6452,
         ],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-126, PN-OPPO-127, PN-OPPO-130: these lines do not name wind noise
     // reduction.
     Off {
         models: &[0x06_2012, 0x06_1C12, 0x06_6C12],
         what: Target::Switch(Feature::WindNoise),
-        reason: "nothing shows wind noise reduction working on these earbuds, so this app only reads it",
+        // Nothing shows wind noise reduction working on these earbuds.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-127: the Buds Air 5 Pro's owner line names noise control, and says
     // only that the switches are read back.
     Off {
         models: &[0x06_1C12],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Buds Air 5 Pro, so this app only reads it",
+        // Nothing shows in-ear detection working on the Buds Air 5 Pro.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_1C12, 0x06_6C12],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on these earbuds, so this app only reads it",
+        // Nothing shows the equalizer working on these earbuds.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-127, PN-OPPO-140: these lines do not name 3D audio.
     Off {
         models: &[0x06_1C12, 0x06_7052],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "nothing shows 3D audio working on these earbuds, so this app only reads it",
+        // Nothing shows 3D audio working on these earbuds.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-140: the Buds T500's owner line does not name noise control.
     Off {
         models: &[0x06_7052],
         what: Target::NoiseControl,
-        reason: "nothing shows noise control working on the Buds T500, so this app only reads it",
+        // Nothing shows noise control working on the Buds T500.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-137: the Buds T200 Lite's owner line names no feature by name ("every
     // feature except find my earbuds"), so it does not name the equalizer.
     Off {
         models: &[0x06_5052],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on the Buds T200 Lite, so this app only reads it",
+        // Nothing shows the equalizer working on the Buds T200 Lite.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-114, PN-OPPO-132: Balanced is the Buds T01's only preset of ours, and
-    // its line does not name the equalizer.
+    // derived-private: PN-OPPO-114, PN-OPPO-132: the sources disagree about the Buds T01's preset
+    // names, and its line does not name the equalizer.
     Off {
         models: &[0x06_4412],
         what: Target::Equalizer,
-        reason: "this app knows only one of these earbuds' presets, so it only reads the preset",
+        reason: "Device Center does not know the names of these earbuds' presets yet, so it only shows the preset",
     },
     Off {
         models: &[],
@@ -711,7 +755,8 @@ pub static OFF: &[Off] = &[
 ];
 
 /// The switches that are read only unless the command bitmap read on the link settles them
-/// ([`super::write_off_on_link`]); `reason` is shown where no link is at hand (the app's page).
+/// ([`super::write_off_on_link`]); `reason` is given where no link is at
+/// hand; the app shows the answer of the link the session is on (`dc_api::oppo::switch_refusal`).
 pub static BY_LINK: &[ByLink] = &[
     // Game mode `06` on the confirmed rows whose owner line names low latency (derived-private:
     // PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84,
@@ -727,15 +772,14 @@ pub static BY_LINK: &[ByLink] = &[
             0x05_0812,
         ],
         feature: Feature::GameMode,
-        reason: "game mode is changed only from dcx, once the earbuds' capabilities read on the connection settle which switch turns it; without them this app only reads it",
+        reason: super::CAPS_NOT_READ,
     },
-    // Dual connection `11` on the rows of `DUAL_WRITES`: changed by `dcx` on a link whose
-    // bitmap lists switch changes (bit 7), the early branch of `write_off_on_link`. With no link at
-    // hand (the app's page) it stays read only, with the reason the app shows.
+    // Dual connection `11` on the rows of `DUAL_WRITES`: changed on a link whose bitmap lists switch
+    // changes (bit 7), the early branch of `write_off_on_link`.
     ByLink {
         models: DUAL_WRITES,
         feature: Feature::DualConnection,
-        reason: "changing dual connection can disconnect your other device; use the maker's app",
+        reason: super::CAPS_NOT_READ,
     },
     // 3D audio `1B` on the confirmed rows whose owner line names it (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9,
     // PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86): on a OnePlus or OPPO model the
@@ -749,6 +793,395 @@ pub static BY_LINK: &[ByLink] = &[
             0x06_D810, 0x06_C410,
         ],
         feature: Feature::SpatialAudio,
-        reason: "3D audio is changed only from dcx, once the earbuds' capabilities read on the connection settle which way they switch it; without them this app only reads it",
+        reason: super::CAPS_NOT_READ,
     },
+];
+
+/// A file and line of one of the extra sources, read 2026-12-21.
+macro_rules! more {
+    ($repo:literal, $name:literal, $id:literal, $at:expr) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!("https://github.com/", $repo, $at),
+            date: "2026-12-21",
+        }
+    };
+}
+
+/// A frame the maker's app sent, unmodified, to a made-up Buds Pro 2: `PairFree`'s
+/// `data/oneplus/emulator_vectors.json`.
+macro_rules! app_frame {
+    ($name:literal, $id:literal, $line:literal) => {
+        more!(
+            "Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
+            $name,
+            $id,
+            concat!("data/oneplus/emulator_vectors.json#L", $line)
+        )
+    };
+}
+
+/// `PairFree`'s reading of the makers' apps: `docs/oneplus/PROTOCOL.md`.
+macro_rules! pairfree_doc {
+    ($name:literal, $id:literal, $line:literal) => {
+        more!(
+            "Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
+            $name,
+            $id,
+            concat!("docs/oneplus/PROTOCOL.md#L", $line)
+        )
+    };
+}
+
+/// Sony-Sound-Studio's `OnePlus` client: `src-tauri/src/oneplus.rs`.
+macro_rules! studio {
+    ($name:literal, $id:literal, $line:literal) => {
+        more!(
+            "OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/",
+            $name,
+            $id,
+            concat!("src-tauri/src/oneplus.rs#L", $line)
+        )
+    };
+}
+
+/// hakimifr/realme-buds: `docs/PROTOCOL.md`.
+macro_rules! hakimifr {
+    ($name:literal, $id:literal, $line:literal) => {
+        more!(
+            "hakimifr/realme-buds/blob/b8122f9f32c717f2739778e74b9f0138812c3e71/",
+            $name,
+            $id,
+            concat!("docs/PROTOCOL.md#L", $line)
+        )
+    };
+}
+
+/// The capability table of realme-buds-control: it names the command, not its payload.
+macro_rules! rbc_bit {
+    ($name:literal, $id:literal, $line:literal) => {
+        more!(
+            "utkarshhxd/realme-buds-control/blob/e0952011a13ed0f7addd9901a18218283038bdbd/",
+            $name,
+            $id,
+            concat!("buds/protocol.py#L", $line)
+        )
+    };
+}
+
+const fn also(id: u16, origin: Origin, gives: Gives, source: Source) -> MoreSource {
+    MoreSource {
+        id,
+        origin,
+        gives,
+        source,
+    }
+}
+
+/// What else gives the commands of [`SENT`], besides each row's own two sources. Writes first, the
+/// riskiest at the top; two rows of one [`Origin`] are one source read twice.
+///
+/// `0x0112`, `0x0205` and `0x0400` have an extra source for the number alone. No row here gives
+/// `0x0108` with our empty payload but hakimifr's, which read it from a real Buds Air 7 Pro.
+pub static MORE_COMMANDS: &[MoreSource] = &[
+    // One byte. The maker's app sent 3, 2, 1 and 0 (L156-181), the whole range the guard passes.
+    also(
+        0x0406,
+        HeyMelody,
+        Payload,
+        app_frame!("0406 03", 0x0406, "156"),
+    ),
+    also(
+        0x0406,
+        HeyMelody,
+        Payload,
+        studio!("eqPreset", 0x0406, "1260"),
+    ),
+    also(
+        0x0406,
+        RealmeLink,
+        Payload,
+        hakimifr!("setEQStatus", 0x0406, "42"),
+    ),
+    // `[minimum, maximum, current]`, three signed bytes (:251-256). Both readings of the apps send
+    // the range the earbuds reported, not a fixed one, so the session refuses the write where that
+    // is not -5 to 5. realme-buds-control, this row's second source, always adds a fourth byte, the
+    // band (:301-303): that is the three-band form, which no model we write has.
+    also(
+        0x041B,
+        HeyMelody,
+        Payload,
+        studio!("BASS_WAVE_SET", 0x041B, "24"),
+    ),
+    also(
+        0x041B,
+        RealmeLink,
+        Payload,
+        hakimifr!("setBassEngineValue", 0x041B, "45"),
+    ),
+    also(
+        0x041B,
+        RealmeLink,
+        Payload,
+        pairfree_doc!("Bass", 0x041B, "255"),
+    ),
+    // `01 01`, then the mode's bit in the fewest bytes (:1029-1034).
+    also(
+        0x0404,
+        HeyMelody,
+        Payload,
+        app_frame!("0404 01 01 04", 0x0404, "135"),
+    ),
+    also(
+        0x0404,
+        HeyMelody,
+        Payload,
+        studio!("set_noise", 0x0404, "1034"),
+    ),
+    also(
+        0x0404,
+        RealmeLink,
+        Payload,
+        hakimifr!("SetNoiseReduction", 0x0404, "41"),
+    ),
+    // The switch, then 0 or 1.
+    also(
+        0x0403,
+        HeyMelody,
+        Payload,
+        app_frame!("0403 06 01", 0x0403, "191"),
+    ),
+    also(
+        0x0403,
+        HeyMelody,
+        Payload,
+        studio!("wearDetection | gameMode | bassWaveEnabled", 0x0403, "1363"),
+    ),
+    also(
+        0x0403,
+        RealmeLink,
+        Payload,
+        hakimifr!("setSwitchFeature", 0x0403, "40"),
+    ),
+    // A count, then `<bud> <button> <gesture> <function>`.
+    also(
+        0x0401,
+        HeyMelody,
+        Payload,
+        app_frame!("0401 01 01 01 02 06", 0x0401, "114"),
+    ),
+    also(
+        0x0401,
+        RealmeLink,
+        Payload,
+        hakimifr!("setKeyFunction", 0x0401, "43"),
+    ),
+    also(
+        0x0401,
+        RealmeControl,
+        IdOnly,
+        rbc_bit!("bit 3", 0x0401, "108"),
+    ),
+    also(
+        0x0400,
+        RealmeControl,
+        IdOnly,
+        rbc_bit!("bit 5", 0x0400, "108"),
+    ),
+    also(
+        0x0400,
+        HeyMelody,
+        IdOnly,
+        hakimifr!("1024 find", 0x0400, "262"),
+    ),
+    // The reads.
+    also(0x0100, HeyMelody, Payload, app_frame!("0100", 0x0100, "37")),
+    also(
+        0x0100,
+        HeyMelody,
+        Payload,
+        studio!("read_basics", 0x0100, "1523"),
+    ),
+    also(0x0103, HeyMelody, Payload, app_frame!("0103", 0x0103, "65")),
+    also(
+        0x0103,
+        HeyMelody,
+        Payload,
+        studio!("read_basics", 0x0103, "1515"),
+    ),
+    also(
+        0x0105,
+        HeyMelody,
+        Payload,
+        app_frame!("0105", 0x0105, "107"),
+    ),
+    also(
+        0x0105,
+        HeyMelody,
+        Payload,
+        studio!("read_basics", 0x0105, "1540"),
+    ),
+    also(0x0106, HeyMelody, Payload, app_frame!("0106", 0x0106, "51")),
+    also(
+        0x0106,
+        HeyMelody,
+        Payload,
+        studio!("read_basics", 0x0106, "1546"),
+    ),
+    // The maker's app asks with the buttons it wants, `02 03 01`; ours is empty.
+    also(
+        0x0108,
+        HeyMelody,
+        IdOnly,
+        app_frame!("0108 02 03 01", 0x0108, "128"),
+    ),
+    also(
+        0x0108,
+        Air7Pro,
+        Payload,
+        hakimifr!("read touch table", 0x0108, "137"),
+    ),
+    also(
+        0x010C,
+        HeyMelody,
+        Payload,
+        app_frame!("010c 01 01", 0x010C, "86"),
+    ),
+    also(
+        0x010C,
+        HeyMelody,
+        Payload,
+        studio!("query_noise", 0x010C, "1008"),
+    ),
+    also(
+        0x010D,
+        HeyMelody,
+        Payload,
+        app_frame!("010d 0a ...", 0x010D, "205"),
+    ),
+    also(
+        0x010D,
+        HeyMelody,
+        Payload,
+        studio!("switch_query", 0x010D, "1741"),
+    ),
+    also(
+        0x010F,
+        HeyMelody,
+        Payload,
+        app_frame!("010f", 0x010F, "184"),
+    ),
+    also(
+        0x010F,
+        HeyMelody,
+        Payload,
+        studio!("eqPreset", 0x010F, "1660"),
+    ),
+    also(
+        0x0112,
+        RealmeControl,
+        IdOnly,
+        rbc_bit!("bit 29", 0x0112, "113"),
+    ),
+    also(
+        0x0122,
+        HeyMelody,
+        Payload,
+        studio!("oneplusEqualizerProfiles", 0x0122, "1403"),
+    ),
+    also(
+        0x0124,
+        HeyMelody,
+        Payload,
+        studio!("BASS_WAVE_GET", 0x0124, "22"),
+    ),
+    also(
+        0x0205,
+        RealmeControl,
+        IdOnly,
+        rbc_bit!("bit 22", 0x0205, "112"),
+    ),
+];
+
+/// What else gives the ids of [`SWITCHES`], besides each row's own two sources.
+pub static MORE_SWITCHES: &[MoreSource] = &[
+    also(
+        0x04,
+        HeyMelody,
+        Payload,
+        studio!("wearDetection", 0x04, "1350"),
+    ),
+    also(
+        0x04,
+        RealmeLink,
+        Payload,
+        hakimifr!("wear detect", 0x04, "47"),
+    ),
+    also(
+        0x06,
+        HeyMelody,
+        Payload,
+        app_frame!("0403 06 01", 0x06, "191"),
+    ),
+    also(
+        0x06,
+        RealmeLink,
+        Payload,
+        hakimifr!("game mode", 0x06, "47"),
+    ),
+    also(
+        0x08,
+        RealmeLink,
+        Payload,
+        hakimifr!("auto-answer", 0x08, "47"),
+    ),
+    also(
+        0x09,
+        RealmeLink,
+        Payload,
+        hakimifr!("setEnhanceVoice", 0x09, "48"),
+    ),
+    also(
+        0x0B,
+        RealmeLink,
+        Payload,
+        hakimifr!("switchHearIdFeature", 0x0B, "226"),
+    ),
+    also(
+        0x11,
+        RealmeLink,
+        Payload,
+        hakimifr!("dual connection", 0x11, "49"),
+    ),
+    also(
+        0x1A,
+        RealmeLink,
+        Payload,
+        hakimifr!("setControlWindNoise", 0x1A, "49"),
+    ),
+    also(
+        0x1B,
+        HeyMelody,
+        Payload,
+        studio!("SpatialPath::Legacy", 0x1B, "1128"),
+    ),
+    also(
+        0x1B,
+        RealmeLink,
+        Payload,
+        hakimifr!("set3DSoundEffect", 0x1B, "50"),
+    ),
+    also(
+        0x1D,
+        HeyMelody,
+        Payload,
+        studio!("bassWaveEnabled", 0x1D, "1353"),
+    ),
+    also(
+        0x1D,
+        RealmeLink,
+        Payload,
+        hakimifr!("setDynamicLowSound", 0x1D, "50"),
+    ),
 ];

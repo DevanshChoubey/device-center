@@ -171,7 +171,11 @@ pub fn switch_row(
 }
 
 /// The refusal of the last request, when it was for one of `fields`.
-fn refusal<'a>(s: &DeviceSnapshot, writes: &'a Writes, fields: &[Field]) -> Option<&'a ApiError> {
+pub(super) fn refusal<'a>(
+    s: &DeviceSnapshot,
+    writes: &'a Writes,
+    fields: &[Field],
+) -> Option<&'a ApiError> {
     let (setting, error) = writes.refusal_of(s.id)?;
     let Setting::Galaxy(galaxy) = setting else {
         return None;

@@ -25,13 +25,19 @@ fn every_model_matches_upstream_caps() {
             BatteryLayout::Buds
         };
         assert_eq!(m.battery, layout, "{at}: battery");
-        assert_eq!(sorted(m.noise.0), row.noise, "{at}: noise bytes");
-        assert_eq!(sorted(m.eq.0), row.eq, "{at}: eq bytes");
+        // The CMF Buds 2a is the one noise table we do not follow: see its own test.
+        if m.id != 0xB185 {
+            assert_eq!(sorted(m.noise.0), row.noise, "{at}: noise bytes");
+        }
         let c = m.caps;
-        assert_eq!(
-            c.eq_listening_mode_type, row.lmt,
-            "{at}: eqListeningModeType"
-        );
+        // The CMF Headphone Pro is the one row we do not follow: see its own test.
+        if m.id != 0xB175 {
+            assert_eq!(sorted(m.eq.0), row.eq, "{at}: eq bytes");
+            assert_eq!(
+                c.eq_listening_mode_type, row.lmt,
+                "{at}: eqListeningModeType"
+            );
+        }
         assert_eq!(c.enhanced_bass, row.bass, "{at}: bassEnhanceLevel");
         assert_eq!(c.personalized_anc, row.personalized, "{at}: personalizeAnc");
         assert_eq!(c.in_ear_detection, row.in_ear, "{at}: inEarDetection");
@@ -173,4 +179,59 @@ fn table_has_22_ids_and_19_names() {
     names.dedup();
     assert_eq!(NOTHING_MODELS.len(), 22);
     assert_eq!(names.len(), 19);
+}
+
+// provenance: derived-doc: an owner of a CMF Headphone Pro reports that upstream's equalizer
+// commands do nothing and that the listening-mode ones work, with Pop 3, Rock 1, Electronic 2,
+// Vocals 4, Classical 5 and Custom 6 and no Dirac (Zyrecx/noctalia-plugins `nothing-ear/PROTOCOL.md`
+// L377-384 and L408, commit 3018710, read 2026-12-21).
+#[test]
+fn headphone_pro_equalizer_follows_its_owner_not_upstream() {
+    let m = model(0xB175);
+    assert!(m.caps.eq_listening_mode_type);
+    assert_eq!(
+        sorted(m.eq.0),
+        sorted(&[
+            (0x01, EqPreset::Rock),
+            (0x02, EqPreset::Electronic),
+            (0x03, EqPreset::Pop),
+            (0x04, EqPreset::EnhanceVocals),
+            (0x05, EqPreset::Classical),
+            (0x06, EqPreset::Custom),
+        ])
+    );
+}
+
+// provenance: derived-doc: on real CMF Buds 2a the buds' own gesture reports 01 for noise cancelling
+// and 04 does not cancel noise (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36,
+// firmware 1.0.1.60, read 2026-12-21). A device left on 02, 03 or 04 by another app has no name here.
+#[test]
+fn buds_2a_noise_control_follows_its_owner_not_upstream() {
+    let noise = model(0xB185).noise;
+    assert_eq!(noise.raw(NoiseMode::NoiseCancelling), Some(0x01));
+    assert_eq!(noise.raw(NoiseMode::Off), Some(0x05));
+    assert_eq!(noise.raw(NoiseMode::Transparency), Some(0x07));
+    for raw in [0x02, 0x03, 0x04] {
+        assert_eq!(noise.mode(raw), None, "{raw:#04x}");
+    }
+}
+
+// provenance: derived-doc: ear-web `res/js/control.js` L586, L618 (commit 108c854) and
+// bestK1ngArthur/swift-nothing-ear `DeviceModel.swift` L174-214 (commit 24f3891), read 2026-12-21.
+#[test]
+fn newer_models_are_recognised() {
+    for (id, name, layout) in [
+        (0xB189, "CMF Clip Pro", BatteryLayout::Buds),
+        (0xB192, "Nothing Headphone (1) Pro", BatteryLayout::Single),
+    ] {
+        let m = model_by_id(id).unwrap();
+        assert_eq!((m.name, m.battery), (name, layout));
+        assert_eq!(hint_by_name(name).map(|m| m.id), Some(id));
+        assert!(NOTHING_MODELS.iter().all(|m| m.id != id && m.name != name));
+    }
+    // The older headphone keeps its own name.
+    assert_eq!(
+        model_by_name("Nothing Headphone (1)").map(|m| m.id),
+        Some(0xB170)
+    );
 }

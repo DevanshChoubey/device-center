@@ -10,8 +10,9 @@
 //!
 //! Status messages (0x61, 0x60) are decoded for every [`Layout`](super::models::Layout); the byte places of each layout are
 //! in the private `layouts` module. The debug serial (0x29) is never requested.
-//! There is no ring or find request: those ids (0xA0, 0xA1, 0xA6) are sensitive (rule A4) and
-//! need a confirmation flow first.
+//! [`Request::Find`] is find my earbuds (0xA0 start, 0xA1 stop). A start is a sensitive action
+//! (rule A4): the caller asks for a confirmation first. The start that also rings worn earbuds
+//! (0xA6) is never sent.
 
 use thiserror::Error;
 
@@ -20,9 +21,11 @@ use super::guard;
 use super::models::{GalaxyCaps, GalaxyModel};
 
 mod all_data;
+mod find;
 mod layouts;
 mod values;
 
+pub use find::{FIND_NOT_INDEPENDENT, FIND_ONLY_WHILE_WORN};
 pub use values::{
     AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle,
     TouchAndHold, Wear, WearState,
@@ -45,6 +48,9 @@ mod id {
     pub(super) const AMBIENT_CUSTOM: u8 = 0x82;
     pub(super) const ANC_LEVEL: u8 = 0x83;
     pub(super) const AMBIENT_LEVEL: u8 = 0x84;
+    /// Low latency (`ADJUST_SOUND_SYNC = 133`, `GalaxyBudsClient`). On the 2019 Buds the same id is
+    /// the ambient voice focus, so it is never sent to that model.
+    pub(super) const LOW_LATENCY: u8 = 0x85;
     pub(super) const MANAGER_INFO: u8 = 0x88;
     pub(super) const SIDETONE: u8 = 0x8B;
     pub(super) const STEREO_BALANCE: u8 = 0x8F;
@@ -54,11 +60,17 @@ mod id {
     /// Noise cancelling on or off, Buds Live (`SET_NOISE_REDUCTION`, `galaxyBudsConfig.js:105`).
     pub(super) const SET_NOISE_REDUCTION: u8 = 0x98;
     pub(super) const NOISE_REDUCTION: u8 = 0x9B;
-    // There is no EQUALIZER id on purpose. BudsLink's `EQUALIZER: 0x56` is Samsung's RF test-mode
-    // command (GalaxyBudsClient `RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); sending it renamed
-    // real earbuds and dropped the link. The equalizer id is 0x86 (134) per GalaxyBudsClient
-    // `MsgIds.EQUALIZER`, commit da9da2783f865b97c560e78c5153bc0228c72674. Equalizer writes are
-    // re-enabled only after a hardware check.
+    /// Both earbuds start to beep (`FIND_MY_EARBUDS_START`, `galaxyBudsConfig.js:108`).
+    pub(super) const FIND_START: u8 = 0xA0;
+    /// They stop; the earbuds send it too (`FIND_MY_EARBUDS_STOP`, `galaxyBudsConfig.js:109`).
+    pub(super) const FIND_STOP: u8 = 0xA1;
+    /// The equalizer preset (`EQUALIZER = 134`, GalaxyBudsClient `SppMessageEnums.cs:164`, commit
+    /// 9896f5eac3bee0a45e4e29f1fceb265dce0935f7; `galaxy/captures/*_equalizer.txt`).
+    ///
+    /// Never BudsLink's `EQUALIZER: 0x56`: that is Samsung's RF test-mode command
+    /// (GalaxyBudsClient `RFTESTMODE = 86`), and sending it renamed real earbuds and dropped the
+    /// link. Sent only to the models [`send_gate::equalizer`](super::send_gate::equalizer) lists.
+    pub(super) const EQUALIZER: u8 = 0x86;
     pub(super) const FIRMWARE: u8 = 0x68;
 }
 
@@ -113,6 +125,14 @@ pub enum MessageError {
     Disabled {
         /// The feature.
         what: &'static str,
+    },
+    /// The sources do not show a safe way to do this on this model.
+    #[error("{what} is not sent to this model: {reason}")]
+    Unproven {
+        /// The feature.
+        what: &'static str,
+        /// Why, as a sentence fragment.
+        reason: &'static str,
     },
     /// The request encodes an id that is not on the list of ids we send (see [`super::guard`]).
     #[error("message {id:#04x} is not one this app sends")]
@@ -217,6 +237,8 @@ pub struct ExtendedStatus {
     pub ambient_custom: Field<AmbientCustom>,
     /// Sidetone, byte 36, revision 9 and later.
     pub sidetone: Field<bool>,
+    /// Low latency, byte 8 (10 on the Buds+). Not on the 2019 Buds.
+    pub low_latency: Field<bool>,
     /// Which parts are charging. Not on the Pro (no byte).
     pub charging: Field<Charging>,
 }
@@ -264,6 +286,9 @@ pub enum Message {
     /// The firmware version in the reply to [`Request::AllData`] (0x26). Nothing else of the reply
     /// is kept: it also carries both earbuds' Bluetooth addresses.
     FirmwareRead(String),
+    /// The earbuds stopped beeping (0xA1). `GalaxyBudsClient` ends its search when it gets this
+    /// (`SppMessageReceiver.cs:79-80`, 9896f5e).
+    FindStopped,
     /// An acknowledgement (0x42): the id of the message the earbuds took, then the value they took
     /// (see [`Request::acknowledged_by`]). Upstream ignores it.
     Ack {
@@ -412,6 +437,7 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
                 len: frame.payload.len(),
             },
         },
+        id::FIND_STOP => Message::FindStopped,
         id::ACK => Message::Ack {
             id: require(frame, 0)?,
             value: frame.payload.get(1..).unwrap_or_default().to_vec(),
@@ -440,7 +466,8 @@ pub enum Request {
     SetAmbientLevel(u8),
     /// Set the noise-cancelling level (0x83).
     SetAncLevel(u8),
-    /// Set the equalizer. Never encoded: see [`MessageError::Disabled`].
+    /// Set the equalizer preset (0x86), only on the models it is shown to work on; on any other
+    /// it is [`MessageError::Disabled`].
     SetEq(GalaxyEq),
     /// Lock or unlock the touchpad (0x90).
     SetTouchLock(bool),
@@ -462,6 +489,13 @@ pub enum Request {
     SetOutsideDoubleTap(bool),
     /// Custom ambient sound (0x82).
     SetAmbientCustom(AmbientCustom),
+    /// Low latency on or off (0x85): the switch the earbuds keep. The phone's "a game is running"
+    /// message (0x87) is not sent, see `docs/galaxy-id-audit.md`.
+    SetLowLatency(bool),
+    /// Find my earbuds: both earbuds start (`true`, 0xA0) or stop (`false`, 0xA1) beeping. A
+    /// start is sensitive (rule A4) and only for the models in `messages/find.rs`; a stop goes to
+    /// every model.
+    Find(bool),
 }
 
 /// The touch-and-hold frame: both earbuds' option codes, each through the model's table.
@@ -500,6 +534,17 @@ fn custom_ambient_payload(
     ))
 }
 
+/// The low latency frame: one byte, 1 on and 0 off.
+fn low_latency_payload(
+    model: &GalaxyModel,
+    disputes: send_gate::Disputes,
+    on: bool,
+) -> Result<(u8, Vec<u8>), MessageError> {
+    disputes.low_latency()?;
+    needs(model.caps.low_latency, "low latency")?;
+    Ok((id::LOW_LATENCY, vec![u8::from(on)]))
+}
+
 fn needs(has: bool, what: &'static str) -> Result<(), MessageError> {
     if has {
         Ok(())
@@ -526,7 +571,10 @@ impl Request {
     /// [`MessageError::NotPorted`] for a wire form that is not ported yet, and for a setting on a
     /// model where BudsLink, GalaxyBudsClient's data in PairFree and Samsung's own apps disagree
     /// (`send_gate.rs` lists each case);
-    /// [`MessageError::Disabled`] for the equalizer, which is never encoded.
+    /// [`MessageError::Disabled`] for the equalizer on a model it is not shown to work on;
+    /// [`MessageError::Unproven`] for a start of find my earbuds on a model the sources only show
+    /// the start for that also rings worn earbuds, and on the Buds+, whose sources may not be
+    /// independent.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
         let disputes = send_gate::disputes(model.id);
@@ -551,8 +599,10 @@ impl Request {
                 )?;
                 (id::ANC_LEVEL, vec![level])
             }
-            // Turned off: BudsLink's id for this (0x56) is the RF test command. See `id`.
-            Request::SetEq(_) => return Err(MessageError::Disabled { what: "equalizer" }),
+            Request::SetEq(eq) => {
+                send_gate::equalizer(model.id)?;
+                (id::EQUALIZER, vec![eq.wire()?])
+            }
             Request::SetTouchLock(lock) => {
                 if uses_advanced_touch(caps) {
                     return Err(MessageError::NotPorted {
@@ -601,6 +651,8 @@ impl Request {
                 (id::OUTSIDE_DOUBLE_TAP, vec![u8::from(*on)])
             }
             Request::SetAmbientCustom(custom) => custom_ambient_payload(model, disputes, *custom)?,
+            Request::SetLowLatency(on) => low_latency_payload(model, disputes, *on)?,
+            Request::Find(start) => (find::id(model.id, *start)?, Vec::new()),
         };
         check_sent(id)?;
         Ok(Frame { id, payload })
@@ -619,12 +671,17 @@ impl Request {
     /// Buds and Buds+ ambient sound (0x80) is not on that list and no other source says what its
     /// acknowledgement holds, so an acknowledgement alone never confirms it: only the push
     /// (0x81) or the next extended status can.
+    ///
+    /// The equalizer (0x86): a real Galaxy Buds2 and a real Galaxy Buds4 Pro answered each of the
+    /// six presets with its number (`galaxy/captures/*_equalizer.txt`), and sent no status of their
+    /// own after it, so this acknowledgement is what confirms the write.
     #[must_use]
     pub fn acknowledged_by(&self, model: &GalaxyModel, id: u8, value: &[u8]) -> bool {
         match self {
             Request::SetNoiseControl(_)
             | Request::SetAmbientLevel(_)
             | Request::SetAncLevel(_)
+            | Request::SetEq(_)
             | Request::SetTouchLock(_)
             | Request::SetTouch(_)
             | Request::SetNoiseCycle(_)
@@ -633,7 +690,8 @@ impl Request {
             | Request::SetSidetone(_)
             | Request::SetOneEarbud(_)
             | Request::SetOutsideDoubleTap(_)
-            | Request::SetAmbientCustom(_) => self.frame(model).is_ok_and(|sent| {
+            | Request::SetAmbientCustom(_)
+            | Request::SetLowLatency(_) => self.frame(model).is_ok_and(|sent| {
                 sent.id == id
                     && sent.id != id::SET_AMBIENT_MODE
                     && !sent.payload.is_empty()
@@ -642,8 +700,9 @@ impl Request {
             Request::ExtendedStatus
             | Request::ManagerInfo
             | Request::AllData
-            | Request::SetEq(_)
-            | Request::SetStereoBalance(_) => false,
+            | Request::SetStereoBalance(_)
+            // No source says what an acknowledgement of these holds, or that one comes.
+            | Request::Find(_) => false,
         }
     }
 }

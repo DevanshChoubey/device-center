@@ -112,6 +112,8 @@ fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
         // gestures are not on this page (no gesture screen yet)
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(m.product_id),
+        link_switches: Vec::new(),
+        find: dc_api::FindSound::Quiet,
     });
     s
 }
@@ -226,7 +228,7 @@ fn a_model_with_no_data_has_the_footnote_and_no_row() {
 #[test]
 fn a_setting_that_is_not_read_is_no_row() {
     let mut s = of(ENCO_FREE4);
-    readings(&mut s).eq_preset = not_on("this model's equalizer presets are not ported yet");
+    readings(&mut s).eq_preset = not_on("this model's equalizer presets are not supported yet");
     readings(&mut s).noise_control = live(NoiseMode::Adaptive);
     let p = page_of(&s);
     let g = groups(&p);
@@ -330,6 +332,8 @@ fn not_connected(m: &OppoModel) -> OppoReadings {
         // gestures are not on this page (no gesture screen yet)
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(m.product_id),
+        link_switches: Vec::new(),
+        find: dc_api::FindSound::Quiet,
     }
 }
 

@@ -12,8 +12,11 @@
 //! computes in `f64`, which differs from the exact value by one in a DRC byte at an exact `.5`
 //! tie (plan call 6, `docs/upstream-sync.md`).
 
+mod hearing;
 mod shown;
 
+pub use hearing::HearingBytes;
+pub(super) use hearing::{TEST_IN_BLOCK, untested_write};
 pub use shown::{EqFormat, EqLayout, Equalizer, HearIdAt};
 
 use std::fmt;
@@ -54,6 +57,9 @@ pub enum EqError {
     /// The byte that says whether `HearID` is on is neither 0 nor 1, so what plays is not known.
     #[error("the byte that says whether HearID is on has an unknown value ({0})")]
     HearIdSwitch(u8),
+    /// The earbuds report `HearID` data that no recording shows how to send back.
+    #[error("the earbuds report HearID data that no recording shows how to send back")]
+    HearingTest,
     /// The preset is not one of the known presets (upstream falls back to preset 0).
     #[error("the equalizer preset is not one this app knows")]
     Unknown,

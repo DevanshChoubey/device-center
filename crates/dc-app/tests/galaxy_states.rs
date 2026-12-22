@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{
-    AmbientCustom, ConversationTimeout, CycleSet, DeviceManager, DeviceSnapshot, GalaxyReadings,
-    GalaxySetting, ManagerConfig, NoiseControl, NoiseCycle, Repaint, Setting, TouchAction,
-    WriteOutcome,
+    AmbientCustom, ConversationTimeout, CycleSet, DeviceManager, DeviceSnapshot, GalaxyEq,
+    GalaxyReadings, GalaxySetting, ManagerConfig, NoiseControl, NoiseCycle, Repaint, Setting,
+    TouchAction, WriteOutcome,
 };
 use dc_app::boot::REPLAY_ID_KEY;
 use dc_core::{Clock, LinkState, Reading, Timestamp, WriteState};
@@ -112,6 +112,7 @@ fn written(g: &GalaxyReadings) -> Vec<(&'static str, Shown)> {
         ("touch", shown(&g.touch_and_hold)),
         ("sidetone", shown(&g.sidetone)),
         ("custom", shown(&g.ambient_custom)),
+        ("latency", shown(&g.low_latency)),
     ];
     all.into_iter()
         .filter_map(|(n, s)| s.filter(|s| *s != Shown::Confirmed).map(|s| (n, s)))
@@ -119,7 +120,12 @@ fn written(g: &GalaxyReadings) -> Vec<(&'static str, Shown)> {
 }
 
 fn side(off: bool, ambient: bool, anc: bool) -> CycleSet {
-    CycleSet { off, ambient, anc }
+    CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    }
 }
 
 /// The setting each write fixture settles, the field it is on, and the byte layout it was derived
@@ -144,7 +150,11 @@ fn write_cases() -> Vec<(&'static str, GalaxySetting)> {
             }),
         ),
         ("sidetone", GalaxySetting::Sidetone(true)),
-        // No "eq": equalizer writes are turned off (galaxy-rf-hotfix), so none can wait.
+        // The Buds Pro's equalizer writes stay turned off (galaxy-rf-hotfix): these three are on
+        // the models dc-api lets write them (gen_galaxy.py's table; docs/galaxy-id-audit.md "0x86"
+        // and "0x85").
+        ("eq", GalaxySetting::Eq(GalaxyEq::BassBoost)),
+        ("latency", GalaxySetting::LowLatency(true)),
         ("bal", GalaxySetting::StereoBalance(32)),
         (
             "touch",
@@ -197,6 +207,27 @@ fn a_never_confirmed_write_is_pending_then_given_up_on_a_live_link() {
     }
 }
 
+// The mode byte 3 of 0x78 is Adaptive (gen_galaxy.py's table; send_gate.rs: GalaxyBudsClient
+// 9896f5e and BudsLink a7fce99 both write it to the Buds4 Pro). The reading's name in `written` is
+// the mode's, so it is not a row of `write_cases`.
+#[test]
+fn a_never_confirmed_adaptive_write_is_pending_then_given_up() {
+    let mut s = Session::start("galaxy_mock_write_adaptive_never_derived.txt");
+    s.run(1_000);
+    let _ticket = s.manager.set(
+        &s.device().id,
+        Setting::Galaxy(GalaxySetting::NoiseControl(NoiseControl::Adaptive)),
+    );
+    s.run(1_000);
+    let g = s.device().galaxy.expect("galaxy readings");
+    assert_eq!(written(&g), vec![("mode", Shown::Pending)]);
+    s.run(5_000);
+    let device = s.device();
+    let g = device.galaxy.expect("galaxy readings");
+    assert_eq!(written(&g), vec![("mode", Shown::NotConfirmed)]);
+    assert!(matches!(device.link, LinkState::Connected { .. }));
+}
+
 #[test]
 fn a_confirmed_mode_write_settles_on_the_reported_mode() {
     for (name, mode) in [
@@ -232,10 +263,10 @@ fn a_report_of_another_balance_ends_the_write_not_confirmed_and_shows_that_balan
     );
     s.run(1_000);
     // The write ended as not confirmed (the device holds 18, not the 32 asked for); the reading
-    // is the value the device reported, confirmed, so nothing waits and the page shows 18.
+    // says so beside the value the device reported, so nothing waits and the page shows 18.
     assert_eq!(ticket.poll(), Some(Ok(WriteOutcome::NotConfirmed)));
     let g = s.device().galaxy.expect("galaxy readings");
-    assert_eq!(written(&g), vec![]);
+    assert_eq!(written(&g), vec![("bal", Shown::NotConfirmed)]);
     assert_eq!(g.stereo_balance.value().map(|w| *w.shown()), Some(18));
 }
 
@@ -279,7 +310,7 @@ fn build_before_ui(part: usize) {
         let rig = Rig::state_before_ui(&id);
         assert_eq!(
             rig.device().name.as_deref(),
-            Some("Galaxy Buds Pro"),
+            Some(Rig::galaxy_name_of(&id)),
             "{id}"
         );
     }
@@ -318,7 +349,9 @@ galaxy_states_build_before_ui! {
 fn the_parts_build_every_galaxy_state_once() {
     let mut built: Vec<String> = PARTS.iter().flat_map(|p| part_ids(*p)).collect();
     let mut all = Rig::all_galaxy_state_ids();
-    assert_eq!(built.len(), 144);
+    // 72 per theme, the 19 states of G127, G128 and G130, and 7 `find` states in 2 themes (G129,
+    // approved 2026-12-21 by the coordinator, under the owner's delegation).
+    assert_eq!(built.len(), 196);
     built.sort();
     all.sort();
     assert_eq!(built, all);
@@ -388,7 +421,7 @@ fn every_other_galaxy_state_is_not_on_the_pending_list() {
         .into_iter()
         .filter(|id| !pending.contains(id))
         .count();
-    assert_eq!(others, 144 - 4);
+    assert_eq!(others, 196 - 4);
 }
 
 #[test]

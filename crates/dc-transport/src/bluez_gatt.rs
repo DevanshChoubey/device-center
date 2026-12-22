@@ -1,4 +1,5 @@
-//! The GATT link of [`LinkProfile::Gatt`](crate::LinkProfile::Gatt) on BlueZ.
+//! The GATT link of [`LinkProfile::Gatt`](crate::LinkProfile::Gatt) and
+//! [`LinkProfile::GattNamed`](crate::LinkProfile::GattNamed) on BlueZ.
 //!
 //! Some earbuds (Edifier's) put their control channel on a second, LE address next to the classic
 //! one that carries audio. That address advertises manufacturer data that starts with the classic
@@ -12,6 +13,10 @@
 //! 3. The LE address is connected and its services resolved ([`CONNECT_LIMIT`]).
 //! 4. Notifications start on the notify characteristic; every chunk to send is written to the
 //!    write characteristic without response.
+//!
+//! JBL's second address advertises no classic address; it is named after the classic device, so for
+//! `GattNamed` the name decides ([`named_after`]) and the session checks the address the device
+//! reports. Its writes wait for the device's response.
 //!
 //! When the link ends the LE address is disconnected; the classic device is never touched.
 //!
@@ -33,7 +38,7 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::bluez::{Stage, map_bluer_error};
 use crate::redact::sanitize;
-use crate::{BtAddr, Link, TransportError, claims_address};
+use crate::{BtAddr, Link, TransportError, claims_address, named_after};
 
 /// How long the LE scan for the second address may run.
 pub(crate) const SCAN_LIMIT: Duration = Duration::from_secs(30);
@@ -42,11 +47,35 @@ pub(crate) const CONNECT_LIMIT: Duration = Duration::from_secs(15);
 /// Capacity of each `Link` channel.
 const LINK_CAPACITY: usize = 64;
 
+/// How the second address is told from others, and how it is written to.
+#[derive(Clone)]
+pub(crate) enum Peer {
+    /// Its manufacturer data for this company starts with the classic address; written without
+    /// response.
+    Claims(u16),
+    /// It is named after the classic device, called `classic`, with `suffix`; written with
+    /// response.
+    Named {
+        classic: String,
+        suffix: &'static str,
+    },
+}
+
+/// The device's name is left out (rule D7).
+impl std::fmt::Debug for Peer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Claims(_) => "Claims",
+            Self::Named { .. } => "Named",
+        })
+    }
+}
+
 /// What the link needs from [`LinkProfile::Gatt`](crate::LinkProfile::Gatt).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct GattTarget {
     pub(crate) classic: BtAddr,
-    pub(crate) manufacturer: u16,
+    pub(crate) peer: Peer,
     pub(crate) notify: Uuid128,
     pub(crate) write: Uuid128,
     pub(crate) discover: bool,
@@ -62,9 +91,9 @@ pub(crate) async fn open(
     target: GattTarget,
     runtime: &tokio::runtime::Handle,
 ) -> Result<Link, TransportError> {
-    let peer = match known_peer(&adapter, target).await? {
+    let peer = match known_peer(&adapter, &target).await? {
         Some(peer) => peer,
-        None if target.discover => scan_for_peer(&adapter, target).await?,
+        None if target.discover => scan_for_peer(&adapter, &target).await?,
         None => return Err(TransportError::ServiceNotFound),
     };
     let deadline = Instant::now()
@@ -76,7 +105,7 @@ pub(crate) async fn open(
                 .await
                 .map_err(|e| map_bluer_error(&e, Stage::Device))?;
         }
-        characteristics(&peer, target).await
+        characteristics(&peer, &target).await
     };
     let (notify, write) = match timeout_at(deadline, ready).await {
         Ok(Ok(found)) => found,
@@ -96,40 +125,83 @@ pub(crate) async fn open(
             return Err(os(&e));
         }
     };
+    let op_type = match target.peer {
+        Peer::Claims(_) => WriteOp::Command,
+        Peer::Named { .. } => WriteOp::Request,
+    };
     let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
     let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
     runtime.spawn(supervise(
         peer,
         Box::pin(notifications),
-        write,
+        (write, op_type),
         from_host,
         to_host,
     ));
     Ok(Link { rx, tx })
 }
 
-/// Whether BlueZ still hears or holds `device`: a known LE device it stopped hearing has no RSSI,
-/// and connecting to it waits for the whole timeout.
-async fn reachable(device: &Device) -> bool {
-    let heard = device.rssi().await.ok().flatten().is_some();
-    heard || device.is_connected().await.unwrap_or(false)
+/// What BlueZ knows of an LE device at one moment.
+#[derive(Debug, Clone, Copy)]
+struct Seen<'a> {
+    address: BtAddr,
+    /// The manufacturer data of the company in [`Peer::Claims`].
+    data: Option<&'a [u8]>,
+    /// The signal strength; `None` when BlueZ does not hear the device.
+    rssi: Option<i16>,
+    connected: bool,
 }
 
-/// Whether `device` is the classic device's second address.
-async fn claims(device: &Device, target: GattTarget) -> bool {
-    if device.address().0 == target.classic.0 {
-        return false;
+/// Whether to connect to `seen` as the second address of `classic`: it is another address, it claims
+/// the classic one, and BlueZ hears or holds it. BlueZ remembers a device it stopped hearing, without
+/// an RSSI, and connecting to that waits for the whole timeout.
+fn is_peer(seen: Seen<'_>, classic: BtAddr) -> bool {
+    seen.address != classic
+        && seen.data.is_some_and(|d| claims_address(d, classic))
+        && in_reach(seen)
+}
+
+/// [`is_peer`] for a second address that is only named after the classic device: `named` says
+/// whether it is.
+fn is_named_peer(seen: Seen<'_>, named: bool, classic: BtAddr) -> bool {
+    seen.address != classic && named && in_reach(seen)
+}
+
+/// Whether BlueZ hears the device now or holds a link to it.
+fn in_reach(seen: Seen<'_>) -> bool {
+    seen.rssi.is_some() || seen.connected
+}
+
+/// Whether what BlueZ says about `device` now makes it the peer. A property it cannot read counts as
+/// missing.
+async fn usable(device: &Device, target: &GattTarget) -> bool {
+    let seen = Seen {
+        address: BtAddr(device.address().0),
+        data: None,
+        rssi: device.rssi().await.ok().flatten(),
+        connected: device.is_connected().await.unwrap_or(false),
+    };
+    match &target.peer {
+        Peer::Claims(manufacturer) => {
+            let data = device.manufacturer_data().await.ok().flatten();
+            let data = data
+                .as_ref()
+                .and_then(|m| m.get(manufacturer))
+                .map(Vec::as_slice);
+            is_peer(Seen { data, ..seen }, target.classic)
+        }
+        Peer::Named { classic, suffix } => {
+            let name = device.name().await.ok().flatten();
+            let named = name.is_some_and(|name| named_after(&name, classic, suffix));
+            is_named_peer(seen, named, target.classic)
+        }
     }
-    let data = device.manufacturer_data().await.ok().flatten();
-    data.as_ref()
-        .and_then(|m| m.get(&target.manufacturer))
-        .is_some_and(|d| claims_address(d, target.classic))
 }
 
 /// A device BlueZ already knows that claims the address and is reachable.
 async fn known_peer(
     adapter: &Adapter,
-    target: GattTarget,
+    target: &GattTarget,
 ) -> Result<Option<Device>, TransportError> {
     let addresses = adapter
         .device_addresses()
@@ -139,7 +211,7 @@ async fn known_peer(
         let Ok(device) = adapter.device(address) else {
             continue;
         };
-        if claims(&device, target).await && reachable(&device).await {
+        if usable(&device, target).await {
             return Ok(Some(device));
         }
     }
@@ -148,7 +220,7 @@ async fn known_peer(
 
 /// Scans LE until a device that claims the address shows up, by [`SCAN_LIMIT`]; `ServiceNotFound`
 /// if none did. The scan stops when the stream is dropped.
-async fn scan_for_peer(adapter: &Adapter, target: GattTarget) -> Result<Device, TransportError> {
+async fn scan_for_peer(adapter: &Adapter, target: &GattTarget) -> Result<Device, TransportError> {
     let deadline = Instant::now()
         .checked_add(SCAN_LIMIT)
         .unwrap_or_else(Instant::now);
@@ -171,7 +243,10 @@ async fn scan_for_peer(adapter: &Adapter, target: GattTarget) -> Result<Device, 
             let Ok(device) = adapter.device(address) else {
                 continue;
             };
-            if claims(&device, target).await {
+            // The stream starts with every device BlueZ knows, heard or not: an address left from
+            // an earlier link blocked an X5 Pro's connect (BudsLink pull request 76). Being heard
+            // is a property change, which reports the device again.
+            if usable(&device, target).await {
                 return Ok(device);
             }
         }
@@ -190,7 +265,7 @@ fn same(uuid: Uuid, ours: Uuid128) -> bool {
 /// The notify and write characteristics of the second address.
 async fn characteristics(
     peer: &Device,
-    target: GattTarget,
+    target: &GattTarget,
 ) -> Result<(Characteristic, Characteristic), TransportError> {
     let mut notify = None;
     let mut write = None;
@@ -214,12 +289,12 @@ async fn characteristics(
 async fn supervise(
     peer: Device,
     mut notifications: Pin<Box<dyn futures_util::Stream<Item = Vec<u8>> + Send>>,
-    write: Characteristic,
+    (write, op_type): (Characteristic, WriteOp),
     mut from_host: mpsc::Receiver<Vec<u8>>,
     to_host: mpsc::Sender<Vec<u8>>,
 ) {
     let request = CharacteristicWriteRequest {
-        op_type: WriteOp::Command,
+        op_type,
         ..CharacteristicWriteRequest::default()
     };
     loop {
@@ -240,4 +315,76 @@ async fn supervise(
         }
     }
     let _ = peer.disconnect().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLASSIC: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
+    const LE: BtAddr = BtAddr([2, 0, 0, 0, 0, 2]);
+    /// Manufacturer data that starts with the classic address (`claims_address`; BudsLink
+    /// `socketByGatt.js` `_isCandidate` :183-212, c7d169b). The rest is ours.
+    const CLAIM: &[u8] = &[2, 0, 0, 0, 0, 1, 0x64];
+
+    fn seen(rssi: Option<i16>, connected: bool) -> Seen<'static> {
+        Seen {
+            address: LE,
+            data: Some(CLAIM),
+            rssi,
+            connected,
+        }
+    }
+
+    // An Edifier X5 Pro's second address, kept by BlueZ from an earlier link and no longer heard, was
+    // connected to and used up the attempt (BudsLink pull request 76, read 2026-12-21).
+    #[test]
+    fn a_remembered_address_that_is_not_heard_is_not_used() {
+        assert!(!is_peer(seen(None, false), CLASSIC));
+    }
+
+    #[test]
+    fn an_address_that_is_heard_or_connected_is_used() {
+        assert!(is_peer(seen(Some(-60), false), CLASSIC));
+        // A connected device stops advertising, so it has no RSSI.
+        assert!(is_peer(seen(None, true), CLASSIC));
+        assert!(is_peer(seen(Some(-60), true), CLASSIC));
+    }
+
+    #[test]
+    fn only_an_address_that_claims_the_classic_one_is_used() {
+        let heard = seen(Some(-60), true);
+        assert!(!is_peer(
+            Seen {
+                data: None,
+                ..heard
+            },
+            CLASSIC
+        ));
+        let other = Seen {
+            data: Some(&[2, 0, 0, 0, 0, 9, 0x64]),
+            ..heard
+        };
+        assert!(!is_peer(other, CLASSIC));
+        let itself = Seen {
+            address: CLASSIC,
+            ..heard
+        };
+        assert!(!is_peer(itself, CLASSIC));
+    }
+
+    // The rules above hold for an address known by its name too: another address, and one BlueZ
+    // hears or holds now.
+    #[test]
+    fn a_peer_known_by_its_name_is_another_address_in_reach() {
+        for (rssi, connected, peer) in [
+            (Some(-60), false, true),
+            (None, true, true),
+            (None, false, false),
+        ] {
+            assert_eq!(is_named_peer(seen(rssi, connected), true, CLASSIC), peer);
+            assert!(!is_named_peer(seen(rssi, connected), false, CLASSIC));
+            assert!(!is_named_peer(seen(rssi, connected), true, LE));
+        }
+    }
 }

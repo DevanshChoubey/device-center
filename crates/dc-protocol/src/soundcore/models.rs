@@ -400,6 +400,46 @@ pub struct SoundcoreModel {
 /// Firmware versions from the first to the last, both included, each as (major, minor).
 pub type FirmwareRange = ((u8, u8), (u8, u8));
 
+/// An on/off setting whose byte every state of a model has, and that only some firmware is known to have.
+/// The low battery prompt of the other models has [`SoundcoreModel::low_battery_firmware`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlagFirmware {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// The setting.
+    pub flag: Flag,
+    /// The firmware that has it. Every earbud that is there must report one of these.
+    pub ranges: &'static [FirmwareRange],
+    /// What the sources say, for the audit (`docs/soundcore-id-audit.md`).
+    pub sources: &'static str,
+    /// The reason shown to the user on any other firmware.
+    pub outside: &'static str,
+}
+
+/// The settings that need a certain firmware, see [`FlagFirmware`].
+pub const FLAG_FIRMWARE: &[FlagFirmware] = &[
+    FlagFirmware {
+        model: SoundcoreModelId::P30i,
+        flag: Flag::GamingMode,
+        ranges: &[((1, 60), (u8::MAX, u8::MAX))],
+        sources: "OpenSCQ30 a3959/packets/inbound/state_update.rs:88 and :125-126, b9d2bab: from firmware 01.60 on, on both \
+                  earbuds; the recording that changes it has 01.65 (captures/a3959_01.65.txt)",
+        outside: "gaming mode on this model needs firmware 01.60 or newer",
+    },
+    FlagFirmware {
+        model: SoundcoreModelId::P30i,
+        flag: Flag::LowBatteryPrompt,
+        ranges: &[((1, 65), (1, 65))],
+        sources: "the vendor's app changes it on firmware 01.65 (captures/a3959_01.65.txt); OpenSCQ30 a3959.rs:58, b9d2bab, \
+                  offers it on every firmware and names none",
+        outside: "it is not known which firmware of this model has this setting",
+    },
+];
+
+/// The index that goes with "off" in an automatic power off write, for a model whose vendor's app does not send 0: observed, second
+/// hand, `captures/a3959_01.65.txt` (`00 03`, sent while the index was 2).
+const POWER_OFF_INDEX_OF_OFF: &[(SoundcoreModelId, u8)] = &[(SoundcoreModelId::P30i, 3)];
+
 /// A part of the state that some models have in a format this app does not decode yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Feature {
@@ -415,6 +455,8 @@ pub enum Feature {
     Equalizer,
     /// The touch gestures.
     Gestures,
+    /// The automatic power off.
+    AutoPowerOff,
     /// An on/off setting.
     Flag(Flag),
 }
@@ -437,6 +479,23 @@ impl SoundcoreModel {
             .iter()
             .find(|u| u.feature == feature)
             .map(|u| u.reason)
+    }
+
+    /// Which firmware of this model has `flag`, if not every one is taken to have it.
+    #[must_use]
+    pub fn flag_firmware(&self, flag: Flag) -> Option<&'static FlagFirmware> {
+        FLAG_FIRMWARE
+            .iter()
+            .find(|f| f.model == self.id && f.flag == flag)
+    }
+
+    /// The duration index that this model is sent with automatic power off "off".
+    #[must_use]
+    pub fn power_off_index_of_off(&self) -> u8 {
+        POWER_OFF_INDEX_OF_OFF
+            .iter()
+            .find(|(id, _)| *id == self.id)
+            .map_or(0, |(_, index)| *index)
     }
 
     /// The model's vendor UUID: the prefix of its series, then the code (see [`vendor_uuid`]).
@@ -674,8 +733,33 @@ pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
     })
 }
 
+/// The Bluetooth names of models that a source reaches on the standard serial port, without a vendor service
+/// (`docs/soundcore-id-audit.md`). Only models whose state names them (`StateLayout::code_in_serial`).
+const NAMED_ON_SERIAL_PORT: [(&str, SoundcoreModelId); 2] = [
+    // OpenSCQ30 tools/soundcore-device-faker/devices/a3028.toml:1-3, b9d2bab; PairFree docs/soundcore/VIRTUAL_TESTING.md:14, 0ebba78
+    ("Soundcore Life Q30", SoundcoreModelId::LifeQ30),
+    // a user's report: PairFree data/soundcore/reports/A3029_03.50.txt, 0ebba78
+    ("Soundcore Tune", SoundcoreModelId::LifeTune),
+];
+
+/// The model that a device may be, by its exact name alone: it has the serial port and no Soundcore vendor service.
+/// That recognises nothing: the device is this model only once a state of its own names it.
+#[must_use]
+pub fn maybe_soundcore(facts: &DeviceFacts<'_>) -> Option<&'static SoundcoreModel> {
+    if !facts.uuids.contains(&SPP_UUID) || facts.uuids.iter().any(is_vendor_uuid) {
+        return None;
+    }
+    let (_, id) = NAMED_ON_SERIAL_PORT
+        .iter()
+        .find(|(name, _)| facts.name == Some(*name))?;
+    SOUNDCORE_MODELS.iter().find(|m| m.id == *id)
+}
+
 #[cfg(test)]
 mod d_series_tests;
+
+#[cfg(test)]
+mod named_tests;
 
 #[cfg(test)]
 mod tests {

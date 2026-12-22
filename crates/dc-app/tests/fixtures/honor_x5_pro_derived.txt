@@ -1,0 +1,16 @@
+# provenance: derived-doc
+# source: https://github.com/MrFrederic/MFBuds/blob/e5aaee31354b003411b68f89a90da771e43d2342/docs/probe-results/2026-11-02-1.1.64.2.md (a real HONOR CHOICE Earbuds X5 Pro, firmware 1.1.64.2, probed on 2026-11-02: every request and reply of the first reading) and https://github.com/silverpoetry/HyperEars/blob/4b5ab1ae338885933827b7eae2a53928bb3df02e/docs/honor-x5s-protocol.md (L23: the change to off, captured from the maker's app)
+# model: HONOR CHOICE Earbuds X5 Pro
+# address: 02:00:00:00:00:04
+# name: HONOR CHOICE Earbuds X5 Pro
+# note: the order of the requests and the times are ours. In the reply to 01 07 the address (field 5) and what was left of the serial number (field 9) are replaced and the CRC is computed again. HyperEars does not print the bytes of the report after a change: the report of off is that of a HUAWEI FreeBuds 5 (librebuds c7b0833), which has the same layout
+0 out 5a 00 43 00 01 07 00 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 00 09 00 0a 00 0b 00 0c 00 0d 00 0e 00 0f 00 10 00 11 00 12 00 13 00 14 00 15 00 16 00 17 00 18 00 19 00 1a 00 1b 00 1c 00 1d 00 1e 00 1f 00 8b e9
+0 out 5a 00 09 00 01 08 01 00 02 00 03 00 fb b9
+40 in 5a 00 5e 00 01 07 01 08 35 2e 33 2e 32 2e 32 37 03 0b 35 30 31 31 35 5f 33 30 2f 34 30 05 06 02 00 00 00 00 02 07 08 31 2e 31 2e 36 34 2e 32 09 10 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 30 30 30 30 0a 0f 42 54 56 2d 4d 45 31 30 2d 30 30 55 53 46 59 0c 00 11 08 42 54 56 2d 4d 45 31 30 19 01 00 9c 63
+40 out 5a 00 05 00 2b 2a 01 00 42 7e
+40 out 5a 00 05 00 2b 11 01 00 77 2a
+50 in 5a 00 10 00 01 08 01 01 31 02 03 5c 5f 31 03 03 64 64 00 21 82
+50 in 5a 00 07 00 2b 2a 01 02 03 02 60 20
+60 in 5a 00 06 00 2b 11 01 01 01 df e2
+5000 out 5a 00 07 00 2b 04 01 02 00 00 d2 2d
+5600 in 5a 00 07 00 2b 2a 01 02 00 00 15 31

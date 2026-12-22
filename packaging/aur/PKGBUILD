@@ -7,9 +7,13 @@ pkgdesc='Desktop app and command line for Bluetooth headphones'
 arch=('x86_64' 'aarch64')
 url='https://github.com/DevanshChoubey/device-center'
 license=('AGPL-3.0-or-later')
-depends=('bluez' 'gcc-libs' 'glibc' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+depends=('bluez' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon'
+         'libxkbcommon-x11' 'wayland')
 optdepends=('vulkan-driver: draw the window with Vulkan'
-            'opengl-driver: draw the window with OpenGL')
+            'vulkan-icd-loader: needed by the Vulkan driver'
+            'opengl-driver: draw the window with OpenGL'
+            'pipewire: read the default output, headset microphone and codec'
+            'wireplumber: change the headset microphone and codec')
 provides=('device-center')
 conflicts=('device-center')
 options=('!strip' '!debug')
@@ -21,7 +25,8 @@ sha256sums_aarch64=('ac81a7244d8527b8cd7465b3857a68109d17a62100cb6d64ed0f7eb1f07
 package() {
   # makepkg has already unpacked the .deb into its parts.
   bsdtar -xf data.tar.xz -C "$pkgdir"
+  # Files, not links: a system that does not extract usr/share/doc still gets the licence texts.
   install -d "$pkgdir/usr/share/licenses/$pkgname"
-  ln -s /usr/share/doc/device-center/{LICENSE,LICENSING.md,NOTICE,THIRD-PARTY-LICENSES.md,licenses} \
+  mv "$pkgdir"/usr/share/doc/device-center/{LICENSE,LICENSING.md,NOTICE,THIRD-PARTY-LICENSES.md,licenses} \
     "$pkgdir/usr/share/licenses/$pkgname/"
 }

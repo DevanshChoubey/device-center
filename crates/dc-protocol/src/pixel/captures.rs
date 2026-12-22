@@ -9,6 +9,7 @@ use super::rpc::{self, RpcPacket, Status};
 
 const BUDSLINK: &str = include_str!("captures/pro2_budslink.txt");
 const ANDROID: &str = include_str!("captures/pro2_android.txt");
+const SETTINGS: &str = include_str!("captures/pro2_settings.txt");
 
 /// The frames after the comment that contains `part`, up to the next one, in order.
 fn section(capture: &str, part: &str) -> Vec<(char, Vec<u8>)> {
@@ -213,4 +214,176 @@ fn the_battery_subscription_is_answered() {
     assert_eq!(classify(&all[0]), Inbound::RuntimeInfo);
     let battery = decode_runtime_info(&all[0].payload).unwrap().unwrap();
     assert_eq!((battery.left, battery.right), (Some(FULL), Some(FULL)));
+}
+
+const HOLD_BOTH_NOISE: HoldActions = HoldActions {
+    left: HoldAction::NoiseControl,
+    right: HoldAction::NoiseControl,
+};
+
+// provenance: observed: Pixel Buds Pro 2, release_5.203 (captures/pro2_settings.txt; the wearer's
+// settings are the ones that project's notes give for CAP-036)
+#[test]
+fn the_settings_beyond_budslink_are_read() {
+    let on = |switch| SettingValue::Switch(switch, true);
+    let expected = [
+        on(PixelSwitch::InEarDetection),
+        on(PixelSwitch::TouchControls),
+        SettingValue::HoldActions(HOLD_BOTH_NOISE),
+        on(PixelSwitch::Multipoint),
+        // zigzag 10 is +5 on the wire, where + is left
+        SettingValue::Balance(-5),
+        SettingValue::Switch(PixelSwitch::Mono, false),
+        on(PixelSwitch::ConversationDetection),
+        on(PixelSwitch::CaseAlerts),
+        on(PixelSwitch::CaseReturnSound),
+        on(PixelSwitch::HeadGestures),
+    ];
+    let all = received(&section(SETTINGS, "the answers to reading"));
+    assert_eq!(all.len(), expected.len());
+    for (packet, value) in all.iter().zip(expected) {
+        let id = match value {
+            SettingValue::Switch(switch, _) => SettingId::Switch(switch),
+            SettingValue::Balance(_) => SettingId::Balance,
+            SettingValue::GestureLoop(_)
+            | SettingValue::AncState(_)
+            | SettingValue::VolumeEq(_)
+            | SettingValue::CurrentEq(_)
+            | SettingValue::LastSavedEq(_)
+            | SettingValue::HoldActions(_) => SettingId::HoldActions,
+        };
+        assert_eq!(read(packet, id), value);
+        // A report of a change carries the same message.
+        let change = decode_settings_change(&packet.payload).unwrap();
+        assert_eq!(change.other, Some(value));
+    }
+}
+
+// provenance: observed: the same file. Our packets have three more fields around the payload (as
+// BudsLink's, which the buds accept), so the payloads are compared.
+#[test]
+fn our_changes_are_the_ones_the_buds_accepted() {
+    let hold = |left, right| Request::WriteHold { left, right };
+    for (part, request) in [
+        (
+            "in-ear detection on",
+            Request::WriteSwitch(PixelSwitch::InEarDetection, true),
+        ),
+        (
+            "touch controls off",
+            Request::WriteSwitch(PixelSwitch::TouchControls, false),
+        ),
+        (
+            "left bud, voice assistant",
+            hold(Some(HoldAction::VoiceAssistant), None),
+        ),
+        (
+            "right bud, noise control",
+            hold(None, Some(HoldAction::NoiseControl)),
+        ),
+        (
+            "multipoint off",
+            Request::WriteSwitch(PixelSwitch::Multipoint, false),
+        ),
+        (
+            "modes without Adaptive",
+            Request::WriteGestureLoop(GestureLoop {
+                active: true,
+                off: true,
+                aware: true,
+                adaptive: false,
+            }),
+        ),
+        ("balance 4 to the right", Request::WriteBalance(4)),
+        ("balance fully left", Request::WriteBalance(-100)),
+        ("mono on", Request::WriteSwitch(PixelSwitch::Mono, true)),
+        (
+            "conversation detection off",
+            Request::WriteSwitch(PixelSwitch::ConversationDetection, false),
+        ),
+        (
+            "case alerts on",
+            Request::WriteSwitch(PixelSwitch::CaseAlerts, true),
+        ),
+        (
+            "case return sound off",
+            Request::WriteSwitch(PixelSwitch::CaseReturnSound, false),
+        ),
+        (
+            "head gestures off",
+            Request::WriteSwitch(PixelSwitch::HeadGestures, false),
+        ),
+        (
+            "head gestures on",
+            Request::WriteSwitch(PixelSwitch::HeadGestures, true),
+        ),
+    ] {
+        let theirs = sent(&section(SETTINGS, part)).remove(0);
+        let ours = request.frame(Channel::new(19).unwrap(), 101).unwrap();
+        let [theirs, ours] = [theirs, ours].map(|bytes| {
+            let frame = Decoder::new().push(&bytes).remove(0).unwrap();
+            rpc::decode(&frame.data).unwrap()
+        });
+        assert_eq!(ours.method, theirs.method, "{part}");
+        assert_eq!(ours.payload, theirs.payload, "{part}");
+    }
+}
+
+// provenance: derived-doc: write_encodings in crates/kbuds-protocol/src/settings.rs of
+// Allobrogis/kbuds at cc4c762 ("byte sequences verified on hardware", a Pixel Buds Pro), read
+// 2026-12-21 (facts only)
+#[test]
+fn a_pixel_buds_pro_takes_these_payloads() {
+    let hold = Request::WriteHold {
+        left: Some(HoldAction::NoiseControl),
+        right: Some(HoldAction::VoiceAssistant),
+    };
+    let off = |switch| Request::WriteSwitch(switch, false);
+    let expected: [(Request, &[u8]); 4] = [
+        (off(PixelSwitch::Multipoint), &[0x22, 2, 0x58, 0]),
+        (off(PixelSwitch::InEarDetection), &[0x22, 2, 0x10, 0]),
+        (
+            off(PixelSwitch::ConversationDetection),
+            &[0x22, 3, 0xb0, 1, 0],
+        ),
+        (
+            hold,
+            &[
+                0x22, 0x0e, 0x3a, 0x0c, 0x0a, 4, 0x22, 2, 8, 5, 0x12, 4, 0x22, 2, 8, 6,
+            ],
+        ),
+    ];
+    for (request, payload) in expected {
+        let frame = request.frame(Channel::new(19).unwrap(), 101).unwrap();
+        let frame = Decoder::new().push(&frame).remove(0).unwrap();
+        assert_eq!(rpc::decode(&frame.data).unwrap().payload, payload);
+    }
+}
+
+// provenance: derived-doc: libmaestro/src/service/settings.rs of qzed/pbpctrl at 4a59c34
+// (VolumeAsymmetry: 0 to 200, even is left), read 2026-12-21; 200 is also in the captures above
+#[test]
+fn balance_is_left_when_even_and_right_when_odd() {
+    for (raw, balance) in [
+        (0_u8, 0_i8),
+        (1, 1),
+        (2, -1),
+        (100, -50),
+        (199, 100),
+        (200, -100),
+    ] {
+        let mut value = vec![0x88, 1];
+        crate::pixel::proto::write_varint(&mut value, u64::from(raw));
+        let mut payload = vec![0x22, u8::try_from(value.len()).unwrap()];
+        payload.extend(value);
+        assert_eq!(
+            decode_setting(&payload, SettingId::Balance),
+            Ok(Some(SettingValue::Balance(balance))),
+            "{raw}"
+        );
+    }
+    assert_eq!(
+        decode_setting(&[0x22, 4, 0x88, 1, 0xc9, 1], SettingId::Balance),
+        Err(MessageError::BalanceOutOfRange(201))
+    );
 }

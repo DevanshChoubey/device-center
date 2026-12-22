@@ -3,6 +3,11 @@
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
+// The names of the other models are facts from PairFree (https://github.com/Omega-Destroyer/PairFree,
+// `data/identify.json` and `data/cambridge/devices.json`, commit
+// 0ebba7871fb916dfbd3cf61c94c54fe7cfde4951), which read them in Cambridge Audio's apps; read
+// 2026-12-21.
+
 //! Recognising the Melomania A100. Its service UUIDs are Qualcomm's, which other makers use too, so
 //! the name decides.
 
@@ -29,7 +34,54 @@ pub enum CambridgeMatch {
     NeedsName,
 }
 
-/// Recognises a Melomania A100; `None` for any other device.
+/// A Melomania that is recognised by name and never opened.
+#[derive(Debug, PartialEq, Eq)]
+pub struct OtherModel {
+    /// The model name.
+    pub name: &'static str,
+    /// How the Bluetooth name starts, if not with the model name.
+    also: Option<&'static str>,
+    /// Headphones, not earbuds.
+    pub headphones: bool,
+}
+
+const fn other(name: &'static str, headphones: bool) -> OtherModel {
+    OtherModel {
+        name,
+        also: None,
+        headphones,
+    }
+}
+
+/// The other Melomania models. A longer name comes before the one it starts with.
+pub static OTHER_MODELS: &[OtherModel] = &[
+    other("Melomania A100 SE", false),
+    OtherModel {
+        name: "Melomania M100",
+        also: Some("Melomania T100"),
+        headphones: false,
+    },
+    other("Melomania P100 SE", true),
+    other("Melomania P100", true),
+    other("Melomania X100", false),
+    other("Melomania 1+", false),
+    other("Melomania Touch", false),
+];
+
+/// The other Melomania a Bluetooth name means: a model name, alone or with more words after it.
+#[must_use]
+pub fn other_melomania(name: Option<&str>) -> Option<&'static OtherModel> {
+    let name = name?;
+    let starts = |with: &str| {
+        name.strip_prefix(with)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    };
+    OTHER_MODELS
+        .iter()
+        .find(|m| starts(m.name) || m.also.is_some_and(starts))
+}
+
+/// Recognises a Melomania A100; `None` for any other device, an A100 SE among them.
 #[must_use]
 pub fn match_cambridge(facts: &DeviceFacts<'_>) -> Option<CambridgeMatch> {
     let services =
@@ -37,7 +89,8 @@ pub fn match_cambridge(facts: &DeviceFacts<'_>) -> Option<CambridgeMatch> {
     match facts.name {
         _ if !services => None,
         None | Some("") => Some(CambridgeMatch::NeedsName),
-        Some(name) => name.starts_with(MODEL).then_some(CambridgeMatch::A100),
+        Some(name) => (name.starts_with(MODEL) && other_melomania(Some(name)).is_none())
+            .then_some(CambridgeMatch::A100),
     }
 }
 
@@ -51,6 +104,35 @@ mod tests {
             modalias: None,
             uuids,
         })
+    }
+
+    // provenance: derived-upstream: PairFree data/identify.json:398-443 (0ebba78)
+    #[test]
+    fn another_melomania_is_named_and_never_taken_for_an_a100() {
+        let named = |name| other_melomania(Some(name)).map(|m| m.name);
+        for (name, model) in [
+            ("Melomania A100 SE", Some("Melomania A100 SE")),
+            ("Melomania A100 SE Desk", Some("Melomania A100 SE")),
+            ("Melomania M100", Some("Melomania M100")),
+            ("Melomania T100", Some("Melomania M100")),
+            ("Melomania P100", Some("Melomania P100")),
+            ("Melomania P100 SE", Some("Melomania P100 SE")),
+            ("Melomania 1+", Some("Melomania 1+")),
+            ("Melomania Touch", Some("Melomania Touch")),
+            ("Melomania A100", None),
+            ("Melomania A100 Seat", None),
+            ("Melomania P1000", None),
+            ("Pocket Buds", None),
+        ] {
+            assert_eq!(named(name), model, "{name}");
+        }
+        assert_eq!(other_melomania(None), None);
+        let uuids = [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat();
+        assert_eq!(recognise(Some("Melomania A100 SE"), &uuids), None);
+        assert_eq!(
+            recognise(Some("Melomania A100 Seat"), &uuids),
+            Some(CambridgeMatch::A100)
+        );
     }
 
     // derived-upstream: cambridgeBudsDevice.js:22-27 and :55-73, MelomaniaA100.js:5

@@ -125,13 +125,22 @@ async fn free2_in_ear_detection_off_is_confirmed_by_the_read_back() {
 
 #[tokio::test(start_paused = true)]
 async fn free2_equalizer_and_game_mode_are_not_written() {
-    for setting in [
-        OppoSetting::EqPreset(OppoEqPreset::Vocal),
-        OppoSetting::Switch(Feature::GameMode, false),
+    // The Enco Free2's owner line does not name low latency (derived-private: PN-OPPO-91), so its game mode is
+    // not left to the link.
+    // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved texts).
+    for (setting, why) in [
+        (
+            OppoSetting::EqPreset(OppoEqPreset::Vocal),
+            "Device Center knows only one of these earbuds' presets, so it only shows the preset",
+        ),
+        (
+            OppoSetting::Switch(Feature::GameMode, false),
+            "not confirmed on this model yet, so Device Center only shows it",
+        ),
     ] {
         let (h, outcome, _) = write(&Script::free2(), setting).await;
         assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
             "{outcome:?}"
         );
         h.at(3000).await;
@@ -172,7 +181,7 @@ async fn enco_buds_reads_the_battery_and_writes_nothing() {
     // Enco Buds" before): the source lists it, so it is not missing.
     assert!(matches!(
         &o.game_mode,
-        Reading::Unsupported { reason } if reason == "not ported yet"
+        Reading::Unsupported { reason } if reason == "not supported yet"
     ));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -205,7 +214,7 @@ const EQ_NOT_PORTED: [&str; 6] = [
 ];
 
 /// The reason the equalizer of those rows reads and is refused with.
-const NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
+const NOT_PORTED: &str = "this model's equalizer presets are not supported yet";
 
 impl Script {
     /// An Enco X (`061410`, reply `00 10 14 06`): the light/deep noise tree reporting Off (`01`),

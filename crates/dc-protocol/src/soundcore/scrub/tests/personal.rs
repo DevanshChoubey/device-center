@@ -88,7 +88,18 @@ const PERSONAL: &[Personal] = &[
     },
     Personal {
         model: SoundcoreModelId::LifeQ30,
+        capture: include_str!("../../captures/a3028_03.50.txt"),
+        at: &[(12, 2), (15, 20)],
+    },
+    Personal {
+        model: SoundcoreModelId::LifeQ30,
         capture: include_str!("../../captures/a3028_05.19.txt"),
+        at: &[(12, 2), (15, 20)],
+    },
+    // the Life Q30's places (OpenSCQ30 a3028/packets/state_update_packet.rs:56-67, which it uses for this model too)
+    Personal {
+        model: SoundcoreModelId::LifeTune,
+        capture: include_str!("../../captures/a3029_03.50.txt"),
         at: &[(12, 2), (15, 20)],
     },
     // no source says what the last bytes hold, so nothing unread is kept
@@ -334,6 +345,46 @@ fn a_recorded_hearing_test_write_is_masked() {
     };
     let got = scrubbed(scrubber(), Direction::HostToDevice, &other);
     assert_eq!(got, vec![0; 53]);
+}
+
+// observed, second hand: captures/a3936_06.43.txt, a Space A40 without a hearing test. The write is built only on those bytes, so they stay in
+// the state and in the write. With a hearing test in it (our rule D7) the state is masked as before and nothing of the write is kept.
+#[test]
+fn a_space_a40_without_a_hearing_test_replays_its_equalizer_write() {
+    let capture = include_str!("../../captures/a3936_06.43.txt");
+    let model = model_of(SoundcoreModelId::SpaceA40);
+    let state = Frame {
+        command: 0x0101,
+        body: capture_body(capture),
+    };
+    let write = |start: &str| {
+        let line = capture.lines().find_map(|l| l.strip_prefix(start));
+        Frame {
+            command: 0x0387,
+            body: hex(line.unwrap()),
+        }
+    };
+    let sent = write("> 0387 ");
+    for s in [scrubber(), SoundcoreScrubber::for_model(rules(), model)] {
+        let got = scrubbed(s.clone(), Direction::DeviceToHost, &state);
+        assert_eq!(got[54..103], state.body[54..103]);
+        assert_eq!(
+            scrubbed(s.clone(), Direction::HostToDevice, &sent),
+            sent.body
+        );
+        // a curve of a hearing test
+        let mut tested = state.clone();
+        tested.body[56..76].fill(PLANTED);
+        let got = scrubbed(s.clone(), Direction::DeviceToHost, &tested);
+        assert!(!got.contains(&PLANTED));
+        // the gender, the age, a curve, the time and a custom curve
+        for at in [24, 25, 30, 48, 60] {
+            let mut tested = sent.clone();
+            tested.body[at] = PLANTED;
+            let got = scrubbed(s.clone(), Direction::HostToDevice, &tested);
+            assert_eq!(got, vec![0; 92], "{at}");
+        }
+    }
 }
 
 // our rule: a recording is masked by the row its vendor service names, so each row's UUID must lead back to it.

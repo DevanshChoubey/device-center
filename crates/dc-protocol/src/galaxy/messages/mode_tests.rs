@@ -140,10 +140,12 @@ fn the_mode_byte_models_keep_0x78() {
     expect(M::Buds3, mode(NC), Sent(0x78, &[1]));
     expect(M::Buds3, mode(AMBIENT), NotPorted);
     expect(M::Buds3, mode(ADAPTIVE), NotPorted);
-    // Adaptive: BudsLink has it for four models; only the Buds4 and Buds4 Pro are left after the
-    // comparison with PairFree and the notes of the private clone.
+    // Adaptive: BudsLink has it for four models. The Buds4 and Buds4 Pro are GalaxyBudsClient's too;
+    // provenance: derived-doc: a real Buds3 Pro (R630XXU0AZG2) acknowledged it from
+    // jcarmog/galaxybook-settings (`PLAN.md:74-81`, `daemon/galaxybudsd.py:46`, `:69`, `:368`,
+    // 277defa475e134eb60904e8b74f4d7c108158b3d). Only BudsLink has it for the Buds3 FE.
     expect(M::Buds3Pro, mode(AMBIENT), Sent(0x78, &[2]));
-    expect(M::Buds3Pro, mode(ADAPTIVE), NotPorted);
+    expect(M::Buds3Pro, mode(ADAPTIVE), Sent(0x78, &[3]));
     expect(M::Buds3Fe, mode(AMBIENT), Sent(0x78, &[2]));
     expect(M::Buds3Fe, mode(ADAPTIVE), NotPorted);
     for id in [M::Buds4, M::Buds4Pro] {
@@ -204,7 +206,7 @@ fn an_acknowledgement_confirms_the_mode_byte_on_other_models() {
     }
     // A request the model refuses is not confirmed by anything.
     assert!(!mode(AMBIENT).acknowledged_by(model(M::Buds3), 0x78, &[2]));
-    assert!(!mode(ADAPTIVE).acknowledged_by(model(M::Buds3Pro), 0x78, &[3]));
+    assert!(!mode(ADAPTIVE).acknowledged_by(model(M::Buds3Fe), 0x78, &[3]));
 }
 
 // ---- the other settings, per model ------------------------------------------------------------
@@ -212,10 +214,12 @@ fn an_acknowledgement_confirms_the_mode_byte_on_other_models() {
 #[test]
 fn ambient_level_per_model() {
     // Buds 0 to 4 (BudsLink GalaxyBuds.js:13; PairFree max_ambient_volume 4), Buds+ 0 to 2, Buds
-    // Pro 0 to 3, Buds4 Pro 0 to 4: the sources agree.
+    // Pro 0 to 3, Buds4 Pro 0 to 4: the sources agree. provenance: observed for the Buds2, 0 to 2:
+    // galaxy/captures/buds2_ambient_level.txt.
     for (id, max) in [
         (M::Buds, 4),
         (M::BudsPlus, 2),
+        (M::Buds2, 2),
         (M::BudsPro, 3),
         (M::Buds4Pro, 4),
     ] {
@@ -231,7 +235,6 @@ fn ambient_level_per_model() {
     // The sources give these models different maximums, or only one has the setting.
     for id in [
         M::BudsLive,
-        M::Buds2,
         M::Buds2Pro,
         M::Buds3,
         M::Buds3Pro,
@@ -260,10 +263,14 @@ fn ambient_level_frame_bytes() {
 
 #[test]
 fn noise_cancelling_level_per_model() {
-    // Only the Buds Pro: BudsLink gives it 0 to 1 and PairFree says two levels, 1 high, 0 low.
+    // The Buds Pro: BudsLink gives it 0 to 1 and PairFree says two levels, 1 high, 0 low.
     expect(M::BudsPro, Request::SetAncLevel(1), Sent(0x83, &[1]));
     expect(M::BudsPro, Request::SetAncLevel(2), OutOfRange(2));
-    for id in [M::BudsFe, M::Buds3Pro, M::Buds3Fe, M::BudsCore, M::Buds4Pro] {
+    // provenance: observed, galaxy/captures/buds4_pro_anc_level.txt: 0, 2, 3 and 4 acknowledged.
+    expect(M::Buds4Pro, Request::SetAncLevel(0), Sent(0x83, &[0]));
+    expect(M::Buds4Pro, Request::SetAncLevel(4), Sent(0x83, &[4]));
+    expect(M::Buds4Pro, Request::SetAncLevel(5), OutOfRange(5));
+    for id in [M::BudsFe, M::Buds3Pro, M::Buds3Fe, M::BudsCore] {
         expect(id, Request::SetAncLevel(0), NotPorted);
         expect(id, Request::SetAncLevel(1), NotPorted);
     }
@@ -362,13 +369,68 @@ fn one_earbud_sidetone_and_double_tap_per_model() {
     }
     expect(M::Buds3, Request::SetSidetone(true), NotPorted);
     expect(M::Buds, Request::SetSidetone(true), NotOnModel);
-    // Double tap for volume: the Buds FE and Buds4 Pro are disputed.
-    for id in [M::BudsPlus, M::Buds2, M::Buds3, M::Buds3Fe, M::Buds4] {
+    // Double tap for volume: the Buds FE and the Buds4 family are disputed.
+    // provenance: derived-upstream: the Buds4 was sent 0x95 here until 2026-12-21; GalaxyBudsClient
+    // no longer lists the feature for it, as its firmware has no handler for the id
+    // (Buds4Pro/DeviceSpecTests.cs:12-18, 9896f5e). BudsLink still does (GalaxyBuds4.js:18, a7fce99).
+    for id in [M::BudsPlus, M::Buds2, M::Buds3, M::Buds3Fe] {
         expect(id, Request::SetOutsideDoubleTap(true), Sent(0x95, &[1]));
     }
     expect(M::BudsFe, Request::SetOutsideDoubleTap(true), NotPorted);
-    expect(M::Buds4Pro, Request::SetOutsideDoubleTap(true), NotPorted);
+    for on in [false, true] {
+        expect(M::Buds4, Request::SetOutsideDoubleTap(on), NotPorted);
+        expect(M::Buds4Pro, Request::SetOutsideDoubleTap(on), NotPorted);
+    }
     expect(M::Buds, Request::SetOutsideDoubleTap(true), NotOnModel);
+}
+
+// provenance: derived-doc. Sent where both sources have the switch for the model: GalaxyBudsClient
+// lists `AdjustSoundSync` (Model/Specifications/*DeviceSpec.cs, 9896f5e; one boolean byte in
+// AdvancedPageViewModel.cs:104-105) and Samsung's own app writes 133 with 1 or 0 (PairFree
+// docs/samsung/PROTOCOL.md:410-422, 0ebba78). Only Samsung's app has it for the Pro, FE and Core, and
+// only GalaxyBudsClient for the Buds4 family.
+#[test]
+fn low_latency_per_model() {
+    for id in [
+        M::BudsPlus,
+        M::BudsLive,
+        M::Buds2,
+        M::Buds2Pro,
+        M::Buds3,
+        M::Buds3Pro,
+        M::Buds3Fe,
+    ] {
+        expect(id, Request::SetLowLatency(true), Sent(0x85, &[1]));
+        expect(id, Request::SetLowLatency(false), Sent(0x85, &[0]));
+    }
+    for id in [M::BudsPro, M::BudsFe, M::BudsCore, M::Buds4, M::Buds4Pro] {
+        expect(id, Request::SetLowLatency(true), NotPorted);
+        expect(id, Request::SetLowLatency(false), NotPorted);
+    }
+    // 0x85 is the voice focus on the 2019 Buds (GalaxyBudsClient SppMessageEnums.cs:163 "prior:
+    // AMBIENT_VOICE_FOCUS"; BudsLink galaxyBudsConfig.js:117, a7fce99): never sent there.
+    expect(M::Buds, Request::SetLowLatency(true), NotOnModel);
+    expect(M::Buds, Request::SetLowLatency(false), NotOnModel);
+    // CRC by the independent script named at the top of this file.
+    let frame = Request::SetLowLatency(true)
+        .frame(model(M::Buds2Pro))
+        .unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 04 00 85 01 4c f4 dd")
+    );
+}
+
+// provenance: derived-doc, GalaxyBudsClient AcknowledgementDecoder.cs:28 (one value byte after the
+// id), 9896f5e.
+#[test]
+fn a_low_latency_acknowledgement_confirms_only_its_value() {
+    let m = model(M::Buds2Pro);
+    let on = Request::SetLowLatency(true);
+    assert!(on.acknowledged_by(m, 0x85, &[1]));
+    assert!(!on.acknowledged_by(m, 0x85, &[0]));
+    assert!(!on.acknowledged_by(m, 0x85, &[]));
+    assert!(!on.acknowledged_by(m, 0x8B, &[1]));
 }
 
 #[test]
@@ -446,7 +508,12 @@ fn touch_lock_per_model() {
 
 #[test]
 fn noise_cycle_per_model() {
-    let side = |off, ambient, anc| CycleSet { off, ambient, anc };
+    let side = |off, ambient, anc| CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    };
     let cycle = |left, right| Request::SetNoiseCycle(NoiseCycle { left, right });
     // Off and noise cancelling, and all three, read the same in both byte orders.
     let anc_off = side(true, false, true);
@@ -463,20 +530,64 @@ fn noise_cycle_per_model() {
         // An empty side is refused first.
         expect(id, cycle(side(false, false, false), anc_off), OutOfRange(0));
     }
-    // A newer layout than the one we encode.
-    for id in [
-        M::BudsFe,
-        M::Buds3,
-        M::Buds3Pro,
-        M::Buds3Fe,
-        M::Buds4,
-        M::Buds4Pro,
-    ] {
+    // The old layout has no byte for adaptive.
+    let adaptive_anc = CycleSet {
+        adaptive: true,
+        ..side(false, false, true)
+    };
+    for id in [M::BudsPro, M::Buds2, M::Buds2Pro, M::BudsCore] {
+        expect(id, cycle(anc_off, adaptive_anc), NotOnModel);
+    }
+    // A newer layout, or a disputed one.
+    for id in [M::BudsFe, M::Buds3, M::Buds3Pro, M::Buds3Fe] {
         expect(id, cycle(anc_off, anc_off), NotPorted);
+        expect(id, cycle(anc_off, adaptive_anc), NotPorted);
     }
     for id in [M::Buds, M::BudsPlus, M::BudsLive] {
         expect(id, cycle(anc_off, anc_off), NotOnModel);
     }
+}
+
+// provenance: derived-upstream: two bytes, left then right, each 1 ambient, 2 adaptive, 4 off, 8
+// noise cancelling: GalaxyBudsClient TouchAndHoldNoiseControlsEncoder.cs:16-22 and Constants.cs:380-411
+// (9896f5e), PairFree PROTOCOL.md:302-303 (0ebba78, from Samsung's plugin); [9, 12] is the case of
+// PairFree's SamsungBuds4Test.kt:131-134. Both models were refused here until 2026-12-21, when
+// BudsLink's legacy form for the Buds4 was the only write source read against PairFree.
+#[test]
+fn the_buds4_family_takes_the_newer_noise_cycle() {
+    let side = |off, ambient, anc, adaptive| CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive,
+    };
+    let cycle = |left, right| Request::SetNoiseCycle(NoiseCycle { left, right });
+    let anc_ambient = side(false, true, true, false);
+    let anc_off = side(true, false, true, false);
+    let anc_adaptive = side(false, false, true, true);
+    let ambient_off = side(true, true, false, false);
+    let all = side(true, true, true, true);
+    for id in [M::Buds4, M::Buds4Pro] {
+        expect(id, cycle(anc_ambient, anc_off), Sent(0x79, &[9, 12]));
+        expect(id, cycle(anc_ambient, anc_adaptive), Sent(0x79, &[9, 10]));
+        expect(id, cycle(ambient_off, all), Sent(0x79, &[5, 15]));
+        // Two modes or more a side (Constants.cs:383-384): one or none is refused.
+        let one = side(false, false, false, true);
+        expect(id, cycle(one, anc_off), OutOfRange(2));
+        let none = side(false, false, false, false);
+        expect(id, cycle(anc_off, none), OutOfRange(0));
+        // The acknowledgement echoes the request (TouchAndHoldNoiseControlsAckParameter.cs:18-22).
+        let sent = cycle(anc_ambient, anc_off);
+        assert!(sent.acknowledged_by(model(id), 0x79, &[9, 12]));
+        assert!(!sent.acknowledged_by(model(id), 0x79, &[12, 9]));
+    }
+    let frame = cycle(anc_ambient, anc_off)
+        .frame(model(M::Buds4Pro))
+        .unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 05 00 79 09 0c 8d 3d dd")
+    );
 }
 
 // The Buds Pro keeps every behaviour it had for the settings above (the check covers the other
@@ -497,11 +608,13 @@ fn the_buds_pro_still_encodes_what_it_did() {
                 off: false,
                 ambient: true,
                 anc: true,
+                adaptive: false,
             },
             right: CycleSet {
                 off: true,
                 ambient: true,
                 anc: false,
+                adaptive: false,
             },
         }),
         Sent(0x79, &[0, 1, 1, 1, 1, 0]),

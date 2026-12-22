@@ -1,28 +1,20 @@
-//! Bose devices through the app's pages. dc-api reads, writes and confirms the settings of some
-//! models and the `dcx` CLI shows them, but the approved mock has no Bose screens, so the app draws
-//! what the session read and no control (mock first, screen later).
+//! Bose devices through the app's pages: the settings page of design/mock/brands/bose.js (G132,
+//! approved 2026-12-21 by the coordinator, under the owner's delegation). Its rows and states are
+//! checked in `view::brands::bose`; here, that the window draws them.
 //!
-//! The sessions are `fixtures/bose_*_init_derived.txt`, copies of the fixtures of the same name in
-//! `crates/dc-api/tests/fixtures/` (derived-upstream, boseBudsSocket.js, c7d169b; their values are
-//! synthetic, not observed). The battery values are the ones the dc-api session tests read from the
+//! The sessions are `fixtures/bose_*_init_derived.txt`. The Ultra Earbuds' and the QC Headphones
+//! (2nd Gen)'s are copies of the fixtures of the same name in `crates/dc-api/tests/fixtures/`; every
+//! fixture says where its bytes come from (their values are synthetic, not observed). The battery values are the ones the dc-api session tests read from the
 //! same state; every other expectation is the rule, not output of the app.
 
 mod rig;
 
 use dc_api::testing::ReplayOptions;
-use dc_app::route::SubPage;
 use dc_app::view::device::{NO_SETTINGS_YET, NOT_IN_APP_YET};
 use rig::{Rig, Screen, ThemeMode};
 
-/// Every control and group a Sony v1 device page draws.
-const SETTINGS_UI: [&str; 6] = [
-    "Listening mode",
-    "Focus on voice",
-    "Controls & Gestures",
-    "DSEE",
-    "Speak-to-Chat",
-    "More",
-];
+const ULTRA_HEADPHONES: &str = "bose_qc_ultra_headphones_init_derived.txt";
+const NC700: &str = "bose_nc700_init_derived.txt";
 
 fn bose(fixture: &str) -> Rig {
     let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
@@ -35,38 +27,50 @@ fn earbuds() -> Rig {
 }
 
 fn headphones() -> Rig {
-    bose("bose_qc_ultra_headphones_init_derived.txt")
+    bose("bose_qc_headphones_2_init_derived.txt")
 }
 
-// our rule A1 and the mock-first rule: the mock has no Bose screens, so no control is drawn, and
-// the page says where the settings are. The Ultra Headphones have none in the CLI either, so their
-// page does not point there.
+// provenance: derived-doc: scene `bose`, with the fixture's values (mode 1 is Aware, one English
+// (UK) and one English (US) prompt language).
 #[test]
-fn bose_pages_draw_no_control_and_say_where_the_settings_are() {
-    for (make, notice, other) in [
-        (earbuds as fn() -> Rig, NOT_IN_APP_YET, NO_SETTINGS_YET),
-        (headphones, NO_SETTINGS_YET, NOT_IN_APP_YET),
+fn the_ultra_earbuds_page_draws_their_settings() {
+    let mut rig = earbuds();
+    rig.show(Screen::Device);
+    for text in [
+        "Noise control",
+        "Mode",
+        "Aware",
+        "Immersion",
+        "Noise cancelling level",
+        "EQ preset",
+        "Treble reducer",
+        "Spatial audio",
+        "Sidetone",
+        "Auto transparency",
+        "Prompt language",
+        "Connect to two devices",
+        "About",
     ] {
-        let mut rig = make();
-        rig.show(Screen::Device);
-        assert_eq!(rig.count(notice), 1, "the notice, once");
-        assert!(!rig.has(other));
-        for text in SETTINGS_UI {
-            assert!(!rig.has(text), "{text} is on the page");
-        }
-        for page in [
-            SubPage::Sound,
-            SubPage::Controls,
-            SubPage::Battery,
-            SubPage::About,
-        ] {
-            let mut rig = make();
-            rig.show(Screen::Sub(page));
-            assert!(rig.has(notice), "{page:?}");
-            assert!(rig.drawn_switches().is_empty(), "{page:?}");
-            assert_eq!(rig.sliders().len(), 0, "{page:?}");
-        }
+        assert!(rig.has(text), "{text}");
     }
+    assert_eq!(rig.sliders().len(), 3, "bass, mid and treble");
+    for notice in [NOT_IN_APP_YET, NO_SETTINGS_YET] {
+        assert!(!rig.has(notice), "{notice}");
+    }
+}
+
+// provenance: derived-doc: scene `bose-reads-headphones`: nothing to change, so no control, and the
+// reason is the footnote.
+#[test]
+fn a_model_with_nothing_to_change_has_no_control() {
+    let mut rig = headphones();
+    rig.show(Screen::Device);
+    assert!(rig.has("Readings"));
+    assert!(rig.has("Firmware"));
+    assert!(rig.has(&format!("{NO_SETTINGS_YET}.")));
+    assert!(!rig.has(NOT_IN_APP_YET));
+    assert_eq!(rig.drawn_switches(), []);
+    assert_eq!(rig.sliders().len(), 0);
 }
 
 // our rule A1: what the session read is shown, part by part. No part says it is charging: earbuds
@@ -92,4 +96,58 @@ fn bose_model_label() {
         rig.has("Bose QuietComfort Ultra Earbuds"),
         "the hero's line"
     );
+}
+
+// provenance: derived-doc: scene `bose-ultra-headphones`, with the fixture's values. No row speaks
+// of earbuds, and only the three bands are sliders: the mode sets the noise cancelling level.
+#[test]
+fn the_ultra_headphones_page_draws_their_settings() {
+    let mut rig = bose(ULTRA_HEADPHONES);
+    rig.show(Screen::Device);
+    for text in [
+        "Mode",
+        "Immersion",
+        "Noise cancelling level",
+        "EQ preset",
+        "Spatial audio",
+        "Auto answer",
+        "Auto pause",
+        "Prompt language",
+        "Connect to two devices",
+        "Auto power off",
+    ] {
+        assert!(rig.has(text), "{text}");
+    }
+    assert_eq!(rig.sliders().len(), 3, "bass, mid and treble");
+    assert!(!rig.has("Left earbud"));
+    assert!(!rig.has(&format!("{NO_SETTINGS_YET}.")));
+}
+
+// provenance: derived-doc: scene `bose-nc700`: the level is a slider of its own, over the bands.
+#[test]
+fn the_nc700_page_has_a_noise_cancelling_switch_and_level() {
+    let mut rig = bose(NC700);
+    rig.show(Screen::Device);
+    for text in ["Noise cancelling", "Noise cancelling level", "EQ preset"] {
+        assert!(rig.has(text), "{text}");
+    }
+    assert_eq!(rig.sliders().len(), 4, "the level, bass, mid and treble");
+    assert_eq!(rig.drawn_switches().len(), 1, "noise cancelling");
+    assert!(!rig.has("Mode"));
+}
+
+/// The device pages against `tests/snapshots/bose_<name>_<theme>.png`.
+#[cfg(feature = "snapshots")]
+#[test]
+fn device_pages_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (name, fixture) in [("ultra_headphones", ULTRA_HEADPHONES), ("nc700", NC700)] {
+        for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+            let mut rig = Rig::new(fixture, ReplayOptions::default(), mode);
+            rig.at("14:28:02");
+            rig.show(Screen::Device);
+            rig.snapshot(&format!("bose_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
 }

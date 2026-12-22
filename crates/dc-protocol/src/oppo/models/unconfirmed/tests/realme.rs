@@ -1,8 +1,12 @@
 //! The unconfirmed realme entries, typed out from the private notes in the source's own terms.
 
-use super::super::super::model_by_product_id;
+use super::super::super::{
+    SPEAKERS, all_models, model_by_label, model_by_product_id, speaker_by_label,
+    speaker_by_product_id,
+};
 use super::super::REALME_UNCONFIRMED;
 use super::{Entry, check_table};
+use dc_core::Brand;
 
 /// derived-private: one key per entry (PN-OPPO-217 to PN-OPPO-237), in the source's order.
 const SOURCE: [Entry; 21] = [
@@ -233,10 +237,33 @@ fn realme_rows_match_the_source() {
 
 // derived-private: PN-OPPO-153 (realme Cobble Speaker `49074B`, Brick Speaker `A5FD66`, Pocket
 // Speaker `C70A75`): speakers, and no source gives their battery shape, so they have no row
-// (and the session names every model of this family as earbuds).
+// (every row is read as earbuds). They are recognised by name only, below.
 #[test]
 fn the_speakers_have_no_row() {
     for id in [0xA5_FD66, 0xC7_0A75, 0x49_074B] {
         assert!(model_by_product_id(id).is_none(), "{id:#08x}");
+    }
+}
+
+// derived-private: PN-OPPO-153 (the ids and names, without the brand word). Known by name and nothing
+// else: no speaker's id or name finds a row, so no session asks for a battery or a setting.
+#[test]
+fn the_speakers_are_recognised_by_name_only() {
+    let want = [
+        (0x49_074B, "Cobble Speaker", "Realme Cobble Speaker"),
+        (0xA5_FD66, "Brick Speaker", "Realme Brick Speaker"),
+        (0xC7_0A75, "Pocket Speaker", "Realme Pocket Speaker"),
+    ];
+    assert_eq!(SPEAKERS.len(), want.len());
+    for (id, name, label) in want {
+        let speaker = speaker_by_product_id(id).unwrap();
+        assert_eq!((speaker.brand, speaker.name), (Brand::Realme, name));
+        assert_eq!(speaker.label, label);
+        assert_eq!(speaker_by_label(Brand::Realme, name), Some(speaker));
+        assert!(model_by_label(Brand::Realme, name).is_none(), "{name}");
+    }
+    for m in all_models() {
+        assert!(speaker_by_product_id(m.product_id).is_none(), "{}", m.name);
+        assert!(speaker_by_label(m.brand, m.name).is_none(), "{}", m.name);
     }
 }

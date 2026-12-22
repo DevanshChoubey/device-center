@@ -198,7 +198,7 @@ fn eq_preset(p: OppoEqPreset) -> String {
         OppoEqPreset::Vocal => "vocal".to_owned(),
         OppoEqPreset::ClearBass => "clear bass".to_owned(),
         OppoEqPreset::Bass => "bass".to_owned(),
-        OppoEqPreset::Unknown(id) => format!("preset {id} (not in this model's list)"),
+        OppoEqPreset::Unknown(id) => format!("preset {id} (no name known)"),
     }
 }
 
@@ -234,6 +234,8 @@ mod tests {
             hosts: e(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
+            link_switches: Vec::new(),
+            find: dc_api::FindSound::Quiet,
         }
     }
 
@@ -479,6 +481,50 @@ mod tests {
         assert!(got.is_err(), "{got:?}");
     }
 
+    // our rule A1: a speaker is named, is not called earbuds, and says once why it has no battery
+    // and no settings. The name is derived-private: PN-OPPO-153.
+    #[test]
+    fn a_realme_speaker_is_recognised_and_not_supported() {
+        use dc_core::{Brand, DeviceClass, DeviceId, LinkState, Timestamp};
+        let why = dc_api::oppo::SPEAKER_NOT_SUPPORTED;
+        let mut s = dc_api::DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([0xab; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("Cobble Speaker"),
+            Some(DeviceClass::Other),
+        );
+        s.link = LinkState::Connected {
+            since: Timestamp::from_millis(0),
+        };
+        s.brand = Some(Brand::Realme);
+        s.settings = dc_api::SettingsSupport::NotSupported;
+        // Every reading of a speaker has this reason; one line stands for them all.
+        s.oppo = Some(OppoReadings {
+            noise_control: Reading::Unsupported {
+                reason: why.to_owned(),
+            },
+            ..all_not_connected()
+        });
+        assert_eq!(
+            crate::render::device(&s),
+            "Studio Cans (Realme Cobble Speaker)"
+        );
+        let lines = crate::render::status_lines(&s);
+        for label in ["Battery", "Settings"] {
+            let found: Vec<&str> = lines
+                .iter()
+                .filter(|(l, _)| l == label)
+                .map(|(_, text)| text.as_str())
+                .collect();
+            assert_eq!(found, [format!("\u{2014}  {why}")], "{label}");
+        }
+        assert!(!lines.iter().any(|(l, _)| l == "Noise control"));
+        assert!(
+            crate::render::busy(&s)
+                .starts_with("Another app is using the device's control channel")
+        );
+    }
+
     #[test]
     fn a_recognised_oppo_family_model_shows_its_brand() {
         use dc_core::{Brand, DeviceId};
@@ -586,6 +632,8 @@ mod tests {
             hosts: unsupported(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,
+            link_switches: Vec::new(),
+            find: dc_api::FindSound::Quiet,
         });
         assert!(crate::select::settled(&s));
         let lines = crate::render::status_lines(&s);
@@ -608,7 +656,8 @@ mod tests {
         );
         assert_eq!(
             eq_preset(OppoEqPreset::Unknown(9)),
-            "preset 9 (not in this model's list)"
+            // Local wording: a model's list can hold a preset without a name (Nord Buds 3 Pro, T01).
+            "preset 9 (no name known)"
         );
     }
 }

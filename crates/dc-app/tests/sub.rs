@@ -133,7 +133,7 @@ fn the_sound_page_draws_the_dsee_sub_line() {
     );
 }
 
-// derived-upstream: the SET is sonySocketV1.js:setEqualizer, c7d169b, bytes in
+// derived-upstream: the SET is the one mos9527 d9f7a61 records for a WH-1000XM4, bytes in
 // `xm4_mock_write_eq_400hz_derived.txt`; a frame the session does not expect drops the link, so
 // a connected link afterwards means the six bands went out exactly as the fixture has them.
 #[test]
@@ -155,7 +155,9 @@ fn eq_band_release_sends_six_bands_from_confirmed() {
             last_confirmed,
             ..
         } => {
-            assert_eq!(requested.preset, EqPreset::Custom1);
+            // provenance: derived-upstream, mos9527 commit d9f7a61 (a real WH-1000XM4 selects
+            // Manual when it takes bands).
+            assert_eq!(requested.preset, EqPreset::Manual);
             assert_eq!(requested.bands, [2, 10, 3, 0, -1, 1]);
             assert_eq!(last_confirmed.bands, [2, 2, 3, 0, -1, 1]);
         }
@@ -169,6 +171,8 @@ fn eq_band_release_sends_six_bands_from_confirmed() {
     assert!(matches!(equalizer(&rig), WriteState::Confirmed(_)));
     assert_eq!(slider_values(&rig), [10.0, 3.0, 0.0, -1.0, 1.0, 2.0]);
     assert!(rig.sliders().iter().all(|(_, disabled, _)| !disabled));
+    // The control has no segment for Manual, so none is lit and the row names it (G3, G40).
+    assert_eq!(rig.sub_of("Preset").as_deref(), Some("Currently Manual"));
 }
 
 // derived-upstream: as above, `xm4_mock_write_eq_bass_derived.txt`: Clear Bass is band index 0.
@@ -475,7 +479,8 @@ fn a_refusal_shows_only_under_the_group_of_its_setting() {
     let mut rig = Rig::state("sound.dark");
     let pal = palette(Mode::Dark, Material::Solid);
     let busy = ApiError::ControlChannelBusy;
-    let text = busy.to_string();
+    // design/mock/NOTES.md "Strips and reasons" item 9: the text as a sentence.
+    let text = "Another app is using the device's control channel; close it and try again.";
     rig.refuse_write(Setting::Dsee(false), busy.clone());
     let lines: Vec<_> = rig
         .painted_texts()
@@ -722,7 +727,8 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             | SubPage::GalaxyEar
             | SubPage::Microphone
             | SubPage::Connection
-            | SubPage::SonyTouch => continue,
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch => continue,
         }
         cases.push((page, device));
     }

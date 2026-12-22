@@ -28,19 +28,19 @@ use dc_core::{Brand, Clock, DeviceClass, DeviceId, Timestamp};
 use tokio::runtime::Handle;
 use tokio::time::{Instant, sleep};
 
-use super::{NEEDS_TERMINAL, confirm, outcome_line, run_start_with, start_of};
+use super::{NEEDS_TERMINAL, confirm, outcome_line, run_start_with, start_of, stop_after_wait};
 use crate::args::Cli;
 use crate::pair::{Interrupt, Terminal};
 use clap::Parser as _;
 
 /// Answers from a script; reading past it never answers (a test that needs an answer gives one).
-struct Fake {
+pub(super) struct Fake {
     lines: VecDeque<io::Result<String>>,
-    out: String,
+    pub(super) out: String,
 }
 
 impl Fake {
-    fn answering(lines: Vec<io::Result<String>>) -> Self {
+    pub(super) fn answering(lines: Vec<io::Result<String>>) -> Self {
         Self {
             lines: lines.into(),
             out: String::new(),
@@ -82,7 +82,7 @@ fn buds() -> DeviceSnapshot {
     s
 }
 
-fn never() -> Interrupt<'static> {
+pub(super) fn never() -> Interrupt<'static> {
     Interrupt::new(pending())
 }
 
@@ -201,6 +201,11 @@ fn air7_find() -> String {
 
 /// A manager on the replayed Air 7, every frame it sends recorded, once the init is over.
 async fn air7() -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
+    replayed(&air7_find()).await
+}
+
+/// A manager on the device of `text`, every frame it sends recorded, after one second.
+pub(super) async fn replayed(text: &str) -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
     let records = Arc::new(Mutex::new(Vec::new()));
     let into = Arc::clone(&records);
     let sink = FrameSink::new(move |r: &FrameRecord| into.lock().unwrap().push(r.clone()));
@@ -213,14 +218,14 @@ async fn air7() -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
         frames: Some(sink),
         ..ManagerConfig::new([7; 32])
     };
-    let transport = testing::recorded(&air7_find(), ReplayOptions::default()).unwrap();
+    let transport = testing::recorded(text, ReplayOptions::default()).unwrap();
     let m = start_on(&Handle::current(), transport, clock, repaint, config);
     sleep(Duration::from_millis(1000)).await;
     (m, records)
 }
 
 /// The frames sent so far, as hex.
-fn sent(records: &Mutex<Vec<FrameRecord>>) -> Vec<String> {
+pub(super) fn sent(records: &Mutex<Vec<FrameRecord>>) -> Vec<String> {
     records
         .lock()
         .unwrap()
@@ -279,25 +284,62 @@ async fn a_yes_sends_the_start_once() {
     assert_eq!(after.last().unwrap(), "aa 08 00 00 00 04 0c 01 00 01");
 }
 
+// The session stops the sound when it closes, so `dcx` holds it open until Enter, the end of input
+// or Ctrl-C, and then sends one stop, `0400 00`.
+// provenance: the start's frame above (derived-private: PN-OPPO-420) with the next sequence number
+// and the stop's byte, as dc-api's `session/oppo/tests/find.rs`.
+#[tokio::test(start_paused = true)]
+async fn the_sound_goes_on_until_the_person_ends_it_then_one_stop_is_sent() {
+    const STOP: &str = "aa 08 00 00 00 04 0d 01 00 00";
+    let text = format!(
+        "{}20000 out {STOP}\n20010 in aa 08 00 00 00 84 0d 01 00 00\n",
+        air7_find()
+    );
+    for end in ["enter", "end of input", "ctrl-c"] {
+        let (m, records) = replayed(&text).await;
+        let s = m.devices()[0].clone();
+        let mut yes = Fake::answering(vec![Ok("y".to_owned())]);
+        let ticket = run_start_with(&m, &s, &mut yes, never()).await.unwrap();
+        let started = answer(&ticket).await.unwrap();
+        let before = sent(&records).len();
+        sleep(Duration::from_secs(20)).await;
+        assert_eq!(sent(&records).len(), before, "{end}: no stop on its own");
+        let (lines, interrupt) = match end {
+            "enter" => (vec![Ok(String::new())], never()),
+            "end of input" => (vec![Err(io::ErrorKind::UnexpectedEof.into())], never()),
+            _ => (Vec::new(), Interrupt::new(sleep(Duration::from_secs(5)))),
+        };
+        let mut t = Fake::answering(lines);
+        let code = stop_after_wait(&m, &s, &mut t, interrupt, started).await;
+        assert_eq!(code, Ok(0), "{end}");
+        assert_eq!(sent(&records)[before..], [STOP], "{end}");
+        assert!(
+            t.out.ends_with("The earbuds acknowledged the stop.\n"),
+            "{end}: {}",
+            t.out
+        );
+    }
+}
+
 // The earbuds report no ringing state (derived-private: PN-OPPO-420: the reply is `8400 00` and
 // nothing more), and the realme Buds T200 Lite and T200x list the command and play no tone. So an
 // acknowledgement says only that: never that they ring (rule A1). The exit codes stay: 0 for an
 // acknowledgement, 3 for none.
 #[test]
 fn an_acknowledged_start_never_says_the_earbuds_ring() {
-    let (line, code) = outcome_line(WriteOutcome::Confirmed, "a1b2c3");
+    let (line, code) = outcome_line(WriteOutcome::Confirmed);
     assert_eq!(
         line,
         "The earbuds acknowledged the start. They report no ringing state, so this cannot show \
-         whether they ring. Stop it with `dcx set a1b2c3 oppo find stop`."
+         whether they ring. Press Enter to stop."
     );
     assert_eq!(code, 0);
     assert!(!line.contains("playing"), "{line}");
-    let (line, code) = outcome_line(WriteOutcome::NotConfirmed, "a1b2c3");
+    let (line, code) = outcome_line(WriteOutcome::NotConfirmed);
     assert_eq!(
         line,
         "Not confirmed: the earbuds did not acknowledge it, so they may or may not be ringing. It \
-         is not sent again."
+         is not sent again. Press Enter to stop."
     );
     assert_eq!(code, crate::NOT_CONFIRMED);
 }

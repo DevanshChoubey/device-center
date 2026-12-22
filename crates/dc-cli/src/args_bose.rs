@@ -4,6 +4,7 @@ use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::bose::{
     AnrMode, BoseEqPreset, BoseSetting, Language, Sidetone, SpatialMode, bose_eq_preset_gains,
+    bose_highest_mode,
 };
 
 use crate::Failure;
@@ -19,7 +20,9 @@ pub(crate) enum BoseChange {
         /// The level.
         level: AnrArg,
     },
-    /// Noise cancelling level and switch. No model listed so far can change it: the mode sets it.
+    /// Noise cancelling level, on the Noise Cancelling Headphones 700 and `QuietComfort` Earbuds
+    /// (2020), and its switch, on the former. On the other models the mode sets it. The level changes
+    /// only while it is on.
     #[command(group = clap::ArgGroup::new("part").required(true).multiple(true))]
     NoiseCancelling {
         /// The level, 0 to 10.
@@ -29,10 +32,10 @@ pub(crate) enum BoseChange {
         #[arg(long, group = "part")]
         enabled: Option<OnOff>,
     },
-    /// Select an audio mode by its number, 0 to 9.
+    /// Select an audio mode by its number, from 0. How many there are depends on the model.
     Mode {
-        /// The mode number.
-        #[arg(value_parser = clap::value_parser!(u8).range(0..=9))]
+        /// The mode number. One the model does not have is refused and nothing is sent.
+        #[arg(value_parser = clap::value_parser!(u8).range(0..=i64::from(bose_highest_mode())))]
         index: u8,
     },
     /// Equalizer bands. A band not given keeps the value the device last reported.
@@ -387,7 +390,10 @@ mod tests {
             BoseSetting::AutoTransparency(true)
         );
         assert_eq!(built(&["multipoint", "on"]), BoseSetting::Multipoint(true));
-        assert!(rejected(&["mode", "10"]));
+        // observed: eleven modes, 0 to 10, on a 4082 and a 4062 (bosectl NOTES.md, 67386bf). Which
+        // of them a model has is the device API's to check (`refusals_send_nothing`).
+        assert_eq!(built(&["mode", "10"]), BoseSetting::AudioMode(10));
+        assert!(rejected(&["mode", "11"]));
         assert!(rejected(&["anr", "medium"]));
     }
 

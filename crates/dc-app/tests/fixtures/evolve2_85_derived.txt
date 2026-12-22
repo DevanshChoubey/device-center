@@ -1,0 +1,5 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 0ebba78, docs/jabra/MODELS.md (the model name), read 2026-12-21; nothing is sent to this model and it says nothing
+# model: Jabra Evolve2 85
+# address: 02:00:00:00:00:01
+# name: Jabra Evolve2 85

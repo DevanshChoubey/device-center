@@ -18,7 +18,7 @@ use dc_app::theme::fonts;
 use dc_app::theme::tokens::{GALAXY_TONE, Material, Palette, ThemeMode, palette};
 use dc_app::view::labels::{Face, ModeBlock, ModeButton, ModeStatus};
 use dc_app::widgets::chips::{ChipSpec, chips};
-use dc_app::widgets::modes::{ModesOutcome, modes, modes_galaxy};
+use dc_app::widgets::modes::{ModesOutcome, StripOutcome, modes, modes_galaxy, modes_kit};
 use dc_app::widgets::seg::{GalaxySeg, seg_galaxy};
 use dc_app::widgets::status_line::{Retry, StatusLine, status_line};
 use egui::{Color32, Shape, Vec2, vec2};
@@ -329,6 +329,7 @@ fn block(pending_enabled: bool) -> ModeBlock {
     let button = |mode, label, pending| ModeButton {
         mode,
         label,
+        short: None,
         face: Face::Mode,
         on: false,
         pending,
@@ -375,4 +376,105 @@ fn a_galaxy_pending_mode_button_keeps_full_opacity_while_disabled() {
     assert_eq!(ink(&galaxy, "Ambient Sound"), pal.text.a());
     assert!(ink(&other, "Ambient Sound") < pal.text.a());
     assert!(ink(&galaxy, "Off") < pal.text_2a.a());
+}
+
+/// A kit strip of four with "Noise Cancelling" on, and what a click picked.
+fn kit_strip(enabled: bool) -> Harness<'static, (Svgs, Option<usize>)> {
+    let pal = dark();
+    let button = |mode, label, short, on| ModeButton {
+        mode,
+        label,
+        short,
+        face: Face::Kept,
+        on,
+        pending: false,
+        enabled,
+    };
+    let block = ModeBlock {
+        buttons: vec![
+            button(
+                ListeningMode::NoiseCancelling,
+                "Noise Cancelling",
+                None,
+                true,
+            ),
+            button(
+                ListeningMode::Wind,
+                "Wind Noise Reduction",
+                Some("Wind"),
+                false,
+            ),
+            button(
+                ListeningMode::Ambient,
+                "Ambient Sound",
+                Some("Ambient"),
+                false,
+            ),
+            button(ListeningMode::Off, "Off", None, false),
+        ],
+        status: ModeStatus::Note("Noise Cancelling".to_owned()),
+        retry_enabled: enabled,
+        ambient: None,
+    };
+    harness(
+        vec2(900.0, 160.0),
+        (Svgs::default(), None),
+        move |ui, (svgs, picked)| {
+            if let StripOutcome::Pick(i) =
+                modes_kit(ui, &block, "Rail Buds", GALAXY_TONE, svgs, &pal)
+            {
+                *picked = Some(i);
+            }
+        },
+    )
+}
+
+// Coordinator's ruling 2026-12-21 (design/mock/NOTES.md): the segment that is on has full strength
+// while the strip can be used and is dimmed with the whole strip (`.mode:disabled { opacity:
+// .45 }`); it has no pointer and sends nothing.
+#[test]
+fn the_segment_that_is_on_is_full_strength_and_not_a_button_to_press() {
+    let pal = dark();
+    let mut h = kit_strip(true);
+    // The pill's text, not the status line's: the segment's own ink.
+    let on_tone = |h: &Harness<'_, (Svgs, Option<usize>)>| {
+        shapes(h).iter().any(|s| {
+            matches!(s, Shape::Text(t) if t.galley.text() == "Noise Cancelling"
+                && t.fallback_color == pal.on_tone
+                && t.galley.job.sections[0].format.color == pal.on_tone)
+        })
+    };
+    assert!(on_tone(&h));
+    assert!(!on_tone(&kit_strip(false)), "off as a whole: dimmed");
+
+    h.get_by_role_and_label(egui::accesskit::Role::RadioButton, "Noise Cancelling")
+        .hover();
+    h.run_steps(2);
+    assert_ne!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::PointingHand
+    );
+    h.get_by_role_and_label(egui::accesskit::Role::RadioButton, "Noise Cancelling")
+        .click();
+    h.run_steps(4);
+    assert_eq!(h.state().1, None);
+    h.get_by_role_and_label(egui::accesskit::Role::RadioButton, "Off")
+        .click();
+    h.run_steps(4);
+    assert_eq!(h.state().1, Some(3));
+}
+
+// Coordinator's ruling 2026-12-21 (design/mock/NOTES.md): from four segments on the short label is
+// drawn; the accessible name keeps the full one.
+#[test]
+fn a_strip_of_four_draws_the_short_labels_and_keeps_the_names() {
+    let h = kit_strip(true);
+    for (drawn, name) in [
+        ("Wind", "Wind Noise Reduction"),
+        ("Ambient", "Ambient Sound"),
+    ] {
+        assert!(text_color(&h, drawn).is_some(), "{drawn}");
+        assert!(text_color(&h, name).is_none(), "{name}");
+        assert!(h.query_by_label(name).is_some(), "{name}");
+    }
 }
