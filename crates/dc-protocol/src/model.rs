@@ -705,7 +705,7 @@ mod tests {
             ("WH-1000XM4", true, false, IND),  // WH-1000XM4.js
             ("WH-1000XM5", true, false, FULL), // WH-1000XM5.js
             ("WH-1000XM6", true, false, FULL), // WH-1000XM6.js
-            ("WH-CH720N", false, false, IND),  // WH-CH720N.js
+            ("WH-CH720N", false, true, IND),   // WH-CH720N.js, but by time: mos9527 f918ec3
             ("WH-XB900N", false, true, None),  // WH-XB900N.js
             ("WH-XB910N", false, false, IND),  // WH-XB910N.js
             ("WI-C100", false, false, None),   // WI-C100.js

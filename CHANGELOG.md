@@ -90,7 +90,13 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   voice notification switch.
 - Sony protocol v1 (such as the WH-1000XM4): changing the Speak-to-Chat sensitivity or timeout also turned its voice
   focus off. It now keeps what the headphones reported, and is refused when they have not reported it.
-- Sony WF-C700N: a power-off timer was sent as "when taken off", and a timer the earbuds reported was an error.
+- Sony WH-1000XM4 and other protocol v1 models: Speak-to-Chat could show off right after a change, because another
+  message was read as its on or off state.
+- Sony: switching from noise cancelling back to Ambient Sound keeps the ambient level instead of setting it to 1.
+- Sony WH-1000XM3 and WH-XB900N: Auto power off can go from off to a timer and back. "When taken off" is no longer
+  offered, because these headphones cannot tell.
+- Sony WF-C700N and WH-CH720N: the power-off timer is read and only shown. It was asked for in a way these models do
+  not list, and no second source confirms how to change it.
 - Sony WF-C700N and WH-CH720N: their paired devices are listed.
 - AirPods and Beats: connecting failed or left them without sound, and some models never sent their first readings.
 - Galaxy Buds Pro: a touch and hold noise cycle whose bytes the sources write in two orders is refused. It could have

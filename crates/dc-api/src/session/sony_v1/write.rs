@@ -371,6 +371,31 @@ impl Session {
         ))
     }
 
+    /// The setting asked for, with the ambient level this link last confirmed in Ambient when the
+    /// request carries none. Every front end changes the mode of the reading it shows, and a
+    /// device may report level 0 outside Ambient; 0 is never sent, so without this the level
+    /// would fall to 1. Off carries it too, or the report that follows would lose it.
+    fn with_ambient_level(&self, requested: NcAsmSetting) -> NcAsmSetting {
+        let carries_level = matches!(requested.mode, ListeningMode::Ambient | ListeningMode::Off);
+        let from_ambient = self
+            .state
+            .borrow()
+            .listening
+            .value()
+            .is_some_and(|w| w.shown().mode == ListeningMode::Ambient);
+        match self.ambient_level_seen {
+            Some(ambient_level)
+                if carries_level && requested.ambient_level == 0 && !from_ambient =>
+            {
+                NcAsmSetting {
+                    ambient_level,
+                    ..requested
+                }
+            }
+            Some(_) | None => requested,
+        }
+    }
+
     fn prepare_listening(
         &self,
         requested: NcAsmSetting,
@@ -392,6 +417,7 @@ impl Session {
         {
             return Err(Self::current_unknown(STATE_LISTENING));
         }
+        let requested = self.with_ambient_level(requested);
         let request = Request::SetNcAsm(requested);
         let payload = self
             .protocol

@@ -342,6 +342,12 @@ columns of the others are empty, apart from a note on the WH-1000XM4C and LinkBu
   Its presets are shown by name and none can be chosen yet.
 - **Noise control of the noise-adaptation type (`0x19`):** changed on the WH-1000XM6 only, once the headset has
   reported its adaptive ambient setting. Every other device that lists this type, the WF-1000XM6 among them, shows it.
+- **Power-off timer:** the WF-C700N and WH-CH720N show it and cannot change it yet; one project alone has the command
+  ([sony-id-audit.md](sony-id-audit.md)). The WH-1000XM3 and WH-XB900N take Off, 5 minutes, 30 minutes, 1 hour and
+  3 hours.
+- **One source:** which settings the LinkBuds Fit, Sony ULT, WF-C710N, WH-XB910N and WH-XB900N have comes from BudsLink
+  alone. The commands themselves have a second source, but nothing we found shows them working on these models, except
+  on the WH-XB900N, whose owner reported Ambient Sound and the power-off timer working (BudsLink issue 20).
 - **WF-C700N on firmware 2.0.5:** these earbuds confirm a noise control change that they do not make, so noise
   control is shown and not changed there, nor before the firmware version is read. Another project's notes say that
   2.0.7 fixes it, and no source tested the versions before 2.0.5 or 2.0.6 ([sony-id-audit.md](sony-id-audit.md)).
@@ -358,7 +364,7 @@ columns of the others are empty, apart from a note on the WH-1000XM4C and LinkBu
   - Does `36 02` (or `36 00`) return the host list (call 3 of the plan; see
     [upstream-sync.md](upstream-sync.md))?
   - Does each write confirm by read-back?
-  - What does the WF-C700N report for auto power off (call 7)?
+  - Does a WF-C700N or WH-CH720N answer `26 04` with its power-off timer, and what does Sony's app send to change it?
   - Is the battery status `03` seen while charging?
   - What follows the voice-notification sub-type?
   - `dcx status` shows every line marked `read …`; toggle each setting and see `Confirmed`.

@@ -604,6 +604,14 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         Some(0x05),
         APO2,
     ),
+    doc_read(
+        "2026-12-22",
+        "none (BudsLink sends 05 to every device)",
+        "PowerInquiredType::AUTO_POWER_OFF = 0x04",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/6d6296ad/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1330",
+        "mos9527 ProtocolV2T1.hpp L1330, reply L7045-7056; HeadphonesV2.cpp L260-264 sends it when the T1 list names 0x24; docs/device-support/WF-C700N.md: a real WF-C700N lists 0x24 and answered",
+        [0x26, 0x04],
+    ),
     sent(
         V2,
         C1,

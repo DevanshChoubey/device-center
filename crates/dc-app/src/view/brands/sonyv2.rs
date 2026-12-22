@@ -10,7 +10,7 @@
 //! (G123). A model that is only read shows values and one footnote.
 
 use dc_api::sony::{
-    SonySettings, auto_power_off_choices, is_v2, reads_only, refuses_listening, refuses_ten_bands,
+    SonySettings, is_v2, reads_only, refuses_auto_power_off, refuses_listening, refuses_ten_bands,
     settings_of,
 };
 use dc_api::{
@@ -113,7 +113,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         .sub(sub);
     }
     if has.auto_power_off {
-        power_off(&mut k, s, model);
+        power_off(&mut k, s);
     }
     if has.voice_notifications {
         k.group(VOICE_NOTIFICATIONS);
@@ -434,34 +434,25 @@ fn duration_words(v: Speak2ChatTimeout) -> String {
     }
 }
 
-/// A switch on a model that powers off when taken off, the times on one with a timer.
-fn power_off(k: &mut Kit<'_>, s: &DeviceSnapshot, model: &str) {
-    let choices = auto_power_off_choices(model);
+/// A switch on a model that powers off when taken off; the time with dc-api's reason on one with a
+/// timer, which is only read.
+fn power_off(k: &mut Kit<'_>, s: &DeviceSnapshot) {
     k.group(BATTERY);
-    if choices.contains(&AutoPowerOff::WhenTakenOff) {
-        let sub = by_class(s, POWER_OFF_SUB, POWER_OFF_SUB_EARBUDS);
-        let on = Field::from(&s.auto_power_off).map(|v| v != AutoPowerOff::Off);
-        k.switch(POWER_OFF, on, |on| {
-            Setting::AutoPowerOff(if on {
-                AutoPowerOff::WhenTakenOff
-            } else {
-                AutoPowerOff::Off
-            })
-        })
-        .sub(sub);
+    if let Some(reason) = refuses_auto_power_off(s) {
+        k.value(POWER_OFF, &s.auto_power_off, |v| power_off_words(*v))
+            .read_only(Some(reason));
         return;
     }
-    let options: Vec<(String, AutoPowerOff)> = choices
-        .into_iter()
-        .map(|c| (power_off_words(c), c))
-        .collect();
-    k.choice(
-        POWER_OFF,
-        &s.auto_power_off,
-        &options,
-        |v| power_off_words(*v),
-        Setting::AutoPowerOff,
-    );
+    let sub = by_class(s, POWER_OFF_SUB, POWER_OFF_SUB_EARBUDS);
+    let on = Field::from(&s.auto_power_off).map(|v| v != AutoPowerOff::Off);
+    k.switch(POWER_OFF, on, |on| {
+        Setting::AutoPowerOff(if on {
+            AutoPowerOff::WhenTakenOff
+        } else {
+            AutoPowerOff::Off
+        })
+    })
+    .sub(sub);
 }
 
 #[cfg(test)]

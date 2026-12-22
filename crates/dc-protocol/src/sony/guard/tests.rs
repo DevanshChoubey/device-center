@@ -10,7 +10,7 @@ use crate::sony::v1::{
     self, AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MessageError, NcAsmSetting,
     PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
-use crate::sony::v2::{self, Context, TouchListing};
+use crate::sony::v2::{self, Context, PowerOffListing, TouchListing};
 use crate::wire::Source;
 
 mod never_sent;
@@ -515,6 +515,9 @@ fn reachable_contexts() -> Vec<Context> {
         c.touch = l.touch;
         c.nc_cycle = l.nc_cycle;
         all.push(c);
+        let mut c = base.clone();
+        c.power_off = l.power_off;
+        all.push(c);
     }
     all
 }
@@ -530,11 +533,18 @@ fn context_variants() -> Vec<Context> {
         asm_type: Some(0x15),
         connection_type: 0x02,
         touch: TouchListing::Listed,
+        power_off: PowerOffListing::Wearing,
         nc_cycle: true,
         ten_bands: false,
         adaptive: None,
     };
     let mut all = vec![Context::default(), base.clone()];
+    for power_off in [PowerOffListing::Timer, PowerOffListing::NotListed] {
+        all.push(Context {
+            power_off,
+            ..base.clone()
+        });
+    }
     for b in 0..=u8::MAX {
         let mut c = base.clone();
         c.battery_single = Some(b);

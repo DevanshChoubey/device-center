@@ -7,12 +7,16 @@
 
 use std::ops::RangeInclusive;
 
+use dc_api::sony::auto_power_off_choices;
 use dc_api::{ApiError, AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, PowerOffTime, Setting};
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
 use super::device::{Scope, can_write, display_name, drawn_freshness, model_label};
 use super::galaxy::WriteLine;
+use super::kit::{Kit, Page};
+use super::time::Now;
 use crate::route::SubPage;
+use crate::writes::Writes;
 
 /// The preset control's segments and the preset each one selects (design/mock/index.html:710;
 /// "Custom" is the first custom slot, G3).
@@ -140,6 +144,38 @@ pub fn power_off_sub(view: PowerOffView) -> String {
     }
 }
 
+/// The Battery page's footnote (design/mock/index.html `pageSub` "battery").
+pub const BATTERY_NOTE: &str = "Battery levels are read from the device itself, not estimated.";
+
+/// The Battery page of a model that powers off by a timer (WH-1000XM3, WH-XB900N): Off and the
+/// times as chips, so either can follow the other (design/mock/index.html scenes power-timer,
+/// power-timer-wait and power-timer-failed; gap G149). `None` for a model with the "when taken
+/// off" switch, and while there is no value: the page says why itself.
+pub fn power_off_times(device: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
+    if !matches!(device.auto_power_off, Reading::Value { .. }) {
+        return None;
+    }
+    let choices = auto_power_off_choices(device.model?);
+    if choices.is_empty() || choices.contains(&AutoPowerOff::WhenTakenOff) {
+        return None;
+    }
+    let options: Vec<(String, AutoPowerOff)> = choices
+        .into_iter()
+        .map(|c| (power_off_words(c), c))
+        .collect();
+    let mut k = Kit::new(device, writes, now);
+    k.group("Battery");
+    k.choice(
+        "Auto power off",
+        &device.auto_power_off,
+        &options,
+        |v| power_off_words(*v),
+        Setting::AutoPowerOff,
+    );
+    k.footnote(BATTERY_NOTE);
+    Some(k.finish())
+}
+
 /// An auto power off setting in words, as one of several choices.
 pub fn power_off_words(setting: AutoPowerOff) -> String {
     match setting {
@@ -156,6 +192,7 @@ fn time_text(time: PowerOffTime) -> String {
         PowerOffTime::Min30 => "30 minutes".to_owned(),
         PowerOffTime::Hour1 => "1 hour".to_owned(),
         PowerOffTime::Hour3 => "3 hours".to_owned(),
+        PowerOffTime::Min15 => "15 minutes".to_owned(),
         PowerOffTime::Unknown(_) => "a time this version does not know".to_owned(),
     }
 }
@@ -262,6 +299,61 @@ mod tests {
     use dc_core::Timestamp;
 
     use super::*;
+    use crate::view::fixtures::{live_at, lost, now, studio_cans};
+    use crate::view::kit::{Choice, Row};
+
+    fn timed(value: WriteState<AutoPowerOff>) -> DeviceSnapshot {
+        let mut s = studio_cans(80);
+        s.model = Some("WH-1000XM3");
+        s.auto_power_off = Reading::Value {
+            value,
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        s
+    }
+
+    fn times(s: &DeviceSnapshot) -> Choice {
+        match power_off_times(s, &Writes::new(), &now()) {
+            Some(Page::Groups { groups, .. }) => {
+                match groups.first().and_then(|g| g.rows.first()) {
+                    Some(Row::Choice(c)) => c.clone(),
+                    other => panic!("no choice: {other:?}"),
+                }
+            }
+            other => panic!("no page: {other:?}"),
+        }
+    }
+
+    // Scenes power-timer and power-timer-failed (derived-upstream: WH-1000XM3.js
+    // automaticPowerOffByTime, c7d169b): Off goes to a time and a time to Off.
+    #[test]
+    fn a_v1_model_with_a_timer_has_off_and_the_times_and_no_taken_off() {
+        let off = times(&timed(WriteState::Confirmed(AutoPowerOff::Off)));
+        let labels: Vec<_> = off.options.iter().map(|o| o.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Off", "5 minutes", "30 minutes", "1 hour", "3 hours"]
+        );
+        let half_hour = AutoPowerOff::After(PowerOffTime::Min30);
+        assert_eq!(off.write(0), None, "already off");
+        assert_eq!(off.write(2), Some(Setting::AutoPowerOff(half_hour)));
+        let on = times(&timed(WriteState::Confirmed(half_hour)));
+        assert_eq!(on.write(0), Some(Setting::AutoPowerOff(AutoPowerOff::Off)));
+        // The link is gone: nothing can be sent.
+        let gone = times(&lost(timed(WriteState::Confirmed(half_hour))));
+        assert_eq!(gone.write(0), None);
+    }
+
+    // The WH-1000XM4 keeps its approved switch, and a page without a value says why itself.
+    #[test]
+    fn the_times_are_for_a_timed_model_with_a_value() {
+        let mut s = timed(WriteState::Confirmed(AutoPowerOff::Off));
+        s.model = Some("WH-1000XM4");
+        assert_eq!(power_off_times(&s, &Writes::new(), &now()), None);
+        s.model = Some("WH-1000XM3");
+        s.auto_power_off = Reading::Error(dc_core::ReadError::NotReadYet);
+        assert_eq!(power_off_times(&s, &Writes::new(), &now()), None);
+    }
 
     fn eq(preset: EqPreset, bands: [i8; 6]) -> Equalizer {
         Equalizer { preset, bands }
