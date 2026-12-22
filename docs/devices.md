@@ -32,7 +32,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | 🟡 | 🟡 | | | |
-| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, firmware and, if the device reports it, noise control, in the app (G140) and `dcx` |
+| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, firmware and, if the device reports it, noise control (no owner has reported trying it), in the app (G140) and `dcx` |
 | Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature the app had then on Linux; find my earbuds (G129) came later and was not tried |
 | Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | OnePlus | Nord Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
@@ -185,10 +185,10 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Xiaomi | Redmi Buds 4, 4 Active, 4 Pro, 5, 6, 6 Active, 8, 8 Active; Xiaomi Buds 3, 3T Pro, 4 Pro, 5, 5 Pro, 6; Xiaomi OpenWear, Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app (G136) and `dcx` show some settings and change none |
 | Earbuds | Xiaomi | the other 12 Xiaomi and Redmi earbuds ([brands.md](brands.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery and firmware only |
 | Headphones | Xiaomi | Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; firmware only: no source shows what their battery reports |
-| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (off only on the Pro and 4th Gen with ANC); where the earbuds are; Windows and macOS: L2CAP link, not available there |
-| Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx`; Windows and macOS: L2CAP link, not available there |
-| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit, Powerbeats Pro 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx`; where the earbuds are (Fit Pro and Powerbeats Pro 2); Windows and macOS: L2CAP link, not available there |
-| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx`; Windows and macOS: L2CAP link, not available there |
+| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (off only on the Pro and 4th Gen with ANC; 5th Gen without the Wireless Charging Case: no owner has reported trying it); where the earbuds are; Windows and macOS: L2CAP link, not available there |
+| Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (Max 2: no owner has reported trying it); Windows and macOS: L2CAP link, not available there |
+| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit, Powerbeats Pro 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (no owner has reported trying it); where the earbuds are (Fit Pro and Powerbeats Pro 2); Windows and macOS: L2CAP link, not available there |
+| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (no owner has reported trying it); Windows and macOS: L2CAP link, not available there |
 | Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging; where the earbuds are, in `dcx` (AirPods 1st to 4th Gen, Powerbeats Pro); Windows and macOS: L2CAP link, not available there |
 | Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in the app (G138) and `dcx`; GATT link; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
 | Headphones | Edifier | W820NB, W820NB Double Gold | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and game mode, and the equalizer preset of the Double Gold in the app (G138) and `dcx` |
@@ -300,8 +300,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | JBL | TUNE BUDS | 🟡 | — | — | | | not tested on hardware by us; batteries, firmware and noise control shown in the app (G143) and `dcx`, none changed; Windows and macOS: read over Fast Pair only |
 | Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both |
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |
-| Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; the others shown in both and not changed |
-| Earbuds | Google | any other with the Maestro service (listed as "Pixel Buds") | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` |
+| Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` (no owner has reported trying them); the others shown in both and not changed |
+| Earbuds | Google | any other with the Maestro service (listed as "Pixel Buds") | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` (no owner has reported trying them) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported, or not
 available on that system (the row says why)
