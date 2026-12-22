@@ -12,7 +12,7 @@ finish-args:
   # RFCOMM (BlueZ hands over each connection), GATT, pairing and scanning go over D-Bus.
   - --system-talk-name=org.bluez
   # The batteries of mice, keyboards and other wireless devices (allowed by the owner, 2026-12-22).
-  # For the version after 0.1.18; not tried in a sandbox.
+  # Since 0.1.19; not tried in a sandbox.
   - --system-talk-name=org.freedesktop.UPower
   # AirPods do not work in the Flatpak: their L2CAP channel (open_l2cap in
   # crates/dc-transport/src/bluez.rs) is a raw AF_BLUETOOTH socket, which the kernel refuses
@@ -41,13 +41,13 @@ modules:
     sources:
       - type: file
         only-arches: [x86_64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.18/device-center_0.1.18_amd64.deb
-        sha256: d9e3387e7372bc69170a6f0f051ad22e9bbb8d6333d426daf5ff9ba8001bfef0
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.19/device-center_0.1.19_amd64.deb
+        sha256: 700b3ca34fe5b1c7628a1630f04da588ce7f32e8c559ce0f5c22110da88417fa
         dest-filename: device-center.deb
       - type: file
         only-arches: [aarch64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.18/device-center_0.1.18_arm64.deb
-        sha256: b857f9e37f1584a00b5fd7f7e233b658a4c0f9c7512e671efa48b6225a926a05
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.19/device-center_0.1.19_arm64.deb
+        sha256: aa45c4c547218e165cf1a8658f1ac4815f20bd4c7d3b8318a9db35834ad6f37e
         dest-filename: device-center.deb
       - type: file
         path: io.github.DevanshChoubey.device_center.metainfo.xml
