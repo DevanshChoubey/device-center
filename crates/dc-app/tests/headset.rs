@@ -568,7 +568,7 @@ fn a_change_that_waits_or_failed_keeps_the_confirmed_value() {
         ("headset-off", true),
         ("headset-unplugged", true),
     ] {
-        let mut rig = page(name);
+        let rig = page(name);
         assert_eq!(selected(&rig, VOICE, &LEVELS), ["Low"], "{name}");
         assert_eq!(rig.disabled("Hear your own voice: High"), off, "{name}");
         assert_eq!(selected(&rig, TIMER, &TIMES), ["30"], "{name}");

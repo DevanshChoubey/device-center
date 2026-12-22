@@ -18,7 +18,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::OFlags;
 use rustix::io::Errno;
 
-use super::{Dongle, HidBus, HidError, HidLink};
+use super::{Dongle, HidBus, HidError, HidLink, SystemEntry};
 
 /// `HID_MAX_BUFFER_SIZE` is larger; no headset report is.
 const MAX_REPORT: usize = 4096;
@@ -129,6 +129,29 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+impl Hidraw {
+    /// The kernel's batteries of a dongle: name, HID device and directory. The driver may sit on
+    /// another interface of the same dongle.
+    fn supplies(&self, dongle: &Dongle) -> Vec<(String, PathBuf, PathBuf)> {
+        let hid = self.device(&dongle.node);
+        let Some(usb) = hid.as_deref().and_then(Path::parent).and_then(Path::parent) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for interface in names(usb) {
+            for device in names(&usb.join(&interface)) {
+                let hid = usb.join(&interface).join(device);
+                let supplies = hid.join("power_supply");
+                for name in names(&supplies) {
+                    let dir = supplies.join(&name);
+                    found.push((name, hid.clone(), dir));
+                }
+            }
+        }
+        found
+    }
+}
+
 impl HidBus for Hidraw {
     fn dongles(&self) -> Result<Vec<Dongle>, HidError> {
         let class = self.sys.join("class/hidraw");
@@ -147,29 +170,34 @@ impl HidBus for Hidraw {
     }
 
     fn system_battery(&self, dongle: &Dongle) -> Option<BatteryReport> {
-        // The driver may sit on another interface of the same dongle.
-        let hid = self.device(&dongle.node)?;
-        let usb = hid.parent()?.parent()?;
-        for interface in names(usb) {
-            for device in names(&usb.join(&interface)) {
-                let supplies = usb.join(&interface).join(device).join("power_supply");
-                for name in names(&supplies) {
-                    let dir = supplies.join(name);
-                    let [status, capacity, online, present] =
-                        ["status", "capacity", "online", "present"].map(|f| text(&dir, f));
-                    let supply = PowerSupply {
-                        status: status.as_deref(),
-                        capacity: capacity.as_deref(),
-                        online: online.as_deref(),
-                        present: present.as_deref(),
-                    };
-                    if let Some(battery) = kernel::battery(dongle.model.family, supply) {
-                        return Some(battery);
-                    }
-                }
-            }
-        }
-        None
+        self.supplies(dongle).iter().find_map(|(_, _, dir)| {
+            let [status, capacity, online, present] =
+                ["status", "capacity", "online", "present"].map(|f| text(dir, f));
+            let supply = PowerSupply {
+                status: status.as_deref(),
+                capacity: capacity.as_deref(),
+                online: online.as_deref(),
+                present: present.as_deref(),
+            };
+            kernel::battery(dongle.model.family, supply)
+        })
+    }
+
+    fn system_entries(&self, dongle: &Dongle) -> Vec<SystemEntry> {
+        let entry = |(name, hid, dir): (String, PathBuf, PathBuf)| {
+            // The driver's number; without one, some lists take the input device's.
+            let serials = if let Some(serial) = text(&dir, "serial_number") {
+                vec![serial]
+            } else {
+                let inputs = hid.join("input");
+                let uniq = names(&inputs)
+                    .iter()
+                    .find_map(|i| text(&inputs.join(i), "uniq"));
+                uniq.into_iter().chain([String::new()]).collect()
+            };
+            SystemEntry { name, serials }
+        };
+        self.supplies(dongle).into_iter().map(entry).collect()
     }
 
     fn open(&self, dongle: &Dongle) -> Result<Box<dyn HidLink>, HidError> {

@@ -281,4 +281,21 @@ fn the_kernels_level_is_found_on_any_interface_of_the_same_dongle() {
     );
     fs::write(supply.join("online"), "0").unwrap();
     assert_eq!(bus.system_battery(&g935), None);
+
+    // Its entry stays, whether or not it has a level. The serial number is the driver's, else the one of
+    // the input device or none (`drivers/hid/hid-logitech-hidpp.c` has the property `SERIAL_NUMBER`;
+    // read as `docs/headset-id-audit.md`, "When Linux already has the level").
+    let entries = |serials: &[&str]| {
+        vec![SystemEntry {
+            name: "hidpp_battery_0".to_owned(),
+            serials: serials.iter().map(|&s| s.to_owned()).collect(),
+        }]
+    };
+    assert_eq!(bus.system_entries(&g935), entries(&[""]));
+    let input = tree.hid("1-9", logitech, 2).join("input/input7");
+    fs::create_dir_all(&input).unwrap();
+    fs::write(input.join("uniq"), "0a-87\n").unwrap();
+    assert_eq!(bus.system_entries(&g935), entries(&["0a-87", ""]));
+    fs::write(supply.join("serial_number"), "4087-00\n").unwrap();
+    assert_eq!(bus.system_entries(&g935), entries(&["4087-00"]));
 }

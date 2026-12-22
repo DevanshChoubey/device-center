@@ -8,6 +8,7 @@
 //! - `unplug`: from here on the dongle is gone.
 //! - `denied`: the system does not let this user open it.
 //! - `system <status> <capacity>`: what the kernel's battery files say.
+//! - `entry <name> [<serial>]`: the kernel's list has the battery under this name.
 //!
 //! When the recording is over, a read finds nothing and a write is an error.
 
@@ -21,7 +22,7 @@ use dc_protocol::headsets::kernel::{self, PowerSupply};
 use dc_protocol::headsets::models::find;
 use thiserror::Error;
 
-use super::{Dongle, HidBus, HidError, HidLink};
+use super::{Dongle, HidBus, HidError, HidLink, SystemEntry};
 
 /// A line of a recording that cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -47,6 +48,7 @@ struct State {
     denied: bool,
     unplugged: bool,
     system: Option<(String, String)>,
+    entries: Vec<SystemEntry>,
 }
 
 /// A recording of one dongle. Clones share it, so a test can see what is left.
@@ -90,6 +92,7 @@ impl RecordedHid {
                     denied: false,
                     unplugged: false,
                     system: None,
+                    entries: Vec::new(),
                 });
                 continue;
             }
@@ -107,6 +110,13 @@ impl RecordedHid {
                     let (status, capacity) =
                         rest.rsplit_once(' ').ok_or(error("status and capacity"))?;
                     state.system = Some((status.to_owned(), capacity.to_owned()));
+                }
+                "entry" => {
+                    let (name, serial) = rest.split_once(' ').unwrap_or((rest, ""));
+                    state.entries.push(SystemEntry {
+                        name: name.to_owned(),
+                        serials: vec![serial.to_owned()],
+                    });
                 }
                 _ => return Err(error("not an item of a recording")),
             }
@@ -183,6 +193,10 @@ impl HidBus for RecordedHid {
                 },
             )
         })
+    }
+
+    fn system_entries(&self, _dongle: &Dongle) -> Vec<SystemEntry> {
+        self.with(|s| s.entries.clone())
     }
 
     fn open(&self, _dongle: &Dongle) -> Result<Box<dyn HidLink>, HidError> {

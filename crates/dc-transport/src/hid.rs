@@ -68,6 +68,25 @@ impl fmt::Debug for Dongle {
     }
 }
 
+/// An entry of the kernel's own list of batteries for a dongle (`/sys/class/power_supply`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct SystemEntry {
+    /// The kernel's name of the entry.
+    pub name: String,
+    /// The serial numbers the system may tell it by, the one it prefers first; empty for none.
+    /// Personal data, as [`Dongle::identity`].
+    pub serials: Vec<String>,
+}
+
+impl fmt::Debug for SystemEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Without the serial numbers (rule D7).
+        f.debug_struct("SystemEntry")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Finds and opens dongles.
 pub trait HidBus: Send {
     /// The listed dongles that are plugged in, in a stable order. Asks the devices nothing.
@@ -78,6 +97,10 @@ pub trait HidBus: Send {
 
     /// What a driver of the system already knows about the headset's battery, if it has a level.
     fn system_battery(&self, dongle: &Dongle) -> Option<BatteryReport>;
+
+    /// The system's own entries for the headset's battery, whether or not they have a level. Asks the
+    /// device nothing.
+    fn system_entries(&self, dongle: &Dongle) -> Vec<SystemEntry>;
 
     /// Opens the listed interface of `dongle`, after checking again that it is the listed one.
     ///

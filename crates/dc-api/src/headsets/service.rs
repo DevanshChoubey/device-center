@@ -11,7 +11,7 @@ use dc_core::{Clock, DeviceId, WriteState};
 use dc_transport::hid::{Dongle, HidBus, system_hid};
 
 use super::session::{Features, Session};
-use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading};
+use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
 use crate::peripherals::{Peripheral, Source, peripheral_id};
 use crate::session::reading::update;
 use crate::ticket::Completer;
@@ -269,6 +269,13 @@ impl Worker {
                 plugged: false,
                 next: None,
             });
+            // Kept when an entry goes: the system's list still has it, as not connected.
+            for entry in self.bus.system_entries(&dongle) {
+                let ids = system_entry_ids(&self.key, &entry);
+                if !known.snapshot.system_entries.contains(&ids) {
+                    known.snapshot.system_entries.push(ids);
+                }
+            }
             if !known.plugged || known.dongle != dongle {
                 known.dongle = dongle;
                 known.features = Features::default();

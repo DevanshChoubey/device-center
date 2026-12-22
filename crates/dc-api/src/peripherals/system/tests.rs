@@ -270,3 +270,54 @@ fn where_it_is_not_available_the_view_says_so() {
     assert_eq!(status, SystemStatus::NotOnThisSystem);
     assert!(status.message().unwrap().contains("only on Linux"));
 }
+
+// A headset with a dongle that this app reads is also in the system's list: it is shown once, as ours.
+// derived-doc: docs/headset-id-audit.md, "When Linux already has the level", for the entry's name.
+#[test]
+fn a_headset_dongle_is_listed_once() {
+    use crate::headsets::{Headsets, beside};
+    let dongle = |serial: &str, name: Option<&str>, entry: &str| Supply {
+        identity: Identity::new(serial, entry),
+        name: name.map(str::to_owned),
+        kind: Kind::Headset,
+        ..supply("", "", 64, 900)
+    };
+    let mouse = || supply("Desk Mouse", "aa-01", 62, 900);
+    let headsets = |entry: &str| {
+        let recording = format!("dongle 1038 227e\nentry {entry}\nsystem Discharging 64\n");
+        let clock = Clock::fixed(at(1_000));
+        let service = Headsets::replay(&recording, KEY, clock, Arc::new(|| {})).unwrap();
+        service.listed().wait().unwrap();
+        service.snapshots()
+    };
+    let names = |view: &SystemView, entry: &str| -> Vec<_> {
+        let (_, others) = view.beside(&[]);
+        beside(&headsets(entry), others)
+            .into_iter()
+            .map(|p| (p.name.unwrap(), p.source))
+            .collect()
+    };
+    let once = [
+        ("Desk Mouse".to_owned(), Source::System),
+        (
+            "SteelSeries Arctis Nova 7 Gen 2".to_owned(),
+            Source::HeadsetDongle,
+        ),
+    ];
+    let kernel = "steelseries_headset_battery_0";
+    let model = Some("Arctis Nova 7");
+    // By the entry's name, and by its serial number.
+    let seen = view(vec![mouse(), dongle("", model, kernel)]);
+    assert_eq!(names(&seen, kernel), once);
+    let seen = view(vec![mouse(), dongle("4087-00", model, kernel)]);
+    assert_eq!(names(&seen, &format!("{kernel} 4087-00")), once);
+    // It left the system's list, where it stays as not connected.
+    let left = seen.after(listed(vec![mouse()]), &KEY, at(2_000));
+    assert_eq!(names(&left, &format!("{kernel} 4087-00")), once);
+    // Another dongle's entry is not ours to take away.
+    let other = view(vec![
+        mouse(),
+        dongle("", model, "steelseries_headset_battery_1"),
+    ]);
+    assert_eq!(names(&other, kernel).len(), 3);
+}

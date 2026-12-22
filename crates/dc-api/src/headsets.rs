@@ -12,8 +12,12 @@ use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timesta
 use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
+use dc_transport::hid::SystemEntry;
+
 pub use dc_protocol::headsets::Balance;
 
+#[cfg(feature = "desktop")]
+use crate::peripherals::peripheral_id;
 use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Source};
 use crate::session::reading::update;
 
@@ -54,11 +58,61 @@ pub enum HeadsetState {
     Failed(String),
 }
 
+/// The ids the system's list may have for one battery of the kernel's, the most exact first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemEntryIds(Vec<dc_core::DeviceId>);
+
+/// The headsets and the other devices the system lists (`system`), each device once: the system's own
+/// entry for a dongle that is read here is left out, whatever the headset says now.
+#[must_use]
+pub fn beside(headsets: &[HeadsetSnapshot], mut system: Vec<Peripheral>) -> Vec<Peripheral> {
+    for entry in headsets.iter().flat_map(|h| &h.system_entries) {
+        let found = entry
+            .0
+            .iter()
+            .find_map(|id| system.iter().position(|p| p.id == *id));
+        if let Some(at) = found {
+            system.remove(at);
+        }
+    }
+    system.extend(headsets.iter().map(|h| h.peripheral.clone()));
+    system.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
+    system
+}
+
+/// The ids of a kernel entry, as `peripherals::system` makes them of the system's list. Two devices with one
+/// serial number are told apart there by the entry's name, so that form comes first.
+#[cfg(feature = "desktop")]
+fn system_entry_ids(key: &[u8; 32], entry: &SystemEntry) -> SystemEntryIds {
+    let id = |bytes: &[u8]| peripheral_id(key, Source::System, bytes);
+    let keys = |serial: &String| {
+        dc_desktop::power::Identity::new(serial, &entry.name)
+            .key()
+            .to_vec()
+    };
+    let told_apart = |mut key: Vec<u8>| {
+        key.extend_from_slice(b" entry ");
+        key.extend_from_slice(entry.name.as_bytes());
+        key
+    };
+    let plain: Vec<Vec<u8>> = entry.serials.iter().map(keys).collect();
+    let exact = plain.iter().cloned().map(told_apart);
+    SystemEntryIds(exact.chain(plain.iter().cloned()).map(|k| id(&k)).collect())
+}
+
+/// Without the feature `desktop` there is no list of the system's to leave anything out of.
+#[cfg(not(feature = "desktop"))]
+fn system_entry_ids(_key: &[u8; 32], _entry: &SystemEntry) -> SystemEntryIds {
+    SystemEntryIds(Vec::new())
+}
+
 /// What is known about one headset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadsetSnapshot {
     /// Its id, name, link and battery, as every wireless device outside Bluetooth has them.
     pub peripheral: Peripheral,
+    /// The entries the system's own list may have for this headset ([`beside`]).
+    pub system_entries: Vec<SystemEntryIds>,
     /// Where it stands.
     pub state: HeadsetState,
     /// How loud you hear your own voice: 0 is off, [`Self::sidetone_max`] the loudest. `Unsupported`
@@ -120,6 +174,7 @@ impl HeadsetSnapshot {
                     reading: Reading::Error(ReadError::NotReadYet),
                 }],
             },
+            system_entries: Vec::new(),
             state: HeadsetState::NotReadYet,
             sidetone: unread(model.sidetone),
             sidetone_max: model.sidetone_max,
