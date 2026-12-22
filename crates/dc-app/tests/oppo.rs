@@ -442,6 +442,8 @@ fn an_unconfirmed_model_has_no_find_row() {
 // and noise cancelling whose level the earbuds did not say.
 #[test]
 fn nord_buds_3_pro_has_its_page() {
+    #[cfg(feature = "snapshots")]
+    let mut results = egui_kittest::SnapshotResults::new();
     for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
         let mut rig = Rig::new(
             "oppo_nord3pro_init_derived.txt",
@@ -475,6 +477,8 @@ fn nord_buds_3_pro_has_its_page() {
         #[cfg(feature = "snapshots")]
         rig.snapshot(&format!("oppo_nord3pro_end_{theme}"));
         assert!(rig.has(FIND), "{theme}: an owner line names it");
+        #[cfg(feature = "snapshots")]
+        results.extend(rig.take_snapshot_results());
     }
 }
 
