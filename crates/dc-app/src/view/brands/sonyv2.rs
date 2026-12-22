@@ -113,7 +113,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         .sub(sub);
     }
     if has.auto_power_off {
-        power_off(&mut k, s);
+        power_off(&mut k, s, reads_only);
     }
     if has.voice_notifications {
         k.group(VOICE_NOTIFICATIONS);
@@ -435,12 +435,17 @@ fn duration_words(v: Speak2ChatTimeout) -> String {
 }
 
 /// A switch on a model that powers off when taken off; the time with dc-api's reason on one with a
-/// timer, which is only read.
-fn power_off(k: &mut Kit<'_>, s: &DeviceSnapshot) {
+/// timer, which is only read. A model that is only read has the setting in words, and the page's
+/// footnote says why.
+fn power_off(k: &mut Kit<'_>, s: &DeviceSnapshot, reads_only: bool) {
     k.group(BATTERY);
     if let Some(reason) = refuses_auto_power_off(s) {
         k.value(POWER_OFF, &s.auto_power_off, |v| power_off_words(*v))
             .read_only(Some(reason));
+        return;
+    }
+    if reads_only {
+        k.value(POWER_OFF, &s.auto_power_off, |v| power_off_words(*v));
         return;
     }
     let sub = by_class(s, POWER_OFF_SUB, POWER_OFF_SUB_EARBUDS);

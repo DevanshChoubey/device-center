@@ -289,7 +289,7 @@ fn a_momentum_4_sends_what_was_clicked() {
     // name the middle.
     assert_eq!(
         level.sub.as_deref(),
-        Some("0% is full noise cancelling, 100% is full transparency.")
+        Some("0% is full noise cancelling, 100% is full transparency")
     );
     assert_eq!(
         level.write(100),
