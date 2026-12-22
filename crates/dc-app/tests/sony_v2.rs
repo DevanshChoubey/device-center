@@ -161,6 +161,18 @@ fn the_xm6_headphones_draw_their_ten_bands() {
     assert!(rig.has("A change to a band selects the Custom preset."));
 }
 
+// A row is 54 high and its slider 32: 6 above, 16 below, and the input's 6 with its 2 of margin at
+// both sides (design/mock/index.html, `.row`, `.slider-row`, `input[type=range]`).
+#[test]
+fn a_slider_row_is_as_high_as_in_the_mock() {
+    let rig = xm6_page(XM6, ThemeMode::Dark);
+    let tops: Vec<f32> = rig.sliders().iter().map(|(r, _, _)| r.top()).collect();
+    for pair in tops.windows(2).skip(1) {
+        let [upper, lower] = pair else { continue };
+        assert!((lower - upper - 86.0).abs() < 0.5, "{tops:?}");
+    }
+}
+
 // Scene `sonyv2-xm6`, a click on the strip: the frame is the fixture's, and the page follows the
 // read-back (rule A5).
 #[test]

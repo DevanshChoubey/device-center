@@ -6,7 +6,7 @@
 //! `screens::headphones` around this.
 
 use dc_api::{DeviceSnapshot, Setting};
-use egui::{Color32, Frame, Margin, Ui};
+use egui::{Color32, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
@@ -23,14 +23,11 @@ use crate::widgets::chips::ChipSpec;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{StripOutcome, modes_kit, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
-use crate::widgets::slider::{RangeOutcome, range_in_words};
+use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// The dash of a row with no value (`fdash`).
 const DASH: &str = "\u{2014}";
-
-/// The slider's padding in its row (`.slider-row`: 16 px at the sides).
-const SLIDER_PAD: Margin = Margin::symmetric(16, 6);
 
 /// What the rows are drawn with.
 struct Draw<'a> {
@@ -224,18 +221,15 @@ impl Draw<'_> {
             (Ok(min), Ok(_)) if s.range.step == 1 => min,
             (Ok(_) | Err(_), Ok(_) | Err(_)) => 0,
         };
-        let outcome = Frame::new()
-            .inner_margin(SLIDER_PAD)
-            .show(ui, |ui| {
-                range_in_words(
-                    ui,
-                    (base.saturating_add(at), base, base.saturating_add(last)),
-                    &s.words,
-                    s.enabled,
-                    self.pal,
-                )
-            })
-            .inner;
+        let outcome = slider_under_row(ui, |ui| {
+            range_in_words(
+                ui,
+                (base.saturating_add(at), base, base.saturating_add(last)),
+                &s.words,
+                s.enabled,
+                self.pal,
+            )
+        });
         let write = match outcome {
             RangeOutcome::Released(to) => {
                 let position = i16::from(to).saturating_sub(i16::from(base));
