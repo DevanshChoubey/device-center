@@ -1226,7 +1226,7 @@ const GN = { mode: "noise control", anc: "noise cancelling level", amb: "ambient
   oneBud: "noise control with one earbud", lock: "touch lock", dtap: "double tap for volume", sidetone: "sidetone", bal: "stereo balance",
   touch: "touch and hold", cycle: "noise control cycle", custom: "custom ambient sound" };
 const gdis = f => !!gnote(f);
-const cyc = c => [c.off && "Off", c.amb && "Ambient Sound", c.anc && "Noise Cancelling"].filter(Boolean).join(", ");
+const cyc = c => [c.off && "Off", c.amb && "Ambient Sound", c.anc && "Noise Cancelling", c.ad && "Adaptive"].filter(Boolean).join(", ");
 function gval(f, v) {
   switch (f) {
     case "mode": return MODE_LABEL[v];
@@ -1362,8 +1362,11 @@ function pageGSub(d) {
   const can = isLiveish(d), g = D.gbp;
   const grp = (t, rows, note, fields) => `<div class="group-title">${t}</div><div class="group">${rows.join("")}</div>${fields ? gMsg(fields) : ""}${note ? `<p class="footnote">${note}</p>` : ""}`;
   const side = (t, ctl) => `<div class="row noicon"><span class="row-main"><span class="row-title">${t}</span></span>${ctl}</div>`;
-  const cycBtn = (sd, k, l) => `<button class="chip ${S.pending && S.pending.state === "pending" && S.pending.field === "cycle" && S.pending.value[sd][k] !== g.cycle[sd][k] ? "pending" : ""}" aria-pressed="${g.cycle[sd][k]}" data-gcyc="${sd}:${k}" ${can && !gnote("cycle") && !gWait() ? "" : "disabled"}>${l}</button>`;
-  const cycle = sd => `<span class="chips">${cycBtn(sd, "off", "Off")}${cycBtn(sd, "amb", "Ambient Sound")}${cycBtn(sd, "anc", "Noise Cancelling")}</span>`;
+  /* A Buds4: Adaptive too, and two modes for each earbud, so the last two chips are off (G147). */
+  const cyc4 = gx("cycle"), cycKept = sd => cyc4 && Object.values(g.cycle[sd]).filter(Boolean).length <= 2;
+  const cycBtn = (sd, k, l) => `<button class="chip ${S.pending && S.pending.state === "pending" && S.pending.field === "cycle" && !!S.pending.value[sd][k] !== !!g.cycle[sd][k] ? "pending" : ""}" aria-pressed="${!!g.cycle[sd][k]}" data-gcyc="${sd}:${k}" ${can && !gnote("cycle") && !gWait() && !(g.cycle[sd][k] && cycKept(sd)) ? "" : "disabled"}>${l}</button>`;
+  const cycle = sd => `<span class="chips">${cycBtn(sd, "off", "Off")}${cycBtn(sd, "amb", "Ambient Sound")}${cycBtn(sd, "anc", "Noise Cancelling")}${cyc4 ? cycBtn(sd, "ad", "Adaptive") : ""}</span>`;
+  const cycSide = (sd, t) => side(cycKept(sd) ? `${t}</span><span class="row-sub">At least two modes must stay on.` : t, cycle(sd));
   const tOpts = sd => ["va", "nc", "vol", "sp", sd === "l" ? "otl" : "otr"].map(k => [k, TL[k]]);
   const tRow = sd => gnote("touch") ? side(sd === "l" ? "Left earbud" : "Right earbud", '<span class="row-value">— · ' + gnote("touch") + "</span>") : gunrec("touch." + sd) != null ? side(sd === "l" ? "Left earbud" : "Right earbud", gSeg(d, "touch." + sd, tOpts(sd), "wrap")) + `<div class="status-line">${sd === "l" ? "Left" : "Right"} earbud: ${gOut("touch." + sd).toLowerCase()}. No option is selected.</div>` : side(sd === "l" ? "Left earbud" : "Right earbud", gSeg(d, "touch." + sd, tOpts(sd), "wrap"));
   if (d.gs) return pageGalaxy(d).match(/<div class="group-title">About[\s\S]*?<\/div><\/div>/)[0];
@@ -1380,7 +1383,7 @@ function pageGSub(d) {
       grp("On calls", [gSwitch(d, "sidetone", "Sidetone", "Hear yourself on calls")], null, ["sidetone"]);
     case "g-controls": return grp("Touch panel", [gSwitch(d, "lock", "Lock the touchpad"), gSwitch(d, "dtap", "Double tap the outside edge for volume")], null, ["lock", "dtap"]) +
       grp("Touch and hold", ["l", "r"].map(tRow), "Other is an action the Samsung app defines for that earbud. Device Center cannot show what it does.", ["touch"]) +
-      grp("Noise control cycle", gnote("cycle") ? [`<div class="row noicon"><span class="row-main"><span class="row-title">Modes in the cycle</span><span class="row-sub">${gnote("cycle")}</span></span><span class="row-value">—</span></div>`] : [side("Left earbud", cycle("l")), side("Right earbud", cycle("r"))], "Touch and hold steps through the modes you tick. Each earbud needs at least one.", ["cycle"]);
+      grp("Noise control cycle", gnote("cycle") ? [`<div class="row noicon"><span class="row-main"><span class="row-title">Modes in the cycle</span><span class="row-sub">${gnote("cycle")}</span></span><span class="row-value">—</span></div>`] : [cycSide("l", "Left earbud"), cycSide("r", "Right earbud")], `Touch and hold steps through the modes you tick. Each earbud needs at least ${cyc4 ? "two" : "one"}.`, ["cycle"]);
     case "g-about": return grp("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: S.mock.gread === "nofw" ? sk(64, 12, 6) + vh("Not read yet") : g.about.firmware, sub: S.mock.gread === "nofw" ? "Not reported yet. The earbuds send it a moment after connecting." : "" })], "Firmware updates are done in the maker's app for now.");
   }
   return "";
@@ -2154,7 +2157,7 @@ const GX_MODELS = {
 const gx = part => FX() && S.f["gx.on"] !== undefined && (!part || S.f["gx.on"] === part);
 const gxModel = () => GX_MODELS[gx() && S.f["gx.model"] || "pro"];
 const gName = () => gxModel().name;
-const GBP0 = structuredClone({ mode: D.gbp.mode, anc: D.gbp.anc, amb: D.gbp.amb, eq: D.gbp.eq, about: D.gbp.about });
+const GBP0 = structuredClone({ mode: D.gbp.mode, anc: D.gbp.anc, amb: D.gbp.amb, eq: D.gbp.eq, about: D.gbp.about, cycle: D.gbp.cycle });
 /* A scene starts from the mock's own readings, then its own (o.gbp) and a change in flight (o.pend). */
 function gxReset(o) {
   const m = GX_MODELS[(o.f || {})["gx.model"]];
@@ -2353,6 +2356,7 @@ function fxRun(s) {
 /* Every new state by name: the "Show a state" list in the panel, or #scene=<name> in the address. */
 const X = { view: "device", dev: "xm4" }, G = { view: "device", dev: "gbp" }, FE = { view: "device", dev: "fe" }, DK = { view: "device", dev: "desk" }, TC = { view: "device", dev: "trip" }, SG = { view: "device", dev: "walk", sub: "s-touch" }, OP = { view: "device", dev: "oppo" }, SET = { view: "settings" };
 /* The proposed Galaxy scenes: ids "galaxy-<part><state>", each with its model, its readings and a change in flight. */
+const GX_CYCLE = (l, r) => Object.fromEntries([["l", l], ["r", r]].map(([sd, ad]) => [sd, { off: false, amb: true, anc: true, ad: !!ad }]));
 const GXS = (part, model, list, sub) => Object.fromEntries(list.map(([id, l, o]) => [`galaxy-${part}${id}`, [l, { ...G, ...(sub ? { sub } : {}), ...o, f: { "gx.on": part, "gx.model": model, ...(part === "find" ? { "gx.wear": "out" } : {}), ...(o.f || {}) } }]]));
 /* The OPPO family's additions (G142): each scene is the approved Nord Buds 4 page with "ox.on". */
 const OXS = (sub, list) => Object.fromEntries(list.map(([id, l, f]) => [`oppo-${id}`, [l, { ...OP, ...(sub ? { sub } : {}), f: { "ox.on": "1", ...f } }]]));
@@ -2418,6 +2422,10 @@ const SCENES = {
     ["-failed", "Adaptive not confirmed", { pend: ["mode", "adaptive", "failed"] }], ["-stale", "Connection lost with Adaptive on", { gbp: { mode: "adaptive" }, mock: { glink: "stale" } }],
     ["-model", "Buds2 Pro: no Adaptive on this model", { f: { "gx.model": "buds2pro" } }], ["-unconf", "Buds3 FE: Adaptive not confirmed on this model", { f: { "gx.model": "buds3fe" } }],
     ["-unconf-on", "Buds3 FE: Adaptive on, set in another app", { f: { "gx.model": "buds3fe" }, gbp: { mode: "adaptive" } }]]),
+  "Galaxy Buds4 noise control cycle (G147)": GXS("cycle", "buds4pro", [
+    ["", "Buds4 Pro: Adaptive in the cycle", { gbp: { cycle: GX_CYCLE(1, 1) } }], ["-two", "Right earbud: two modes left", { gbp: { cycle: GX_CYCLE(1, 0) } }],
+    ["-wait", "Adaptive waiting", { gbp: { cycle: GX_CYCLE(0, 1) }, pend: ["cycle", GX_CYCLE(1, 1)] }], ["-failed", "Not confirmed", { gbp: { cycle: GX_CYCLE(0, 1) }, pend: ["cycle", GX_CYCLE(1, 1), "failed"] }],
+    ["-stale", "Connection lost", { gbp: { cycle: GX_CYCLE(1, 1) }, mock: { glink: "stale" } }]], "g-controls"),
   "Galaxy low latency (approved, G128)": GXS("latency", "pro", [
     ["", "Off", {}], ["-wait", "Turning on, waiting", { f: { "gx.lat": "off>on" } }], ["-on", "On", { f: { "gx.lat": "on" } }], ["-failed", "Not confirmed", { f: { "gx.lat": "off!on" } }],
     ["-stale", "Connection lost", { f: { "gx.lat": "on" }, mock: { glink: "stale" } }], ["-noanswer", "Not read", { f: { "gx.latread": "noanswer" } }],

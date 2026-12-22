@@ -18,8 +18,8 @@ use crate::theme::size::ROW_GAP;
 use crate::theme::text::ROW_TITLE;
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::controls::{
-    CYCLE_NOTE, CYCLE_ROW, Chip, ControlsPage, CycleBody, DASH, NOISE_CYCLE, SwitchRow,
-    TOUCH_AND_HOLD, TOUCH_NOTE, TOUCH_PANEL, TouchBody, TouchSide, page, why,
+    CYCLE_ROW, Chip, ControlsPage, CycleBody, DASH, NOISE_CYCLE, SwitchRow, TOUCH_AND_HOLD,
+    TOUCH_NOTE, TOUCH_PANEL, TouchBody, TouchSide, page, why,
 };
 use crate::view::galaxy::{Cell, Side};
 use crate::view::time::{Now, clock_time};
@@ -169,8 +169,8 @@ fn cycle_group(
         |ui| match &model.cycle.body {
             CycleBody::Chips { left, right } => {
                 for (side, items) in [(Side::Left, left), (Side::Right, right)] {
-                    let Some(chip) =
-                        cycle_row(ui, svgs, (side, items), model.cycle.stale, now, tone, pal)
+                    let sub = joined(model.cycle.kept(side), as_of(model.cycle.stale, now));
+                    let Some(chip) = cycle_row(ui, svgs, (side, items), sub.as_deref(), tone, pal)
                     else {
                         continue;
                     };
@@ -194,7 +194,7 @@ fn cycle_group(
             }
         },
         (&model.cycle.line, model.cycle.retry.is_some()),
-        Some(CYCLE_NOTE),
+        Some(model.cycle.note),
     );
     if retry && let Some(write) = model.cycle.retry {
         click = Some(Click::Write(write));
@@ -310,8 +310,7 @@ fn cycle_row<'a>(
     ui: &mut Ui,
     svgs: &mut Svgs,
     (side, items): (Side, &'a [Chip]),
-    stale: Option<dc_core::Timestamp>,
-    now: &Now,
+    sub: Option<&str>,
     tone: egui::Color32,
     pal: &Palette,
 ) -> Option<&'a Chip> {
@@ -325,11 +324,10 @@ fn cycle_row<'a>(
         })
         .collect();
     let title = crate::view::galaxy::controls::side_title(side);
-    let sub = as_of(stale, now);
     let spec = RowSpec {
         icon: None,
         title,
-        sub: sub.as_deref(),
+        sub,
         value: None,
         chevron: false,
         danger: false,
