@@ -53,7 +53,7 @@ writes with response to `...0002` (jblcli `src/jblcli/frames.py:18-19`, jbl-ctl 
 after the classic device with `-LE` at the end (duskyme `README.md:95`, jbl-control `bin/jbl/fastpair.py:42-51`).
 
 `dc-transport` (`LinkProfile::GattNamed`, Linux) looks for that name among the addresses BlueZ hears, and once per connection of the
-classic device by LE discovery of up to 30 s. **A name proves nothing**: a neighbour's headphones of the same model have the same one.
+classic device (and for a lost link, below) by LE discovery of up to 30 s. **A name proves nothing**: a neighbour's headphones of the same model have the same one.
 So the session waits for the device information, which the device sends by itself when notifications are switched on (jblcli waits
 2.5 s for it, then asks), and reads, shows and changes nothing until it holds the paired device's own address and the product id of
 the model. The only frame such a foreign device can get from us is the request for that information, `AA 11 00`.
@@ -61,6 +61,10 @@ the model. The only frame such a foreign device can get from us is the request f
 **The control link or Fast Pair.** When there is no such link, it cannot be opened (Windows and macOS have no GATT link yet), it drops
 before it said whose it is, or it is not this device's, the device is read over Fast Pair until it connects again, if it lists that
 service; the reason is shown in the app, in `dcx` and in the JSON. Without Fast Pair every reading has that reason.
+
+**A control link that worked and drops** is opened again on the address it had (15 s limit). If that does not bring it back, one more
+discovery looks for it, never within 60 s of the last one; the page says "Reconnecting" meanwhile. Only then is the device read over Fast Pair
+(the coordinator's decision, 2026-12-22; `dc-api` `manager/discovery.rs`). Not tried on a real device.
 
 Known limits:
 

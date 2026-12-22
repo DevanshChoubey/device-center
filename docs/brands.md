@@ -80,7 +80,7 @@ them.
 - Edifier uses GATT, so it needs the BLE half of each backend, not RFCOMM. On Linux,
   `dc-transport` opens it (`LinkProfile::Gatt`) on the LE peer whose manufacturer data names the
   classic address, after up to 30 s of LE discovery when BlueZ has not seen it in range. Discovery
-  runs at most once per connection of the device; without a peer the device shows "no Edifier
+  runs at most once per connection of the device; a dropped link is tried once more on the address it had; without a peer the device shows "no Edifier
   control channel found" until it reconnects. Not tried on a real device yet. The named models with a protocol of their own use
   RFCOMM instead, except the Atom Max.
 - JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so

@@ -100,9 +100,10 @@ pub enum LinkProfile {
         /// The characteristic written to.
         write: Uuid128,
         /// Whether the open may run LE discovery when BlueZ does not already hear the LE address.
-        /// `false` uses a known address only and answers [`TransportError::ServiceNotFound`]
-        /// at once without one. Discovery can disturb the audio, so a caller allows it at most
-        /// once per connection of the paired device.
+        /// `false` uses an address BlueZ hears, or else, once, the one the last open for this
+        /// device used, and answers [`TransportError::ServiceNotFound`] at once without either.
+        /// Discovery can disturb the audio, so a caller allows it on the first open of a
+        /// connection of the paired device and rarely after (`dc-api` `manager/discovery.rs`).
         discover: bool,
     },
     /// As [`LinkProfile::Gatt`], for a device whose second address does not advertise the paired
