@@ -445,7 +445,7 @@ input[type=range]:disabled { opacity: .4; }
 .code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-2a); text-align: left; }
 .dialog-icon.ok { color: var(--green-text); } .dialog-icon.bt { color: var(--accent); }
 
-/* ---------- Batteries (gap G149, proposed): batteries.js ---------- */
+/* ---------- Batteries (gap G151): batteries.js ---------- */
 .bt-vs { display: flex; gap: 16px; align-items: center; flex-shrink: 0; }
 .bt-v { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; }
 .bt-v > b { font-weight: 600; min-width: 34px; text-align: right; }
@@ -698,7 +698,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="brands/huawei.js"></script>
 <script src="brands/jabra.js"></script>
 <script src="brands/headsets.js"></script>
-<!-- Batteries (gap G149, proposed): the page and tray list of every wireless device. -->
+<!-- Batteries (gap G151): the page and tray list of every wireless device. -->
 <script src="batteries.js"></script>
 <script>
 /* =================================================================================
@@ -2534,7 +2534,7 @@ for (const b of KIT.brands) {
   const own = (dev, f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [/^(kit|conn)\./.test(k) ? k : `${dev}.${k}`, v]));
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
-SCENES["Batteries (proposed)"] = BATT.scenes;
+SCENES["Batteries"] = BATT.scenes;
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);

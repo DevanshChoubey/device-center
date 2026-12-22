@@ -1,4 +1,4 @@
-/* Batteries: the page and the tray list of every wireless device (gap G149, proposed). Loaded before the main script of
+/* Batteries: the page and the tray list of every wireless device (gap G151). Loaded before the main script of
    index.html, which calls it only while a scene of this file is open, so every approved scene is as before. The app's own devices keep
    their approved card in the tray; the others are listed under them.
    Names and values are made up. What each state says is dc-api's (dc_api::peripherals): a percentage, or the word the device
