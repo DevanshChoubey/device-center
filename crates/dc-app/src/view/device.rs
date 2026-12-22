@@ -720,6 +720,33 @@ pub const NO_SETTINGS_YET: &str =
 /// device, or it is being asked (design/mock/brands/soundcore.js, `soundcore-checking`).
 pub const MODEL_NOT_KNOWN: &str = "Device Center shows no controls until it knows the model.";
 
+/// What the page of OPPO-family earbuds says once their first read is over and they have not said which
+/// model they are (gap G155).
+pub const DID_NOT_NAME_THE_MODEL: &str =
+    "The earbuds did not say which model they are, so Device Center shows no controls";
+
+/// The same for earbuds that named a model the table does not have.
+pub const NOT_IN_THE_LIST: &str =
+    "Device Center does not know this model yet, so it shows no controls";
+
+fn is_unnamed_oppo(s: &DeviceSnapshot) -> bool {
+    s.oppo.is_some() && dc_api::oppo::model(s).is_none()
+}
+
+fn unnamed_oppo(s: &DeviceSnapshot) -> &'static str {
+    let named_another = s
+        .oppo
+        .as_ref()
+        .is_some_and(|o| matches!(o.noise_control, Reading::Unsupported { .. }));
+    if named_another {
+        NOT_IN_THE_LIST
+    } else if is_connected(s) && !s.awaiting_first_read {
+        DID_NOT_NAME_THE_MODEL
+    } else {
+        MODEL_NOT_KNOWN
+    }
+}
+
 /// Whether the app draws the device's settings: the generic pages ([`generic_pages`]), or a brand's
 /// page of the kit ([`super::brands`]).
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
@@ -750,6 +777,8 @@ pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
     }
     match snapshot.settings {
         SettingsSupport::Full => None,
+        // The app has a page for every model of the family; this device has not named one.
+        SettingsSupport::CliOnly if is_unnamed_oppo(snapshot) => Some(unnamed_oppo(snapshot)),
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
         SettingsSupport::ReadingsOnly => Some(NO_SETTINGS_YET),
         SettingsSupport::NotSupported => Some(NOT_SUPPORTED_YET),

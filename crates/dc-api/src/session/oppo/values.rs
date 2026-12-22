@@ -441,8 +441,14 @@ pub(super) fn apply(
         };
         return;
     }
-    // Nothing else can be placed before the model is known.
+    // Before the model is known only the battery can be placed: its entries name their parts.
     let Some(model) = model else {
+        if let Message::Battery(entries) = message
+            && !named_outside_the_table(s)
+        {
+            reshape(s, entries);
+            fill_battery(s, entries, freshness, reply);
+        }
         return;
     };
     match message {
@@ -677,13 +683,17 @@ const fn component_of(part: Part) -> Option<u8> {
     }
 }
 
-/// A model whose parts come from its battery reply takes the parts `entries` carry
-/// ([`parts_carried`]); a part new to the snapshot starts "not read yet" and the list then fills
-/// it. Every other model keeps its row's parts.
-fn reshape(s: &mut DeviceSnapshot, model: &OppoModel, entries: &[BatteryEntry]) {
-    if !model.parts_from_reply() {
-        return;
-    }
+/// Whether the device named an id that is no earbud model of the table: every reading is then
+/// `Unsupported`, and a battery is not shown either.
+fn named_outside_the_table(s: &DeviceSnapshot) -> bool {
+    s.oppo
+        .as_ref()
+        .is_some_and(|o| matches!(o.noise_control, Reading::Unsupported { .. }))
+}
+
+/// The snapshot takes the parts `entries` carry ([`parts_carried`]); a part new to it starts "not
+/// read yet" and the list then fills it.
+fn reshape(s: &mut DeviceSnapshot, entries: &[BatteryEntry]) {
     let carried = [Part::Left, Part::Right, Part::Case].map(|part| {
         entries
             .iter()
@@ -714,7 +724,19 @@ fn apply_battery(
     freshness: Freshness,
     reply: bool,
 ) {
-    reshape(s, model, entries);
+    // Every other model keeps its row's parts.
+    if model.parts_from_reply() {
+        reshape(s, entries);
+    }
+    fill_battery(s, entries, freshness, reply);
+}
+
+fn fill_battery(
+    s: &mut DeviceSnapshot,
+    entries: &[BatteryEntry],
+    freshness: Freshness,
+    reply: bool,
+) {
     for part in &mut s.battery {
         let entry = match component_of(part.part) {
             Some(component) => entries.iter().find(|e| e.component == component),

@@ -1243,3 +1243,11 @@ every device page, a headset's on a dongle too, has the `.back` capsule "Home", 
 page. Scrolled past 150 px, the device's name stands beside it as before. The page starts at 64 px, as a sub page does, and no
 longer moves when the name appears. Home, Batteries, Settings and Add a device have no back capsule. The device-page pictures
 in `review/` and the mock side of `design/compare/` are older than this and do not show it.
+
+## OPPO-family earbuds that do not name their model (approved 2026-12-22 by the coordinator, under the owner's delegation, gap G155)
+
+The page of OnePlus, OPPO, realme or DIZO earbuds that have not said which model they are no longer sends anyone to `dcx`: the app has a
+page for every model of the family. In the place of the settings, the banner of `soundcore-checking`: "Device Center shows no controls
+until it knows the model." while they are being asked or are not connected. New copy: "The earbuds did not say which model they are, so Device Center shows no controls"
+once the first read is over, and "Device Center does not know this model yet, so it shows no controls" for a product id that is not in
+the table. The battery they send is shown, with the parts it names. No scene of its own.

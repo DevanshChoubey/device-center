@@ -36,6 +36,9 @@ Nothing in this section was checked on a real device by us.
 
 - Home, with more than one device: every card's small battery has its own name for screen readers.
 - Linux: the tray menu left out the underscores of a device's name.
+- OnePlus, OPPO, realme and DIZO earbuds that connect but do not say which model they are: the battery they send is shown,
+  and the page says why it has no controls. It said "Settings for this model aren't in the app yet; use the `dcx` CLI", which was
+  wrong (seen with a OnePlus Nord Buds 4 on macOS).
 - `dcx --trace-frames` and `dcx record` never print an AirPods packet that may hold microphone sound, only its type and
   length. Device Center never asks AirPods for that sound.
 

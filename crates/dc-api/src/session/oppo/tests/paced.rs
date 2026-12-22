@@ -804,3 +804,55 @@ async fn a_write_after_the_paced_init_is_confirmed_by_its_read_back() {
         confirmed(NoiseMode::Transparency, snapshot_at(7020))
     );
 }
+
+// derived-doc: device-center issue 207 (OnePlus Nord Buds 4, macOS, 0.1.13), read 2026-12-22: the
+// earbuds push their battery right after the link opens and never answer the product id. Left and
+// right 0x46 (70%), case 0, which is "not reported".
+#[tokio::test(start_paused = true)]
+async fn a_battery_is_shown_while_the_earbuds_have_not_named_their_model() {
+    let mut buds = Buds::nord4(&BITMAP_BATCH);
+    buds.unanswered = vec![
+        0x0103, 0x0106, 0x010C, 0x010D, 0x010F, 0x012F, 0x0108, 0x0122, 0x0112,
+    ];
+    buds.pushes = vec![(
+        50,
+        vec![
+            0xaa, 0x0f, 0, 0, 0x04, 0x02, 0, 0x08, 0, 0x01, 0x03, 0x01, 0x46, 0x02, 0x46, 0x03, 0,
+        ],
+    )];
+    let h = paced(buds, NORD4, None);
+    for at in [100, 20_000] {
+        h.at(at).await;
+        let s = h.snapshot();
+        assert_eq!(s.model, Some(FAMILY_LABEL), "no model is made up");
+        assert!(
+            crate::oppo::model(&s).is_none(),
+            "and nothing can be changed"
+        );
+        for part in [Part::Left, Part::Right] {
+            let Reading::Value { value, .. } = part_battery(&s, part) else {
+                panic!("{at}: {part:?}: {s:?}");
+            };
+            assert_eq!(value.percent.get(), 70);
+        }
+        assert_eq!(
+            part_battery(&s, Part::Case),
+            &Reading::Error(ReadError::NotReported)
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_id_outside_the_table_shows_no_pushed_battery() {
+    let mut buds = Buds::nord4(&BITMAP_BATCH);
+    buds.product = [0xEF, 0xBE, 0x0D];
+    buds.pushes = vec![(
+        3000,
+        vec![
+            0xaa, 0x0f, 0, 0, 0x04, 0x02, 0, 0x08, 0, 0x01, 0x03, 0x01, 0x46, 0x02, 0x46, 0x03, 0,
+        ],
+    )];
+    let h = paced(buds, NORD4, None);
+    h.at(5000).await;
+    assert!(h.snapshot().battery.is_empty());
+}

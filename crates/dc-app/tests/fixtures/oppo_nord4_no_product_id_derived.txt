@@ -1,0 +1,16 @@
+# provenance: derived-doc
+# upstream: device-center issue 207 (OnePlus Nord Buds 4, macOS, 0.1.13), read 2026-12-22: its frames, with no product id reply
+# model: OnePlus Nord Buds 4
+# address: 02:00:00:00:00:01
+# name: Trail Buds
+# note: the times are ours; the time request (0500) is left out, as its answer holds the clock; the last line repeats the battery push to keep the link open
+0 out aa 07 00 00 00 01 01 00 00
+10 in aa 0f 00 00 04 02 00 08 00 01 03 01 46 02 46 03 00
+20 in aa 08 00 00 00 81 01 01 00 00
+30 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
+40 in aa 0f 00 00 05 82 02 08 00 00 03 00 00 00 00 00 00
+50 out aa 07 00 00 03 01 03 00 00
+5050 out aa 07 00 00 05 01 04 00 00
+5060 in aa 20 00 00 05 81 04 19 00 00 03 31 2c 32 2c 31 31 36 2c 32 2c 32 2c 31 31 36 2c 33 2c 32 2c 31 30 31
+5070 out aa 07 00 00 03 01 05 00 00
+60000 in aa 0f 00 00 04 02 01 08 00 01 03 01 46 02 46 03 00
