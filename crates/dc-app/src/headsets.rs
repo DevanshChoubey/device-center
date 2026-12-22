@@ -2,7 +2,7 @@
 //!
 //! `dc_api::headsets` finds, reads and changes them on a thread of its own; this type keeps the last
 //! list it gave, one change in flight per headset, and how the last one ended. Nothing here waits:
-//! [`HeadsetHub::tick`] looks at what is there. A change shows as made only when the headset's reading
+//! `HeadsetHub::tick` looks at what is there. A change shows as made only when the headset's reading
 //! says so (rule A5).
 
 use std::collections::BTreeMap;

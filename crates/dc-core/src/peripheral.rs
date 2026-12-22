@@ -65,7 +65,7 @@ pub enum Charge {
     Level(Level),
 }
 
-/// The battery of a peripheral. An unknown level is a [`Reading`] without a value, never 0%.
+/// The battery of a peripheral. An unknown level is a [`Reading`](crate::Reading) without a value, never 0%.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct PeripheralBattery {
     /// How full it is.
