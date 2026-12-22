@@ -226,9 +226,39 @@ fn without_the_app_the_systems_figure_is_shown_and_nothing_else() {
 fn a_lost_device_is_never_current() {
     let v = waybar("lost");
     assert_eq!(v["text"], "Desk Mouse —");
-    assert_eq!(classes(&v), ["stale"]);
+    assert_eq!(classes(&v), ["stale", "incomplete"]);
     assert!(v.get("percentage").is_none(), "{v}");
-    assert_eq!(v["tooltip"], "Desk Mouse: 10% (last known)");
+    assert_eq!(
+        v["tooltip"],
+        "Desk Mouse: 10% (last known)\nThe system&apos;s battery service (UPower) did not answer, so \
+         the batteries of other wireless devices are not current."
+    );
+}
+
+const NO_SERVICE: &str = "The batteries of other wireless devices cannot be read: the system&apos;s \
+                          battery service (UPower) is not installed or not running.";
+
+// docs/json.md, "system": anything but `listed` means devices may be missing.
+#[test]
+fn an_incomplete_list_says_so() {
+    let v = waybar("no-service");
+    assert_eq!(v["text"], waybar("charging")["text"]);
+    assert_eq!(classes(&v), ["charging", "incomplete"]);
+    let tooltip = v["tooltip"].as_str().unwrap();
+    assert_eq!(tooltip.lines().last(), Some(NO_SERVICE), "{tooltip}");
+    // A state of a later version, with no message.
+    let later = sample("charging").replace("\"listed\"", "\"half-listed\"");
+    let v: Value = serde_json::from_str(&run(&["waybar"], &later)[0]).unwrap();
+    assert_eq!(classes(&v), ["charging", "incomplete"]);
+}
+
+// Nothing listed because nothing could be read is not "no devices".
+#[test]
+fn an_empty_list_that_could_not_be_read_stays_in_sight() {
+    let v = waybar("no-service-none");
+    assert_eq!(v["text"], "batteries —");
+    assert_eq!(v["tooltip"], NO_SERVICE);
+    assert_eq!(classes(&v), ["incomplete"]);
 }
 
 #[test]

@@ -24,7 +24,8 @@ the widgets go over by themselves when the app starts or closes.
 | `(last known)` | The value from before the device went away |
 | `⚡` | Charging |
 | orange, red | 30% or less, 15% or less |
-| `batteries —` | `dcx` is not there, or stopped. Nothing old stays on screen (in Plasma the panel shows `—`) |
+| `batteries —` | `dcx` is not there, or stopped, or it lists nothing because the system's list cannot be read. Nothing old stays on screen (in Plasma the panel shows `—`) |
+| A last line in the tooltip (in Plasma also over the list) | The system's list is not complete, and why: without UPower some devices may be missing |
 
 ## KDE Plasma 6
 
@@ -52,7 +53,7 @@ short form is:
 ```
 
 Each line has `text`, `tooltip`, `class` (`low`, `critical`, `charging`, `stale`, `unknown`, `empty`,
-`unavailable`) and, only when the level shown is a percentage, `percentage`. Do not use `{percentage}` or
+`incomplete`, `unavailable`) and, only when the level shown is a percentage, `percentage`. Do not use `{percentage}` or
 `{icon}` in `format`: Waybar draws a missing percentage as 0. Do not set `"escape": true`: the text is
 already escaped. With no devices the text is empty and Waybar hides the module.
 

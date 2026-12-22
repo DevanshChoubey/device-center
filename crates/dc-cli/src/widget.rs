@@ -60,6 +60,19 @@ fn devices(line: &str) -> Option<Vec<Device>> {
     Some(v.get("devices")?.as_array()?.iter().map(device).collect())
 }
 
+/// What to say when the list of the other devices is not complete (docs/json.md, `system`): the
+/// reason dcx gives. Any state but `listed` counts, one this version does not know included. A line
+/// without `system` is a replay's.
+fn incomplete(line: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    let system = v.get("system")?;
+    if text(system, "state") == Some("listed") {
+        return None;
+    }
+    let message = text(system, "message").map(clean).filter(|m| !m.is_empty());
+    Some(message.unwrap_or_else(|| "The other devices are not all read yet.".to_owned()))
+}
+
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key)?.as_str()
 }
@@ -275,6 +288,23 @@ impl Bar {
     }
 
     fn of(line: &str) -> Self {
+        let Some(why) = incomplete(line) else {
+            return Self::of_devices(line);
+        };
+        let mut bar = Self::of_devices(line);
+        if bar.class == ["empty"] {
+            // Not "no devices": nobody knows. The module stays in sight.
+            "batteries —".clone_into(&mut bar.text);
+            bar.tooltip = why;
+            bar.class.clear();
+        } else {
+            bar.tooltip = format!("{}\n{why}", bar.tooltip);
+        }
+        bar.class.push("incomplete");
+        bar
+    }
+
+    fn of_devices(line: &str) -> Self {
         let Some(devices) = devices(line) else {
             return Self::unavailable();
         };

@@ -100,6 +100,18 @@ test("a lost device is never current, and an unknown noise word is left out", ()
     assert.equal(view("odd-noise").summary, "55% ⚡");
 });
 
+test("an incomplete list says so, and is never no devices", () => {
+    const why = "The batteries of other wireless devices cannot be read: the system's battery service "
+        + "(UPower) is not installed or not running.";
+    assert.deepEqual([view("no-service").summary, view("no-service").note], ["55% ⚡", why]);
+    const none = view("no-service-none");
+    assert.deepEqual([none.state, none.summary, none.message], ["incomplete", "—", why]);
+    assert.equal(view("charging").note, "");
+    const later = sample("charging");
+    later.system = { state: "half-listed" };
+    assert.notEqual(plain(model.view(later)).note, "");
+});
+
 test("the panel icon is headphones only when headphones or earbuds are shown", () => {
     // The lowest of "mixed" is a mouse; the others name their one device.
     assert.equal(view("mixed").icon, "battery");

@@ -37,7 +37,7 @@ PlasmoidItem {
     toolTipMainText: "Batteries"
     toolTipTextFormat: Text.PlainText
     toolTipSubText: shown.devices.length === 0 ? shown.message
-        : shown.devices.slice(0, 8).map(d => d.name + ": " + d.line + (d.noise ? " · " + d.noise : "")).join("\n")
+        : shown.devices.slice(0, 8).map(d => d.name + ": " + d.line + (d.noise ? " · " + d.noise : "")).concat(shown.note || []).join("\n")
 
     Component.onCompleted: start()
 
@@ -100,8 +100,8 @@ PlasmoidItem {
         PlasmaComponents.Label {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing
-            visible: root.shown.message !== ""
-            text: root.shown.message
+            visible: text !== ""
+            text: root.shown.message || root.shown.note
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
         }

@@ -17,7 +17,7 @@ var KINDS = {
 };
 
 function blank(state, summary, message) {
-    return { state: state, summary: summary, message: message, severity: "", icon: "battery", devices: [] };
+    return { state: state, summary: summary, message: message, severity: "", icon: "battery", devices: [], note: "" };
 }
 
 function starting() {
@@ -104,12 +104,22 @@ function severity(c) {
     return c.figure <= CRITICAL ? "critical" : c.figure <= LOW ? "low" : "";
 }
 
+// What to say when the list of the other devices is not complete (docs/json.md, `system`). Any state
+// but "listed" counts, one this version does not know included.
+function incomplete(system) {
+    if (!system || system.state === "listed")
+        return "";
+    return clean(system.message || "") || "The other devices are not all read yet.";
+}
+
 function view(batteries) {
     if (!batteries || batteries.format !== 1 || !Array.isArray(batteries.devices))
         return blank("old", "—", "This widget cannot read what dcx printed. Update both.");
     var devices = batteries.devices.map(device);
+    var note = incomplete(batteries.system);
+    // Nothing listed because nothing could be read is not "no devices".
     if (devices.length === 0)
-        return blank("empty", "", "No devices with a battery");
+        return note ? blank("incomplete", "—", note) : blank("empty", "", "No devices with a battery");
     var urgent = null;
     devices.forEach(function (d) {
         if (d.lowest && (urgent === null || d.lowest.figure < urgent.lowest.figure))
@@ -123,7 +133,8 @@ function view(batteries) {
         summary: urgent ? urgent.lowest.text + (urgent.lowest.charging ? " ⚡" : "") : "—",
         message: "",
         severity: urgent ? urgent.severity : "",
-        devices: devices
+        devices: devices,
+        note: note
     };
 }
 
