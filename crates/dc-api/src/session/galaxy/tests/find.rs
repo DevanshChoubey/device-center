@@ -396,12 +396,16 @@ async fn a_stop_that_was_given_up_can_be_ended_later() {
     assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
 }
 
-// provenance: the same ruling: the state ends when both are back in the case. One is not enough.
+// provenance: the coordinator's ruling of 2026-12-22 (hearing safety), which changes the one of
+// 2026-12-21: both back in the case is no proof of silence, so one stop goes out; until then the state
+// just ended there. One earbud in the case is not enough. A stop they never confirm does not hold up
+// the next start: the state ends when it is given up.
 #[tokio::test(start_paused = true)]
 async fn both_earbuds_back_in_the_case_end_a_stop_that_was_not_confirmed() {
     let tail = format!(
         "1000 out {OUT_START}\n2000 out {OUT_STOP}\n20000 in {PUSH_ONE_CASED}\n\
-         21000 in {PUSH_CASED}\n"
+         21000 in {PUSH_CASED}\n21000 out {OUT_STOP}\n22000 in {PUSH_CASED}\n\
+         30000 in {PUSH_IDLE}\n31000 in {PUSH_CASED}\n40000 out {OUT_START}\n"
     );
     let h = session(IDLE, &tail).await;
     h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
@@ -415,7 +419,107 @@ async fn both_earbuds_back_in_the_case_end_a_stop_that_was_not_confirmed() {
         FindSound::StopNotConfirmed { sent_at }
     );
     no_mismatch(&h, 21_500).await;
+    assert!(matches!(
+        sound(&h.state.borrow()),
+        FindSound::Stopping { .. }
+    ));
+    no_mismatch(&h, 26_500).await;
     assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+    // Out and in again: that stop is not repeated, and a start is taken.
+    no_mismatch(&h, 40_000).await;
+    let answer = h.set(find(FindAction::Start)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    no_mismatch(&h, 41_000).await;
+}
+
+// provenance: the same ruling: the audit's case. No stop was pressed; they went in the case, came out
+// and one went into an ear.
+#[tokio::test(start_paused = true)]
+async fn the_case_sends_a_stop_and_an_earbud_put_in_later_sends_one_more() {
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 in {PUSH_CASED}\n2000 out {OUT_STOP}\n10000 in {PUSH_IDLE}\n\
+         11000 in {PUSH_WORN}\n11000 out {OUT_STOP}\n12000 in {PUSH_WORN}\n20000 in {IN_STOPPED}\n\
+         21000 in {PUSH_IDLE}\n22000 in {PUSH_WORN}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(10_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+    // It may ring in an ear: the pages say so again, with their Stop.
+    no_mismatch(&h, 17_000).await;
+    let sent_at = ms(1000);
+    assert_eq!(
+        sound(&h.state.borrow()),
+        FindSound::StopNotConfirmed { sent_at }
+    );
+    // Their own word ends it: nothing more is sent.
+    no_mismatch(&h, 30_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_answer_to_the_stop_of_the_case_ends_it() {
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 in {PUSH_CASED}\n2000 out {OUT_STOP}\n2100 in {IN_STOPPED}\n\
+         3000 in {PUSH_WORN}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    no_mismatch(&h, 2_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+    no_mismatch(&h, 30_000).await;
+}
+
+// The link often ends with the case. The next one still stops them when one is worn.
+#[tokio::test(start_paused = true)]
+async fn a_stop_of_the_case_that_was_not_answered_is_remembered_on_the_next_link() {
+    let mut payload = status_payload();
+    payload[6] = IDLE;
+    let tail = format!("1000 out {OUT_START}\n2000 in {PUSH_CASED}\n2000 out {OUT_STOP}\n");
+    let mut h = start(&init_with(&payload, &tail), Some(3_000)).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    let (left, _, _) = h.ended().await;
+    assert_eq!(sound(&left), FindSound::Quiet);
+
+    let tail = format!("2000 in {PUSH_WORN}\n2000 out {OUT_STOP}\n2100 in {IN_STOPPED}\n");
+    let mut h = start_after(left, &init_with(&payload, &tail)).await;
+    h.init_done().await;
+    no_mismatch(&h, 2_050).await;
+    assert!(matches!(
+        sound(&h.state.borrow()),
+        FindSound::Stopping { .. }
+    ));
+    no_mismatch(&h, 30_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// ---- a wear code nobody knows ----
+// provenance: the coordinator's ruling of 2026-12-22 (hearing safety): the earbud may be in an ear, so
+// it is treated as one that goes in. Code 0, not connected, is not: a lost earbud may be out of range,
+// and a stop would end the search. The codes are BudsLink's 0 to 4 (galaxyBudsConfig.js, a7fce99).
+#[tokio::test(start_paused = true)]
+async fn an_unknown_wear_code_while_beeping_sends_one_stop() {
+    let (odd, worn) = (push_wear(RIGHT_UNKNOWN), push_wear(LEFT_WORN));
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 in {odd}\n2000 out {OUT_STOP}\n3000 in {odd}\n\
+         10000 in {odd}\n11000 in {worn}\n11000 out {OUT_STOP}\n11100 in {IN_STOPPED}\n\
+         12000 in {odd}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    no_mismatch(&h, 30_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_earbud_that_is_not_connected_does_not_end_the_search() {
+    let away = push_wear(LEFT_DISCONNECTED);
+    let h = session(IDLE, &format!("1000 out {OUT_START}\n2000 in {away}\n")).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    no_mismatch(&h, 30_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Sent { at: ms(1000) });
 }
 
 // Started in the case: that they are still there says nothing about the sound.
@@ -529,8 +633,9 @@ async fn a_stop_pressed_again_is_confirmed_when_the_old_answer_never_came() {
 
 #[tokio::test(start_paused = true)]
 async fn the_case_ends_a_new_sound_though_an_old_stop_is_open() {
-    let h = started_again(&format!("11000 in {PUSH_CASED}\n")).await;
-    no_mismatch(&h, 11_500).await;
+    // The stop of the case (ruling of 2026-12-22) has no answer here.
+    let h = started_again(&format!("11000 in {PUSH_CASED}\n11000 out {OUT_STOP}\n")).await;
+    no_mismatch(&h, 16_500).await;
     assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
 }
 

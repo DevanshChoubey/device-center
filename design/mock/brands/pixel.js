@@ -1,8 +1,8 @@
 /* Pixel Buds: demo devices and scenes of the settings page (G134). The format is described over pageKit in ../index.html.
    Names, firmware and values are fictional. The app: crates/dc-app/src/view/brands/pixel.rs. */
 (() => {
-  const PRESETS = { "Default": [0, 0, 0, 0, 0], "Bass boost": [5, 3, 0, 0, 0], "Bass reducer": [-5, -1, 0, 0, 0],
-    "Balanced": [-3, 1, 1, -1, 3], "Vocal boost": [-1, 0, 4, 2, 0], "Clarity": [-2, 0, 2, 3, 5], "Last saved": [2, 1, 0, 1, 0.3] };
+  const PRESETS = { "Default": [0, 0, 0, 0, 0], "Bass boost": [5, 3, 0, 0, 0], "Bass reducer": [-5, -1.5, 0, 0, 0],
+    "Balanced": [-3.5, 0.5, 1, -1, 2.5], "Vocal boost": [-1, 0, 4, 2, 0], "Clarity": [-2, 0, 2, 3, 5], "Last saved": [2, 1, 0, 1, 0.3] };
   const BANDS = ["Low bass", "Bass", "Mid", "Treble", "Upper treble"];
   const signed = v => `${+v > 0 ? "+" : ""}${+v}`, db = v => `${signed(v)} dB`;
   const NC = { off: "Off", transparency: "Transparency", nc: "Noise cancelling", adaptive: "Adaptive", none: "not available right now", x7: "unrecognised value (0x07)" };

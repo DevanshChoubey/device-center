@@ -12,7 +12,7 @@ use super::super::models::{Button, Feature, SOUNDCORE_MODELS, SoundcoreModel};
 use super::states::{model_of, state};
 
 /// A capture, with the last five hex digits of the vendor UUID of its model.
-const CAPTURES: [(u128, &str); 19] = [
+const CAPTURES: [(u128, &str); 20] = [
     (0xb_3936, include_str!("a3936_05.33.txt")),
     (0xb_3952, include_str!("a3952_04.96.txt")),
     (0xb_3953, include_str!("a3953_03.23.txt")),
@@ -32,6 +32,8 @@ const CAPTURES: [(u128, &str); 19] = [
     (0xb_3909, include_str!("a3909_01.28.txt")),
     (0xb_3947, super::CAPTURE),
     (0xb_3029, include_str!("a3029_03.50.txt")),
+    // the service these headphones list
+    (0xb_302a, include_str!("a3028_05.24.txt")),
 ];
 
 fn row(suffix: u128) -> &'static SoundcoreModel {
@@ -182,6 +184,22 @@ fn the_noise_control_and_the_equalizer_of_the_life_tune() {
     assert_eq!(
         state.equalizer.unwrap().state(),
         Ok(EqState::Preset(EqPreset::SoundcoreSignature))
+    );
+}
+
+// observed, second hand: captures/a3028_05.24.txt: bytes 35 to 38 are 00 02 00 00, and bytes 2 to 11 fe fe 9d 93 94 9f aa 8d 8f 78: a custom curve, in
+// tenths of a dB above 120. The bytes in the order of OpenSCQ30 a3028/packets/state_update_packet.rs:56-67, b9d2bab.
+#[test]
+fn the_noise_control_and_the_equalizer_of_a_life_q30_with_firmware_05_24() {
+    let (model, state) = captured(19);
+    assert_eq!(model.name, "Life Q30 / Q30");
+    assert_eq!(
+        said(&state.sound_modes.expect("sound modes")),
+        "NoiseCancelling Indoor 0 - Fully - - -"
+    );
+    assert_eq!(
+        state.equalizer.unwrap().state(),
+        Ok(EqState::Custom([37, 27, 28, 39, 50, 21, 23, 0]))
     );
 }
 

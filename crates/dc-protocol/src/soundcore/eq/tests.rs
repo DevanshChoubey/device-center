@@ -7,6 +7,8 @@ use crate::soundcore::frame::{Direction, Frame, encode};
 use proptest::prelude::*;
 
 const SET_EQUALIZER: u16 = 0x0387;
+/// Where the compressed copies of the two channels start in the set body (`encodeEqualizer`).
+const COPIES: usize = 72;
 
 /// The fixture block: preset 2, channel 0 `a0 96 82 78 78 78 78 78 78 00`, nothing else set.
 fn fixture() -> Vec<u8> {
@@ -189,4 +191,31 @@ proptest! {
 #[test]
 fn drc_of_zero_is_zero() {
     assert_eq!(drc([0; 8]), [0; 8]);
+}
+
+// derived-upstream: soundcoreConfig.js encodeEqualizer :334-365 (`shared` fills the channel that is absent), c7d169b; the bytes are those of preset 1 in
+// `preset_frames.txt`. observed, second hand: the vendor's app sends the two compressed copies filled while the second channel is `ff`
+// (captures/liberty_4_nc_08.61.txt). It matters: PairFree issue 474 (https://github.com/Omega-Destroyer/PairFree/issues/474, read 2026-12-21) reports a
+// loud grating noise on a Liberty 4 NC with firmware 08.61, and PairFree sends `ff` there. That this is the cause is our reading.
+#[test]
+fn the_compressed_copy_of_an_absent_channel_is_that_of_the_present_one() {
+    let compressed = [0x7d, 0x76, 0x7b, 0x78, 0x7c, 0x7a, 0x7c, 0x79, 0x78, 0x00];
+    let change = EqChange::Preset(EqPreset::Acoustic);
+    let one = block();
+    for eq in [[one.eq[0], None], [None, one.eq[0]]] {
+        let next = apply(&EqBlock { eq, ..block() }, change).unwrap();
+        // the absent channel itself stays as the earbuds reported it
+        assert_eq!(next.eq.map(|c| c.is_some()), eq.map(|c| c.is_some()));
+        let body = encode_set(&next);
+        assert_eq!(body[COPIES..COPIES + 10], compressed);
+        assert_eq!(body[COPIES + 10..COPIES + 20], compressed);
+    }
+    // with no channel there is nothing to fill from, so no body is built
+    let none = EqBlock {
+        eq: [None, None],
+        ..block()
+    };
+    for change in [change, EqChange::Custom([0; 8])] {
+        assert_eq!(apply(&none, change), Err(EqError::NoChannel));
+    }
 }

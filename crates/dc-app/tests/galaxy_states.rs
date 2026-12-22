@@ -167,7 +167,9 @@ fn write_cases() -> Vec<(&'static str, GalaxySetting)> {
             "cycle",
             GalaxySetting::NoiseCycle(NoiseCycle {
                 left: side(true, true, true),
-                right: side(false, true, true),
+                // Two modes here are refused: the sources give their bytes in another order
+                // (docs/galaxy-id-audit.md, "Byte order of 0x79"), so the fixture has all three.
+                right: side(true, true, true),
             }),
         ),
         ("lock", GalaxySetting::TouchLock(true)),

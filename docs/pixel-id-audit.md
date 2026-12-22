@@ -41,8 +41,8 @@ A device is a Pixel Buds when it has the Maestro service. The product id in its 
 | Model | Product id | Source of the id | What the app does |
 | :--- | :--- | :--- | :--- |
 | Pixel Buds Pro (2022) | `3004` | MagicPodsCore, and an owner's report ([pbpctrl issue 24](https://github.com/qzed/pbpctrl/issues/24)) | Reads all 16 settings, writes the ones in the table below |
-| Pixel Buds Pro 2 (2024) | `3005` | MagicPodsCore only | The same |
-| Pixel Buds 2a (2025) | `3006` | MagicPodsCore only | Reads all 16 settings. Writes only the three every Pixel Buds has: no public source shows a write to one |
+| Pixel Buds Pro 2 (2024) | `3005` | MagicPodsCore, and an owner's modalias `v00E0p3005d0100` ([BudsLink PR 44](https://github.com/maniacx/BudsLink/pull/44)) | The same |
+| Pixel Buds 2a (2025) | `3006` | MagicPodsCore only | Reads all 16 settings. Writes only the three every Pixel Buds has: no public source shows a write to one, and no owner has reported trying those three. An owner's pair answered on the Maestro service in another app, but its channel kept closing within 8 s, cause unknown ([PairFree issue 378](https://github.com/Omega-Destroyer/PairFree/issues/378)) |
 | Any other with the service, or no modalias | | | "Pixel Buds": five settings read, three written |
 | Pixel Buds A-Series (2021) | `3003` | MagicPodsCore only | Has no Maestro service ([pbpctrl issue 6](https://github.com/qzed/pbpctrl/issues/6)). It is a "Fast Pair device" with its battery. The id is not used |
 | Pixel Buds (2020), Pixel Buds (2017) | none found | no public source | Nothing |
@@ -144,6 +144,7 @@ stays connected.
 | BudsLink subscribes to changes with call id 4 and gets none. Call id 0 gets them | Subscribes with 0 |
 | BudsLink answers streams it did not open with an error, which ends them, also for another program | Sends nothing |
 | Google's app sets tenths of a dB, which BudsLink rounds to whole dB | Shows and keeps tenths. `dcx` sets whole dB |
+| BudsLink's preset table is rounded too: Light Bass is -5, -1, 0, 0, 0 and Balanced -3, 1, 1, -1, 3 (`googleBudsConfig.js:67-68`). Real buds hold -5, -1.5, 0, 0, 0 and -3.5, 0.5, 1, -1, 2.5: a Pro 2 (tedsluis/opencontrolpixelbudspro2 `29ca74d`, `PROTOCOL.md:979-980`) and a Pro (nikhil-prabhu/BarBuds `dd376d8`, `core/src/drivers/pixel_buds_pro/fixtures.rs:97-100`). The other four are the same everywhere | Writes and recognises Google's curves (Bass Reducer and Balanced). Buds that hold a rounded one show Custom |
 | A Pixel Buds Pro on 4.467 sends its software info with call id 0 ([pbpctrl issue 24](https://github.com/qzed/pbpctrl/issues/24)) | Accepts it |
 | Noise control state 0 means no mode can be set now (in the case, or not worn) | Says "not available right now" |
 | Setting 12 is what press-and-hold cycles through, not what the buds can do | Offers Adaptive only when it is in that list or is the current mode, and says so when it refuses |

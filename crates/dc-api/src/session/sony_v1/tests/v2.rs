@@ -22,6 +22,7 @@ use crate::{
 mod firmware;
 mod hosts;
 mod modes;
+mod power_off;
 mod silence;
 mod streams;
 mod touch;
@@ -70,8 +71,8 @@ fn xm6_init() -> String {
     let mut text = streams::XM5_ASM_NA.to_owned();
     for (from, to) in [
         (
-            "60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 50 00 6d 00 04 3c\n",
-            "60 in 3e 0c 00 00 00 00 09 07 00 03 28 00 57 00 6d 00 0b 3c\n",
+            "60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 50 00 6d 00 25 00 2c 3c\n",
+            "60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 57 00 6d 00 25 00 33 3c\n",
         ),
         (
             "90 out 3e 0c 01 00 00 00 02 56 00 65 3c\n",

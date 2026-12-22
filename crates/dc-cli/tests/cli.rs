@@ -2342,6 +2342,13 @@ fn momentum_4_status_and_noise_cancelling_read_back() {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");
     }
+    // provenance: derived-doc, DanSmith888/omarchy-momentum4 PROTOCOL.md:125 (3710f15), which does not
+    // name the middle.
+    assert!(
+        galaxy_line(&text, "Transparency level")
+            .ends_with("(0% is full noise cancelling, 100% full transparency)"),
+        "{text}"
+    );
     assert!(text.contains("Momentum 4 Wireless"), "{text}");
     assert!(!text.contains("Listening mode"), "{text}");
 

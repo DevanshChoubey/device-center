@@ -53,9 +53,17 @@ The four generations are kept apart in `models.rs` (`Generation`):
 | Noise control question | empty | empty | empty | `00` |
 | Noise control change | mode, `04 00` | mode, `03` | mode, level, kind | mode, level, kind |
 
-**The TWS 4 and the frame version.** OppoPodsManager's notes of vivo's app say the TWS 4 family gets version 4 changes.
-vivo-tws sent version 3 to a TWS 4 and read every change back. The hardware run is followed. If a firmware ignores version 3, the
-change is shown as not confirmed; nothing else happens.
+**The TWS 4 and the frame version.** We send version 3. The sources, compared again on 2026-12-22:
+
+| Source | What it shows |
+| :--- | :--- |
+| ex1side/vivo-tws spec L50-L72 (`1394938`) | A real TWS 4 (`DPD2327A`, firmware 2.60.1): the noise control, sent in version 3 as `mode level kind`, was read back with the new value |
+| OppoPodsManager `VivoConstants.cs` L17-L18 (`96eddba`) | The vendor's app changes the noise control in version 4. It adds that the TWS 4 ignores version 3 |
+| The same file, L200 | An older version of that project sent two bytes instead of three, and it blames the same failure on that. So its version 3 test does not show that the version was the cause |
+| HyperEars `vivo-tws-air3-pro-protocol.md` L57-L58 (`4b5ab1a`) | A real TWS Air3 Pro answers the noise control question in either version alike |
+
+Version 3 is the one a public project ran on a real TWS 4 with a read-back, so it stays. If a firmware ignores it, the change is
+shown as not confirmed and nothing else happens.
 
 ## Recognition
 
@@ -103,7 +111,7 @@ with a level that belongs to another mode.
 
 | Message | Layout |
 | :--- | :--- |
-| `8207` | Left, right, case: percent, bit 7 charging, `FF` none; then one more byte. `00` is taken as "not reported" |
+| `8207` | Left, right, case: percent, `FF` none; then one byte of charging bits (0 left, 1 right, 2 case). `00` is taken as "not reported" |
 | `821B` | Length and text of the model code, then of the chip |
 | `8230` | Mode, level, kind. On the Air3 Pro and the 3e the bytes after the mode are not shown: no source says they are levels |
 | `8218`, `8251`, `8203` | One byte |

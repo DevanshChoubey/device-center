@@ -117,7 +117,7 @@ struct Levels {
     certain: bool,
 }
 
-/// Why a question has no value.
+/// Why a request came to nothing.
 #[derive(Debug, Clone, Copy)]
 enum Failure {
     /// No answer came in time.
@@ -295,7 +295,7 @@ impl Session {
     /// `request` was not answered, or refused. A value read earlier on this link stays, with its
     /// time.
     fn failed(&mut self, request: Request, failure: Failure) {
-        if self.failed_during_write(request) {
+        if self.failed_during_write(request, failure) {
             return;
         }
         match request {

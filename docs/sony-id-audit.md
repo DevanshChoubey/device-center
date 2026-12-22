@@ -127,6 +127,7 @@ A second client builds the same request. For the writes, the bytes after the sub
 | v2 | C1 | 0xF8 | 0x03 | `PTV2T1.SYSTEM_SET_PARAM / button modes left right` | [`SystemSetParamAssignableSettings (type 0x03, counted Preset list)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9771) | mos9527 ProtocolV2T1.hpp L523, L1359-1387, struct L9771-9780; HeadphonesV2.cpp L850-852 sends it; BudsLink sonySocketV2.js L715-724 |
 | v2 | C1 | 0x66 | 0x30 | `PTV2T1.NCASM_GET_PARAM / ambient sound button` | [`NcAsmInquiredType::NC_AMB_TOGGLE = 0x30`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L5173) | mos9527 ProtocolV2T1.hpp L446, L1145, struct L5173; HeadphonesV2.cpp L251 sends it; BudsLink sonySocketV2.js L726-733. Read only when the T1 list names 0x69 |
 | v2 | C1 | 0x68 | 0x30 | `PTV2T1.NCASM_SET_PARAM / ambient sound button` | [`NcAsmSetParamNcAmbToggle (type 0x30, Function 0x01-0x04)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L6114) | mos9527 ProtocolV2T1.hpp L448, L890-896, struct L6114; HeadphonesV2.cpp L465-468 sends it; BudsLink sonySocketV2.js L762-786 |
+| v2 | C1 | 0x26 | 0x04 | none (BudsLink sends 05 to every device) | [`PowerInquiredType::AUTO_POWER_OFF = 0x04`](https://github.com/mos9527/SonyHeadphonesClient/blob/6d6296ad/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1330) | mos9527 ProtocolV2T1.hpp L1330, reply L7045-7056; HeadphonesV2.cpp L260-264 sends it when the T1 list names 0x24; docs/device-support/WF-C700N.md: a real WF-C700N lists 0x24 and answered |
 | v2 | C2 | 0x36 | 0x00 | `PTV2T2.PERI_GET_PARAM / classic Bluetooth` | [`PeripheralInquiredType::PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT = 0x00`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L334) | mos9527 ProtocolV2T2.hpp L334, L43; HeadphonesV2.cpp L149-156 sends it; BudsLink sonySocketV2.js L1010-1016 |
 | v2 | C2 | 0x36 | 0x02 | `PTV2T2.PERI_GET_PARAM / class of device` | [`PeripheralInquiredType::PAIRING_DEVICE_MANAGEMENT_WITH_BLUETOOTH_CLASS_OF_DEVICE = 0x02`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L336) | mos9527 ProtocolV2T2.hpp L336; HeadphonesV2.cpp L136-145 sends it; BudsLink sonySocketV2.js L1010-1016 |
 | v2 | C2 | 0x06 | 0x00 | `PTV2T2.CONNECT_GET_SUPPORT_FUNCTION (Command 2)` | [`ConnectGetSupportFunction on Command 2 (06 00, FIXED_VALUE = 0x00)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L689) | mos9527 ProtocolV2T2.hpp L25, struct L689-696, FIXED_VALUE L104-106; HeadphonesV2.cpp L35-38 sends it when the device has table 2; BudsLink sonySocketV2.js L191 |
@@ -151,6 +152,26 @@ Open, with new evidence:
 - v2 noise control type `0x19` (WH-1000XM6) has one more source for its write:
   https://github.com/sevsev9/sonyctl at `ebc0832`, `docs/MDR_PROBE_RESULTS.md` section 6, decoded from
   a phone's Bluetooth log. It is built for that model ("Second source: Sony-Sound-Studio" below).
+
+### Automatic power off on protocol v2 (2026-12-22)
+
+There are two forms, and the T1 list says which one a device has (mos9527 `6d6296ad`, `ProtocolV2.hpp`
+L122-123, `ProtocolV2T1.hpp` L1330-1331, `HeadphonesV2.cpp` L260-269):
+
+- `0x25`, with wearing detection: type `05`. A real WF-1000XM5 (6.1.0) lists it and answers
+  `27 05 10 00` (mos9527 `tests/WF-1000XM5-6.1.0`). BudsLink and Gadgetbridge send this type to every model.
+- `0x24`, a timer: type `04`. A real WF-C700N (2.0.5 and 2.0.7) lists `0x24` and not `0x25`, and answered
+  what it was asked at init (mos9527 `docs/device-support/WF-C700N.md`). Its elements are those of `05`
+  without `10`, and `04` is 15 minutes (`ProtocolV2T1.hpp` L280-288).
+
+`26 04` is a read and is sent when only `0x24` is listed. **The write `28 04` is not built:** mos9527 (and its
+forks) alone has it, and no capture shows one. Missing: a second source, or a capture of a change. With
+neither id listed nothing is asked and the reading says so.
+
+"When taken off" is offered only on models with wearing detection. BudsLink sets that flag on four models
+without it, and the table leaves it out: WF-C700N (above), WH-CH720N (mos9527 commit `f918ec3`,
+adds its timer), WH-1000XM3 (BudsLink issue 12) and WH-XB900N (BudsLink issue 20: a real one answers `10 00`
+with `11 00`).
 
 ### Firmware that confirms what it does not do (2026-12-21)
 

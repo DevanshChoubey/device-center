@@ -100,9 +100,10 @@ pub enum LinkProfile {
         /// The characteristic written to.
         write: Uuid128,
         /// Whether the open may run LE discovery when BlueZ does not already hear the LE address.
-        /// `false` uses a known address only and answers [`TransportError::ServiceNotFound`]
-        /// at once without one. Discovery can disturb the audio, so a caller allows it at most
-        /// once per connection of the paired device.
+        /// `false` uses an address BlueZ hears, or else, once, the one the last open for this
+        /// device used, and answers [`TransportError::ServiceNotFound`] at once without either.
+        /// Discovery can disturb the audio, so a caller allows it on the first open of a
+        /// connection of the paired device and rarely after (`dc-api` `manager/discovery.rs`).
         discover: bool,
     },
     /// As [`LinkProfile::Gatt`], for a device whose second address does not advertise the paired
@@ -122,10 +123,12 @@ pub enum LinkProfile {
     },
 }
 
-/// Whether `name` is the name of the paired device called `classic` followed by `suffix`. An
-/// unnamed device has no such address.
+/// Whether `name` is the name of the paired device called `classic` followed by `suffix`. If
+/// `classic` ends in `suffix` itself, it is not added a second time. An unnamed device has no such
+/// address.
 #[must_use]
 pub fn named_after(name: &str, classic: &str, suffix: &str) -> bool {
+    let classic = classic.strip_suffix(suffix).unwrap_or(classic);
     !classic.is_empty() && name.strip_prefix(classic) == Some(suffix)
 }
 
@@ -381,8 +384,18 @@ mod tests {
             ("JBL Wave Buds 2-LE", "JBL Tune Flex 2"),
             ("My JBL Tune Flex 2-LE", "JBL Tune Flex 2"),
             ("-LE", ""),
+            ("-LE", "-LE"),
+            ("JBL Tune Flex 2-LE-LE", "JBL Tune Flex 2-LE"),
+            ("JBL Tune Flex 2", "JBL Tune Flex 2-LE"),
         ] {
             assert!(!named_after(name, classic, "-LE"), "{name}");
         }
+        // provenance: derived-doc, emperorbug46/JblTray `src/Startup.cs:35-49` (5ccf929), read
+        // 2026-12-22: the paired device can have the ending in its own name already
+        assert!(named_after(
+            "JBL Tune Flex 2-LE",
+            "JBL Tune Flex 2-LE",
+            "-LE"
+        ));
     }
 }

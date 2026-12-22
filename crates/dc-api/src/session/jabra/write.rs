@@ -11,7 +11,8 @@
 //! refused or unanswered change ends as not confirmed, and nothing more of it is sent.
 //!
 //! An equalizer preset is two changes, the equalizer turned on and then the curve. Only the curve
-//! can be read back.
+//! can be read back. An Elite 10 that refuses the first is sent the curve all the same, because a real
+//! one took the curve alone (undone37/EarCtl, 8ea6751); what is read back still decides.
 
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::{Identity, Session};
+use super::{Failure, Identity, Session};
 use crate::jabra::{JabraReadings, JabraSetting, change_refused};
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
@@ -185,17 +186,24 @@ impl Session {
     pub(super) fn acknowledged(&mut self, request: Request) {
         let Some(write) = self
             .write
-            .as_mut()
+            .as_ref()
             .filter(|w| w.stage == Stage::Sent(request))
         else {
             return;
         };
         if let Some(next) = after(write.setting, request) {
+            self.go_on(next);
+        } else {
+            self.ask_back();
+        }
+    }
+
+    /// Sends `next`, another request of the same change.
+    fn go_on(&mut self, next: Request) {
+        if let Some(write) = self.write.as_mut() {
             write.stage = Stage::Queued(next);
             write.due = queued_until();
             self.queue.push_front(next);
-        } else {
-            self.ask_back();
         }
     }
 
@@ -207,12 +215,21 @@ impl Session {
     }
 
     /// `request` was refused or went unanswered. Returns whether the write took it.
-    pub(super) fn failed_during_write(&mut self, request: Request) -> bool {
+    pub(super) fn failed_during_write(&mut self, request: Request, failure: Failure) -> bool {
         let Some(write) = &self.write else {
             return false;
         };
         if write.stage == Stage::Sent(request) {
-            self.not_confirmed();
+            let next = match failure {
+                Failure::Refused(_) if self.model.takes_curve_alone() => {
+                    after(write.setting, request)
+                }
+                Failure::Refused(_) | Failure::NoReply => None,
+            };
+            match next {
+                Some(next) => self.go_on(next),
+                None => self.not_confirmed(),
+            }
             return true;
         }
         if write.stage == Stage::Asking && request == write.read_back() {

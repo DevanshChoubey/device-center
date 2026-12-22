@@ -4,10 +4,10 @@ use std::convert::Infallible;
 
 use dc_core::{Battery, Freshness, Percent, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::jbl::guard::encode;
-use dc_protocol::jbl::messages::{Level, NoiseMode, Request, Unit, Unreadable};
+use dc_protocol::jbl::messages::{Level, Request, Unit, Unreadable};
 use dc_protocol::jbl::models::JblModel;
 
-use crate::jbl::{JblSetting, MODES_NOT_PROVEN, NOT_PROVEN, OFF_NOT_PROVEN};
+use crate::jbl::{JblSetting, MODES_NOT_PROVEN, NOT_PROVEN};
 use crate::{ApiError, Setting};
 
 pub(super) fn set_request(setting: JblSetting) -> Request {
@@ -50,11 +50,10 @@ pub(super) fn feature(setting: JblSetting) -> &'static str {
     }
 }
 
-/// The error for a setting that is not proven on `model`.
-pub(super) fn not_on_model(setting: JblSetting, model: &JblModel) -> ApiError {
+/// The error for a setting that is not proven on the model.
+pub(super) fn not_on_model(setting: JblSetting) -> ApiError {
     ApiError::NotSupported {
         reason: match setting {
-            JblSetting::NoiseControl(NoiseMode::Off) if model.has_settings() => OFF_NOT_PROVEN,
             JblSetting::NoiseControl(_) => MODES_NOT_PROVEN,
             JblSetting::NoiseCancellingLevel(_)
             | JblSetting::Equalizer(_)

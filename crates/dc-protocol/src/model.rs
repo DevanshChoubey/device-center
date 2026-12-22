@@ -94,6 +94,13 @@ pub const GOOGLE_MAESTRO_UUID: Uuid128 = Uuid128([
 pub const OPPO_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x07, 0x9a, 0xd1, 0x02, 0x11, 0xe1, 0x9b, 0x23, 0x00, 0x02, 0x5b, 0x00, 0xa5, 0xa5,
 ]);
+/// The RFCOMM service some older OPPO-family models have instead of [`OPPO_UUID`]
+/// (`00001107-d102-11e1-9b23-00025b00a5a5`). It belongs to the Bluetooth chip, not to the maker:
+/// Jabra, Fairphone, Moondrop and other devices have it too, so it never names the family alone
+/// (`oppo::models::on_shared_service`).
+pub const OPPO_SHARED_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x11, 0x07, 0xd1, 0x02, 0x11, 0xe1, 0x9b, 0x23, 0x00, 0x02, 0x5b, 0x00, 0xa5, 0xa5,
+]);
 
 /// What the OS tells us about a paired device before any connection.
 #[derive(Debug, Clone, Copy)]
@@ -385,6 +392,17 @@ mod tests {
         assert_eq!(
             Uuid128::parse("0000079a-d102-11e1-9b23-00025b00a5a5"),
             Some(OPPO_UUID)
+        );
+    }
+
+    // provenance: derived-upstream: Omega-Destroyer/PairFree 0ebba78,
+    // data/oneplus/reports/OPPOEncoBuds2Pro_068010_0.18.1.txt: a real Enco Buds2 Pro lists this
+    // service and not 0000079a.
+    #[test]
+    fn the_shared_uuid_is_the_one_older_models_list() {
+        assert_eq!(
+            Uuid128::parse("00001107-d102-11e1-9b23-00025b00a5a5"),
+            Some(OPPO_SHARED_UUID)
         );
     }
 
@@ -687,7 +705,7 @@ mod tests {
             ("WH-1000XM4", true, false, IND),  // WH-1000XM4.js
             ("WH-1000XM5", true, false, FULL), // WH-1000XM5.js
             ("WH-1000XM6", true, false, FULL), // WH-1000XM6.js
-            ("WH-CH720N", false, false, IND),  // WH-CH720N.js
+            ("WH-CH720N", false, true, IND),   // WH-CH720N.js, but by time: mos9527 f918ec3
             ("WH-XB900N", false, true, None),  // WH-XB900N.js
             ("WH-XB910N", false, false, IND),  // WH-XB910N.js
             ("WI-C100", false, false, None),   // WI-C100.js

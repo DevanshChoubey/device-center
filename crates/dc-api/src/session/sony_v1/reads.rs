@@ -13,7 +13,7 @@ use dc_core::{Freshness, Part, PartReading, ReadError, Reading};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::firmware::noise_control_fault;
 use dc_protocol::sony::v1::{BatteryKind, ListeningMode, NcAsmSetting, asm_type_for};
-use dc_protocol::sony::v2::{self, TouchListing};
+use dc_protocol::sony::v2::{self, PowerOffListing, TouchListing};
 
 use super::protocol::Protocol;
 use super::values::{Want, battery_kinds, parts_of, unsupported};
@@ -35,6 +35,9 @@ pub(crate) const LIMITED_TOUCH: &str = v2::LIMITED_TOUCH;
 /// The v2 list does not name the noise control cycle (0x69). Our deviation: upstream reads it
 /// whenever the model has the speak-to-chat configuration (:1448).
 pub(crate) const NO_NC_CYCLE: &str = v2::NO_NC_CYCLE;
+/// The v2 list names neither form of automatic power off (0x24, 0x25). Our deviation: upstream
+/// reads it on the model flags alone.
+pub(crate) const NO_POWER_OFF: &str = v2::NO_POWER_OFF;
 /// The six-band equalizer of a ten-band model: its presets are another set, and only one source
 /// says how to choose one (`docs/sony-id-audit.md`), so the ten bands have their own reading and
 /// setting.
@@ -59,6 +62,7 @@ fn is_list_reason<T>(reading: &Reading<T>) -> bool {
                 NO_TOUCH_FUNCTION,
                 LIMITED_TOUCH,
                 NO_NC_CYCLE,
+                NO_POWER_OFF,
             ]
             .contains(&reason.as_str())
     )
@@ -131,7 +135,8 @@ impl Session {
     }
 
     /// Whether the setting behind `want` is read on this link: the model has it and, for the
-    /// touch settings, the link is v2 and (once the list is known) the device listed it.
+    /// touch settings, the link is v2 and (once the list is known) the device listed it. On v2 it
+    /// must list automatic power off too.
     pub(super) fn setting_on(&self, want: Want) -> bool {
         if !has_setting(self.model, want) {
             return false;
@@ -145,6 +150,7 @@ impl Session {
         match want {
             Want::TouchFunctions => context.is_none_or(|c| c.touch == TouchListing::Listed),
             Want::NcCycle => context.is_none_or(|c| c.nc_cycle),
+            Want::AutoPowerOff => context.is_none_or(|c| c.power_off != PowerOffListing::NotListed),
             Want::Protocol
             | Want::Support
             | Want::Support2
@@ -156,7 +162,6 @@ impl Session {
             | Want::SpeakToChatConfig
             | Want::Dsee
             | Want::PauseWhenTakenOff
-            | Want::AutoPowerOff
             | Want::VoiceNotifications
             | Want::PairedHosts => true,
         }
@@ -319,6 +324,11 @@ impl Session {
         if model.caps.nc_cycle && !context.nc_cycle {
             self.state
                 .send_modify(|s| s.nc_cycle = unsupported_because(NO_NC_CYCLE));
+        }
+        if has_setting(model, Want::AutoPowerOff) && context.power_off == PowerOffListing::NotListed
+        {
+            self.state
+                .send_modify(|s| s.auto_power_off = unsupported_because(NO_POWER_OFF));
         }
     }
 

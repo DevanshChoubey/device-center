@@ -11,15 +11,19 @@
 //!
 //! - **Handshake**: our challenge, their answer (checked), our verdict; then the earbuds challenge
 //!   us and give their verdict, which are answered whenever they come. A wrong answer ends the
-//!   reading: nothing else is sent on that link.
+//!   reading: nothing else is sent on that link. Earbuds that leave our challenge unanswered for
+//!   5 s are asked for their target info anyway, because real ones answer without a handshake.
 //! - **Target info** after their verdict (or 5 s after ours, if they send none): the model, the
 //!   firmware and the batteries. The earbuds also report their batteries on their own. Real
 //!   earbuds often leave the first request unanswered, so it is repeated within the same wait.
-//! - **Settings** the model has are read in one request after the model is known, and on refresh.
+//! - **Settings** the model has are read in one request after the model is known, and on refresh. If
+//!   that has no answer, each is asked for alone, once: one setting a firmware does not know can
+//!   leave the whole request unanswered.
 //! - There is no silence check (rule H6): nothing shows that idle earbuds of every model answer.
 //! - A report the earbuds send on their own is answered when it asks for that, once the handshake is
 //!   done: without an answer they send it again, and an old value would replace a newer one.
 
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::future::pending;
 use std::time::Duration;
@@ -36,17 +40,17 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod settings;
 mod values;
 mod write;
 
 use self::values::current;
 use self::values::{
-    Parsed, error_unless_unsupported, level, no_reply, not_read_yet, parse, set_error,
-    settings_unanswered,
+    Parsed, error_unless_unsupported, level, no_reply, not_read_yet, parse, settings_unanswered,
 };
 use self::write::Write;
 use super::SessionCommand;
-use super::reading::{first_read_over, observe};
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use crate::xiaomi::{
     XiaomiReadings, batteries, fill_sony_fields, model_batteries, parts, settings_support,
@@ -84,6 +88,7 @@ pub(crate) async fn run_xiaomi(
         phase_due: None,
         info: None,
         read: None,
+        alone: VecDeque::new(),
         model: None,
         write: None,
         initialised: false,
@@ -109,10 +114,23 @@ enum Phase {
     Verdict,
     /// Waiting for the earbuds' own challenge and verdict.
     TheirTurn,
+    /// Our challenge had no answer in time: the earbuds are read without a handshake. An answer that
+    /// still comes is checked.
+    Unanswered([u8; 16]),
     /// Done.
     Done,
     /// The earbuds failed it or did not answer: nothing more is sent.
     Failed,
+}
+
+impl Phase {
+    /// Whether the earbuds may be asked for their readings, and their reports answered.
+    fn reads(self) -> bool {
+        match self {
+            Phase::Done | Phase::Unanswered(_) => true,
+            Phase::Challenged(_) | Phase::Verdict | Phase::TheirTurn | Phase::Failed => false,
+        }
+    }
 }
 
 /// A question in flight.
@@ -161,6 +179,8 @@ struct Session {
     info: Option<InfoAsked>,
     /// The settings read in flight.
     read: Option<Asked<Vec<Config>>>,
+    /// The settings still to be asked for one at a time.
+    alone: VecDeque<Config>,
     /// The model this link's earbuds named; `None` until they did, or when it is in no table.
     model: Option<&'static XiaomiModel>,
     /// The write in flight.
@@ -239,7 +259,7 @@ impl Session {
             Phase::Challenged(_) | Phase::Verdict | Phase::TheirTurn => {
                 Instant::now().checked_add(REPLY_WAIT)
             }
-            Phase::Done | Phase::Failed => None,
+            Phase::Unanswered(_) | Phase::Done | Phase::Failed => None,
         };
     }
 
@@ -271,7 +291,7 @@ impl Session {
     }
 
     async fn refresh(&mut self) -> Result<(), Stop> {
-        if self.phase != Phase::Done || self.info.is_some() || self.read.is_some() {
+        if !self.phase.reads() || self.info.is_some() || self.read.is_some() {
             return Ok(());
         }
         self.ask_info().await
@@ -306,36 +326,6 @@ impl Session {
         Ok(())
     }
 
-    /// Reads every setting the model has, unless a write is reading one.
-    async fn ask_settings(&mut self) -> Result<(), Stop> {
-        let Some(model) = self.model else {
-            return Ok(());
-        };
-        if self.write.is_some() {
-            return Ok(());
-        }
-        let caps = model.caps;
-        let configs: Vec<Config> = [
-            (caps.gestures, Config::Gestures),
-            (!caps.eq_presets.is_empty(), Config::EqPreset),
-            (caps.noise_control, Config::NoiseControl),
-            (caps.low_latency, Config::LowLatency),
-        ]
-        .into_iter()
-        .filter_map(|(has, config)| has.then_some(config))
-        .collect();
-        if configs.is_empty() {
-            return Ok(());
-        }
-        let seq = self.send(Request::Get(configs.clone())).await?;
-        self.read = Instant::now().checked_add(REPLY_WAIT).map(|due| Asked {
-            seq,
-            what: configs,
-            due,
-        });
-        Ok(())
-    }
-
     /// A wait ran out.
     async fn timer(&mut self) -> Result<(), Stop> {
         let now = Instant::now();
@@ -357,10 +347,7 @@ impl Session {
             });
         }
         if let Some(read) = self.read.take_if(|a| a.due <= now) {
-            debug!("no settings reply");
-            for config in read.what {
-                self.unanswered(config);
-            }
+            self.settings_timer(read.what).await?;
         }
         self.write_timer(now).await
     }
@@ -368,8 +355,13 @@ impl Session {
     /// A handshake step had no answer in time.
     async fn handshake_timer(&mut self) -> Result<(), Stop> {
         match self.phase {
-            Phase::Challenged(_) | Phase::Verdict => {
-                debug!(phase = ?self.phase, "no answer in the handshake");
+            Phase::Challenged(ours) => {
+                debug!("no answer to our challenge: asking anyway");
+                self.step(Phase::Unanswered(ours));
+                self.ask_info().await?;
+            }
+            Phase::Verdict => {
+                debug!("no answer to our verdict");
                 self.fail(&ReadError::NoReply);
             }
             // Some earbuds may not challenge us; ask anyway.
@@ -377,7 +369,7 @@ impl Session {
                 self.step(Phase::Done);
                 self.ask_info().await?;
             }
-            Phase::Done | Phase::Failed => self.phase_due = None,
+            Phase::Unanswered(_) | Phase::Done | Phase::Failed => self.phase_due = None,
         }
         Ok(())
     }
@@ -397,7 +389,7 @@ impl Session {
                 continue;
             }
             // Before what it says can start a request of ours. Not during the handshake, as in BudsLink.
-            if self.phase == Phase::Done
+            if self.phase.reads()
                 && let Some(answer) = report_answer(&frame)
             {
                 self.send(answer).await?;
@@ -437,6 +429,7 @@ impl Session {
             } => {
                 if self.read.as_ref().is_some_and(|a| a.seq == seq) {
                     self.settings_reply(status, &values);
+                    self.ask_next_alone().await?;
                 } else {
                     self.config_during_write(seq, status, &values);
                 }
@@ -460,16 +453,22 @@ impl Session {
         }
     }
 
-    /// The earbuds answered our challenge.
+    /// The earbuds answered our challenge. A right answer after they were read without a handshake
+    /// changes nothing.
     async fn challenge_answer(
         &mut self,
         status: u8,
         response: Option<[u8; 16]>,
     ) -> Result<(), Stop> {
-        let Phase::Challenged(ours) = self.phase else {
+        let (Phase::Challenged(ours) | Phase::Unanswered(ours)) = self.phase else {
             return Ok(());
         };
         if status == 0 && response == Some(challenge_response(&ours)) {
+            if self.initialised {
+                return Ok(());
+            }
+            // Asked for again after the handshake.
+            self.info = None;
             self.step(Phase::Verdict);
             self.send(Request::Verdict).await?;
         } else {
@@ -516,6 +515,8 @@ impl Session {
         self.step(Phase::Failed);
         self.info = None;
         self.read = None;
+        self.alone.clear();
+        self.not_confirmed();
         self.state.send_modify(|s| {
             for part in &mut s.battery {
                 error_unless_unsupported(&mut part.reading, why);
@@ -631,74 +632,6 @@ impl Session {
             });
             s.battery = battery.collect();
         });
-    }
-
-    fn settings_reply(&mut self, status: u8, values: &[ConfigValue]) {
-        let Some(read) = self.read.take() else {
-            return;
-        };
-        if status != 0 {
-            let why = ReadError::InvalidValue {
-                what: "settings read status",
-                raw: u32::from(status),
-            };
-            self.readings(|x| {
-                for config in &read.what {
-                    set_error(x, *config, &why);
-                }
-            });
-            return;
-        }
-        let read_at = Freshness::Snapshot {
-            read_at: self.clock.now(),
-        };
-        for config in read.what {
-            match values.iter().find(|v| v.id == config.id()) {
-                Some(value) => {
-                    if !self.read_during_write(value, read_at) {
-                        self.apply(value, read_at);
-                    }
-                }
-                None => self.unanswered(config),
-            }
-        }
-    }
-
-    /// A setting asked for and not answered.
-    fn unanswered(&self, config: Config) {
-        self.readings(|x| match config {
-            Config::Gestures => no_reply(&mut x.gestures),
-            Config::EqPreset => no_reply(&mut x.eq_preset),
-            Config::NoiseControl => no_reply(&mut x.noise_control),
-            Config::LowLatency => no_reply(&mut x.low_latency),
-        });
-    }
-
-    /// What the earbuds said about a setting the model reads; anything else is ignored.
-    fn apply(&self, value: &ConfigValue, freshness: Freshness) {
-        let Some(config) = Config::from_id(value.id) else {
-            return;
-        };
-        if !self.reads(config) {
-            return;
-        }
-        self.readings(|x| match parse(config, &value.value) {
-            Ok(Parsed::EqPreset(p)) => observe(&mut x.eq_preset, p, freshness),
-            Ok(Parsed::LowLatency(on)) => observe(&mut x.low_latency, on, freshness),
-            Ok(Parsed::Gestures(g)) => observe(&mut x.gestures, g, freshness),
-            Ok(Parsed::NoiseControl(mode)) => observe(&mut x.noise_control, mode, freshness),
-            Err(why) => set_error(x, config, &why),
-        });
-    }
-
-    /// Whether this link's model reads `config`.
-    fn reads(&self, config: Config) -> bool {
-        self.model.is_some_and(|m| match config {
-            Config::Gestures => m.caps.gestures,
-            Config::EqPreset => !m.caps.eq_presets.is_empty(),
-            Config::NoiseControl => m.caps.noise_control,
-            Config::LowLatency => m.caps.low_latency,
-        })
     }
 
     /// Changes the readings.

@@ -263,6 +263,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         },
     },
     // derived-upstream: deviceConfigs/WF-C700N.js, c7d169b (advertises v2 upstream)
+    // `automaticPowerOffWhenTakenOff` is left out: a real one lists the timer alone and no wearing
+    // detection (mos9527 docs/device-support/WF-C700N.md, 6d6296a).
     ModelEntry {
         name: "WF-C700N",
         class: DeviceClass::Earbuds,
@@ -273,7 +275,6 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ambient_sound_control: true,
             equalizer_six_bands: true,
             audio_upsampling: true,
-            auto_power_off_when_taken_off: true,
             auto_power_off_by_time: true,
             dual_connection: Some(DualConnection {
                 routing_indicator: true,
@@ -348,6 +349,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         },
     },
     // derived-upstream: deviceConfigs/WH-1000XM3.js, c7d169b (advertises v1 upstream)
+    // `automaticPowerOffWhenTakenOff` is left out: the headphones have no wear sensor (their owner in
+    // BudsLink issue 12), and `10 00` was never a setting of a model with a timer.
     ModelEntry {
         name: "WH-1000XM3",
         class: DeviceClass::Headphones,
@@ -359,7 +362,6 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             wind_noise_reduction: true,
             equalizer_six_bands: true,
             audio_upsampling: true,
-            auto_power_off_when_taken_off: true,
             voice_notifications: true,
             auto_power_off_by_time: true,
             ..SonyCaps::NONE
@@ -471,6 +473,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         },
     },
     // derived-upstream: deviceConfigs/WH-CH720N.js, c7d169b (advertises v2 upstream)
+    // `automaticPowerOffWhenTakenOff` is replaced: mos9527 added this model's automatic power off as
+    // the timer (commit f918ec3), and its feature table has no wearing detection.
     ModelEntry {
         name: "WH-CH720N",
         class: DeviceClass::Headphones,
@@ -481,7 +485,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ambient_sound_control: true,
             equalizer_six_bands: true,
             audio_upsampling: true,
-            auto_power_off_when_taken_off: true,
+            auto_power_off_by_time: true,
             voice_notifications: true,
             dual_connection: Some(DualConnection {
                 routing_indicator: true,
@@ -493,6 +497,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
         },
     },
     // derived-upstream: deviceConfigs/WH-XB900N.js, c7d169b
+    // `automaticPowerOffWhenTakenOff` is left out: a real one answers `10 00` with `11 00` and takes a
+    // timer (BudsLink issue 20).
     ModelEntry {
         name: "WH-XB900N",
         class: DeviceClass::Headphones,
@@ -503,7 +509,6 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ambient_sound_control: true,
             equalizer_six_bands: true,
             audio_upsampling: true,
-            auto_power_off_when_taken_off: true,
             voice_notifications: true,
             auto_power_off_by_time: true,
             ..SonyCaps::NONE

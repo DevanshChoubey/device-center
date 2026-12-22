@@ -45,6 +45,11 @@ with no duration (upstream BudsLink v1 never reads one). Shown on Battery as a s
 Headphones page as "Auto power off: On". No mock device has a timed power off, so the mock has no
 duration picker; add one only for a model that really has a timer.
 
+**Auto power off by a timer (WH-1000XM3, WH-XB900N; G150, approved 2026-12-22 by the coordinator, under the owner's delegation).** Scenes `power-timer`,
+`power-timer-wait`, `power-timer-failed`. Battery keeps its title and footnote; the switch becomes the page kit's chips "Off",
+"5 minutes", "30 minutes", "1 hour", "3 hours", with the kit's waiting and "did not confirm" lines. There is no "when taken off":
+these headphones have no wear sensor. No new words.
+
 Sidebar: Home carries an orange badge with the number of Needs attention items. Each device row has
 its icon in a tone chip inside a battery ring (lowest known part; green, orange at 30% or less, red
 at 15% or less; dashed when nothing is reported; grey when not live; a green bolt while charging),
@@ -693,7 +698,9 @@ and again after it if one was put in meanwhile. While it may ring, a banner with
 row has Stop too. Nothing is sent twice by itself.
 Changed 2026-12-21 at the coordinator's request, here and on the OPPO-family page: the banner keeps its Stop while an earlier stop
 waits (it can be pressed again at any time), and the sound counts as over when the earbuds say they stopped or, on Galaxy, when
-both go back in the case.
+both go back in the case. Changed 2026-12-22 by the coordinator, for hearing safety: the case now sends a stop, so `-stop-wait` shows
+until they answer or it is given up, and an earbud put in after that brings `-stop-wait` and `-stop-failed` back. No drawing or
+copy is new.
 Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-failed`, `-stop-unsent`, `-failed`,
 `-worn`, `-refused`, `-unknown`, `-away` (an earbud is not connected), `-lost`, `-back` (connected again after a loss), `-model` (a
 model Device Center does not ring: the row says why), `-nc`.
@@ -788,7 +795,7 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Ear detection | "Both in the ear", "One in the ear, one out of the ear"; places: "in the ear", "out of the ear", "in the case", "not connected" |
 | Ear detection, nothing reported yet | "The earbuds report this when one is put in or taken out" |
 | Conversational awareness | "The earbuds report it only when they connect, not when it changes" ("The headphones" on AirPods Max 2) |
-| Noise control not read (Studio Buds, Solo Pro, Studio 3, Beats 360) | "No source shows that {model} reports its noise control mode" (dc-api's reason) |
+| Noise control not read (Studio Buds, Solo Pro, Studio 3, Beats 360) | "How {model} reports and changes its noise control is not confirmed" (dc-api's reason) |
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
@@ -818,7 +825,7 @@ approval. Items 3 to 6: done as the coordinator asked on the same day.
 
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 
-`brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer-failed`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit
+`brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit
 page. Where a setting is the WH-1000XM4's, the words are its approved pages'. The order is Listening mode, Equalizer, Enhancements,
 Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its table entry names.
 
@@ -829,7 +836,8 @@ Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its
 - The equalizer bands are the kit's horizontal sliders, titled "400 Hz" to "16 kHz" and "Clear Bass". "DSEE", as the models differ in
   which DSEE they have.
 - "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
-  earbuds out. No timer.". A model with a timer has the times as chips: Off, 5 minutes, 30 minutes, 1 hour, 3 hours.
+  earbuds out. No timer.". A model with a timer (WF-C700N, WH-CH720N) shows the time as a value
+  with "Not confirmed on this model yet, so Device Center only shows it." (changed 2026-12-22, G150; it had chips).
 - "Voice notifications", a dash with the plain line of every brand: "Not confirmed on this model yet, so Device Center does not
   show it." The settings that are read say "only shows it".
 
@@ -1018,7 +1026,7 @@ drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, 
 
 | Where | Copy that is new |
 | :--- | :--- |
-| Noise control | "Noise mode" (Noise cancelling, Transparency, Off; only where the two are separate switches); "Not heard: Transparency is on"; "Turn off Transparency to change this"; "Outside sound comes through"; "Outside sound comes through. While on, it wins over noise cancelling"; "0% is full noise cancelling, 100% is full transparency"; "Turn off Adaptive noise cancelling to change this"; "Playback pauses while transparency is on"; "Anti-wind" (Off, Max, Auto) |
+| Noise control | "Noise mode" (Noise cancelling, Transparency, Off; only where the two are separate switches); "Not heard: Transparency is on"; "Turn off Transparency to change this"; "Outside sound comes through"; "Outside sound comes through. While on, it wins over noise cancelling"; "0% is full noise cancelling, 100% is full transparency" (with "50% is neutral" in the middle on the Momentum 5 and the Accentum Plus, approved 2026-12-22 by the coordinator, under the owner's delegation); "Turn off Adaptive noise cancelling to change this"; "Playback pauses while transparency is on"; "Anti-wind" (Off, Max, Auto) |
 | Sound | "Bass boost"; "Equalizer band 1 (lowest)" to "Equalizer band 5 (highest)" (no source names their frequencies in dc-api); "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer." |
 | Controls | "Without it, smart pause, auto answer and auto power off may stop working"; "Playback pauses when you take the headphones off"; "Calls are answered when you put the headphones on"; "Some outside sound comes through during calls"; "Turns off after this long without use" (Never, 15 minutes, 30 minutes, 1 hour) |
 | A setting that is only read | "Not confirmed on this model yet, so Device Center only shows it" |
@@ -1067,13 +1075,17 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
     macOS documents no code for it, so nothing counts there. Everything else keeps its text.
   - The hint: Posandu/earbuds-control (`2cf358e`, README, "Connection refused" means another device holds the control connection,
     most often a phone running the maker's app; Soundcore earbuds). It says "may", as other causes exist.
+- **Not opened (approved 2026-12-22 by the coordinator, under the owner's delegation).** After the same five attempts, if the last one failed in the system or the
+  system knows no such channel, the device shows as connected and each row gives the reason "the device's control channel could not
+  be opened", drawn as a system refusal is. It said "Connecting…" for good. No new scene or component. The attempts go on.
 
 ## JBL settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval; gap G143)
 
 Data and scenes: `brands/jbl.js`; scenes `jbl`…`jbl-stale`. A page of the kit with no new component. What a model takes and every reason are
 dc-api's (`crates/dc-api/src/jbl.rs`).
-- **Noise control:** Noise Cancelling, Ambient Aware ("Ambient" in a strip of four), TalkThru, Off, by JBL's names. On the Tune Flex 2 the level under it, 1 to 7. A mode that is
-  not verified on the model is not a segment, and a line says so; it can still be the mode the earbuds report, and then no segment is on.
+- **Noise control:** Noise Cancelling, Ambient Aware ("Ambient" in a strip of four), TalkThru, Off, by JBL's names. On the Tune Flex 2 the level under it, 1 to 7.
+  The Wave Buds 2 have Off like the others since 2026-12-22, when a second source showed it (scenes `jbl-modes`, `jbl-modes-off`; before, three
+  segments and a line that said why). This change was approved 2026-12-22 by the coordinator, under the owner's delegation.
 - **Sound:** the six equalizer presets, spatial sound and the low-volume equalizer, on the models that have them verified. Off and a curve made in
   JBL's app are only named ("Equalizer: Custom. No option is selected.").
 - **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
@@ -1082,8 +1094,8 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
 New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
-"Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Switching
-noise control off is not confirmed on this model yet.", "Device Center only shows the settings of this model. Change them in the JBL Headphones app.", "No JBL control link was found; close
+"Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Device
+Center only shows the settings of this model. Change them in the JBL Headphones app.", "No JBL control link was found; close
 the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
 again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
 know.", "The JBL control link did not say which device it belongs to."
@@ -1111,9 +1123,9 @@ page now, so both are gone and the mock's own lines for a model with controls st
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
 
-## Batteries: every wireless device (proposed 2026-12-22, gap G149, waiting for approval)
+## Batteries: every wireless device (approved 2026-12-22 by the owner in the battery session, gap G151)
 
-`batteries.js`, scenes `bat`…`bat-os` ("Batteries (proposed)" in the state list). Drawn only while one of them is open; no approved scene
+`batteries.js`, scenes `bat`…`bat-os` ("Batteries" in the state list). Drawn only while one of them is open; no approved scene
 changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md` "Batteries").
 
 - **Where:** "Batteries" in the sidebar under Home, with a badge that counts the low ones. In the rail (under 900 wide) it is the icon.
@@ -1135,7 +1147,8 @@ changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md
   first, five at most and then "2 more". "All batteries" and "2 more" open the page. With no other device the section is not there; when they cannot
   be read it says so in one line. On Windows and macOS there is no section.
 - **Not drawn:** alerts. They use the approved notification with the approved thresholds; a device that gives a word warns at "Low" and at
-  "Critical". The text for a word is a decision (gap G149).
+  "Critical". Its text is "Desk Keyboard battery is low", with no number, and the existing alert settings cover these devices too (both decided by the owner
+  2026-12-22).
 
 Pictures: `review/batteries*.png`, both themes.
 
