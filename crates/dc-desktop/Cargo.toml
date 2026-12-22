@@ -52,6 +52,7 @@ dc-desktop-macos.workspace = true
 fake = []
 
 [dev-dependencies]
+proptest.workspace = true
 tempfile = "3"
 # The pure types of the macOS microphone, so its logic is tested on every target over a fake.
 dc-desktop-macos.workspace = true

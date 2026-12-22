@@ -29,6 +29,7 @@ pub mod player;
 pub mod sandbox;
 pub mod service;
 pub mod shortcuts;
+pub mod soundfix;
 pub mod tray;
 
 pub use error::DesktopError;

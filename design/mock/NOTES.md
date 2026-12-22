@@ -1110,3 +1110,12 @@ page now, so both are gone and the mock's own lines for a model with controls st
 `brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
+
+## Sound correction (proposed 2026-12-22, not approved)
+
+One row on a headphone's page, "Sound correction", and its page (mock: on Studio Cans; scenes
+"Sound correction (proposed)", `#scene=sound-on` and the others). This computer filters what it
+plays to those headphones from an imported ParametricEQ.txt file. The page always says that it is
+done by the computer and is not a setting of the headphones; the device confirms nothing here, so
+"on" is shown only once PipeWire shows the filter linked into the headphones. One pair at a time.
+The level note gives the preamp the computer really uses, which can be lower than the file's.

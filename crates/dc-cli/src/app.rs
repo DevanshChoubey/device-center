@@ -252,7 +252,10 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Disconnect { .. }
         | Command::Watch { .. }
         | Command::Shortcut { .. } => true,
-        Command::Scan { .. } | Command::Pair { .. } | Command::Record { .. } => false,
+        Command::Scan { .. }
+        | Command::Pair { .. }
+        | Command::Soundfix { .. }
+        | Command::Record { .. } => false,
     };
     answers && !cli.trace_frames
 }
