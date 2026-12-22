@@ -1,0 +1,745 @@
+//! The headset guard: which reports this app may send, and which it must never send.
+//!
+//! [`encode`] is the only way to make a [`Frame`], and the access code writes nothing but a [`Frame`].
+//! It refuses a request the model does not take, and checks the finished bytes against [`SENT`] and
+//! [`NEVER_SENT`] again, so a wrong builder cannot get past the lists.
+
+use thiserror::Error;
+
+use super::models::{Family, Model};
+
+/// The software id in every HID++ request; the reply carries it back. Linux's own driver uses 1.
+pub(crate) const SOFTWARE_ID: u8 = 0x0D;
+/// HID++ feature: sidetone.
+pub const FEATURE_SIDETONE: u16 = 0x8300;
+/// HID++ feature: battery voltage and power-off timer.
+pub const FEATURE_ADC: u16 = 0x1F20;
+
+/// What can be asked of a dongle. Nothing else can be put in a [`Frame`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// Battery and connection; on the `SteelSeries` models the balance too.
+    Status,
+    /// Whether it is charging, where that is a question of its own.
+    Charging,
+    /// Whether the headset is connected, where that is a question of its own.
+    Connection,
+    /// The current sidetone level.
+    Sidetone,
+    /// Change the sidetone level.
+    SetSidetone(u8),
+    /// The current power-off timer.
+    PowerOff,
+    /// Change the power-off timer, in minutes; 0 is never.
+    SetPowerOff(u8),
+    /// Keep the settings after the headset is switched off (`SteelSeries`).
+    Save,
+    /// HID++: at which index the headset has a feature. The other HID++ requests need it.
+    FindFeature(u16),
+}
+
+/// A HID++ feature found on a headset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Feature {
+    /// Which feature.
+    pub id: u16,
+    /// Its index on this headset, never 0.
+    pub index: u8,
+    /// Its version.
+    pub version: u8,
+}
+
+/// A report that may be written. Only [`encode`] makes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    bytes: Vec<u8>,
+}
+
+impl Frame {
+    /// The report id (0 when the interface numbers none) and the bytes, zero-padded to `length`, the
+    /// length the interface declares for this report. `None` if the bytes do not fit.
+    #[must_use]
+    pub fn padded(&self, length: usize) -> Option<Vec<u8>> {
+        let whole = length.checked_add(1)?;
+        if self.bytes.len() > whole {
+            return None;
+        }
+        let mut out = self.bytes.clone();
+        out.resize(whole, 0);
+        Some(out)
+    }
+
+    /// The report id.
+    #[must_use]
+    pub fn report(&self) -> u8 {
+        self.bytes.first().copied().unwrap_or(0)
+    }
+}
+
+/// One independent source of a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proof {
+    /// Project, file and line, with the commit.
+    pub url: &'static str,
+    /// Whether it was seen on a real headset (a capture, or a change read back or tried by its owner).
+    pub real: bool,
+}
+
+/// A command we send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sent {
+    /// Which families take it.
+    pub families: &'static [Family],
+    /// The command: see [`command_of`].
+    pub command: u32,
+    /// What it does.
+    pub name: &'static str,
+    /// Whether it changes the headset.
+    pub changes: bool,
+    /// The values its argument may have; `None` when it has none.
+    pub values: Option<(u8, u8)>,
+    /// Two independent sources, at least one of them from a real headset.
+    pub proofs: [Proof; 2],
+}
+
+/// A command that must never be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NeverSent {
+    /// Which families have it.
+    pub families: &'static [Family],
+    /// The command: see [`command_of`].
+    pub command: u32,
+    /// What it is called.
+    pub name: &'static str,
+    /// Why not.
+    pub why: &'static str,
+}
+
+/// A HID++ command: a feature and one of its functions.
+const fn call(feature: u32, function: u32) -> u32 {
+    (feature << 8) | function
+}
+
+const NOVA: &[Family] = &[Family::NovaPercent, Family::NovaSteps];
+const NOVA_PERCENT: &[Family] = &[Family::NovaPercent];
+const HIDPP: &[Family] = &[Family::HidPp];
+const VOID: &[Family] = &[Family::CorsairVoid];
+const CLOUD_TWO: &[Family] = &[Family::CloudTwo];
+const CLOUD_THREE: &[Family] = &[Family::CloudThreeS];
+
+/// `Sapd/HeadsetControl`, daba7f2, GPL-3.0-or-later.
+macro_rules! hc {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/Sapd/HeadsetControl/blob/daba7f23f2a831d7c12ed0607d55abdec5b1de40/lib/devices/",
+            $at
+        )
+    };
+}
+/// `torvalds/linux`, c912c0c, GPL-2.0-or-later.
+macro_rules! linux {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/torvalds/linux/blob/c912c0c963de8cfd561de2f7711a06eb3a623f6c/drivers/hid/",
+            $at
+        )
+    };
+}
+/// `elegos/Linux-Arctis-Manager`, ce07325, GPL-3.0: `SteelSeries`' own device specification, retold.
+macro_rules! lam {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/elegos/Linux-Arctis-Manager/blob/ce07325875830e0d00a07d228de6fb7636fe37ef/daemon/device-configs/",
+            $at
+        )
+    };
+}
+/// `loteran/Arctis-Sound-Manager`, 4da851b, GPL-3.0-or-later: replies of real headsets.
+macro_rules! asm {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/loteran/Arctis-Sound-Manager/blob/4da851bd52cad63db6ecb49f394b22004ebc422b/",
+            $at
+        )
+    };
+}
+/// `ashkitten/g933-utils`, cb79d38, MIT: captures of a real G933.
+macro_rules! g933 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/ashkitten/g933-utils/blob/cb79d38eb1361edd4923c2d3145e388fa979d5d1/notes/",
+            $at
+        )
+    };
+}
+/// `pwr-Solaar/Solaar`, e7304c4, GPL-2.0-or-later.
+macro_rules! solaar {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/",
+            $at
+        )
+    };
+}
+/// `LennardKittner/HyperHeadset`, 4575766, GPL-3.0-or-later.
+macro_rules! hyper {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/LennardKittner/HyperHeadset/blob/45757661fdd7bfcd53601f4ca347c5cf7b505a9d/src/devices/",
+            $at
+        )
+    };
+}
+
+const fn real(url: &'static str) -> Proof {
+    Proof { url, real: true }
+}
+const fn told(url: &'static str) -> Proof {
+    Proof { url, real: false }
+}
+const fn read(
+    families: &'static [Family],
+    command: u32,
+    name: &'static str,
+    proofs: [Proof; 2],
+) -> Sent {
+    Sent {
+        families,
+        command,
+        name,
+        changes: false,
+        values: None,
+        proofs,
+    }
+}
+const fn change(
+    families: &'static [Family],
+    command: u32,
+    name: &'static str,
+    values: (u8, u8),
+    proofs: [Proof; 2],
+) -> Sent {
+    Sent {
+        families,
+        command,
+        name,
+        changes: true,
+        values: Some(values),
+        proofs,
+    }
+}
+
+/// The longest power-off timer we set, in minutes: the longest every source for it allows.
+pub const POWER_OFF_MAX: u8 = 90;
+
+/// Every command we send.
+pub static SENT: &[Sent] = &[
+    read(
+        NOVA,
+        0xB0,
+        "status",
+        [
+            real(linux!("hid-steelseries-arctis.c#L131-L133")),
+            real(hc!("protocols/steelseries_protocol.hpp#L253-L268")),
+        ],
+    ),
+    read(
+        NOVA_PERCENT,
+        0x20,
+        "audio settings",
+        [
+            real(hc!("steelseries_arctis_nova_7.hpp#L207-L223")),
+            told(lam!("base_arctis_nova_7_gen2.yaml#L88-L96")),
+        ],
+    ),
+    read(
+        NOVA_PERCENT,
+        0xA0,
+        "power settings",
+        [
+            real(asm!("tests/test_settings_readback.py#L191")),
+            told(lam!("base_arctis_nova_7_gen2.yaml#L99-L107")),
+        ],
+    ),
+    change(
+        NOVA_PERCENT,
+        0x39,
+        "sidetone",
+        (0, 3),
+        [
+            real(hc!("steelseries_arctis_nova_7.hpp#L179-L185")),
+            told(lam!("base_arctis_nova_7_gen2.yaml#L39-L45")),
+        ],
+    ),
+    change(
+        NOVA_PERCENT,
+        0xA3,
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            real(hc!("steelseries_arctis_nova_7.hpp#L240-L243")),
+            told(lam!("base_arctis_nova_7_gen2.yaml#L57-L60")),
+        ],
+    ),
+    Sent {
+        families: NOVA_PERCENT,
+        command: 0x09,
+        name: "save",
+        changes: true,
+        values: None,
+        proofs: [
+            real(hc!("steelseries_arctis_nova_7.hpp#L189-L191")),
+            told(lam!("base_arctis_nova_7_gen2.yaml#L77-L79")),
+        ],
+    },
+    read(
+        HIDPP,
+        call(0x0000, 0),
+        "find a feature",
+        [
+            real(g933!("logitechgaming_startup.pcapng")),
+            real(linux!("hid-logitech-hidpp.c#L960-L965")),
+        ],
+    ),
+    read(
+        HIDPP,
+        call(0x8300, 0),
+        "sidetone level",
+        [
+            real(solaar!(
+                "lib/logitech_receiver/settings_templates.py#L1580-L1587"
+            )),
+            told(g933!("notes.txt#L61-L65")),
+        ],
+    ),
+    change(
+        HIDPP,
+        call(0x8300, 1),
+        "sidetone level",
+        (0, 100),
+        [
+            real(g933!("logitechgaming_sidetone_up_down.pcapng")),
+            real(hc!("logitech_g633_g933_935.hpp#L71-L77")),
+        ],
+    ),
+    read(
+        HIDPP,
+        call(0x1F20, 0),
+        "battery voltage",
+        [
+            real(g933!("battery_draining.pcapng")),
+            real(linux!("hid-logitech-hidpp.c#L1945-L1966")),
+        ],
+    ),
+    read(
+        HIDPP,
+        call(0x1F20, 1),
+        "power-off timer",
+        [
+            real(solaar!(
+                "docs/devices/Logitech%20G933%20Gaming%20Wireless%20Headset%200A5B.txt#L40"
+            )),
+            real(g933!("notes.txt#L206-L209")),
+        ],
+    ),
+    change(
+        HIDPP,
+        call(0x1F20, 2),
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            real(solaar!(
+                "lib/logitech_receiver/settings_templates.py#L1619-L1629"
+            )),
+            real(g933!("notes.txt#L211-L214")),
+        ],
+    ),
+    read(
+        VOID,
+        0xC964,
+        "status",
+        [
+            real(linux!("hid-corsair-void.c#L488-L503")),
+            real(hc!("corsair_void_rich.hpp#L79-L97")),
+        ],
+    ),
+    read(
+        CLOUD_TWO,
+        0x02,
+        "battery",
+        [
+            real(hyper!("cloud_ii_wireless_dts.rs#L70-L73")),
+            real(hc!("hyperx_cloud_2_wireless.hpp#L106-L113")),
+        ],
+    ),
+    read(
+        CLOUD_TWO,
+        0x03,
+        "charging",
+        [
+            real(hyper!("cloud_ii_wireless_dts.rs#L64-L67")),
+            real(hc!("hyperx_cloud_2_wireless.hpp#L106-L113")),
+        ],
+    ),
+    read(
+        CLOUD_TWO,
+        0x07,
+        "power-off timer",
+        [
+            real(hyper!("cloud_ii_wireless_dts.rs#L83-L86")),
+            told(hc!("hyperx_cloud_2_wireless.hpp#L42-L43")),
+        ],
+    ),
+    change(
+        CLOUD_TWO,
+        0x22,
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            real(hyper!("cloud_ii_wireless_dts.rs#L76-L80")),
+            real(hc!("hyperx_cloud_2_wireless.hpp#L126-L128")),
+        ],
+    ),
+    read(
+        CLOUD_THREE,
+        0x02,
+        "connection",
+        [
+            real(hc!("hyperx_cloud_3s_wireless.hpp#L125-L130")),
+            real(hyper!("cloud_iii_s_wireless.rs#L229-L232")),
+        ],
+    ),
+    read(
+        CLOUD_THREE,
+        0x06,
+        "battery",
+        [
+            real(hc!("hyperx_cloud_3s_wireless.hpp#L133-L138")),
+            real(hyper!("cloud_iii_s_wireless.rs#L139-L142")),
+        ],
+    ),
+    read(
+        CLOUD_THREE,
+        0x48,
+        "charging",
+        [
+            real(hc!("hyperx_cloud_3s_wireless.hpp#L143-L146")),
+            real(hyper!("cloud_iii_s_wireless.rs#L133-L136")),
+        ],
+    ),
+    change(
+        CLOUD_THREE,
+        0x0D,
+        "sidetone",
+        (0, 1),
+        [
+            real(hc!("hyperx_cloud_3s_wireless.hpp#L157-L160")),
+            real(hyper!("cloud_iii_s_wireless.rs#L199-L204")),
+        ],
+    ),
+];
+
+/// Commands we know and must never send.
+pub static NEVER_SENT: &[NeverSent] = &[
+    NeverSent {
+        families: NOVA,
+        command: 0xFD,
+        name: "factory reset",
+        why: "it wipes every setting",
+    },
+    NeverSent {
+        families: NOVA,
+        command: 0x03,
+        name: "pairing mode",
+        why: "it drops the headset's connection",
+    },
+    NeverSent {
+        families: NOVA,
+        command: 0x3A,
+        name: "volume limiter",
+        why: "it is a hearing protection setting",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x00C0, 0),
+        name: "firmware update control",
+        why: "it can make the headset unusable",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x00C1, 0),
+        name: "firmware update control, unsigned",
+        why: "it can make the headset unusable",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x00C2, 0),
+        name: "firmware update control, signed",
+        why: "it can make the headset unusable",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x00C3, 0),
+        name: "firmware update control, new",
+        why: "it can make the headset unusable",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x00D0, 0),
+        name: "firmware update",
+        why: "it can make the headset unusable",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x1802, 0),
+        name: "device reset",
+        why: "it resets the headset",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x1805, 0),
+        name: "out-of-box state",
+        why: "it resets the headset to how it was sold",
+    },
+    NeverSent {
+        families: HIDPP,
+        command: call(0x1E00, 0),
+        name: "hidden features",
+        why: "it opens the maker's test commands",
+    },
+    NeverSent {
+        families: VOID,
+        command: 0xCA02,
+        name: "alert sound",
+        why: "it plays a sound in the ear",
+    },
+    NeverSent {
+        families: VOID,
+        command: 0xC801,
+        name: "software mode",
+        why: "it switches off the mute button and the microphone light",
+    },
+    NeverSent {
+        families: VOID,
+        command: 0xCB01,
+        name: "light driver registers",
+        why: "it writes straight to a chip",
+    },
+    NeverSent {
+        families: VOID,
+        command: 0xFF0B,
+        name: "sidetone",
+        why: "the sources disagree on its bytes",
+    },
+    NeverSent {
+        families: CLOUD_TWO,
+        command: 0x01,
+        name: "connection",
+        why: "it resets the headset's state and can unmute the microphone",
+    },
+    NeverSent {
+        families: CLOUD_TWO,
+        command: 0x20,
+        name: "microphone mute",
+        why: "the headset's own button decides that",
+    },
+    NeverSent {
+        families: CLOUD_THREE,
+        command: 0x01,
+        name: "microphone mute",
+        why: "the headset's own button decides that",
+    },
+];
+
+/// Why the guard refused a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum Refusal {
+    /// The command is on [`NEVER_SENT`].
+    #[error("{0} is never sent")]
+    NeverSent(&'static str),
+    /// The model does not take the request here.
+    #[error("{0}")]
+    NotOnModel(&'static str),
+    /// The command is not on [`SENT`] for this family.
+    #[error("command {0:#x} is not one this app sends")]
+    NotListed(u32),
+    /// The value is outside the known range, or bytes follow that this app does not send.
+    #[error("the value of command {0:#x} is not one this app sends")]
+    Value(u32),
+}
+
+const NO_QUESTION: &str = "this headset has no such question";
+
+/// The report of a request, if this model may be sent it. `feature` is the HID++ feature the request
+/// belongs to, as this headset answered for [`Request::FindFeature`].
+///
+/// # Errors
+/// [`Refusal`] for anything that is not a request we send to this model.
+pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Result<Frame, Refusal> {
+    use super::models::Offer;
+    let offered = match request {
+        Request::Sidetone | Request::SetSidetone(_) => model.sidetone,
+        Request::PowerOff | Request::SetPowerOff(_) => model.power_off,
+        Request::Save if !model.sidetone.is_change() => model.power_off,
+        Request::Save
+        | Request::Status
+        | Request::Charging
+        | Request::Connection
+        | Request::FindFeature(_) => Offer::Change,
+    };
+    if let Offer::No(why) = offered {
+        return Err(Refusal::NotOnModel(why));
+    }
+    if let Request::SetSidetone(level) = request
+        && level > model.sidetone_max
+    {
+        return Err(Refusal::Value(0));
+    }
+    let bytes = match model.family {
+        Family::NovaPercent | Family::NovaSteps => nova(request),
+        Family::HidPp => hidpp(request, feature),
+        Family::CorsairVoid => match request {
+            Request::Status => Some(vec![0xC9, 0x64]),
+            Request::Charging
+            | Request::Connection
+            | Request::Sidetone
+            | Request::SetSidetone(_)
+            | Request::PowerOff
+            | Request::SetPowerOff(_)
+            | Request::Save
+            | Request::FindFeature(_) => None,
+        },
+        Family::CloudTwo => cloud_two(request),
+        Family::CloudThreeS => cloud_three(request),
+    }
+    .ok_or(Refusal::NotOnModel(NO_QUESTION))?;
+    check(model.family, &bytes, feature)?;
+    Ok(Frame { bytes })
+}
+
+fn nova(request: Request) -> Option<Vec<u8>> {
+    Some(match request {
+        Request::Status => vec![0, 0xB0],
+        Request::Sidetone => vec![0, 0x20],
+        Request::SetSidetone(level) => vec![0, 0x39, level],
+        Request::PowerOff => vec![0, 0xA0],
+        Request::SetPowerOff(minutes) => vec![0, 0xA3, minutes],
+        Request::Save => vec![0, 0x09],
+        Request::Charging | Request::Connection | Request::FindFeature(_) => return None,
+    })
+}
+
+fn hidpp(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
+    let call = |id: u16, function: u8, argument: Option<u8>| {
+        let found = feature.filter(|f| f.id == id && f.index != 0)?;
+        let mut bytes = vec![0x11, 0xFF, found.index, (function << 4) | SOFTWARE_ID];
+        bytes.extend(argument);
+        Some(bytes)
+    };
+    match request {
+        Request::Status => call(FEATURE_ADC, 0, None),
+        Request::PowerOff => call(FEATURE_ADC, 1, None),
+        Request::SetPowerOff(minutes) => call(FEATURE_ADC, 2, Some(minutes)),
+        Request::Sidetone => call(FEATURE_SIDETONE, 0, None),
+        Request::SetSidetone(level) => call(FEATURE_SIDETONE, 1, Some(level)),
+        Request::FindFeature(id) => {
+            let [high, low] = id.to_be_bytes();
+            Some(vec![0x11, 0xFF, 0, SOFTWARE_ID, high, low])
+        }
+        Request::Charging | Request::Connection | Request::Save => None,
+    }
+}
+
+fn cloud_two(request: Request) -> Option<Vec<u8>> {
+    let ask = |command| Some(vec![0x06, 0xFF, 0xBB, command]);
+    match request {
+        Request::Status => ask(0x02),
+        Request::Charging => ask(0x03),
+        Request::PowerOff => ask(0x07),
+        Request::SetPowerOff(minutes) => Some(vec![0x06, 0xFF, 0xBB, 0x22, minutes]),
+        Request::Connection
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
+    }
+}
+
+fn cloud_three(request: Request) -> Option<Vec<u8>> {
+    let ask = |command| Some(vec![0x0C, 0x02, 0x03, 0x01, 0x00, command]);
+    match request {
+        Request::Status => ask(0x06),
+        Request::Charging => ask(0x48),
+        Request::Connection => ask(0x02),
+        Request::SetSidetone(on) => Some(vec![0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D, on]),
+        // The setting is confirmed by the report the headset sends when it changes.
+        Request::Sidetone
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
+    }
+}
+
+/// The command in finished bytes, and the bytes after it. `SteelSeries` and `HyperX`: the command byte.
+/// Corsair: the first two bytes. HID++: the feature id and, in the last two hex digits, the function.
+fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
+    match (family, bytes) {
+        (Family::NovaPercent | Family::NovaSteps, [0, command, rest @ ..])
+        | (Family::CloudTwo, [0x06, 0xFF, 0xBB, command, rest @ ..])
+        | (Family::CloudThreeS, [0x0C, 0x02, 0x03, 0 | 1, 0, command, rest @ ..]) => {
+            Some((u32::from(*command), rest))
+        }
+        (Family::CorsairVoid, [first, second, rest @ ..]) => {
+            Some((u32::from(u16::from_be_bytes([*first, *second])), rest))
+        }
+        (Family::HidPp, [0x11, 0xFF, 0, SOFTWARE_ID, rest @ ..]) => Some((0, rest)),
+        (Family::HidPp, [0x11, 0xFF, index, function, rest @ ..]) => {
+            let found = feature.filter(|f| f.index == *index)?;
+            Some(((u32::from(found.id) << 8) | u32::from(function >> 4), rest))
+        }
+        _ => None,
+    }
+}
+
+/// The last look at the finished bytes.
+fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), Refusal> {
+    let (command, rest) = command_of(family, bytes, feature).ok_or(Refusal::NotListed(u32::MAX))?;
+    // A question about a feature counts as the feature: not even its place is asked for.
+    let asked = match (family, command, rest) {
+        (Family::HidPp, 0, [high, low]) => u32::from(u16::from_be_bytes([*high, *low])) << 8,
+        _ => command,
+    };
+    let denied = |c: u32| {
+        NEVER_SENT
+            .iter()
+            .find(|n| n.families.contains(&family) && n.command == c)
+    };
+    if let Some(never) = denied(command).or_else(|| denied(asked)).or_else(|| {
+        (family == Family::HidPp)
+            .then(|| denied(asked & !0xFF))
+            .flatten()
+    }) {
+        return Err(Refusal::NeverSent(never.name));
+    }
+    let sent = SENT
+        .iter()
+        .find(|s| s.families.contains(&family) && s.command == command)
+        .ok_or(Refusal::NotListed(command))?;
+    if family == Family::HidPp && command == 0 {
+        // Only the two features we use may be looked for.
+        return match asked >> 8 {
+            0x8300 | 0x1F20 => Ok(()),
+            _ => Err(Refusal::NotListed(asked)),
+        };
+    }
+    let fits = match (sent.values, rest) {
+        (None, []) => true,
+        (Some((low, high)), [value]) => (low..=high).contains(value),
+        _ => false,
+    };
+    fits.then_some(()).ok_or(Refusal::Value(command))
+}
+
+#[cfg(test)]
+mod tests;

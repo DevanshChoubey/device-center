@@ -10,6 +10,7 @@ pub mod edifier;
 pub mod gaia;
 pub mod galaxy;
 pub mod gfps;
+pub mod headsets;
 pub mod hint;
 pub mod huawei;
 pub mod jabra;
