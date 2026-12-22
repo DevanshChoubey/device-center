@@ -17,7 +17,7 @@ use dc_core::{
     Battery, Brand, Clock, DeviceId, Freshness, Part, Percent, ReadError, Reading, Timestamp,
     WriteState,
 };
-use dc_protocol::model::OPPO_UUID;
+use dc_protocol::model::{OPPO_UUID, Uuid128};
 use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_transport::{
     BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
@@ -45,6 +45,7 @@ mod paced;
 mod parts;
 mod reads;
 mod realme;
+mod shared;
 mod sound;
 mod unconfirmed;
 mod writes;
@@ -502,7 +503,7 @@ pub(super) struct Harness {
 }
 
 pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
-    start_from(text, disconnect_ms, None).await
+    start_from(text, disconnect_ms, None, OPPO_UUID).await
 }
 
 /// A later link of the same device: the session starts on the snapshot an earlier link left.
@@ -512,19 +513,20 @@ pub(super) fn start_after(
     text: &str,
     disconnect_ms: Option<u64>,
 ) -> Pin<Box<dyn Future<Output = Harness> + '_>> {
-    Box::pin(start_from(text, disconnect_ms, Some(earlier)))
+    Box::pin(start_from(text, disconnect_ms, Some(earlier), OPPO_UUID))
 }
 
 async fn start_from(
     text: &str,
     disconnect_ms: Option<u64>,
     earlier: Option<DeviceSnapshot>,
+    service: Uuid128,
 ) -> Harness {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Studio Cans".to_owned()),
         modalias: None,
-        uuids: vec![OPPO_UUID],
+        uuids: vec![service],
         connected: true,
         identity_known: true,
     };
@@ -537,7 +539,7 @@ async fn start_from(
         Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
     }));
     let link = transport
-        .open(ADDR, LinkProfile::Rfcomm { service: OPPO_UUID })
+        .open(ADDR, LinkProfile::Rfcomm { service })
         .await
         .unwrap();
     // seeded as the manager seeds an OPPO-family device before its first link
@@ -553,7 +555,7 @@ async fn start_from(
     });
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    let task = tokio::spawn(run_oppo(link, clock, state_tx, rx));
+    let task = tokio::spawn(run_oppo(link, service, clock, state_tx, rx));
     Harness {
         transport,
         state,

@@ -300,7 +300,7 @@ impl SessionKind {
             }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
             Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
-            Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
+            Self::Oppo { profile } => run_oppo(link, *profile, clock, state, commands).await,
             Self::Cambridge => run_cambridge(link, clock, state, commands).await,
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,

@@ -26,8 +26,9 @@ use crate::wire::Source;
 mod lists;
 
 pub use lists::{
-    ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES,
-    INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL, SENT, SWITCHES,
+    ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GAME_SHORT_BITMAP, GESTURE_WRITES,
+    HEARING_WRITES, INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL,
+    SENT, SWITCHES,
 };
 
 /// A command we send.
@@ -546,9 +547,11 @@ pub fn write_off_on_link(
     }
     match row.feature {
         // `06` is the source's id where `0x0423` is absent; both readings of the bit must agree. An
-        // answer with no byte for either bit says nothing about it: not read, never clear.
+        // answer with no byte for either bit says nothing about it: not read, never clear, except on
+        // the models of `GAME_SHORT_BITMAP`.
         Feature::GameMode => {
-            if !caps.covers(GAME_SOUND) || !caps.covers(GAME_SOUND_DISPUTED) {
+            let reached = caps.covers(GAME_SOUND) && caps.covers(GAME_SOUND_DISPUTED);
+            if !reached && !GAME_SHORT_BITMAP.contains(&model.product_id) {
                 Some(CAPS_NOT_READ)
             } else {
                 (caps.has_bit(GAME_SOUND) || caps.has_bit(GAME_SOUND_DISPUTED))
