@@ -733,11 +733,13 @@ with G129).** Lines not listed reuse approved wording.
   model whose cycle cannot be changed (the Buds3 Pro) keeps the line "… Device Center shows it but does not offer it yet."
   (approved with G127).
 
-**5. The noise control cycle of the Buds4 and Buds4 Pro (G147, 2026-12-22, for the coordinator's review).** The approved group and
+**5. The noise control cycle of the Buds4 and Buds4 Pro (G147, approved 2026-12-22 by the coordinator, under the owner's delegation).** The approved group and
 its chips, with a fourth chip, "Adaptive". These models take no fewer than two modes for each earbud, so where two are left their
 chips are off and the row says why, instead of the refusal under the group that the other models have. Scenes: `galaxy-cycle`,
 `-two`, `-wait`, `-failed`, `-stale`. New copy: "At least two modes must stay on."; "Touch and hold steps through the modes you
 tick. Each earbud needs at least two."
+These scenes review the cycle group only: the rows above it are drawn as on the Buds Pro. In the app they follow the model, so the
+Buds4 and Buds4 Pro have no working double tap switch, and the Buds4 Pro no touch lock.
 
 ## The page kit for the other brands (2026-12-21, for the coordinator's review)
 
@@ -931,7 +933,7 @@ reads on a Pixel Buds Pro, Pro 2 and 2a:
 - **Sound:** Balance (steps of 5), Mono audio, Conversation detection, Case alerts, Case return sound, and Volume notifications,
   which is only shown on every model.
 - **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures.
-- **Press-and-hold modes** (G147, 2026-12-22, for the coordinator's review): on a Pro 2 a group of its own with a switch for each
+- **Press-and-hold modes** (G147, approved 2026-12-22 by the coordinator, under the owner's delegation): on a Pro 2 a group of its own with a switch for each
   mode, as the buds take the change there. The buds need two modes: the last two that are on cannot be turned off, and say why. On the
   other models, and without a value, it stays one row under Controls that only shows them. Scenes: `pixel`, `pixel-modes-two`,
   `-wait`, `-failed`. New copy: "Noise control off" (a switch named "Off" that is on would say two things); "At least two modes must
