@@ -278,6 +278,7 @@ pub(crate) fn write_line(
             },
         ),
         WriteLine::Refused(text) => (text, true, false, Retry::None),
+        WriteLine::NotOffered(text) => (text, false, false, Retry::None),
     };
     let status = StatusLine {
         text,

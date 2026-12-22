@@ -192,6 +192,7 @@ pub(crate) fn status_of(line: &WriteLine, can_change: bool) -> Option<StatusLine
     let (text, error, spinning, retry) = match line {
         WriteLine::None => return None,
         WriteLine::Waiting(text) => (text, false, true, false),
+        WriteLine::NotOffered(text) => (text, false, false, false),
         WriteLine::NotConfirmed { text } => (text, true, false, true),
         WriteLine::Refused(text) => (text, true, false, false),
     };

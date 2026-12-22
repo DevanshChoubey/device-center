@@ -585,6 +585,9 @@ pub enum WriteLine {
     },
     /// The manager refused the request before it reached the device: its own sentence.
     Refused(String),
+    /// The model does not take a change of it: why, which is no error (`.status-line` without `.err`,
+    /// design/mock/index.html `gxLatency`).
+    NotOffered(String),
 }
 
 /// The write line of a group whose fields are `fields`. [`Field::Mode`] has none: the mode uses
@@ -634,7 +637,7 @@ fn not_offered(s: &DeviceSnapshot, g: &GalaxyReadings, fields: &[Field]) -> Opti
         .iter()
         .filter(|f| !matches!(**f, Field::Mode | Field::Eq | Field::LowLatency))
         .find_map(|f| phase(g, *f).and_then(|_| refused_text(s, *f)))
-        .map(WriteLine::Refused)
+        .map(WriteLine::NotOffered)
 }
 
 /// The refusal of a noise control cycle that would leave an earbud with no mode (mock :1266).
