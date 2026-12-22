@@ -5,7 +5,9 @@
 //! - A start is refused while an earbud is worn, and also when that is not known: no status on this
 //!   link, a stale or unreadable wear byte, or an earbud that is not connected. `GalaxyBudsClient`
 //!   only shows a warning (`FindMyBudsPageViewModel.cs:79-91`, 9896f5e).
-//! - While this session's beeping goes on, a report that an earbud is worn sends one stop.
+//! - While they may beep, also after a stop they never confirmed, one stop goes out each time an
+//!   earbud goes into an ear. A repeated report sends nothing. One put in while a stop is awaited does
+//!   not double it: one more goes out if that stop is given up and an earbud is still worn.
 //! - The session sends one stop before it closes the link, as `GalaxyBudsClient` does
 //!   (`MainWindow.axaml.cs:101-102`). A link that drops, or a process that is killed, cannot.
 //! - What was sent is in the snapshot ([`FindSound`]) and outlives the link: the next session on the
@@ -20,7 +22,8 @@
 //!
 //! No source shows an acknowledgement of a start, so one is never `Confirmed` (rule H5). The earbuds
 //! send 0xA1 themselves when they stop (`SppMessageReceiver.cs:79-80`): that confirms a stop. A
-//! start and a stop are each sent once.
+//! start is sent once, and so is each stop: another goes out only for something new, a press of Stop,
+//! an earbud put in, or the link about to close.
 
 use std::time::Duration;
 
@@ -87,6 +90,10 @@ pub(super) struct Beeping {
     stop: Option<StopWait>,
     /// Both earbuds were in the case at the last report, or when the beeping started.
     cased: bool,
+    /// Which earbuds, left and right, were worn at the last report of this link.
+    worn: [bool; 2],
+    /// An earbud went into an ear, and no stop was sent since.
+    stop_wanted: bool,
 }
 
 /// Resolves when the stop is given up; never when none is awaited.
@@ -134,6 +141,7 @@ impl Session {
                 self.answers(FindAnswers::started);
                 self.beeping.ring = Ring::Started;
                 self.beeping.cased = self.both_in_case();
+                self.beeping.stop_wanted = false;
                 let at = self.clock.now();
                 self.show_sound(|_| FindSound::Sent { at });
                 debug!("find started");
@@ -151,6 +159,8 @@ impl Session {
         drop(state);
         self.beeping.ring = Ring::left_by(left);
         self.beeping.cased = false;
+        self.beeping.worn = [false; 2];
+        self.beeping.stop_wanted = false;
     }
 
     /// The request, checked against the model and, for a start, the wear readings.
@@ -172,6 +182,7 @@ impl Session {
             return Err(stop);
         }
         self.beeping.ring = Ring::StopSent;
+        self.beeping.stop_wanted = false;
         let now = Instant::now();
         let mut replies = self.beeping.stop.take().map_or_default(|s| s.replies);
         replies.extend(reply);
@@ -233,15 +244,22 @@ impl Session {
         self.beeping.stop.as_ref().map(|s| s.due)
     }
 
-    /// The earbuds did not say in time that they stopped. Nothing is sent again.
-    pub(super) fn stop_overdue(&mut self) {
+    /// The earbuds did not say in time that they stopped. One more stop goes out only if an earbud
+    /// was put in meanwhile and is still worn.
+    pub(super) async fn stop_overdue(&mut self) -> Result<(), Stop> {
+        self.give_up_stop();
+        self.send_wanted_stop().await
+    }
+
+    /// The awaited stop was not confirmed.
+    fn give_up_stop(&mut self) {
         self.show_sound(FindSound::stop_given_up);
         self.answer_stop(WriteOutcome::NotConfirmed);
     }
 
     /// The session ends: the earbuds may go on beeping, and the snapshot says so.
     pub(super) fn leave_beeping(&mut self) {
-        self.stop_overdue();
+        self.give_up_stop();
         self.show_sound(FindSound::link_ended);
     }
 
@@ -313,20 +331,31 @@ impl Session {
         }
     }
 
-    /// Sends one stop when an earbud goes into an ear while this session makes them beep; when both
-    /// went back in the case the beeping is over.
+    /// Which earbuds, left and right, reported on this link that they are worn.
+    fn worn(&self) -> [bool; 2] {
+        let state = self.state.borrow();
+        match state.galaxy.as_ref().map(|g| FindWear::of(&g.wear)) {
+            Some(FindWear::Worn { left, right }) => [left, right],
+            Some(FindWear::Out | FindWear::NotKnown { .. }) | None => [false; 2],
+        }
+    }
+
+    /// Called after every frame: sends one stop when an earbud goes into an ear while they may beep;
+    /// when both went back in the case the beeping is over.
     pub(super) async fn stop_ringing_if_worn(&mut self) -> Result<(), Stop> {
         self.quiet_if_back_in_case();
-        if self.beeping.ring != Ring::Started {
-            return Ok(());
-        }
-        let worn = self
-            .state
-            .borrow()
-            .galaxy
-            .as_ref()
-            .is_some_and(|g| matches!(FindWear::of(&g.wear), FindWear::Worn { .. }));
-        if !worn {
+        let worn = self.worn();
+        let before = std::mem::replace(&mut self.beeping.worn, worn);
+        let went_in = worn.iter().zip(before).any(|(now, before)| *now && !before);
+        self.beeping.stop_wanted = self.beeping.ring != Ring::Quiet
+            && worn.contains(&true)
+            && (went_in || self.beeping.stop_wanted);
+        self.send_wanted_stop().await
+    }
+
+    /// Sends the stop an earbud that went in asks for, unless one is awaited already.
+    async fn send_wanted_stop(&mut self) -> Result<(), Stop> {
+        if !self.beeping.stop_wanted || self.beeping.stop.is_some() {
             return Ok(());
         }
         debug!("an earbud is worn: stopping the beeping");
