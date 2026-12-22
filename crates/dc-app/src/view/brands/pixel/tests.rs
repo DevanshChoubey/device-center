@@ -194,6 +194,7 @@ fn every_reading_has_its_row() {
             "Sound",
             "Equalizer",
             "Controls",
+            "Press-and-hold modes",
             "Connection"
         ]
     );
@@ -256,11 +257,6 @@ fn every_reading_has_its_row() {
                 Some("On")
             ),
             ("Last saved equalizer", None, Some("+2 +1 0 +1 0 dB")),
-            (
-                "Press-and-hold modes",
-                Some("This page only shows the modes. Change them with the dcx command-line tool."),
-                Some("Transparency, Noise cancelling, Adaptive")
-            ),
         ]
     );
     let switches: Vec<&str> = rows
@@ -284,12 +280,123 @@ fn every_reading_has_its_row() {
             "In-ear detection",
             "Touch controls",
             "Head gestures",
+            "Noise control off",
+            "Transparency",
+            "Noise cancelling",
+            "Adaptive",
             "Multipoint"
         ]
     );
     assert_eq!(
         switch(&rows, "Head gestures").write(),
         Some(set(PixelSetting::Switch(PixelSwitch::HeadGestures, true)))
+    );
+}
+
+fn hold(active: bool, off: bool, aware: bool, adaptive: bool) -> GestureLoop {
+    GestureLoop {
+        active,
+        off,
+        aware,
+        adaptive,
+    }
+}
+
+/// The page's rows while press and hold goes through `modes`.
+fn hold_rows(modes: Reading<WriteState<GestureLoop>>) -> Vec<Row> {
+    let mut p = readings();
+    p.hold_modes = modes;
+    rows(p)
+}
+
+const HOLD_TITLES: [&str; 4] = [
+    "Noise control off",
+    "Transparency",
+    "Noise cancelling",
+    "Adaptive",
+];
+
+// Scenes `pixel`, `pixel-modes-two`. provenance: derived-doc: at least two flags are on
+// (docs/pixel-id-audit.md, setting 12). The buds take the whole set, so each switch sends the three
+// others as the buds hold them.
+#[test]
+fn a_press_and_hold_mode_changes_alone_and_two_stay_on() {
+    let three = hold_rows(held(hold(true, false, true, true)));
+    for (title, on, next) in [
+        ("Noise control off", false, hold(true, true, true, true)),
+        ("Transparency", true, hold(true, false, false, true)),
+        ("Noise cancelling", true, hold(false, false, true, true)),
+        ("Adaptive", true, hold(true, false, true, false)),
+    ] {
+        let row = switch(&three, title);
+        assert_eq!((row.on, row.enabled), (on, true), "{title}");
+        assert_eq!(row.write(), Some(set(PixelSetting::HoldModes(next))));
+    }
+    assert_eq!(
+        switch(&three, "Adaptive").sub.as_deref(),
+        Some("When this is off, Noise control offers Adaptive only while it is in use.")
+    );
+
+    let two = hold_rows(held(hold(true, false, true, false)));
+    for title in HOLD_TITLES {
+        let row = switch(&two, title);
+        assert_eq!(row.enabled, !row.on, "{title}");
+        assert_eq!(row.write().is_some(), !row.on, "{title}");
+        if row.on {
+            assert_eq!(row.sub.as_deref(), Some("At least two modes must stay on."));
+        }
+    }
+}
+
+// Scenes `pixel-modes-wait`, `pixel-modes-failed` (rule A5): the write speaks on its own mode's row.
+#[test]
+fn a_press_and_hold_mode_waits_for_the_buds() {
+    let (want, was) = (hold(true, true, true, true), hold(true, false, true, true));
+    let waiting = hold_rows(pending(want, was));
+    for title in HOLD_TITLES {
+        let row = switch(&waiting, title);
+        let own = title == "Noise control off";
+        assert!(!row.enabled, "{title}: one write at a time");
+        assert_eq!(row.pending, own, "{title}");
+        assert_eq!(row.on, !own, "{title}: as confirmed");
+        assert_eq!(row.line != WriteLine::None, own, "{title}");
+    }
+
+    let not_confirmed = hold_rows(failed(want, was));
+    let row = switch(&not_confirmed, "Noise control off");
+    assert_eq!(
+        row.line,
+        WriteLine::NotConfirmed {
+            text: "Pocket Buds did not confirm the change. Still off.".to_owned()
+        }
+    );
+    assert_eq!(row.retry, Some(set(PixelSetting::HoldModes(want))));
+    assert!(!row.on);
+}
+
+// provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": setting 12 is written on a Pro 2
+// only. Without a value there is no switch either.
+#[test]
+fn press_and_hold_modes_have_switches_only_where_they_change() {
+    for name in ["Pixel Buds Pro", "Pixel Buds 2a", "Pixel Buds"] {
+        let (groups, _) = groups_with(&model(name, readings()), &Writes::new());
+        let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
+        assert_eq!(
+            named(&rows, "Press-and-hold modes").and_then(|v| v.2),
+            Some("Transparency, Noise cancelling, Adaptive"),
+            "{name}"
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|r| matches!(r, Row::Switch(s) if HOLD_TITLES.contains(&s.title.as_str()))),
+            "{name}"
+        );
+    }
+    let unread = hold_rows(Reading::Error(ReadError::NoReply));
+    assert_eq!(
+        named(&unread, "Press-and-hold modes").map(|v| v.2),
+        Some(None)
     );
 }
 

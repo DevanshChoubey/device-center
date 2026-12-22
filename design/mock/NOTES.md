@@ -723,8 +723,15 @@ with G129).** Lines not listed reuse approved wording.
   Samsung devices only; nobody has checked it on a computer. (Built as drawn: "Low latency", with the footnote.)
 - Find while one earbud is in the case, or both: allowed as drawn; not checked what the earbuds do.
 - "Disconnect" stays available while the sound plays: Device Center sends the stop first, then disconnects.
-- Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here. Until it is, the
-  cycle row keeps its line "… Device Center shows it but does not offer it yet." (approved with G127).
+- Adaptive in the tray's quick buttons is not decided here. The touch and hold cycle of the Buds4 and Buds4 Pro has it (5, below); a
+  model whose cycle cannot be changed (the Buds3 Pro) keeps the line "… Device Center shows it but does not offer it yet."
+  (approved with G127).
+
+**5. The noise control cycle of the Buds4 and Buds4 Pro (G147, 2026-12-22, for the coordinator's review).** The approved group and
+its chips, with a fourth chip, "Adaptive". These models take no fewer than two modes for each earbud, so where two are left their
+chips are off and the row says why, instead of the refusal under the group that the other models have. Scenes: `galaxy-cycle`,
+`-two`, `-wait`, `-failed`, `-stale`. New copy: "At least two modes must stay on."; "Touch and hold steps through the modes you
+tick. Each earbud needs at least two."
 
 ## The page kit for the other brands (2026-12-21, for the coordinator's review)
 
@@ -916,8 +923,14 @@ available right now; the buds may have to be worn".
 reads on a Pixel Buds Pro, Pro 2 and 2a:
 - **Sound:** Balance (steps of 5), Mono audio, Conversation detection, Case alerts, Case return sound, and Volume notifications,
   which is only shown on every model.
-- **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures, and Press-and-hold modes as a value:
-  the kit has no row to choose several, and at least two are needed.
+- **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures.
+- **Press-and-hold modes** (G147, 2026-12-22, for the coordinator's review): on a Pro 2 a group of its own with a switch for each
+  mode, as the buds take the change there. The buds need two modes: the last two that are on cannot be turned off, and say why. On the
+  other models, and without a value, it stays one row under Controls that only shows them. Scenes: `pixel`, `pixel-modes-two`,
+  `-wait`, `-failed`. New copy: "Noise control off" (a switch named "Off" that is on would say two things); "At least two modes must
+  stay on."; "Press and hold, when set to Noise control, steps through the modes that are on."; "When this is off, Noise control
+  offers Adaptive only while it is in use." (the buds do not report their modes, so the app knows Adaptive from this list or from the
+  mode in use).
 - **Connection:** Multipoint, with the Nothing page's lines.
 - A setting that is never changed on a model is a value with dc-api's reason. Where most settings are only shown for lack of proof (a
   2a), the page's footnote says it once and those rows have no line; with old values or no link the rows keep it. On a model the app cannot tell, one line under "Other
@@ -926,7 +939,7 @@ reads on a Pixel Buds Pro, Pro 2 and 2a:
 Scenes: `pixel` (a Pro 2), `-quiet` (a Pro), `-shown` (a 2a), `-unknown`, `-multi-off`, `-multi-failed`, `-hold-wait`,
 `-balance-wait`. New copy: the row titles above; "Press and hold, left"; "Press and hold, right"; "Middle"; "30 to the left";
 "Voice assistant"; "The same sound in both earbuds"; "Pauses and lets sound in when you speak"; "When an earbud goes back in the
-case"; "Nod or shake your head to answer"; "This page only shows the modes. Change them with the dcx command-line tool."; "This
+case"; "Nod or shake your head to answer"; "This
 notice protects your hearing, so Device Center only shows it."; "Not confirmed on this model yet, so Device Center only shows it.";
 "Device Center only shows the settings without a control on this model. Change them in the Pixel Buds app."; "This app could not tell which Pixel Buds model this is, and models differ here."; "Not read: this app could not
 tell which Pixel Buds model this is, and models differ here."
