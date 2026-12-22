@@ -54,7 +54,7 @@ A code this version does not know is `{"unknown": <code>}`.
 
 ## Batteries
 
-`dcx batteries --json` prints `{"format": 1, "devices": [...]}`: the devices this app runs over Bluetooth, then
+`dcx batteries --json` prints `{"format": 1, "devices": [...], "system": {"state": "listed"}}`: the devices this app runs over Bluetooth, then
 the other wireless devices (mouse, keyboard, headset, game controller) that the system or a headset's own
 dongle reports. A device this app runs is not listed a second time.
 
@@ -77,7 +77,19 @@ The `value` of a battery has **either** `percent` (0 to 100) **or** `level`, and
 percentage, and none should be made up from it. A battery whose level is not known is an `error`
 (`not-reported`), never 0.
 
-An empty list with no message on stderr means there is no such device. When the other devices cannot be read
+`system` beside `devices` says whether the system's list of other devices could be read: `state`, and a `message` for people
+unless the list is complete. It is left out with `--replay`. States can be added; take one you do not know as "not complete".
+
+| `state` | Meaning |
+| --- | --- |
+| `listed` | It was read. No other devices in `devices` means there are none |
+| `not-read-yet` | The first answer is not there yet (`--watch`) |
+| `without-service` | The system's battery service (UPower) is missing. The kernel's list is used, and some Bluetooth devices may be missing |
+| `service-missing` | The battery service is missing and there is no other list |
+| `not-answering` | The battery service did not answer. Its devices are the last known, `stale` |
+| `not-on-this-system` | Not available yet on Windows and macOS |
+
+An empty list with `state` `listed` means there is no such device. When the other devices cannot be read
 (no system service, or a system this is not available on yet: Windows and macOS), stderr says so and only this
 app's own devices are listed; without Bluetooth, only the other ones. When neither can be read, the exit code
 is 1 and nothing is printed. With `--watch`, a value that is read again unchanged from the system is not
@@ -159,7 +171,8 @@ lines):
         { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "percent": 90, "charging": false } } }
       ]
     }
-  ]
+  ],
+  "system": { "state": "listed" }
 }
 ```
 

@@ -115,7 +115,7 @@ fn an_unread_device_of_ours_has_the_level_the_system_reports() {
             (Part::Single, Some(80), false),
         ]
     );
-    let text = crate::json::batteries_without_app(&ours, &others);
+    let text = crate::json::batteries_without_app(&ours, &others, None);
     assert_eq!(
         text.matches(r#""error":"app-not-running""#).count(),
         2,

@@ -20,55 +20,11 @@ use dc_desktop::DesktopError;
 use dc_desktop::power::{self, Changed, Listed, Supplies, Via, changes};
 use dc_transport::BtAddr;
 
-use super::{Peripheral, Source, peripheral_id};
+use super::{Peripheral, Source, SystemStatus, peripheral_id};
 use crate::{DeviceSnapshot, Repaint};
 
 /// Changes come in bursts (one signal per property and battery): the list is read once after one.
 const SETTLE: Duration = Duration::from_millis(200);
-
-/// Whether the system's list can be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum SystemStatus {
-    /// The first read has not answered yet.
-    NotReadYet,
-    /// The system's battery service lists the devices.
-    Listed,
-    /// The battery service (`UPower`) is missing. The kernel's own list is used: Bluetooth devices
-    /// that only the service knows are not in it.
-    WithoutService,
-    /// The battery service is missing and there is no other list.
-    ServiceMissing,
-    /// The service is there and did not answer. The devices shown are the last ones, stale.
-    NotAnswering,
-    /// Not available on this system yet (Windows and macOS).
-    NotOnThisSystem,
-}
-
-impl SystemStatus {
-    /// What to tell the user, or `None` when the list is complete or on its way.
-    #[must_use]
-    pub fn message(self) -> Option<&'static str> {
-        match self {
-            Self::NotReadYet | Self::Listed => None,
-            Self::WithoutService => Some(
-                "The system's battery service (UPower) is not running, so some Bluetooth devices \
-                 may be missing here.",
-            ),
-            Self::ServiceMissing => Some(
-                "The batteries of other wireless devices cannot be read: the system's battery \
-                 service (UPower) is not installed or not running.",
-            ),
-            Self::NotAnswering => Some(
-                "The system's battery service (UPower) did not answer, so the batteries of other \
-                 wireless devices are not current.",
-            ),
-            Self::NotOnThisSystem => Some(
-                "The batteries of other wireless devices are not available on this system yet, \
-                 only on Linux.",
-            ),
-        }
-    }
-}
 
 /// A device the system lists, and the id a Bluetooth session of ours would have for it.
 #[derive(Clone, PartialEq, Eq)]

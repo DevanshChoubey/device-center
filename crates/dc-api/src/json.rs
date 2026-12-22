@@ -25,7 +25,9 @@ use crate::nothing::{
     NothingHosts, NothingNoise, NothingPress, NothingReadings,
 };
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
-use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Source};
+use crate::peripherals::{
+    Charge, Kind, Level, Peripheral, PeripheralBattery, Source, SystemStatus,
+};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
 use crate::sennheiser::{AntiWind, SennheiserReadings};
 use crate::soundcore::{
@@ -72,15 +74,23 @@ pub fn removed(id: DeviceId) -> String {
 }
 
 /// The batteries of every wireless device: our own (`devices`), then the others (`dcx batteries
-/// --json`). On one line.
-pub fn batteries(devices: &[DeviceSnapshot], peripherals: &[Peripheral]) -> String {
-    all_batteries(devices, peripherals, true)
+/// --json`), and whether the system's list could be read (`None` when it was not asked). On one line.
+pub fn batteries(
+    devices: &[DeviceSnapshot],
+    peripherals: &[Peripheral],
+    system: Option<SystemStatus>,
+) -> String {
+    all_batteries(devices, peripherals, system, true)
 }
 
 /// [`batteries`] while nothing reads our devices (`dcx batteries --passive` without the app): what
 /// only the app can read of a connected one is the error `app-not-running`.
-pub fn batteries_without_app(devices: &[DeviceSnapshot], peripherals: &[Peripheral]) -> String {
-    all_batteries(devices, peripherals, false)
+pub fn batteries_without_app(
+    devices: &[DeviceSnapshot],
+    peripherals: &[Peripheral],
+    system: Option<SystemStatus>,
+) -> String {
+    all_batteries(devices, peripherals, system, false)
 }
 
 /// Why a reading of a connected device is missing while the app does not run.
@@ -97,10 +107,23 @@ pub fn needs_app<T>(s: &DeviceSnapshot, r: &Reading<T>) -> bool {
     failed && s.model.is_some() && matches!(s.link, LinkState::Connected { .. })
 }
 
-fn all_batteries(devices: &[DeviceSnapshot], peripherals: &[Peripheral], app: bool) -> String {
+fn all_batteries(
+    devices: &[DeviceSnapshot],
+    peripherals: &[Peripheral],
+    system: Option<SystemStatus>,
+    app: bool,
+) -> String {
     let own = devices.iter().map(|s| own_batteries(s, app));
     let others = peripherals.iter().map(peripheral_batteries);
-    json!({ "format": FORMAT, "devices": own.chain(others).collect::<Vec<_>>() }).to_string()
+    let mut all = json!({ "format": FORMAT, "devices": own.chain(others).collect::<Vec<_>>() });
+    if let (Some(system), Some(o)) = (system, all.as_object_mut()) {
+        let mut status = json!({ "state": system.json() });
+        if let (Some(message), Some(status)) = (system.message(), status.as_object_mut()) {
+            status.insert("message".to_owned(), json!(message));
+        }
+        o.insert("system".to_owned(), status);
+    }
+    all.to_string()
 }
 
 fn own_batteries(s: &DeviceSnapshot, app: bool) -> Value {
@@ -246,6 +269,11 @@ words! {
         Mouse: "mouse", Keyboard: "keyboard", Headset: "headset",
         GameController: "game-controller", Tablet: "tablet", Stylus: "stylus",
         Speaker: "speaker", Phone: "phone", Other: "other",
+    };
+    SystemStatus {
+        NotReadYet: "not-read-yet", Listed: "listed", WithoutService: "without-service",
+        ServiceMissing: "service-missing", NotAnswering: "not-answering",
+        NotOnThisSystem: "not-on-this-system",
     };
     Source { System: "system", HeadsetDongle: "headset-dongle" };
     Level {
@@ -1323,7 +1351,7 @@ mod tests {
                 Some(false),
             ),
         ];
-        let printed = batteries(&[buds], &peripherals);
+        let printed = batteries(&[buds], &peripherals, Some(SystemStatus::Listed));
         assert!(!printed.contains('\n'));
         let sample: Value =
             serde_json::from_str(include_str!("../tests/fixtures/batteries_sample.json")).unwrap();
@@ -1335,13 +1363,30 @@ mod tests {
     #[test]
     fn a_device_without_a_reading_says_why() {
         let s = DeviceSnapshot::not_connected(DeviceId::from_bytes([1; 16]), None, None, None);
-        let v: Value = serde_json::from_str(&batteries(&[s], &[])).unwrap();
+        let v: Value = serde_json::from_str(&batteries(&[s], &[], None)).unwrap();
         assert_eq!(v["devices"][0]["parts"][0]["part"], "single");
         assert_eq!(
             v["devices"][0]["parts"][0]["reading"]["error"],
             "not-connected"
         );
         assert!(v["devices"][0].get("name").is_none());
-        assert_eq!(batteries(&[], &[]), r#"{"devices":[],"format":1}"#);
+        assert_eq!(batteries(&[], &[], None), r#"{"devices":[],"format":1}"#);
+    }
+
+    // An empty list and a list that cannot be read are told apart (rule A1).
+    #[test]
+    fn a_system_list_that_cannot_be_read_says_so() {
+        let system = |status| -> Value {
+            let text = batteries(&[], &[], Some(status));
+            serde_json::from_str::<Value>(&text).unwrap()["system"].clone()
+        };
+        let state = |status| system(status)["state"].clone();
+        assert_eq!(system(SystemStatus::Listed), json!({ "state": "listed" }));
+        assert_eq!(state(SystemStatus::ServiceMissing), "service-missing");
+        assert_eq!(state(SystemStatus::NotAnswering), "not-answering");
+        assert_eq!(state(SystemStatus::NotOnThisSystem), "not-on-this-system");
+        let partly = system(SystemStatus::WithoutService);
+        assert_eq!(partly["state"], "without-service");
+        assert!(partly["message"].as_str().unwrap().contains("UPower"));
     }
 }

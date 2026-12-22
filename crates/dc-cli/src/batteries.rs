@@ -54,14 +54,16 @@ struct Seen {
     read: bool,
     /// What keeps our devices from being listed.
     problem: Option<String>,
+    /// Whether the system's list could be read; `None` for replayed devices.
+    system: Option<SystemStatus>,
 }
 
 impl Seen {
     fn json(&self, others: &[Peripheral]) -> String {
         if self.read {
-            json::batteries(&self.own, others)
+            json::batteries(&self.own, others, self.system)
         } else {
-            json::batteries_without_app(&self.own, others)
+            json::batteries_without_app(&self.own, others, self.system)
         }
     }
 
@@ -92,6 +94,7 @@ impl Sources {
             view.beside_unread(&own)
         };
         Ok(Seen {
+            system: (!self.replayed).then(|| view.status()),
             own,
             others,
             view,
