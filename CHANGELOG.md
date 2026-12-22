@@ -20,28 +20,32 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
     shown only, and 29 models are named only.
   - vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5 and TWS 5 Hi-Fi: battery and settings; 38 other vivo and iQOO models are
     named only.
-- Every OnePlus, OPPO and realme model has its page in the app, with hearing profile, touch controls, find my earbuds,
-  custom presets and connected devices where it has them. Presets without a name are chosen by number.
+- Every OnePlus, OPPO and realme model has its page in the app, with hearing profile, touch controls and find my earbuds
+  where it has them. Custom presets and connected devices are shown. Presets without a name are chosen by number.
+- OnePlus, OPPO and realme: game mode and 3D audio can be changed in the app, on some models only once the earbuds have
+  said how they switch them.
+- OnePlus, OPPO and realme: dual connection can be changed in the app too, on the models where `dcx` changes it.
 - Bose: settings on the QuietComfort Ultra Headphones (both generations), QuietComfort Ultra Earbuds (2nd Gen), Noise
   Cancelling Headphones 700, QuietComfort 45, QuietComfort Headphones, QuietComfort Earbuds (2020) and Ultra Open
   Earbuds. `docs/devices.md` says which on each. Nine more models are recognised.
 - Sony WH-1000XM6: noise control and the ten-band equalizer can be changed. The WF-1000XM6 shows both.
 - Sony WH-1000XM4C and LinkBuds Clip: recognised, with a page that shows their settings and changes none.
-- Edifier: 13 models are read by their own rules, and ten of them can be changed (noise control, and game mode, sound mode
-  or equalizer on some). 28 more are named.
+- Edifier: 13 models are read by their own rules, and ten of them can be changed (noise control, and game mode, sound
+  mode or equalizer on some). 28 more are named.
 - Galaxy Buds: adaptive noise control (Buds3 Pro, Buds4, Buds4 Pro), equalizer presets (Buds2, Buds2 Pro, Buds3 Pro,
   Buds4, Buds4 Pro), low latency (seven models), the ambient level of the Buds2 and the noise cancelling level
   of the Buds4 Pro.
 - Galaxy Buds, Buds Live, Buds Pro, Buds2 and Buds2 Pro: find my earbuds, in the app and `dcx`. It does not start while
-  an earbud is worn or when that is not known.
-- Galaxy Buds4 and Buds4 Pro, in `dcx` only: the modes touch and hold goes through.
+  an earbud is worn or when that is not known, and a stop is sent when one goes into an ear.
+- Galaxy Buds4 and Buds4 Pro: the modes touch and hold goes through, at least two for each earbud.
 - Soundcore: equalizer of the Space A40; gaming mode, low battery prompt and power off "off" on the P30i / R50i NC;
-  the noise control mode of the Liberty 4 and Life Q30 / Q30; the Life Tune is shown.
+  the noise control mode of the Liberty 4 and Life Q30 / Q30; the Life Tune is shown. The Life Q30 and
+  Life Tune can now be recognised by their name too.
 - Nothing and CMF: gestures (Headphone (1), CMF Buds Pro 2), custom equalizer (Ear (2), CMF Buds Pro 2), names of the
   paired devices, equalizer presets of the Headphone (1) and CMF Headphone Pro, noise control of the CMF Buds 2a, and
   low latency of the Headphone (1), Ear (3), CMF Headphone Pro, CMF Buds 2 and CMF Buds 2 Plus.
-- Pixel Buds Pro, Pro 2 and 2a are named, with more settings, such as in-ear detection, touch controls and balance. They
-  can be changed on the Pro and Pro 2.
+- Pixel Buds Pro, Pro 2 and 2a are named. More settings, such as in-ear detection, touch controls, press and hold and
+  balance, can be changed on the Pro and Pro 2 and are shown on the 2a.
 - Sennheiser: more settings on the Momentum 4, and settings on the Momentum 5, HDB 630, Accentum,
   Accentum Plus and Momentum True Wireless 4.
 - Xiaomi and Redmi: seven more models take changes (noise control, equalizer preset or tap gestures).
@@ -55,7 +59,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 - Find my earbuds on Galaxy, OnePlus, OPPO and realme: a sound that may still play is stopped when you disconnect, forget
   or quit. `dcx … oppo find start` now waits for Enter and then stops the earbuds.
-- Settings that cannot be changed say why in plain words.
+- Settings that cannot be changed say why in plain words, and so does a change that is refused.
 - Bose QuietComfort Ultra Earbuds: sidetone, voice prompts and multipoint are only shown, because no source shows the
   earbuds accepting a change.
 - CMF Buds 2a: the bass level is no longer guessed. Only on or off is shown.
@@ -81,7 +85,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - AirPods and Beats: connecting failed or left them without sound, and some models never sent their first readings.
 - Galaxy Buds4 Pro: the case battery no longer disappears seconds after it was read, and charging is shown.
 - OnePlus and OPPO: the firmware read "1"; Off and Transparency of the Nord Buds 3 Pro and Buds Pro were not read; the
-  Buds Pro's list of features was dropped; the realme Buds T01 no longer name disputed presets.
+  Buds Pro's list of features was dropped; the realme Buds T01 no longer show disputed preset names.
 - OnePlus, OPPO, realme and DIZO: the About page shows the model and firmware, not a note to use `dcx`.
 - Nothing ear (1): nothing could be read. Headphone (a): a mode changed on the headset was missed.
 - Soundcore: the Space A40 on firmware 04.19 showed a tenth of its case battery; the Life Q30 on 03.50 showed nothing.
@@ -104,6 +108,8 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - AirPods 4th Gen with ANC often do not report a mode change, which then shows as "not confirmed".
 - Soundcore Space A40 on firmware 04.20 to 05.32: a low case battery level is not shown.
 - macOS: a Bose may not be recognised.
+- Find my earbuds on OnePlus, OPPO and realme: the app does not know whether they are being worn. Check before you start
+  the sound.
 
 ## 0.1.17
 

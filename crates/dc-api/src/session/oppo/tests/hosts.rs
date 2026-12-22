@@ -262,6 +262,64 @@ async fn dual_connection_is_switched_and_the_list_read_again() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// Turning it off can end this computer's own link. The earbuds acknowledge the change, then the link drops
+// before the switch read is answered: the change is not confirmed, what is kept is stale, nothing is sent
+// again, and the next link's read says what holds (rules A1, A2, A5).
+#[tokio::test(start_paused = true)]
+async fn dual_connection_that_ends_the_link_is_not_confirmed() {
+    use super::nord3::NORD3_IDS;
+    use dc_protocol::oppo::models::Feature;
+    let off = crate::oppo::OppoSetting::Switch(Feature::DualConnection, false);
+    let mut unanswered = step(0x010D, &feature_request(&NORD3_IDS), &[]);
+    unanswered.reply = None;
+    let script = nord3_with(&AIR7_PRO_BITMAP)
+        .push_step(set_at(0x0403, &[0x11, 0x00], &[0], 1000))
+        .push_step(unanswered);
+    let mut h = start(&script.text(), Some(1200)).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let rx = h.set(Setting::Oppo(off)).await;
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    let (s, transport, _) = h.ended().await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+    assert!(matches!(
+        oppo(&s).dual_connection,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: false,
+                last_confirmed: true,
+            },
+            freshness: Freshness::Stale { .. },
+        }
+    ));
+
+    let pairs: Vec<(u8, u8)> = NORD3_IDS
+        .iter()
+        .map(|id| (*id, u8::from(*id != 0x11)))
+        .collect();
+    let mut next = nord3_with(&AIR7_PRO_BITMAP);
+    next.reply(0x010D, &feature_reply(&pairs));
+    let mut h = start_after(s, &next.text(), None).await;
+    let s = h
+        .until("dual connection read again", |s| {
+            matches!(
+                oppo(s).dual_connection,
+                Reading::Value {
+                    freshness: Freshness::Snapshot { .. },
+                    ..
+                }
+            )
+        })
+        .await;
+    assert!(matches!(
+        oppo(&s).dual_connection,
+        Reading::Value {
+            value: WriteState::Confirmed(false),
+            ..
+        }
+    ));
+}
+
 // Where the switch may not be changed, nothing is sent: a bitmap without switch changes (bit 7
 // clear), no bitmap, and a row whose owner line does not name it (the Buds 4, PN-OPPO-257). The
 // earbuds' refusal (status `01`, captured for switches) is not retried and

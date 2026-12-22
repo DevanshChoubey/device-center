@@ -213,8 +213,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; changed in `dcx` only: the noise cycle; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case and charging, and the settings its status carries; changed in `dcx` only: the noise cycle; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; the noise cycle (G147) changed in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case and charging, and the settings its status carries; the noise cycle (G147) changed in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds On | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: no Samsung command is sent, and it is read over Fast Pair if it offers that |
 | Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: it uses a newer protocol |
@@ -298,7 +298,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise cancelling, Ambient Aware and TalkThru, not off, in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | TUNE BUDS | 🟡 | — | — | | | not tested on hardware by us; batteries, firmware and noise control shown in the app (G143) and `dcx`, none changed; Windows and macOS: read over Fast Pair only |
-| Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; ten more settings in both, and the modes press and hold goes through in `dcx` only |
+| Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both |
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |
 | Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; the others shown in both and not changed |
 | Earbuds | Google | any other with the Maestro service (listed as "Pixel Buds") | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` |
@@ -324,8 +324,8 @@ change that worked can show as "not confirmed" ([airpods-id-audit.md](airpods-id
 
 Notes on the Pixel Buds rows ([pixel-id-audit.md](pixel-id-audit.md)): the model comes from the product id the system
 reports. A Pro and a Pro 2 change in-ear detection, touch controls, press and hold, two devices at a time, balance,
-mono and conversation detection; a Pro 2 also the two case sounds and head gestures, and, in `dcx` only, the modes
-press and hold goes through. The volume notice protects your hearing: it is shown and never changed. The A-Series has no such service and is listed as a Fast Pair device.
+mono and conversation detection; a Pro 2 also the two case sounds, head gestures and the modes press
+and hold goes through (G147; at least two stay on). The volume notice protects your hearing: it is shown and never changed. The A-Series has no such service and is listed as a Fast Pair device.
 
 Notes on the Sony rows (only the WH-1000XM4 has been checked on hardware, on Linux; the last three
 columns of the others are empty, apart from a note on the WH-1000XM4C and LinkBuds Clip):
@@ -394,7 +394,7 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
 - **The modes touch and hold goes through (noise cycle)** are changed on the Buds Pro, Buds2, Buds2
   Pro, Buds Core, Buds4 and Buds4 Pro. On the Buds2, Buds2 Pro and Buds Core each earbud's set must have
   both off and noise cancelling, or neither: the sources give the bytes of any other set in another
-  order. The Buds4 and Buds4 Pro can have adaptive in the set, so theirs is changed in `dcx` only. The
+  order. The Buds4 and Buds4 Pro can have adaptive in the set, and keep at least two modes for each earbud. The
   Buds3 Pro shows its set and takes no change; the Buds FE, Buds3 and Buds3 FE show none.
 - **Equalizer:** `dcx set <device> eq-preset` sets the preset of the Buds2, Buds2 Pro, Buds3 Pro, Buds4
   and Buds4 Pro. On the other eight models, the Buds Pro among them, the change is turned off and
@@ -404,7 +404,8 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   low-latency`). The others have one source for it. How much delay it removes is not known.
 - **Find my earbuds**, in the app (G129) and `dcx` (`dcx set <device> find start`), makes both earbuds of a Buds,
   Buds Live, Buds Pro, Buds2 or Buds2 Pro beep. Both ask first. Neither starts it while an earbud is in an ear, not
-  connected, or not known to be out, and an earbud reported in an ear while they beep stops it. The earbuds confirm no
+  connected, or not known to be out. Each time an earbud goes into an ear while they may beep, a stop is sent, also
+  after a stop that was not confirmed. The earbuds confirm no
   start, so none is reported as confirmed. The app has Stop on every page of the device; `dcx` stays open until Enter
   or Ctrl-C stops the beeping. `find stop` is taken on every model. On the other eight the start is refused: the one two
   sources agree on also rings earbuds that are being worn, and for the Buds+ the sources may come from one another. Not
@@ -453,15 +454,18 @@ model by model, and why it is changed or only read:
   (G125). The DIZO entries carry no settings, so only their battery is read.
 - **The app and `dcx`.** "Settings in the app (G105)" means the device page has the settings: every confirmed
   model has one. Gestures, the hearing profile, custom equalizer presets (read only), find my earbuds and the dual
-  connection device list are on that page too (G142), where the model has them. Game mode and 3D audio are changed only in
-  `dcx` on the models where the earbuds' reported capabilities decide how; the page says so.
-- **Dual connection.** The app shows it read only. `dcx` switches it where the model's owner names
-  it; switching it can disconnect your other device.
+  connection device list are on that page too (G142), where the model has them. On some models game
+  mode, 3D audio and dual connection are changed, in the app and `dcx`, only once the earbuds have said on this connection how they
+  switch them; until then they are shown, with the reason.
+- **Dual connection** is changed where the model's owner names it, and only shown elsewhere. Turning it off disconnects the other
+  device; if that is this computer, the connection ends before the change is confirmed, and the next connection
+  reads what holds.
 - **Find my earbuds** asks both earbuds to play a tone: the command has no way to ring one. The app and `dcx`
   name the device, model and effect and ask before it starts; stopping asks nothing. The earbuds
   only acknowledge the start and report no ringing state, so `dcx` says they acknowledged it, not
-  that they ring; it then waits for Enter or Ctrl-C and stops them. Starting it from `dcx` needs its own connection: while Device Center runs, `dcx set …
-  oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it is an
+  that they ring; it then waits for Enter or Ctrl-C and stops them. Whether these earbuds are being worn is not
+  known to the app, so it cannot stop the sound when one goes into an ear: check first. Starting it from `dcx` needs
+  its own connection: while Device Center runs, `dcx set … oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it is an
   ordinary `dcx set`, which the running app takes like any other change.
 - **High-res audio** is read only on every model: an accepted change restarts the connection, so
   nothing on that connection could confirm it. After a 3D audio change it is read back and shown
