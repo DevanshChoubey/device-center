@@ -51,7 +51,7 @@ fn device(model: &str) -> DeviceSnapshot {
             Reading::Unsupported {
                 reason: if m.unread_noise_control() {
                     format!(
-                        "no source shows that {} reports its noise control mode",
+                        "how {} reports and changes its noise control is not confirmed",
                         m.name
                     )
                 } else {
@@ -329,7 +329,7 @@ fn a_model_whose_noise_control_is_not_read_says_so() {
         "Beats Studio 3",
         "Beats 360",
     ] {
-        let line = format!("No source shows that {model} reports its noise control mode.");
+        let line = format!("How {model} reports and changes its noise control is not confirmed.");
         let s = device(model);
         assert_eq!(
             rows(&s),

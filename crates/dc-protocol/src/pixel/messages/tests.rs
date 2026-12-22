@@ -49,7 +49,7 @@ const UNKNOWN_STREAM: &str =
 
 #[test]
 fn request_frames_match_vectors() {
-    let balanced = EqBands::new([-3, 1, 1, -1, 3]).expect("in range");
+    let whole_gains = EqBands::new([-3, 1, 1, -1, 3]).expect("in range");
     let cases: [(Request, u32, &str); 10] = [
         (
             Request::SubscribeRuntimeInfo,
@@ -92,7 +92,7 @@ fn request_frames_match_vectors() {
             "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 01 30 00 38 65 e0 bf f8 e1 7e",
         ),
         (
-            Request::WriteEq(balanced),
+            Request::WriteEq(whole_gains),
             101,
             "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 1e 22 1c 82 01 19 0d 00 00 40 c0 15 00 00 80 3f 1d 00 00 80 3f 25 00 00 80 bf 2d 00 00 40 40 30 00 38 65 94 6f 64 e2 7e",
         ),
@@ -421,20 +421,30 @@ proptest! {
 }
 
 #[test]
-fn presets_match_upstream_table() {
-    // derived-upstream: googleBudsConfig.js:64-71.
-    let table: [(EqPreset, [i8; 5]); 6] = [
-        (EqPreset::Default, [0, 0, 0, 0, 0]),
-        (EqPreset::BassBoost, [5, 3, 0, 0, 0]),
-        (EqPreset::BassReducer, [-5, -1, 0, 0, 0]),
-        (EqPreset::Balanced, [-3, 1, 1, -1, 3]),
-        (EqPreset::VocalBoost, [-1, 0, 4, 2, 0]),
-        (EqPreset::Clarity, [-2, 0, 2, 3, 5]),
+fn presets_are_the_curves_googles_app_writes() {
+    // provenance: derived-doc: read from a real Pixel Buds Pro 2 (tedsluis/opencontrolpixelbudspro2
+    // 29ca74d, PROTOCOL.md:977-988) and a real Pixel Buds Pro (nikhil-prabhu/BarBuds dd376d8,
+    // drivers/pixel_buds_pro/mod.rs:69-81), the same six curves in both. This test had BudsLink's
+    // table (googleBudsConfig.js:64-71, c7d169b), which rounds the third and fourth to whole dB:
+    // [-5, -1, 0, 0, 0] and [-3, 1, 1, -1, 3].
+    let table: [(EqPreset, [f32; 5]); 6] = [
+        (EqPreset::Default, [0.0, 0.0, 0.0, 0.0, 0.0]),
+        (EqPreset::BassBoost, [5.0, 3.0, 0.0, 0.0, 0.0]),
+        (EqPreset::BassReducer, [-5.0, -1.5, 0.0, 0.0, 0.0]),
+        (EqPreset::Balanced, [-3.5, 0.5, 1.0, -1.0, 2.5]),
+        (EqPreset::VocalBoost, [-1.0, 0.0, 4.0, 2.0, 0.0]),
+        (EqPreset::Clarity, [-2.0, 0.0, 2.0, 3.0, 5.0]),
     ];
-    for (preset, bands) in table {
-        assert_eq!(Some(preset.bands()), EqBands::new(bands), "{preset:?}");
-        assert_eq!(EqPreset::of(preset.bands()), Some(preset));
+    for (preset, gains) in table {
+        let bands = EqBands::from_bits(gains.map(f32::to_bits)).expect("in range");
+        assert_eq!(preset.bands(), bands, "{preset:?}");
+        assert_eq!(EqPreset::of(bands), Some(preset));
     }
+    // A rounded curve is not Google's preset.
+    assert_eq!(
+        EqPreset::of(EqBands::new([-3, 1, 1, -1, 3]).expect("in range")),
+        None
+    );
 }
 
 #[test]
