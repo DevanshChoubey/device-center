@@ -615,14 +615,7 @@ impl Supervisor {
             return Err(Exit::Gone);
         }
         self.may_open().await?;
-        let mut discovering = false;
-        let mut profile = self.target.kind.profile();
-        if let LinkProfile::Gatt { discover, .. } | LinkProfile::GattNamed { discover, .. } =
-            &mut profile
-        {
-            discovering = self.discovery.open();
-            *discover = discovering;
-        }
+        let (profile, discovering) = self.next_open();
         let opening = self.gate.opening().await;
         let opened = tokio::select! {
             biased;
@@ -641,6 +634,27 @@ impl Supervisor {
             debug!("device left the listing while opening");
             return Err(Exit::Gone);
         }
+        self.open_ended(opened).await
+    }
+
+    /// How the next open is made, and whether it may run LE discovery.
+    fn next_open(&mut self) -> (LinkProfile, bool) {
+        let mut discovering = false;
+        let mut profile = self.target.kind.profile();
+        if let LinkProfile::Gatt { discover, .. } | LinkProfile::GattNamed { discover, .. } =
+            &mut profile
+        {
+            discovering = self.discovery.open();
+            *discover = discovering;
+        }
+        (profile, discovering)
+    }
+
+    /// The session if the open succeeded, else what its error means for this device.
+    async fn open_ended(
+        &mut self,
+        opened: Result<dc_transport::Link, TransportError>,
+    ) -> Result<(), Exit> {
         match opened {
             Ok(link) => self.opened(link).await,
             Err(error) if self.discovery.to_come() && jbl_not_opened(&error).is_some() => {
