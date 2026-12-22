@@ -1,5 +1,5 @@
 //! The Huawei and Honor page against the approved mock (design/mock/brands/huawei.js). What each
-//! model takes is `dc_protocol::huawei::models`, whose sources are in docs/huawei-id-audit.md.
+//! model takes is the model table of the protocol crate, whose sources are in docs/huawei-id-audit.md.
 
 use dc_api::SettingsSupport;
 use dc_api::huawei::HuaweiReadings;
