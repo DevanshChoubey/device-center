@@ -686,3 +686,18 @@ async fn gfps_setting_is_not_on_sony() {
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// provenance: derived-doc, `f9 05 02 vv` is the preview mode, not on/off (mos9527@6d6296ad
+// ProtocolV1T1.hpp:837-842; Gadgetbridge@a0948ee1 SonyProtocolImplV1.java
+// `handleSpeakToChatEnabled`, which skips it). Framing computed by hand.
+#[tokio::test(start_paused = true)]
+async fn a_speak_to_chat_preview_push_leaves_the_state_alone() {
+    let push =
+        "1000 in 3e 0c 01 00 00 00 04 f9 05 02 01 12 3c\n1000 out 3e 01 00 00 00 00 00 01 3c\n";
+    let mut h = start(&format!("{INIT}{push}"), xm4(), None).await;
+    let before = settings_done(&mut h).await.speak_to_chat;
+    assert_eq!(before.value(), Some(&WriteState::Confirmed(false)));
+    h.at(2000).await;
+    assert_eq!(h.state.borrow().speak_to_chat, before);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
