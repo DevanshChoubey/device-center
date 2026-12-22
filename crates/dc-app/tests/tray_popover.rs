@@ -190,6 +190,20 @@ fn the_other_devices_lead_to_the_batteries_page() {
         h.run();
         assert_eq!(*h.state(), Some(PopClick::Batteries), "{label}");
     }
+    // The headset on a dongle has a page of its own; a mouse has none, so a click on it does nothing.
+    let id = rig::batteries::state("bat-many").others;
+    let id = id
+        .iter()
+        .find(|p| p.name.as_deref() == Some("Game Headset"));
+    for (label, asks) in [
+        ("Game Headset", id.map(|p| PopClick::Page(p.id))),
+        ("Desk Mouse", None),
+    ] {
+        *h.state_mut() = None;
+        h.get_by_label(label).click();
+        h.run();
+        assert_eq!(*h.state(), asks, "{label}");
+    }
     assert!(h.query_by_label("Battery 12%").is_some());
 }
 

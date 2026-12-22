@@ -91,6 +91,8 @@ pub enum PopClick {
     AddDevice,
     /// "All batteries", or "3 more" under the other devices.
     Batteries,
+    /// The line of another wireless device that has a page.
+    Page(DeviceId),
     /// "Open Device Center".
     Open,
     /// "Settings…".
@@ -229,7 +231,9 @@ fn other_devices(
         });
     });
     for row in &others.rows {
-        other_line(ui, row, svgs, pal);
+        if other_line(ui, row, svgs, pal) {
+            click = row.page.map(PopClick::Page);
+        }
     }
     if others.more > 0 {
         Frame::new().inner_margin(MORE_PAD).show(ui, |ui| {
@@ -254,11 +258,20 @@ fn other_devices(
     click
 }
 
-/// One device: its drawing, its name, and its batteries at the right.
-fn other_line(ui: &mut Ui, row: &BatteryRow, svgs: &mut Svgs, pal: &Palette) {
-    let (area, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), LINE_HEIGHT), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &row.name));
+/// One device: its drawing, its name, and its batteries at the right. True when it was clicked, which
+/// only one with a page can be.
+fn other_line(ui: &mut Ui, row: &BatteryRow, svgs: &mut Svgs, pal: &Palette) -> bool {
+    let (sense, kind) = if row.page.is_some() {
+        (Sense::click(), WidgetType::Button)
+    } else {
+        (Sense::hover(), WidgetType::Label)
+    };
+    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), LINE_HEIGHT), sense);
+    response.widget_info(|| WidgetInfo::labeled(kind, true, &row.name));
+    let clicked = response.clicked();
+    if row.page.is_some() {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
     let area = area.shrink2(vec2(LINE_PAD_X, 0.0));
     let icon = Rect::from_center_size(
         pos2(area.left() + LINE_ICON / 2.0, area.center().y),
@@ -273,6 +286,7 @@ fn other_line(ui: &mut Ui, row: &BatteryRow, svgs: &mut Svgs, pal: &Palette) {
     let at = pos2(left, area.center().y - name.size().y / 2.0);
     ui.painter().galley(at, name, pal.text);
     charges.paint(ui, right, pal);
+    clicked
 }
 
 /// A line of text with its own accessible name.
