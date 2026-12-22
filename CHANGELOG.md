@@ -75,6 +75,10 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - A device page no longer says "did not answer" while the app still waits for the first answer.
 - A connected device that never answers says so, and one that refuses the connection says that (Linux and Windows).
   Device Center keeps trying.
+- A connected device whose control channel cannot be opened says so. It used to say "Connecting" for good.
+- JBL and Edifier models with a Bluetooth LE control link: a dropped link is opened again without reconnecting the device (Linux).
+- Linux: a stuck Bluetooth connection can no longer block the app when its link ends, and a cancelled connection no longer
+  makes the device say "another app is using" it until the app is restarted.
 - One unreadable device no longer hides the others (Linux and Windows).
 - Linux: when the computer's own Bluetooth service holds the Fast Pair channel, it is named instead of "another app".
 - A stuck Bluetooth connection can no longer freeze the app while closing (Windows).

@@ -294,6 +294,8 @@ pub struct BluezTransport {
     profiles: Arc<Profiles>,
     /// The devices an L2CAP connect is pending to; shared by clones.
     connecting: l2cap::Pending,
+    /// The LE address each GATT device was last reached on; shared by clones.
+    last_peers: Arc<bluez_gatt::LastPeers>,
 }
 
 impl std::fmt::Debug for BluezTransport {
@@ -319,6 +321,7 @@ impl BluezTransport {
             pair_slot: std::sync::Arc::default(),
             profiles: Arc::default(),
             connecting: l2cap::Pending::default(),
+            last_peers: Arc::default(),
         })
     }
 
@@ -391,7 +394,8 @@ impl BluezTransport {
         let device = timeout_at(open_deadline(), self.connected(Address(target.classic.0)))
             .await
             .map_err(|_| TransportError::Timeout)??;
-        bluez_gatt::open(self.adapter_of(&device)?, target, &self.runtime).await
+        let adapter = self.adapter_of(&device)?;
+        bluez_gatt::open(adapter, target, &self.last_peers, &self.runtime).await
     }
 
     /// Checks the device and takes a share of the client profile for `uuid`.

@@ -43,6 +43,7 @@ use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 
+mod discovery;
 mod kind;
 mod link_change;
 mod refusal;
@@ -202,6 +203,8 @@ pub(crate) enum Control {
     NoAnswer,
     /// A whole round of attempts failed, and the device refused the last one; more follow.
     RefusedByDevice,
+    /// A whole round of attempts failed, the last one in the system; more follow.
+    NotOpened,
     /// The OS refused the open; requests are answered `NotSupported` with its reason.
     Refused(Refusal),
     /// A session runs; requests go here.
@@ -814,6 +817,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
             Control::HeldBySystem => Err(ApiError::HeldBySystem),
             Control::RefusedByDevice => Err(ApiError::ConnectionRefused),
             Control::NoAnswer => Err(ApiError::Transport(TransportError::Timeout.to_string())),
+            Control::NotOpened => Err(ApiError::Transport(
+                supervisor::CHANNEL_NOT_OPENED.to_owned(),
+            )),
             Control::Refused(refusal) => Err(ApiError::NotSupported {
                 reason: refusal.reason(),
             }),

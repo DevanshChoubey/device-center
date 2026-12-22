@@ -916,6 +916,8 @@ that no address, name or title is left).
   data (company `0x07E0`) starts with the classic address, looked for by LE discovery once per connection. If every
   reading says "no Edifier control channel found", report whether `bluetoothctl devices` lists a second Edifier
   address. Does the audio stutter while the link is being looked for?
+- With the controls working, run `bluetoothctl disconnect` with the second address: do the controls come back by themselves
+  within 20 s? The same on a JBL model, where it can take up to two minutes and the page says "Reconnecting" meanwhile.
 - Does `dcx status` show both earbuds, the case (open the lid), the firmware and noise control within 5 s?
 - Does `dcx set <id> edifier noise-control ambient` confirm within 5 s, and does the sound change? And `off` and
   `noise-cancelling`? The mode names come from Edifier's app through BudsLink and are **not verified by ear**:
