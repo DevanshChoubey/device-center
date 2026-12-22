@@ -854,5 +854,5 @@ async fn an_id_outside_the_table_shows_no_pushed_battery() {
     )];
     let h = paced(buds, NORD4, None);
     h.at(5000).await;
-    assert!(h.snapshot().battery.is_empty());
+    assert_eq!(h.snapshot().battery, Vec::new());
 }

@@ -443,13 +443,7 @@ pub(super) fn apply(
     }
     // Before the model is known only the battery can be placed: its entries name their parts.
     let Some(model) = model else {
-        if let Message::Battery(entries) = message
-            && !named_outside_the_table(s)
-        {
-            reshape(s, entries);
-            fill_battery(s, entries, freshness, reply);
-        }
-        return;
+        return battery_before_the_model(s, message, freshness, reply);
     };
     match message {
         Message::Battery(entries) => apply_battery(s, model, entries, freshness, reply),
@@ -680,6 +674,21 @@ const fn component_of(part: Part) -> Option<u8> {
         Part::Right => Some(2),
         Part::Case => Some(3),
         Part::Single => None,
+    }
+}
+
+/// The battery the earbuds send before they name their model, or without ever naming it.
+fn battery_before_the_model(
+    s: &mut DeviceSnapshot,
+    message: &Message,
+    freshness: Freshness,
+    reply: bool,
+) {
+    if let Message::Battery(entries) = message
+        && !named_outside_the_table(s)
+    {
+        reshape(s, entries);
+        fill_battery(s, entries, freshness, reply);
     }
 }
 
