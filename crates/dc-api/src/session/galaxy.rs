@@ -371,7 +371,7 @@ impl Session {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
-                () = overdue(stop_due) => self.stop_overdue(),
+                () = overdue(stop_due) => self.stop_overdue().await?,
             }
         }
     }
@@ -423,7 +423,7 @@ impl Session {
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => self.stop_or_hold(command).await?,
-                () = overdue(stop_due) => self.stop_overdue(),
+                () = overdue(stop_due) => self.stop_overdue().await?,
                 () = sleep_until(deadline) => return Ok(false),
             }
         }
