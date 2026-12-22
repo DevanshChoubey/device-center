@@ -391,7 +391,9 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         // Not a reading: what was sent to the earbuds, which the channel's state does not change.
         find: _,
         product_id: _,
+        link_switches,
     } = r;
+    link_switches.clear();
     one(hearing_profile, reason);
     one(custom_eq, reason);
     one(hosts, reason);

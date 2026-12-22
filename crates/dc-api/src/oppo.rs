@@ -13,8 +13,11 @@
 //!
 //! This module is the only place a front end imports OPPO types from (`dc_api::oppo`).
 
-use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::guard::{every_change_off, set_eq_preset, write_off};
+use dc_core::{LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::oppo::bitmap::Capabilities;
+use dc_protocol::oppo::guard::{
+    CAPS_NOT_READ, every_change_off, set_eq_preset, write_off, write_off_on_link,
+};
 use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
@@ -83,11 +86,25 @@ pub struct OppoReadings {
     /// snapshot saved before the id was kept.
     #[serde(default)]
     pub product_id: Option<u32>,
+    /// What the capabilities read on this link say about the switches that wait for them (game mode
+    /// and 3D audio, where the model's row leaves it to the link). Empty until they are read, and
+    /// again once the link ends: another link's say nothing. Read it with [`switch_refusal`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link_switches: Vec<LinkSwitch>,
     /// The find-my-earbuds sound this app started. Not a reading: the earbuds report no ringing
     /// state, so it only says what was sent and what they answered. Kept when the link ends, as
     /// they may go on ringing.
     #[serde(default)]
     pub find: FindSound,
+}
+
+/// Whether the earbuds' capabilities, read on this link, let a switch be changed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LinkSwitch {
+    /// The switch.
+    pub feature: Feature,
+    /// Why a change is refused on this link; `None` where it is sent.
+    pub refused: Option<String>,
 }
 
 /// An OPPO-family setting a front end can ask the device to change. One variant per writable
@@ -508,6 +525,52 @@ pub fn changes_switch(model: &OppoModel, feature: Feature) -> bool {
         && changes(model, OppoSetting::Switch(feature, false))
 }
 
+/// Why `feature` cannot be changed on `model` now, as a sentence without its capital and full stop,
+/// or `None` where a change is accepted. Game mode and 3D audio of the models whose row leaves them to
+/// the link follow the capabilities read on it ([`OppoReadings::link_switches`]), by the check the
+/// session makes again before it sends; every other switch is as [`changes_switch`] says. Dual
+/// connection and the hearing profile keep the answer they have with no link.
+#[must_use]
+pub fn switch_refusal(s: &DeviceSnapshot, model: &OppoModel, feature: Feature) -> Option<String> {
+    if changes_switch(model, feature) {
+        return None;
+    }
+    let linked = matches!(s.link, LinkState::Connected { .. });
+    let on_link = s
+        .oppo
+        .as_ref()
+        .filter(|_| linked)
+        .and_then(|o| o.link_switches.iter().find(|l| l.feature == feature));
+    if let Some(found) = on_link {
+        return found.refused.clone();
+    }
+    let why = [true, false]
+        .into_iter()
+        .find_map(|on| change_refusal(model, OppoSetting::Switch(feature, on)));
+    Some(why.unwrap_or(NOT_ON_MODEL).to_owned())
+}
+
+/// What `caps`, the capabilities read on a link, say about each switch of `model` that waits for
+/// them; none while they are not read.
+pub(crate) fn link_switches(model: &OppoModel, caps: Option<&Capabilities>) -> Vec<LinkSwitch> {
+    let Some(caps) = caps else {
+        return Vec::new();
+    };
+    let off = |feature, caps: Option<&Capabilities>| {
+        [true, false]
+            .into_iter()
+            .find_map(|on| write_off_on_link(model, &Request::SetFeatureSwitch(feature, on), caps))
+    };
+    [Feature::GameMode, Feature::SpatialAudio]
+        .into_iter()
+        .filter(|f| model.has(*f) && off(*f, None) == Some(CAPS_NOT_READ))
+        .map(|feature| LinkSwitch {
+            feature,
+            refused: off(feature, Some(caps)).map(str::to_owned),
+        })
+        .collect()
+}
+
 /// Whether this app changes `side`'s `gesture` on `model` to any action. `false` where it only reads
 /// it (the bitmap read on a link can still refuse it there).
 #[must_use]
@@ -544,6 +607,9 @@ pub fn reads_only(model: &OppoModel) -> bool {
     let switch = model.features.iter().any(|f| changes_switch(model, *f));
     !(noise || eq || bass || switch)
 }
+
+/// Why a switch the model does not have is not changed.
+const NOT_ON_MODEL: &str = "these earbuds do not have it";
 
 fn error<T>(why: &ReadError) -> Reading<T> {
     Reading::Error(why.clone())
@@ -661,6 +727,7 @@ impl OppoReadings {
                 },
             }),
             product_id: model.map(|m| m.product_id),
+            link_switches: Vec::new(),
             find: FindSound::Quiet,
         }
     }
@@ -687,6 +754,7 @@ impl OppoReadings {
             hosts: Reading::Unsupported { reason: no() },
             gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
+            link_switches: Vec::new(),
             find: FindSound::Quiet,
         }
     }
@@ -739,6 +807,7 @@ impl OppoReadings {
         self.hosts = hosts.make_stale(since);
         self.gestures
             .each_mut(|_, _, reading| stale(reading, since, end_writes));
+        self.link_switches.clear();
     }
 }
 

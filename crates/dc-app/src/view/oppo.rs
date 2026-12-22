@@ -260,7 +260,13 @@ fn preset_label(preset: OppoEqPreset) -> Option<&'static str> {
 /// The line of a setting this app only reads, where the mock has no words of its own for it: dc-api's
 /// reason, and where to change it.
 fn refused_line(model: &OppoModel, setting: OppoSetting, brand: &str) -> String {
-    let reason = dc_api::oppo::change_refusal(model, setting).unwrap_or("this app only reads it");
+    let reason = dc_api::oppo::change_refusal(model, setting)
+        .unwrap_or("not confirmed on this model yet, so Device Center only shows it");
+    reason_line(reason, brand)
+}
+
+/// A reason of dc-api as a line, and where to change the setting.
+fn reason_line(reason: &str, brand: &str) -> String {
     let mut letters = reason.chars();
     let first = letters.next().map(|c| c.to_ascii_uppercase());
     format!(
@@ -684,6 +690,17 @@ fn refusal<'a>(
     None
 }
 
+/// [`refusal`] as the line under a row: said in every state of the row, over a change that was not
+/// confirmed too, with no "Try again". A new request drops the refusal of the one before
+/// (`Writes::request`), so one that is there is newer than any change the reading tells of.
+fn refused_write(
+    s: &DeviceSnapshot,
+    writes: &Writes,
+    is_this: impl Fn(&OppoSetting) -> bool,
+) -> Option<(WriteLine, Option<Setting>)> {
+    refusal(s, writes, is_this).map(|e| (WriteLine::Refused(sentence(&e.to_string())), None))
+}
+
 /// What every control of the page is built with.
 struct Ctx<'a> {
     s: &'a DeviceSnapshot,
@@ -906,7 +923,8 @@ fn bass_control(
     );
     let enabled = ctx.free && can_write(s, r) && dynamic_on;
     let level = *value.shown();
-    let (line, retry) = match value {
+    let refused = refused_write(s, ctx.writes, |o| matches!(o, OppoSetting::BassLevel(_)));
+    let (line, retry) = refused.unwrap_or_else(|| match value {
         WriteState::Pending { requested, .. } => (
             WriteLine::Waiting(format!(
                 "Waiting for {name} to confirm {}\u{2026}",
@@ -923,14 +941,8 @@ fn bass_control(
             },
             enabled.then_some(Setting::Oppo(OppoSetting::BassLevel(*requested))),
         ),
-        WriteState::Confirmed(_) => (
-            refusal(s, ctx.writes, |o| matches!(o, OppoSetting::BassLevel(_)))
-                .map_or(WriteLine::None, |e| {
-                    WriteLine::Refused(sentence(&e.to_string()))
-                }),
-            None,
-        ),
-    };
+        WriteState::Confirmed(_) => (WriteLine::None, None),
+    });
     Control::Bass(BassRow {
         level,
         pending: waits(r),
@@ -1069,6 +1081,12 @@ fn noise_status(
     enabled: bool,
 ) -> (ModeStatus, Option<Setting>) {
     let name = &ctx.name;
+    // As `refused_write`: in every state of the strip.
+    if let Some(e) = refusal(ctx.s, ctx.writes, |o| {
+        matches!(o, OppoSetting::NoiseControl(_))
+    }) {
+        return (ModeStatus::Refused(sentence(&e.to_string())), None);
+    }
     match value {
         WriteState::Pending { requested, .. } => (
             ModeStatus::Line {
@@ -1094,20 +1112,13 @@ fn noise_status(
             },
             enabled.then_some(Setting::Oppo(OppoSetting::NoiseControl(*requested))),
         ),
-        WriteState::Confirmed(mode) => {
-            match refusal(ctx.s, ctx.writes, |o| {
-                matches!(o, OppoSetting::NoiseControl(_))
-            }) {
-                Some(e) => (ModeStatus::Refused(sentence(&e.to_string())), None),
-                None => (
-                    ModeStatus::Line {
-                        text: format!("{} \u{b7} confirmed by the device", noise_words(*mode)),
-                        failed: false,
-                    },
-                    None,
-                ),
-            }
-        }
+        WriteState::Confirmed(mode) => (
+            ModeStatus::Line {
+                text: format!("{} \u{b7} confirmed by the device", noise_words(*mode)),
+                failed: false,
+            },
+            None,
+        ),
     }
 }
 
@@ -1220,7 +1231,8 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         | OppoEqPreset::ClearBass
         | OppoEqPreset::Bass => None,
     };
-    let (line, retry) = match value {
+    let refused = refused_write(s, ctx.writes, |o| matches!(o, OppoSetting::EqPreset(_)));
+    let (line, retry) = refused.unwrap_or_else(|| match value {
         WriteState::Pending { .. } => (
             WriteLine::Waiting(format!("Waiting for {name} to confirm\u{2026}")),
             None,
@@ -1234,14 +1246,8 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
             },
             enabled.then_some(Setting::Oppo(OppoSetting::EqPreset(*requested))),
         ),
-        WriteState::Confirmed(_) => (
-            refusal(s, ctx.writes, |o| matches!(o, OppoSetting::EqPreset(_)))
-                .map_or(WriteLine::None, |e| {
-                    WriteLine::Refused(sentence(&e.to_string()))
-                }),
-            None,
-        ),
-    };
+        WriteState::Confirmed(_) => (WriteLine::None, None),
+    });
     Control::Eq(EqChips {
         chips,
         enabled,
@@ -1268,10 +1274,9 @@ fn switch_control(
         };
     };
     let on = *value.shown();
-    if !dc_api::oppo::changes_switch(ctx.model, feature) {
-        let line = read_only_line(feature, ctx.brand).unwrap_or_else(|| {
-            refused_line(ctx.model, OppoSetting::Switch(feature, true), ctx.brand)
-        });
+    if let Some(reason) = dc_api::oppo::switch_refusal(s, ctx.model, feature) {
+        let line =
+            read_only_line(feature, ctx.brand).unwrap_or_else(|| reason_line(&reason, ctx.brand));
         return Control::ReadOnly {
             title,
             line: Some(line),
@@ -1279,7 +1284,12 @@ fn switch_control(
         };
     }
     let enabled = ctx.free && can_write(s, r);
-    let (line, retry) = match value {
+    let refused = refused_write(
+        s,
+        ctx.writes,
+        |o| matches!(o, OppoSetting::Switch(f, _) if *f == feature),
+    );
+    let (line, retry) = refused.unwrap_or_else(|| match value {
         WriteState::Pending { .. } => (
             WriteLine::Waiting(format!("Waiting for {name} to confirm\u{2026}")),
             None,
@@ -1290,18 +1300,8 @@ fn switch_control(
             },
             enabled.then_some(Setting::Oppo(OppoSetting::Switch(feature, *requested))),
         ),
-        WriteState::Confirmed(_) => (
-            refusal(
-                s,
-                ctx.writes,
-                |o| matches!(o, OppoSetting::Switch(f, _) if *f == feature),
-            )
-            .map_or(WriteLine::None, |e| {
-                WriteLine::Refused(sentence(&e.to_string()))
-            }),
-            None,
-        ),
-    };
+        WriteState::Confirmed(_) => (WriteLine::None, None),
+    });
     Control::Switch(SwitchRow {
         feature,
         title,

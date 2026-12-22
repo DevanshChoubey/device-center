@@ -154,6 +154,8 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
     }
     restart_plain(&mut s.firmware, now);
     if let Some(o) = s.oppo.as_mut() {
+        // An earlier link's capabilities say nothing about this one's.
+        o.link_switches.clear();
         // A sound an earlier link left behind can still be stopped.
         o.find = o.find.link_ended();
         restart_write(&mut o.noise_control, now);

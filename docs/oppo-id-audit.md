@@ -204,14 +204,15 @@ Tests check the decoder against two captured answers: Buds Air 7 Pro (hakimifr/r
 Since 2026-12-17, three switches of some confirmed rows are changed only on a link
 whose command bitmap was read (section "Command bitmap") and settles which way the earbuds take them
 (`BY_LINK` in `oppo/guard/lists.rs`, `guard::write_off_on_link`). The session keeps that link's bitmap and checks it
-before any byte; `dcx set` gets the reason. The app's page has no link state, so it keeps showing these switches read
-only, with the same wording as before (no interface or mock change). The reason the guard gives where no link is at
-hand (`guard::write_off`) says that `dcx` changes game mode and 3D audio once the link's capabilities settle them
-(before 2026-12-17 it said the switch was not known at all). Neither `dcx` nor the app shows that string today.
+before any byte; `dcx set` gets the reason. The snapshot carries the same answer
+for game mode and 3D audio (`OppoReadings::link_switches`, emptied when the link ends), so since 2026-12-21 the app's page
+has the usual switch where the session accepts the change, and the guard's reason elsewhere
+(`dc_api::oppo::switch_refusal`). Before the bitmap is read, and where no link is at hand (`guard::write_off`), the reason is
+that the earbuds have not said yet how they switch it. Dual connection stays read only in the app, with its approved line.
 
 | Switch | Rows | Changed when the link's bitmap has | Refused, before any byte, with |
 | :--- | :--- | :--- | :--- |
-| Game mode `06` | `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01, T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`. Each owner line names low latency (PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148; the T01's works on Windows, not on Android) | bit 7 (`0403`), and neither bit 49 nor bit 41, both read | "the earbuds' capabilities are not read yet" (no bitmap, or one too short to hold bit 41 or 49); "the earbuds do not list switch changes" (bit 7 clear); "the earbuds' capability bit is disputed" (bit 41 or 49 set) |
+| Game mode `06` | `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01, T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`. Each owner line names low latency (PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148; the T01's works on Windows, not on Android) | bit 7 (`0403`), and neither bit 49 nor bit 41, both read | "the earbuds have not said yet how they switch it" (no bitmap, or one too short to hold bit 7, 41 or 49); "these earbuds do not list switch changes" (bit 7 clear); "not confirmed on this model yet" (bit 41 or 49 set) |
 | Dual connection `11` | `OnePlus` Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Buds Pro 4, Nord Buds 3r, Nord Buds 4, Nord Buds 4 Pro; OPPO Enco Air3 Pro, Air5, Air5 Pro, Buds3 Pro, Free2, X4; realme Buds Air6 Pro, Air8 Pro, T200, T200x, T310, T500 Pro, Wireless 3 `050812`, Air 7, Air 7 Pro, Air 8 (`DUAL_WRITES`). Each owner line names dual connection (PN-OPPO-6 to PN-OPPO-9, PN-OPPO-73, PN-OPPO-74, PN-OPPO-81, PN-OPPO-255, PN-OPPO-256, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-90, PN-OPPO-91, PN-OPPO-93, PN-OPPO-129, PN-OPPO-130, PN-OPPO-135, PN-OPPO-136, PN-OPPO-139, PN-OPPO-141, PN-OPPO-148, PN-OPPO-252 to PN-OPPO-254) | bit 7 | as above for no bitmap and bit 7; "no owner confirmation names dual connection" on every other confirmed row with the switch |
 | 3D audio `1B` | Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro. Each owner line names 3D audio (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9, PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86) | bit 7 and bit 43 (`EF03`), not bit 47 (`0422`/`012A`) | as above for no bitmap and bit 7; "switch 3D audio another way" (bit 47); "leave 3D audio to the phone" (bit 43 clear) |
 
@@ -536,8 +537,8 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   PN-OPPO-87; the newer line names find my earbuds, PN-OPPO-425, and it is left out on purpose), the T200 Lite ("every feature except find my earbuds", PN-OPPO-137), the T200x (not named; the private
   notes say both play no tone, PN-OPPO-420), the Buds 4 (names no feature, PN-OPPO-257), nor any other confirmed row:
   "no owner confirmation names find my earbuds". Unconfirmed rows only read.
-- **The link.** Sent only where the link's bitmap has bit 5 (section "Command bitmap"): with no bitmap, "the earbuds'
-  capabilities are not read yet"; with bit 5 clear, "the earbuds do not list find my earbuds". Start and stop have the
+- **The link.** Sent only where the link's bitmap has bit 5 (section "Command bitmap"): with no bitmap, "the earbuds
+  have not said yet whether they can ring"; with bit 5 clear, "these earbuds do not list find my earbuds". Start and stop have the
   same gates, so a stop is allowed wherever a start was.
 - **Confirmation (rule A4).** Starting it is a sensitive action. `DeviceManager::set` refuses a start before it reaches
   the session, and so does the control channel, which hands writes to `set`; only `DeviceManager::find_earbuds` with
@@ -901,7 +902,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 
 - **Read, never changed.** `OppoModel::is_unconfirmed` is true for exactly these rows. The guard turns every change
   of such a model off (`write_off` gives `NOT_CONFIRMED`, before any `OFF` row), and `dc-api` refuses a write with
-  "changes are not confirmed on this model yet, so this app only reads its settings" before it looks at the setting,
+  "not confirmed on this model yet, so Device Center only shows its settings" before it looks at the setting,
   so a setting the row lacks is refused with the same words and no byte goes out. Upgrading a model to confirmed is
   moving its row to a confirmed table, with an owner line. No command, switch or payload rule is added: every SET
   byte string of these rows is already a confirmed row's.

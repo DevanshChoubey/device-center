@@ -15,12 +15,11 @@ use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Reading, WriteState};
 
 use super::{
-    CONFIRMED_NOTE, Ctx, EARLIER_NOTE, READING_NOTE, drawn_model, no_value_line, refusal, stale,
-    unconfirmed,
+    CONFIRMED_NOTE, Ctx, EARLIER_NOTE, READING_NOTE, drawn_model, no_value_line, refused_write,
+    stale, unconfirmed,
 };
 use crate::view::device::{can_write, link_is_connected};
 use crate::view::galaxy::WriteLine;
-use crate::view::kit::sentence;
 use crate::view::skeleton::reading_in_flight;
 use crate::view::sony_touch::{Chip, NOT_CONNECTED, OFF_NOTE};
 use crate::view::time::Now;
@@ -388,7 +387,12 @@ fn write_line(
     enabled: bool,
 ) -> (WriteLine, Option<Setting>) {
     let name = &ctx.name;
-    match value {
+    let refused = refused_write(
+        ctx.s,
+        ctx.writes,
+        |o| matches!(o, OppoSetting::Gesture(s, g, _) if (*s, *g) == (side, gesture)),
+    );
+    refused.unwrap_or_else(|| match value {
         WriteState::Pending { .. } => (
             WriteLine::Waiting(format!("Waiting for {name} to confirm\u{2026}")),
             None,
@@ -405,18 +409,8 @@ fn write_line(
             },
             enabled.then_some(setting(side, gesture, *requested)),
         ),
-        WriteState::Confirmed(_) => (
-            refusal(
-                ctx.s,
-                ctx.writes,
-                |o| matches!(o, OppoSetting::Gesture(s, g, _) if (*s, *g) == (side, gesture)),
-            )
-            .map_or(WriteLine::None, |e| {
-                WriteLine::Refused(sentence(&e.to_string()))
-            }),
-            None,
-        ),
-    }
+        WriteState::Confirmed(_) => (WriteLine::None, None),
+    })
 }
 
 #[cfg(test)]

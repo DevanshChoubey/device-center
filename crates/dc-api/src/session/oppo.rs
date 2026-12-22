@@ -624,6 +624,7 @@ impl Session {
         let model = self.model;
         if frame.command == Request::Handshake.reply_command() {
             self.caps = Capabilities::from_reply(&frame.payload);
+            self.show_link_switches();
         }
         match decode(frame) {
             Ok(Message::ProductId { id }) => self.product_id(id),
@@ -719,6 +720,22 @@ impl Session {
         }
     }
 
+    /// Puts in the snapshot what this link's capabilities say about the model's switches. The model
+    /// is the one the product id named, here or on an earlier link; a write is checked again.
+    fn show_link_switches(&self) {
+        let Some(model) = self.model else {
+            return;
+        };
+        let now = crate::oppo::link_switches(model, self.caps.as_ref());
+        self.state.send_if_modified(|s| {
+            let Some(o) = s.oppo.as_mut().filter(|o| o.link_switches != now) else {
+                return false;
+            };
+            o.link_switches = now;
+            true
+        });
+    }
+
     /// The product id reply: the model, or an id outside the table (a speaker's is named, and like
     /// every id outside the table nothing more is asked of it).
     fn product_id(&mut self, id: u32) {
@@ -727,6 +744,7 @@ impl Session {
             self.identity = Identity::Known;
             self.model = Some(model);
             self.state.send_modify(|s| identify(s, model));
+            self.show_link_switches();
         } else {
             self.identity = Identity::NotInTable;
             self.model = None;

@@ -237,6 +237,18 @@ fn a_refusal_is_said_at_its_own_gesture() {
         WriteLine::Refused("The device is not connected; connect it and try again.".to_owned())
     );
     assert_eq!(chips_of(&p, 0, Gesture::SingleTap).line, WriteLine::None);
+    // over a change that was not confirmed too, with no "Try again"
+    let mut s = s;
+    readings(&mut s).gestures.right.single_tap =
+        not_confirmed(GestureAction::None, GestureAction::PlayPause);
+    let p = page(&s, &writes, &now()).unwrap();
+    let chips = chips_of(&p, 1, Gesture::SingleTap);
+    assert!(
+        matches!(chips.line, WriteLine::Refused(_)),
+        "{:?}",
+        chips.line
+    );
+    assert_eq!(chips.retry, None);
 }
 
 #[test]

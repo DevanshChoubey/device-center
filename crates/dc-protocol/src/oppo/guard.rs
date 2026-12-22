@@ -305,12 +305,20 @@ fn one_gesture(count: u8, entries: &[u8]) -> bool {
 /// Why no change is sent to a model no owner has confirmed ([`OppoModel::is_unconfirmed`]): it
 /// is read, never written.
 pub const NOT_CONFIRMED: &str =
-    "changes are not confirmed on this model yet, so this app only reads its settings";
+    "not confirmed on this model yet, so Device Center only shows its settings";
 
-/// Why a switch of a [`BY_LINK`] row is not changed on a link where the command bitmap was not
-/// read.
+/// Why a switch that needs the link's command bitmap is not changed where the bitmap was not read,
+/// or has no byte for the bit; also the `reason` of the [`BY_LINK`] game mode and 3D audio rows, where
+/// no link is at hand.
 pub const CAPS_NOT_READ: &str =
-    "the earbuds' capabilities are not read yet, so this app only reads it";
+    "the earbuds have not said yet how they switch it, so Device Center only shows it";
+
+/// [`CAPS_NOT_READ`] for a gesture.
+pub const GESTURES_CAPS_NOT_READ: &str = "the earbuds have not said yet whether their gestures can be changed, so Device Center only shows them";
+
+/// [`CAPS_NOT_READ`] for find my earbuds.
+pub const FIND_CAPS_NOT_READ: &str =
+    "the earbuds have not said yet whether they can ring, so Device Center does not ring them";
 
 /// Why no gesture is changed on a confirmed model that is not on [`GESTURE_WRITES`]: its owner's
 /// confirmation does not name gestures.
@@ -333,11 +341,11 @@ pub const FIND_NOT_NAMED: &str =
 
 /// Why find my earbuds is not sent where the bitmap does not list it (`0x0400`, bit 5).
 pub const NO_FIND: &str =
-    "the earbuds do not list find my earbuds in their capabilities, so this app does not ring them";
+    "these earbuds do not list find my earbuds, so Device Center does not ring them";
 
 /// Why no gesture is changed where the bitmap does not list gesture changes (`0x0401`, bit 3).
 pub const NO_GESTURE_SET: &str =
-    "the earbuds do not list gesture changes in their capabilities, so this app only reads them";
+    "these earbuds do not list gesture changes, so Device Center only shows them";
 
 /// Why game mode is not changed where a bit whose meaning the sources dispute is set (bit 41 or 49,
 /// [`super::bitmap`]): the earbuds may turn it with another switch.
@@ -346,14 +354,15 @@ pub const CAPS_DISPUTED: &str = "not confirmed on this model yet, so Device Cent
 /// Why a switch of a [`BY_LINK`] row is not changed where the bitmap does not list switch changes
 /// (`0x0403`, bit 7).
 pub const NO_SWITCH_SET: &str =
-    "the earbuds do not list switch changes in their capabilities, so this app only reads it";
+    "these earbuds do not list switch changes, so Device Center only shows it";
 
 /// Why 3D audio is not changed where the bitmap lists 3D audio by type (`0x0422`, not sent).
 pub const SPATIAL_BY_TYPE: &str =
-    "these earbuds switch 3D audio another way than this app does, so it only reads it";
+    "these earbuds switch 3D audio another way, so Device Center only shows it";
 
 /// Why 3D audio is not changed where the bitmap says the earbuds do not make the effect.
-pub const PHONE_3D: &str = "these earbuds leave 3D audio to the phone, so this app only reads it";
+pub const PHONE_3D: &str =
+    "these earbuds leave 3D audio to the phone, so Device Center only shows it";
 
 /// The frame of a request of the paced session's init: a read [`encode`] lets out, or one on
 /// [`INIT_SENT`] with the payload listed there.
@@ -490,7 +499,7 @@ pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
 /// refused with [`CAPS_NOT_READ`], [`NO_SWITCH_SET`], [`CAPS_DISPUTED`], [`SPATIAL_BY_TYPE`] or
 /// [`PHONE_3D`] where it does not; game mode also with [`CAPS_NOT_READ`] where the bitmap has no
 /// byte for bit 41 or 49. A gesture is changed only where the bitmap lists gesture changes
-/// (bit 3), else refused with [`CAPS_NOT_READ`] or [`NO_GESTURE_SET`]. The hearing profile is
+/// (bit 3), else refused with [`GESTURES_CAPS_NOT_READ`] or [`NO_GESTURE_SET`]. The hearing profile is
 /// changed only where it lists switch changes (bit 7: the source sends no command whose bit is
 /// clear, derived-private: PN-OPPO-369), else refused with [`CAPS_NOT_READ`] (no bitmap, or none
 /// that reaches bit 7) or [`NO_SWITCH_SET`]; dual connection too.
@@ -506,14 +515,14 @@ pub fn write_off_on_link(
     if let Request::Find(_) = request {
         // A handshake answer with no byte for bit 5 says nothing about it: no bitmap.
         return match link.filter(|caps| caps.covers(FIND)) {
-            None => Some(CAPS_NOT_READ),
+            None => Some(FIND_CAPS_NOT_READ),
             Some(caps) if !caps.has_bit(FIND) => Some(NO_FIND),
             Some(_) => None,
         };
     }
     if let Request::SetGesture { .. } = request {
         return match link {
-            None => Some(CAPS_NOT_READ),
+            None => Some(GESTURES_CAPS_NOT_READ),
             Some(caps) if !caps.has_bit(GESTURES) => Some(NO_GESTURE_SET),
             Some(_) => None,
         };
@@ -528,7 +537,8 @@ pub fn write_off_on_link(
         };
     }
     let row = by_link(model, request)?;
-    let Some(caps) = link else {
+    // As above: an answer with no byte for bit 7 says nothing about it.
+    let Some(caps) = link.filter(|caps| caps.covers(SWITCH_SET)) else {
         return Some(CAPS_NOT_READ);
     };
     if !caps.has_bit(SWITCH_SET) {

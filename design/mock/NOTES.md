@@ -630,21 +630,27 @@ lists and this app has not ported still has no row, as on the Nord Buds 4.
 - **A setting this app only reads** is its value with `dc-api`'s reason and "You can change it in the {brand} app.": noise control
   (one row in place of the strip), the EQ preset (by its number where it has no name) and any switch. Dynamic bass, High-res
   audio and Dual connection keep their approved lines.
+- **Game mode and 3D audio of the models that leave them to the connection** (29 models; Nord Buds 3 Pro drawn): the usual
+  switch once the earbuds have said on this connection how they switch it and Device Center can send that; before that, or where
+  they cannot be changed, the value with the reason (`dc_api::oppo::switch_refusal`). Added 2026-12-21, approved 2026-12-21 by the
+  coordinator, under the owner's delegation.
 - **An equalizer whose presets this app does not know** is not read: a dash, and why.
 - **No noise control, or no equalizer:** no row, and no group without a row.
 - **Noise cancelling without its level:** the Nord Buds 3 Pro report Auto and "on" alike when read. The status line says "Noise
   cancelling", the level row says why, and no level is marked until the earbuds report one.
 - **A model with gestures only** has More and what is under it; **a model with nothing to set** has a footnote that says so.
 
-States (`#scene=`): `oppo-nord3pro`, `-nord3pro-preset`, `-nord3pro-preset-wait`, `-nord3pro-level`, `-t500` (noise control read
+States (`#scene=`): `oppo-nord3pro`, `-nord3pro-preset`, `-nord3pro-preset-wait`, `-nord3pro-level`, `-nord3pro-link`
+(both switches), `-nord3pro-link-wait`, `-nord3pro-link-phone` (3D audio left to the phone), `-t500` (noise control read
 only), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
 (gestures only), `-battery` (nothing to set), `-t01-nc`.
 
 **New copy.** "Preset {n}"; "The earbuds have not said which level is on, so none is marked."; "{Reason}. You can change it in the
 {brand} app."; "Device Center does not know this model's presets yet, so it does not read them. You can change them in the
-{brand} app."; "Device Center reads only the battery and the firmware version of these earbuds."
+{brand} app."; "The earbuds have not said yet how they switch it, so Device Center only shows it."; "These earbuds leave 3D audio to
+the phone, so Device Center only shows it."; "Device Center reads only the battery and the firmware version of these earbuds."
 
-**Built (2026-12-21).** `view::oppo` and `screens::oppo`.
+**Built (2026-12-21).** `view::oppo` and `screens::oppo`; the reasons are the guard's (`oppo/guard.rs`, `oppo/guard/lists.rs`).
 
 ## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130)
 
@@ -745,6 +751,7 @@ sent a value Device Center could not read." is for a value that came and could n
 A refusal is said in every state of its row, also over a change that was not confirmed: the newest event wins, and the next change
 that is asked for drops the refusal. On the Fast Pair page (`fastpair-refused`) the device's reason so stands in the strip's line, in
 place of "did not confirm", and no longer in a row of its own (asked by the coordinator, 2026-12-21).
+The OnePlus, OPPO and Realme page, which the kit does not draw, does the same.
 
 ## AirPods and Beats settings (G135; approved 2026-12-21 by the coordinator, under the owner's delegation)
 

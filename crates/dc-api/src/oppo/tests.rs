@@ -450,7 +450,7 @@ fn a_change_that_is_not_made_has_its_reason() {
     let t500 = model_by_product_id(0x06_7052).unwrap();
     assert_eq!(
         change_refusal(t500, OppoSetting::NoiseControl(NoiseMode::Off)),
-        Some("nothing shows noise control working on the Buds T500, so this app only reads it")
+        Some("not confirmed on this model yet, so Device Center only shows it")
     );
     assert_eq!(
         change_refusal(t500, OppoSetting::Switch(Feature::AutoAnswer, true)),

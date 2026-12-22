@@ -1833,9 +1833,15 @@ const opTog = (d, k, title, sub, lock) => [fr(title, sub, (() => { const v = fva
    row, no control, and one footnote. The states (waiting, not confirmed, reading, not connected) are the Nord Buds 4's. */
 const RO_HIRES = b => `Read only: changing it drops the connection or is refused by the earbuds. Change it in the ${b} app.`;
 const RO_DUAL = b => `Read only: changing it can disconnect your other device. Change it in the ${b} app.`;
-const RO_DYN = b => `Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the ${b} app.`;
-const RO_LINK_GAME = b => `Game mode is changed only from dcx, once the earbuds' capabilities read on the connection settle which switch turns it; without them this app only reads it. You can change it in the ${b} app.`;
-const RO_LINK_3D = b => `3D audio is changed only from dcx, once the earbuds' capabilities read on the connection settle which way they switch it; without them this app only reads it. You can change it in the ${b} app.`;
+const RO_DYN = b => `Not confirmed on this model yet, so Device Center only shows it. Change it in the ${b} app.`;
+/* Game mode and 3D audio of the models that leave them to the link ("link" rows): read only until the earbuds have said how they
+   switch them (`op.link` unset), then the usual switch ("on"); "phone": they leave 3D audio to the phone. dc_api::oppo::switch_refusal. */
+const RO_NOT_CONFIRMED = b => `Not confirmed on this model yet, so Device Center only shows it. You can change it in the ${b} app.`;
+const RO_LINK = b => `The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the ${b} app.`;
+const RO_PHONE_3D = b => `These earbuds leave 3D audio to the phone, so Device Center only shows it. You can change it in the ${b} app.`;
+const LINK_GAME = ["link", "op.game", "Game mode", "Less audio delay, for games"], LINK_3D = ["link", "op.spatial", "Spatial audio", ""];
+const opLinkRow = ([k, key, title, sub]) => { if (k !== "link") return [k, key, title, sub]; const l = fv("op.link", "");
+  return l === "" ? ["ro", title, "Off", RO_LINK] : l === "phone" && key === "op.spatial" ? ["ro", title, "Off", RO_PHONE_3D] : [key, title, sub]; };
 const OP_MODELS = {
   buds4: { model: "OnePlus Buds 4", brand: "OnePlus", adaptive: true, eq: ["Balanced", "Vocal", "Bass"], bass: true,
     sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES]],
@@ -1848,17 +1854,17 @@ const OP_MODELS = {
      app changes and each reason are dc-api's (dc_api::oppo::change_refusal): a setting it does not change is its value with the
      reason. No row for what a model lacks: `noise: false` (no strip), `eq: false` (no equalizer). */
   nord3pro: { model: "OnePlus Nord Buds 3 Pro", brand: "OnePlus", eq: ["Balanced", "Preset 4", "Bass"],
-    sound: [["ro", "Spatial audio", "Off", RO_LINK_3D], ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
-    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["ro", "Game mode", "Off", RO_LINK_GAME], ["ro", "Dual connection", "On", RO_DUAL]] },
-  t500: { model: "Realme Buds T500", brand: "Realme", noise: ["Noise cancelling", b => `Nothing shows noise control working on the Buds T500, so this app only reads it. You can change it in the ${b} app.`], eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
-    sound: [["ro", "Spatial audio", "Off", b => `Nothing shows 3D audio working on these earbuds, so this app only reads it. You can change it in the ${b} app.`], ["ro", "Dynamic bass", "Off", RO_DYN]],
-    controls: [["ro", "Game mode", "Off", RO_LINK_GAME], ["ro", "Dual connection", "On", RO_DUAL]] },
+    sound: [LINK_3D, ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
+    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], LINK_GAME, ["ro", "Dual connection", "On", RO_DUAL]] },
+  t500: { model: "Realme Buds T500", brand: "Realme", noise: ["Noise cancelling", RO_NOT_CONFIRMED], eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
+    sound: [["ro", "Spatial audio", "Off", RO_NOT_CONFIRMED], ["ro", "Dynamic bass", "Off", RO_DYN]],
+    controls: [LINK_GAME, ["ro", "Dual connection", "On", RO_DUAL]] },
   air5pro: { model: "OPPO Enco Air5 Pro", brand: "OPPO", eq: ["\u2014", b => `Device Center does not know this model's presets yet, so it does not read them. You can change them in the ${b} app.`],
-    eqRow: true, sound: [["ro", "Spatial audio", "Off", RO_LINK_3D], ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
-    controls: [["ro", "In-ear detection", "On", b => `Nothing shows in-ear detection working on the Enco Air5 Pro, so this app only reads it. You can change it in the ${b} app.`], ["ro", "Dual connection", "On", RO_DUAL]] },
-  t01: { model: "Realme Buds T01", brand: "Realme", noise: false, eq: ["Preset 1", b => `This app cannot name these earbuds' presets, so it only reads the preset. You can change it in the ${b} app.`], eqRow: true,
-    sound: [], controls: [["ro", "Game mode", "Off", RO_LINK_GAME]] },
-  t110: { model: "Realme Buds T110", brand: "Realme", noise: false, eq: false, sound: [], controls: [["ro", "Game mode", "Off", RO_LINK_GAME]] },
+    eqRow: true, sound: [LINK_3D, ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
+    controls: [["ro", "In-ear detection", "On", RO_NOT_CONFIRMED], ["ro", "Dual connection", "On", RO_DUAL]] },
+  t01: { model: "Realme Buds T01", brand: "Realme", noise: false, eq: ["Preset 1", b => `Device Center does not know the names of these earbuds' presets yet, so it only shows the preset. You can change it in the ${b} app.`], eqRow: true,
+    sound: [], controls: [LINK_GAME] },
+  t110: { model: "Realme Buds T110", brand: "Realme", noise: false, eq: false, sound: [], controls: [LINK_GAME] },
   encobuds: { model: "OPPO Enco Buds", brand: "OPPO", noise: false, eq: false, sound: [], controls: [] },
   air3neo: { model: "Realme Buds Air 3 Neo", brand: "Realme", noise: false, eq: false, sound: [], controls: [], battery: true },
   /* Approved by the owner 2026-12-17 (G125): a model no owner has confirmed yet. Its values are read; nothing is changed. */
@@ -1872,7 +1878,8 @@ function opBass(d, lock) {
     `<div class="slider-row"><input type="range" min="-5" max="5" value="${v.now}" aria-label="Bass level" ${dyn && !lock ? "" : "disabled"}></div>`,
     v.wait ? fwait(`Waiting for ${d.name} to confirm ${opBassWords(v.wait)}…`) : v.bad ? ferr(`${d.name} did not confirm the change. Still ${opBassWords(v.now)}.`, fto("op.bass", v.now, v.bad)) : ""];
 }
-function pageOppoMore(d0, m) {
+function pageOppoMore(d0, m0) {
+  const m = { ...m0, sound: (m0.sound || []).map(opLinkRow), controls: (m0.controls || []).map(opLinkRow) };
   const d = { ...d0, model: m.model, brand: m.brand }, live = isLiveish(d);
   const tail = `${oxGroups(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${oxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
@@ -2398,6 +2405,8 @@ const SCENES = {
     "oppo-unconf": ["OPPO Enco Air3: not confirmed yet, read only", { ...OP, f: { "op.model": "unconf" } }] },
   "OnePlus, OPPO and Realme: every other confirmed model": Object.fromEntries([["nord3pro", "Nord Buds 3 Pro: a preset without a name", { "op.model": "nord3pro" }], ["nord3pro-preset", "Preset 4 on", { "op.model": "nord3pro", "op.eq": "Preset 4" }],
     ["nord3pro-preset-wait", "Preset 4 waiting", { "op.model": "nord3pro", "op.eq": "Balanced>Preset 4" }], ["nord3pro-level", "Noise cancelling, level not known", { "op.model": "nord3pro", "op.nc": "nc-any" }],
+    ["nord3pro-link", "Game mode and 3D audio: the earbuds said how they switch them", { "op.model": "nord3pro", "op.link": "on" }], ["nord3pro-link-wait", "Game mode waiting", { "op.model": "nord3pro", "op.link": "on", "op.game": "off>on" }],
+    ["nord3pro-link-phone", "3D audio left to the phone", { "op.model": "nord3pro", "op.link": "phone" }],
     ["t500", "Noise control read only", { "op.model": "t500" }], ["air5pro", "Equalizer not known yet", { "op.model": "air5pro" }], ["t01", "No noise control, equalizer read only", { "op.model": "t01" }],
     ["t110", "One setting", { "op.model": "t110" }], ["encobuds", "Gestures only", { "op.model": "encobuds", "ox.on": "1", ox: "gestures" }], ["battery", "Nothing but the battery", { "op.model": "air3neo" }], ["t01-nc", "Not connected", { "op.model": "t01", "conn.oppo": "down" }]]
     .map(([id, l, f]) => [`oppo-${id}`, [l, { ...OP, f }]])),

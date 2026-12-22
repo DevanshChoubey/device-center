@@ -953,16 +953,8 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
         );
         for on in [true, false] {
             let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
-            // Without a link (the app's page) it stays read only, and the reason says that `dcx`
-            // changes it once the link's capabilities settle it (before 2026-12-17 the reason said it
-            // was not known at all).
-            assert!(write_off(m, &sw).is_some(), "{}", m.name);
-            assert!(
-                write_off(m, &sw)
-                    .is_some_and(|r| r.starts_with("game mode is changed only from dcx")),
-                "{}",
-                m.name
-            );
+            // Without a link it stays read only, for the reason of a link whose bitmap was not read.
+            assert_eq!(write_off(m, &sw), Some(CAPS_NOT_READ), "{}", m.name);
             assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
             assert_eq!(
                 write_off_on_link(m, &sw, Some(&caps(&[7]))),
@@ -1003,7 +995,7 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
     let nord3pro = by_id(0x06_4414);
     assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_none());
     assert!(
-        CAPS_NOT_READ.contains("capabilities are not read yet")
+        CAPS_NOT_READ.contains("have not said yet how they switch it")
             && CAPS_DISPUTED.contains("not confirmed on this model yet")
             && NO_SWITCH_SET.contains("do not list")
     );
@@ -1025,6 +1017,12 @@ fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
         let m = by_id(id);
         for on in [true, false] {
             let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
+            // provenance: derived-private: PN-OPPO-247: bit 7 is `0403`. A status alone reaches no bit.
+            let status_only = crate::oppo::bitmap::Capabilities::from_reply(&[0x00]).unwrap();
+            assert_eq!(
+                write_off_on_link(m, &sw, Some(&status_only)),
+                Some(CAPS_NOT_READ)
+            );
             for bytes in [1, 5, 6] {
                 assert_eq!(
                     write_off_on_link(m, &sw, Some(&bitmap(bytes))),
@@ -1056,12 +1054,7 @@ fn spatial_audio_follows_the_bitmap_read_on_the_link() {
             m.name
         );
         let sw = Request::SetFeatureSwitch(Feature::SpatialAudio, true);
-        assert!(write_off(m, &sw).is_some(), "{}", m.name);
-        assert!(
-            write_off(m, &sw).is_some_and(|r| r.starts_with("3D audio is changed only from dcx")),
-            "{}",
-            m.name
-        );
+        assert_eq!(write_off(m, &sw), Some(CAPS_NOT_READ), "{}", m.name);
         assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
         assert_eq!(
             write_off_on_link(m, &sw, Some(&caps(&[7, 43]))),
@@ -1273,7 +1266,7 @@ fn a_gesture_change_needs_bit_3_on_the_link() {
     let write = set_gesture(0x06);
     assert_eq!(
         write_off_on_link(air7pro, &write, None),
-        Some(CAPS_NOT_READ)
+        Some(GESTURES_CAPS_NOT_READ)
     );
     assert_eq!(
         write_off_on_link(air7pro, &write, Some(&caps(&[7]))),
@@ -1584,11 +1577,11 @@ fn find_needs_bit_5_and_goes_out_as_one_byte() {
     let buds3 = by_id(0x06_3C14);
     for on in [true, false] {
         let r = Request::Find(on);
-        assert_eq!(write_off_on_link(buds3, &r, None), Some(CAPS_NOT_READ));
+        assert_eq!(write_off_on_link(buds3, &r, None), Some(FIND_CAPS_NOT_READ));
         let status_only = crate::oppo::bitmap::Capabilities::from_reply(&[0x00]).unwrap();
         assert_eq!(
             write_off_on_link(buds3, &r, Some(&status_only)),
-            Some(CAPS_NOT_READ)
+            Some(FIND_CAPS_NOT_READ)
         );
         assert_eq!(
             write_off_on_link(buds3, &r, Some(&caps(&[3, 7]))),

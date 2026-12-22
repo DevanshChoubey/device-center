@@ -235,7 +235,7 @@ async fn nord4_game_mode_and_bass_switch_are_not_written() {
     )
     .await;
     assert!(
-        matches!(outcome, Err(ApiError::NotSupported { reason }) if reason.contains("Nord Buds 4")),
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
         "{outcome:?}"
     );
     h.at(3000).await;

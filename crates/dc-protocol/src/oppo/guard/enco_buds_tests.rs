@@ -31,7 +31,10 @@ fn the_enco_buds_changes_gestures_on_a_link_with_bit_3() {
     let write = set_gesture();
     assert!(GESTURE_WRITES.contains(&0x06_2410));
     assert_eq!(write_off(buds, &write), None);
-    assert_eq!(write_off_on_link(buds, &write, None), Some(CAPS_NOT_READ));
+    assert_eq!(
+        write_off_on_link(buds, &write, None),
+        Some(GESTURES_CAPS_NOT_READ)
+    );
     assert_eq!(
         write_off_on_link(buds, &write, Some(&caps(&[7]))),
         Some(NO_GESTURE_SET)

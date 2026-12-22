@@ -13,7 +13,7 @@
 
 use dc_core::DeviceClass;
 use dc_protocol::oppo::guard::{
-    CAPS_DISPUTED, CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND, NO_SWITCH_SET,
+    CAPS_DISPUTED, CAPS_NOT_READ, FIND_CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND, NO_SWITCH_SET,
 };
 use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
 
@@ -155,7 +155,7 @@ async fn t300_game_mode_is_not_written() {
     )
     .await;
     assert!(
-        matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "the earbuds have not said yet how they switch it, so Device Center only shows it"),
         "{outcome:?}"
     );
     h.at(3000).await;
@@ -457,7 +457,7 @@ async fn find_is_sent_to_a_named_realme_row_and_to_no_other() {
     no_bit5[1] &= !0x20;
     let start = OppoSetting::Find(FindAction::Start);
     refused(&with_bitmap(Script::t300(), &no_bit5), start, NO_FIND).await;
-    refused(&Script::t300(), start, CAPS_NOT_READ).await;
+    refused(&Script::t300(), start, FIND_CAPS_NOT_READ).await;
     refused(
         &with_bitmap(Script::t200_lite(), &AIR7_PRO_BITMAP),
         start,
@@ -619,7 +619,7 @@ async fn t310_voice_boost_and_dynamic_sound_are_not_written() {
     for feature in [Feature::VocalEnhancement, Feature::DynamicBass] {
         let (h, outcome, _) = write(&Script::t310(), OppoSetting::Switch(feature, false)).await;
         assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
             "{feature:?}: {outcome:?}"
         );
         h.at(3000).await;
@@ -634,7 +634,7 @@ async fn t200_lite_equalizer_is_read_and_not_written() {
     let preset = OppoSetting::EqPreset(OppoEqPreset::Vocal);
     let (h, outcome, s) = write(&Script::t200_lite(), preset).await;
     assert!(
-        matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
         "{outcome:?}"
     );
     assert_eq!(

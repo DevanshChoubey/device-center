@@ -106,14 +106,24 @@ async fn nord3_noise_cancelling_sends_bit_0_and_confirms_on_it() {
 
 #[tokio::test(start_paused = true)]
 async fn nord3_equalizer_bass_boost_and_game_mode_are_not_written() {
-    for setting in [
-        OppoSetting::EqPreset(OppoEqPreset::Bass),
-        OppoSetting::Switch(Feature::DynamicBass, false),
-        OppoSetting::Switch(Feature::GameMode, false),
+    // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved texts).
+    for (setting, why) in [
+        (
+            OppoSetting::EqPreset(OppoEqPreset::Bass),
+            "not confirmed on this model yet, so Device Center only shows it",
+        ),
+        (
+            OppoSetting::Switch(Feature::DynamicBass, false),
+            "not confirmed on this model yet, so Device Center only shows it",
+        ),
+        (
+            OppoSetting::Switch(Feature::GameMode, false),
+            "the earbuds have not said yet how they switch it, so Device Center only shows it",
+        ),
     ] {
         let (h, outcome, _) = write(&Script::nord3(), setting).await;
         assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
             "{outcome:?}"
         );
         h.at(3000).await;
@@ -223,4 +233,87 @@ async fn nord3_spatial_audio_follows_the_bitmap() {
     );
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// Why game mode and 3D audio are not changed on a link; `None` where they are.
+type LinkAnswers = [Option<&'static str>; 2];
+
+/// What the snapshot says a link's capabilities allow: game mode, then 3D audio.
+fn link_answers(s: &DeviceSnapshot) -> Vec<(Feature, Option<&str>)> {
+    oppo(s)
+        .link_switches
+        .iter()
+        .map(|l| (l.feature, l.refused.as_deref()))
+        .collect()
+}
+
+// A front end gets the answer a write gets on this link: the bitmaps and their outcomes are those of
+// the tests above (the Air7 Pro's capture: game mode yes, 3D audio by type; the Buds 4's: the disputed
+// bit 41, 3D audio yes). With no bitmap nothing is said, and the reason is that the earbuds have not
+// said it.
+#[tokio::test(start_paused = true)]
+async fn the_snapshot_says_what_the_links_capabilities_allow() {
+    use crate::oppo::switch_refusal;
+    use dc_protocol::oppo::guard::{CAPS_DISPUTED, CAPS_NOT_READ, SPATIAL_BY_TYPE};
+    let model = crate::oppo::model_by_product_id(0x06_5014).unwrap();
+    let cases: [(Script, Option<LinkAnswers>, LinkAnswers); 4] = [
+        (
+            nord3_with(&AIR7_PRO_BITMAP),
+            Some([None, Some(SPATIAL_BY_TYPE)]),
+            [None, Some(SPATIAL_BY_TYPE)],
+        ),
+        (
+            nord3_with(&BUDS4_BITMAP),
+            Some([Some(CAPS_DISPUTED), None]),
+            [Some(CAPS_DISPUTED), None],
+        ),
+        // a status alone
+        (
+            Script::nord3(),
+            Some([Some(CAPS_NOT_READ); 2]),
+            [Some(CAPS_NOT_READ); 2],
+        ),
+        // another status: no answer at all
+        (nord3_with(&[0x01]), None, [Some(CAPS_NOT_READ); 2]),
+    ];
+    for (script, on_link, shown) in cases {
+        let mut h = start(&script.text(), None).await;
+        let s = h.init_done().await;
+        let answers: Vec<Option<&str>> = link_answers(&s).into_iter().map(|(_, r)| r).collect();
+        assert_eq!(answers, on_link.map_or_else(Vec::new, Vec::from));
+        let refusal = |s: &DeviceSnapshot, f| switch_refusal(s, model, f);
+        assert_eq!(refusal(&s, Feature::GameMode).as_deref(), shown[0]);
+        assert_eq!(refusal(&s, Feature::SpatialAudio).as_deref(), shown[1]);
+        // the link's answer ends with the link (rules A1, A2)
+        let mut lost = s.clone();
+        super::super::values::stale(&mut lost, ms(9_000));
+        assert_eq!(link_answers(&lost), []);
+        assert_eq!(
+            refusal(&lost, Feature::GameMode).as_deref(),
+            Some(CAPS_NOT_READ)
+        );
+        let mut next = s;
+        super::super::values::restart(&mut next, ms(9_000));
+        assert_eq!(link_answers(&next), []);
+    }
+}
+
+// The link opens nothing the guard's lists close: an unconfirmed model, the Buds Pro 2's game mode
+// (PN-OPPO-10), and dual connection, which the page keeps read only.
+#[test]
+fn the_link_answers_only_for_the_switches_left_to_it() {
+    let caps = dc_protocol::oppo::bitmap::Capabilities::from_reply(&AIR7_PRO_BITMAP).unwrap();
+    for model in crate::oppo::unconfirmed_models() {
+        assert_eq!(crate::oppo::link_switches(model, Some(&caps)), []);
+    }
+    let pro2 = crate::oppo::model_by_product_id(0x06_2014).unwrap();
+    assert!(pro2.has(Feature::GameMode));
+    assert_eq!(crate::oppo::link_switches(pro2, Some(&caps)), []);
+    let nord3 = crate::oppo::model_by_product_id(0x06_5014).unwrap();
+    assert!(nord3.has(Feature::DualConnection));
+    let named: Vec<Feature> = crate::oppo::link_switches(nord3, Some(&caps))
+        .iter()
+        .map(|l| l.feature)
+        .collect();
+    assert_eq!(named, [Feature::GameMode, Feature::SpatialAudio]);
 }
