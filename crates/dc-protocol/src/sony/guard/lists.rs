@@ -149,14 +149,18 @@ const DSEE1: &str = "SonyProtocolImplV1.getAudioUpsampling/setAudioUpsampling";
 const DSEE2: &str = "SonyProtocolImplV2.getAudioUpsampling/setAudioUpsampling";
 const VOICE1: &str = "SonyProtocolImplV1.getVoiceNotifications/setVoiceNotifications";
 
-/// Shown for an equalizer type other than the preset one.
-const EQ_OFF: &str = "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command";
-/// Why the noise-control write of type `0x16` is off.
-const NC_BYTE_OFF: &str = "changing noise control is turned off on this model until it is verified on hardware: what one byte of the command does is not known";
-/// Shown for the ambient-sound on/off type.
-const NC_OFF: &str = "this kind of noise control is turned off until it is verified on hardware: no second source confirms its command";
-/// Shown for voice notifications on v2.
-const VOICE_OFF: &str = "voice notifications are turned off until they are verified on hardware: the sources for the command disagree";
+/// Shown for an equalizer type other than the preset one, which is not read either: no second source
+/// confirms its command.
+const EQ_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
+/// Shown for the noise-control write of type `0x16`: what one byte of the command does is not known.
+/// Its state is read.
+const NC_BYTE_OFF: &str = "not confirmed on this model yet, so Device Center only shows it";
+/// Shown for the ambient-sound on/off type, which is not read either: no second source confirms its
+/// command.
+const NC_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
+/// Shown for voice notifications on v2, which are not read either: the sources for the command
+/// disagree.
+const VOICE_OFF: &str = "not confirmed on this model yet, so Device Center does not show it";
 
 /// Every command we send, with BudsLink's name and a second source.
 ///

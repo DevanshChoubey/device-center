@@ -160,7 +160,7 @@ fn encode_refuses_what_the_guard_refuses_and_writes_what_it_allows() {
     assert_eq!(
         encode(Dialect::V2, &frame(MessageType::Command1, &[0x56, 0x31])),
         Err(FrameError::Disabled {
-            reason: "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command"
+            reason: "not confirmed on this model yet, so Device Center does not show it"
         })
     );
     assert_eq!(

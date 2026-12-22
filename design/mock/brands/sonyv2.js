@@ -46,7 +46,7 @@
     options: [["Off"], ["5 minutes"], ["30 minutes"], ["1 hour"], ["3 hours"]] }] };
   /* A value the model has and this app does not read or write: a dash with dc-api's reason. */
   const missing = (group, title, why) => ({ title: group, rows: [{ type: "value", title, value: null, sub: why }] });
-  const voice = missing("Voice notifications", "Voice notifications", "voice notifications are turned off until they are verified on hardware: the sources for the command disagree");
+  const voice = missing("Voice notifications", "Voice notifications", "not confirmed on this model yet, so Device Center does not show it");
 
   const PH = "The headphones pause the music themselves.", PE = "The earbuds pause the music themselves.";
   const OH = "Powers off when you take the headphones off. No timer.", OE = "Powers off when you take the earbuds out. No timer.";
@@ -60,8 +60,8 @@
       { id: "sv6", name: "Desk Cans", model: "Sony WH-1000XM6", brand: "Sony", cls: "headphones", tone: "#c9a35c", parts: over(64), about: { firmware: "1.4.0" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient"), tenBands(), dsee, chat(d), wearing(PH), worn(OH), voice] }) },
       { id: "svb", name: "Coast Buds", model: "Sony WF-1000XM6", brand: "Sony", cls: "earbuds", tone: "#6fae8d", parts: buds, about: { firmware: "1.2.0" },
-        page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient", "Changing noise control is not supported yet on this model, because no second source confirms the command for its adaptive ambient sound."),
-          tenBands("Changing the ten-band equalizer is not supported yet on this model, because no second source confirms the command there."), dsee, chat(d), wearing(PE), worn(OE), voice] }) },
+        page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "ambient", "Not confirmed on this model yet, so Device Center only shows it."),
+          tenBands("Not confirmed on this model yet, so Device Center only shows it."), dsee, chat(d), wearing(PE), worn(OE), voice] }) },
       { id: "svw", name: "Rail Buds", model: "Sony WF-1000XM4", brand: "Sony", cls: "earbuds", tone: "#4fb0e8", parts: buds, about: { firmware: "2.0.1" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "wind", "ambient", "off"], "nc"), equalizer(), dsee, wearing(PE), worn(OE)] }) },
       { id: "svc", name: "Bus Buds", model: "Sony WF-C700N", brand: "Sony", cls: "earbuds", tone: "#93a0b8", parts: buds, about: { firmware: "1.0.8" },

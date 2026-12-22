@@ -432,7 +432,8 @@ impl EqPreset {
 }
 
 /// The error for any change on a model that is only read ([`SonyCaps::read_only`]).
-pub const READ_ONLY_MODEL: &str = "Changing settings is not supported yet on this model, because no second source confirms its commands.";
+pub const READ_ONLY_MODEL: &str =
+    "Not confirmed on this model yet, so Device Center only shows it.";
 
 /// Refuses a touch sensor function this table does not name: it is never sent.
 fn check_touch(left: TouchFunction, right: TouchFunction) -> Result<(), MessageError> {

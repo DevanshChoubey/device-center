@@ -830,7 +830,8 @@ Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its
   which DSEE they have.
 - "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
   earbuds out. No timer.". A model with a timer has the times as chips: Off, 5 minutes, 30 minutes, 1 hour, 3 hours.
-- "Voice notifications", a dash with dc-api's reason: the command is turned off until it is verified.
+- "Voice notifications", a dash with the plain line of every brand: "Not confirmed on this model yet, so Device Center does not
+  show it." The settings that are read say "only shows it".
 
 **WH-1000XM6 and WF-1000XM6** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).
 Scenes `sonyv2-xm6`…`sonyv2-xm6-buds`; they replace `sonyv2-adaptive`, which had both settings read only. Existing kit rows only.
