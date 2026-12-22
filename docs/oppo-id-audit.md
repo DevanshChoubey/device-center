@@ -215,7 +215,7 @@ and the next link's switch read says what holds.
 
 | Switch | Rows | Changed when the link's bitmap has | Refused, before any byte, with |
 | :--- | :--- | :--- | :--- |
-| Game mode `06` | `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01, T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`. Each owner line names low latency (PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148; the T01's works on Windows, not on Android) | bit 7 (`0403`), and neither bit 49 nor bit 41, both read | "the earbuds have not said yet how they switch it" (no bitmap, or one too short to hold bit 7, 41 or 49); "these earbuds do not list switch changes" (bit 7 clear); "not confirmed on this model yet" (bit 41 or 49 set) |
+| Game mode `06` | `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01, T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`. Each owner line names low latency (PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148; the T01's works on Windows, not on Android) | bit 7 (`0403`), and neither bit 49 nor bit 41, both read (not needed on the Nord Buds 3 Pro and Buds Air 5, below) | "the earbuds have not said yet how they switch it" (no bitmap, or one too short to hold bit 7, 41 or 49); "these earbuds do not list switch changes" (bit 7 clear); "not confirmed on this model yet" (bit 41 or 49 set) |
 | Dual connection `11` | `OnePlus` Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Buds Pro 4, Nord Buds 3r, Nord Buds 4, Nord Buds 4 Pro; OPPO Enco Air3 Pro, Air5, Air5 Pro, Buds3 Pro, Free2, X4; realme Buds Air6 Pro, Air8 Pro, T200, T200x, T310, T500 Pro, Wireless 3 `050812`, Air 7, Air 7 Pro, Air 8 (`DUAL_WRITES`). Each owner line names dual connection (PN-OPPO-6 to PN-OPPO-9, PN-OPPO-73, PN-OPPO-74, PN-OPPO-81, PN-OPPO-255, PN-OPPO-256, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-90, PN-OPPO-91, PN-OPPO-93, PN-OPPO-129, PN-OPPO-130, PN-OPPO-135, PN-OPPO-136, PN-OPPO-139, PN-OPPO-141, PN-OPPO-148, PN-OPPO-252 to PN-OPPO-254) | bit 7 | as above for no bitmap and bit 7; "not confirmed on this model yet" on every other confirmed row with the switch |
 | 3D audio `1B` | Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro. Each owner line names 3D audio (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9, PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86) | bit 7 and bit 43 (`EF03`), not bit 47 (`0422`/`012A`) | as above for no bitmap and bit 7; "switch 3D audio another way" (bit 47); "leave 3D audio to the phone" (bit 43 clear) |
 
@@ -225,7 +225,13 @@ and the next link's switch read says what holds.
   (`docs/research/oneplus-heymelody.md` L116) and a test name (`oneplus.rs` L3689); the private notes call bit 41
   `EF01`. So `06` goes out only where both bits are clear: `0x0423` is absent under either reading. A bitmap too short
   to hold bit 41 or 49 says nothing about them, so game mode is then refused as not read, never taken as clear
-  (the source reads a bit past the end as off; this app does not). The Buds 4's
+  (the source reads a bit past the end as off; this app does not). Two models are the exception since 2026-12-22
+  (`GAME_SHORT_BITMAP`), because their real answers always end early and `0403 06` works on them: the Nord Buds 3 Pro
+  (`00 FF 27 52 EE C7 14`: S1M0N38/opnb3p `c034d1b`, GazzasaurusRex/oneplus-buds-omarchy `b85229d`
+  `docs/devices/oneplus-nord-buds-3-pro.md` L228; the switch: PairFree `0ebba78`
+  `data/oneplus/reports/OnePlusNordBuds3Pro_064414_0.30.0.txt`, chirag3082/nordbuds `4eba62d`) and the realme Buds Air 5
+  (`00 BF 0F 5A 00` and the switch: linux-pilot/openBuds `57e27b3` `docs/protocol.md` section 10a). Before that their game
+  mode could never be changed. The Buds 4's
   captured bitmap has bit 41 set, so earbuds like it keep game mode read only. Sony-Sound-Studio's model list also
   gives `06` for the `OnePlus` rows (`src-tauri/src/oneplus_models.json`, `"game_feature": 6`). `28` is never sent.
 - **3D audio.** The source sends 3D audio by type (`0422`) where the bitmap has `012A` (bit 47; Sony-Sound-Studio
@@ -247,6 +253,29 @@ and the next link's switch read says what holds.
 - **Bass level.** No confirmed owner line names the bass level, BassWave or bass boost, so no row's bass level is
   changed; it stays "not supported yet" where the entry lists it. The command and its payload have their sources (section
   "Extra sources").
+
+## The shared service
+
+Since 2026-12-22. 18 rows (20 ids) have no `0000079A` service. The maker's catalog lists them on
+`00001107-d102-11e1-9b23-00025b00a5a5`, which belongs to the Bluetooth chip, so before that date they were not recognised.
+
+- **Which.** `OnePlus` Buds (both ids), Buds Z (both ids), Buds Pro, Buds Z2, Nord Buds, Buds N, Nord Buds 2, Buds Ace,
+  Nord Buds 2r, Buds V, BulletsWireless Z2 ANC, Bullets Wireless Z3; OPPO Enco Free, W31, W51, Buds2 Pro, M31, M33
+  (`SHARED_SERVICE` in `oppo/models.rs`). The catalog as Sony-Sound-Studio `c089ec8` (`src-tauri/src/oneplus_models.json`)
+  and chiragverma11/melodyctl `9d15fc5` (`whitelist.json`, `uuid`) copy it: one origin.
+- **Real earbuds seen on it.** Enco Buds2 Pro (PairFree `0ebba78`,
+  `data/oneplus/reports/OPPOEncoBuds2Pro_068010_0.18.1.txt`, issue 78: it lists `1107` and no `079A`, and its user
+  reports every setting working there), Nord Buds 2 (ashishsubedi/nord-buds-2-mac-battery `c840c71`, README), Nord Buds
+  2r (kmvishn/nord-buds-companion `d37930f`, `linux/README.md`) and Buds Pro (GazzasaurusRex/oneplus-buds-omarchy
+  `b85229d`, `docs/protocols/OPOv1.md` L7). The other 14 rest on the catalog alone.
+- **Other makers have it too**: Jabra, Fairphone, Moondrop, beyerdynamic, Teufel and Audio-Technica (PairFree `0ebba78`,
+  `docs/<brand>/PROTOCOL.md`). So it is taken for this family only when `079A` is absent, no other brand claims the
+  device, and the Bluetooth name is letter for letter that of a listed model. A renamed one is not recognised.
+- **Nothing before the answer** (our rule). There the session asks for the product id (`0103`), once more after 5 s, and
+  sends nothing else until the reply names a model of the table: no handshake, no answer to the device's own requests,
+  no change, whatever model an earlier link named. No reply, or an id outside the table: nothing more is sent. The
+  model is the one of the reply, not of the name. No source read here shows a real model answering `0103` before
+  `0100`; a Nord Buds 2 answers the battery read without it. A model that does not is shown as not answering.
 
 ## Silence check
 
@@ -533,13 +562,19 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   `oppo/guard/lists.rs`): `OnePlus` Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Pro 2, Buds Clip, Buds Pro
   4, Buds Pro 2R, Buds Z2, BulletsWireless Z2 ANC, Nord Buds 2, Nord Buds 2r, Nord Buds 3r, Nord Buds 4, Nord Buds 4
   Pro; OPPO Enco Air2 Pro, Air3 Pro, Air5, Air5 Pro, Buds2 Pro, Buds3 Pro, Free2, Free3, X4, X; realme Buds Air 3S,
-  Air 5, Air6, Air6 Pro, Clip, T200, T300, T310, T500 Pro, Air 7, Air 7 Pro (the Air 7's list, PN-OPPO-253), Air 8
+  Air 5, Air6, Air6 Pro, Clip, T300, T310, T500 Pro, Air 7, Air 7 Pro (the Air 7's list, PN-OPPO-253), Air 8
   (PN-OPPO-6 to PN-OPPO-10, PN-OPPO-73 to PN-OPPO-77, PN-OPPO-79 to PN-OPPO-82, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-89
-  to PN-OPPO-94, PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129, PN-OPPO-131, PN-OPPO-135, PN-OPPO-138,
-  PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256). Not the Enco Buds (its older line says it plays no sound,
+  to PN-OPPO-94, PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129, PN-OPPO-131, PN-OPPO-138,
+  PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256). Not the realme T200, since 2026-12-22: its line names it
+  (PN-OPPO-135), but real T200 earbuds acknowledge `0400` and make no sound (1215chen/realme_buds_watch_controller
+  `188523b`, `docs/CALIBRATION.md` L24). Not the Enco Buds (its older line says it plays no sound,
   PN-OPPO-87; the newer line names find my earbuds, PN-OPPO-425, and it is left out on purpose), the T200 Lite ("every feature except find my earbuds", PN-OPPO-137), the T200x (not named; the private
   notes say both play no tone, PN-OPPO-420), the Buds 4 (names no feature, PN-OPPO-257), nor any other confirmed row:
   "no owner confirmation names find my earbuds". Unconfirmed rows only read.
+- **The Buds Pro 2** keeps it. Besides its owner line (PN-OPPO-10), the maker's catalog lists it (`heyFindDevice`,
+  chiragverma11/melodyctl `9d15fc5` `whitelist.json`), and an owner heard the tone start and stop from the maker's app
+  (GazzasaurusRex/oneplus-buds-omarchy `b85229d`, `local-results/2026-11-18-pro2-pr6-6146ac2.md` L198-212). That
+  project does not send `0400` itself, because the app's own bytes were not recorded on this model.
 - **The link.** Sent only where the link's bitmap has bit 5 (section "Command bitmap"): with no bitmap, "the earbuds
   have not said yet whether they can ring"; with bit 5 clear, "these earbuds do not list find my earbuds". Start and stop have the
   same gates, so a stop is allowed wherever a start was.
@@ -548,7 +583,8 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   a `Confirmation` naming the device and `FIND_EFFECT` sends it. `dcx set <device> oppo find start` names Device,
   Model, Part ("Both earbuds") and Effect and asks; without a terminal it refuses before the device manager starts.
   The start needs `dcx`'s own device manager: while Device Center runs, `dcx` does not hand the start to it and says
-  "Close Device Center and try again.", sending nothing. The sound ends with the connection, so after the start `dcx` waits for Enter, the end of input or Ctrl-C and then
+  "Close Device Center and try again.", sending nothing. The sound does not end with the connection: a real realme T310 went
+  on ringing after it, until a `00` (krolyxon/budctl `0f2d3e5`, `docs/protocol/realme_t310.md` section 10.5). So after the start `dcx` waits for Enter, the end of input or Ctrl-C and then
   sends the stop. Stopping it from elsewhere asks nothing; it is an ordinary `dcx set`, which
   the running app hands to `DeviceManager::set` (`Call::Set`) like any other change.
 - **What confirms it.** The earbuds' acknowledgement `8400` with status `00` (PN-OPPO-420, a capture): confirmed.
@@ -557,8 +593,12 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   the start and that this cannot show whether they ring; it never says they play the tone.
 - **In the app** (since 2026-12-21, G142). The page of a model on `FIND_WRITES` has "Find My Buds…": its dialog names the
   device, the model, both earbuds and `FIND_EFFECT`, and says that the app cannot tell whether they are worn. Stop asks
-  nothing and stays on each page of the device until the earbuds acknowledge a stop. Closing the app or disconnecting while
-  they ring sends no stop.
+  nothing and stays on each page of the device until the earbuds acknowledge a stop. Closing the app,
+  disconnecting or forgetting the device while they may ring sends one stop first and waits up to 1 s for its answer. A
+  link that drops cannot send it; the next link of the same run still offers Stop.
+- **After a restart or a crash of the app** nothing is known: the earbuds report no ringing state and the app keeps none
+  on disk, so its page does not say that they may still ring. `dcx set <device> oppo find stop` stops them, and so does a
+  new start followed by Stop.
 
 ## High-res audio and 3D audio
 
@@ -1148,7 +1188,7 @@ other row keeps the lockstep session above.
 | Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read and the product id is answered or given up (the acknowledgements of `0100`, `0200` and the subscription are not waited for); an id outside the table reads nothing; a refresh leaves out what the bitmap does not list | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
 | Battery | read again every 5 minutes after the init | PN-OPPO-407 |
 | Silent link | no byte from the earbuds 8 s after the link opened ends the link (`Lost`, readings `NoReply`, a warning in the log); the supervisor reconnects on its back-off | PN-OPPO-408 |
-| Transport | RFCOMM `079A` only, on every platform; never plain SPP `1101` | PN-OPPO-409 |
+| Transport | RFCOMM `079A` only, on every platform (no Nord row of this session is on the shared service, section "The shared service"); never plain SPP `1101` | PN-OPPO-409 |
 
 Sent only by this session, on the init's own guard list (`guard::INIT_SENT`, `encode_init`):
 
@@ -1168,7 +1208,8 @@ Not taken from that session, and why:
 - `00` on a later switch read, and applying a read reply whatever its sequence number (PN-OPPO-413): a late reply
   could then confirm a write (rule A5). Writes, their read-backs and the 60 s silence check use the counter.
 - A write counted as done on its acknowledgement: a write still counts only when the earbuds report the value.
-- The source's next try skips a silent service. Only `079A` is ever opened here, so there is nothing to skip.
+- The source's next try skips a silent service. Only one service is ever opened on a device, `079A` or
+  the shared one (section "The shared service"), so there is nothing to skip.
 
 ## Never sent
 

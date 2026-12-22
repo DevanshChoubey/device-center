@@ -138,6 +138,57 @@ async fn the_first_buds_read_two_batteries_and_no_case() {
     quiet(&h, 5_000).await;
 }
 
+// Find my earbuds on the first Buds, whose wear byte has no code for "not connected" and none for
+// what it does not list. provenance: the ids 0xA0 and 0xA1 as in `find.rs`; a battery of 0 is an
+// earbud that is not connected (derived-upstream, BudsLink `_processBattery` :251-262, c7d169b); the
+// wear bytes 0, 1, 16 and 17 are BudsLink's and PairFree's (dc-protocol `legacy_wear`), 2 is nobody's.
+#[tokio::test(start_paused = true)]
+async fn the_first_buds_do_not_beep_when_an_earbud_may_be_worn() {
+    use crate::galaxy_snapshot::{GALAXY_FIND_WEAR_NOT_KNOWN, WearState};
+    use crate::oppo::FindAction;
+
+    let model = model_of(GalaxyModelId::Buds);
+    let push = |left, right, wear| wire(model, 0x60, &[0, left, right, 1, 0, wear]);
+    let (start, stop) = (wire(model, 0xA0, &[]), wire(model, 0xA1, &[]));
+    let set = |action| Setting::Galaxy(GalaxySetting::Find(action));
+    let not_known = Err(ApiError::NotSupported {
+        reason: GALAXY_FIND_WEAR_NOT_KNOWN,
+    });
+    for (left, right, wear) in [(0, 95, 0), (70, 0, 0), (70, 95, 2)] {
+        // Both were out in a push before, so an old reading would allow it.
+        let tail = format!(
+            "500 in {}\n600 in {}\n",
+            push(70, 95, 0),
+            push(left, right, wear)
+        );
+        let h = session(GalaxyModelId::Buds, BUDS, &tail).await;
+        h.at(1_000).await;
+        let answer = h.set(set(FindAction::Start)).await.await.unwrap();
+        assert_eq!(answer, not_known, "{left} {right} {wear}");
+        quiet(&h, 10_000).await;
+    }
+    // While they beep, the byte nobody lists sends one stop; an earbud that goes away sends none.
+    let tail = format!(
+        "500 in {}\n1000 out {start}\n2000 in {}\n3000 in {}\n3000 out {stop}\n4000 in {}\n",
+        push(70, 95, 0),
+        push(0, 95, 0),
+        push(70, 95, 2),
+        push(70, 95, 2),
+    );
+    let h = session(GalaxyModelId::Buds, BUDS, &tail).await;
+    h.at(1_000).await;
+    let answer = h.set(set(FindAction::Start)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    h.at(2_500).await;
+    let wear = h.state.borrow().galaxy.clone().unwrap().wear;
+    let left = wear.iter().find(|w| w.part == Part::Left).unwrap();
+    assert_eq!(left.reading.value(), Some(&WearState::Disconnected));
+    quiet(&h, 30_000).await;
+    let find = h.state.borrow().galaxy.as_ref().unwrap().find;
+    let sent_at = ms(1000);
+    assert_eq!(find, crate::FindSound::StopNotConfirmed { sent_at });
+}
+
 // Plus layout: a case byte above 100 is no reading, never a percentage.
 #[tokio::test(start_paused = true)]
 async fn the_plus_case_above_100_is_not_reported() {

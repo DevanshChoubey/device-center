@@ -54,7 +54,7 @@ pub struct AirpodsModel {
     /// What it is, and so its batteries.
     pub body: Body,
     /// Whether this app reads its noise control, and whether off is one of its modes. `None`: it has
-    /// none, or no source shows that it reports the mode ([`Self::unread_noise_control`]).
+    /// none, or how it works on this model is not confirmed ([`Self::unread_noise_control`]).
     pub noise_control: Option<Off>,
     /// Whether it reports conversational awareness.
     pub conversational_awareness: bool,
@@ -63,8 +63,9 @@ pub struct AirpodsModel {
     pub ear_detection: bool,
 }
 
-/// Models that have noise control although no source shows them reporting the mode over this link:
-/// only feature lists name it.
+/// Models that have noise control although no source shows a change of the mode working over this
+/// link. Only feature lists name it, except that a pair of Studio Buds (0x2011) was seen reporting
+/// modes 02 and 03 (librepods #376); its owner says that Transparency turns noise cancelling off.
 const UNREAD_NOISE_CONTROL: [u16; 4] = [0x2009, 0x200C, 0x2011, 0x2038];
 
 impl AirpodsModel {

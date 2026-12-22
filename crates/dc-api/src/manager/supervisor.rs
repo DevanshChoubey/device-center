@@ -14,18 +14,19 @@
 //!   connected), every reading `Unsupported` with the reason, writes refused with
 //!   `NotSupported`. The manager does not start another supervisor until the device reconnects
 //!   or the Bluetooth listing recovers from an error (see `Entry::refused`).
-//! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged. A device that
+//! - `Timeout`: this attempt failed; retried on the backoff, link unchanged. A device that
 //!   was never reached (`Connecting`) and still times out at the end of the first round of
 //!   attempts is `Connected` with every reading `Error(NoReply)`, while the retries go on.
 //! - `ConnectionRefused`: as `Timeout`, with every reading `Error(ConnectionRefused)`.
+//! - `Os(_)`, `NotOnThisPlatform`: as `Timeout`, with every reading `Unsupported` and
+//!   [`CHANNEL_NOT_OPENED`]: the device may well have answered.
 //! - `ServiceNotFound` on a GATT link: the device offers no control channel. `link = Connected`,
 //!   the readings say why ([`SessionKind::no_channel`]), and nothing is opened again until the OS
 //!   reports the device disconnected (the supervisor then ends; the manager starts a new one when
-//!   it connects again). On another link it is a failed attempt like `Timeout`.
+//!   it connects again). On another link it is a failed attempt like `Os(_)`.
 //!
-//! A GATT open may run LE discovery only on the first attempt of a supervisor, so at most once
-//! per connection of the device (owner ruling on #156: discovery can disturb the audio). Later
-//! attempts use an LE address BlueZ already hears.
+//! Which GATT opens may run LE discovery is in `discovery`. A JBL link that worked and dropped is
+//! retried until its discovery was made; only then is Fast Pair used, or the device given up.
 //!
 //! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
 //! (or the manager restarting it) reopen in a tight loop.
@@ -61,6 +62,7 @@ use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
 use super::EVENTS_CLOSED_HINT;
+use super::discovery::Discovery;
 use super::kind::{not_identified_snapshot, not_recognised_snapshot};
 use super::link_change::Gate;
 use super::refusal::Refusal;
@@ -224,6 +226,9 @@ pub(crate) enum SessionKind {
 pub(crate) const NO_EDIFIER_CHANNEL: &str =
     "no Edifier control channel found; reconnect the device to try again";
 
+/// Why a device shows nothing while the opens of its control channel fail in the system.
+pub(super) const CHANNEL_NOT_OPENED: &str = "the device's control channel could not be opened";
+
 impl SessionKind {
     /// How to open this device's control channel.
     pub(super) fn profile(&self) -> LinkProfile {
@@ -295,7 +300,7 @@ impl SessionKind {
             }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
             Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
-            Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
+            Self::Oppo { profile } => run_oppo(link, *profile, clock, state, commands).await,
             Self::Cambridge => run_cambridge(link, clock, state, commands).await,
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
@@ -315,12 +320,16 @@ impl SessionKind {
     /// Every reading becomes `Unsupported` with `reason` and the retry hint (see
     /// [`sony_v1::refused`]), except what the model lacks, which keeps its own reason.
     pub(super) fn refused(&self, s: &mut DeviceSnapshot, refusal: Refusal) {
-        let text = refusal.text();
+        self.not_opened(s, &refusal.text());
+    }
+
+    /// Every reading becomes `Unsupported` with `text`, except what the model lacks.
+    fn not_opened(&self, s: &mut DeviceSnapshot, text: &str) {
         match self {
             Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
-                sony_v1::refused(s, model, &text);
+                sony_v1::refused(s, model, text);
             }
-            Self::Galaxy { model, .. } => galaxy_refused(s, model, &text),
+            Self::Galaxy { model, .. } => galaxy_refused(s, model, text),
             Self::Pixel { .. }
             | Self::Nothing { .. }
             | Self::Soundcore { .. }
@@ -338,7 +347,7 @@ impl SessionKind {
             | Self::Jbl { .. }
             | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
-                errors_to_refusal(s, &text);
+                errors_to_refusal(s, text);
             }
         }
     }
@@ -506,7 +515,7 @@ pub(super) async fn run(
         gate,
         attempt: 0,
         short: ShortSessions::default(),
-        discovered: false,
+        discovery: Discovery::default(),
         parked: false,
         busy_since: None,
         unreached_since: None,
@@ -541,13 +550,13 @@ struct Supervisor {
     attempt: usize,
     /// Decides whether a session that worked starts the schedule over.
     short: ShortSessions,
-    /// Whether a GATT open that could run LE discovery was made already.
-    discovered: bool,
+    /// Decides which GATT opens may run LE discovery.
+    discovery: Discovery,
     /// Whether the device was found to offer no control channel.
     parked: bool,
     /// When the control channel was first found busy, while it stays busy.
     busy_since: Option<Timestamp>,
-    /// When the device was first shown as not answering or refusing, while it stays so.
+    /// When the device was first shown as not reached, for any reason, while it stays so.
     unreached_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
     last_seen: Option<Timestamp>,
@@ -606,13 +615,7 @@ impl Supervisor {
             return Err(Exit::Gone);
         }
         self.may_open().await?;
-        let mut profile = self.target.kind.profile();
-        if let LinkProfile::Gatt { discover, .. } | LinkProfile::GattNamed { discover, .. } =
-            &mut profile
-        {
-            *discover = !self.discovered;
-            self.discovered = true;
-        }
+        let (profile, discovering) = self.next_open();
         let opening = self.gate.opening().await;
         let opened = tokio::select! {
             biased;
@@ -624,12 +627,43 @@ impl Supervisor {
             opened = self.shared.transport().open(self.target.addr, profile) => opened,
         };
         drop(opening);
+        if discovering {
+            self.discovery.ended();
+        }
         if self.removed() {
             debug!("device left the listing while opening");
             return Err(Exit::Gone);
         }
+        self.open_ended(opened).await
+    }
+
+    /// How the next open is made, and whether it may run LE discovery.
+    fn next_open(&mut self) -> (LinkProfile, bool) {
+        let mut discovering = false;
+        let mut profile = self.target.kind.profile();
+        if let LinkProfile::Gatt { discover, .. } | LinkProfile::GattNamed { discover, .. } =
+            &mut profile
+        {
+            discovering = self.discovery.open();
+            *discover = discovering;
+        }
+        (profile, discovering)
+    }
+
+    /// The session if the open succeeded, else what its error means for this device.
+    async fn open_ended(
+        &mut self,
+        opened: Result<dc_transport::Link, TransportError>,
+    ) -> Result<(), Exit> {
         match opened {
             Ok(link) => self.opened(link).await,
+            Err(error) if self.discovery.to_come() && jbl_not_opened(&error).is_some() => {
+                debug!(
+                    error = error_kind(&error),
+                    "the lost control link did not come back yet; it is looked for again"
+                );
+                Ok(())
+            }
             Err(error) if self.jbl_goes_on_over_fast_pair(jbl_not_opened(&error)) => Ok(()),
             Err(error) => self.open_failed(error).await,
         }
@@ -671,6 +705,9 @@ impl Supervisor {
         self.answered();
         let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
+        if end.initialised && matches!(self.target.kind, SessionKind::Jbl { .. }) {
+            self.discovery.link_lost();
+        }
         // asked once: another try would send again to a device that did not name the model
         if self.unchecked() {
             return self.no_channel().await;
@@ -704,13 +741,17 @@ impl Supervisor {
             }
             TransportError::ConnectionRefused => {
                 debug!("the device refused the open; retrying on the backoff");
-                self.unreached(Control::RefusedByDevice, &ReadError::ConnectionRefused);
+                self.unreached(Control::RefusedByDevice, |kind, s| {
+                    kind.unreadable(s, &ReadError::ConnectionRefused);
+                });
                 Ok(())
             }
             TransportError::Timeout => {
                 debug!("open timed out; retrying on the backoff");
                 self.keep_trying().await?;
-                self.unreached(Control::NoAnswer, &ReadError::NoReply);
+                self.unreached(Control::NoAnswer, |kind, s| {
+                    kind.unreadable(s, &ReadError::NoReply);
+                });
                 Ok(())
             }
             TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
@@ -720,10 +761,7 @@ impl Supervisor {
             | TransportError::NotPaired
             | TransportError::AdapterMissing
             | TransportError::AdapterOff => self.unreachable(&error).await,
-            TransportError::ServiceNotFound => {
-                self.answered();
-                self.not_found().await
-            }
+            TransportError::ServiceNotFound => self.not_found(&error).await,
             TransportError::NotOnThisPlatform | TransportError::Os(_) => {
                 self.failed_attempt(&error).await
             }
@@ -732,12 +770,15 @@ impl Supervisor {
 
     /// The open failed in the OS: retried on the backoff.
     async fn failed_attempt(&mut self, error: &TransportError) -> Result<(), Exit> {
-        self.answered();
         debug!(
             error = error_kind(error),
             "open failed; retrying on the backoff"
         );
-        self.keep_trying().await
+        self.keep_trying().await?;
+        self.unreached(Control::NotOpened, |kind, s| {
+            kind.not_opened(s, CHANNEL_NOT_OPENED);
+        });
+        Ok(())
     }
 
     /// Runs the session until the link drops (`Ok`) or the manager shuts down (`Err`).
@@ -813,12 +854,14 @@ impl Supervisor {
 
     /// The open found no such channel: on a GATT link the device has none (see
     /// [`Self::no_channel`]); on another link it is a failed attempt.
-    async fn not_found(&mut self) -> Result<(), Exit> {
+    async fn not_found(&mut self, error: &TransportError) -> Result<(), Exit> {
         match self.target.kind.profile() {
-            LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => self.no_channel().await,
+            LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => {
+                self.answered();
+                self.no_channel().await
+            }
             LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => {
-                debug!("open found no such channel; retrying on the backoff");
-                self.keep_trying().await
+                self.failed_attempt(error).await
             }
         }
     }
@@ -876,9 +919,10 @@ impl Supervisor {
         });
     }
 
-    /// The device did not answer the open, or refused it. From the end of the first round of
-    /// attempts on, `error` is the reason nothing is read, unless the link already says it was lost.
-    fn unreached(&mut self, control: Control, error: &ReadError) {
+    /// The device did not answer the open or refused it, or the open failed in the system. From
+    /// the end of the first round of attempts on, `why` puts the reason on the readings, unless the
+    /// link already says it was lost.
+    fn unreached(&mut self, control: Control, why: impl Fn(SessionKind, &mut DeviceSnapshot)) {
         if self.unreached_since.is_none()
             && self.attempt.saturating_add(1) < self.shared.config().round()
         {
@@ -894,7 +938,7 @@ impl Supervisor {
             let before = s.clone();
             if shown {
                 s.link = LinkState::Connected { since };
-                kind.unreadable(s, error);
+                why(kind, s);
             }
             *s != before
         });
@@ -905,7 +949,7 @@ impl Supervisor {
         }
     }
 
-    /// The device neither stays silent nor refuses any more: back to `Connecting`, with nothing read.
+    /// The device was reached, or has no such channel: back to `Connecting`, with nothing read.
     fn answered(&mut self) {
         if self.unreached_since.take().is_none() {
             return;

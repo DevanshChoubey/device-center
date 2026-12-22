@@ -709,10 +709,33 @@ pub struct SoundcoreMatch {
     pub profile: Uuid128,
 }
 
-/// The model with this vendor UUID.
+/// Vendor services that a real device of a model lists although they do not end in the model's code. The code stays that of
+/// the row, which is what the serial number starts with. An entry needs an observed list of services: `PairFree` names
+/// more variants, which no device was seen to list (`docs/soundcore-id-audit.md`).
+const OTHER_SERVICES: [(SoundcoreModelId, [u8; 2]); 1] = [
+    // observed, second hand: an owner's Q30, firmware 05.24, serial number 3028..: ncr/omarchy-headphones
+    // docs/captures/soundcore-life-q30-bluetoothctl.txt, a342576 (captures/a3028_05.24.txt)
+    (SoundcoreModelId::LifeQ30, [0x30, 0x2A]),
+];
+
+impl SoundcoreModel {
+    /// Every vendor service that names this model, the one of its code first.
+    fn vendor_uuids(&self) -> impl Iterator<Item = Uuid128> {
+        let id = self.id;
+        let others = OTHER_SERVICES
+            .into_iter()
+            .filter(move |(model, _)| *model == id)
+            .map(|(_, code)| vendor_uuid(code));
+        std::iter::once(self.vendor_uuid()).chain(others)
+    }
+}
+
+/// The model that a vendor UUID names.
 #[must_use]
 pub fn model_of_vendor_uuid(uuid: &Uuid128) -> Option<&'static SoundcoreModel> {
-    SOUNDCORE_MODELS.iter().find(|m| m.vendor_uuid() == *uuid)
+    SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.vendor_uuids().any(|own| own == *uuid))
 }
 
 /// Recognises a Soundcore device by UUID only (`soundcoreDevice.js:43-54` `isSoundcore`): the
@@ -725,11 +748,10 @@ pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
         return None;
     }
     SOUNDCORE_MODELS.iter().find_map(|model| {
-        let profile = model.vendor_uuid();
-        facts
-            .uuids
-            .contains(&profile)
-            .then_some(SoundcoreMatch { model, profile })
+        model
+            .vendor_uuids()
+            .find(|own| facts.uuids.contains(own))
+            .map(|profile| SoundcoreMatch { model, profile })
     })
 }
 
@@ -922,7 +944,14 @@ mod tests {
     fn no_two_rows_share_a_vendor_uuid() {
         for (i, a) in SOUNDCORE_MODELS.iter().enumerate() {
             for b in SOUNDCORE_MODELS.iter().skip(i + 1) {
-                assert_ne!(a.vendor_uuid(), b.vendor_uuid(), "{} {}", a.name, b.name);
+                for own in a.vendor_uuids() {
+                    assert!(
+                        b.vendor_uuids().all(|other| other != own),
+                        "{} {}",
+                        a.name,
+                        b.name
+                    );
+                }
             }
         }
     }
@@ -953,6 +982,44 @@ mod tests {
     fn unknown_model_code_is_none() {
         let other = uuid("0cf12d31-fac3-4553-bd80-d6832e7b9999");
         assert_eq!(match_soundcore(&facts(&[SPP_UUID, other], None)), None);
+    }
+
+    // observed, second hand: the service list of an owner's Q30 with firmware 05.24, ncr/omarchy-headphones
+    // docs/captures/soundcore-life-q30-bluetoothctl.txt, a342576: the serial port and `7b302a`, while its serial number starts with 3028. The
+    // session opens the service the device lists. OpenSCQ30 and PairFree have `7b3028` for the same model, so that one stays.
+    #[test]
+    fn a_life_q30_is_recognised_by_the_service_a_real_one_lists() {
+        let listed = uuid("0cf12d31-fac3-4553-bd80-d6832e7b302a");
+        let scheme = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3028");
+        for vendor in [listed, scheme] {
+            let found = match_soundcore(&facts(&[SPP_UUID, vendor], Some("soundcore  Q30")));
+            let found = found.unwrap();
+            assert_eq!(found.model.id, SoundcoreModelId::LifeQ30);
+            assert_eq!(found.profile, vendor);
+            assert_eq!(model_of_vendor_uuid(&vendor), Some(found.model));
+            assert_eq!(match_soundcore(&facts(&[vendor], None)), None);
+        }
+        // the code, which the serial number is checked against, is not that of the service
+        let q30 = model_of_vendor_uuid(&listed).unwrap();
+        assert_eq!((q30.code, q30.vendor_uuid()), ([0x30, 0x28], scheme));
+    }
+
+    // derived-doc: PairFree docs/soundcore/PROTOCOL.md:33-41, 0ebba78 names these for the A3926, the P25i, the R50i and the A3935W. No second
+    // source or recording shows one, so they are not matched (docs/soundcore-id-audit.md).
+    #[test]
+    fn the_other_variant_services_are_not_recognised() {
+        for text in [
+            "0cf12d31-fac3-4553-bd80-d6832e7b392b",
+            "0cf12d31-fac3-4553-bd80-d6832e7b394a",
+            "0cf12d31-fac3-4553-bd80-d6832e7b394b",
+            "0cf12d31-fac3-4553-bd80-d6832e7b393c",
+        ] {
+            assert_eq!(
+                match_soundcore(&facts(&[SPP_UUID, uuid(text)], None)),
+                None,
+                "{text}"
+            );
+        }
     }
 
     // our rule H2: one weak source is not enough to write to a device. `7b395b` is the P30i / R50i NC in OpenSCQ30's device simulator

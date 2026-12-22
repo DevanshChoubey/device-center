@@ -8,6 +8,15 @@ use dc_api::ApiError;
 use dc_core::{LinkState, ReadError, Reading};
 use dc_transport::{Transport, TransportError};
 
+const NOT_OPENED: &str = "the device's control channel could not be opened";
+
+fn why<T>(reading: &Reading<T>) -> Option<&str> {
+    match reading {
+        Reading::Unsupported { reason } => Some(reason),
+        Reading::Value { .. } | Reading::Error(_) => None,
+    }
+}
+
 fn failing(error: TransportError) -> (Arc<Scripted>, Harness) {
     let scripted = Arc::new(Scripted::new(xm4(INIT), 0));
     *scripted.open_error.lock().unwrap() = Some(error);
@@ -46,12 +55,56 @@ async fn a_device_that_never_answers_says_so_after_the_first_round() {
 
 #[tokio::test(start_paused = true)]
 async fn another_failure_than_silence_is_not_called_silence() {
-    // Behaviour defined here: a refusal is an answer, so "did not reply" would be untrue.
-    let (_scripted, h) = failing(TransportError::Os("connection refused".to_owned()));
-    h.at(60_000).await;
+    // Behaviour defined here: a refusal is an answer, so "did not reply" would be untrue. Until
+    // 2026-12-22 this expected `Connecting` for good, with no reason. That hid opens that fail for
+    // as long as the device is connected: a service `BlueZ` remembers but the device no longer has
+    // (bluez `fc302ab` src/profile.c `record_cb`, -ENOTSUP) and a missing link key both end as
+    // `Os`, a profile newer `BlueZ` does not find as `ServiceNotFound`.
+    for error in [
+        TransportError::Os("br-connection-key-missing".to_owned()),
+        TransportError::ServiceNotFound,
+    ] {
+        let (scripted, mut h) = failing(error);
+        h.at(17_000).await;
+        assert_eq!(h.devices()[0].link, LinkState::Connecting);
+        h.at(19_000).await;
+        let s = h.devices().remove(0);
+        assert!(
+            matches!(s.link, LinkState::Connected { .. }),
+            "{:?}",
+            s.link
+        );
+        assert_eq!(why(&s.firmware), Some(NOT_OPENED));
+        let ticket = h.manager().refresh(&s.id);
+        assert_eq!(
+            answer(&ticket).await,
+            Err(ApiError::Transport(NOT_OPENED.to_owned()))
+        );
+        // It is still tried, and nothing keeps the old reason.
+        *scripted.open_error.lock().unwrap() = None;
+        let devices = h.until("the link", |d| d.iter().any(init_done)).await;
+        assert_ne!(why(&devices[0].firmware), Some(NOT_OPENED));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn failures_that_alternate_never_go_back_to_connecting() {
+    // Behaviour defined here: the newest reason is shown.
+    let (scripted, h) = failing(TransportError::Timeout);
+    h.at(20_000).await;
+    assert_eq!(h.devices()[0].firmware, Reading::Error(ReadError::NoReply));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::Os("page timeout".to_owned()));
+    h.at(50_000).await;
     let s = h.devices().remove(0);
-    assert_eq!(s.link, LinkState::Connecting);
-    assert_ne!(s.firmware, Reading::Error(ReadError::NoReply));
+    assert!(
+        matches!(s.link, LinkState::Connected { .. }),
+        "{:?}",
+        s.link
+    );
+    assert_eq!(why(&s.firmware), Some(NOT_OPENED));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::Timeout);
+    h.at(80_000).await;
+    assert_eq!(h.devices()[0].firmware, Reading::Error(ReadError::NoReply));
 }
 
 #[tokio::test(start_paused = true)]

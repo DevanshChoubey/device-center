@@ -59,7 +59,10 @@ or earbuds" too, and their link opens only if they have the same LE peer.
 
 LE discovery can disturb the audio, so it runs at most once per connection of the classic device (owner ruling on
 pull request 156). The manager's first open after the device connects may discover; later opens (after a failed
-connect or a dropped link) use only an LE address BlueZ already hears. When no LE address claims the device, or it
+connect or a dropped link) use only an LE address BlueZ already hears, or else, once per link, the address the last
+open used, with the same 15 s limit. The second was added on 2026-12-22: BlueZ forgets the signal strength of every
+address when discovery stops (bluez `fc302ab` `src/adapter.c` `discovery_cleanup`; BudsLink `socketByGatt.js` at
+`c7d169b` notes the same and discovers again), so a later open practically never heard its address. When no LE address claims the device, or it
 lacks the characteristics, the transport answers `ServiceNotFound`: the device is shown connected, every reading is
 `Unsupported` ("no Edifier control channel found; reconnect the device to try again"), and nothing is opened again
 until the classic device disconnects and connects. Known limitation: a device that lists both this service and Fast

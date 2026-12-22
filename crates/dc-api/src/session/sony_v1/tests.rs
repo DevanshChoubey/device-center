@@ -906,3 +906,75 @@ async fn the_readings_are_awaited_until_the_last_attempt_ends() {
     h.at(15_100).await;
     assert!(!h.state.borrow().awaiting_first_read);
 }
+
+/// Noise cancelling set at 2000 ms: `nc` is the mode asked for with the level the reading shows.
+// derived-upstream: sonySocketV1.js:setAmbientSoundControl (level 0 in noise cancelling), then our
+// read-back; c7d169b. The level 0 reply is observed: mos9527@6d6296ad tests/WH-1000XM3-4.5.2
+// (`67 02 01 02 02 01 00 00`). Framing computed by hand.
+const SET_NC: &str = "2000 out 3e 0c 01 00 00 00 08 68 02 11 02 02 01 00 00 95 3c\n\
+2010 in 3e 01 00 00 00 00 00 01 3c\n\
+2010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+2020 in 3e 01 01 00 00 00 00 02 3c\n\
+2030 in 3e 0c 00 00 00 00 08 67 02 01 02 02 01 00 00 83 3c\n\
+2030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+// provenance: ours. In noise cancelling a v1 device reports level 0 (see [`SET_NC`]), so the
+// level it last confirmed in Ambient on this link is what switching back must send, not 1.
+#[tokio::test(start_paused = true)]
+async fn switching_back_to_ambient_keeps_the_level_confirmed_there() {
+    let back = SET_AMBIENT_12
+        .replace("1000 ", "3000 ")
+        .replace("1010 ", "3010 ")
+        .replace("1020 ", "3020 ")
+        + &RET_AMBIENT_12.replace("1030 ", "3030 ");
+    let text = format!("{INIT}{SET_AMBIENT_12}{RET_AMBIENT_12}{SET_NC}{back}");
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let set = h.set(Setting::Listening(ambient_12())).await;
+    assert_eq!(set.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    for (at, mode) in [
+        (2000, ListeningMode::NoiseCancelling),
+        (3000, ListeningMode::Ambient),
+    ] {
+        h.at(at).await;
+        // What every front end asks for: the mode, with the rest as the reading shows it.
+        let shown = *h.state.borrow().listening.value().unwrap().shown();
+        let set = h
+            .set(Setting::Listening(NcAsmSetting { mode, ..shown }))
+            .await;
+        assert_eq!(set.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    }
+    assert_eq!(
+        h.state.borrow().listening.value(),
+        Some(&WriteState::Confirmed(ambient_12()))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// provenance: ours: a level is never invented. None was confirmed in Ambient on this link, so the
+// lowest one is sent, as upstream does (sonySocketV1.js:setAmbientSoundControl `Math.max(1, level)`,
+// c7d169b).
+#[tokio::test(start_paused = true)]
+async fn ambient_with_no_level_seen_is_sent_as_before() {
+    let text = format!(
+        "{INIT}1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 01 94 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 02 76 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 01 83 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n"
+    );
+    let mut h = start(&text, xm4(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let shown = *h.state.borrow().listening.value().unwrap().shown();
+    let set = h
+        .set(Setting::Listening(NcAsmSetting {
+            mode: ListeningMode::Ambient,
+            ..shown
+        }))
+        .await;
+    assert_eq!(set.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

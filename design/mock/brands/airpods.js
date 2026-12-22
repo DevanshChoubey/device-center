@@ -29,7 +29,7 @@
         page: () => ({ readOnly: BATTERY_ONLY, groups: [] }) },
       { id: "sbuds", name: "Trip Buds", model: "Apple Beats Studio Buds", brand: "Apple", cls: "earbuds", parts: buds(83, 80, 60),
         page: () => ({ readOnly: BATTERY_ONLY, groups: [{ title: "Settings", rows: [
-          { type: "value", title: "Noise control", value: null, sub: "No source shows that Beats Studio Buds reports its noise control mode" }] }] }) }
+          { type: "value", title: "Noise control", value: null, sub: "How Beats Studio Buds reports and changes its noise control is not confirmed" }] }] }) }
     ],
     scenes: {
       "airpods": ["AirPods Pro 2nd Gen", { dev: "appro" }],

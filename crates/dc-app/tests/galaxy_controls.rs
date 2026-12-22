@@ -211,14 +211,17 @@ fn cycle_toggle_sends_both_sides() {
             right: set(false, true, true),
         })))
     );
-    // The fixture's write bytes (upstream cycle setter) match what the click made.
+    // The fixture's write bytes match what the click made. Its right earbud has all three modes since
+    // 2026-12-22: the sources give the bytes of the mock's two in another order (BudsLink a7fce99
+    // galaxyBudsSocket.js:794-813; GalaxyBudsClient 9896f5e TouchAndHoldNoiseControlsEncoder.cs:47-53),
+    // so dc-api refuses that write.
     let rig = state("cycle-pending");
     let g = rig.device().galaxy.as_ref().expect("galaxy");
     let Some(WriteState::Pending { requested, .. }) = g.noise_cycle.value() else {
         panic!("a pending cycle write");
     };
     assert_eq!(requested.left, set(true, true, true));
-    assert_eq!(requested.right, set(false, true, true));
+    assert_eq!(requested.right, set(true, true, true));
 }
 
 // derived-doc: design/mock/index.html:1266 (the refusal text); no write is sent, so the lockstep
@@ -376,7 +379,7 @@ fn cycle_failed_still_the_shown_cycle() {
     assert_eq!(
         p.cycle.line,
         WriteLine::NotConfirmed {
-            text: "Galaxy Buds Pro did not confirm noise control cycle. Still left Ambient Sound, Noise Cancelling; right Ambient Sound, Noise Cancelling.".to_owned()
+            text: "Galaxy Buds Pro did not confirm noise control cycle. Still left Ambient Sound, Noise Cancelling; right Off, Ambient Sound, Noise Cancelling.".to_owned()
         }
     );
     let CycleBody::Chips { left, .. } = &p.cycle.body else {
@@ -726,7 +729,7 @@ fn refused_toggle_writes_no_bytes_and_a_valid_one_writes() {
     assert_eq!(
         sent.get(before),
         Some(&vec![
-            0xfd, 0x09, 0x00, 0x79, 0x01, 0x01, 0x01, 0x00, 0x01, 0x01, 0xf8, 0x15, 0xdd
+            0xfd, 0x09, 0x00, 0x79, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0xc8, 0x22, 0xdd
         ])
     );
 }

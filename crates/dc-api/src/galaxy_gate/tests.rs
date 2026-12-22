@@ -191,8 +191,9 @@ fn the_equalizer_is_off_except_on_the_models_it_is_shown_to_work_on() {
 
 #[test]
 fn the_buds_pro_settings_are_unchanged() {
-    // The Buds Pro has one dispute in send_gate.rs, low latency (tested on its own): every other
-    // feature its table lists is allowed, except the equalizer.
+    // The Buds Pro has two disputes in send_gate.rs: low latency (tested on its own) and the byte
+    // order of some noise cycles (`session/galaxy/tests/writes.rs`), whose feature stays allowed.
+    // Every other feature its table lists is allowed, except the equalizer.
     let s = snapshot_of(Some("Galaxy Buds Pro"));
     for feature in [
         GalaxyFeature::NoiseControl,

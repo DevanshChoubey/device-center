@@ -6,7 +6,8 @@
 //! reads them inside `_getCurrentState`, :1442 and :1448). Frames are computed with a scratch
 //! encoder that is not committed, from the upstream framing algorithm (sonySocketBase.js
 //! `_encodeSonyMessage`, `_encodeAck`, c7d169b), using `refit.py`'s framer. Values and support
-//! lists are synthetic inputs, not observed: the owner has no v2 hardware.
+//! lists are synthetic inputs, not observed: the owner has no v2 hardware. Every list also names 25,
+//! auto power off with wearing detection (see `streams.rs`).
 //!
 //! Our deviation (rule A1): upstream reads both settings on the model flags alone; we also need
 //! the device's T1 list to name them (0xF3, 0x69), as mos9527 `Headphones.cpp` L484-488 does. A
@@ -40,7 +41,7 @@ const WF_TOUCH: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 0d 07 00 05 29 00 22 00 51 00 68 00 f3 00 1c 3c\n\
+60 in 3e 0c 00 00 00 00 0f 07 00 06 29 00 22 00 51 00 68 00 f3 00 25 00 44 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -101,7 +102,7 @@ const WF_TOUCH_WRITE: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 0d 07 00 05 29 00 22 00 51 00 68 00 f3 00 1c 3c\n\
+60 in 3e 0c 00 00 00 00 0f 07 00 06 29 00 22 00 51 00 68 00 f3 00 25 00 44 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -167,7 +168,7 @@ const WF_TOUCH_WRITE_UNCHANGED: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 0d 07 00 05 29 00 22 00 51 00 68 00 f3 00 1c 3c\n\
+60 in 3e 0c 00 00 00 00 0f 07 00 06 29 00 22 00 51 00 68 00 f3 00 25 00 44 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -234,7 +235,7 @@ const WF_LIMITED: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 0d 07 00 05 29 00 22 00 51 00 68 00 fe 00 27 3c\n\
+60 in 3e 0c 00 00 00 00 0f 07 00 06 29 00 22 00 51 00 68 00 fe 00 25 00 4f 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -294,7 +295,7 @@ const XM5_CYCLE: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 50 00 6b 00 69 00 6e 3c\n\
+60 in 3e 0c 00 00 00 00 0d 07 00 05 28 00 50 00 6b 00 69 00 25 00 96 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
@@ -354,7 +355,7 @@ const XM5_CYCLE_WRITE: &str = "# provenance: derived-upstream\n\
 40 in 3e 0c 01 00 00 00 08 05 02 05 31 2e 32 2e 33 13 3c\n\
 40 out 3e 01 00 00 00 00 00 01 3c\n\
 50 in 3e 01 01 00 00 00 00 02 3c\n\
-60 in 3e 0c 00 00 00 00 0b 07 00 04 28 00 50 00 6b 00 69 00 6e 3c\n\
+60 in 3e 0c 00 00 00 00 0d 07 00 05 28 00 50 00 6b 00 69 00 25 00 96 3c\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\

@@ -12,7 +12,7 @@ use bluer::l2cap::SeqPacket;
 use bluer::rfcomm::stream::{OwnedReadHalf, OwnedWriteHalf};
 use bluer::rfcomm::{ReqError, Stream};
 use futures_util::FutureExt as _;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
@@ -115,15 +115,19 @@ pub(super) async fn supervise(
     to_host: mpsc::Sender<Vec<u8>>,
 ) {
     let (reader, writer) = stream.into_split();
-    let mut reading = tokio::spawn(read_loop(reader, to_host));
+    let mut reading = tokio::spawn(read_loop(Quiet::new(reader), to_host));
     let (stop, stopped) = oneshot::channel();
     let mut writing = tokio::spawn(write_loop(writer, from_host, stopped));
-    let mut written = false;
+    let mut read = false;
+    let mut written = None;
     loop {
         tokio::select! {
-            _ = &mut reading => break,
-            _ = &mut writing => {
-                written = true;
+            _ = &mut reading => {
+                read = true;
+                break;
+            }
+            writer = &mut writing => {
+                written = Some(writer);
                 break;
             }
             request = profile.next() => match request {
@@ -132,16 +136,67 @@ pub(super) async fn supervise(
             },
         }
     }
-    reading.abort();
+    // The reader goes first, so that the writer's half is the last to hold the socket and the
+    // shutdown and the close both happen in `bounded`.
+    if !read {
+        reading.abort();
+        let _ = reading.await;
+    }
     drop(stop);
-    if !written && timeout(CLOSE_LIMIT, &mut writing).await.is_err() {
-        writing.abort();
+    let writer = match written {
+        Some(writer) => writer,
+        None => writing.await,
+    };
+    if let Ok(mut writer) = writer {
+        bounded(move || {
+            let _ = writer.shutdown().now_or_never();
+        })
+        .await;
     }
     drop(profile);
 }
 
+/// A read half that can be given up without shutting the socket down.
+trait Forget {
+    fn forget(self);
+}
+
+impl Forget for OwnedReadHalf {
+    fn forget(self) {
+        Self::forget(self);
+    }
+}
+
+/// A read half that never shuts the socket down, however its task ends.
+///
+/// Dropped as it is, bluer's half calls `shutdown` where it is dropped, on a worker of the runtime,
+/// and for RFCOMM any shutdown closes the whole channel and can block for good (see [`bounded`]).
+/// derived-doc: bluer 0.17.4 `src/stream_util.rs` `OwnedReadHalf`; Linux net/bluetooth/rfcomm/sock.c
+/// `rfcomm_sock_shutdown`.
+struct Quiet<R: Forget>(Option<R>);
+
+impl<R: Forget> Quiet<R> {
+    fn new(reader: R) -> Self {
+        Self(Some(reader))
+    }
+}
+
+impl<R: Forget> Drop for Quiet<R> {
+    fn drop(&mut self) {
+        if let Some(reader) = self.0.take() {
+            reader.forget();
+        }
+    }
+}
+
 /// Device to host: chunks of up to [`READ_CHUNK`] bytes, until EOF, an error or `rx` closing.
-async fn read_loop(mut reader: OwnedReadHalf, to_host: mpsc::Sender<Vec<u8>>) {
+async fn read_loop<R>(mut half: Quiet<R>, to_host: mpsc::Sender<Vec<u8>>)
+where
+    R: AsyncRead + Forget + Unpin,
+{
+    let Some(reader) = half.0.as_mut() else {
+        return;
+    };
     let mut buf = [0u8; READ_CHUNK];
     loop {
         tokio::select! {
@@ -201,13 +256,13 @@ async fn send_packets(packets: Arc<SeqPacket>, mut from_host: mpsc::Receiver<Vec
     }
 }
 
-/// Host to device, until `tx` is dropped, a write fails or `stopped` resolves; then the stream is
-/// shut down (see [`bounded`]).
+/// Host to device, until `tx` is dropped, a write fails or `stopped` resolves. Gives the half
+/// back, to be shut down (see [`bounded`]).
 async fn write_loop(
     mut writer: OwnedWriteHalf,
     mut from_host: mpsc::Receiver<Vec<u8>>,
     stopped: oneshot::Receiver<()>,
-) {
+) -> OwnedWriteHalf {
     let write = async {
         while let Some(chunk) = from_host.recv().await {
             if writer.write_all(&chunk).await.is_err() {
@@ -219,10 +274,7 @@ async fn write_loop(
         () = write => {}
         _ = stopped => {}
     }
-    bounded(move || {
-        let _ = writer.shutdown().now_or_never();
-    })
-    .await;
+    writer
 }
 
 /// Runs `close` on a thread of its own and waits [`CLOSE_LIMIT`] for it.
@@ -301,6 +353,55 @@ mod tests {
         .await;
         assert!(answer.is_err());
         assert_eq!(calls.get(), 1);
+    }
+
+    /// A read half that says how it was given up.
+    struct Fake(Option<std::sync::mpsc::Sender<&'static str>>);
+
+    impl tokio::io::AsyncRead for Fake {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    impl Forget for Fake {
+        fn forget(mut self) {
+            let _ = self.0.take().unwrap().send("forgotten");
+        }
+    }
+
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            if let Some(tx) = self.0.take() {
+                let _ = tx.send("shut down");
+            }
+        }
+    }
+
+    // provenance: derived-doc, bluer 0.17.4 src/stream_util.rs `OwnedReadHalf` (dropped it shuts the
+    // socket down, `forget` does not) and Linux net/bluetooth/rfcomm/sock.c `rfcomm_sock_shutdown`
+    // (any shutdown closes the channel, and can block).
+    #[tokio::test]
+    async fn a_reader_that_ends_or_is_stopped_never_shuts_the_socket_down() {
+        // Stopped while it waits for bytes.
+        let (tx, given_up) = std::sync::mpsc::channel();
+        let (to_host, _rx) = mpsc::channel(1);
+        let reading = tokio::spawn(read_loop(Quiet::new(Fake(Some(tx))), to_host));
+        tokio::task::yield_now().await;
+        reading.abort();
+        assert!(reading.await.is_err());
+        assert_eq!(given_up.recv(), Ok("forgotten"));
+
+        // Ended because nobody reads the link any more.
+        let (tx, given_up) = std::sync::mpsc::channel();
+        let (to_host, rx) = mpsc::channel(1);
+        drop(rx);
+        read_loop(Quiet::new(Fake(Some(tx))), to_host).await;
+        assert_eq!(given_up.recv(), Ok("forgotten"));
     }
 
     #[tokio::test]

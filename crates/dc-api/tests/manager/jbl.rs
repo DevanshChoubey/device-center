@@ -11,6 +11,7 @@
     reason = "integration-test helpers outside #[test] functions"
 )]
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use dc_api::jbl::{Equalizer, JblSetting, NoiseMode, settable_modes};
@@ -44,6 +45,11 @@ struct Jbl {
     uuids: Vec<Uuid128>,
     /// Every open: the control link with whether it could discover, or Fast Pair (`None`).
     opens: Mutex<Vec<Option<bool>>>,
+    /// When each open was made, in ms.
+    times: Mutex<Vec<u128>>,
+    start: tokio::time::Instant,
+    /// How the control opens after the first one fail; each later one succeeds.
+    later: Mutex<VecDeque<TransportError>>,
 }
 
 fn replay(text: &str) -> RecordedTransport {
@@ -59,17 +65,39 @@ fn replay(text: &str) -> RecordedTransport {
 }
 
 fn jbl(control: Result<&str, TransportError>, uuids: Vec<Uuid128>) -> Arc<Jbl> {
-    Arc::new(Jbl {
-        control: control.map(replay),
+    Arc::new(new(control.map(replay), uuids, Vec::new()))
+}
+
+fn new(
+    control: Result<RecordedTransport, TransportError>,
+    uuids: Vec<Uuid128>,
+    later: Vec<TransportError>,
+) -> Jbl {
+    Jbl {
+        control,
         fast_pair: replay(FAST_PAIR),
         uuids,
         opens: Mutex::new(Vec::new()),
-    })
+        times: Mutex::new(Vec::new()),
+        start: tokio::time::Instant::now(),
+        later: Mutex::new(later.into()),
+    }
+}
+
+/// One whose control link works and drops after `drops_ms`; the later opens fail as `later` says.
+fn dropping(drops_ms: u64, uuids: Vec<Uuid128>, later: Vec<TransportError>) -> Arc<Jbl> {
+    Arc::new(new(Ok(replay(LIVE).disconnect_at(drops_ms)), uuids, later))
 }
 
 impl Jbl {
     fn opens(&self) -> Vec<Option<bool>> {
         self.opens.lock().unwrap().clone()
+    }
+
+    /// Every open with its time.
+    fn timed(&self) -> Vec<(u128, Option<bool>)> {
+        let times = self.times.lock().unwrap().clone();
+        times.into_iter().zip(self.opens()).collect()
     }
 
     fn set_connected(&self, connected: bool) {
@@ -105,7 +133,21 @@ impl Transport for Jbl {
                 }
                 LinkProfile::L2cap { .. } | LinkProfile::Gatt { .. } => panic!("{profile:?}"),
             };
-            self.opens.lock().unwrap().push(control);
+            self.times
+                .lock()
+                .unwrap()
+                .push(self.start.elapsed().as_millis());
+            let first = {
+                let mut opens = self.opens.lock().unwrap();
+                opens.push(control);
+                opens.len() == 1
+            };
+            if control.is_some() && !first {
+                let failure = self.later.lock().unwrap().pop_front();
+                if let Some(error) = failure {
+                    return Err(error);
+                }
+            }
             match (control, &self.control) {
                 (None, _) => self.fast_pair.open(addr, profile).await,
                 (Some(_), Ok(link)) => link.open(addr, profile).await,
@@ -250,6 +292,77 @@ async fn without_a_control_link_the_device_is_read_over_fast_pair() {
     })
     .await;
     assert_eq!(transport.opens()[2..], [Some(true), None]);
+}
+
+// Behaviour defined here, on the coordinator's decision of 2026-12-22. `BlueZ` forgets how strongly
+// it hears an address when discovery stops (bluez `fc302ab` src/adapter.c `discovery_cleanup`), so
+// a dropped link is opened again on the address it had (discover: false), and only then by one more
+// discovery. BudsLink `socketByGatt.js` (c7d169b) discovers again as well, on its second and third
+// attempts.
+#[tokio::test(start_paused = true)]
+async fn a_control_link_that_worked_and_dropped_is_found_again() {
+    let transport = dropping(70_000, vec![GFPS_UUID], vec![TransportError::Timeout]);
+    let h = start(Arc::clone(&transport) as Arc<dyn Transport>);
+    h.at(72_000).await;
+    let s = h.devices().remove(0);
+    assert!(
+        matches!(s.link, LinkState::Reconnecting { .. }),
+        "{:?}",
+        s.link
+    );
+    assert_eq!(refused(&s), None);
+    h.at(80_000).await;
+    assert_eq!(
+        transport.timed(),
+        [(0, Some(true)), (71_000, Some(false)), (73_000, Some(true))]
+    );
+    let s = h.devices().remove(0);
+    assert!(matches!(s.link, LinkState::Connected { .. }));
+    assert!(s.gfps.is_none());
+    assert!(
+        s.jbl
+            .as_ref()
+            .is_some_and(|j| j.equalizer.value().is_some())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_control_link_gets_one_discovery_and_not_within_60_s_of_the_last() {
+    // The 60 s are the coordinator's decision of 2026-12-22: discovery can disturb the audio.
+    let gone = vec![TransportError::ServiceNotFound; 20];
+    let transport = dropping(10_000, vec![GFPS_UUID], gone.clone());
+    let mut h = start(Arc::clone(&transport) as Arc<dyn Transport>);
+    let s = h.first("Fast Pair readings", read_by_fast_pair).await;
+    assert_eq!(refused(&s), Some(NO_LINK));
+    let opens = transport.timed();
+    let discoveries: Vec<u128> = opens
+        .iter()
+        .filter(|(_, o)| *o == Some(true))
+        .map(|(at, _)| *at)
+        .collect();
+    assert_eq!(discoveries.len(), 2, "{opens:?}");
+    assert!(discoveries[1] >= 60_000, "{opens:?}");
+    let last: Vec<_> = opens[opens.len() - 2..].iter().map(|(_, o)| *o).collect();
+    assert_eq!(last, [Some(true), None], "{opens:?}");
+    assert!(
+        opens[1..opens.len() - 2]
+            .iter()
+            .all(|(_, o)| *o == Some(false)),
+        "{opens:?}"
+    );
+    let count = opens.len();
+    h.at(600_000).await;
+    assert_eq!(transport.opens().len(), count, "Fast Pair stays");
+
+    // Without Fast Pair the reason is shown after the same discovery.
+    let transport = dropping(10_000, Vec::new(), gone);
+    let mut h = start(Arc::clone(&transport) as Arc<dyn Transport>);
+    h.first("refused", |s| refused(s) == Some(NO_LINK)).await;
+    let opens = transport.opens();
+    assert_eq!(opens.iter().filter(|o| **o == Some(true)).count(), 2);
+    assert_eq!(opens.last(), Some(&Some(true)), "{opens:?}");
+    h.at(1_200_000).await;
+    assert_eq!(transport.opens(), opens);
 }
 
 // Windows and macOS refuse Bluetooth LE links (dc-transport winrt.rs, iobluetooth.rs); a link that

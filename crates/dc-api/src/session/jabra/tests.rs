@@ -454,6 +454,66 @@ async fn a_refused_first_step_stops_the_preset() {
     e.check();
 }
 
+/// The first 70 ms of an Elite 10 link, with no equalizer gains.
+fn elite_10() -> Script {
+    Script::default()
+        .ask(0, PRODUCT)
+        .answer(10, "02 11 46 2e")
+        .change(10, SUBSCRIBE)
+        .taken(20)
+        .ask(20, BATTERY)
+        .answer(30, LEVELS)
+        .change(30, SUBSCRIBE)
+        .taken(40)
+        .ask(40, FIRMWARE)
+        .answer(50, VERSION)
+        .ask(50, MODE)
+        .answer(60, MODE_OFF)
+        .ask(60, CURVE)
+        .answer(70, NEUTRAL)
+}
+
+// provenance: derived-doc, undone37/EarCtl src/jabra.rs (8ea6751), read 2026-12-22: a real Elite 10
+// took the curve without `7E`. That it may refuse `7E` is our doubt, not something seen.
+#[tokio::test(start_paused = true)]
+async fn an_elite_10_that_refuses_the_equalizer_switch_is_still_sent_the_curve() {
+    let sent = elite_10()
+        .change(100, EQ_ON)
+        .refused(110)
+        .change(110, TO_BASS)
+        .taken(120)
+        .ask(120, CURVE);
+    let e = connect(ELITE_10, sent.clone().answer(130, BASS)).await;
+    assert_eq!(e.set(SET_BASS).await, CONFIRMED);
+    e.check();
+
+    // rule H5: the curve that is read back decides.
+    let mut kept = sent.answer(130, NEUTRAL);
+    for at in [1130, 2140, 3150, 4160] {
+        kept = kept.ask(at, CURVE).answer(at + 10, NEUTRAL);
+    }
+    let e = connect(ELITE_10, kept).await;
+    assert_eq!(e.set(SET_BASS).await, NOT_CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_elite_10_that_refuses_the_curve_or_says_nothing_is_sent_nothing_more() {
+    for script in [
+        elite_10()
+            .change(100, EQ_ON)
+            .refused(110)
+            .change(110, TO_BASS)
+            .refused(120),
+        elite_10().change(100, EQ_ON),
+    ] {
+        let e = connect(ELITE_10, script).await;
+        assert_eq!(e.set(SET_BASS).await, NOT_CONFIRMED);
+        sleep(Duration::from_secs(30)).await;
+        e.check();
+    }
+}
+
 // rule H5: a device that only acknowledges
 #[tokio::test(start_paused = true)]
 async fn an_acknowledgement_confirms_nothing() {

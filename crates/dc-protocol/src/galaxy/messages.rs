@@ -254,8 +254,8 @@ pub struct StatusUpdate {
     pub left: u8,
     /// Right battery percent, byte 2.
     pub right: u8,
-    /// Wear state, byte 5.
-    pub wear: Wear,
+    /// Wear state, byte 5: [`Field::OutOfRange`] for a byte of the first Buds that is not listed.
+    pub wear: Field<Wear>,
     /// Case battery percent, byte 6. `None` on a model whose case reports no battery.
     pub case: Option<u8>,
     /// Which parts are charging, byte 7. `None` on a model without `charging_state`.

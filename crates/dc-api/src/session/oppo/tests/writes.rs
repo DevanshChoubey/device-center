@@ -730,7 +730,7 @@ async fn a_frame_waiting_before_the_write_does_not_confirm_it() {
     let clock = Clock::from_source(Arc::new(move || {
         Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
     }));
-    let mut session = Session::new(Link { rx, tx }, clock, state_tx, commands_rx);
+    let mut session = Session::new(Link { rx, tx }, OPPO_UUID, clock, state_tx, commands_rx);
     // a push reporting the value we are about to ask for is already waiting
     to_session
         .send(raw(0x0204, 0, &[3, 1, 1, 2]))

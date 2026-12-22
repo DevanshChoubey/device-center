@@ -73,8 +73,12 @@ const SUB_DSEE: u8 = 0x01;
 const SUB_PAUSE: u8 = 0x01;
 /// `F6`..`FD`: speak-to-chat, and its configuration on `FA`..`FD`.
 const SUB_SPEAK_TO_CHAT: u8 = 0x0C;
-/// `26`..`29`: automatic power off.
+/// `26`..`29`: automatic power off of a device with wearing detection.
 const SUB_AUTO_POWER_OFF: u8 = 0x05;
+/// `26`..`29`: automatic power off of a device without it, a timer (mos9527
+/// `PowerInquiredType::AUTO_POWER_OFF`, `ProtocolV2T1.hpp` L1330, 6d6296a). BudsLink and
+/// Gadgetbridge send 05 to every device. Read only.
+const SUB_POWER_OFF_TIMER: u8 = 0x04;
 /// `46`..`49`: voice notifications (`handleMessageType2` :1272).
 const SUB_VOICE_NOTIFICATIONS: u8 = 0x03;
 /// Length of the ASCII address of a paired-host entry.
@@ -150,6 +154,24 @@ const FN_EQ_AND_ERRORCODE: u8 = 0x57;
 const FN_ASSIGNABLE_SETTING: u8 = 0xF3;
 const FN_ASSIGNABLE_SETTING_WITH_LIMITATION: u8 = 0xFE;
 const FN_NC_MODE_SELECT: u8 = 0x69;
+// The two forms of automatic power off (mos9527 `ProtocolV2.hpp` L122-123, 6d6296a;
+// `HeadphonesV2.cpp` L260-269 asks for each only when it is listed). A WF-C700N lists 0x24 alone
+// (mos9527 docs/device-support/WF-C700N.md), a WF-1000XM5 lists 0x25 (tests/WF-1000XM5-6.1.0).
+// Our deviation: upstream asks on the model flags alone.
+const FN_AUTO_POWER_OFF: u8 = 0x24;
+const FN_AUTO_POWER_OFF_WEARING: u8 = 0x25;
+
+/// How the device's T1 list names automatic power off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerOffListing {
+    /// `AUTO_POWER_OFF_WITH_WEARING_DETECTION` (0x25): read and set with inquiry type 05.
+    Wearing,
+    /// Only `AUTO_POWER_OFF` (0x24), a timer: read with inquiry type 04, never set, because one
+    /// project alone has the command that sets it.
+    Timer,
+    /// Neither id.
+    NotListed,
+}
 
 /// How the device's T1 list names the touch sensor setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +208,8 @@ pub struct Context {
     pub connection_type: u8,
     /// Whether, and how, the device lists the touch sensor functions.
     pub touch: TouchListing,
+    /// Whether, and how, the device lists automatic power off.
+    pub power_off: PowerOffListing,
     /// The device lists the noise control cycle (`AMBIENT_SOUND_CONTROL_MODE_SELECT`).
     pub nc_cycle: bool,
     /// The model's equalizer has ten bands: an equalizer reply is read as one. Not from the
@@ -240,6 +264,7 @@ impl Default for Context {
             asm_type: None,
             connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: TouchListing::NotListed,
+            power_off: PowerOffListing::NotListed,
             nc_cycle: false,
             ten_bands: false,
             adaptive: None,
@@ -310,6 +335,13 @@ impl Context {
             } else {
                 TouchListing::NotListed
             },
+            power_off: if t1.contains(&FN_AUTO_POWER_OFF_WEARING) {
+                PowerOffListing::Wearing
+            } else if t1.contains(&FN_AUTO_POWER_OFF) {
+                PowerOffListing::Timer
+            } else {
+                PowerOffListing::NotListed
+            },
             nc_cycle: t1.contains(&FN_NC_MODE_SELECT),
             ten_bands: false,
             adaptive: None,
@@ -353,6 +385,11 @@ pub const NO_TOUCH: &str = "the device lists no touch sensor function";
 /// The error for a touch-sensor request on a device that lists only the limited form.
 pub const LIMITED_TOUCH: &str =
     "the device lists only the limited touch sensor setting, which is not supported yet";
+/// The error for an automatic-power-off request on a device that listed neither form of it.
+pub const NO_POWER_OFF: &str = "the device lists no automatic power off";
+/// The error for a change of automatic power off on a device that has only a timer: no second
+/// source has the command.
+pub const POWER_OFF_TIMER_READ_ONLY: &str = ADAPTIVE_AMBIENT;
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
@@ -455,11 +492,8 @@ pub(super) fn build_unguarded(
         Request::SetPauseWhenTakenOff(on) => {
             Ok(vec![OP_SET_SYSTEM_PARAM, SUB_PAUSE, u8::from(!*on)])
         }
-        Request::AutoPowerOff => Ok(vec![OP_GET_POWER_PARAM, SUB_AUTO_POWER_OFF]),
-        Request::SetAutoPowerOff(setting) => {
-            let (state, time) = auto_power_off_bytes(*setting, caps.auto_power_off_by_time)?;
-            Ok(vec![OP_SET_POWER_PARAM, SUB_AUTO_POWER_OFF, state, time])
-        }
+        Request::AutoPowerOff => get_power_off(context.power_off),
+        Request::SetAutoPowerOff(setting) => set_power_off(context.power_off, *setting, caps),
         Request::Dsee => Ok(vec![OP_GET_AUDIO_PARAM, SUB_DSEE]),
         Request::SetDsee(on) => Ok(vec![OP_SET_AUDIO_PARAM, SUB_DSEE, u8::from(*on)]),
         // `_getVoiceNotifications` :788; `setVoiceNotifications` :811 sends the inverted
@@ -635,6 +669,29 @@ fn set_nc_asm(
     Ok(out)
 }
 
+fn get_power_off(listing: PowerOffListing) -> Result<Vec<u8>, MessageError> {
+    match listing {
+        PowerOffListing::Wearing => Ok(vec![OP_GET_POWER_PARAM, SUB_AUTO_POWER_OFF]),
+        PowerOffListing::Timer => Ok(vec![OP_GET_POWER_PARAM, SUB_POWER_OFF_TIMER]),
+        PowerOffListing::NotListed => Err(MessageError::NotListed { what: NO_POWER_OFF }),
+    }
+}
+
+fn set_power_off(
+    listing: PowerOffListing,
+    setting: AutoPowerOff,
+    caps: &SonyCaps,
+) -> Result<Vec<u8>, MessageError> {
+    match listing {
+        PowerOffListing::Wearing => {
+            let (state, time) = auto_power_off_bytes(setting, caps.auto_power_off_by_time)?;
+            Ok(vec![OP_SET_POWER_PARAM, SUB_AUTO_POWER_OFF, state, time])
+        }
+        PowerOffListing::Timer => not_ported(POWER_OFF_TIMER_READ_ONLY),
+        PowerOffListing::NotListed => Err(MessageError::NotListed { what: NO_POWER_OFF }),
+    }
+}
+
 // `28 05 current last`: byte 2 is the element the device switches to, byte 3 the timer last
 // picked (mos9527@6d6296ad ProtocolV2T1.hpp:7789-7799). The pairs are Gadgetbridge's
 // (a0948ee1 prefs/AutomaticPowerOff.java:28-33, sent by SonyProtocolImplV2.java:250-259): off
@@ -652,10 +709,12 @@ fn auto_power_off_bytes(setting: AutoPowerOff, by_time: bool) -> Result<(u8, u8)
         AutoPowerOff::After(_) if !by_time => Err(MessageError::NotOnModel {
             what: "timed auto power off",
         }),
-        AutoPowerOff::After(PowerOffTime::Unknown(raw)) => Err(MessageError::OutOfRange {
-            what: "auto power off time",
-            raw,
-        }),
+        AutoPowerOff::After(time @ (PowerOffTime::Min15 | PowerOffTime::Unknown(_))) => {
+            Err(MessageError::OutOfRange {
+                what: "auto power off time",
+                raw: time.code(),
+            })
+        }
         AutoPowerOff::After(time) => Ok((time.code(), time.code())),
     }
 }
@@ -678,8 +737,7 @@ pub fn auto_power_off_from(
 ) -> Result<AutoPowerOff, MessageError> {
     match state {
         APO_DISABLE => Ok(AutoPowerOff::Off),
-        // On both kinds: the WF-C700N, the one timed v2 model, also has "when taken off"
-        // (BudsLink c7d169b deviceConfigs/WF-C700N.js:15-16), so the device can report it.
+        // On both kinds: the type is that of a device with wearing detection.
         APO_WHEN_TAKEN_OFF => Ok(AutoPowerOff::WhenTakenOff),
         0..=APO_MAX_TIME if by_time => Ok(AutoPowerOff::After(PowerOffTime::from_code(state))),
         raw if by_time && raw > APO_MAX_TIME && raw < APO_WHEN_TAKEN_OFF => {
@@ -692,6 +750,28 @@ pub fn auto_power_off_from(
             what: "auto power off state",
             raw,
         }),
+    }
+}
+
+/// The setting a reply of the timer type (`27 04`) reports, from its byte 2: `11` off, `00..=03`
+/// as in [`auto_power_off_from`] and `04` 15 minutes (mos9527 `AutoPowerOffElements`,
+/// `ProtocolV2T1.hpp` L280-288, 6d6296a). It has no "when taken off". Byte 3 is the timer last
+/// picked, as there.
+///
+/// # Errors
+/// [`MessageError::OutOfRange`] for any other element.
+pub fn power_off_timer_from(state: u8) -> Result<AutoPowerOff, MessageError> {
+    match PowerOffTime::from_code(state) {
+        PowerOffTime::Unknown(APO_DISABLE) => Ok(AutoPowerOff::Off),
+        PowerOffTime::Unknown(raw) => Err(MessageError::OutOfRange {
+            what: "auto power off time",
+            raw,
+        }),
+        time @ (PowerOffTime::Min5
+        | PowerOffTime::Min15
+        | PowerOffTime::Min30
+        | PowerOffTime::Hour1
+        | PowerOffTime::Hour3) => Ok(AutoPowerOff::After(time)),
     }
 }
 
@@ -766,8 +846,8 @@ pub fn decode(
             OP_NTFY_SYSTEM_PARAM => decode_system_param(payload, true),
             OP_RET_SYSTEM_EXT_PARAM => decode_speak_to_chat_config(payload, false),
             OP_NTFY_SYSTEM_EXT_PARAM => decode_speak_to_chat_config(payload, true),
-            OP_RET_POWER_PARAM => decode_auto_power_off(payload, false),
-            OP_NTFY_POWER_PARAM => decode_auto_power_off(payload, true),
+            OP_RET_POWER_PARAM => decode_auto_power_off(payload, context, false),
+            OP_NTFY_POWER_PARAM => decode_auto_power_off(payload, context, true),
             OP_RET_AUDIO_PARAM => decode_audio_param(payload, false),
             OP_NTFY_AUDIO_PARAM => decode_audio_param(payload, true),
             other => Ok(unknown(other, payload)),
@@ -931,15 +1011,24 @@ fn decode_speak_to_chat_config(payload: &[u8], pushed: bool) -> Result<Message, 
 }
 
 // `_parseAutomaticPowerOff` :896: `27 05 state time`. Upstream ignores any other sub-type (:897).
-// The raw bytes are kept; [`auto_power_off_from`] reads them for the model.
-fn decode_auto_power_off(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+// The raw bytes are kept; [`auto_power_off_from`] or [`power_off_timer_from`] reads them. Only the
+// type the device listed is ours: the other one is another setting.
+fn decode_auto_power_off(
+    payload: &[u8],
+    context: &Context,
+    pushed: bool,
+) -> Result<Message, MessageError> {
+    let ours = match context.power_off {
+        PowerOffListing::Wearing | PowerOffListing::NotListed => SUB_AUTO_POWER_OFF,
+        PowerOffListing::Timer => SUB_POWER_OFF_TIMER,
+    };
     match payload {
-        [_, SUB_AUTO_POWER_OFF, state, time] => Ok(Message::AutoPowerOff {
+        [_, sub, state, time] if *sub == ours => Ok(Message::AutoPowerOff {
             state: *state,
             time: *time,
             pushed,
         }),
-        [_, SUB_AUTO_POWER_OFF, ..] => Err(too_short(payload)),
+        [_, sub, ..] if *sub == ours => Err(too_short(payload)),
         _ => Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
     }
 }
@@ -1159,7 +1248,10 @@ mod tests {
         AutoPowerOff, BatteryKind, EqPreset, ListeningMode, Message, MessageError, NcAsmSetting,
         PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
     };
-    use super::{Context, as_sent, auto_power_off_from, decode, message_type, payload};
+    use super::{
+        Context, PowerOffListing, as_sent, auto_power_off_from, decode, message_type, payload,
+        power_off_timer_from,
+    };
     use crate::model::SonyCaps;
 
     // `sonySocketV2.js` is at commit c7d169b throughout; line numbers are in that file.
@@ -1892,8 +1984,14 @@ mod tests {
         decode(MessageType::Command1, bytes, &Context::default())
     }
 
+    /// Of a device that lists automatic power off with wearing detection (T1 0x25), as a real
+    /// WF-1000XM5 does (mos9527 tests/WF-1000XM5-6.1.0, 6d6296a).
     fn send(request: &Request, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
-        payload(request, caps, &Context::default())
+        let context = Context {
+            power_off: PowerOffListing::Wearing,
+            ..Context::default()
+        };
+        payload(request, caps, &context)
     }
 
     /// Builds without the production guard: the upstream byte checks test the builder, and the
@@ -1914,6 +2012,101 @@ mod tests {
                 "{request:?}"
             );
         }
+    }
+
+    // provenance: derived-doc, mos9527/SonyHeadphonesClient@6d6296ad ProtocolV2.hpp:122-123 (T1
+    // function 24 `AUTO_POWER_OFF`, 25 `AUTO_POWER_OFF_WITH_WEARING_DETECTION`), ProtocolV2T1.hpp
+    // :1330-1331 (inquiry types 04 and 05), HeadphonesV2.cpp:260-269 (each asked only when
+    // listed); docs/device-support/WF-C700N.md: a real WF-C700N (2.0.5 and 2.0.7) lists 24 alone
+    // and answered. No second source has `28 04`, so it is never built.
+    #[test]
+    fn the_listed_function_decides_the_power_off_type() {
+        let ask =
+            |list: &[u8], request| payload(&request, &timed_caps(), &Context::from_support(list));
+        assert_eq!(ask(&[0x24], Request::AutoPowerOff), Ok(vec![0x26, 0x04]));
+        assert_eq!(ask(&[0x25], Request::AutoPowerOff), Ok(vec![0x26, 0x05]));
+        assert_eq!(
+            ask(&[0x24, 0x25], Request::AutoPowerOff),
+            Ok(vec![0x26, 0x05])
+        );
+        let unlisted = Err(MessageError::NotListed {
+            what: super::NO_POWER_OFF,
+        });
+        assert_eq!(ask(&[0x23], Request::AutoPowerOff), unlisted);
+        for setting in [AutoPowerOff::Off, AutoPowerOff::After(PowerOffTime::Min30)] {
+            assert_eq!(
+                ask(&[0x24], Request::SetAutoPowerOff(setting)),
+                Err(MessageError::NotPorted {
+                    what: super::POWER_OFF_TIMER_READ_ONLY
+                })
+            );
+            assert_eq!(ask(&[], Request::SetAutoPowerOff(setting)), unlisted);
+        }
+    }
+
+    // provenance: as above; the elements are ProtocolV2T1.hpp:280-288 (`AutoPowerOffElements`: 00
+    // 5 min, 01 30 min, 02 60 min, 03 180 min, 04 15 min, 11 disable), byte 2 the current one
+    // (:7048-7052).
+    #[test]
+    fn a_timer_reply_is_read_by_its_own_elements() {
+        let timer = Context::from_support(&[0x24]);
+        assert_eq!(
+            decode(MessageType::Command1, &[0x27, 0x04, 0x04, 0x04], &timer),
+            Ok(Message::AutoPowerOff {
+                state: 0x04,
+                time: 0x04,
+                pushed: false
+            })
+        );
+        // The other type is not this device's setting, and neither is 04 on a device with 05.
+        for (list, sub) in [([0x24], 0x05), ([0x25], 0x04)] {
+            assert_eq!(
+                decode(
+                    MessageType::Command1,
+                    &[0x29, sub, 0x11, 0x00],
+                    &Context::from_support(&list)
+                ),
+                Ok(Message::Unknown {
+                    opcode: 0x29,
+                    len: 4
+                })
+            );
+        }
+        for (code, time) in [
+            (0x00, PowerOffTime::Min5),
+            (0x01, PowerOffTime::Min30),
+            (0x02, PowerOffTime::Hour1),
+            (0x03, PowerOffTime::Hour3),
+            (0x04, PowerOffTime::Min15),
+        ] {
+            assert_eq!(power_off_timer_from(code), Ok(AutoPowerOff::After(time)));
+        }
+        assert_eq!(power_off_timer_from(0x11), Ok(AutoPowerOff::Off));
+        for raw in [0x05, 0x10, 0x12] {
+            assert_eq!(
+                power_off_timer_from(raw),
+                Err(MessageError::OutOfRange {
+                    what: "auto power off time",
+                    raw
+                })
+            );
+        }
+    }
+
+    // provenance: no source sends the 15 minutes of mos9527 (04) to a headset in a capture we
+    // have, so it is only read.
+    #[test]
+    fn fifteen_minutes_is_never_sent() {
+        assert_eq!(
+            send(
+                &Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Min15)),
+                &timed_caps()
+            ),
+            Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: 0x04
+            })
+        );
     }
 
     fn timed_caps() -> SonyCaps {
@@ -2113,8 +2306,7 @@ mod tests {
                 raw: 0x12
             })
         );
-        // "When taken off" (10) on a timed model is that element too: the WF-C700N has both
-        // flags (BudsLink c7d169b deviceConfigs/WF-C700N.js:15-16). Byte 3 (01) is the last timer.
+        // "When taken off" (10) on a timed model is that element too. Byte 3 (01) is the last timer.
         assert_eq!(
             auto_power_off_from(0x10, 0x01, true),
             Ok(AutoPowerOff::WhenTakenOff)

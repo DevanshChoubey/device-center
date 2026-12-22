@@ -89,7 +89,7 @@ second source of every payload. The QC35 family and the QC Ultra Earbuds are cov
 | QC45 (4039) | bosectl `docs/quietcomfort-45-duran.md` | Mode: the same report. Sidetone: xinutec/volume, with bytes and the answer (`02 02 01 03`, `03 01 03 0f`), and vendor |
 | NC 700 (4024) | bosectl `NOTES.md` lines 53 to 125 | Noise cancelling level and switch, equalizer, sidetone: the same lines, with bytes, and vendor |
 | QC Earbuds of 2020 (402F) | bosectl `qc_earbuds.py` | Noise cancelling level, mode: the same file and bosectl's README ("CNC 0-10 via direct SETGET", "4 fixed modes", verified on that device, firmware 2.0.7), and vendor |
-| Ultra Open Earbuds (4068) | bosectl `ultra_open.py`, from an owner's report | Equalizer, mode: the same file, and vendor. The names of its modes are in no source |
+| Ultra Open Earbuds (4068) | bosectl `ultra_open.py`, from an owner's report | Equalizer, mode: the same file, and vendor. bosectl issue 25 names its modes: 0 Stereo, 1 Immersion (firmware 4.0.22; one report, read through a summary of the page, not the page itself) |
 | Sport Earbuds (402D) | bose-rfcomm `PROTOCOL.md` lines 291 to 301 | Nothing |
 | QC Headphones 2 (4083), Sport Open Earbuds (403A), Ultra Open Earbuds 2 (4089), Sport Open Earbuds of 2025 (4097) | Battery and firmware only: every model above answers both the same way. No source shows one of these four | Nothing |
 | SoundSport (4012), SoundSport Pulse (4013), QuietControl 30 (4014), SoundSport Free (4018) | Nothing is sent. They are recognised by product id | Nothing |

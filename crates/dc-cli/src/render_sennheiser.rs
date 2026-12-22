@@ -2,8 +2,8 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::{
-    AntiWind, Gains, NoiseMode, PowerOff, SennheiserHost, SennheiserReadings, SennheiserSetting,
-    Switch, model_of,
+    AntiWind, Body, Gains, NoiseMode, PowerOff, SennheiserHost, SennheiserReadings,
+    SennheiserSetting, Switch, model_of,
 };
 use dc_core::{Freshness, Reading};
 
@@ -19,6 +19,17 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
     let mut noise = setting(&h.noise_cancelling);
     if covered && h.noise_cancelling.value().is_some_and(|w| *w.shown()) {
         noise.push_str("  not heard: transparency is on");
+    }
+    // On the headphones the level is one dial, on the earbuds it is transparency's own.
+    let mut dial = reading(&h.transparency_level, |w| write_state(w, |v| level(*v)));
+    if h.transparency_level.value().is_some()
+        && let Some(model) = model_of(s).filter(|m| m.body == Body::Headband)
+    {
+        dial.push_str(if model.neutral_middle() {
+            "  (0% is full noise cancelling, 50% neutral, 100% full transparency)"
+        } else {
+            "  (0% is full noise cancelling, 100% full transparency)"
+        });
     }
     let mut out: Vec<(String, String)> = mode
         .iter()
@@ -38,10 +49,7 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
                 write_state(w, |v| anti_wind(*v).to_owned())
             }),
         ),
-        (
-            "Transparency level".to_owned(),
-            reading(&h.transparency_level, |w| write_state(w, |v| level(*v))),
-        ),
+        ("Transparency level".to_owned(), dial),
     ]);
     out.extend(Switch::ALL.map(|s| (label(s).to_owned(), setting(h.switch(s)))));
     out.extend([

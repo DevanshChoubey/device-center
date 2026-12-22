@@ -42,6 +42,10 @@
 //!   asked for and the gestures say so; a handshake answer with no bitmap byte still reads it.
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
+//! - On the shared service of the Bluetooth chip (`OPPO_SHARED_UUID`), which other makers' devices have
+//!   too, the product id is asked for first, and nothing else goes out before the reply names a model of
+//!   the table: no handshake, no answer to a request of the device, and no change, whatever model an
+//!   earlier link named. Without a reply, or with an id outside the table, nothing more is sent.
 //! - The Nord rows (`SessionRules::Paced`) take another session altogether, see [`paced`]
 //!   (owner ruling 2026-12-17; derived-private: PN-OPPO-404 to PN-OPPO-412). It is chosen once
 //!   when the link opens: the model an earlier link named, or a device name equal to a Nord row's
@@ -51,7 +55,8 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::time::Duration;
 
-use dc_core::{Clock, Freshness, LinkState};
+use dc_core::{Clock, Freshness, LinkState, ReadError};
+use dc_protocol::model::{OPPO_SHARED_UUID, Uuid128};
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
@@ -110,14 +115,18 @@ struct Held {
 /// `state` must already hold the device's id, name and class; the session publishes every change
 /// to the readings and the link state through it. On return every value is stale and queued
 /// writes are refused with [`ApiError::NotConnected`].
+///
+/// `service` is the RFCOMM service the link is on. On [`OPPO_SHARED_UUID`], which other makers'
+/// devices have too, only the product id is asked for until the reply names a model of the table.
 pub(crate) async fn run_oppo(
     link: Link,
+    service: Uuid128,
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
-    Session::new(link, clock, state, commands)
+    Session::new(link, service, clock, state, commands)
         .run()
         .instrument(span)
         .await
@@ -175,6 +184,9 @@ struct Session {
     /// The model the product id named (or the earlier link did).
     model: Option<&'static OppoModel>,
     identity: Identity,
+    /// The link is on the shared service: nothing but the product id is asked for before the reply
+    /// names a model ([`Self::not_ours_yet`]).
+    identify_first: bool,
     /// The sequence number of the last request.
     seq: u8,
     awaiting: Option<Awaiting>,
@@ -229,11 +241,14 @@ struct Session {
 impl Session {
     fn new(
         link: Link,
+        service: Uuid128,
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
-        let model = model_of(&state.borrow());
+        let identify_first = service == OPPO_SHARED_UUID;
+        // What an earlier link named says nothing on a service other makers' devices have too.
+        let model = model_of(&state.borrow()).filter(|_| !identify_first);
         let expected = model.or_else(|| paced_by_name(state.borrow().name.as_deref()));
         let rules = expected.map_or(SessionRules::Lockstep, |m| m.session);
         let watchdog = Watchdog::new(Instant::now(), clock.now());
@@ -249,6 +264,7 @@ impl Session {
             commands,
             model,
             identity: Identity::Unknown,
+            identify_first,
             seq: 0,
             awaiting: None,
             write: None,
@@ -316,6 +332,9 @@ impl Session {
         if self.rules == SessionRules::Paced {
             return self.init_paced().await;
         }
+        if self.not_ours_yet() && !self.identify_device().await? {
+            return Ok(());
+        }
         // A read, so it may be sent again; once, and only on the model known to need it.
         if !self.repeat_first || !self.ask(Request::Handshake, FIRST_READ_WAIT).await? {
             self.ask(Request::Handshake, REPLY_WAIT).await?;
@@ -323,7 +342,9 @@ impl Session {
         self.ask(Request::RegisterNotification, REGISTER_WAIT)
             .await?;
         let asked_at = Instant::now();
-        self.ask(Request::ProductId, REPLY_WAIT).await?;
+        if !self.identify_first {
+            self.ask(Request::ProductId, REPLY_WAIT).await?;
+        }
         self.ask(Request::Version, REPLY_WAIT).await?;
         if self.model.is_none() && self.identity == Identity::Unknown {
             let due = asked_at.checked_add(PRODUCT_ID_REASK).unwrap_or(asked_at);
@@ -338,6 +359,36 @@ impl Session {
             self.state.send_modify(|s| no_reply(s, Target::Everything));
         }
         self.read_all().await
+    }
+
+    /// Whether the link is on the shared service and nothing has shown that the device is ours.
+    fn not_ours_yet(&self) -> bool {
+        self.identify_first && self.identity != Identity::Known
+    }
+
+    /// Asks for the product id, once more if no reply comes, and nothing else. Returns whether the
+    /// reply named a model of the table. A device that named another id is not asked again.
+    async fn identify_device(&mut self) -> Result<bool, Stop> {
+        for _ in 0..2 {
+            if self.identity == Identity::Unknown {
+                self.ask(Request::ProductId, REPLY_WAIT).await?;
+            }
+        }
+        match self.identity {
+            Identity::Known => {}
+            Identity::Unknown => {
+                debug!("no product id reply on the shared service; nothing more is sent");
+                self.state.send_modify(|s| {
+                    no_reply(s, Target::Everything);
+                    no_reply(s, Target::Firmware);
+                });
+            }
+            // The firmware is not asked for either, so it does not stay "not read yet".
+            Identity::NotInTable => self
+                .state
+                .send_modify(|s| fail(s, Target::Firmware, &ReadError::ModelNotRecognised)),
+        }
+        Ok(self.identity == Identity::Known)
     }
 
     /// Handles commands and incoming frames until the session ends.
@@ -376,7 +427,9 @@ impl Session {
     async fn command(&mut self, command: SessionCommand) -> Result<(), Stop> {
         match command {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
-            SessionCommand::Refresh if !self.initialised => self.init().await,
+            SessionCommand::Refresh if !self.initialised || self.not_ours_yet() => {
+                self.init().await
+            }
             SessionCommand::Refresh => {
                 if self.listed(&Request::Version) {
                     self.ask(Request::Version, REPLY_WAIT).await?;
@@ -573,6 +626,10 @@ impl Session {
 
     fn handle_frame(&mut self, frame: &Frame) {
         if frame.command & 0x8000 == 0 {
+            if self.not_ours_yet() {
+                debug!("frame dropped: the device has not said that it is one of ours");
+                return;
+            }
             self.answer(frame);
             self.push(frame);
             return;
