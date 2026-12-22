@@ -10,7 +10,8 @@ use dc_api::desktop::DesktopError;
 use dc_api::desktop::soundfix::service::{Chosen, Reading, Running};
 use dc_core::LinkState;
 
-use crate::view::device::display_name;
+use crate::paint::svg::Art;
+use crate::view::device::{art_of, display_name};
 
 /// The page's title, the group's title and the "More" row.
 pub const TITLE: &str = "Sound correction";
@@ -378,6 +379,14 @@ pub fn page(device: &DeviceSnapshot, state: State<'_>) -> Page {
         head,
         profiles: Some(profiles),
     }
+}
+
+/// Whether the device's page has the "Sound correction" row: headphones and earbuds, whoever
+/// made them. Sound correction works on what this computer plays, so it needs nothing of the
+/// device; the row says when the sound system has no output for it.
+#[must_use]
+pub fn has_row(device: &DeviceSnapshot) -> bool {
+    matches!(art_of(device), Art::Headphones | Art::Earbuds)
 }
 
 /// The "More" row's line (mock `scSub`).

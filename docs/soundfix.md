@@ -2,6 +2,12 @@
 
 Read 2026-12-22. Not tested on hardware.
 
+## Where it is in the app
+
+Every device page of headphones and earbuds has a "Sound correction" row under "More", whatever the
+maker, also on pages of models the app only recognises. A watch, or a device whose kind is not
+known, has no row, and neither have the Galaxy states that show only "About" and "Forget".
+
 ## Profiles are imported only
 
 No measurement data or generated profile ships with device-center, and nothing is downloaded.

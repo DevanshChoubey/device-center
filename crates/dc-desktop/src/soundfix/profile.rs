@@ -79,7 +79,7 @@ pub enum ProfileError {
     #[error("the file holds no filters")]
     Empty,
     /// A line that is not part of either format.
-    #[error("line {0} is not a line of a ParametricEQ.txt or GraphicEQ.txt file")]
+    #[error("line {0} is not a line of a ParametricEQ.txt file")]
     Line(usize),
     /// A number outside what is accepted.
     #[error("line {0}: a number is out of range (gain ±20 dB, 10 to 24000 Hz, Q 0.1 to 10)")]

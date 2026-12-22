@@ -285,9 +285,8 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         SubPage::OppoTouch => !crate::view::oppo::touch::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
         // computer's, the same for every family, and so is the codec.
-        SubPage::About | SubPage::Microphone | SubPage::Connection | SubPage::SoundCorrection => {
-            false
-        }
+        SubPage::SoundCorrection => !crate::view::soundfix::has_row(device),
+        SubPage::About | SubPage::Microphone | SubPage::Connection => false,
     };
     if mismatched {
         core.go(Route::Device(id));

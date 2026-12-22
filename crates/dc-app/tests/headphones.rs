@@ -76,8 +76,6 @@ fn headphones_dark_copy() {
             Some("Auto power off: On".to_owned()),
             // Connection: its line is the sound system's codec, which the screen fills in.
             None,
-            // Sound correction (approved 2026-12-22): filled in by the screen.
-            None,
             // Microphone: its line is the sound system's, which the screen fills in; with no
             // desktop (this rig) it is not available on this computer (G117).
             None,

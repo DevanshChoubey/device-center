@@ -89,6 +89,8 @@ pub fn show(
         let drawn = match page {
             SubPage::OppoTouch => crate::view::oppo::touch::has_page(device),
             SubPage::About => crate::view::oppo::has_page(device),
+            // This computer's, whatever the app knows of the device's settings.
+            SubPage::SoundCorrection => true,
             SubPage::Sound
             | SubPage::Controls
             | SubPage::Battery
@@ -98,7 +100,6 @@ pub fn show(
             | SubPage::GalaxyControls
             | SubPage::GalaxyEar
             | SubPage::Microphone
-            | SubPage::SoundCorrection
             | SubPage::SonyTouch
             | SubPage::Connection => false,
         };

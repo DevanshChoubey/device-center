@@ -12,6 +12,9 @@ publish = false
 dc-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# `pw-dump`'s JSON, for the headset microphone and sound correction (the version the tree already
+# builds). Every target: the parsers are tested everywhere over recorded dumps.
+serde_json = "1"
 
 # Linux: ksni and zbus, no GTK.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -21,8 +24,6 @@ tracing.workspace = true
 ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
 # org.freedesktop.Notifications. The same zbus the tree already builds (accesskit), on async-io.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
-# `pw-dump`'s JSON, for the headset microphone (the version the tree already builds).
-serde_json = "1"
 
 # Windows and macOS (ruling C as revised by the owner, 2026-12-05: every system in the same PR).
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

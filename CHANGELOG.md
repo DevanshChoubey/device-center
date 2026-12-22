@@ -3,6 +3,14 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Linux: sound correction for Bluetooth headphones and earbuds from a ParametricEQ.txt file you import, in the app and
+  in `dcx soundfix`. This computer does it; it is not a setting of the headphones. Needs PipeWire with WirePlumber 0.5
+  or newer. Not tested on hardware.
+
 ## 0.1.18
 
 Nothing in this section was checked on a real device by us. `docs/devices.md` says what each model has.

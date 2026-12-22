@@ -127,9 +127,10 @@ pub fn show(
         }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
+            let go = super::soundfix::more_group(ui, core, device, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             footnote(ui, device, pal);
-            return open.or(forget);
+            return open.or(go).or(forget);
         }
         let intent = listening(ui, core, device, &now, svgs, pal);
         let go = more(ui, core, device, &now, svgs, pal);
@@ -397,8 +398,6 @@ fn write_for(
 
 /// The Microphone row's tile (design/mock/index.html `fRows`, `color: "#d9534f"`).
 pub(crate) const MIC_COLOR: Color32 = Color32::from_rgb(0xd9, 0x53, 0x4f);
-/// The Sound correction row's tile (design/mock/index.html `fRows`, `color: "#e07a2f"`).
-pub(crate) const SOUNDFIX_COLOR: Color32 = Color32::from_rgb(0xe0, 0x7a, 0x2f);
 const MIC_ROW: &str = crate::view::microphone::ROW_TITLE;
 const CONNECTION_ROW: &str = crate::view::connection::ROW_TITLE;
 
@@ -421,7 +420,17 @@ fn more(
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
+        // Sound correction stands before Microphone, else before About, the last row (mock
+        // `fRows`).
+        let before = if rows.iter().any(|r| r.page == SubPage::Microphone) {
+            SubPage::Microphone
+        } else {
+            SubPage::About
+        };
         for more_row in &rows {
+            if more_row.page == before {
+                go = super::soundfix::more_row(ui, core, device, svgs, pal).or(go.take());
+            }
             let (icon, color, title) = match more_row.page {
                 SubPage::Sound | SubPage::GalaxySound => (Icon::Sound, SOUND_COLOR, "Sound"),
                 SubPage::Controls | SubPage::GalaxyControls => {
@@ -438,9 +447,8 @@ fn more(
                 SubPage::GalaxyEar => (Icon::Ear, GALAXY_AMBIENT_COLOR, "Ear Detection"),
                 SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
-                SubPage::SoundCorrection => {
-                    (Icon::Sound, SOUNDFIX_COLOR, crate::view::soundfix::TITLE)
-                }
+                // Never in these lists: `screens::soundfix::more_row` draws that row below.
+                SubPage::SoundCorrection => continue,
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
                 SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
@@ -450,7 +458,6 @@ fn more(
             let sub = match more_row.page {
                 SubPage::Microphone => Some(core.mic_row_sub(device)),
                 SubPage::Connection => codec_sub.as_deref(),
-                SubPage::SoundCorrection => Some(core.soundfix_row_sub(device)),
                 SubPage::Sound
                 | SubPage::Controls
                 | SubPage::Battery
@@ -460,6 +467,7 @@ fn more(
                 | SubPage::GalaxyAmbient
                 | SubPage::GalaxyControls
                 | SubPage::GalaxyEar
+                | SubPage::SoundCorrection
                 | SubPage::SonyTouch
                 | SubPage::OppoTouch => more_row.sub.as_deref(),
             };

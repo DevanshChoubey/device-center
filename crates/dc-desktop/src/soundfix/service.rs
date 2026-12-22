@@ -362,6 +362,10 @@ impl SoundFix {
 /// Sound correction on this system, or `None` where it is not available (Windows, macOS, a
 /// Linux session without a runtime or data directory).
 #[must_use]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(clippy::needless_pass_by_value, reason = "Linux keeps the ids")
+)]
 pub fn for_this_system(ids: DeviceIds) -> Option<SoundFix> {
     #[cfg(target_os = "linux")]
     {

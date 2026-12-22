@@ -755,15 +755,6 @@ fn sound_words(g: &GalaxyReadings) -> (String, String) {
     (eq, balance)
 }
 
-/// A row whose line the screen fills in from this computer's sound system.
-fn host_row(page: SubPage, title: &'static str) -> MoreRow {
-    MoreRow {
-        page,
-        title,
-        sub: String::new(),
-    }
-}
-
 /// The rows of "More" (mock :1059-1065).
 fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<MoreRow> {
     let mark = |sub: String, values: &[Dated]| marked(s.link, sub, values, now);
@@ -829,13 +820,20 @@ fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<MoreRow> 
             title: super::ear::ROW_TITLE,
             sub: super::ear::row_sub(s).to_owned(),
         },
-        // design/mock/index.html `fRows`: the codec (New features 6), sound correction
-        // (approved 2026-12-22) and the microphone (New features 2). Their lines are this
-        // computer's sound system's, filled in by the screen (`AppCore::codec_row_sub`,
-        // `soundfix_row_sub`, `mic_row_sub`).
-        host_row(SubPage::Connection, crate::view::connection::ROW_TITLE),
-        host_row(SubPage::SoundCorrection, crate::view::soundfix::TITLE),
-        host_row(SubPage::Microphone, crate::view::microphone::ROW_TITLE),
+        // design/mock/index.html `fRows` (New features 6): its line is the sound system's,
+        // filled in by the screen (`AppCore::codec_row_sub`).
+        MoreRow {
+            page: SubPage::Connection,
+            title: crate::view::connection::ROW_TITLE,
+            sub: String::new(),
+        },
+        // design/mock/index.html `fRows` (New features 2): its line is the sound system's,
+        // filled in by the screen (`AppCore::mic_row_sub`).
+        MoreRow {
+            page: SubPage::Microphone,
+            title: crate::view::microphone::ROW_TITLE,
+            sub: String::new(),
+        },
         MoreRow {
             page: SubPage::About,
             title: "About",

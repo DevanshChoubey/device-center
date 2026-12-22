@@ -805,15 +805,13 @@ fn stale_galaxy_values_are_marked_on_a_live_link() {
     }
     // Every row whose line is a reading. Ear Detection's line (feature 3, `fRows`) is not a
     // reading, so it is never marked; Microphone's (feature 4, `fRows`) and Connection's
-    // (feature 5, `fRows`) are the sound system's, which the screen fills in, as is Sound
-    // correction's (`fRows`, approved 2026-12-22).
+    // (feature 5, `fRows`) are the sound system's, which the screen fills in.
     for row in &p.more {
         if row.page == dc_app::route::SubPage::GalaxyEar {
             assert_eq!(row.sub, "Pause when an earbud comes out");
             continue;
         }
         if row.page == dc_app::route::SubPage::Microphone
-            || row.page == dc_app::route::SubPage::SoundCorrection
             || row.page == dc_app::route::SubPage::Connection
         {
             assert_eq!(row.sub, "");
@@ -823,9 +821,8 @@ fn stale_galaxy_values_are_marked_on_a_live_link() {
     }
     assert_eq!(
         p.more.len(),
-        9,
-        "the five rows of reading values, Ear Detection, Connection, Sound correction and \
-         Microphone"
+        8,
+        "the five rows of reading values, Ear Detection, Connection and Microphone"
     );
     // A current value is not marked.
     let fresh = page_of(&rig, rig.device());

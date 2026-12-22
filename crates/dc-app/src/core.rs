@@ -636,7 +636,7 @@ impl AppCore {
         self.devices
             .iter()
             .find(|d| d.id == id)
-            .filter(|d| crate::view::microphone::has_page(d))
+            .filter(|d| crate::view::soundfix::has_row(d))
             .map(|d| d.id)
     }
 

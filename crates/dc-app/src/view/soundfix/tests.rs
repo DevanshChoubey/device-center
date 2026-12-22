@@ -4,6 +4,7 @@
 
 use dc_api::desktop::DesktopError;
 use dc_api::desktop::soundfix::service::{Chosen, Reading, Running};
+use dc_core::DeviceClass;
 
 use super::*;
 use crate::view::fixtures::studio_cans;
@@ -355,4 +356,19 @@ fn sound_nc() {
     let p = page(&away(), state(&r));
     assert_eq!(switch(&p), ("Not connected", Ctl::Dash, None, None));
     assert_eq!(row_sub(&away(), state(&r)), "Not connected");
+}
+
+// G153: headphones and earbuds of any maker have the row; a watch or a device of no known kind
+// has none.
+#[test]
+fn the_row_is_for_headphones_and_earbuds() {
+    let mut device = studio_cans(72);
+    assert!(has_row(&device));
+    device.class = Some(DeviceClass::Earbuds);
+    assert!(has_row(&device));
+    device.class = Some(DeviceClass::Watch);
+    assert!(!has_row(&device));
+    device.class = None;
+    device.parts = &[];
+    assert!(!has_row(&device));
 }

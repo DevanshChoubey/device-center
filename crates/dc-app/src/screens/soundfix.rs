@@ -2,18 +2,19 @@
 //! `view::soundfix::page`; this draws it and turns a click into an intent.
 
 use dc_api::DeviceSnapshot;
-use egui::Ui;
+use egui::{Color32, Ui};
 
 use crate::core::AppCore;
-use crate::paint::svg::Svgs;
+use crate::paint::svg::{Icon, Svgs};
+use crate::route::{Route, SubPage};
 use crate::screens::Intent;
 use crate::screens::headphones::footnote_of;
 use crate::theme::tokens::Palette;
 use crate::view::soundfix::{
     CHANGE, CHOOSE_FILE, Ctl, Head, IMPORT_SUB, IMPORT_TITLE, LEVEL_SUB, LEVEL_TITLE, NO_PROFILE,
-    PROFILE_GROUP, Page, Profiles, SWITCH_TITLE, TITLE, TURN_OFF, WAITING_TITLE,
+    PROFILE_GROUP, Page, Profiles, SWITCH_TITLE, TITLE, TURN_OFF, WAITING_TITLE, has_row,
 };
-use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::banner::{BannerButton, BannerKind, banner_with_actions};
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
@@ -29,6 +30,51 @@ fn spec<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> Row
         chevron: false,
         danger: false,
     }
+}
+
+/// The row's tile (design/mock/index.html `fRows`, `color: "#e07a2f"`).
+const ROW_COLOR: Color32 = Color32::from_rgb(0xe0, 0x7a, 0x2f);
+
+/// The "Sound correction" row of "More", inside a group. Every device page draws it here, on
+/// the devices `view::soundfix::has_row` names.
+pub(crate) fn more_row(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    if !has_row(device) {
+        return None;
+    }
+    let spec = RowSpec {
+        icon: Some((Icon::Sound, ROW_COLOR)),
+        title: TITLE,
+        sub: Some(core.soundfix_row_sub(device)),
+        value: None,
+        chevron: true,
+        danger: false,
+    };
+    row(ui, svgs, &spec, pal)
+        .clicked()
+        .then_some(Intent::Go(Route::Sub(device.id, SubPage::SoundCorrection)))
+}
+
+/// A "More" group with that row alone, for a page that has no other row.
+pub(crate) fn more_group(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    if !has_row(device) {
+        return None;
+    }
+    group_title(ui, "More", pal);
+    let mut go = None;
+    group(ui, pal, |ui| go = more_row(ui, core, device, svgs, pal));
+    go
 }
 
 /// Draws the page into the page's column.
@@ -54,8 +100,14 @@ pub fn show(
         } else {
             BannerKind::Info
         };
-        banner(ui, kind, &b.bold, &b.rest, svgs, pal);
-        if b.turn_off && btn(ui, TURN_OFF, BtnKind::Plain, true, true, pal).clicked() {
+        let turn_off = [BannerButton {
+            label: TURN_OFF,
+            kind: BtnKind::Plain,
+            name: None,
+        }];
+        let actions: &[BannerButton<'_>] = if b.turn_off { &turn_off } else { &[] };
+        let (_, clicked) = banner_with_actions(ui, kind, &b.bold, &b.rest, actions, svgs, pal);
+        if clicked.is_some() {
             intent = Some(set(false));
         }
     }

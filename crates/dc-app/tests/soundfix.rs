@@ -10,11 +10,13 @@ mod rig;
 use dc_api::desktop::fake::Remote;
 use dc_api::desktop::service::{Command, Event};
 use dc_api::desktop::soundfix::service::{Answer, Ask, Chosen, Failure, Reading, Running, What};
-use dc_app::route::SubPage;
+use dc_api::testing::ReplayOptions;
+use dc_app::route::{Route, SubPage};
 use dc_app::view::soundfix::{
-    CHANGE, CHOOSE_FILE, IMPORT_FIRST, LEVEL_SUB, NOT_CONFIRMED, SWITCH_TITLE, TURN_OFF, TURNING_ON,
+    CHANGE, CHOOSE_FILE, IMPORT_FIRST, LEVEL_SUB, NOT_CONFIRMED, SWITCH_TITLE, TITLE, TURN_OFF,
+    TURNING_ON,
 };
-use rig::{Rig, Screen};
+use rig::{Rig, Screen, ThemeMode};
 
 /// The XM4 on its Sound correction page over a fake desktop. The read the page asked for is
 /// taken and not answered.
@@ -199,4 +201,248 @@ fn a_replay_says_it_is_not_available() {
         rig.description_of(SWITCH_TITLE).as_deref(),
         Some("Not available on this system yet.")
     );
+}
+
+/// A replayed device of `fixture` on its device page.
+fn device_page(fixture: &str) -> Rig {
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+    rig.at("14:28:02");
+    rig.advance_ms(3000);
+    rig.show(Screen::Device);
+    rig
+}
+
+// The coordinator's ruling of 2026-12-22 (docs/m2-mock-gaps.md G153): the row is on every device
+// page of headphones and earbuds, and opens the page whatever the app knows of the device's own
+// settings. One fixture per way a page is drawn: the Sony v1 pages, a page kit brand, the OPPO
+// family and the Galaxy page.
+#[test]
+fn every_kind_of_device_page_has_the_row_and_it_opens_the_page() {
+    for fixture in [
+        "xm4_mock_base_derived.txt",
+        "jbl_live_770nc_derived.txt",
+        "oppo_air7_init_derived.txt",
+        "galaxy_buds_pro_init_derived.txt",
+    ] {
+        let mut rig = device_page(fixture);
+        // "More" can be below the fold.
+        rig.scroll(3_000.0);
+        rig.click(TITLE);
+        assert_eq!(
+            *rig.core().route(),
+            Route::Sub(rig.device().id, SubPage::SoundCorrection),
+            "{fixture}"
+        );
+        assert!(rig.has("Correct the sound"), "{fixture}");
+    }
+}
+
+/// One picture per scene of the mock's "Sound correction" group, dark and light, against
+/// `tests/snapshots/sound_<scene>_<theme>.png`.
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use dc_api::desktop::DesktopError;
+    use dc_api::desktop::soundfix::{ProfileError, SoundFixError};
+
+    use super::*;
+
+    fn first_request(remote: &Remote) -> Option<u64> {
+        changes(remote).first().and_then(|a| a.request)
+    }
+
+    fn pictures(name: &str, state: &str, steps: impl Fn(&mut Rig, &Remote)) {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for theme in ["dark", "light"] {
+            let mut rig = Rig::state(&state.replace("{}", theme));
+            let remote = rig.use_desktop(Vec::new(), true);
+            rig.show(Screen::Sub(SubPage::SoundCorrection));
+            steps(&mut rig, &remote);
+            rig.snapshot(&format!("sound_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    fn scene(name: &str, steps: impl Fn(&mut Rig, &Remote)) {
+        pictures(name, "headphones.{}", steps);
+    }
+
+    fn shows(change: impl Fn(&mut Reading)) -> impl Fn(&mut Rig, &Remote) {
+        move |rig, remote| {
+            let mut r = reading(Running::Off);
+            change(&mut r);
+            say(rig, remote, None, r);
+        }
+    }
+
+    fn running(running: Running) -> impl Fn(&mut Rig, &Remote) {
+        shows(move |r| r.running = running.clone())
+    }
+
+    const ON: Running = Running::On { preamp: -6_500 };
+
+    /// Reads `before`, clicks the switch and, with an `after`, answers the change with it.
+    fn switched(before: Running, after: Option<(Running, Failure)>) -> impl Fn(&mut Rig, &Remote) {
+        move |rig, remote| {
+            say(rig, remote, None, reading(before.clone()));
+            rig.click(SWITCH_TITLE);
+            let request = first_request(remote);
+            if let Some((running, failure)) = after.clone() {
+                let failed = Some(failure);
+                answer(rig, remote, request, reading(running), failed, None);
+            }
+        }
+    }
+
+    #[test]
+    fn off() {
+        scene("off", running(Running::Off));
+    }
+
+    #[test]
+    fn none() {
+        scene(
+            "none",
+            shows(|r| {
+                r.chosen = None;
+                r.profiles.clear();
+            }),
+        );
+    }
+
+    #[test]
+    fn imported() {
+        scene("imported", |rig, remote| {
+            say(rig, remote, None, reading(Running::Off));
+            rig.click(CHOOSE_FILE);
+            let request = first_request(remote);
+            let chosen = Some(chosen("Studio Cans"));
+            answer(rig, remote, request, reading(Running::Off), None, chosen);
+        });
+    }
+
+    #[test]
+    fn badfile() {
+        scene("badfile", |rig, remote| {
+            say(rig, remote, None, reading(Running::Off));
+            rig.click(CHOOSE_FILE);
+            let request = first_request(remote);
+            let why = SoundFixError::Profile(ProfileError::Range(4));
+            let failed = Some(Failure::Import(why));
+            answer(rig, remote, request, reading(Running::Off), failed, None);
+        });
+    }
+
+    #[test]
+    fn starting() {
+        scene("starting", switched(Running::Off, None));
+    }
+
+    #[test]
+    fn on() {
+        scene("on", running(ON));
+    }
+
+    #[test]
+    fn failed() {
+        let after = Some((Running::Off, Failure::NotConfirmed));
+        scene("failed", switched(Running::Off, after));
+    }
+
+    #[test]
+    fn stopping() {
+        scene("stopping", switched(ON, None));
+    }
+
+    #[test]
+    fn offfailed() {
+        scene("offfailed", switched(ON, Some((ON, Failure::TurnOff))));
+    }
+
+    #[test]
+    fn waiting() {
+        scene(
+            "waiting",
+            shows(|r| {
+                r.running = Running::Waiting;
+                r.connected = false;
+            }),
+        );
+    }
+
+    #[test]
+    fn notrunning() {
+        scene("notrunning", running(Running::NotRunning));
+    }
+
+    #[test]
+    fn stopped() {
+        scene("stopped", running(Running::Stopped));
+    }
+
+    #[test]
+    fn elsewhere() {
+        let other = Some("Commute Buds".to_owned());
+        scene("elsewhere", running(Running::Elsewhere(other)));
+    }
+
+    #[test]
+    fn easyeffects() {
+        scene("easyeffects", shows(|r| r.easy_effects = true));
+    }
+
+    #[test]
+    fn twice() {
+        scene(
+            "twice",
+            shows(|r| {
+                r.running = ON;
+                r.easy_effects = true;
+            }),
+        );
+    }
+
+    #[test]
+    fn wireplumber() {
+        scene("wireplumber", shows(|r| r.smart_filters = false));
+    }
+
+    #[test]
+    fn os() {
+        scene("os", |rig, remote| {
+            let ask = Ask {
+                device: rig.device().id,
+                request: None,
+                what: What::Read,
+            };
+            let answer = Answer::unread(&ask, DesktopError::NotOnThisSystem);
+            rig.desktop_says(remote, Event::SoundFix(Box::new(answer)));
+        });
+    }
+
+    #[test]
+    fn reading_the_sound_system() {
+        scene("reading", |_, _| {});
+    }
+
+    #[test]
+    fn noanswer() {
+        scene("noanswer", |rig, remote| {
+            let ask = Ask {
+                device: rig.device().id,
+                request: None,
+                what: What::Read,
+            };
+            let answer = Answer::unread(&ask, DesktopError::Blocked);
+            rig.desktop_says(remote, Event::SoundFix(Box::new(answer)));
+        });
+    }
+
+    #[test]
+    fn not_connected() {
+        pictures(
+            "nc",
+            "headphones.{}.reconnecting",
+            shows(|r| r.connected = false),
+        );
+    }
 }
