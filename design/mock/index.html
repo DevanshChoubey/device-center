@@ -2353,7 +2353,7 @@ function fMenuMic(d) {
 function fMenu() {
   const { up, down } = groups(), pct = d => { const k = d.parts.filter(p => p.pct != null && p.key !== "case").map(p => (d.parts.length > 1 ? p.label[0] + " " : "") + p.pct + "%"); return k.length ? k.join(" · ") : "—"; };
   return `<div class="f-menu" role="menu">${up.filter(d => ["headphones", "earbuds"].includes(d.cls)).map(d => `<div class="h" role="menuitem"><span>${d.name}</span><span>${pct(d)}</span></div>${(d.modes || []).map(m => `<div class="${m === d.mode ? "on" : ""}" role="menuitemradio" aria-checked="${m === d.mode}">${MODE_LABEL[m]}</div>`).join("")}${fMenuMic(d)}<div role="menuitem">Disconnect</div>`).join("<hr>")}<hr>
-    ${down.map(d => `<div class="h" role="menuitem"><span>Connect ${d.name}</span></div>`).join("")}<hr><div class="h" role="menuitem">Open Device Center</div><div class="h" role="menuitem">Settings…</div><div class="h" role="menuitem">Quit</div></div>`;
+    ${down.map(d => `<div class="h" role="menuitem"><span>Connect ${d.name}</span></div>`).join("")}${BATT.on() ? BATT.menu(down.length) : ""}<hr><div class="h" role="menuitem">Open Device Center</div><div class="h" role="menuitem">Settings…</div><div class="h" role="menuitem">Quit</div></div>`;
 }
 const TOASTS = {
   low: [I.battery, "var(--red)", "Studio Cans battery is low", "10% left, reported at 14:32."],

@@ -615,6 +615,37 @@ fn word_text(word: Word) -> &'static str {
 
 // ---- The tray ----
 
+/// The lines of the tray's text menu, which is what Linux trays show (design/mock/batteries.js
+/// `menu`; approved by the coordinator 2026-12-22): "Desk Mouse: 62%", "Sofa Controller: 35%,
+/// charging", the low ones first, five at most. A value that is not current is a dash, as in the
+/// lines of the app's own devices. A device that is not connected has no line.
+///
+/// No time is in them, so a level read again and found the same leaves the menu as it is.
+pub fn menu_lines(others: &[Peripheral], now: &Now) -> Vec<(DeviceId, String)> {
+    let mut rows: Vec<(DeviceId, BatteryRow)> = others
+        .iter()
+        .map(|p| (p.id, other_row(p, now)))
+        .filter(|(_, r)| r.place != Place::Gone)
+        .collect();
+    rows.sort_by_key(|(_, r)| !r.is_low());
+    rows.truncate(TRAY_MOST);
+    let line = |r: BatteryRow| {
+        let charges: Vec<String> = r.charges.iter().map(menu_charge).collect();
+        format!("{}: {}", r.name, charges.join(" · "))
+    };
+    rows.into_iter().map(|(id, r)| (id, line(r))).collect()
+}
+
+fn menu_charge(charge: &ChargeView) -> String {
+    let value = match charge.tone {
+        Tone::Old | Tone::Unknown => UNKNOWN,
+        Tone::Plain | Tone::Mid | Tone::Low => &charge.text,
+    };
+    let part = charge.part.map(|p| format!("{p} ")).unwrap_or_default();
+    let charging = if charge.charging { ", charging" } else { "" };
+    format!("{part}{value}{charging}")
+}
+
 /// The most devices the tray lists; the rest are counted.
 const TRAY_MOST: usize = 5;
 

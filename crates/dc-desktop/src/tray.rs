@@ -231,6 +231,12 @@ mod linux {
         }
     }
 
+    /// `label` so that the desktop shows it as it is: a single "_" would mark an access key and not
+    /// be shown.
+    fn shown(label: &str) -> String {
+        label.replace('_', "__")
+    }
+
     fn menu_item(item: &TrayItem) -> MenuItem<Sni> {
         match item {
             TrayItem::Action {
@@ -240,7 +246,7 @@ mod linux {
             } => {
                 let action = *action;
                 StandardItem {
-                    label: label.clone(),
+                    label: shown(label),
                     enabled: *enabled,
                     activate: Box::new(move |t: &mut Sni| (t.sink)(TrayEvent::Action(action))),
                     ..StandardItem::default()
@@ -261,7 +267,7 @@ mod linux {
                     options: options
                         .iter()
                         .map(|label| RadioItem {
-                            label: label.clone(),
+                            label: shown(label),
                             enabled: *enabled,
                             ..RadioItem::default()
                         })
@@ -319,6 +325,22 @@ mod linux {
             assert!(SniTray::new(true).nameless);
             assert!(!SniTray::new(false).nameless);
             assert!(!SniTray::default().nameless);
+        }
+
+        // derived-doc: the "label" property of com.canonical.dbusmenu, as ksni 0.3.8 quotes it
+        // (src/menu/mod.rs:104-110): "__" is shown as "_", and a single "_" is not shown.
+        #[test]
+        fn a_name_keeps_its_underscore() {
+            let action = crate::tray::ActionId(1);
+            let item = TrayItem::Action {
+                label: "Pad_2: 62%".to_owned(),
+                action,
+                enabled: true,
+            };
+            let MenuItem::Standard(item) = menu_item(&item) else {
+                unreachable!("an action is a standard item");
+            };
+            assert_eq!(item.label, "Pad__2: 62%");
         }
     }
 }

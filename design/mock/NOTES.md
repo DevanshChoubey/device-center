@@ -1174,9 +1174,15 @@ service (UPower) is not installed or not running."; "The batteries of other wire
 not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
 the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".
 
+**Text menu (approved 2026-12-22 by the coordinator, under the owner's delegation).** What Linux trays show: scenes `menu-bat`, `menu-bat-low`,
+`menu-bat-many`, `menu-bat-unknown`, `menu-bat-silent`, `menu-bat-none`. After the app's own devices: "Other devices" (greyed out), one line each ("Desk Mouse:
+62%", "Desk Keyboard: Low", "Sofa Controller: 35%, charging"), the low ones first, five at most, then "All batteries". A line opens the page, as
+"All batteries" does. A value that is not current or not known is "—", as in the lines of the app's own devices. With no device to list there is
+no section. Pictures: `review/batteries-menu*.png`.
+
 Built 2026-12-22 (`view/batteries.rs`, `screens/batteries.rs`, `widgets/charge.rs`, the tray's section in `screens/tray.rs`; snapshots
-`batteries*` and `tray_popover_others*`). Words the build needed that no scene draws, for the owner to look at: for the app's own
+`batteries*` and `tray_popover_others*`). Words the build needed that no scene draws (approved as written 2026-12-22 by the coordinator, under the owner's delegation): for the app's own
 devices "not responding", "reconnecting…", "connecting…", "left not read yet" and "could not be read" (the device's page says why); the kinds
 "Tablet", "Speaker", "Phone", "Watch", "Band", "Ring", "Microphone" and "Device", with the battery icon where no kind is drawn; and the
 body of a word-only alert, "Read at 14:32." The other devices are listed by name. The popover is drawn and tested but no Linux
-tray can show it (G114), and the text menu has no mock for these devices, so it is unchanged.
+tray can show it (G114); the text menu lists the same devices.
