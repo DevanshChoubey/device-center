@@ -21,14 +21,16 @@
 
 mod rig;
 
-use dc_api::{CycleSet, DeviceSnapshot, NoiseControl, NoiseCycle, WearState};
+use dc_api::testing::ReplayOptions;
+use dc_api::{CycleSet, DeviceSnapshot, GalaxySetting, NoiseControl, NoiseCycle, WearState};
+use dc_app::route::SubPage;
 use dc_app::view::galaxy::controls::{self, CycleBody, TouchBody};
 use dc_app::view::galaxy::page::page;
-use dc_app::view::galaxy::{CycleMode, Side, WriteLine, ambient, noise};
+use dc_app::view::galaxy::{CYCLE_REFUSED, CycleMode, Side, WriteLine, ambient, noise};
 use dc_app::view::time::Now;
 use dc_app::writes::Writes;
 use dc_core::{Battery, Freshness, Percent, ReadError, Reading, Timestamp, WriteState};
-use rig::Rig;
+use rig::{Rig, Screen, ThemeMode};
 
 fn base() -> Rig {
     Rig::state("galaxy-device.dark")
@@ -277,12 +279,10 @@ fn live<T>(value: T) -> Reading<WriteState<T>> {
 }
 
 // Adaptive is a segment of the Listening mode on the models that take it (G127, approved
-// 2026-12-21; design/mock/index.html `gxView`), dc-api's answer (`galaxy_noise_modes`). The touch
-// and hold cycle has no chip for it: G127 leaves that undecided, so the cycle is still only told.
+// 2026-12-21; design/mock/index.html `gxView`), dc-api's answer (`galaxy_noise_modes`).
 #[test]
-fn adaptive_is_offered_in_the_strip_and_only_told_in_the_cycle() {
+fn adaptive_is_offered_in_the_strip() {
     let rig = base();
-    let writes = Writes::new();
     for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
         let mut device = of_model(&rig, model);
         assert_eq!(
@@ -290,46 +290,242 @@ fn adaptive_is_offered_in_the_strip_and_only_told_in_the_cycle() {
             ["Noise Cancelling", "Adaptive", "Ambient Sound", "Off"],
             "{model}"
         );
-        // A cycle with no Adaptive in it: the chips show it and take no click.
-        let CycleBody::Chips { left, right } = controls::page(&device, &writes).cycle.body else {
-            panic!("{model}: chips");
-        };
-        assert!(left.iter().chain(&right).all(|c| !c.enabled), "{model}");
-
         let g = device.galaxy.as_mut().expect("galaxy readings");
         g.noise_control = live(NoiseControl::Adaptive);
-        let side = |ambient, adaptive| CycleSet {
-            off: false,
-            ambient,
-            anc: true,
-            adaptive,
-        };
-        g.noise_cycle = live(NoiseCycle {
-            left: side(true, false),
-            right: side(false, true),
-        });
-        let p = page(&device, &writes, &now_of(&rig), None).expect("a Galaxy page");
+        let p = page(&device, &Writes::new(), &now_of(&rig), None).expect("a Galaxy page");
         let mode = p.mode.expect("the Listening mode group");
         for b in &mode.block.buttons {
             assert_eq!(b.on, b.label == "Adaptive", "{model}: {}", b.label);
         }
         assert_eq!(mode.adaptive_note, None, "{model}");
-        // The chips have no place for Adaptive, so the row names the modes instead.
-        let cycle = controls::page(&device, &writes).cycle;
+    }
+}
+
+fn set(off: bool, ambient: bool, anc: bool, adaptive: bool) -> CycleSet {
+    CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive,
+    }
+}
+
+/// `model` with the noise control cycle `cycle`.
+fn cycling(rig: &Rig, model: &'static str, cycle: WriteState<NoiseCycle>) -> DeviceSnapshot {
+    let mut device = of_model(rig, model);
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    g.noise_cycle = Reading::Value {
+        value: cycle,
+        freshness: Freshness::Live {
+            received_at: Timestamp::from_millis(0),
+        },
+    };
+    device
+}
+
+fn chips_of(cycle: &controls::CycleGroup, side: Side) -> Vec<(&'static str, bool, bool)> {
+    let CycleBody::Chips { left, right } = &cycle.body else {
+        panic!("chips: {:?}", cycle.body);
+    };
+    match side {
+        Side::Left => left,
+        Side::Right => right,
+    }
+    .iter()
+    .map(|c| (c.label, c.on, c.enabled))
+    .collect()
+}
+
+// The Buds4 and Buds4 Pro take a cycle with Adaptive in it and with two modes or more on each side
+// (send_gate.rs `writes_new_cycle` and noise.rs `new_cycle_payload`, derived-upstream:
+// GalaxyBudsClient 9896f5e, PairFree 0ebba78). Scenes `galaxy-cycle`, `-two`; copy: NOTES (G147).
+#[test]
+fn the_buds4_cycle_is_changed_with_adaptive_and_keeps_two_modes() {
+    let rig = base();
+    let shown = NoiseCycle {
+        left: set(false, true, true, true),
+        right: set(false, false, true, true),
+    };
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
+        let device = cycling(&rig, model, WriteState::Confirmed(shown));
+        let cycle = controls::page(&device, &Writes::new()).cycle;
+        assert_eq!(cycle.line, WriteLine::None, "{model}");
         assert_eq!(
-            cycle.body,
-            CycleBody::Missing(
-                "The cycle is left Ambient Sound, Noise Cancelling; right Noise Cancelling, \
-                 Adaptive. Device Center shows it but does not offer it yet."
-                    .to_owned()
-            ),
+            cycle.note,
+            "Touch and hold steps through the modes you tick. Each earbud needs at least two."
+        );
+        assert_eq!(
+            chips_of(&cycle, Side::Left),
+            [
+                ("Off", false, true),
+                ("Ambient Sound", true, true),
+                ("Noise Cancelling", true, true),
+                ("Adaptive", true, true)
+            ],
             "{model}"
         );
-        assert_eq!(cycle.retry, None);
-        for side in [Side::Left, Side::Right] {
-            assert_eq!(cycle.toggle(side, CycleMode::Off), Ok(None), "{model}");
+        assert_eq!(cycle.kept(Side::Left), None);
+        // The write holds both earbuds, with the one mode changed.
+        assert_eq!(
+            cycle.toggle(Side::Left, CycleMode::Adaptive),
+            Ok(Some(GalaxySetting::NoiseCycle(NoiseCycle {
+                left: set(false, true, true, false),
+                ..shown
+            })))
+        );
+        // Two modes are left on the right: neither can go, and the row says why.
+        assert_eq!(
+            chips_of(&cycle, Side::Right),
+            [
+                ("Off", false, true),
+                ("Ambient Sound", false, true),
+                ("Noise Cancelling", true, false),
+                ("Adaptive", true, false)
+            ],
+            "{model}"
+        );
+        assert_eq!(
+            cycle.kept(Side::Right),
+            Some("At least two modes must stay on.")
+        );
+        for mode in [CycleMode::Anc, CycleMode::Adaptive] {
+            assert_eq!(cycle.toggle(Side::Right, mode), Ok(None), "{model}");
         }
     }
+}
+
+// The page as drawn. The status is a real Buds4 Pro's (gen_galaxy.py `RECORDED`): its byte 21 is
+// 0x9a, so the left earbud has ambient and noise cancelling, the right one noise cancelling and
+// Adaptive (layouts.rs `new_cycle_order_settled`, derived-upstream).
+#[test]
+fn the_buds4_pro_page_has_the_adaptive_chip_and_says_why_two_stay_on() {
+    let mut rig = Rig::new(
+        "galaxy_mock_buds4pro_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:02");
+    rig.show(Screen::Sub(SubPage::GalaxyControls));
+    for (name, on) in [
+        ("Left earbud: Off", false),
+        ("Left earbud: Ambient Sound", true),
+        ("Left earbud: Noise Cancelling", true),
+        ("Left earbud: Adaptive", false),
+        ("Right earbud: Off", false),
+        ("Right earbud: Ambient Sound", false),
+        ("Right earbud: Noise Cancelling", true),
+        ("Right earbud: Adaptive", true),
+    ] {
+        assert_eq!(rig.selected(name), Some(on), "{name}");
+        assert_eq!(rig.disabled(name), on, "{name}: the last two stay on");
+    }
+    let painted = |text| rig.painted_texts().iter().filter(|t| t.0 == text).count();
+    assert_eq!(painted(controls::TWO_MODES), 2);
+    assert_eq!(painted(controls::CYCLE_NOTE_TWO), 1);
+    assert_eq!(painted(controls::CYCLE_NOTE), 0);
+}
+
+// Rule A5; scenes `galaxy-cycle-wait`, `-failed`.
+#[test]
+fn a_buds4_cycle_change_waits_for_the_earbuds() {
+    let rig = base();
+    let was = NoiseCycle {
+        left: set(false, true, true, false),
+        right: set(false, true, true, false),
+    };
+    let want = NoiseCycle {
+        left: set(false, true, true, true),
+        ..was
+    };
+    let device = cycling(
+        &rig,
+        "Galaxy Buds4 Pro",
+        WriteState::Pending {
+            requested: want,
+            last_confirmed: was,
+            since: Timestamp::from_millis(0),
+        },
+    );
+    let cycle = controls::page(&device, &Writes::new()).cycle;
+    let CycleBody::Chips { left, right } = &cycle.body else {
+        panic!("chips");
+    };
+    for chip in left.iter().chain(right) {
+        let own = chip.side == Side::Left && chip.mode == CycleMode::Adaptive;
+        assert_eq!(chip.pending, own, "{}", chip.name);
+        assert!(!chip.enabled, "{}", chip.name);
+        assert_eq!(
+            chip.on,
+            matches!(chip.mode, CycleMode::Ambient | CycleMode::Anc),
+            "as confirmed: {}",
+            chip.name
+        );
+    }
+    assert!(matches!(cycle.line, WriteLine::Waiting(_)));
+
+    let device = cycling(
+        &rig,
+        "Galaxy Buds4 Pro",
+        WriteState::NotConfirmed {
+            requested: want,
+            last_confirmed: was,
+        },
+    );
+    let cycle = controls::page(&device, &Writes::new()).cycle;
+    assert!(matches!(cycle.line, WriteLine::NotConfirmed { .. }));
+    assert_eq!(cycle.retry, Some(GalaxySetting::NoiseCycle(want)));
+}
+
+// The Buds3 Pro reports Adaptive in its cycle and takes no change of it (send_gate.rs: the sources
+// give its write another layout). The row names the modes (G127).
+#[test]
+fn a_cycle_with_adaptive_that_cannot_change_is_only_told() {
+    let rig = base();
+    let shown = NoiseCycle {
+        left: set(false, true, true, false),
+        right: set(false, false, true, true),
+    };
+    let device = cycling(&rig, "Galaxy Buds3 Pro", WriteState::Confirmed(shown));
+    let cycle = controls::page(&device, &Writes::new()).cycle;
+    assert_eq!(
+        cycle.body,
+        CycleBody::Missing(
+            "The cycle is left Ambient Sound, Noise Cancelling; right Noise Cancelling, \
+             Adaptive. Device Center shows it but does not offer it yet."
+                .to_owned()
+        )
+    );
+    assert_eq!(cycle.retry, None);
+    for side in [Side::Left, Side::Right] {
+        assert_eq!(cycle.toggle(side, CycleMode::Off), Ok(None));
+        assert_eq!(cycle.kept(side), None);
+    }
+}
+
+// The other models keep the approved group: three modes, and at least one.
+#[test]
+fn the_buds_pro_cycle_is_as_approved() {
+    let rig = base();
+    let one = NoiseCycle {
+        left: set(false, true, false, false),
+        right: set(false, true, false, false),
+    };
+    let device = cycling(&rig, "Galaxy Buds Pro", WriteState::Confirmed(one));
+    let cycle = controls::page(&device, &Writes::new()).cycle;
+    assert_eq!(cycle.note, controls::CYCLE_NOTE);
+    assert_eq!(cycle.kept(Side::Left), None);
+    assert_eq!(
+        chips_of(&cycle, Side::Left),
+        [
+            ("Off", false, true),
+            ("Ambient Sound", true, true),
+            ("Noise Cancelling", false, true)
+        ]
+    );
+    assert_eq!(
+        cycle.toggle(Side::Left, CycleMode::Ambient),
+        Err(CYCLE_REFUSED)
+    );
 }
 
 // The Buds4 firmware has no handler for the double tap message (send_gate.rs, derived-upstream:

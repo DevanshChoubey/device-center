@@ -659,6 +659,8 @@ pub enum CycleMode {
     Ambient,
     /// Noise Cancelling.
     Anc,
+    /// Adaptive, on the models whose cycle can hold it.
+    Adaptive,
 }
 
 /// The cycle with one chip flipped, or [`CYCLE_REFUSED`] when that leaves a side with no mode:
@@ -680,6 +682,7 @@ pub fn cycle_toggle(
         CycleMode::Off => &mut set.off,
         CycleMode::Ambient => &mut set.ambient,
         CycleMode::Anc => &mut set.anc,
+        CycleMode::Adaptive => &mut set.adaptive,
     };
     *bit = !*bit;
     if set.off || set.ambient || set.anc || set.adaptive {
@@ -753,37 +756,9 @@ pub fn feature_of(f: Field) -> GalaxyFeature {
 /// gate). The controls of the two levels stop at [`top_level`], so no model is offered a value it
 /// would refuse.
 pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
-    let answer = match f {
-        Field::Mode
-        | Field::Anc
-        | Field::Amb
-        | Field::Eq
-        | Field::Detect
-        | Field::Tmo
-        | Field::OneBud
-        | Field::Lock
-        | Field::Dtap
-        | Field::Sidetone
-        | Field::Bal
-        | Field::Touch
-        | Field::Custom
-        | Field::LowLatency
-        | Field::Find => galaxy_can_set_feature(s, feature_of(f)),
-        // Where a cycle can hold Adaptive the page has no chip for it (G127 leaves that undecided),
-        // so the cycle is told and not changed here; `dcx set` changes it.
-        Field::Cycle => galaxy_can_set_feature(s, feature_of(f)).and_then(|()| {
-            match s.model.filter(|_| takes_adaptive(s)) {
-                Some(model) => Err(GalaxyRefusal::NotSupportedYet { model }),
-                None => Ok(()),
-            }
-        }),
-    };
-    answer.err().map(|refusal| refusal.reason())
-}
-
-/// Whether the device's model takes the Adaptive mode, so its cycle can hold it.
-fn takes_adaptive(s: &DeviceSnapshot) -> bool {
-    dc_api::galaxy_noise_modes(s).contains(&NoiseControl::Adaptive)
+    galaxy_can_set_feature(s, feature_of(f))
+        .err()
+        .map(|refusal| refusal.reason())
 }
 
 /// What the app says about the Adaptive mode of a model (G127), by dc-api's answer.

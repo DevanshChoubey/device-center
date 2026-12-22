@@ -51,9 +51,17 @@ const BALANCE: Range = Range::new(-100, 100).step(5);
 /// Under multipoint: what turning it off does, and what off means (the Nothing page's words).
 const MULTIPOINT_ON: &str = "Turning it off disconnects the other device.";
 const MULTIPOINT_OFF: &str = "The earbuds keep one connection at a time.";
-/// Under the press-and-hold modes where they can be changed: the kit has no row to choose several.
-const MODES_ONLY_SHOWN: &str =
-    "This page only shows the modes. Change them with the dcx command-line tool.";
+/// The press-and-hold modes: one row where they are only shown, a group of switches where they
+/// can be changed.
+const HOLD_MODES: &str = "Press-and-hold modes";
+/// Under the switches of the press-and-hold modes.
+const HOLD_MODES_NOTE: &str =
+    "Press and hold, when set to Noise control, steps through the modes that are on.";
+/// On a mode whose change would leave fewer modes than dc-api takes.
+const TWO_MODES: &str = "At least two modes must stay on.";
+/// Under Adaptive: dc-api offers it as a mode only while it is in this list or is the mode in use.
+const ADAPTIVE_HOLD: &str =
+    "When this is off, Noise control offers Adaptive only while it is in use.";
 
 /// The page's footnote where most settings are only shown for lack of proof, in place of the reason
 /// on every row.
@@ -104,7 +112,11 @@ fn settings(buds: &Buds<'_>, writes: &Writes) -> Page {
     if rest.is_none() {
         buds.controls(&mut k);
     }
-    buds.hold_modes(&mut k);
+    if buds.hold_modes_change() {
+        buds.hold_modes_switches(&mut k);
+    } else {
+        buds.hold_modes_shown(&mut k);
+    }
     if rest.is_none() {
         let on = p.multipoint.value().map(|state| *state.shown());
         k.group("Connection");
@@ -293,17 +305,51 @@ impl Buds<'_> {
         }
     }
 
-    /// The modes press and hold goes through. At least two are needed; the row only shows them.
-    fn hold_modes(&self, k: &mut Kit<'_>) {
+    /// Whether the modes press and hold goes through have switches: they were read, and dc-api
+    /// changes them on these buds.
+    fn hold_modes_change(&self) -> bool {
+        self.p.hold_modes.value().is_some_and(|state| {
+            self.never(PixelSetting::HoldModes(*state.shown()))
+                .is_none()
+        })
+    }
+
+    /// The modes press and hold goes through, only shown.
+    fn hold_modes_shown(&self, k: &mut Kit<'_>) {
         let modes = &self.p.hold_modes;
         let why = modes.value().and_then(|state| {
             let same = PixelSetting::HoldModes(*state.shown());
-            (!self.bare(same)).then(|| self.never(same).unwrap_or(MODES_ONLY_SHOWN))
+            self.never(same).filter(|_| !self.bare(same))
         });
-        k.value("Press-and-hold modes", row(modes), |modes| {
-            modes_words(*modes)
-        })
-        .read_only(why);
+        k.value(HOLD_MODES, row(modes), |modes| modes_words(*modes))
+            .read_only(why);
+    }
+
+    /// The modes press and hold goes through, one switch each. The buds take the whole set, so a
+    /// switch sends the set they last confirmed with its one mode changed; a set dc-api refuses for
+    /// having too few modes is not offered, and the row says why.
+    fn hold_modes_switches(&self, k: &mut Kit<'_>) {
+        let Some(held) = self.p.hold_modes.value().map(|state| *state.shown()) else {
+            return;
+        };
+        k.group(HOLD_MODES);
+        for mode in HoldMode::ALL {
+            let to = |on| PixelSetting::HoldModes(mode.set(held, on));
+            let too_few = matches!(
+                refusal(self.s, to(!mode.is_on(held))),
+                Some(ApiError::InvalidValue { .. })
+            );
+            let row = k.switch(
+                mode.title(),
+                row(&self.p.hold_modes).map(|modes| mode.is_on(modes)),
+                |on| Setting::Pixel(to(on)),
+            );
+            if mode == HoldMode::Adaptive {
+                row.sub(ADAPTIVE_HOLD);
+            }
+            row.locked(too_few.then_some(TWO_MODES));
+        }
+        k.group_note(HOLD_MODES_NOTE);
     }
 
     fn noise(&self, k: &mut Kit<'_>) {
@@ -356,6 +402,53 @@ impl Buds<'_> {
             Field::reported(&p.last_saved_eq).codeless(),
             |b| saved_words(*b),
         );
+    }
+}
+
+/// A mode press and hold can go through, in the strip's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HoldMode {
+    Off,
+    Transparency,
+    NoiseCancelling,
+    Adaptive,
+}
+
+impl HoldMode {
+    const ALL: [Self; 4] = [
+        Self::Off,
+        Self::Transparency,
+        Self::NoiseCancelling,
+        Self::Adaptive,
+    ];
+
+    /// The switch's title. A switch named "Off" that is on would say two things.
+    fn title(self) -> &'static str {
+        match self {
+            Self::Off => "Noise control off",
+            Self::Transparency => "Transparency",
+            Self::NoiseCancelling => "Noise cancelling",
+            Self::Adaptive => "Adaptive",
+        }
+    }
+
+    fn is_on(self, modes: GestureLoop) -> bool {
+        match self {
+            Self::Off => modes.off,
+            Self::Transparency => modes.aware,
+            Self::NoiseCancelling => modes.active,
+            Self::Adaptive => modes.adaptive,
+        }
+    }
+
+    fn set(self, mut modes: GestureLoop, on: bool) -> GestureLoop {
+        match self {
+            Self::Off => modes.off = on,
+            Self::Transparency => modes.aware = on,
+            Self::NoiseCancelling => modes.active = on,
+            Self::Adaptive => modes.adaptive = on,
+        }
+        modes
     }
 }
 

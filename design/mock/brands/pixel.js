@@ -36,7 +36,12 @@
       newer("case", "Case alerts", undefined, "case alerts"), newer("return", "Case return sound", "When an earbud goes back in the case", "the case's return sound"),
       { type: "switch", key: "loud", title: "Volume notifications", value: "on", readOnly: "This notice protects your hearing, so Device Center only shows it." }] : [];
     const holdModes = m === "nomodes" ? { type: "value", title: "Press-and-hold modes", value: null, sub: `${d.name} did not answer.` } : m === "less" ? refused("modes", "Press-and-hold modes", "the noise control gesture loop") : { type: "value", key: "modes", title: "Press-and-hold modes",
-      value: options.filter(o => o[0] !== "off").map(o => NC[o[0]]).join(", "), sub: !m ? "This page only shows the modes. Change them with the dcx command-line tool." : shown ? undefined : rest ? NOT_SHOWN : NOT_KNOWN };
+      value: options.filter(o => o[0] !== "off").map(o => NC[o[0]]).join(", "), sub: shown ? undefined : rest ? NOT_SHOWN : NOT_KNOWN };
+    /* One switch per mode where the modes can be changed (a Pro 2) and were read. The buds need two, so the last two stay on. */
+    const MODES = [["off", "Noise control off", "off"], ["tr", "Transparency", "on"], ["nc", "Noise cancelling", "on"], ["ad", "Adaptive", "on", "When this is off, Noise control offers Adaptive only while it is in use."]];
+    const on = MODES.filter(([k, , v]) => (f(`hm-${k}`) || v) === "on").map(x => x[0]);
+    const modeSwitches = MODES.map(([k, title, value, sub]) => ({ type: "switch", key: `hm-${k}`, title, value, sub, locked: on.length <= 2 && on.includes(k) ? "At least two modes must stay on." : undefined }));
+    const change = !m && !unread && fv("kit.state", "") !== "reading";
     const controls = rest ? [sw("ear", "In-ear detection", "The earbuds pause music when one comes out"), sw("touch", "Touch controls"), ...(unread ? [{ type: "value", key: "hold", title: "Press and hold", value: null }] : [hold("left"), hold("right")]),
       newer("head", "Head gestures", "Nod or shake your head to answer", "head gestures", "off")] : [];
     const multi = (f("multi") || "on") === "on" ? "Turning it off disconnects the other device." : "The earbuds keep one connection at a time.";
@@ -46,7 +51,8 @@
       { title: "Sound", rows: [{ type: "switch", key: "vol", title: "Volume EQ", value: "on" }, ...sound] },
       { title: "Equalizer", rows: [...eqRows, m === "less" ? refused("saved", "Last saved equalizer", "the last saved equalizer")
         : { type: "value", title: "Last saved equalizer", key: "saved", value: `${PRESETS["Last saved"].map(signed).join(" ")} dB` }] },
-      { title: "Controls", rows: [...controls, holdModes] },
+      { title: "Controls", rows: change ? controls : [...controls, holdModes] },
+      ...(change ? [{ title: "Press-and-hold modes", note: "Press and hold, when set to Noise control, steps through the modes that are on.", rows: modeSwitches }] : []),
       ...(rest ? [{ title: "Connection", rows: [sw("multi", "Multipoint", multi)] }]
         : [{ title: "Other settings", rows: [{ type: "reason", text: "Not read: this app could not tell which Pixel Buds model this is, and models differ here." }] }])
     ] };
@@ -67,6 +73,9 @@
       "pixel-multi-off": ["Multipoint off", at({ "multi": "off" })],
       "pixel-multi-failed": ["Multipoint not confirmed", at({ "multi": "on!off" })],
       "pixel-hold-wait": ["Press and hold waiting", at({ "hold-left": "Noise control>Voice assistant" })],
+      "pixel-modes-two": ["Press and hold: two modes left", at({ "hm-ad": "off" })],
+      "pixel-modes-wait": ["Press-and-hold mode waiting", at({ "hm-off": "off>on" })],
+      "pixel-modes-failed": ["Press-and-hold mode not confirmed", at({ "hm-off": "off!on" })],
       "pixel-balance-wait": ["Balance waiting", at({ "balance": "0>-30" })],
       "pixel-nomodes": ["Modes not reported", at({ "kit.model": "nomodes" })],
       "pixel-unworn": ["Noise control not available (not worn)", at({ "nc": "none" })],
