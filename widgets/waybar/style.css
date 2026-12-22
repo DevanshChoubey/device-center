@@ -1,0 +1,5 @@
+#custom-batteries.low { color: #e5a50a; }
+#custom-batteries.critical { color: #e01b24; }
+#custom-batteries.stale,
+#custom-batteries.unknown,
+#custom-batteries.unavailable { opacity: 0.55; }

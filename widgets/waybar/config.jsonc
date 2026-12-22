@@ -1,0 +1,12 @@
+// Waybar: add "custom/batteries" to "modules-left", "-center" or "-right" and merge this in.
+// The source pushes every change, so there is no "interval". "restart-interval" only starts it
+// again after it ends (Device Center closed, for example). Keep "return-type": "json", do not set
+// "escape" (the output is already escaped), and keep "format": "{}": a level such as "low" has no
+// percentage, and Waybar would draw a missing one as 0.
+"custom/batteries": {
+    "exec": "command -v dcx >/dev/null || { echo '{\"text\":\"dcx missing\",\"class\":\"unavailable\"}'; exit 0; }; dcx batteries --watch --passive --json | dcx waybar",
+    "return-type": "json",
+    "format": "{}",
+    "restart-interval": 60,
+    "tooltip": true
+}

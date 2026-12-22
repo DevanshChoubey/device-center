@@ -1,0 +1,1 @@
+{"format":1,"devices":[{"id":"f6","name":"Studio Cans","kind":"headphones","source":"bluetooth","link":{"state":"connected","at_ms":1797000000000},"parts":[{"part":"single","reading":{"state":"live","at_ms":1797000000000,"value":{"percent":55,"charging":true}}}],"noise":{"state":"live","at_ms":1,"value":"anc-from-the-future"}}]}

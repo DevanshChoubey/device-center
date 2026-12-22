@@ -1,0 +1,1 @@
+{"format":1,"devices":[{"id":"g7","name":"Headset","kind":"headset","source":"headset-dongle","link":{"state":"connected","at_ms":1797000000000},"parts":[{"part":"single","reading":{"state":"live","at_ms":1797000000000,"value":{"percent":9,"charging":false}}}]}]}

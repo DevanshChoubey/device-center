@@ -1,7 +1,8 @@
 //! `dcx`, the device-center command-line tool: list paired devices, show a device's state with
 //! the freshness of every value, show the battery of every wireless device, change a setting and wait for the device to confirm it, watch
 //! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
-//! `dcx pair`, which confirms on a terminal and never pairs without one), and do what the app's
+//! `dcx pair`, which confirms on a terminal and never pairs without one), feed the desktop widgets
+//! (`dcx waybar`, `dcx widget`), and do what the app's
 //! global shortcuts do (`dcx shortcut`).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
@@ -52,6 +53,7 @@ mod render_vivo;
 mod render_xiaomi;
 mod select;
 mod shortcut;
+mod widget;
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
@@ -150,6 +152,14 @@ fn log_filter(level: LogLevel) -> Targets {
 }
 
 fn run(cli: &Cli) -> Result<u8, Failure> {
+    widget::end_with_input();
+    // The widgets read another `dcx`'s output: no device manager of their own.
+    if let Command::Waybar { plain } = &cli.command {
+        return widget::waybar(*plain);
+    }
+    if let Command::Widget { after } = &cli.command {
+        return widget::widget(after);
+    }
     let record = matches!(cli.command, Command::Record { .. });
     // Refuse before anything starts: no scan, no Bluetooth, nothing paired (rule A4).
     if matches!(cli.command, Command::Pair { .. })
@@ -190,6 +200,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         Command::Shortcut { action } => shortcut(&app, cli, action.action()),
+        Command::Waybar { plain } => return widget::waybar(*plain),
+        Command::Widget { after } => return widget::widget(after),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };
@@ -209,7 +221,9 @@ fn has_json(command: &Command) -> bool {
         | Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Shortcut { .. }
-        | Command::Record { .. } => false,
+        | Command::Record { .. }
+        | Command::Waybar { .. }
+        | Command::Widget { .. } => false,
     }
 }
 
