@@ -81,6 +81,9 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - CMF Buds Pro 2 and CMF Headphone Pro: changes that worked no longer end as "not confirmed".
 - Sony protocol v1: equalizer bands never reached the headphones, and other messages could be shown as the DSEE or
   voice notification switch.
+- Sony protocol v1 (such as the WH-1000XM4): changing the Speak-to-Chat sensitivity or timeout also turned its voice
+  focus off. It now keeps what the headphones reported, and is refused when they have not reported it.
+- Sony WF-C700N: a power-off timer was sent as "when taken off", and a timer the earbuds reported was an error.
 - Sony WF-C700N and WH-CH720N: their paired devices are listed.
 - AirPods and Beats: connecting failed or left them without sound, and some models never sent their first readings.
 - Galaxy Buds4 Pro: the case battery no longer disappears seconds after it was read, and charging is shown.
