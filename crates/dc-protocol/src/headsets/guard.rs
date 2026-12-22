@@ -96,7 +96,8 @@ pub struct Proof {
 pub struct Sent {
     /// Which families take it.
     pub families: &'static [Family],
-    /// The command: see [`command_of`].
+    /// The command: `SteelSeries` and `HyperX`, the command byte; Corsair, the first two bytes; HID++, the
+    /// feature id with the function in the last two hex digits.
     pub command: u32,
     /// What it does.
     pub name: &'static str,
@@ -113,7 +114,8 @@ pub struct Sent {
 pub struct NeverSent {
     /// Which families have it.
     pub families: &'static [Family],
-    /// The command: see [`command_of`].
+    /// The command: `SteelSeries` and `HyperX`, the command byte; Corsair, the first two bytes; HID++, the
+    /// feature id with the function in the last two hex digits.
     pub command: u32,
     /// What it is called.
     pub name: &'static str,
