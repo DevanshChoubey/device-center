@@ -33,7 +33,9 @@ What a write fixture settles (the targets are what the page tasks click or drag 
   sidetone flip "Sidetone"                    -> 0x8b [01]
   bal     drag the slider to its end (32)     -> 0x8f [20]
   touch   click "Other (left action)"         -> 0x92 [05 02]
-  cycle   tick the left earbud's "Off"        -> 0x79 [01 01 01 00 01 01]
+  cycle   tick the left earbud's "Off"        -> 0x79 [01 01 01 01 01 01]
+          (the fixture's right earbud has all three: with the mock's two the write is refused, as
+          the sources give its bytes in another order, docs/galaxy-id-audit.md)
   lock    flip "Lock the touchpad"            -> 0x90 [01]
 And on the models of `RECORDED`, whose status is a recorded one with the mock's values put in:
   adaptive click "Adaptive" (Buds4 Pro)       -> 0x78 [03]
@@ -357,7 +359,7 @@ def fixtures():
         # RF test command, not the equalizer. The Buds2 Pro's 'eq' write is below.
         ('bal', b, 0x8F, [32]),
         ('touch', b, 0x92, [5, 2]),
-        ('cycle', b, 0x79, [1, 1, 1, 0, 1, 1]),
+        ('cycle', with_(b, cyc_r=7), 0x79, [1, 1, 1, 1, 1, 1]),
         ('lock', b, 0x90, [1]),
     ]
     for field, s, mid, payload in writes:
