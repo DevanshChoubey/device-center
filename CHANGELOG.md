@@ -92,6 +92,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - OnePlus, OPPO, realme and DIZO: the About page shows the model and firmware, not a note to use `dcx`.
 - Nothing ear (1): nothing could be read. Headphone (a): a mode changed on the headset was missed.
 - Soundcore: the Space A40 on firmware 04.19 showed a tenth of its case battery; the Life Q30 on 03.50 showed nothing.
+- Soundcore Life Q30 / Q30: some were not recognised, because they list another service than expected. They are now.
 - Bose: "mode 255" is now "no saved mode active".
 - Xiaomi and Redmi: the first question is repeated when the earbuds do not answer it, and their own reports are
   acknowledged, so an old value cannot come back. OpenWear and OpenWear Pro had each other's names, one Xiaomi Buds

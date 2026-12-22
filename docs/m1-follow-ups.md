@@ -254,7 +254,7 @@ models stay Untested.
   settings are in `dcx` (docs/m2-mock-gaps.md, G101).
 - Switches that recordings change and this app does not read yet: gaming mode on the P30i / R50i NC (`01 87`) and
   surround sound on the Space A40 (`02 86`).
-- The list of services of the nine models that may never be recognised (`docs/soundcore-id-audit.md`).
+- The list of services of the eight models that may never be recognised (`docs/soundcore-id-audit.md`).
 - Windows and macOS transport: both have an RFCOMM backend since 0.1.8, not checked on hardware.
 - A battery level of 0 shows "not reported" until a capture shows what a bud in its case reports.
 - A fuzz target for `soundcore::messages::decode` (the host list walk and the state offsets) and

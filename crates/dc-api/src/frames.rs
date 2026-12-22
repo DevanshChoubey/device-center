@@ -947,6 +947,37 @@ mod tests {
         assert_eq!([body[61], body[86], body[107]], [0x41; 3]);
     }
 
+    // observed, second hand: the state and the service of an owner's Q30 (captures/a3028_05.24.txt). The service it lists is not the one of its
+    // code, and leads to its row all the same: the hearing test and the serial number are masked, and the rest is kept.
+    #[tokio::test]
+    async fn the_service_a_real_life_q30_lists_names_it_to_the_scrubber() {
+        use dc_protocol::soundcore::frame::{Direction, Frame, decode_frame, encode};
+        use dc_protocol::soundcore::models::vendor_uuid;
+
+        let text = include_str!("../../dc-protocol/src/soundcore/captures/a3028_05.24.txt");
+        let line = text.lines().find_map(|l| l.strip_prefix("< 0101 "));
+        let mut body: Vec<u8> = line
+            .unwrap()
+            .split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect();
+        // a hearing test, which this owner did not have
+        body[15..35].fill(0x41);
+        let frame = Frame {
+            command: 0x0101,
+            body: body.clone(),
+        };
+        let sent = encode(Direction::DeviceToHost, &frame).unwrap();
+        let got = recorded_on(vendor_uuid([0x30, 0x2a]), &sent).await;
+        let bytes = &got.first().unwrap().bytes;
+        let kept = decode_frame(Direction::DeviceToHost, bytes).unwrap().body;
+        assert_eq!(kept[15..35], [0; 20]);
+        assert_eq!(kept[..12], body[..12]);
+        assert_eq!(kept[35..48], body[35..48]);
+        assert!((48..60).all(|i| kept[i] != body[i]));
+        assert_eq!(kept[60..], body[60..]);
+    }
+
     // derived-upstream: nothingBudsDevice.js:16 (the vendor service), nothingBudsSocket.js:104-121
     // (_encode) and nothingBudsConfig.js:137-178 (CRC), c7d169b; the serial frame is computed by an
     // independent script (fictional serial "SH10ABCDEF").
