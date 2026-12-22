@@ -71,6 +71,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 ### Fixed
 
+- Pixel Buds: the equalizer presets Bass Reducer and Balanced now have the same curve as in Google's app.
 - A change that the device answers with the old value now says it was not confirmed. It used to jump back without a word.
 - A device page no longer says "did not answer" while the app still waits for the first answer.
 - A connected device that never answers says so, and one that refuses the connection says that (Linux and Windows).
