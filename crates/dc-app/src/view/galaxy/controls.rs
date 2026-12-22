@@ -184,6 +184,10 @@ impl TouchGroup {
 }
 
 /// One chip of the noise control cycle (mock `cycBtn`, :1072).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts of one chip"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chip {
     /// Which earbud.

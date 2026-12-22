@@ -12,7 +12,7 @@ pub mod find;
 pub mod touch;
 
 use dc_api::{DeviceSnapshot, Setting};
-use egui::{Color32, Frame, Margin, Ui};
+use egui::{Color32, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
@@ -32,14 +32,11 @@ use crate::view::time::Now;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
-use crate::widgets::slider::{RangeOutcome, range};
+use crate::widgets::slider::{RangeOutcome, range, slider_under_row};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// The dash of a row with no value (`fdash`).
 const DASH: &str = "\u{2014}";
-
-/// The slider's padding in its row (`.slider-row`: 16 px at the sides).
-const SLIDER_PAD: Margin = Margin::symmetric(16, 6);
 
 fn spec<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> RowSpec<'a> {
     RowSpec {
@@ -290,10 +287,7 @@ fn bass_rows(ui: &mut Ui, bass: &BassRow, svgs: &mut Svgs, pal: &Palette) -> Opt
 fn bass_slider(ui: &mut Ui, bass: &BassRow, pal: &Palette) -> RangeOutcome {
     let (min, max) = BASS_RANGE;
     let (level, enabled) = (bass.level, bass.enabled);
-    Frame::new()
-        .inner_margin(SLIDER_PAD)
-        .show(ui, |ui| range(ui, level, min, max, false, enabled, pal))
-        .inner
+    slider_under_row(ui, |ui| range(ui, level, min, max, false, enabled, pal))
 }
 
 fn switch_rows(ui: &mut Ui, s: &SwitchRow, svgs: &mut Svgs, pal: &Palette) -> Option<Setting> {

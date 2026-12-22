@@ -293,6 +293,10 @@ fn every_reading_has_its_row() {
     );
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per mode, in the order of the chips"
+)]
 fn hold(active: bool, off: bool, aware: bool, adaptive: bool) -> GestureLoop {
     GestureLoop {
         active,
