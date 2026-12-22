@@ -455,10 +455,11 @@ model by model, and why it is changed or only read:
 - **The app and `dcx`.** "Settings in the app (G105)" means the device page has the settings: every confirmed
   model has one. Gestures, the hearing profile, custom equalizer presets (read only), find my earbuds and the dual
   connection device list are on that page too (G142), where the model has them. On some models game
-  mode and 3D audio are changed, in the app and `dcx`, only once the earbuds have said on this connection how they
+  mode, 3D audio and dual connection are changed, in the app and `dcx`, only once the earbuds have said on this connection how they
   switch them; until then they are shown, with the reason.
-- **Dual connection** is the one setting that only `dcx` changes: the app shows it. `dcx` switches it where the model's owner names
-  it; switching it can disconnect your other device.
+- **Dual connection** is changed where the model's owner names it, and only shown elsewhere. Turning it off disconnects the other
+  device; if that is this computer, the connection ends before the change is confirmed, and the next connection
+  reads what holds.
 - **Find my earbuds** asks both earbuds to play a tone: the command has no way to ring one. The app and `dcx`
   name the device, model and effect and ask before it starts; stopping asks nothing. The earbuds
   only acknowledge the start and report no ringing state, so `dcx` says they acknowledged it, not

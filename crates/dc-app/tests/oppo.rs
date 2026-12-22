@@ -19,7 +19,7 @@ mod rig;
 use dc_api::testing::ReplayOptions;
 use dc_app::route::{Route, SubPage};
 use dc_app::view::labels::ModeStatus;
-use dc_core::LinkState;
+use dc_core::{Freshness, LinkState, Reading, WriteState};
 use egui::accesskit::Role;
 use rig::{Rig, Screen, ThemeMode};
 
@@ -27,12 +27,10 @@ use rig::{Rig, Screen, ThemeMode};
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 /// Why dynamic bass is read only on the Nord Buds 4.
 const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
-/// Why dual connection is read only, on a `OnePlus` page.
-const ONEPLUS_DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
-/// Why dual connection is read only, on a Realme page.
-const REALME_DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the Realme app.";
+/// Why dual connection is read only while the capabilities are not read, on a `OnePlus` page.
+const ONEPLUS_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
+/// The same, on a Realme page.
+const REALME_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the Realme app.";
 
 fn air7() -> Rig {
     let mut rig = Rig::new(
@@ -507,4 +505,58 @@ fn game_mode_is_changed_where_the_link_lists_it() {
         "{sent:02x?}"
     );
     assert!(rig.switch_on("Game mode"));
+}
+
+// Turning dual connection off can end this computer's own link. The earbuds acknowledge the change and
+// drop the link before their switches are read: it is neither confirmed nor shown as the old value.
+#[test]
+fn dual_connection_that_ends_the_link_is_not_shown_as_done() {
+    let mut rig = Rig::new(
+        "oppo_nord3pro_dual_derived.txt",
+        ReplayOptions {
+            gone_at_ms: Some(1_015),
+            ..ReplayOptions::default()
+        },
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    rig.scroll(400.0);
+    let id = rig.device().id;
+    assert!(rig.switch_on("Dual connection"));
+    assert_eq!(
+        rig.sub_of("Dual connection").as_deref(),
+        Some("Turning it off disconnects the other device.")
+    );
+    let before = rig.written_chunks().len();
+    rig.click("Dual connection");
+    rig.advance_ms(5);
+    assert!(rig.core().write_pending(id));
+    assert!(rig.has("Waiting for Trail Buds to confirm\u{2026}"));
+    assert!(
+        rig.switch_on("Dual connection"),
+        "not before it is confirmed"
+    );
+    rig.advance_ms(3_000);
+    // derived-private: PN-OPPO-9; realme-buds-control protocol.py L45, L80: SET `0403`, switch `11` off,
+    // once.
+    let sent = rig.written_chunks()[before..].concat();
+    let sets = sent.windows(4).filter(|w| *w == [0x02, 0x00, 0x11, 0x00]);
+    assert_eq!(sets.count(), 1, "{sent:02x?}");
+    assert!(!matches!(rig.device().link, LinkState::Connected { .. }));
+    assert!(!rig.core().write_pending(id));
+    assert!(matches!(
+        rig.device().oppo.as_ref().map(|o| &o.dual_connection),
+        Some(Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: false,
+                last_confirmed: true,
+            },
+            freshness: Freshness::Stale { .. },
+        })
+    ));
+    assert_eq!(
+        rig.sub_of("Dual connection").as_deref(),
+        Some("Not connected")
+    );
 }

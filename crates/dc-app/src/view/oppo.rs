@@ -98,6 +98,11 @@ const FAMILIES: [Family; 4] = [
     Family::Adaptive,
 ];
 
+/// Under dual connection while it is on: what turning it off does.
+const DUAL_ON: &str = "Turning it off disconnects the other device.";
+/// Under dual connection while it is off.
+const DUAL_OFF: &str = "The earbuds keep one connection at a time.";
+
 /// The switches the page draws, with their group, title and line under the title; in the mock's
 /// order (Sound: spatial audio, dynamic bass; Controls: in-ear detection, dual connection), with
 /// the other models' switches after each group's own.
@@ -229,14 +234,12 @@ fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
         Feature::DynamicBass | Feature::HearingProfile => Some(format!(
             "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app."
         )),
-        Feature::DualConnection => Some(format!(
-            "Read only: changing it can disconnect your other device. Change it in the {brand} app."
-        )),
         Feature::HighRes => Some(format!(
             "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app."
         )),
         Feature::InEarDetection
         | Feature::GameMode
+        | Feature::DualConnection
         | Feature::WindNoise
         | Feature::VocalEnhancement
         | Feature::SpatialAudio
@@ -1283,6 +1286,11 @@ fn switch_control(
             value: on_off_title(on).to_owned(),
         };
     }
+    let sub = if feature == Feature::DualConnection {
+        Some(if on { DUAL_ON } else { DUAL_OFF })
+    } else {
+        sub
+    };
     let enabled = ctx.free && can_write(s, r);
     let refused = refused_write(
         s,

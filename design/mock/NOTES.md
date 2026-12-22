@@ -518,8 +518,7 @@ the items under "Left open for the owner" are not part of the approval.
   row with chips Auto, Low, Mid, High (`NOISE_NORD4`). Choosing Noise Cancelling from another mode asks for Auto.
 - **Sound:** EQ preset chips Balanced, Vocal, Bass (`PRESETS_BUDS4`); Spatial audio switch; **Dynamic bass read only** with
   the backend's reason (`guard/lists.rs`: only the maker's data lists BassWave on the Nord Buds 4).
-- **Controls:** In-ear detection switch; **Dual connection read only** (`guard/lists.rs`: changing it can disconnect the other
-  device).
+- **Controls:** In-ear detection switch; Dual connection switch (read only until 2026-12-22, G148).
 - **More:** About. Then Disconnect and Forget, as on every page.
 - Not drawn for this model: game mode, bass level, high-res audio, wind noise reduction, vocal enhancement, auto answer.
 
@@ -558,7 +557,7 @@ Drawn and built together in one pull request; the new rows and copy below were a
 - **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games", Wind noise reduction and Auto answer
   (Controls), each as the Nord Buds 4's switches. **High-res audio read only** on every model, with the guard's reason:
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
-  is read only on every model; "{brand}" is OnePlus or Realme.
+  is a switch on the Buds Air 7 and a value on the Buds 4 (G148); "{brand}" is OnePlus or Realme.
 - **Buds Wireless 3:** this app only reads them (`guard/lists.rs`), so their page has each value as a row and no control, and
   the footnote "Device Center only shows the settings of this model. Change them in the Realme app."
 
@@ -595,7 +594,7 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 
 - **Under the approved groups:** "Hearing" (the hearing profile switch; a value with the reason where no owner line names it),
   "Custom EQ" (each custom preset with its bands in the earbuds' own steps; read only) and "Connected devices" (the earbuds'
-  dual connection list; read only). The Dual connection row keeps its approved read-only line (`docs/oppo-id-audit.md`).
+  dual connection list; read only). Dual connection is a switch since 2026-12-22 (G148).
 - **Touch Controls**, a row of More and a page: a chip picker per gesture of each earbud, as on the Sony touch page, or
   values only.
 - **Find My Buds…**, above Disconnect, on a model an owner line names: the Galaxy proposal's row, states and copy (G129). The
@@ -628,12 +627,17 @@ lists and this app has not ported still has no row, as on the Nord Buds 4.
 
 - **A preset without an agreed name** is a chip with its number, "Preset 4" (Nord Buds 3 Pro), like any other chip.
 - **A setting this app only reads** is its value with `dc-api`'s reason and "You can change it in the {brand} app.": noise control
-  (one row in place of the strip), the EQ preset (by its number where it has no name) and any switch. Dynamic bass, High-res
-  audio and Dual connection keep their approved lines.
+  (one row in place of the strip), the EQ preset (by its number where it has no name) and any switch. Dynamic bass and High-res
+  audio keep their approved lines.
 - **Game mode and 3D audio of the models that leave them to the connection** (29 models; Nord Buds 3 Pro drawn): the usual
   switch once the earbuds have said on this connection how they switch it and Device Center can send that; before that, or where
   they cannot be changed, the value with the reason (`dc_api::oppo::switch_refusal`). Added 2026-12-21, approved 2026-12-21 by the
   coordinator, under the owner's delegation.
+- **Dual connection** (G148, asked and approved 2026-12-22 by the coordinator, under the owner's delegation): the same rule, on the models
+  whose owner line names it. While on, its line is that of the other brands' multipoint rows, "Turning it off disconnects the
+  other device."; while off, "The earbuds keep one connection at a time." No prompt (owner ruling 3 of 2026-11-30). Every other
+  model shows the value with the reason. The old line "Read only: changing it can disconnect your other device." is gone. The Nord
+  Buds 4 and the Buds Air 7 are drawn once the earbuds have said how they switch it. Scene `oppo-dual-wait`.
 - **An equalizer whose presets this app does not know** is not read: a dash, and why.
 - **No noise control, or no equalizer:** no row, and no group without a row.
 - **Noise cancelling without its level:** the Nord Buds 3 Pro report Auto and "on" alike when read. The status line says "Noise
