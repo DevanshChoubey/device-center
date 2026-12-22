@@ -56,6 +56,12 @@ can then be read.
 K L93-L97: the Elite 8 Active lists two serial port records, channel 21 (another protocol) and 29 (this one). If the
 system opens 21, the product id goes unanswered: every reading is "no reply" and nothing else is sent.
 
+On Linux BlueZ probably skips channel 21. It looks the port up by service class and keeps only a record whose first class
+is `1101` itself (BlueZ `src/sdp-client.c`, `bt_search_service` with its filter on, called from `resolve_service` in
+`src/profile.c`; read 2026-12-22). K calls channel 21 "Airoha_APP", which suggests a class of its own, but its raw record
+is in no source. On an Elite 10, EarCtl connects through the same lookup. Windows opens the first port the system lists
+and macOS takes one record: which one they get is not known.
+
 ## Frames
 
 `destination source sequence kind<<6|length command payload`, no checksum, whole length 5 to 63. To the earbuds
@@ -84,7 +90,8 @@ system opens 21, the product id goes unanswered: every reading is "no reply" and
   Only these six curves are written.
 - `7E` cannot be read back (K L171), so the app says that the earbuds do not say whether the equalizer is on. EarCtl
   wrote `7D` on an Elite 10 without `7E`; that this model takes `7E` rests on the protocol generation it shares with the
-  Elite 8 Active (the same frames, commands and firmware 4.6.0), not on a capture.
+  Elite 8 Active (the same frames, commands and firmware 4.6.0), not on a capture. So an Elite 10 that refuses `7E` is
+  still sent the curve.
 
 ## Which earbud a level belongs to
 
@@ -106,7 +113,9 @@ Charging is not read: no source shows its flag set on real earbuds.
 
 Only the value read back, asked for after the acknowledgement and again each second, within 5 s (rule H5). A mode event
 (`0D 4C 09 01 xx`) can still carry the old mode, so it confirms nothing: the settings are asked for 600 ms later, as
-JabraLibre does (J L105-L107). A preset is two changes; a refused first one ends it. There is no silence check (rule H6).
+JabraLibre does (J L105-L107). A preset is two changes. If the first is refused, an Elite 8
+Active is sent nothing more, and an Elite 10 is still sent the curve. If it goes unanswered, both are sent nothing more.
+There is no silence check (rule H6).
 
 ## Never sent
 

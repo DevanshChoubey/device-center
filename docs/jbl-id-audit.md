@@ -11,7 +11,7 @@ Fast Pair support. Nothing here has been tried on a real device by us.
 ## Sources
 
 BudsLink has no JBL support. The projects below are used for facts only (`docs/upstream-sync.md`, "New brands"); no code was
-copied from any of them. All were read on 2026-12-20.
+copied from any of them. All were read on 2026-12-20, the last two rows on 2026-12-22.
 
 | Source (github.com) | Commit | Licence | What it gives |
 | :--- | :--- | :--- | :--- |
@@ -22,6 +22,8 @@ copied from any of them. All were read on 2026-12-20.
 | AhmadRun/jbl-control | `a276b85` | MIT | A Wave Buds 2, firmware 2.7.0: a log of the link (`tests/fixtures/wave-buds-2.txt`) and its owner's program |
 | Omega-Destroyer/PairFree | `0ebba78` | GPL-3.0-or-later | A reading of JBL's app (`docs/jbl/PROTOCOL.md`) and users' device reports (`data/jbl/reports`) |
 | NeoHBz/JBLProtocol4 | `e7a5a50` | MIT | Another protocol, of the Tune 780NC; it only shows that the model is not one of these |
+| ncr/omarchy-headphones | `a342576` | MIT | Another owner's Wave Buds 2: a capture of 2026-09-17 (`docs/captures/jbl-wave-buds-2.txt`), used here for the four modes |
+| emperorbug46/JblTray | `5ccf929` | MIT | The name of a Tune Flex 2 (`src/Startup.cs:35-49`), no frames |
 
 HellzYeahh/earshot is derived from jbl-control and c8dhjp4tyv-bit/jbl-wave-buds2-firmware-research has no licence that we found:
 neither is a source here. PairFree's noise control table names duskyme's work, so on the Tune Flex 2 the two count as one; there the
@@ -33,7 +35,7 @@ second source is OpenHeadphones.
 | :--- | :--- | :--- | :--- | :--- |
 | JBL Live 770NC | `20CE` | battery, firmware, noise control, equalizer, spatial sound, low-volume equalizer | the four modes, the six presets, spatial sound, low-volume equalizer (jblcli and jbl-ctl) | equalizer off: jbl-ctl alone. Noise cancelling level: no source on this model |
 | JBL Tune Flex 2 | `210E` | batteries, firmware, noise control, its level, equalizer | the four modes, the level 1 to 7, the six presets (duskyme and OpenHeadphones) | equalizer off: the two send different payloads. Spatial sound and SafeSound: no change was ever read back |
-| JBL Wave Buds 2 | `2100` | batteries, firmware, noise control | noise cancelling, Ambient Aware, TalkThru (jbl-control on hardware, and PairFree's reading of the app) | noise control off: `13` against `10` with three zeros. Equalizer: the answer in the log is cut off, and jbl-control sends a calibration of -1 where the others send 0; a user's report (`2100_2.9.0_0.24.2.txt`) shows a stored curve with -1. The level: the earbuds left the question unanswered in the log |
+| JBL Wave Buds 2 | `2100` | batteries, firmware, noise control | the four modes (omarchy-headphones' capture, each reported back; jbl-control `README.md:33` on hardware). Off is `10 01 00 02 00 03 00` in both (capture L65, `bin/jbl/protocol.py:138`) and not the `13` of the others, which no source shows on this model | Equalizer: the answer in the log is cut off, and jbl-control sends a calibration of -1 where the others send 0; a user's report (`2100_2.9.0_0.24.2.txt`) shows a stored curve with -1. The level: the earbuds left the question unanswered in the log |
 | JBL TUNE BUDS | `20B9` | batteries, firmware, noise control (one user's report, `20B9_6.1.0.txt`) | nothing | every change: no source ever changed anything on this model |
 
 Not supported, and never sent anything of this protocol: the models on Airoha chips (Live Buds 3, Tour Pro 3, Wave Beam 2), those of
@@ -42,8 +44,15 @@ Live 770NC (`20CF`).
 
 ## Not supported
 
-A name that is not exactly one of the four in the table is not recognised as JBL here. JBL sells several protocols under similar
+A name that is not one of the four in the table is not recognised as JBL here (one `-LE` at its end is left out, see "Recognition"). JBL sells several protocols under similar
 names, so nothing is guessed from "JBL" alone. Such a device is read over Fast Pair if it lists that service, as before.
+
+## Recognition
+
+The whole Bluetooth name decides, with at most one `-LE` at its end left out. JblTray saw a Tune Flex 2 that once presented itself
+with that ending (on Windows). BlueZ can do the same, from its source only: it holds an LE address and a classic one that are equal
+as one device (`src/device.c`, `device_addr_type_cmp`) and takes the name the LE side advertises (`src/adapter.c`). The LE address is
+then looked for under the same name, never under one with `-LE-LE`. The session's check of the product id and address is unchanged.
 
 ## Link
 
@@ -72,7 +81,7 @@ Known limits:
   information. If it does not, the control link is refused and the device keeps Fast Pair: safe, and a report would settle it.
 - One program at a time can hold the control link. While the JBL app on a phone has it, the address is not advertised.
 - jbl-control found that BlueZ's own GATT client was refused by a Wave Buds 2 and used a socket of its own. Ours is BlueZ's, so this
-  model may only ever reach Fast Pair here.
+  model may only ever reach Fast Pair here, without its settings. `docs/devices.md` and the changelog say so.
 - PairFree says that a Tune Flex 2 also answers on its classic address (`docs/jbl/PROTOCOL.md` section 3), which BlueZ keeps as one device
   with the audio one; duskyme found that address unreachable. The transport does not use that address; without an address named `-LE` the device keeps Fast Pair.
 - The search can take 30 s before Fast Pair takes over.
@@ -90,7 +99,7 @@ sends one request at a time and at least 450 ms apart.
 | :--- | :--- | :--- |
 | `11` | empty | `12`: name (16 bytes, not kept), product id (low byte first), colour, a battery byte (not read), address (last byte first), firmware `a.b.c` |
 | `25` | `00` | `01`, left and right charging, left and right level, case charging, case level. `7F`, `FF` and 0 are "not reported", others above 100 invalid. Headphones repeat one level on both sides; two different ones are an error |
-| `91` noise control | read `11`; set `10 01 a 02 b 03 c` with one of the three on; off `13` | `12` and the same pairs: `01` noise cancelling, `02` Ambient Aware, `03` TalkThru, none of them off; anything else is an error |
+| `91` noise control | read `11`; set `10 01 a 02 b 03 c` with one of the three on; off `13`, on the Wave Buds 2 the same pairs with none on | `12` and the same pairs: `01` noise cancelling, `02` Ambient Aware, `03` TalkThru, none of them off; anything else is an error |
 | `91` level | read `21`; set `20 04 n`, n from 1 to 7 | `22` and pairs, of which `04` is read |
 | `A2` equalizer | read `01 FF`; set `03`, the preset's number and its whole curve | `04` and a curve. A preset is named only when its number and all ten gains match; another curve is "custom", number 0 is off. `C9` and `CA` are the device's own curves and are not read |
 | `9D` spatial sound | read `01`; set `00 on kind` | `02 on kind`: `01` music, `02` films, `03` games |

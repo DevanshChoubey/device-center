@@ -285,6 +285,12 @@ fn a_momentum_4_sends_what_was_clicked() {
     );
     let level = slider(&rows, "Transparency level");
     assert_eq!((level.words.as_str(), level.position()), ("30%", 30));
+    // provenance: derived-doc, DanSmith888/omarchy-momentum4 PROTOCOL.md:125 (3710f15), which does not
+    // name the middle.
+    assert_eq!(
+        level.sub.as_deref(),
+        Some("0% is full noise cancelling, 100% is full transparency.")
+    );
     assert_eq!(
         level.write(100),
         Some(set(SennheiserSetting::TransparencyLevel(100)))

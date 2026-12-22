@@ -1020,7 +1020,7 @@ drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, 
 
 | Where | Copy that is new |
 | :--- | :--- |
-| Noise control | "Noise mode" (Noise cancelling, Transparency, Off; only where the two are separate switches); "Not heard: Transparency is on"; "Turn off Transparency to change this"; "Outside sound comes through"; "Outside sound comes through. While on, it wins over noise cancelling"; "0% is full noise cancelling, 100% is full transparency"; "Turn off Adaptive noise cancelling to change this"; "Playback pauses while transparency is on"; "Anti-wind" (Off, Max, Auto) |
+| Noise control | "Noise mode" (Noise cancelling, Transparency, Off; only where the two are separate switches); "Not heard: Transparency is on"; "Turn off Transparency to change this"; "Outside sound comes through"; "Outside sound comes through. While on, it wins over noise cancelling"; "0% is full noise cancelling, 100% is full transparency" (with "50% is neutral" in the middle on the Momentum 5 and the Accentum Plus, approved 2026-12-22 by the coordinator, under the owner's delegation); "Turn off Adaptive noise cancelling to change this"; "Playback pauses while transparency is on"; "Anti-wind" (Off, Max, Auto) |
 | Sound | "Bass boost"; "Equalizer band 1 (lowest)" to "Equalizer band 5 (highest)" (no source names their frequencies in dc-api); "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer." |
 | Controls | "Without it, smart pause, auto answer and auto power off may stop working"; "Playback pauses when you take the headphones off"; "Calls are answered when you put the headphones on"; "Some outside sound comes through during calls"; "Turns off after this long without use" (Never, 15 minutes, 30 minutes, 1 hour) |
 | A setting that is only read | "Not confirmed on this model yet, so Device Center only shows it" |
@@ -1077,8 +1077,9 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
 
 Data and scenes: `brands/jbl.js`; scenes `jbl`…`jbl-stale`. A page of the kit with no new component. What a model takes and every reason are
 dc-api's (`crates/dc-api/src/jbl.rs`).
-- **Noise control:** Noise Cancelling, Ambient Aware ("Ambient" in a strip of four), TalkThru, Off, by JBL's names. On the Tune Flex 2 the level under it, 1 to 7. A mode that is
-  not verified on the model is not a segment, and a line says so; it can still be the mode the earbuds report, and then no segment is on.
+- **Noise control:** Noise Cancelling, Ambient Aware ("Ambient" in a strip of four), TalkThru, Off, by JBL's names. On the Tune Flex 2 the level under it, 1 to 7.
+  The Wave Buds 2 have Off like the others since 2026-12-22, when a second source showed it (scenes `jbl-modes`, `jbl-modes-off`; before, three
+  segments and a line that said why). This change was approved 2026-12-22 by the coordinator, under the owner's delegation.
 - **Sound:** the six equalizer presets, spatial sound and the low-volume equalizer, on the models that have them verified. Off and a curve made in
   JBL's app are only named ("Equalizer: Custom. No option is selected.").
 - **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
@@ -1087,8 +1088,8 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
 New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
-"Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Switching
-noise control off is not confirmed on this model yet.", "Device Center only shows the settings of this model. Change them in the JBL Headphones app.", "No JBL control link was found; close
+"Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Device
+Center only shows the settings of this model. Change them in the JBL Headphones app.", "No JBL control link was found; close
 the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
 again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
 know.", "The JBL control link did not say which device it belongs to."
