@@ -195,6 +195,18 @@ addresses and paired-device names it finds inside Sony frames; anything it finds
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
 OS and date lines, and check every line before sharing a recording.
 
+## Desktop widgets (Linux)
+
+Batteries on your desktop without opening the app: a KDE Plasma 6 widget, a Waybar module, and one plain
+line for Polybar and other bars. All of them run `dcx`, show an unknown battery as a dash and never show an
+old value as current. Install notes: [`docs/widgets.md`](docs/widgets.md). Not yet tried on a real desktop.
+
+```bash
+kpackagetool6 --type Plasma/Applet --install widgets/plasma/package     # KDE Plasma 6
+dcx batteries --watch --json | dcx waybar                                # Waybar
+dcx batteries --watch --json | dcx waybar --plain                        # Polybar and others
+```
+
 ## Running `dc-app` (desktop app)
 
 `dc-app` is the egui desktop app.
