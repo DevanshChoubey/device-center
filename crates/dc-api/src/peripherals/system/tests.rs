@@ -1,0 +1,224 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test helpers outside #[test] functions: a wrong recording or script must stop the test"
+)]
+
+use std::sync::atomic::AtomicUsize;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use dc_core::Percent;
+use dc_core::peripheral::{Charge, Kind, PeripheralBattery};
+use dc_desktop::power::{Identity, Supply};
+
+use super::*;
+
+const KEY: [u8; 32] = [7; 32];
+const BUDS: &str = "02:00:00:00:00:01";
+
+fn at(ms: i64) -> Timestamp {
+    Timestamp::from_millis(ms)
+}
+
+fn supply(name: &str, serial: &str, percent: u8, read_at: i64) -> Supply {
+    Supply {
+        identity: Identity::new(serial, "entry"),
+        name: Some(name.to_owned()),
+        kind: Kind::Mouse,
+        battery: Reading::Value {
+            value: PeripheralBattery {
+                charge: Charge::Percent(Percent::new(percent).unwrap()),
+                charging: None,
+            },
+            freshness: Freshness::Snapshot {
+                read_at: at(read_at),
+            },
+        },
+    }
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "what a read answers")]
+fn listed(supplies: Vec<Supply>) -> Result<Listed, DesktopError> {
+    Ok(Listed {
+        via: Via::Service,
+        supplies,
+    })
+}
+
+fn view(supplies: Vec<Supply>) -> SystemView {
+    SystemView::new(SystemStatus::NotReadYet).after(listed(supplies), &KEY, at(1_000))
+}
+
+fn own(address: [u8; 6], model: Option<&'static str>) -> DeviceSnapshot {
+    let id = crate::device_id::device_id(&KEY, BtAddr(address));
+    DeviceSnapshot::not_connected(id, Some("Studio Buds".to_owned()), model, None)
+}
+
+#[test]
+fn a_device_our_session_shows_is_not_listed_again() {
+    let view = view(vec![
+        supply("Studio Buds", BUDS, 80, 900),
+        supply("Desk Mouse", "aa-01", 62, 900),
+    ]);
+    let names =
+        |others: Vec<Peripheral>| -> Vec<_> { others.into_iter().map(|p| p.name).collect() };
+    let mouse = Some("Desk Mouse".to_owned());
+    let buds = own([2, 0, 0, 0, 0, 1], Some("Galaxy Buds2 Pro"));
+    let (ours, others) = view.beside(std::slice::from_ref(&buds));
+    assert_eq!((ours.len(), names(others)), (1, vec![mouse.clone()]));
+    // Another device of ours takes nothing away.
+    let other = own([2, 0, 0, 0, 0, 2], Some("Galaxy Buds2 Pro"));
+    let (ours, others) = view.beside(&[other]);
+    assert_eq!(
+        (ours.len(), names(others)),
+        (1, vec![mouse.clone(), Some("Studio Buds".to_owned())])
+    );
+}
+
+// A paired mouse is in our list as "not recognised", with no level; the system knows it.
+#[test]
+fn a_paired_device_we_do_not_recognise_is_shown_as_the_system_has_it() {
+    let mouse = own([2, 0, 0, 0, 0, 1], None);
+    let (ours, others) =
+        view(vec![supply("Desk Mouse", BUDS, 62, 900)]).beside(std::slice::from_ref(&mouse));
+    assert_eq!((ours.len(), others.len()), (0, 1));
+    let (ours, others) = view(Vec::new()).beside(&[mouse]);
+    assert_eq!((ours.len(), others.len()), (1, 0));
+}
+
+// Rule A2.
+#[test]
+fn a_device_that_left_stays_not_connected_with_its_value_stale() {
+    let before = view(vec![supply("Desk Mouse", "aa-01", 62, 900)]);
+    let gone = before.after(listed(Vec::new()), &KEY, at(5_000));
+    let later = gone.after(listed(Vec::new()), &KEY, at(9_000));
+    assert_eq!(gone, later, "it left once");
+    let (_, others) = later.beside(&[]);
+    assert_eq!(
+        others[0].link,
+        LinkState::NotConnected {
+            last_seen: Some(at(5_000))
+        }
+    );
+    assert!(!others[0].has_current_value());
+    assert!(others[0].batteries[0].reading.value().is_some());
+    // Back again: the same device, connected since now.
+    let back = later.after(
+        listed(vec![supply("Desk Mouse", "aa-01", 60, 11_000)]),
+        &KEY,
+        at(12_000),
+    );
+    let (_, others) = back.beside(&[]);
+    assert_eq!(others.len(), 1);
+    assert_eq!(others[0].link, LinkState::Connected { since: at(12_000) });
+    assert!(others[0].has_current_value());
+}
+
+#[test]
+fn a_service_that_does_not_answer_leaves_nothing_current_and_is_told_from_a_missing_one() {
+    let before = view(vec![supply("Desk Mouse", "aa-01", 62, 900)]);
+    let refused = Err(DesktopError::Refused("no answer".to_owned()));
+    let after = before.after(refused, &KEY, at(5_000));
+    assert_eq!(after.status(), SystemStatus::NotAnswering);
+    assert!(!after.beside(&[]).1[0].has_current_value());
+    let missing = before.after(Err(DesktopError::NoService), &KEY, at(5_000));
+    assert_eq!(missing.status(), SystemStatus::ServiceMissing);
+    assert_ne!(after.status().message(), missing.status().message());
+}
+
+#[test]
+fn reading_the_same_again_is_no_change_but_growing_old_is() {
+    let before = view(vec![supply("Desk Mouse", "aa-01", 62, 900)]);
+    let again = |s: Supply| before.after(listed(vec![s]), &KEY, at(40_000));
+    assert!(again(supply("Desk Mouse", "aa-01", 62, 30_900)).shows_the_same(&before));
+    assert!(!again(supply("Desk Mouse", "aa-01", 61, 30_900)).shows_the_same(&before));
+    let mut old = supply("Desk Mouse", "aa-01", 62, 900);
+    old.battery = old.battery.make_stale(at(900));
+    assert!(!again(old).shows_the_same(&before));
+}
+
+#[test]
+fn nothing_printed_for_debugging_names_a_device() {
+    let view = view(vec![supply("Desk Mouse", BUDS, 62, 900)]);
+    let text = format!("{view:?} {:?}", supply("Desk Mouse", BUDS, 62, 900));
+    assert!(
+        !text.contains("Desk Mouse") && !text.contains("02:00"),
+        "{text}"
+    );
+}
+
+/// A list that answers what the test sends it, and says when it is dropped.
+struct Scripted {
+    answers: Receiver<Result<Listed, DesktopError>>,
+    watched: Sender<Changed>,
+    _dropped: Sender<Changed>,
+}
+
+impl Supplies for Scripted {
+    fn read(&mut self, _now: Timestamp) -> Result<Listed, DesktopError> {
+        self.answers.recv().unwrap_or(Err(DesktopError::NoService))
+    }
+    fn watch(&mut self, changed: Changed) {
+        let _ = self.watched.send(changed);
+    }
+    fn look_again(&self) -> Duration {
+        Duration::from_hours(1)
+    }
+}
+
+#[test]
+fn a_change_is_read_and_told_and_dropping_ends_the_thread() {
+    let (answer, answers) = channel();
+    let (watched, watching) = channel();
+    let (dropped, ended) = channel();
+    let (told, repaints) = channel();
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    let batteries = SystemBatteries::follow(
+        Some(Box::new(Scripted {
+            answers,
+            watched,
+            _dropped: dropped,
+        })),
+        KEY,
+        Clock::fixed(at(1_000)),
+        Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            let _ = told.send(());
+        }),
+    );
+    assert_eq!(batteries.view().status(), SystemStatus::NotReadYet);
+    let limit = Duration::from_secs(20);
+    let changed = watching.recv_timeout(limit).unwrap();
+    let mouse = |percent| listed(vec![supply("Desk Mouse", "aa-01", percent, 900)]);
+    answer.send(mouse(62)).unwrap();
+    repaints.recv_timeout(limit).unwrap();
+    assert_eq!(batteries.view().status(), SystemStatus::Listed);
+    // The same again is not told; the next change is.
+    changed.notify();
+    answer.send(mouse(62)).unwrap();
+    changed.notify();
+    answer.send(mouse(61)).unwrap();
+    // The two may be read as one look and a second one an hour later: say so again.
+    while repaints.recv_timeout(Duration::from_millis(500)).is_err() {
+        assert!(changed.notify());
+    }
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    drop(batteries);
+    drop(answer);
+    // The thread ended and let go of the system: its `_dropped` sender is gone.
+    assert!(
+        ended
+            .recv_timeout(limit)
+            .is_err_and(|e| { e == std::sync::mpsc::RecvTimeoutError::Disconnected })
+    );
+}
+
+#[test]
+fn where_it_is_not_available_the_view_says_so() {
+    let none = SystemBatteries::none();
+    let status = none.view().status();
+    assert_eq!(status, SystemStatus::NotOnThisSystem);
+    assert!(status.message().unwrap().contains("only on Linux"));
+}

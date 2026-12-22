@@ -97,7 +97,11 @@ impl App {
     /// Starts the manager on the fixtures given with `--replay`, or on the system's Bluetooth
     /// stack, and waits for the first listing of paired devices.
     pub(crate) fn start(cli: &Cli, record: bool) -> Result<Self, Failure> {
-        let wake = Arc::new(Wake::default());
+        Self::start_with(cli, record, Arc::new(Wake::default()))
+    }
+
+    /// [`App::start`], waking `wake`.
+    pub(crate) fn start_with(cli: &Cli, record: bool, wake: Arc<Wake>) -> Result<Self, Failure> {
         let repaint_wake = Arc::clone(&wake);
         let repaint: Repaint = Arc::new(move || repaint_wake.notify());
         let clock = Clock::system();
@@ -251,6 +255,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Watch { .. }
+        | Command::Batteries { .. }
         | Command::Shortcut { .. } => true,
         Command::Scan { .. } | Command::Pair { .. } | Command::Record { .. } => false,
     };

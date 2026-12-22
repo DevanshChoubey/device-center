@@ -41,7 +41,7 @@ pub(crate) struct Cli {
     /// Addresses and names are never logged; raw frames only with `--trace-frames`.
     #[arg(long, global = true, value_enum, value_name = "LEVEL")]
     pub(crate) log: Option<LogLevel>,
-    /// Print JSON (`list`, `status` and `watch` only). The format is in docs/json.md.
+    /// Print JSON (`list`, `status`, `watch` and `batteries` only). The format is in docs/json.md.
     #[arg(long, global = true)]
     pub(crate) json: bool,
     #[command(subcommand)]
@@ -93,6 +93,13 @@ pub(crate) enum Command {
     Watch {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
+    },
+    /// The battery of every wireless device: headphones and earbuds, and on Linux also the mice,
+    /// keyboards, game controllers and headsets the system knows.
+    Batteries {
+        /// Print a line on every change until Ctrl-C.
+        #[arg(long)]
+        watch: bool,
     },
     /// List the Bluetooth devices nearby that can be paired, for `--seconds` or until Ctrl-C.
     Scan {

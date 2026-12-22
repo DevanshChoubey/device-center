@@ -8,32 +8,14 @@
 //! The id is made with [`peripheral_id`]: it says nothing about the serial number or address it was
 //! made from (rule D7).
 
-use dc_core::{DeviceId, Freshness, LinkState, PartReading, Percent, Reading};
+use dc_core::{DeviceId, Freshness, LinkState, PartReading, Reading};
 
-/// What kind of device it is.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-pub enum Kind {
-    /// A mouse, or another pointing device.
-    Mouse,
-    /// A keyboard.
-    Keyboard,
-    /// A headset, headphones or earbuds.
-    Headset,
-    /// A game controller.
-    GameController,
-    /// A graphics tablet or a tablet computer.
-    Tablet,
-    /// A pen.
-    Stylus,
-    /// A speaker.
-    Speaker,
-    /// A phone.
-    Phone,
-    /// Anything else, or a device whose kind the source does not say.
-    Other,
-}
+pub use dc_core::peripheral::{Charge, Kind, Level, PeripheralBattery};
+
+#[cfg(feature = "desktop")]
+mod system;
+#[cfg(feature = "desktop")]
+pub use system::{SystemBatteries, SystemStatus, SystemView};
 
 /// Who reported the device.
 #[derive(
@@ -44,52 +26,6 @@ pub enum Source {
     System,
     /// A headset's own USB dongle, read by this app.
     HeadsetDongle,
-}
-
-/// A coarse battery level, for a device that reports a word and no percentage.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-pub enum Level {
-    /// Nearly empty.
-    Critical,
-    /// Low.
-    Low,
-    /// Neither low nor high.
-    Normal,
-    /// High.
-    High,
-    /// Full.
-    Full,
-}
-
-impl Level {
-    /// Whether the device itself says the battery is low.
-    #[must_use]
-    pub fn is_low(self) -> bool {
-        match self {
-            Self::Critical | Self::Low => true,
-            Self::Normal | Self::High | Self::Full => false,
-        }
-    }
-}
-
-/// How full a battery is, as exactly as the device says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum Charge {
-    /// A percentage.
-    Percent(Percent),
-    /// Only a word. Shown as that word, never as a percentage.
-    Level(Level),
-}
-
-/// The battery of a peripheral. An unknown level is a [`Reading`] without a value, never 0%.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct PeripheralBattery {
-    /// How full it is.
-    pub charge: Charge,
-    /// Whether it is charging, if the device says.
-    pub charging: Option<bool>,
 }
 
 /// A wireless device that no Bluetooth session of ours runs.

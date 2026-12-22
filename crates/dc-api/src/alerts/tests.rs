@@ -5,6 +5,7 @@ use dc_core::{
 
 use super::*;
 use crate::Silence;
+use crate::peripherals::{Kind, PeripheralBattery, Source};
 
 const BUDS: [u8; 16] = [1; 16];
 const CANS: [u8; 16] = [2; 16];
@@ -202,4 +203,92 @@ fn a_device_that_is_no_longer_listed_is_forgotten() {
     assert_eq!(alerts.check(&[]), []);
     // Paired again: a new device as far as warnings go.
     assert_eq!(warned(&mut alerts, &[15]), [20]);
+}
+
+/// A connected mouse whose battery says this.
+fn mouse(reading: Reading<PeripheralBattery>) -> Vec<Peripheral> {
+    vec![Peripheral {
+        id: DeviceId::from_bytes([3; 16]),
+        name: None,
+        kind: Kind::Mouse,
+        source: Source::System,
+        link: LinkState::Connected { since: at(0) },
+        batteries: vec![PartReading {
+            part: Part::Single,
+            reading,
+        }],
+    }]
+}
+
+fn says(charge: Charge, charging: Option<bool>) -> Vec<Peripheral> {
+    mouse(Reading::Value {
+        value: PeripheralBattery { charge, charging },
+        freshness: Freshness::Snapshot { read_at: at(1) },
+    })
+}
+
+fn lows(alerts: &mut BatteryAlerts, seen: &[Vec<Peripheral>]) -> Vec<Low> {
+    seen.iter()
+        .flat_map(|p| alerts.check_peripherals(p))
+        .map(|a| a.low)
+        .collect()
+}
+
+#[test]
+fn a_peripheral_percentage_warns_by_the_same_thresholds() {
+    let mut alerts = BatteryAlerts::default();
+    let percent = |n| Percent::new(n).unwrap();
+    let seen = [50, 20, 19, 10, 4].map(|n| says(Charge::Percent(percent(n)), None));
+    let low = |threshold, level| Low::Percent {
+        threshold,
+        level: percent(level),
+    };
+    assert_eq!(
+        lows(&mut alerts, &seen),
+        [low(20, 20), low(10, 10), low(5, 4)]
+    );
+    // Our own devices' list does not make it forget.
+    assert_eq!(alerts.check(&cans(50)), []);
+    assert_eq!(lows(&mut alerts, &seen[4..]), []);
+}
+
+#[test]
+fn a_coarse_level_warns_only_when_it_says_low() {
+    use Level::{Critical, Full, High, Low as LowWord, Normal};
+    let words = |levels: &[Level]| {
+        let mut alerts = BatteryAlerts::default();
+        let seen: Vec<_> = levels
+            .iter()
+            .map(|l| says(Charge::Level(*l), None))
+            .collect();
+        lows(&mut alerts, &seen)
+    };
+    assert_eq!(words(&[Full, High, Normal]), []);
+    assert_eq!(
+        words(&[Normal, LowWord, LowWord, Critical, Critical, LowWord]),
+        [Low::Level(LowWord), Low::Level(Critical)]
+    );
+    // It recovers a little at rest: no charge. High or full is one (a new battery).
+    assert_eq!(words(&[LowWord, Normal, LowWord]), [Low::Level(LowWord)]);
+    assert_eq!(words(&[LowWord, Full, Normal, LowWord]).len(), 2);
+}
+
+#[test]
+fn a_coarse_level_does_not_warn_while_charging_and_does_after() {
+    let mut alerts = BatteryAlerts::default();
+    let low = |charging| says(Charge::Level(Level::Low), Some(charging));
+    let normal = says(Charge::Level(Level::Normal), Some(true));
+    let seen = [low(true), low(false), low(true), normal, low(false)];
+    assert_eq!(
+        lows(&mut alerts, &seen),
+        [Low::Level(Level::Low), Low::Level(Level::Low)]
+    );
+}
+
+#[test]
+fn an_old_or_unknown_peripheral_level_does_not_warn() {
+    let mut alerts = BatteryAlerts::default();
+    let gone = vec![says(Charge::Level(Level::Low), None).remove(0).gone(at(5))];
+    let unknown = mouse(Reading::Error(ReadError::NotReported));
+    assert_eq!(lows(&mut alerts, &[gone, unknown]), []);
 }

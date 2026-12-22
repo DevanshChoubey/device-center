@@ -73,8 +73,10 @@ percentage, and none should be made up from it. A battery whose level is not kno
 (`not-reported`), never 0.
 
 An empty list with no message on stderr means there is no such device. When the other devices cannot be read
-(no system service, or a system this is not available on yet), stderr says so and only this app's own devices
-are listed.
+(no system service, or a system this is not available on yet: Windows and macOS), stderr says so and only this
+app's own devices are listed; without Bluetooth, only the other ones. When neither can be read, the exit code
+is 1 and nothing is printed. With `--watch`, a value that is read again unchanged from the system is not
+printed again.
 
 One device of each state (`crates/dc-api/tests/fixtures/batteries_sample.json`; made up, printed here on many
 lines):
