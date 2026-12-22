@@ -4,7 +4,7 @@
 // "escape" (the output is already escaped), and keep "format": "{}": a level such as "low" has no
 // percentage, and Waybar would draw a missing one as 0.
 "custom/batteries": {
-    "exec": "command -v dcx >/dev/null || { echo '{\"text\":\"dcx missing\",\"class\":\"unavailable\"}'; exit 0; }; dcx batteries --watch --json | dcx waybar",
+    "exec": "command -v dcx >/dev/null || { echo '{\"text\":\"dcx missing\",\"class\":\"unavailable\"}'; exit 0; }; dcx batteries --watch --passive --json | dcx waybar",
     "return-type": "json",
     "format": "{}",
     "restart-interval": 60,

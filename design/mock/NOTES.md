@@ -1110,3 +1110,11 @@ page now, so both are gone and the mock's own lines for a model with controls st
 `brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
+
+## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
+
+The KDE Plasma 6 widget (`widgets/plasma`) and the Waybar module (`dcx waybar`). Not in `index.html`: the two pictures
+`review/widgets-plasma.png` and `review/widgets-waybar.png` are the mock, one picture per state, drawn over stand-ins (neither
+widget has run in Plasma or Waybar). The Plasma panel icon is a plain battery unless the device it shows is headphones or
+earbuds, which get the headphones icon. The "Polybar / plain" lines in the Waybar picture are the output of `dcx waybar --plain`, for any other bar.
+No devices hides the Waybar module; the bar names the lowest device and counts the others ("+2").

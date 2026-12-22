@@ -1,5 +1,5 @@
 // `node --test widgets/plasma/model.test.mjs`: the Plasma widget's logic on the recorded samples
-// of `dcx batteries --watch --json`. Expected values are written by hand from our rules A1 and A2
+// of `dcx batteries --watch --passive --json`. Expected values are written by hand from our rules A1 and A2
 // and the 30% and 15% marks of design/mock/NOTES.md.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -84,4 +84,16 @@ test("the producer's sample is read", () => {
     assert.equal(v.summary, "low");
     assert.equal(v.devices.length, 7);
     assert.equal(v.devices[5].line, "48% (last known)");
+});
+
+test("the panel icon is headphones only when headphones or earbuds are shown", () => {
+    // The lowest of "mixed" is a mouse; the others name their one device.
+    assert.equal(view("mixed").icon, "battery");
+    assert.equal(view("stale").icon, "audio-headphones");
+    assert.equal(view("charging").icon, "battery");
+    assert.equal(view("none").icon, "battery");
+    const buds = sample("mixed");
+    buds.devices.splice(1);
+    assert.equal(model.view(buds).icon, "audio-headphones");
+    assert.equal(model.result(127, "", "").view.icon, "battery");
 });

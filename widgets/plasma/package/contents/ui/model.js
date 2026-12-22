@@ -17,7 +17,7 @@ var KINDS = {
 };
 
 function blank(state, summary, message) {
-    return { state: state, summary: summary, message: message, severity: "", devices: [] };
+    return { state: state, summary: summary, message: message, severity: "", icon: "battery", devices: [] };
 }
 
 function starting() {
@@ -91,6 +91,7 @@ function device(raw) {
         line: line || "—",
         noise: mode,
         lowest: lowest ? lowest.charge : null,
+        icon: raw.kind === "headphones" || raw.kind === "earbuds" ? "audio-headphones" : "battery",
         stale: parts.some(function (p) { return p.state === "stale"; }),
         severity: severity(lowest ? lowest.charge : null)
     };
@@ -113,8 +114,11 @@ function view(batteries) {
         if (d.lowest && (urgent === null || d.lowest.figure < urgent.lowest.figure))
             urgent = d;
     });
+    // The device the panel speaks for: the lowest, else one with old values, else the first.
+    var named = urgent || devices.find(function (d) { return d.stale; }) || devices[0];
     return {
         state: "ok",
+        icon: named.icon,
         summary: urgent ? urgent.lowest.text + (urgent.lowest.charging ? " ⚡" : "") : "—",
         message: "",
         severity: urgent ? urgent.severity : "",

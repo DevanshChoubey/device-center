@@ -1,4 +1,4 @@
-//! `dcx waybar` end to end: samples of `dcx batteries --watch --json` go in on stdin.
+//! `dcx waybar` end to end: samples of `dcx batteries --watch --passive --json` go in on stdin.
 //!
 //! The samples are under `tests/fixtures/batteries` (provenance there). Expected values are what
 //! the widgets are specified to show (our rules A1 and A2; the 30% and 15% marks are the ones of
@@ -6,11 +6,16 @@
 #![allow(
     clippy::unwrap_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "integration-test helpers outside #[test] functions"
 )]
 
 use std::io::Write as _;
+#[cfg(all(unix, feature = "replay"))]
+use std::io::{BufRead as _, BufReader};
 use std::process::{Command, Stdio};
+#[cfg(all(unix, feature = "replay"))]
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -198,4 +203,67 @@ fn the_producers_sample_is_read() {
          Travel Mouse: 48% (last known)\n\
          Game Headset: 90%"
     );
+}
+
+// The command line a bar starts, in the shipped Waybar config and in the documented lines.
+#[test]
+fn every_documented_bar_command_is_passive() {
+    for file in [
+        "widgets/waybar/config.jsonc",
+        "docs/widgets.md",
+        "README.md",
+    ] {
+        let text = std::fs::read_to_string(format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR")))
+            .unwrap();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("| dcx waybar"))
+            .collect();
+        assert!(!lines.is_empty(), "{file}");
+        for line in lines {
+            assert!(
+                line.contains("dcx batteries --watch --passive --json |"),
+                "{file}: {line}"
+            );
+        }
+    }
+}
+
+// `dcx widget` ends its source by closing the source's input, so this holds however it ends.
+#[cfg(all(unix, feature = "replay"))]
+#[test]
+fn a_source_ends_when_its_input_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = format!(
+        "{}/../dc-api/tests/fixtures/xm4_init_derived.txt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dcx"))
+        .args(["--replay", &fixture, "watch", "Studio Cans", "--json"])
+        .env("DCX_END_WITH_INPUT", "1")
+        .env("XDG_DATA_HOME", dir.path())
+        .env("HOME", dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    BufReader::new(child.stdout.as_mut().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    assert!(first.contains("format"), "{first}");
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "ended with its input open"
+    );
+    drop(child.stdin.take());
+    let started = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > Duration::from_secs(30) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("still running after its input closed");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

@@ -124,7 +124,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
-    /// For a status bar: read `dcx batteries --watch --json` on stdin and print Waybar lines.
+    /// For a status bar: read `dcx batteries --watch --passive --json` on stdin and print Waybar lines.
     Waybar {
         /// Plain text instead of Waybar's JSON, for Polybar and other bars.
         #[arg(long)]

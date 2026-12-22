@@ -151,6 +151,7 @@ fn log_filter(level: LogLevel) -> Targets {
 }
 
 fn run(cli: &Cli) -> Result<u8, Failure> {
+    widget::end_with_input();
     // The widgets read another `dcx`'s output: no device manager of their own.
     if let Command::Waybar { plain } = &cli.command {
         return widget::waybar(*plain);

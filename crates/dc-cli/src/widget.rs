@@ -1,4 +1,4 @@
-//! What the desktop widgets run. `dcx waybar` turns the lines of `dcx batteries --watch --json`
+//! What the desktop widgets run. `dcx waybar` turns the lines of `dcx batteries --watch --passive --json`
 //! (stdin) into Waybar lines, or plain text for Polybar and other bars. `dcx widget` waits for
 //! the next change that can be seen, for the KDE Plasma widget, whose QML can read a program's
 //! output only once the program has ended. Neither starts the Bluetooth stack itself.
@@ -381,7 +381,7 @@ pub(crate) fn waybar(plain: bool) -> Result<u8, Failure> {
     if source.is_terminal() {
         return Err(Failure::new(
             USAGE,
-            "Pipe the readings in: dcx batteries --watch --json | dcx waybar",
+            "Pipe the readings in: dcx batteries --watch --passive --json | dcx waybar",
         ));
     }
     match filter(source, &mut io::stdout().lock(), plain) {
@@ -425,11 +425,37 @@ fn next_change(source: impl BufRead, after: &str) -> Option<String> {
     })
 }
 
+/// Set on the source `dcx widget` starts: it ends once its input, a pipe from `dcx widget`,
+/// closes.
+pub(crate) const END_WITH_INPUT: &str = "DCX_END_WITH_INPUT";
+
+/// Ends this process when its standard input closes, if `dcx widget` asked for that. The system
+/// closes the pipe however the parent ends, a kill included, so no source is left behind.
+pub(crate) fn end_with_input() {
+    if std::env::var_os(END_WITH_INPUT).is_some() {
+        std::thread::spawn(|| {
+            // An error means the pipe is gone too.
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            std::process::exit(0);
+        });
+    }
+}
+
+/// The source of `dcx widget`. `--passive`: a widget never opens a Bluetooth link.
+fn source(dcx: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut source = Command::new(dcx);
+    source
+        .args(["batteries", "--watch", "--passive", "--json"])
+        .env(END_WITH_INPUT, "1");
+    source
+}
+
 /// Runs `source` until it has something new, then stops it.
 fn watch_for_change(mut source: Command, after: &str) -> Result<String, Failure> {
     let failed = |e: io::Error| Failure::new(1, format!("Cannot read the batteries: {e}"));
     let mut child = source
-        .stdin(Stdio::null())
+        // Held open by `child` until it is stopped or this process ends.
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -459,14 +485,12 @@ fn watch_for_change(mut source: Command, after: &str) -> Result<String, Failure>
     Err(Failure::new(1, why))
 }
 
-/// `dcx widget --after <rev>`: waits for the next change of `dcx batteries --watch --json`,
+/// `dcx widget --after <rev>`: waits for the next change of `dcx batteries --watch --passive --json`,
 /// prints it and ends. `--after 0` prints what there is now.
 pub(crate) fn widget(after: &str) -> Result<u8, Failure> {
     let dcx = std::env::current_exe()
         .map_err(|e| Failure::new(1, format!("Cannot find the dcx program: {e}")))?;
-    let mut source = Command::new(dcx);
-    source.args(["batteries", "--watch", "--json"]);
-    crate::say(&watch_for_change(source, after)?)?;
+    crate::say(&watch_for_change(source(dcx), after)?)?;
     Ok(0)
 }
 
@@ -503,6 +527,19 @@ mod tests {
             "% {A1:x:}%% {F#f00}  y"
         );
         assert!(!clean("%%{%{").contains("%{"));
+    }
+
+    // Owner's decision 2026-12-22: a widget never opens a Bluetooth link.
+    #[test]
+    fn the_source_a_widget_starts_is_passive_and_ends_with_it() {
+        let source = source("dcx");
+        let args: Vec<_> = source.get_args().collect();
+        assert_eq!(args, ["batteries", "--watch", "--passive", "--json"]);
+        assert!(
+            source
+                .get_envs()
+                .any(|(name, v)| name == END_WITH_INPUT && v.is_some())
+        );
     }
 
     #[cfg(unix)]

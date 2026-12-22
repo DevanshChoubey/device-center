@@ -203,8 +203,8 @@ old value as current. Install notes: [`docs/widgets.md`](docs/widgets.md). Not y
 
 ```bash
 kpackagetool6 --type Plasma/Applet --install widgets/plasma/package     # KDE Plasma 6
-dcx batteries --watch --json | dcx waybar                                # Waybar
-dcx batteries --watch --json | dcx waybar --plain                        # Polybar and others
+dcx batteries --watch --passive --json | dcx waybar                                # Waybar
+dcx batteries --watch --passive --json | dcx waybar --plain                        # Polybar and others
 ```
 
 ## Running `dc-app` (desktop app)

@@ -76,7 +76,7 @@ PlasmoidItem {
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Icon {
-                source: "audio-headphones"
+                source: root.shown.icon
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 opacity: root.shown.state === "ok" ? 1 : 0.5

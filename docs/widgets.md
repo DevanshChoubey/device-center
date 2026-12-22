@@ -3,7 +3,8 @@
 The batteries of your headphones and other wireless devices on your desktop, without opening the app:
 a KDE Plasma 6 widget, a Waybar module, and one plain line for Polybar and other bars.
 
-They read `dcx batteries --watch --json` ([format](json.md#batteries)) and nothing else, so `dcx` has to
+They read `dcx batteries --watch --passive --json` ([format](json.md#batteries)) and nothing else (`--passive`: a
+widget never opens a Bluetooth link, so it cannot take your headphones from the app), so `dcx` has to
 be on your `PATH` (the `.deb` installs it in `/usr/bin`). With the app running, `dcx` asks the app.
 
 **Not tried in Plasma, Waybar or Polybar yet**, and not with real devices: tested on recorded samples.
@@ -42,7 +43,7 @@ Merge [`widgets/waybar/config.jsonc`](../widgets/waybar/config.jsonc) into your 
 short form is:
 
 ```json
-"custom/batteries": { "exec": "dcx batteries --watch --json | dcx waybar", "return-type": "json", "restart-interval": 60 }
+"custom/batteries": { "exec": "dcx batteries --watch --passive --json | dcx waybar", "return-type": "json", "restart-interval": 60 }
 ```
 
 Each line has `text`, `tooltip`, `class` (`low`, `critical`, `charging`, `stale`, `unknown`, `empty`,
@@ -52,10 +53,10 @@ already escaped. With no devices the text is empty and Waybar hides the module.
 
 ## Polybar and other bars
 
-`dcx batteries --watch --json | dcx waybar --plain` prints one plain line now and after every change. Any bar
-that shows the last line of a long-running program can use it
-([`widgets/polybar/module.ini`](../widgets/polybar/module.ini)). `%{` in a device name is broken apart, so a
-name cannot add Polybar formatting. Other bars may have markup of their own, which is not escaped.
+`dcx batteries --watch --passive --json | dcx waybar --plain` prints one plain line now and after every change,
+for any bar that shows the last line of a long-running program (in Polybar: a `custom/script` module with this
+as `exec` and `tail = true`). `%{` in a device name is broken apart, so a name cannot add Polybar formatting.
+Other bars may have markup of their own, which is not escaped.
 
 ## Flatpak
 
