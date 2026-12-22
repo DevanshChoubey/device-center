@@ -337,10 +337,10 @@ mod linux {
                 action,
                 enabled: true,
             };
-            let MenuItem::Standard(item) = menu_item(&item) else {
-                unreachable!("an action is a standard item");
-            };
-            assert_eq!(item.label, "Pad__2: 62%");
+            assert!(matches!(
+                menu_item(&item),
+                MenuItem::Standard(item) if item.label == "Pad__2: 62%"
+            ));
         }
     }
 }

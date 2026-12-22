@@ -284,7 +284,6 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
         (TrayAction::Quit, None) => Some(Click::Quit),
         // The page is there whether or not the device still is.
         (TrayAction::Batteries | TrayAction::Battery(_), None) => Some(Click::Batteries),
-        (TrayAction::OtherDevices, None) => None,
         (TrayAction::Device(d), None) => device(d).map(|_| Click::Device(d)),
         (TrayAction::Disconnect(d), None) => device(d)
             .filter(|s| is_up(s) && !(facts.link_request)(d).is_some_and(LinkRequest::waiting))
@@ -322,7 +321,8 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
             | TrayAction::Batteries,
             Some(_),
         )
-        | (TrayAction::Modes(_), None) => None,
+        // The heading does nothing, and a mode is picked by its index.
+        | (TrayAction::Modes(_) | TrayAction::OtherDevices, None) => None,
     }
 }
 

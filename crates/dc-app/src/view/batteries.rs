@@ -641,7 +641,7 @@ fn menu_charge(charge: &ChargeView) -> String {
         Tone::Old | Tone::Unknown => UNKNOWN,
         Tone::Plain | Tone::Mid | Tone::Low => &charge.text,
     };
-    let part = charge.part.map(|p| format!("{p} ")).unwrap_or_default();
+    let part = charge.part.map_or_else(String::new, |p| format!("{p} "));
     let charging = if charge.charging { ", charging" } else { "" };
     format!("{part}{value}{charging}")
 }
