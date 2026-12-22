@@ -296,7 +296,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones/Earbuds | Jabra | the other 29 models ([jabra-id-audit.md](jabra-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Headphones | JBL | Live 770NC | 🟡 | — | — | | | not tested on hardware by us; noise control, equalizer preset, spatial sound and low-volume equalizer in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
-| Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise cancelling, Ambient Aware and TalkThru, not off, in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
+| Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise control in the app (G143) and `dcx`, but its settings may not appear on Linux, because the earbuds may refuse the system's connection; then, and on Windows and macOS, read over Fast Pair only |
 | Earbuds | JBL | TUNE BUDS | 🟡 | — | — | | | not tested on hardware by us; batteries, firmware and noise control shown in the app (G143) and `dcx`, none changed; Windows and macOS: read over Fast Pair only |
 | Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both |
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |

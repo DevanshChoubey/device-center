@@ -6,8 +6,8 @@
 //! used has the Fast Pair page, and under it the reason.
 
 use dc_api::jbl::{
-    Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, OFF_NOT_PROVEN, SETTABLE_PRESETS,
-    SPATIAL_SOUNDS, SpatialSound, settable_modes,
+    Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, SETTABLE_PRESETS, SPATIAL_SOUNDS,
+    SpatialSound, settable_modes,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
@@ -83,9 +83,6 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, j: &JblReadings) {
         |m| words(*m).to_owned(),
         |m| Setting::Jbl(JblSetting::NoiseControl(m)),
     );
-    if j.noise_control.value().is_some() && !modes.contains(&NoiseMode::Off) {
-        k.reason(OFF_NOT_PROVEN);
-    }
     if has(&j.noise_cancelling_level) {
         let (low, high) = LEVELS;
         k.slider(
