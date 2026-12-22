@@ -3392,3 +3392,83 @@ fn jabra_status_and_noise_control() {
     ]);
     assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
 }
+
+// `dcx batteries` on a replayed device. The level is the fixture's (derived-upstream,
+// xm4_init_derived.txt: 72%, not charging), the shape docs/json.md's. The system's own devices are
+// left out of a replay, so the machine that runs this does not matter.
+#[test]
+fn batteries_lists_a_replayed_device_as_text_and_json() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&["--replay", path(&fixture), "batteries"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("Studio Cans  headphones  connected since "),
+        "{text}"
+    );
+    assert!(text.contains("72%  read "), "{text}");
+    assert_eq!(stderr(&out), "");
+
+    let out = env.run(&["--replay", path(&fixture), "batteries", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(json["format"], 1);
+    let device = &json["devices"][0];
+    assert_eq!(json["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(device["source"], "bluetooth");
+    assert_eq!(device["kind"], "headphones");
+    assert_eq!(device["link"]["state"], "connected");
+    let part = &device["parts"][0];
+    assert_eq!(part["part"], "single");
+    assert_eq!(part["reading"]["state"], "read");
+    assert_eq!(
+        part["reading"]["value"],
+        serde_json::json!({ "percent": 72, "charging": false })
+    );
+}
+
+/// A computer without Bluetooth and without a system list: nothing can be read, and it says so.
+#[test]
+fn batteries_with_nothing_to_read_fails_and_says_why() {
+    let env = Env::new();
+    let out = env
+        .dc()
+        .env("DC_TEST_NO_SYSTEM_BLUETOOTH", "1")
+        // Keeps this computer's own mouse out of the test.
+        .env("DC_TEST_NO_SYSTEM_SOUND", "1")
+        .args(["batteries", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stdout(&out), "");
+    let said = stderr(&out);
+    assert!(said.contains("over Bluetooth are not listed"), "{said}");
+    assert!(said.ends_with("No battery can be read.\n"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn batteries_watch_prints_the_whole_list_on_a_line_until_interrupted() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let mut child = env
+        .dc()
+        .args(["--replay", path(&fixture), "batteries", "--watch", "--json"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut seen = Vec::new();
+    for line in lines {
+        let line: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let reading = line["devices"][0]["parts"][0]["reading"].clone();
+        seen.push(line);
+        if reading["value"]["percent"] == 72 {
+            break;
+        }
+    }
+    assert!(seen.iter().all(|l| l["format"] == 1), "{seen:?}");
+    interrupt(&child);
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+}

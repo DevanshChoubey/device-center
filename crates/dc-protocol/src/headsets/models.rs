@@ -90,9 +90,12 @@ const NO_READ_BACK: &str = "this headset does not say what it is set to, so a ch
 const NOT_SEEN: &str = "reading the setting back has not been seen on this model yet, so a change \
                         could not be checked";
 /// Only one independent source for a command.
-const ONE_SOURCE: &str = "only one project shows how to change it on this model";
+const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
+/// No source has a command for it.
+const UNKNOWN: &str = "how to change it on this model is not known";
 /// The sources contradict each other.
-const DISAGREE: &str = "the projects that change it on this model send different commands";
+const DISAGREE: &str = "what is known about changing it on this model is contradictory, so Device Center \
+                        does not try";
 
 /// 10, 25 and 60 % of the curves, in mV. `docs/headset-id-audit.md`, "Battery words".
 const G933_CURVES: Curves = Curves {
@@ -247,7 +250,7 @@ pub static MODELS: &[Model] = &[
         report: 0xC9,
         sidetone: Offer::No(DISAGREE),
         sidetone_max: 0,
-        power_off: Offer::No("this headset has no such setting"),
+        power_off: Offer::No(UNKNOWN),
         power_off_choices: &[],
         balance: false,
         curves: None,

@@ -93,9 +93,9 @@ fn own_batteries(s: &DeviceSnapshot) -> Value {
     }
     o.insert("source".to_owned(), json!("bluetooth"));
     o.insert("link".to_owned(), link(&s));
-    let parts: Vec<Value> = battery_parts(&s)
+    let parts: Vec<Value> = battery_readings(&s)
         .into_iter()
-        .map(|(part, reading)| json!({ "part": part.json(), "reading": reading }))
+        .map(|(part, read)| json!({ "part": part.json(), "reading": reading(&read, |v| (v.json(), None)) }))
         .collect();
     o.insert("parts".to_owned(), Value::Array(parts));
     Value::Object(o)
@@ -725,13 +725,13 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
 }
 
 fn battery(r: &mut Readings, s: &DeviceSnapshot) {
-    for (part, reading) in battery_parts(s) {
-        r.put(part_key("battery", part), reading);
+    for (part, reading) in battery_readings(s) {
+        r.value(part_key("battery", part), &reading);
     }
 }
 
 /// Every battery part the model has, then any other the device reported; one not read says so.
-fn battery_parts(s: &DeviceSnapshot) -> Vec<(Part, Value)> {
+pub fn battery_readings(s: &DeviceSnapshot) -> Vec<(Part, Reading<Battery>)> {
     let missing = match s.link {
         LinkState::Connected { .. } if !s.identified => ReadError::NotReadYet,
         LinkState::Connected { .. } if s.model.is_none() && s.parts.is_empty() => {
@@ -744,11 +744,15 @@ fn battery_parts(s: &DeviceSnapshot) -> Vec<(Part, Value)> {
         | LinkState::NotConnected { .. } => ReadError::NotConnected,
     };
     if s.parts.is_empty() && s.battery.is_empty() {
-        return vec![(Part::Single, error(&missing))];
+        return vec![(Part::Single, Reading::Error(missing))];
     }
-    let mut parts: Vec<(Part, Value)> = s.parts.iter().map(|p| (*p, error(&missing))).collect();
+    let mut parts: Vec<(Part, Reading<Battery>)> = s
+        .parts
+        .iter()
+        .map(|p| (*p, Reading::Error(missing.clone())))
+        .collect();
     for b in &s.battery {
-        let read = reading(&b.reading, |v| (v.json(), None));
+        let read = b.reading.clone();
         match parts.iter_mut().find(|(part, _)| *part == b.part) {
             Some((_, shown)) => *shown = read,
             None => parts.push((b.part, read)),

@@ -41,7 +41,7 @@ kernel's mailing list was not reachable, so its unmerged Arctis settings patches
 | Logitech G935 | 046D:0A87 | read, words | **change** | not offered: one source | – | S: dump with sidetone; K: battery |
 | Logitech G535 | 046D:0AC4 | read, words | **change** | not offered: one source (HC) | – | S: dump; HC checks the echo |
 | Logitech PRO X Wireless | 046D:0ABA | read, words | **change** | not offered: sources disagree | – | S: dump with sidetone |
-| Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | has none | – | K, HC, O |
+| Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
 | HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | not offered: one source (H) | **change** | – | H and HC |
 | HyperX Cloud III S Wireless | 03F0:02CC | read, % | **change**, on or off | not offered: one source for the read-back | – | HC and H, different owners |
 

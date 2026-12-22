@@ -1110,3 +1110,25 @@ page now, so both are gone and the mock's own lines for a model with controls st
 `brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
+
+## Gaming headsets with a USB dongle (proposed 2026-12-22, G150; not approved)
+
+`brands/headsets.js`, scenes `headset`…`headset-hyperx-unsaid`, group "Gaming headsets with a USB dongle". Six headsets show every
+combination a model can have: all four things (Arctis Nova 7 Gen 2), only read (Nova 7 with its first firmware), sidetone and timer with a
+battery in words (G733), no timer (PRO X Wireless), battery only (Void Elite), on or off only (Cloud III S). Names are the models' own, because a
+dongle has no name of its own; values are fictional. Pictures: `review/headset*.png`.
+
+Different from a Bluetooth device's page:
+
+- No "Open Bluetooth Settings", Disconnect, Forget or About: the headset is there when its dongle is plugged in.
+- The line under the name says "On · read 14:32", never "live": the headset is asked once a minute.
+- A battery the headset reports as a word is a word, without a bar and without a percentage: "Nearly empty", "Low" (both in red), "Normal",
+  "High", "Full". While a Logitech or Corsair headset charges, it says no level: a dash with "charging, level not reported while charging".
+- The balance is only read: it is a dial on the headset.
+- Four ways to be absent, each with its banner: "The headset is off or out of reach.", "The headset does not answer.", "The dongle is unplugged.",
+  "Linux does not let Device Center open this headset's dongle." with what to do. The last can still have a battery, "Linux's own reading".
+- Cloud III S: it says whether you hear your own voice only after a change, so before that no option is selected and the line says why.
+
+New copy: "Hear your own voice" with "Also called sidetone or microphone monitoring"; "Off", "Low", "Medium", "High"; "Balance" with "Turn the dial on
+the headset to change it"; "Turn off when not used" with "Minutes until an unused headset switches itself off" and "Never"; the banners above; "Changes
+are off while the headset is off." and its three siblings; and dc-api's reasons as sentences.

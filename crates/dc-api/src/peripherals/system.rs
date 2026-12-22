@@ -1,0 +1,362 @@
+//! The wireless devices the system lists, kept up to date on a thread of their own.
+//!
+//! A device that leaves the list stays here, not connected and with its last values stale, until
+//! the app closes (rule A2). A device the app runs itself over Bluetooth is told by its id, which
+//! both sides make from its address with the same key: no address leaves this file (rule D7).
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use dc_core::{
+    Clock, DeviceId, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+};
+use dc_desktop::DesktopError;
+use dc_desktop::power::{self, Changed, Listed, Supplies, Via, changes};
+use dc_transport::BtAddr;
+
+use super::{Peripheral, Source, peripheral_id};
+use crate::{DeviceSnapshot, Repaint};
+
+/// Changes come in bursts (one signal per property and battery): the list is read once after one.
+const SETTLE: Duration = Duration::from_millis(200);
+
+/// Whether the system's list can be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SystemStatus {
+    /// The first read has not answered yet.
+    NotReadYet,
+    /// The system's battery service lists the devices.
+    Listed,
+    /// The battery service (`UPower`) is missing. The kernel's own list is used: Bluetooth devices
+    /// that only the service knows are not in it.
+    WithoutService,
+    /// The battery service is missing and there is no other list.
+    ServiceMissing,
+    /// The service is there and did not answer. The devices shown are the last ones, stale.
+    NotAnswering,
+    /// Not available on this system yet (Windows and macOS).
+    NotOnThisSystem,
+}
+
+impl SystemStatus {
+    /// What to tell the user, or `None` when the list is complete or on its way.
+    #[must_use]
+    pub fn message(self) -> Option<&'static str> {
+        match self {
+            Self::NotReadYet | Self::Listed => None,
+            Self::WithoutService => Some(
+                "The system's battery service (UPower) is not running, so some Bluetooth devices \
+                 may be missing here.",
+            ),
+            Self::ServiceMissing => Some(
+                "The batteries of other wireless devices cannot be read: the system's battery \
+                 service (UPower) is not installed or not running.",
+            ),
+            Self::NotAnswering => Some(
+                "The system's battery service (UPower) did not answer, so the batteries of other \
+                 wireless devices are not current.",
+            ),
+            Self::NotOnThisSystem => Some(
+                "The batteries of other wireless devices are not available on this system yet, \
+                 only on Linux.",
+            ),
+        }
+    }
+}
+
+/// A device the system lists, and the id a Bluetooth session of ours would have for it.
+#[derive(Clone, PartialEq, Eq)]
+struct Entry {
+    bluetooth: Option<DeviceId>,
+    peripheral: Peripheral,
+}
+
+/// What the system listed at one moment.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SystemView {
+    status: SystemStatus,
+    entries: BTreeMap<DeviceId, Entry>,
+}
+
+impl fmt::Debug for SystemView {
+    // The names are personal data (rule D7).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SystemView")
+            .field("status", &self.status)
+            .field("devices", &self.entries.len())
+            .finish()
+    }
+}
+
+impl SystemView {
+    fn new(status: SystemStatus) -> Self {
+        Self {
+            status,
+            entries: BTreeMap::new(),
+        }
+    }
+
+    /// Whether the list could be read.
+    #[must_use]
+    pub fn status(&self) -> SystemStatus {
+        self.status
+    }
+
+    /// The devices of ours (`own`) and the system's, each device once.
+    ///
+    /// A device the app recognises is ours, and the system's entry for it is left out, whatever our
+    /// session reads now. One it does not recognise (a paired mouse, say) has no session, so
+    /// the system's entry is shown when there is one, and ours, which says why it has no level,
+    /// when there is none.
+    #[must_use]
+    pub fn beside(&self, own: &[DeviceSnapshot]) -> (Vec<DeviceSnapshot>, Vec<Peripheral>) {
+        let listed = |id: DeviceId| self.entries.values().any(|e| e.bluetooth == Some(id));
+        let own: Vec<DeviceSnapshot> = own
+            .iter()
+            .filter(|d| d.model.is_some() || !listed(d.id))
+            .cloned()
+            .collect();
+        let mut others: Vec<Peripheral> = self
+            .entries
+            .values()
+            .filter(|e| !own.iter().any(|d| e.bluetooth == Some(d.id)))
+            .map(|e| e.peripheral.clone())
+            .collect();
+        others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
+        (own, others)
+    }
+
+    /// Whether two views show the same, but for when a value that did not change was read.
+    #[must_use]
+    pub fn shows_the_same(&self, other: &Self) -> bool {
+        let undated = |view: &Self| {
+            let mut view = view.clone();
+            for entry in view.entries.values_mut() {
+                for battery in &mut entry.peripheral.batteries {
+                    if let Reading::Value { freshness, .. } = &mut battery.reading {
+                        *freshness = match *freshness {
+                            Freshness::Live { .. } | Freshness::Snapshot { .. } => {
+                                Freshness::Snapshot {
+                                    read_at: Timestamp::from_millis(0),
+                                }
+                            }
+                            Freshness::Stale { since } => Freshness::Stale { since },
+                        };
+                    }
+                }
+            }
+            view
+        };
+        undated(self) == undated(other)
+    }
+
+    /// The view after a read.
+    fn after(&self, read: Result<Listed, DesktopError>, key: &[u8; 32], now: Timestamp) -> Self {
+        match read {
+            Ok(listed) => self.after_list(listed, key, now),
+            Err(error) => Self {
+                status: status_of(&error),
+                entries: self.all_gone(now),
+            },
+        }
+    }
+
+    fn after_list(&self, listed: Listed, key: &[u8; 32], now: Timestamp) -> Self {
+        let mut entries = self.all_gone(now);
+        for supply in listed.supplies {
+            let id = peripheral_id(key, Source::System, supply.identity.key());
+            let since = match self.entries.get(&id).map(|e| e.peripheral.link) {
+                Some(LinkState::Connected { since }) => since,
+                Some(
+                    LinkState::Connecting
+                    | LinkState::Reconnecting { .. }
+                    | LinkState::Lost { .. }
+                    | LinkState::NotConnected { .. },
+                )
+                | None => now,
+            };
+            let entry = Entry {
+                bluetooth: supply
+                    .identity
+                    .address()
+                    .map(|a| crate::device_id::device_id(key, BtAddr(a))),
+                peripheral: Peripheral {
+                    id,
+                    name: supply.name,
+                    kind: supply.kind,
+                    source: Source::System,
+                    link: LinkState::Connected { since },
+                    batteries: vec![PartReading {
+                        part: Part::Single,
+                        reading: supply.battery,
+                    }],
+                },
+            };
+            entries.insert(id, entry);
+        }
+        Self {
+            status: match listed.via {
+                Via::Service => SystemStatus::Listed,
+                Via::Kernel => SystemStatus::WithoutService,
+            },
+            entries,
+        }
+    }
+
+    /// Every device as gone since `now`, or since it already was.
+    fn all_gone(&self, now: Timestamp) -> BTreeMap<DeviceId, Entry> {
+        let mut entries = self.entries.clone();
+        for entry in entries.values_mut() {
+            let already = match entry.peripheral.link {
+                LinkState::NotConnected { .. } => true,
+                LinkState::Connecting
+                | LinkState::Connected { .. }
+                | LinkState::Reconnecting { .. }
+                | LinkState::Lost { .. } => false,
+            };
+            if already {
+                continue;
+            }
+            entry.peripheral = entry.peripheral.clone().gone(now);
+            // Nothing was ever read from it, and now it cannot be.
+            for battery in &mut entry.peripheral.batteries {
+                if let Reading::Error(error) = &mut battery.reading {
+                    *error = ReadError::NotConnected;
+                }
+            }
+        }
+        entries
+    }
+}
+
+fn status_of(error: &DesktopError) -> SystemStatus {
+    match error {
+        DesktopError::NotOnThisSystem => SystemStatus::NotOnThisSystem,
+        DesktopError::NoService | DesktopError::NoBus(_) => SystemStatus::ServiceMissing,
+        DesktopError::Refused(_) | DesktopError::Blocked | DesktopError::Io(_) => {
+            SystemStatus::NotAnswering
+        }
+    }
+}
+
+struct Shared {
+    view: Mutex<SystemView>,
+    stop: AtomicBool,
+}
+
+impl Shared {
+    fn view(&self) -> MutexGuard<'_, SystemView> {
+        self.view.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The system's wireless devices, followed on a background thread until this is dropped.
+pub struct SystemBatteries {
+    shared: Arc<Shared>,
+    wake: Option<Changed>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl fmt::Debug for SystemBatteries {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("SystemBatteries")
+            .field(&*self.shared.view())
+            .finish()
+    }
+}
+
+impl SystemBatteries {
+    /// Follows this system's list. `key` is the one the device manager uses
+    /// ([`crate::load_or_create_id_key`]); `repaint` is called after every change. Returns at
+    /// once: the first read is on the thread, and where the list is not available the view says so.
+    #[must_use]
+    pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Self {
+        Self::follow(power::for_this_system(), key, clock, repaint)
+    }
+
+    /// Follows no system: the view says it is not available. For replayed devices and tests.
+    #[must_use]
+    pub fn none() -> Self {
+        Self::follow(None, [0; 32], Clock::system(), Arc::new(|| {}))
+    }
+
+    fn follow(
+        supplies: Option<Box<dyn Supplies>>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Self {
+        let status = if supplies.is_some() {
+            SystemStatus::NotReadYet
+        } else {
+            SystemStatus::NotOnThisSystem
+        };
+        let shared = Arc::new(Shared {
+            view: Mutex::new(SystemView::new(status)),
+            stop: AtomicBool::new(false),
+        });
+        let mut this = Self {
+            shared: Arc::clone(&shared),
+            wake: None,
+            thread: None,
+        };
+        let Some(mut supplies) = supplies else {
+            return this;
+        };
+        let (changed, arrived) = changes();
+        this.wake = Some(changed.clone());
+        let run = move || {
+            supplies.watch(changed);
+            while !shared.stop.load(Ordering::SeqCst) {
+                let now = clock.now();
+                let read = supplies.read(now);
+                let before = shared.view().clone();
+                let view = before.after(read, &key, now);
+                let same = view.shows_the_same(&before);
+                *shared.view() = view;
+                if !same {
+                    repaint();
+                }
+                if !arrived.wait(supplies.look_again()) {
+                    break;
+                }
+                if !shared.stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(SETTLE);
+                }
+            }
+        };
+        match std::thread::Builder::new()
+            .name("dc-batteries".to_owned())
+            .spawn(run)
+        {
+            Ok(thread) => this.thread = Some(thread),
+            Err(_) => this.shared.view().status = SystemStatus::NotAnswering,
+        }
+        this
+    }
+
+    /// What the system listed last. Never blocks on the system.
+    #[must_use]
+    pub fn view(&self) -> SystemView {
+        self.shared.view().clone()
+    }
+}
+
+impl Drop for SystemBatteries {
+    // Does not wait for the thread: it may be inside a call that takes seconds to give up, and it
+    // ends by itself after it.
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(wake) = &self.wake {
+            wake.notify();
+        }
+        drop(self.thread.take());
+    }
+}
+
+#[cfg(test)]
+mod tests;

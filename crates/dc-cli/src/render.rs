@@ -262,7 +262,7 @@ fn battery(b: Battery) -> String {
     }
 }
 
-fn part(p: Part) -> &'static str {
+pub(crate) fn part(p: Part) -> &'static str {
     match p {
         Part::Single => "Battery",
         Part::Left => "Battery, left",
