@@ -64,6 +64,27 @@ impl SystemView {
         self.status
     }
 
+    /// A made-up view, for front-end tests: each device, with the id of our own device it is the
+    /// same as, if any.
+    #[cfg(feature = "test-seams")]
+    #[must_use]
+    pub fn made_up(status: SystemStatus, devices: Vec<(Option<DeviceId>, Peripheral)>) -> Self {
+        let entry = |(bluetooth, peripheral): (Option<DeviceId>, Peripheral)| {
+            let id = peripheral.id;
+            (
+                id,
+                Entry {
+                    bluetooth,
+                    peripheral,
+                },
+            )
+        };
+        Self {
+            status,
+            entries: devices.into_iter().map(entry).collect(),
+        }
+    }
+
     /// The devices of ours (`own`) and the system's, each device once.
     ///
     /// A device the app recognises is ours, and the system's entry for it is left out, whatever our
@@ -236,6 +257,16 @@ fn status_of(error: &DesktopError) -> SystemStatus {
     }
 }
 
+/// A key nobody keeps, from the seeds the standard library draws for its hash maps.
+fn key_of_this_run() -> [u8; 32] {
+    use std::hash::{BuildHasher as _, RandomState};
+    let mut key = [0; 32];
+    for part in key.as_chunks_mut::<8>().0 {
+        *part = RandomState::new().hash_one(0_u8).to_ne_bytes();
+    }
+    key
+}
+
 struct Shared {
     view: Mutex<SystemView>,
     stop: AtomicBool,
@@ -268,18 +299,39 @@ impl SystemBatteries {
     /// once: the first read is on the thread, and where the list is not available the view says so.
     #[must_use]
     pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Self {
+        Self::start_keyed(move || Some(key), clock, repaint)
+    }
+
+    /// [`SystemBatteries::start`] with a key that has to be read first: `key` runs on the thread, so
+    /// the caller never waits for the disk. Without one (`None`) the device manager lists nothing
+    /// either, and the ids are good for this run only.
+    #[must_use]
+    pub fn start_keyed(
+        key: impl FnOnce() -> Option<[u8; 32]> + Send + 'static,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Self {
         Self::follow(power::for_this_system(), key, clock, repaint)
+    }
+
+    /// Shows `view` and follows no system, for front-end tests.
+    #[cfg(feature = "test-seams")]
+    #[must_use]
+    pub fn showing(view: SystemView) -> Self {
+        let this = Self::none();
+        *this.shared.view() = view;
+        this
     }
 
     /// Follows no system: the view says it is not available. For replayed devices and tests.
     #[must_use]
     pub fn none() -> Self {
-        Self::follow(None, [0; 32], Clock::system(), Arc::new(|| {}))
+        Self::follow(None, || None, Clock::system(), Arc::new(|| {}))
     }
 
     fn follow(
         supplies: Option<Box<dyn Supplies>>,
-        key: [u8; 32],
+        key: impl FnOnce() -> Option<[u8; 32]> + Send + 'static,
         clock: Clock,
         repaint: Repaint,
     ) -> Self {
@@ -303,6 +355,7 @@ impl SystemBatteries {
         let (changed, arrived) = changes();
         this.wake = Some(changed.clone());
         let run = move || {
+            let key = key().unwrap_or_else(key_of_this_run);
             supplies.watch(changed);
             while !shared.stop.load(Ordering::SeqCst) {
                 let now = clock.now();

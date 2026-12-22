@@ -3,6 +3,26 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Nothing in this section was checked on a real device by us.
+
+### Added
+
+- Batteries: a page in the app with the battery of every wireless device, not only headphones and earbuds: mice, keyboards,
+  headsets and game controllers, as the system reports them (through UPower, or the kernel's own list without it). Linux
+  only; on Windows and macOS the page lists headphones and earbuds and says so. A device that gives only a word ("Low")
+  shows that word, never a made-up percentage. The sidebar has an entry for it, with the number of low devices.
+- The low-battery alerts cover these devices too, with the same switch.
+- `dcx batteries`: the same list in a terminal, with `--json` and `--watch` ([format](docs/json.md#batteries)).
+- `dcx batteries --passive`: never opens a Bluetooth link, for a program that runs all the time beside the app.
+- Desktop widgets for Linux: a KDE Plasma 6 widget, a Waybar module, and a plain line for other bars
+  ([docs/widgets.md](docs/widgets.md)). Not tried in Plasma, Waybar or Polybar yet.
+
+### Changed
+
+- The Flatpak may talk to UPower on the system bus, to read these batteries.
+
 ## 0.1.18
 
 Nothing in this section was checked on a real device by us. `docs/devices.md` says what each model has.

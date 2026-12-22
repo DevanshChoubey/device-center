@@ -1165,3 +1165,10 @@ be missing here. The system's battery service (UPower) is not running."; "The ba
 service (UPower) is not installed or not running."; "The batteries of other wireless devices are not current. The system's battery service (UPower) did
 not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
 the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".
+
+Built 2026-12-22 (`view/batteries.rs`, `screens/batteries.rs`, `widgets/charge.rs`, the tray's section in `screens/tray.rs`; snapshots
+`batteries*` and `tray_popover_others*`). Words the build needed that no scene draws, for the owner to look at: for the app's own
+devices "not responding", "reconnecting…", "connecting…", "left not read yet" and "could not be read" (the device's page says why); the kinds
+"Tablet", "Speaker", "Phone", "Watch", "Band", "Ring", "Microphone" and "Device", with the battery icon where no kind is drawn; and the
+body of a word-only alert, "Read at 14:32." The other devices are listed by name. The popover is drawn and tested but no Linux
+tray can show it (G114), and the text menu has no mock for these devices, so it is unchanged.

@@ -8,12 +8,17 @@ use crate::theme::size::{NAV_BADGE_HEIGHT, NAV_BADGE_MIN_WIDTH, NAV_BADGE_PAD_X}
 use crate::theme::text::NAV_BADGE;
 use crate::theme::tokens::Palette;
 
-/// The badge's name for assistive tools: the mock's `title` (design/mock/index.html:795, commit
+/// The name of Home's badge for assistive tools: the mock's `title` (design/mock/index.html:795, commit
 /// 2428585).
-const BADGE_NAME: &str = "Needs attention";
+pub(crate) const NEEDS_ATTENTION: &str = "Needs attention";
 
-/// Draws the badge for `count`; a count of 0 draws nothing and takes no room.
+/// Draws the Needs attention badge for `count`; a count of 0 draws nothing and takes no room.
 pub fn badge(ui: &mut Ui, count: usize, pal: &Palette) -> Response {
+    badge_named(ui, count, NEEDS_ATTENTION, pal)
+}
+
+/// As [`badge`], with another name for assistive tools.
+pub fn badge_named(ui: &mut Ui, count: usize, name: &str, pal: &Palette) -> Response {
     if count == 0 {
         return ui.allocate_response(vec2(0.0, 0.0), Sense::hover());
     }
@@ -24,7 +29,7 @@ pub fn badge(ui: &mut Ui, count: usize, pal: &Palette) -> Response {
     // The node exposes the count as its value (what a tool announces is up to its platform).
     response.widget_info(|| WidgetInfo {
         value: Some(f64::from(u32::try_from(count).unwrap_or(u32::MAX))),
-        ..WidgetInfo::labeled(WidgetType::Label, true, BADGE_NAME)
+        ..WidgetInfo::labeled(WidgetType::Label, true, name)
     });
     let painter = ui.painter();
     painter.rect_filled(rect, radius(NAV_BADGE_HEIGHT), pal.orange);

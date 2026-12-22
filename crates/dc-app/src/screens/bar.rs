@@ -35,7 +35,7 @@ pub(super) enum Bar {
 
 pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
-        Route::Home | Route::Settings | Route::AddDevice => Bar::Empty,
+        Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => Bar::Empty,
         Route::Device(id) => match device(core, id) {
             Some(d) if core.scrolled() => Bar::Title(display_name(d)),
             Some(_) | None => Bar::Empty,

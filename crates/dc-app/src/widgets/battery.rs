@@ -500,9 +500,19 @@ pub fn mini_batteries_loading(ui: &mut Ui, parts: &[BatteryView], pal: &Palette)
     }
 }
 
+/// The small bar of `part`, grey when `old`.
+fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palette) {
+    let color = if old {
+        pal.text_3
+    } else {
+        level_color(part.level, pal)
+    };
+    paint_bar(ui, bar, part.percent.map(|p| (p, color)), pal);
+}
+
 /// The 24 x 11 bar: a 1.5 px `--text-3` border (inside the box), 1 px of padding, the fill, and
 /// the cap 4 px past the padding box.
-fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palette) {
+pub(crate) fn paint_bar(ui: &Ui, bar: Rect, fill: Option<(u8, Color32)>, pal: &Palette) {
     let painter = ui.painter();
     painter.add(RectShape::new(
         bar,
@@ -511,7 +521,7 @@ fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palet
         Stroke::new(MB_BAR_BORDER, pal.text_3),
         StrokeKind::Inside,
     ));
-    if let Some(percent) = part.percent {
+    if let Some((percent, color)) = fill {
         let inner = bar.shrink(MB_BAR_BORDER + MB_BAR_PAD);
         let fill = Rect::from_min_size(
             inner.min,
@@ -520,11 +530,6 @@ fn paint_mini_bar(ui: &Ui, bar: Rect, part: &BatteryView, old: bool, pal: &Palet
                 inner.height(),
             ),
         );
-        let color = if old {
-            pal.text_3
-        } else {
-            level_color(part.level, pal)
-        };
         painter.rect_filled(fill, radius(MB_FILL_RADIUS), color);
     }
     // `right: -4px` of the padding box, which is the border's width in from the bar's edge.

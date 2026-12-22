@@ -77,6 +77,11 @@ The `value` of a battery has **either** `percent` (0 to 100) **or** `level`, and
 percentage, and none should be made up from it. A battery whose level is not known is an `error`
 (`not-reported`), never 0.
 
+The Linux driver of a PlayStation controller starts at 100% until the controller's first report. Its charging state is
+unknown until then, and a level with an unknown charging state is `not-reported`. If the system passes that 100% on with
+a charging state, it looks the same as a real one, so 100% just after the controller connects may be wrong. Not
+tested on hardware.
+
 `system` beside `devices` says whether the system's list of other devices could be read: `state`, and a `message` for people
 unless the list is complete. It is left out with `--replay`. States can be added; take one you do not know as "not complete".
 

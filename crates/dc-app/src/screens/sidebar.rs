@@ -1,4 +1,4 @@
-//! The sidebar: the search field, Home and the device groups, and the Add device and Settings
+//! The sidebar: the search field, Home, Batteries and the device groups, and the Add device and Settings
 //! buttons at its foot (design/mock/index.html:76-138, :390-405). Below 900 pt its list and foot
 //! are the rail's ([`rail`]).
 
@@ -26,7 +26,7 @@ use crate::theme::size::{
 use crate::theme::text::{BODY, BTN, NAV_LABEL, NAV_LABEL_COUNT, NAV_NAME, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::nav::Nav;
-use crate::widgets::badge::badge;
+use crate::widgets::badge::{NEEDS_ATTENTION, badge_named};
 use crate::widgets::nav_item::{nav_item, paint_background};
 use crate::widgets::{baseline, focus, galley, paint_icon, radius, square};
 
@@ -36,8 +36,6 @@ const SEARCH_TEXT: &str = "Search";
 const ADD_TEXT: &str = "Add device";
 /// The Settings button's name (design/mock/index.html:398, `aria-label`).
 const SETTINGS_NAME: &str = "Settings";
-/// Home's name in the sidebar (design/mock/index.html:795).
-const HOME_NAME: &str = "Home";
 
 /// Draws the sidebar and returns the page a click on it asks for.
 pub(super) fn sidebar(
@@ -125,7 +123,7 @@ fn search(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
     ui.add_space(SEARCH_MARGIN_BOTTOM);
 }
 
-/// `.nav`: Home, then the two groups of devices, scrolling (design/mock/index.html:96, :796-798).
+/// `.nav`: Home and Batteries, then the two groups of devices, scrolling (design/mock/index.html:96, :796-798).
 fn nav_list(ui: &mut Ui, nav: &Nav, route: Route, svgs: &mut Svgs, pal: &Palette) -> Option<Route> {
     let mut went = None;
     ScrollArea::vertical()
@@ -141,8 +139,10 @@ fn nav_list(ui: &mut Ui, nav: &Nav, route: Route, svgs: &mut Svgs, pal: &Palette
                 })
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    if home_row(ui, route == Route::Home, nav.badge, svgs, pal).clicked() {
-                        went = Some(Route::Home);
+                    for row in page_rows(nav) {
+                        if page_row(ui, row, route == row.route, svgs, pal).clicked() {
+                            went = Some(row.route);
+                        }
                     }
                     let groups = [
                         ("Connected", &nav.connected),
@@ -231,20 +231,43 @@ fn group_label(ui: &mut Ui, title: &str, n: usize, pal: &Palette) {
     painter.galley(number_at, number, pal.text_2a);
 }
 
-/// `.nav-item.nav-home`: the chip with the home icon, the name, and the Needs attention badge
+/// A page of the app in the sidebar and the rail: Home or Batteries.
+#[derive(Clone, Copy)]
+pub(super) struct PageRow {
+    pub(super) route: Route,
+    pub(super) icon: Icon,
+    /// Its name; in the rail, its tooltip.
+    pub(super) name: &'static str,
+    /// The badge's count and what it counts, for assistive tools.
+    pub(super) badge: (usize, &'static str),
+}
+
+/// The two pages over the devices (design/mock/index.html:795; design/mock/batteries.js `nav`).
+pub(super) fn page_rows(nav: &Nav) -> [PageRow; 2] {
+    [
+        PageRow {
+            route: Route::Home,
+            icon: Icon::Home,
+            name: "Home",
+            badge: (nav.badge, NEEDS_ATTENTION),
+        },
+        PageRow {
+            route: Route::Batteries,
+            icon: Icon::Battery,
+            name: "Batteries",
+            badge: (nav.low, "Low"),
+        },
+    ]
+}
+
+/// `.nav-item.nav-home`: the chip with the page's icon, the name, and the badge
 /// (design/mock/index.html:125-128, :795).
-fn home_row(
-    ui: &mut Ui,
-    active: bool,
-    attention: usize,
-    svgs: &mut Svgs,
-    pal: &Palette,
-) -> Response {
-    let name = galley(ui, HOME_NAME, NAV_NAME, pal.text, f32::INFINITY);
+fn page_row(ui: &mut Ui, row: PageRow, active: bool, svgs: &mut Svgs, pal: &Palette) -> Response {
+    let name = galley(ui, row.name, NAV_NAME, pal.text, f32::INFINITY);
     let width = ui.available_width();
     let height = NAV_HOME_MIN_HEIGHT.max(2.0 * NAV_ITEM_PAD_Y + NAV_HOME_CHIP_SIZE);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, HOME_NAME));
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, row.name));
     // `.nav-home.active { --tone: var(--accent) }`.
     paint_background(ui, rect, pal.accent, active, response.hovered(), pal);
     let chip = pos2(
@@ -256,7 +279,7 @@ fn home_row(
     paint_icon(
         ui,
         svgs,
-        Icon::Home,
+        row.icon,
         pal.text,
         Rect::from_center_size(chip, square(NAV_CHIP_GLYPH)),
     );
@@ -279,7 +302,8 @@ fn home_row(
             .max_rect(slot)
             .layout(Layout::right_to_left(Align::Center)),
     );
-    badge(&mut badge_ui, attention, pal);
+    let (count, what) = row.badge;
+    badge_named(&mut badge_ui, count, what, pal);
     focus::register(&response, NAV_ITEM_BORDER_RADIUS);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }

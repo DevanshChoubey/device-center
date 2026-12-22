@@ -21,6 +21,7 @@ pub mod badge;
 pub mod banner;
 pub mod battery;
 pub mod button;
+pub mod charge;
 pub mod chips;
 pub mod dialog;
 pub mod empty_state;

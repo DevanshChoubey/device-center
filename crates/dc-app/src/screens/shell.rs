@@ -15,8 +15,8 @@ use egui::{
 use super::bar::{Bar, bar_of, main_bar};
 use super::sidebar::sidebar;
 use super::{
-    FindIntent, Intent, KeysIntent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub,
-    headphones, home, settings, sub,
+    FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, chrome, confirm, galaxy,
+    galaxy_sub, headphones, home, settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
@@ -59,7 +59,9 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         pos2(window.min.x + column, window.max.y - SIDEBAR_MARGIN_BOTTOM),
     );
     let main_rect = Rect::from_min_max(pos2(window.min.x + column, window.min.y), window.max);
-    let nav = nav::nav(core.devices(), &Now { at, tz }).with_find_notes(|id| core.find_note(id));
+    let nav = nav::nav(core.devices(), &Now { at, tz })
+        .with_find_notes(|id| core.find_note(id))
+        .with_low(core.batteries_page().low);
     let route = *core.route();
     // Under every control, so a control wins where they overlap.
     chrome::drag_region(ui, window, chrome);
@@ -227,7 +229,9 @@ struct Frame {
 fn back_of(route: Route) -> Route {
     match route {
         Route::Sub(id, _) => Route::Device(id),
-        Route::Home | Route::Device(_) | Route::Settings | Route::AddDevice => Route::Home,
+        Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
+            Route::Home
+        }
     }
 }
 
@@ -236,7 +240,7 @@ fn back_of(route: Route) -> Route {
 fn leave_a_device_that_is_gone(core: &mut AppCore) {
     let id = match *core.route() {
         Route::Device(id) | Route::Sub(id, _) => id,
-        Route::Home | Route::Settings | Route::AddDevice => return,
+        Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => return,
     };
     if device(core, id).is_none() {
         core.go(Route::Home);
@@ -250,7 +254,9 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 fn redirect_a_mismatched_route(core: &mut AppCore) {
     let (id, page) = match *core.route() {
         Route::Sub(id, page) => (id, page),
-        Route::Home | Route::Device(_) | Route::Settings | Route::AddDevice => return,
+        Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
+            return;
+        }
     };
     let Some(device) = device(core, id) else {
         return;
@@ -476,6 +482,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Sub(..) => 2,
         Route::Settings => 3,
         Route::AddDevice => 4,
+        Route::Batteries => 5,
     }
 }
 
@@ -489,6 +496,7 @@ fn screen(
 ) -> Option<Intent> {
     match route {
         Route::Home => home::show(ui, core, svgs, pal),
+        Route::Batteries => batteries::show(ui, core, svgs, pal),
         // A device that is not listed has no page (`leave_a_device_that_is_gone` sends the
         // window Home); nothing is drawn rather than a guess.
         Route::Device(id) => device(core, id).and_then(|d| {

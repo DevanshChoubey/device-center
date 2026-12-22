@@ -9,6 +9,7 @@
 use dc_api::DeviceSnapshot;
 use dc_core::{DeviceClass, DeviceId};
 
+use super::batteries::TrayOthers;
 use super::device::art_of;
 use super::home::{Card, Standing, home};
 use super::labels::{ModeBlock, ModeView, mode_block};
@@ -48,10 +49,19 @@ pub enum PopRow {
 pub struct Popover {
     /// Connected devices first, then those with dated values, then those not connected.
     pub rows: Vec<PopRow>,
+    /// The other wireless devices' batteries, under them (gap G151).
+    pub others: Option<TrayOthers>,
 }
 
 impl Popover {
-    /// Whether it says "No devices yet" (with Add device).
+    /// With the "Other devices" section (`AppCore::tray_others`).
+    #[must_use]
+    pub fn with_others(mut self, others: Option<TrayOthers>) -> Self {
+        self.others = others;
+        self
+    }
+
+    /// Whether it says "No devices yet" (with Add device): the app has none of its own.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -100,7 +110,7 @@ pub fn popover(
         }
     }
     rows.extend(off);
-    Popover { rows }
+    Popover { rows, others: None }
 }
 
 fn is_audio(device: &DeviceSnapshot) -> bool {

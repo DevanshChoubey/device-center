@@ -1,11 +1,13 @@
 //! The words of a notification (design/mock/index.html `TOASTS`).
 
 use dc_api::DeviceSnapshot;
-use dc_api::alerts::BatteryAlert;
+use dc_api::alerts::{BatteryAlert, Low, PeripheralAlert};
 use dc_api::desktop::notify::Notice;
-use dc_core::{Freshness, Part, Reading};
+use dc_api::peripherals::Peripheral;
+use dc_core::{Freshness, Part, Reading, Timestamp};
 use jiff::tz::TimeZone;
 
+use crate::view::batteries::other_name;
 use crate::view::device::display_name;
 use crate::view::time::clock_time;
 
@@ -22,29 +24,77 @@ pub fn low_battery(
 ) -> Option<Notice> {
     let device = devices.iter().find(|d| d.id == alert.device)?;
     let reading = device.battery.iter().find(|r| r.part == alert.part)?;
-    let Reading::Value { freshness, .. } = &reading.reading else {
-        return None;
-    };
-    let (verb, at) = match *freshness {
-        Freshness::Live { received_at } => ("reported", received_at),
-        Freshness::Snapshot { read_at } => ("read", read_at),
-        Freshness::Stale { .. } => return None,
-    };
-    let name = display_name(device);
-    let summary = match alert.part {
-        Part::Single => format!("{name} battery is low"),
-        Part::Left => format!("{name}: left earbud battery is low"),
-        Part::Right => format!("{name}: right earbud battery is low"),
-        Part::Case => format!("{name}: case battery is low"),
-    };
+    let (verb, at) = when(&reading.reading)?;
     Some(Notice {
-        summary,
+        summary: is_low(&display_name(device), alert.part),
         body: format!(
             "{}% left, {verb} at {}.",
             alert.level.get(),
             clock_time(at, tz)
         ),
     })
+}
+
+/// The low-battery notification of one of the `others`, as [`low_battery`]. A device that gives only
+/// a word has no number: "Desk Keyboard battery is low", and when it was read (gap G151, decided by
+/// the owner 2026-12-22). A device that gives no name is named by its kind.
+pub fn low_peripheral(
+    alert: &PeripheralAlert,
+    others: &[Peripheral],
+    tz: &TimeZone,
+) -> Option<Notice> {
+    let device = others.iter().find(|d| d.id == alert.device)?;
+    let reading = device.batteries.iter().find(|r| r.part == alert.part)?;
+    let (verb, at) = when(&reading.reading)?;
+    let at = clock_time(at, tz);
+    let body = match alert.low {
+        Low::Percent { level, .. } => format!("{}% left, {verb} at {at}.", level.get()),
+        Low::Level(_) => match verb {
+            Verb::Reported => format!("Reported at {at}."),
+            Verb::Read => format!("Read at {at}."),
+        },
+    };
+    Some(Notice {
+        summary: is_low(&other_name(device), alert.part),
+        body,
+    })
+}
+
+/// How a current value came: the device sent it, or it was asked for.
+#[derive(Clone, Copy)]
+enum Verb {
+    Reported,
+    Read,
+}
+
+impl std::fmt::Display for Verb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Reported => "reported",
+            Self::Read => "read",
+        })
+    }
+}
+
+/// How and when a current value came; `None` for one that is not current.
+fn when<T>(reading: &Reading<T>) -> Option<(Verb, Timestamp)> {
+    let Reading::Value { freshness, .. } = reading else {
+        return None;
+    };
+    match *freshness {
+        Freshness::Live { received_at } => Some((Verb::Reported, received_at)),
+        Freshness::Snapshot { read_at } => Some((Verb::Read, read_at)),
+        Freshness::Stale { .. } => None,
+    }
+}
+
+fn is_low(name: &str, part: Part) -> String {
+    match part {
+        Part::Single => format!("{name} battery is low"),
+        Part::Left => format!("{name}: left earbud battery is low"),
+        Part::Right => format!("{name}: right earbud battery is low"),
+        Part::Case => format!("{name}: case battery is low"),
+    }
 }
 
 /// The notification after players were paused because earbuds came out (design/mock/index.html
@@ -162,6 +212,56 @@ mod tests {
         );
         let stale = crate::view::fixtures::lost(cans);
         assert_eq!(low_battery(&a, &[stale], &TimeZone::UTC), None);
+    }
+
+    // Decided by the owner 2026-12-22 (docs/m2-mock-gaps.md G151): a word has no number. A
+    // percentage has the approved words of `TOASTS.low` and `alert-read`.
+    #[test]
+    fn another_device_that_gives_a_word_has_no_number() {
+        use dc_api::peripherals::{Charge, Kind, Level, PeripheralBattery, Source};
+        let ten = Percent::new(10).unwrap();
+        let device = |charge, freshness| Peripheral {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: Some("Desk Keyboard".to_owned()),
+            kind: Kind::Keyboard,
+            source: Source::System,
+            link: dc_core::LinkState::NotConnected { last_seen: None },
+            batteries: vec![PartReading {
+                part: Part::Single,
+                reading: Reading::Value {
+                    value: PeripheralBattery {
+                        charge,
+                        charging: None,
+                    },
+                    freshness,
+                },
+            }],
+        };
+        let of = |low, device: &Peripheral| {
+            let alert = PeripheralAlert {
+                device: device.id,
+                part: Part::Single,
+                low,
+            };
+            low_peripheral(&alert, std::slice::from_ref(device), &TimeZone::UTC)
+                .map(|n| (n.summary, n.body))
+        };
+        let said = |body: &str| Some(("Desk Keyboard battery is low".to_owned(), body.to_owned()));
+        let read = read_at("2026-11-25T14:32:00Z");
+        let word = Low::Level(Level::Critical);
+        let critical = Charge::Level(Level::Critical);
+        assert_eq!(of(word, &device(critical, read)), said("Read at 14:32."));
+        let percent = Low::Percent {
+            threshold: 10,
+            level: ten,
+        };
+        assert_eq!(
+            of(percent, &device(Charge::Percent(ten), read)),
+            said("10% left, read at 14:32.")
+        );
+        // Rule A2: a value that is not current any more warns of nothing.
+        let old = read.make_stale(crate::view::fixtures::at("2026-11-25T14:33:00Z"));
+        assert_eq!(of(word, &device(critical, old)), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! earlier snapshot than the one it was handed.
 
 pub mod add;
+pub mod batteries;
 pub mod brands;
 pub mod connection;
 pub mod device;

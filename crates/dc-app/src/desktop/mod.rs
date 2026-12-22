@@ -24,6 +24,7 @@ use dc_api::desktop::login::LoginState;
 use dc_api::desktop::notify::Notice;
 use dc_api::desktop::service::{Command, Desktop, Event, TrayStatus};
 use dc_api::desktop::tray::{TrayEvent, TrayIcon, TrayItem, TrayModel};
+use dc_api::peripherals::Peripheral;
 use jiff::tz::TimeZone;
 
 /// The tray icon's name and tooltip.
@@ -357,13 +358,26 @@ impl DesktopHub {
     /// Checks the devices for low batteries and, when `on`, shows a notification for each new
     /// one. The checks run with the switch off too, so turning it on does not warn about a level
     /// passed long ago.
-    pub fn check_alerts(&mut self, devices: &[DeviceSnapshot], tz: &TimeZone, on: bool) {
+    /// The switch is one for the app's own devices and the `others`.
+    pub fn check_alerts(
+        &mut self,
+        devices: &[DeviceSnapshot],
+        others: &[Peripheral],
+        tz: &TimeZone,
+        on: bool,
+    ) {
         let alerts = self.alerts.check(devices);
+        let low = self.alerts.check_peripherals(others);
         if !on {
             return;
         }
         for alert in &alerts {
             if let Some(notice) = notice::low_battery(alert, devices, tz) {
+                self.notify(notice);
+            }
+        }
+        for alert in &low {
+            if let Some(notice) = notice::low_peripheral(alert, others, tz) {
                 self.notify(notice);
             }
         }

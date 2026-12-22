@@ -369,22 +369,30 @@ fn an_intent_from_a_screen_is_applied_after_drawing() {
 // derived-doc: design/mock/index.html:96-98, :795-797, commit 2428585. Layout observed in Google
 // Chrome 142 (Linux) on 2026-11-30, `getBoundingClientRect` in the 1140 x 780 `#window`: Home
 // 99..139, the "Connected" `.nav-label` 139..178, the first device row 178..230, the
-// "Not connected" label 230+ (one device connected here: the XM4's row).
+// "Not connected" label 230+ (one device connected here: the XM4's row). Batteries is under Home
+// since 2026-12-22 (gap G151, approved by the owner): in design/mock/batteries.js scene `bat`,
+// measured the same way in Chromium 159 that day, Home 99..139, Batteries 139..179, "Connected" 179.
 #[test]
 fn sidebar_labels_follow_the_rows_above_them() {
     let rig = Rig::state("headphones.dark");
     let home = rig.rect_of("Home");
     assert_eq!((home.top(), home.bottom()), (99.0, 139.0));
+    let batteries = rig.rect_of("Batteries");
+    assert_eq!((batteries.top(), batteries.bottom()), (139.0, 179.0));
     let connected = rig.rect_of("Connected 1");
-    assert_eq!(connected.top(), 139.0, "Connected starts where Home ends");
+    assert_eq!(
+        connected.top(),
+        179.0,
+        "Connected starts where Batteries ends"
+    );
     // derived-doc: design/mock/index.html:1057, commit 49b3c2b: an empty group is not drawn, so
-    // the Not connected heading of a device whose link was lost starts where Home ends.
+    // the Not connected heading of a device whose link was lost starts where Batteries ends.
     assert!(!rig.has("Not connected"));
     let stale = Rig::state("headphones.dark.stale");
-    let home = stale.rect_of("Home");
+    let batteries = stale.rect_of("Batteries");
     assert_eq!(
         stale.rect_of("Not connected 1").top(),
-        home.bottom(),
-        "the first group starts where Home ends"
+        batteries.bottom(),
+        "the first group starts where Batteries ends"
     );
 }
