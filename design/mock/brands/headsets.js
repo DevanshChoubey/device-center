@@ -76,6 +76,8 @@ KIT.brand({
     "headset-prox": ["PRO X Wireless: no timer", { dev: "hsprox" }],
     "headset-corsair": ["Corsair Void Elite: battery only", { dev: "hsvoid" }],
     "headset-hyperx": ["Cloud III S: on or off", { dev: "hscloud" }],
+    "headset-home-low": ["Home: headset battery low", { view: "home", dev: "hslogilow" }],
+    "headset-home-failed": ["Home: change not confirmed", { view: "home", dev: "hsnova", f: { side: "1!3" } }],
     "headset-hyperx-unsaid": ["Cloud III S: sidetone not said yet", { dev: "hscloud", f: { "kit.model": "unsaid", side: "unsaid" } }]
   }
 });

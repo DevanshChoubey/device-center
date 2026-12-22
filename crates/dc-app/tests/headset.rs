@@ -527,7 +527,7 @@ fn a_headset_that_cannot_be_read_says_why_and_what_to_do() {
         ),
         (
             "headset-noaccess-battery",
-            [rule, "The battery below is Linux's own reading."],
+            [rule, "The battery above is Linux's own reading."],
         ),
     ] {
         let rig = page(name);
@@ -694,6 +694,59 @@ fn headsets_are_in_the_sidebar_and_on_home_like_the_other_devices() {
     assert_eq!(rig.route(), Route::Home);
 }
 
+// Scenes `headset-home-low` and `headset-home-failed`, and what is no entry.
+#[test]
+fn a_low_headset_and_a_failed_change_need_attention() {
+    let nova = "SteelSeries Arctis Nova 7 Gen 2";
+    let not = format!("{nova} did not confirm a change");
+    let entry = |title: &str, sub: &str| vec![title.to_owned(), sub.to_owned()];
+    let rows = |s: HeadsetSnapshot| -> Vec<String> {
+        let shown = painted(&listed(vec![s]));
+        let Some(from) = shown.iter().position(|t| t == "Needs attention") else {
+            assert!(!shown.iter().any(|t| t.contains("is low")));
+            return Vec::new();
+        };
+        // The badge beside Home counts the same rows.
+        assert_eq!(shown[2], "1", "{shown:?}");
+        shown[from + 1..].iter().take(2).cloned().collect()
+    };
+    let read = "Read at 14:32";
+    assert_eq!(
+        rows(scene("headset-logitech-low")),
+        entry("Logitech G733 battery is low", read)
+    );
+    assert_eq!(
+        rows(g733(Level::Critical)),
+        entry("Logitech G733 battery is critical", read)
+    );
+    assert_eq!(
+        rows(charged(self::nova(), percent(15), false)),
+        entry(&format!("{nova} battery is low (15%)"), read)
+    );
+    assert_eq!(
+        rows(scene("headset-side-failed")),
+        entry(&not, "Hear your own voice: still Low")
+    );
+    assert_eq!(
+        rows(scene("headset-timer-failed")),
+        entry(&not, "Turn off when not used: still 30 minutes")
+    );
+    for s in [
+        scene("headset"),
+        charged(self::nova(), percent(16), false),
+        g733(Level::Normal),
+        away(g733(Level::Low), HeadsetState::Off),
+        away(scene("headset-side-failed"), HeadsetState::Unplugged),
+        scene("headset-side-wait"),
+    ] {
+        assert_eq!(rows(s), [""; 0]);
+    }
+    let mut rig = listed(vec![scene("headset-logitech-low")]);
+    let id = the_id(&rig);
+    rig.click_containing("Logitech G733 battery is low");
+    assert_eq!(rig.route(), Route::Device(id));
+}
+
 /// derived-upstream: the frames of docs/headset-id-audit.md, "Frames": 80 %, game 100, chat 60;
 /// sidetone 1; 30 minutes.
 const READ: &str = "dongle 1038 227e
@@ -814,5 +867,14 @@ fn every_scene_matches_its_snapshot() {
         rig.show(Screen::Home);
         rig.snapshot(&format!("headset_home_{theme}"));
         results.extend(rig.take_snapshot_results());
+        for (name, shown) in [
+            ("low", "headset-logitech-low"),
+            ("failed", "headset-side-failed"),
+        ] {
+            let mut rig = page_of(scene(shown), mode);
+            rig.show(Screen::Home);
+            rig.snapshot(&format!("headset_home_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
     }
 }

@@ -13,7 +13,7 @@ use super::device::{
 };
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
-use super::headset;
+use super::headset::{self, Ask};
 use super::home::{alerts, device_standing, is_live_for, mode_line, recognised, tone};
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
@@ -149,12 +149,20 @@ impl Nav {
     /// The same sidebar with the headsets with a USB dongle (gap G152), each after the Bluetooth
     /// devices of its group.
     #[must_use]
-    pub fn with_headsets(mut self, headsets: &[HeadsetSnapshot], now: &Now) -> Self {
+    pub fn with_headsets<'a>(
+        mut self,
+        headsets: &[HeadsetSnapshot],
+        ask: impl Fn(DeviceId) -> Ask<'a>,
+        now: &Now,
+    ) -> Self {
         let first = self
             .connected
             .len()
             .saturating_add(self.not_connected.len());
         for (position, s) in (first..).zip(headsets) {
+            self.badge = self
+                .badge
+                .saturating_add(headset::alerts(s, ask(s.peripheral.id), now).len());
             let row = headset::nav_item(s, position, now);
             if headset::is_live(s) {
                 self.connected.push(row);

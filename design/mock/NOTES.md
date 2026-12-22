@@ -1146,11 +1146,14 @@ Different from a Bluetooth device's page:
   "Linux does not let Device Center open this headset's dongle." with what to do. The last can still have a battery, "Linux's own reading".
 - Cloud III S: it says whether you hear your own voice only after a change, so before that no option is selected and the line says why.
 
-Changed with the approval and while building (2026-12-22): a "Low" or "Critical" word has the Batteries page's red, and "Critical" is that page's
+Changed with the approval and while building (approved 2026-12-22 by the coordinator, under the owner's delegation): a "Low" or "Critical" word has the Batteries page's red, and "Critical" is that page's
 word ("Nearly empty" before). In the sidebar and on Home a headset is listed like any device, with the charge and nothing else, or, while it cannot
 be read, with the short line ("Off", "No answer", "Dongle unplugged", "No access to the dongle"); its card has no Connect button, because there is
 nothing to connect. New scene `headset-failed`: the system reports an error ("Not readable", "Device Center could not read this headset."); it came
-after the approval. A headset that goes away keeps "Values below are from 14:29." also under "does not answer" and "does not let".
+after the first approval. The banner of a dongle without access says "The battery above is Linux's own reading." ("below" before). Home's "Needs
+attention" has a row for a low headset ("Logitech G733 battery is low", "… is critical" for that word, "… is low (15%)" for a percentage; "Read at
+14:32") and for each change it did not confirm ("Hear your own voice: still Low"), after the Bluetooth devices' rows; scenes `headset-home-low` and
+`headset-home-failed`. One that is off or unplugged is no row. A headset that goes away keeps "Values below are from 14:29." also under "does not answer" and "does not let".
 
 New copy: "Hear your own voice" with "Also called sidetone or microphone monitoring"; "Off", "Low", "Medium", "High"; "Balance" with "Turn the dial on
 the headset to change it"; "Turn off when not used" with "Minutes until an unused headset switches itself off" and "Never"; the banners above; "Changes

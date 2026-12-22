@@ -949,6 +949,7 @@ function pageHome() {
   else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? FX() ? "Values are from before then." : "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
   if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
   galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
+  dongleAlerts().forEach(a => alerts.push(row({ ...a, color: "var(--red)", link: true })));
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
@@ -1173,7 +1174,7 @@ function navHtml() {
 function homeAlertCount() {
   if (!order().length) return 0;
   const xm = view("xm4");
-  let n = 1 + galaxyAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
+  let n = 1 + galaxyAlerts().length + dongleAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
   if (xm.link === "stale" || xm.link === "reconnecting" || xm.link === "silent") n++;
   if (S.pending && S.pending.state === "failed") n++;
@@ -1326,6 +1327,18 @@ function galaxyAlerts() {
   const low = d.parts.slice(0, 2).filter(x => x.pct != null && x.pct <= 15);
   if (!d.gs && isLiveish(d) && low.length) a.push({ icon: I.battery, color: "var(--red)", title: `${gName()} ${low[0].label.toLowerCase()} earbud battery is low (${low[0].pct}%)`, sub: "Reported by the earbuds" });
   return a;
+}
+/* A headset with a USB dongle in "Needs attention" (approved 2026-12-22 by the coordinator, under the owner's delegation, G152): a low
+   battery and a change it did not confirm. One that is off or unplugged is not an entry: it was switched off. */
+function dongleAlerts() {
+  return order().map(view).filter(d => d.dongle && isLiveish(d) && fv("kit.state") !== "reading").flatMap(d => {
+    const go = "dev:" + d.id, p = d.parts[0], low = p.word ? /^(Low|Critical)$/.test(p.word) && p.word.toLowerCase() : p.pct != null && p.pct <= 15 && `low (${p.pct}%)`;
+    const p0 = KIT.pages[d.id](d, () => "");
+    const label = (r, x) => r.words ? r.words(x) : (r.options.find(o => o[0] === x) || [x, x]).at(-1);
+    return [...(low ? [{ icon: I.battery, title: `${d.name} battery is ${low}`, sub: "Read at 14:32", go }] : []),
+      ...p0.groups.flatMap(g => g.rows).filter(r => r && r.key).map(r => [r, fval(`${d.id}.${r.key}`, String(r.value))]).filter(([, v]) => v.bad)
+        .map(([r, v]) => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${r.title}: still ${label(r, v.now)}`, go }))];
+  });
 }
 function gBanner(d) {
   return gxBanner(d) + gLinkBanner(d);
@@ -2079,7 +2092,7 @@ function dongleBanner(d) {
     case "noanswer": return B("warn", I.warn, "<b>The headset does not answer.</b> It may be switched off. Its dongle is plugged in.");
     case "failed": return B("warn", I.warn, "<b>Device Center could not read this headset.</b> The system could not reach the headset's dongle: input/output error. It is tried again every minute.");
     case "unplugged": return B("info", I.info, `<b>The dongle is unplugged.</b>${at} Plug it in again.`);
-    case "noaccess": return B("warn", I.warn, `<b>Linux does not let Device Center open this headset's dongle.</b> Unplug the dongle and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-headsets.rules.${isLiveish(d) ? " The battery below is Linux's own reading." : ""}`);
+    case "noaccess": return B("warn", I.warn, `<b>Linux does not let Device Center open this headset's dongle.</b> Unplug the dongle and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-headsets.rules.${isLiveish(d) ? " The battery above is Linux's own reading." : ""}`);
   }
   return "";
 }

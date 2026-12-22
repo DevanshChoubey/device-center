@@ -62,7 +62,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
     let nav = {
         let now = Now { at, tz };
         nav::nav(core.devices(), &now)
-            .with_headsets(core.headsets.list(), &now)
+            .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
             .with_find_notes(|id| core.find_note(id))
     };
     let route = *core.route();

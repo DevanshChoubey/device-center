@@ -14,14 +14,15 @@ use egui::Color32;
 
 use super::device::{BatteryView, FreshKind, FreshLine, Level, level, read_error_note};
 use super::galaxy::WriteLine;
-use super::home::{Card, Standing, Via, tone};
+use super::home::{Alert, AlertKind, AlertSub, Card, Standing, Via, tone};
 use super::kit::{
     Choice, Group, Opt, Page, Range, Row, SETTINGS_GROUP, Skeleton, Slider, VALUE_SKELETON, Value,
     read_error_words, sentence,
 };
 use super::nav::{NavItem, NavSub, ring};
-use super::time::{Now, day_time};
+use super::time::{Now, at_phrase, day_time};
 use crate::paint::svg::Art;
+use crate::route::Route;
 use crate::theme::tokens::ToneFamily;
 
 /// The line under the name.
@@ -267,7 +268,7 @@ pub fn banner(s: &HeadsetSnapshot, now: &Now) -> Option<Banner> {
         HeadsetState::NoAccess => {
             let (title, todo) = NO_ACCESS.split_once(". ").unwrap_or((NO_ACCESS, ""));
             let own = if live {
-                " The battery below is Linux's own reading."
+                " The battery above is Linux's own reading."
             } else {
                 ""
             };
@@ -469,18 +470,11 @@ impl Rows<'_> {
         if reading.value().is_none() && !unsaid {
             return self.dash(SIDETONE, reading);
         }
-        let options: &[&str] = match self.s.sidetone_max {
-            1 => &["Off", "On"],
-            3 => &["Off", "Low", "Medium", "High"],
-            max => return self.sidetone_slider(max),
+        let Some(options) = sidetone_names(self.s.sidetone_max) else {
+            return self.sidetone_slider(self.s.sidetone_max);
         };
         let options: Vec<(u8, String)> = (0..).zip(options.iter().map(|&o| o.into())).collect();
-        let words = |v: u8| {
-            options
-                .iter()
-                .find(|(value, _)| *value == v)
-                .map_or_else(|| v.to_string(), |(_, label)| label.clone())
-        };
+        let words = |v: u8| sidetone_words(self.s.sidetone_max, v);
         self.choice(
             (SIDETONE, SIDETONE_SUB),
             reading,
@@ -546,13 +540,7 @@ impl Rows<'_> {
     }
 
     fn sidetone_slider(&self, max: u8) -> Row<HeadsetSetting> {
-        let words = move |v: u8| {
-            if v == 0 {
-                "Off".to_owned()
-            } else {
-                format!("{v} of {max}")
-            }
-        };
+        let words = move |v: u8| sidetone_words(max, v);
         let stand = self.stand(&self.s.sidetone, &words, HeadsetSetting::Sidetone, true);
         let value = stand.shown.unwrap_or(0);
         Row::Slider(Slider {
@@ -627,6 +615,24 @@ impl Rows<'_> {
     }
 }
 
+/// The names of the sidetone levels, on a headset with few of them.
+fn sidetone_names(max: u8) -> Option<&'static [&'static str]> {
+    match max {
+        1 => Some(&["Off", "On"]),
+        3 => Some(&["Off", "Low", "Medium", "High"]),
+        _ => None,
+    }
+}
+
+/// A sidetone level in words.
+fn sidetone_words(max: u8, value: u8) -> String {
+    match sidetone_names(max).and_then(|names| names.get(usize::from(value))) {
+        Some(name) => (*name).to_owned(),
+        None if value == 0 => "Off".to_owned(),
+        None => format!("{value} of {max}"),
+    }
+}
+
 /// A power-off time in words.
 fn minutes(value: u8) -> String {
     match value {
@@ -661,6 +667,69 @@ pub(super) fn nav_item(s: &HeadsetSnapshot, position: usize, now: &Now) -> NavIt
         tone: tone_at(s, position),
     }
 }
+
+/// Its rows in Home's "Needs attention" (`dongleAlerts` in design/mock/index.html): a low battery that
+/// is current, and each change it did not confirm while it is on. One that is off or unplugged has
+/// none: it was switched off.
+pub(super) fn alerts(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Vec<Alert> {
+    let (name, view) = (name(s), battery(s));
+    let row = |kind, title: String, sub: String| Alert {
+        kind,
+        title,
+        sub: AlertSub::Text(sub),
+        target: Some(Route::Device(s.peripheral.id)),
+    };
+    let mut rows = Vec::new();
+    if view.level == Level::Low
+        && let Some(at) = s.battery().and_then(time_of)
+    {
+        let low = match (view.percent, view.word) {
+            (Some(percent), _) => format!("low ({percent}%)"),
+            (None, word) => word.unwrap_or("low").to_lowercase(),
+        };
+        rows.push(row(
+            AlertKind::BatteryLow,
+            format!("{name} battery is {low}"),
+            format!("Read {}", at_phrase(at, now)),
+        ));
+    }
+    if s.state != HeadsetState::On {
+        return rows;
+    }
+    let side = |v| sidetone_words(s.sidetone_max, v);
+    let settings: [Setting<'_>; 2] = [
+        (SIDETONE, &s.sidetone, &side, HeadsetSetting::Sidetone),
+        (POWER_OFF, &s.power_off, &minutes, HeadsetSetting::PowerOff),
+    ];
+    for (title, reading, words, to) in settings {
+        let sub = match (reading.value(), ask) {
+            (Some(WriteState::NotConfirmed { last_confirmed, .. }), _) => {
+                format!("{title}: still {}", words(*last_confirmed))
+            }
+            // It does not say what it is set to, so there is no "still".
+            (None, Ask::Ended(asked, Ok(WriteOutcome::NotConfirmed)))
+                if same(asked, to).is_some() =>
+            {
+                title.to_owned()
+            }
+            (Some(WriteState::Confirmed(_) | WriteState::Pending { .. }) | None, _) => continue,
+        };
+        rows.push(row(
+            AlertKind::NotConfirmed,
+            format!("{name} did not confirm a change"),
+            sub,
+        ));
+    }
+    rows
+}
+
+/// A setting for [`alerts`]: its title, its reading, its words and what sets it.
+type Setting<'a> = (
+    &'a str,
+    &'a Reading<WriteState<u8>>,
+    &'a dyn Fn(u8) -> String,
+    fn(u8) -> HeadsetSetting,
+);
 
 /// Its card on Home. There is nothing to connect, so it has no button.
 pub(super) fn card(s: &HeadsetSnapshot, position: usize, now: &Now) -> Card {

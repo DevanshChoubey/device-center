@@ -79,7 +79,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     let (at, tz) = core.now();
     let now = Now { at, tz };
     let view = home(core.devices(), &now)
-        .with_headsets(core.headsets.list(), &now)
+        .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
         .with_boot_error(core.boot_error().map(str::to_owned))
         .with_link_requests(|id| core.link_request(id))
         .with_find_notes(|id| core.find_note(id));

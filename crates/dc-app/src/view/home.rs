@@ -11,7 +11,7 @@ use super::device::{
     generic_pages, link_is_connected, link_view, link_view_for,
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
-use super::headset;
+use super::headset::{self, Ask};
 use super::labels::mode_label;
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
@@ -281,15 +281,22 @@ impl HomeView {
     /// The same page with the headsets with a USB dongle (gap G152), each after the Bluetooth devices
     /// of its group, and counted.
     #[must_use]
-    pub fn with_headsets(mut self, headsets: &[HeadsetSnapshot], now: &Now) -> Self {
+    pub fn with_headsets<'a>(
+        mut self,
+        headsets: &[HeadsetSnapshot],
+        ask: impl Fn(DeviceId) -> Ask<'a>,
+        now: &Now,
+    ) -> Self {
         if headsets.is_empty() {
             return self;
         }
+        let mut alerts = Vec::new();
         let first = self
             .connected
             .len()
             .saturating_add(self.not_connected.len());
         for (position, s) in (first..).zip(headsets) {
+            alerts.extend(headset::alerts(s, ask(s.peripheral.id), now));
             let card = headset::card(s, position, now);
             if card.standing.is_up() {
                 self.connected.push(card);
@@ -297,6 +304,11 @@ impl HomeView {
                 self.not_connected.push(card);
             }
         }
+        // After the Bluetooth devices' rows, before the cases that do not report (the mock's order).
+        let cases = |a: &&Alert| a.kind == AlertKind::PartNotReported;
+        let last = self.alerts.iter().rev().take_while(cases).count();
+        let at = self.alerts.len().saturating_sub(last);
+        self.alerts.splice(at..at, alerts);
         let cards = self.connected.iter().chain(&self.not_connected);
         self.head = head_line(&cards.map(|c| c.standing).collect::<Vec<_>>());
         self
