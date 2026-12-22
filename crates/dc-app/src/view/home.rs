@@ -1,6 +1,7 @@
 //! The Home screen: the head, Needs attention, and the cards of connected and not-connected
 //! devices (design/mock/index.html:583-602).
 
+use dc_api::headsets::HeadsetSnapshot;
 use dc_api::{DeviceSnapshot, Silence};
 use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
@@ -10,6 +11,7 @@ use super::device::{
     generic_pages, link_is_connected, link_view, link_view_for,
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
+use super::headset::{self, Ask};
 use super::labels::mode_label;
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
@@ -108,6 +110,15 @@ pub struct Alert {
     pub target: Option<Route>,
 }
 
+/// How this computer reaches a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    /// Over Bluetooth.
+    Bluetooth,
+    /// Over a USB dongle (gap G152): there is nothing to connect.
+    Dongle,
+}
+
 /// One device card.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Card {
@@ -136,6 +147,8 @@ pub struct Card {
     pub standing: Standing,
     /// The connect or disconnect asked for here, if any ([`HomeView::with_link_requests`]).
     pub request: Option<LinkRequest>,
+    /// How this computer reaches it.
+    pub via: Via,
 }
 
 impl Card {
@@ -145,7 +158,7 @@ impl Card {
     /// "Try again" after a connect that failed, and the Bluetooth settings after a connect this
     /// system refused (`cBtn`, New features, approved 2026-12-05).
     pub fn action(&self) -> Option<CardAction> {
-        if !self.standing.needs_the_user() {
+        if self.via == Via::Dongle || !self.standing.needs_the_user() {
             return None;
         }
         match self.request {
@@ -265,6 +278,42 @@ impl HomeView {
         self
     }
 
+    /// The same page with the headsets with a USB dongle (gap G152), each after the Bluetooth devices
+    /// of its group, and counted.
+    #[must_use]
+    pub fn with_headsets<'a>(
+        mut self,
+        headsets: &[HeadsetSnapshot],
+        ask: impl Fn(DeviceId) -> Ask<'a>,
+        now: &Now,
+    ) -> Self {
+        if headsets.is_empty() {
+            return self;
+        }
+        let mut alerts = Vec::new();
+        let first = self
+            .connected
+            .len()
+            .saturating_add(self.not_connected.len());
+        for (position, s) in (first..).zip(headsets) {
+            alerts.extend(headset::alerts(s, ask(s.peripheral.id), now));
+            let card = headset::card(s, position, now);
+            if card.standing.is_up() {
+                self.connected.push(card);
+            } else {
+                self.not_connected.push(card);
+            }
+        }
+        // After the Bluetooth devices' rows, before the cases that do not report (the mock's order).
+        let cases = |a: &&Alert| a.kind == AlertKind::PartNotReported;
+        let last = self.alerts.iter().rev().take_while(cases).count();
+        let at = self.alerts.len().saturating_sub(last);
+        self.alerts.splice(at..at, alerts);
+        let cards = self.connected.iter().chain(&self.not_connected);
+        self.head = head_line(&cards.map(|c| c.standing).collect::<Vec<_>>());
+        self
+    }
+
     /// The note of each card whose earbuds may ring after a stop that could not be sent
     /// (`AppCore::find_note`), in place of what the snapshot alone says.
     #[must_use]
@@ -354,7 +403,7 @@ impl HomeView {
 
 /// The devices that are listed, each with its position among them (the position fixes its tone,
 /// plan call 7). Only recognised devices count (plan call 8).
-pub(super) fn recognised(devices: &[DeviceSnapshot]) -> Vec<(usize, &DeviceSnapshot)> {
+pub(crate) fn recognised(devices: &[DeviceSnapshot]) -> Vec<(usize, &DeviceSnapshot)> {
     devices
         .iter()
         .filter(|d| d.model.is_some())
@@ -584,6 +633,7 @@ pub(super) fn card(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> Car
         loading,
         standing: device_standing(snapshot),
         request: None,
+        via: Via::Bluetooth,
     }
 }
 

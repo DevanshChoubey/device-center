@@ -236,6 +236,7 @@ what we may send is data, checked in production.
    JBL: `jbl/guard.rs`.
    Huawei and Honor: `huawei/guard.rs`, one list of sent commands each.
    Jabra: `jabra/guard.rs`.
+   Gaming headsets with a USB dongle: `headsets/guard.rs`; only its `Frame` can be written.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
    device (rule G). For a brand BudsLink does not have, an id needs two independent sources, at least one

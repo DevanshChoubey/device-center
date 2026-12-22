@@ -1,0 +1,880 @@
+//! The page, sidebar row and Home card of a headset with a USB dongle (gap G152).
+//!
+//! derived-doc: every expected text is the mock's, scene by scene (design/mock/brands/headsets.js,
+//! approved 2026-12-22), and so are the values. What a model offers comes from dc-api, by asking it for
+//! a dongle that answers nothing. Not tested on hardware.
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::arithmetic_side_effects,
+    clippy::too_many_lines,
+    reason = "test support: a scene that cannot be built must stop the test; the table is the mock's"
+)]
+
+mod rig;
+
+use std::sync::Arc;
+
+use dc_api::headsets::{
+    Balance, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, LEVEL_WHILE_CHARGING,
+};
+use dc_api::peripherals::{Charge, Level, PeripheralBattery};
+use dc_api::testing::ReplayOptions;
+use dc_app::headsets::HeadsetHub;
+use dc_app::route::Route;
+use dc_core::{
+    Clock, DeviceId, Freshness, LinkState, Percent, ReadError, Reading, Timestamp, WriteState,
+};
+use rig::{Rig, Screen, ThemeMode};
+
+const NOVA: &str = "1038 227e";
+const NOVA_OLD: &str = "1038 2202";
+const G733: &str = "046d 0ab5";
+const PRO_X: &str = "046d 0aba";
+const VOID: &str = "1b1c 0a51";
+const CLOUD: &str = "03f0 02cc";
+
+/// A time on the day of the rig's session.
+fn at(rfc3339: &str) -> Timestamp {
+    let t: jiff::Timestamp = rfc3339.parse().unwrap();
+    Timestamp::from_millis(t.as_millisecond())
+}
+
+fn now() -> Timestamp {
+    at("2026-11-25T14:32:00Z")
+}
+
+fn read<T>(value: T) -> Reading<T> {
+    Reading::Value {
+        value,
+        freshness: Freshness::Snapshot { read_at: now() },
+    }
+}
+
+fn percent(value: u8) -> Charge {
+    Charge::Percent(Percent::new(value).unwrap())
+}
+
+/// A headset of this model that is on, with nothing read but that.
+fn model(ids: &str) -> HeadsetSnapshot {
+    let service = Headsets::replay(
+        &format!("dongle {ids}\n"),
+        [0; 32],
+        Clock::fixed(now()),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    service.listed().wait().unwrap();
+    let mut s = service.snapshots().remove(0);
+    s.state = HeadsetState::On;
+    s.peripheral.link = LinkState::Connected { since: now() };
+    s
+}
+
+fn charged(mut s: HeadsetSnapshot, charge: Charge, charging: bool) -> HeadsetSnapshot {
+    s.peripheral.batteries[0].reading = read(PeripheralBattery {
+        charge,
+        charging: Some(charging),
+    });
+    s
+}
+
+fn nova() -> HeadsetSnapshot {
+    let mut s = charged(model(NOVA), percent(80), false);
+    s.sidetone = read(WriteState::Confirmed(1));
+    s.balance = read(Balance {
+        game: 100,
+        chat: 60,
+    });
+    s.power_off = read(WriteState::Confirmed(30));
+    s
+}
+
+fn g733(level: Level) -> HeadsetSnapshot {
+    let mut s = charged(model(G733), Charge::Level(level), false);
+    s.sidetone = read(WriteState::Confirmed(30));
+    s.power_off = read(WriteState::Confirmed(30));
+    s
+}
+
+fn cloud(sidetone: Reading<WriteState<u8>>) -> HeadsetSnapshot {
+    let mut s = charged(model(CLOUD), percent(97), false);
+    s.sidetone = sidetone;
+    s
+}
+
+/// The same headset, away since 14:29.
+fn away(mut s: HeadsetSnapshot, state: HeadsetState) -> HeadsetSnapshot {
+    let since = at("2026-11-25T14:29:00Z");
+    s.state = state;
+    s.peripheral = s.peripheral.gone(since);
+    s.sidetone = s.sidetone.make_stale(since);
+    s.power_off = s.power_off.make_stale(since);
+    s.balance = s.balance.make_stale(since);
+    s
+}
+
+/// A Nova 7 Gen 2 of which nothing was read, because of `error`.
+fn unread(state: HeadsetState, battery: ReadError, error: &ReadError) -> HeadsetSnapshot {
+    let mut s = nova();
+    s.state = state;
+    s.peripheral.link = LinkState::NotConnected { last_seen: None };
+    s.peripheral.batteries[0].reading = Reading::Error(battery);
+    s.sidetone = Reading::Error(error.clone());
+    s.power_off = Reading::Error(error.clone());
+    s.balance = Reading::Error(error.clone());
+    s
+}
+
+fn pending(from: u8, requested: u8) -> Reading<WriteState<u8>> {
+    read(WriteState::Pending {
+        requested,
+        last_confirmed: from,
+        since: now(),
+    })
+}
+
+fn failed(from: u8, requested: u8) -> Reading<WriteState<u8>> {
+    read(WriteState::NotConfirmed {
+        requested,
+        last_confirmed: from,
+    })
+}
+
+const SCENES: [&str; 23] = [
+    "headset",
+    "headset-charging",
+    "headset-side-wait",
+    "headset-side-failed",
+    "headset-timer-wait",
+    "headset-timer-failed",
+    "headset-reading",
+    "headset-off",
+    "headset-off-new",
+    "headset-noanswer",
+    "headset-failed",
+    "headset-unplugged",
+    "headset-noaccess",
+    "headset-noaccess-battery",
+    "headset-steps",
+    "headset-logitech",
+    "headset-logitech-low",
+    "headset-logitech-charging",
+    "headset-logitech-wait",
+    "headset-prox",
+    "headset-corsair",
+    "headset-hyperx",
+    "headset-hyperx-unsaid",
+];
+
+/// The headset of a scene of the mock.
+fn scene(name: &str) -> HeadsetSnapshot {
+    let not_connected = ReadError::NotConnected;
+    match name {
+        "headset" => nova(),
+        "headset-charging" => charged(nova(), percent(80), true),
+        "headset-side-wait" => HeadsetSnapshot {
+            sidetone: pending(1, 3),
+            ..nova()
+        },
+        "headset-side-failed" => HeadsetSnapshot {
+            sidetone: failed(1, 3),
+            ..nova()
+        },
+        "headset-timer-wait" => HeadsetSnapshot {
+            power_off: pending(30, 60),
+            ..nova()
+        },
+        "headset-timer-failed" => HeadsetSnapshot {
+            power_off: failed(30, 60),
+            ..nova()
+        },
+        "headset-reading" => unread(
+            HeadsetState::NotReadYet,
+            ReadError::NotReadYet,
+            &ReadError::NotReadYet,
+        ),
+        "headset-off" => away(nova(), HeadsetState::Off),
+        "headset-off-new" => unread(HeadsetState::Off, not_connected.clone(), &not_connected),
+        "headset-noanswer" => unread(HeadsetState::NoAnswer, ReadError::NoReply, &not_connected),
+        "headset-failed" => unread(
+            HeadsetState::Failed(
+                "the system could not reach the headset's dongle: input/output error".to_owned(),
+            ),
+            not_connected.clone(),
+            &not_connected,
+        ),
+        "headset-unplugged" => away(nova(), HeadsetState::Unplugged),
+        "headset-noaccess" => unread(
+            HeadsetState::NoAccess,
+            not_connected.clone(),
+            &not_connected,
+        ),
+        "headset-noaccess-battery" => HeadsetSnapshot {
+            state: HeadsetState::NoAccess,
+            ..charged(model(VOID), percent(62), false)
+        },
+        "headset-steps" => HeadsetSnapshot {
+            balance: read(Balance {
+                game: 100,
+                chat: 100,
+            }),
+            ..charged(model(NOVA_OLD), Charge::Level(Level::Normal), false)
+        },
+        "headset-logitech" => g733(Level::High),
+        "headset-logitech-low" => g733(Level::Low),
+        "headset-logitech-charging" => {
+            let mut s = g733(Level::High);
+            s.peripheral.batteries[0].reading = Reading::Unsupported {
+                reason: LEVEL_WHILE_CHARGING.to_owned(),
+            };
+            s
+        }
+        "headset-logitech-wait" => HeadsetSnapshot {
+            sidetone: pending(30, 60),
+            ..g733(Level::High)
+        },
+        "headset-prox" => HeadsetSnapshot {
+            sidetone: read(WriteState::Confirmed(30)),
+            ..charged(model(PRO_X), Charge::Level(Level::High), false)
+        },
+        "headset-corsair" => charged(model(VOID), percent(62), false),
+        "headset-hyperx" => cloud(read(WriteState::Confirmed(1))),
+        "headset-hyperx-unsaid" => cloud(Reading::Error(ReadError::NotReported)),
+        other => panic!("{other} is no scene"),
+    }
+}
+
+/// The app at 14:32 with the page of this headset open.
+fn page_of(headset: HeadsetSnapshot, theme: ThemeMode) -> Rig {
+    let mut rig = Rig::new("xm4_mock_base_derived.txt", ReplayOptions::default(), theme);
+    rig.at("14:32:00");
+    let id = headset.peripheral.id;
+    rig.use_headsets(HeadsetHub::showing(vec![headset]));
+    rig.go(Route::Device(id));
+    rig
+}
+
+/// The page of a scene in a window that is tall enough for all of it.
+fn page(name: &str) -> Rig {
+    tall(scene(name), ThemeMode::Dark)
+}
+
+fn tall(headset: HeadsetSnapshot, theme: ThemeMode) -> Rig {
+    let id = headset.peripheral.id;
+    let mut rig = page_of(scene("headset"), theme);
+    rig.resize(1140.0, 1000.0, 1.0);
+    rig.use_headsets(HeadsetHub::showing(vec![headset]));
+    rig.go(Route::Device(id));
+    rig
+}
+
+fn painted(rig: &Rig) -> Vec<String> {
+    rig.painted_texts().into_iter().map(|t| t.0).collect()
+}
+
+/// The page paints each of these texts, in any order.
+fn shows(name: &str, rig: &Rig, texts: &[&str]) {
+    let shown = painted(rig);
+    for text in texts {
+        assert!(
+            shown.iter().any(|t| t == text),
+            "{name}: {text}: {shown:#?}"
+        );
+    }
+}
+
+const CONFIRMED: &str =
+    "Every setting shows what the headset last confirmed. It is read once a minute.";
+
+#[test]
+fn every_scene_says_what_the_mock_says() {
+    let nova = "SteelSeries Arctis Nova 7 Gen 2";
+    let wait = "Waiting for SteelSeries Arctis Nova 7 Gen 2 to confirm\u{2026}";
+    let no = "What is known about changing it on this model is contradictory, so Device Center does \
+              not try.";
+    let table: [(&str, &[&str]); 23] = [
+        (
+            "headset",
+            &[
+                nova,
+                "Headset with a USB dongle",
+                "On \u{b7} read 14:32",
+                "80",
+                "Headset",
+                "Microphone",
+                "Hear your own voice",
+                "Also called sidetone or microphone monitoring",
+                "Off",
+                "Low",
+                "Medium",
+                "High",
+                "Game and chat",
+                "Balance",
+                "Turn the dial on the headset to change it",
+                "Game 100% \u{b7} Chat 60%",
+                "Power",
+                "Turn off when not used",
+                "Minutes until an unused headset switches itself off",
+                "Never",
+                "90",
+            ],
+        ),
+        ("headset-charging", &["80", "Headset \u{b7} charging"]),
+        ("headset-side-wait", &[wait]),
+        (
+            "headset-side-failed",
+            &["SteelSeries Arctis Nova 7 Gen 2 did not confirm the change. Still Low."],
+        ),
+        ("headset-timer-wait", &["On \u{b7} read 14:32"]),
+        ("headset-timer-failed", &["On \u{b7} read 14:32"]),
+        (
+            "headset-reading",
+            &[
+                "Reading\u{2026}",
+                "Headset \u{b7} not read yet",
+                "Hear your own voice",
+                "Changes are off until the headset answers.",
+            ],
+        ),
+        (
+            "headset-off",
+            &[
+                "Off \u{b7} last read 14:29",
+                "80",
+                "Game 100% \u{b7} Chat 60%",
+            ],
+        ),
+        (
+            "headset-off-new",
+            &[
+                "Off \u{b7} nothing read yet",
+                "Headset \u{b7} not connected",
+                "Settings",
+                "Not read",
+                "Changes are off while the headset is off.",
+            ],
+        ),
+        (
+            "headset-noanswer",
+            &[
+                "No answer",
+                "Headset \u{b7} no answer",
+                "Not read",
+                "Changes are off until the headset answers.",
+            ],
+        ),
+        (
+            "headset-failed",
+            &[
+                "Not readable",
+                "Headset \u{b7} not read",
+                "Not read",
+                "Changes are off until the headset answers.",
+            ],
+        ),
+        (
+            "headset-unplugged",
+            &["Dongle unplugged \u{b7} last read 14:29", "80"],
+        ),
+        (
+            "headset-noaccess",
+            &[
+                "No access to the dongle",
+                "Headset \u{b7} no access",
+                "Not read",
+            ],
+        ),
+        (
+            "headset-noaccess-battery",
+            &["No access to the dongle", "62", "Headset", "Settings"],
+        ),
+        (
+            "headset-steps",
+            &[
+                "SteelSeries Arctis Nova 7 or 7X",
+                "Normal",
+                "Headset \u{b7} battery",
+                "Game 100% \u{b7} Chat 100%",
+                "This headset does not say what it is set to, so a change could not be checked. Change \
+                 it in the maker's app.",
+            ],
+        ),
+        (
+            "headset-logitech",
+            &["Logitech G733", "High", "30 of 100", CONFIRMED],
+        ),
+        (
+            "headset-logitech-low",
+            &["Low", "Headset \u{b7} battery", CONFIRMED],
+        ),
+        (
+            "headset-logitech-charging",
+            &[
+                "Headset \u{b7} charging, level not reported while charging",
+                "On \u{b7} read 14:32",
+                "30 of 100",
+            ],
+        ),
+        (
+            "headset-logitech-wait",
+            &[
+                "Waiting for Logitech G733 to confirm 60 of 100\u{2026}",
+                "30 of 100",
+            ],
+        ),
+        (
+            "headset-prox",
+            &["Logitech PRO X Wireless", "30 of 100", no, CONFIRMED],
+        ),
+        (
+            "headset-corsair",
+            &[
+                "Corsair Void Elite Wireless",
+                "62",
+                "Settings",
+                no,
+                "How to change it on this model is not known.",
+                "Device Center only reads the battery of this model.",
+            ],
+        ),
+        (
+            "headset-hyperx",
+            &[
+                "HyperX Cloud III S Wireless",
+                "97",
+                "On",
+                "How to change it on this model is not confirmed yet.",
+                CONFIRMED,
+            ],
+        ),
+        (
+            "headset-hyperx-unsaid",
+            &[
+                "Hear your own voice: the headset says it only after a change. No option is selected.",
+                CONFIRMED,
+            ],
+        ),
+    ];
+    assert_eq!(table.map(|(name, _)| name), SCENES);
+    for (name, texts) in table {
+        let rig = page(name);
+        shows(name, &rig, texts);
+        // It is no Bluetooth device.
+        for text in [
+            "Connect",
+            "Disconnect",
+            "Forget This Device\u{2026}",
+            "About",
+        ] {
+            assert!(!painted(&rig).iter().any(|t| t == text), "{name}: {text}");
+        }
+        assert!(!painted(&rig).iter().any(|t| t.contains("live")), "{name}");
+    }
+}
+
+// The banners of the scenes, sentence by sentence.
+#[test]
+fn a_headset_that_cannot_be_read_says_why_and_what_to_do() {
+    let rule =
+        "install the rule file that comes with Device Center, 60-device-center-headsets.rules.";
+    for (name, sentences) in [
+        (
+            "headset-off",
+            [
+                "The headset is off or out of reach. Values below are from 14:29.",
+                "Switch it on; this page fills in when it answers.",
+            ],
+        ),
+        (
+            "headset-off-new",
+            [
+                "The headset is off or out of reach. Switch it on;",
+                "this page fills in when it answers.",
+            ],
+        ),
+        (
+            "headset-noanswer",
+            [
+                "The headset does not answer. It may be switched off.",
+                "Its dongle is plugged in.",
+            ],
+        ),
+        (
+            "headset-failed",
+            [
+                "Device Center could not read this headset. The system could not reach the headset's \
+                 dongle: input/output error.",
+                "It is tried again every minute.",
+            ],
+        ),
+        (
+            "headset-unplugged",
+            [
+                "The dongle is unplugged. Values below are from 14:29.",
+                "Plug it in again.",
+            ],
+        ),
+        (
+            "headset-noaccess",
+            [
+                "Linux does not let Device Center open this headset's dongle. Unplug the dongle and \
+                 plug it in again.",
+                rule,
+            ],
+        ),
+        (
+            "headset-noaccess-battery",
+            [rule, "The battery above is Linux's own reading."],
+        ),
+    ] {
+        let rig = page(name);
+        let shown = painted(&rig).join("\n");
+        for text in sentences {
+            assert!(shown.contains(text), "{name}: {text}: {shown}");
+        }
+    }
+    for name in ["headset", "headset-reading", "headset-logitech-charging"] {
+        let shown = painted(&page(name)).join("\n");
+        assert!(!shown.contains("The headset"), "{name}: {shown}");
+    }
+}
+
+/// The one option of a setting that is selected.
+fn selected(rig: &Rig, setting: &str, options: &[&str]) -> Vec<String> {
+    options
+        .iter()
+        .filter(|o| rig.selected(&format!("{setting}: {o}")) == Some(true))
+        .map(|&o| o.to_owned())
+        .collect()
+}
+
+const VOICE: &str = "Hear your own voice";
+const LEVELS: [&str; 4] = ["Off", "Low", "Medium", "High"];
+const TIMER: &str = "Turn off when not used";
+const TIMES: [&str; 10] = ["Never", "1", "5", "10", "15", "30", "45", "60", "75", "90"];
+
+// Rule A5: only what the headset confirmed is selected, and one change waits at a time.
+#[test]
+fn a_change_that_waits_or_failed_keeps_the_confirmed_value() {
+    for (name, off) in [
+        ("headset", false),
+        ("headset-side-wait", true),
+        ("headset-side-failed", false),
+        ("headset-timer-wait", true),
+        ("headset-timer-failed", false),
+        ("headset-off", true),
+        ("headset-unplugged", true),
+    ] {
+        let rig = page(name);
+        assert_eq!(selected(&rig, VOICE, &LEVELS), ["Low"], "{name}");
+        assert_eq!(rig.disabled("Hear your own voice: High"), off, "{name}");
+        assert_eq!(selected(&rig, TIMER, &TIMES), ["30"], "{name}");
+        assert_eq!(rig.disabled("Turn off when not used: 60"), off, "{name}");
+        assert_eq!(rig.has("Try again"), name.ends_with("failed"), "{name}");
+        if name == "headset-timer-failed" {
+            shows(
+                name,
+                &rig,
+                &[
+                    "SteelSeries Arctis Nova 7 Gen 2 did not confirm the change. Still 30 minutes.",
+                    CONFIRMED,
+                ],
+            );
+        }
+        if name == "headset-off" {
+            shows(
+                name,
+                &rig,
+                &["Values from 14:29. Changes are off while the headset is off."],
+            );
+        }
+        if name == "headset-unplugged" {
+            shows(
+                name,
+                &rig,
+                &["Values from 14:29. Changes are off until the dongle is plugged in."],
+            );
+        }
+    }
+    let rig = page("headset-hyperx-unsaid");
+    assert_eq!(selected(&rig, VOICE, &["Off", "On"]), [""; 0]);
+    assert!(!rig.disabled("Hear your own voice: On"));
+    let rig = page("headset-hyperx");
+    assert_eq!(selected(&rig, VOICE, &["Off", "On"]), ["On"]);
+    assert!(
+        page("headset-logitech-wait").sliders()[0].1,
+        "the slider is off"
+    );
+}
+
+// Decision of the approval: a low word has the warning colour of the Batteries page, `--red-text`.
+#[test]
+fn a_low_word_is_red_and_an_old_one_is_not() {
+    for (theme, red) in [
+        (ThemeMode::Dark, egui::Color32::from_rgb(0xff, 0x5a, 0x50)),
+        (ThemeMode::Light, egui::Color32::from_rgb(0xc6, 0x2d, 0x24)),
+    ] {
+        let ink = |s: HeadsetSnapshot, word: &str| {
+            page_of(s, theme)
+                .painted_texts()
+                .into_iter()
+                .filter(|(t, _, at)| t == word && at.x > 280.0)
+                .map(|(_, ink, _)| ink)
+                .next()
+                .unwrap()
+        };
+        assert_eq!(ink(g733(Level::Low), "Low"), red);
+        assert_eq!(ink(g733(Level::Critical), "Critical"), red);
+        assert_ne!(ink(g733(Level::High), "High"), red);
+        assert_ne!(ink(away(g733(Level::Low), HeadsetState::Off), "Low"), red);
+    }
+}
+
+/// The app at 14:32 with these headsets, on this page.
+fn listed(headsets: Vec<HeadsetSnapshot>) -> Rig {
+    let mut rig = page("headset");
+    rig.use_headsets(HeadsetHub::showing(headsets));
+    rig.show(Screen::Home);
+    rig
+}
+
+/// Another headset of the same list.
+fn numbered(mut s: HeadsetSnapshot, id: u8) -> HeadsetSnapshot {
+    s.peripheral.id = DeviceId::from_bytes([id; 16]);
+    s
+}
+
+#[test]
+fn headsets_are_in_the_sidebar_and_on_home_like_the_other_devices() {
+    let mut rig = listed(vec![
+        numbered(scene("headset"), 1),
+        numbered(scene("headset-logitech-low"), 2),
+        numbered(scene("headset-logitech-charging"), 3),
+        numbered(scene("headset-unplugged"), 4),
+        numbered(scene("headset-noaccess-battery"), 5),
+    ]);
+    // The XM4 and four headsets; the unplugged one is not connected.
+    assert!(rig.has("5 connected \u{b7} 1 not connected"));
+    for row in [
+        "SteelSeries Arctis Nova 7 Gen 2, 80%",
+        "Logitech G733, Low",
+        "Logitech G733, \u{2014}",
+        "Corsair Void Elite Wireless, 62%",
+        "SteelSeries Arctis Nova 7 Gen 2, Dongle unplugged",
+    ] {
+        assert!(rig.has(row), "{row}");
+    }
+    // Every card's small battery has its own name.
+    for battery in [
+        "Battery 72%",
+        "Battery 80%",
+        "Battery: low",
+        "Battery not reported",
+        "Battery 62%",
+    ] {
+        assert_eq!(rig.count(battery), 1, "{battery}");
+    }
+    shows(
+        "home",
+        &rig,
+        &["On", "No access to the dongle", "Dongle unplugged"],
+    );
+    assert!(
+        !painted(&rig).iter().any(|t| t == "Connect"),
+        "nothing to connect"
+    );
+    rig.click("Corsair Void Elite Wireless card");
+    assert_eq!(rig.route(), Route::Device(DeviceId::from_bytes([5; 16])));
+    // One that is not listed any more has no page.
+    rig.use_headsets(HeadsetHub::default());
+    rig.advance_ms(100);
+    assert_eq!(rig.route(), Route::Home);
+}
+
+// Scenes `headset-home-low` and `headset-home-failed`, and what is no entry.
+#[test]
+fn a_low_headset_and_a_failed_change_need_attention() {
+    let nova = "SteelSeries Arctis Nova 7 Gen 2";
+    let not = format!("{nova} did not confirm a change");
+    let entry = |title: &str, sub: &str| vec![title.to_owned(), sub.to_owned()];
+    let rows = |s: HeadsetSnapshot| -> Vec<String> {
+        let shown = painted(&listed(vec![s]));
+        let Some(from) = shown.iter().position(|t| t == "Needs attention") else {
+            assert!(!shown.iter().any(|t| t.contains("is low")));
+            return Vec::new();
+        };
+        // The badge beside Home counts the same rows.
+        assert_eq!(shown[2], "1", "{shown:?}");
+        shown[from + 1..].iter().take(2).cloned().collect()
+    };
+    let read = "Read at 14:32";
+    assert_eq!(
+        rows(scene("headset-logitech-low")),
+        entry("Logitech G733 battery is low", read)
+    );
+    assert_eq!(
+        rows(g733(Level::Critical)),
+        entry("Logitech G733 battery is critical", read)
+    );
+    assert_eq!(
+        rows(charged(self::nova(), percent(15), false)),
+        entry(&format!("{nova} battery is low (15%)"), read)
+    );
+    assert_eq!(
+        rows(scene("headset-side-failed")),
+        entry(&not, "Hear your own voice: still Low")
+    );
+    assert_eq!(
+        rows(scene("headset-timer-failed")),
+        entry(&not, "Turn off when not used: still 30 minutes")
+    );
+    for s in [
+        scene("headset"),
+        charged(self::nova(), percent(16), false),
+        g733(Level::Normal),
+        away(g733(Level::Low), HeadsetState::Off),
+        away(scene("headset-side-failed"), HeadsetState::Unplugged),
+        scene("headset-side-wait"),
+    ] {
+        assert_eq!(rows(s), [""; 0]);
+    }
+    let mut rig = listed(vec![scene("headset-logitech-low")]);
+    let id = the_id(&rig);
+    rig.click_containing("Logitech G733 battery is low");
+    assert_eq!(rig.route(), Route::Device(id));
+}
+
+/// derived-upstream: the frames of docs/headset-id-audit.md, "Frames": 80 %, game 100, chat 60;
+/// sidetone 1; 30 minutes.
+const READ: &str = "dongle 1038 227e
+out 00 b0
+in b0 03 50 03 64 3c 00 00 00 00
+out 00 20
+in 20 07 01 00
+out 00 a0
+in a0 1e 03 00
+";
+/// The question whether it is on, before and after a change.
+const IS_ON: &str = "out 00 b0\nin b0 03 50 03 64 3c 00\n";
+
+/// The page of a headset that is played from `recording`.
+fn played(recording: &str) -> Rig {
+    let mut rig = page("headset");
+    let service =
+        Headsets::replay(recording, [0; 32], Clock::fixed(now()), Arc::new(|| {})).unwrap();
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    rig.use_headsets(HeadsetHub::on(service));
+    rig.go(Route::Device(id));
+    rig
+}
+
+/// Draws frames until the headset answered the change.
+fn answered(rig: &mut Rig, id: DeviceId) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while matches!(
+        rig.core().headsets.ask(id),
+        dc_app::view::headset::Ask::Waiting(_)
+    ) {
+        assert!(std::time::Instant::now() < until, "no answer");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.step();
+    }
+}
+
+fn the_id(rig: &Rig) -> DeviceId {
+    rig.core().headsets.list()[0].peripheral.id
+}
+
+#[test]
+fn a_click_changes_the_headset_and_its_answer_moves_the_choice() {
+    let change = format!("{IS_ON}out 00 39 03\nout 00 09\n{IS_ON}out 00 20\nin 20 07 03 00\n");
+    let mut rig = played(&format!("{READ}{change}"));
+    assert_eq!(selected(&rig, VOICE, &LEVELS), ["Low"]);
+    rig.click("Hear your own voice: High");
+    let id = the_id(&rig);
+    answered(&mut rig, id);
+    assert_eq!(selected(&rig, VOICE, &LEVELS), ["High"]);
+    assert!(!rig.has("Try again"));
+}
+
+// The open point of docs/headset-id-audit.md: a Nova 7 Gen 2 that takes the timer and never says it.
+#[test]
+fn a_timer_whose_read_back_stays_silent_ends_as_not_confirmed() {
+    let change = format!("{IS_ON}out 00 a3 3c\nout 00 09\n{IS_ON}out 00 a0\n");
+    let mut rig = played(&format!("{READ}{change}"));
+    rig.click("Turn off when not used: 60");
+    let id = the_id(&rig);
+    answered(&mut rig, id);
+    assert_eq!(selected(&rig, TIMER, &TIMES), ["30"]);
+    shows(
+        "timer",
+        &rig,
+        &["SteelSeries Arctis Nova 7 Gen 2 did not confirm the change. Still 30 minutes."],
+    );
+}
+
+// A slider asks once, for the value it is let go at. Without a service the request is refused.
+#[test]
+fn a_slider_asks_once_when_it_is_let_go() {
+    let mut rig = page("headset-logitech");
+    let id = the_id(&rig);
+    let held = rig.drag_nth_slider_to_max(0);
+    assert_eq!(
+        rig.core().headsets.ask(id),
+        dc_app::view::headset::Ask::Nothing
+    );
+    rig.release_at(held);
+    let dc_app::view::headset::Ask::Ended(setting, Err(_)) = rig.core().headsets.ask(id) else {
+        panic!("nothing was asked");
+    };
+    assert_eq!(setting, HeadsetSetting::Sidetone(100));
+    shows(
+        "slider",
+        &rig,
+        &[
+            "The device is not connected; connect it and try again.",
+            "30 of 100",
+        ],
+    );
+}
+
+/// Every scene against `tests/snapshots/<scene>_<theme>.png`, and Home with headsets.
+#[cfg(feature = "snapshots")]
+#[test]
+fn every_scene_matches_its_snapshot() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for name in SCENES {
+            // The timer is below the fold of the mock's window.
+            let mut rig = if name.starts_with("headset-timer") {
+                tall(scene(name), mode)
+            } else {
+                page_of(scene(name), mode)
+            };
+            rig.snapshot(&format!("{}_{theme}", name.replace('-', "_")));
+            results.extend(rig.take_snapshot_results());
+        }
+        let mut rig = page_of(scene("headset"), mode);
+        rig.use_headsets(HeadsetHub::showing(vec![
+            numbered(scene("headset"), 1),
+            numbered(scene("headset-logitech-low"), 2),
+            numbered(scene("headset-unplugged"), 3),
+        ]));
+        rig.show(Screen::Home);
+        rig.snapshot(&format!("headset_home_{theme}"));
+        results.extend(rig.take_snapshot_results());
+        for (name, shown) in [
+            ("low", "headset-logitech-low"),
+            ("failed", "headset-side-failed"),
+        ] {
+            let mut rig = page_of(scene(shown), mode);
+            rig.show(Screen::Home);
+            rig.snapshot(&format!("headset_home_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}

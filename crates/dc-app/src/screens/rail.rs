@@ -1,6 +1,6 @@
 //! The rail: the sidebar below 900 pt (design/mock/index.html:450-460, `body[data-rail]`).
 //!
-//! Home with its Needs attention badge, one battery ring with the device's drawing per device
+//! Home with its Needs attention badge, Batteries with its Low badge, one battery ring with the device's drawing per device
 //! (name and status in the hover text and the accessible name, which are the wide row's), a thin
 //! rule between Connected and Not connected, and Add (+) and Settings at the bottom. It draws the
 //! same [`Nav`] as the sidebar, so a device is in the same place in both.
@@ -10,8 +10,8 @@ use egui::{
     pos2, vec2,
 };
 
-use super::sidebar::{add_button, gear_button};
-use crate::paint::svg::{Icon, Svgs};
+use super::sidebar::{PageRow, add_button, gear_button, page_rows};
+use crate::paint::svg::Svgs;
 use crate::route::Route;
 use crate::theme::frame::{
     RAIL_ADD_SIZE, RAIL_BADGE_RIGHT, RAIL_BADGE_TOP, RAIL_NAV_PAD_X, RAIL_RULE_MARGIN_X,
@@ -27,14 +27,12 @@ use crate::view::nav::Nav;
 use crate::widgets::nav_item::{paint_background, rail_item};
 use crate::widgets::{focus, galley, paint_icon, radius, square};
 
-/// Home's name, as in the wide sidebar (design/mock/index.html:795).
-const HOME_NAME: &str = "Home";
 /// The rail badge's height and least width (`body[data-rail] .nav-badge`, :457).
 const BADGE_SIDE: f32 = 18.0;
 /// The rail badge's side padding (:457, `padding: 0 4px`).
 const BADGE_PAD_X: f32 = 4.0;
 
-/// The rail's list: Home, the connected devices, a rule, the rest. Returns the page a click asks
+/// The rail's list: Home, Batteries, the connected devices, a rule, the rest. Returns the page a click asks
 /// for.
 pub(super) fn nav_list(
     ui: &mut Ui,
@@ -58,8 +56,10 @@ pub(super) fn nav_list(
                 })
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                    if home_row(ui, route == Route::Home, nav.badge, svgs, pal).clicked() {
-                        went = Some(Route::Home);
+                    for row in page_rows(nav) {
+                        if page_row(ui, row, route == row.route, svgs, pal).clicked() {
+                            went = Some(row.route);
+                        }
                     }
                     let groups = [
                         ("Connected", &nav.connected),
@@ -102,40 +102,35 @@ fn rule(ui: &mut Ui, title: &str, n: usize, pal: &Palette) {
     );
 }
 
-/// Home: its chip alone, with the badge in the corner (`body[data-rail] .nav-home`, `.nav-badge`).
-fn home_row(
-    ui: &mut Ui,
-    active: bool,
-    attention: usize,
-    svgs: &mut Svgs,
-    pal: &Palette,
-) -> Response {
+/// Home or Batteries: its chip alone, with the badge in the corner (`body[data-rail] .nav-home`,
+/// `.nav-badge`).
+fn page_row(ui: &mut Ui, row: PageRow, active: bool, svgs: &mut Svgs, pal: &Palette) -> Response {
     let height = NAV_HOME_MIN_HEIGHT.max(2.0 * NAV_ITEM_PAD_Y + NAV_HOME_CHIP_SIZE);
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, HOME_NAME));
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, row.name));
     paint_background(ui, rect, pal.accent, active, response.hovered(), pal);
     ui.painter()
         .circle_filled(rect.center(), NAV_HOME_CHIP_SIZE / 2.0, pal.fill);
     paint_icon(
         ui,
         svgs,
-        Icon::Home,
+        row.icon,
         pal.text,
         Rect::from_center_size(rect.center(), square(NAV_CHIP_GLYPH)),
     );
-    if attention > 0 {
-        rail_badge(ui, rect, attention, pal);
+    if row.badge.0 > 0 {
+        rail_badge(ui, rect, row.badge, pal);
     }
     focus::register(&response, crate::theme::size::NAV_ITEM_BORDER_RADIUS);
     response
         .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(HOME_NAME)
+        .on_hover_text(row.name)
 }
 
 /// The badge in the row's top right corner: 18 px, text 10.5 (`position: absolute; top: 2px;
 /// right: 6px`, :457). Its name is the wide badge's.
-fn rail_badge(ui: &mut Ui, row: Rect, count: usize, pal: &Palette) {
+fn rail_badge(ui: &mut Ui, row: Rect, (count, name): (usize, &'static str), pal: &Palette) {
     let text = count.to_string();
     let label = galley(
         ui,
@@ -152,10 +147,10 @@ fn rail_badge(ui: &mut Ui, row: Rect, count: usize, pal: &Palette) {
         ),
         vec2(width, BADGE_SIDE),
     );
-    let response = ui.interact(rect, ui.id().with("dc-rail-badge"), Sense::hover());
+    let response = ui.interact(rect, ui.id().with(("dc-rail-badge", name)), Sense::hover());
     response.widget_info(|| WidgetInfo {
         value: Some(f64::from(u32::try_from(count).unwrap_or(u32::MAX))),
-        ..WidgetInfo::labeled(WidgetType::Label, true, "Needs attention")
+        ..WidgetInfo::labeled(WidgetType::Label, true, name)
     });
     ui.painter()
         .rect_filled(rect, radius(NAV_BADGE_HEIGHT), pal.orange);

@@ -1,7 +1,8 @@
 //! `dcx`, the device-center command-line tool: list paired devices, show a device's state with
-//! the freshness of every value, change a setting and wait for the device to confirm it, watch
+//! the freshness of every value, show the battery of every wireless device, change a setting and wait for the device to confirm it, watch
 //! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
-//! `dcx pair`, which confirms on a terminal and never pairs without one), and do what the app's
+//! `dcx pair`, which confirms on a terminal and never pairs without one), feed the desktop widgets
+//! (`dcx waybar`, `dcx widget`), and do what the app's
 //! global shortcuts do (`dcx shortcut`).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
@@ -27,9 +28,11 @@ mod args_sennheiser;
 mod args_soundcore;
 mod args_vivo;
 mod args_xiaomi;
+mod batteries;
 mod connect;
 mod find;
 mod follow;
+mod headset;
 mod oppo;
 mod pair;
 mod render;
@@ -51,6 +54,8 @@ mod render_vivo;
 mod render_xiaomi;
 mod select;
 mod shortcut;
+mod soundfix;
+mod widget;
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
@@ -149,6 +154,14 @@ fn log_filter(level: LogLevel) -> Targets {
 }
 
 fn run(cli: &Cli) -> Result<u8, Failure> {
+    widget::end_with_input();
+    // The widgets read another `dcx`'s output: no device manager of their own.
+    if let Command::Waybar { plain } = &cli.command {
+        return widget::waybar(*plain);
+    }
+    if let Command::Widget { after } = &cli.command {
+        return widget::widget(after);
+    }
     let record = matches!(cli.command, Command::Record { .. });
     // Refuse before anything starts: no scan, no Bluetooth, nothing paired (rule A4).
     if matches!(cli.command, Command::Pair { .. })
@@ -168,8 +181,18 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
-            "Only `dcx list`, `dcx status` and `dcx watch` can print JSON.",
+            "Only `dcx list`, `dcx status`, `dcx watch` and `dcx batteries` can print JSON.",
         ));
+    }
+    if let Command::Headset { command } = &cli.command {
+        return headset::run(cli, command);
+    }
+    if let Command::Batteries { watch, passive } = &cli.command {
+        return batteries(cli, *watch, *passive);
+    }
+    // The sound system only: no device manager, no Bluetooth.
+    if let Command::Soundfix { command } = &cli.command {
+        return soundfix::run(command, replayed(cli));
     }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
@@ -184,6 +207,11 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         Command::Shortcut { action } => shortcut(&app, cli, action.action()),
+        // Done above, since both work without Bluetooth.
+        Command::Batteries { .. } | Command::Headset { .. } => Ok(0),
+        Command::Waybar { plain } => return widget::waybar(*plain),
+        Command::Widget { after } => return widget::widget(after),
+        Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };
@@ -193,15 +221,76 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
 
 fn has_json(command: &Command) -> bool {
     match command {
-        Command::List | Command::Status { .. } | Command::Watch { .. } => true,
+        Command::List
+        | Command::Status { .. }
+        | Command::Watch { .. }
+        | Command::Batteries { .. } => true,
         Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Shortcut { .. }
-        | Command::Record { .. } => false,
+        | Command::Headset { .. }
+        | Command::Soundfix { .. }
+        | Command::Record { .. }
+        | Command::Waybar { .. }
+        | Command::Widget { .. } => false,
     }
+}
+
+/// The headsets with a USB dongle for `dcx batteries`; none on a system where they are not supported.
+/// With `--passive` no dongle is opened before the app is known to run.
+fn dongles(
+    key: [u8; 32],
+    passive: bool,
+    wake: &std::sync::Arc<app::Wake>,
+) -> Option<batteries::Dongles> {
+    use dc_api::headsets::Headsets;
+    let woken = std::sync::Arc::clone(wake);
+    let repaint: dc_api::Repaint = std::sync::Arc::new(move || woken.notify());
+    let start = if passive {
+        Headsets::start_passive
+    } else {
+        Headsets::start
+    };
+    let headsets = start(key, dc_core::Clock::system(), repaint).ok()?;
+    Some(batteries::Dongles::new(headsets, !passive))
+}
+
+/// `dcx batteries`: our devices and this system's, never this system's beside replayed ones.
+fn batteries(cli: &Cli, watch: bool, passive: bool) -> Result<u8, Failure> {
+    let wake = std::sync::Arc::new(app::Wake::default());
+    let replayed = replayed(cli);
+    let (system, headsets) = if replayed {
+        (dc_api::peripherals::SystemBatteries::none(), None)
+    } else {
+        let key = dc_api::load_or_create_id_key(&app::data_dir()?)
+            .map_err(|e| Failure::new(1, e.to_string()))?;
+        let woken = std::sync::Arc::clone(&wake);
+        let system = dc_api::peripherals::SystemBatteries::start(
+            key,
+            dc_core::Clock::system(),
+            std::sync::Arc::new(move || woken.notify()),
+        );
+        (system, dongles(key, passive, &wake))
+    };
+    let sources = batteries::Sources {
+        own: if passive {
+            batteries::Own::Passive(app::passive(cli, &wake)?)
+        } else {
+            batteries::Own::App(App::start_with(cli, false, std::sync::Arc::clone(&wake)))
+        },
+        system,
+        headsets,
+        replayed,
+        wake,
+    };
+    let result = batteries::run(&sources, watch, cli.json);
+    if let batteries::Own::App(Ok(app)) = sources.own {
+        app.stop();
+    }
+    result
 }
 
 /// `dcx shortcut`: on this computer's sound system, never on a replay's.

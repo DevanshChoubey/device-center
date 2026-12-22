@@ -96,9 +96,29 @@ fn back_capsule_returns_to_device() {
     assert_eq!(title.left(), back.right() + 10.0);
     rig.click(&format!("Back to {}", name(&rig)));
     assert_eq!(rig.route(), Route::Device(rig.device().id));
-    // The device page has no back capsule and no title until it is scrolled.
+    // The device page has no title until it is scrolled; its back capsule goes Home.
     assert_eq!(rig.count("Page title: Sound"), 0);
-    assert!(!rig.has("Back to"));
+    assert_eq!(rig.count(&format!("Back to {}", name(&rig))), 0);
+    assert_eq!(rig.count("Back to Home"), 1);
+}
+
+#[test]
+fn a_device_page_has_a_back_capsule_to_home() {
+    // derived-doc: design/mock/index.html `devBar` (`.back` with "Home" on every device page, asked
+    // for by the owner 2026-12-22, gap G154); `.main-bar` places it as on a sub page, and
+    // `.main-bar:not(:empty) + .content` starts the page at 64 px, scrolled or not.
+    let mut rig = Rig::state("headphones.dark.ambient");
+    let back = rig.rect_of("Back to Home");
+    assert_eq!(back.left(), 272.0 + 20.0);
+    assert_eq!(back.top(), 14.0);
+    assert_eq!(back.height(), 36.0);
+    let (start, _) = rig.screen_probe().expect("the page was drawn");
+    assert_eq!(start.top(), 64.0);
+    rig.scroll(151.0);
+    assert_eq!(rig.rect_of("Back to Home"), back, "it stays when scrolled");
+    rig.click("Back to Home");
+    assert_eq!(rig.route(), Route::Home);
+    assert!(!rig.has("Back to"), "Home has no back capsule");
 }
 
 #[test]
@@ -115,9 +135,9 @@ fn title_capsule_after_150px() {
     rig.scroll(51.0);
     assert_eq!(rig.count(&title), 1, "151 px is past 150");
     let capsule = rig.rect_of(&title);
-    // derived-doc: design/mock/index.html:142, commit 2428585, :147 (12 px from the top of `.main`, 20 px from
-    // its left; the lone capsule is 36 px high in the 40 px bar).
-    assert_eq!(capsule.left(), 272.0 + 20.0);
+    // derived-doc: design/mock/index.html:142, commit 2428585, :147 (12 px from the top of `.main`; the
+    // capsule is 36 px high in the 40 px bar) and `devBar` (after the back capsule, `gap: 10px`).
+    assert_eq!(capsule.left(), rig.rect_of("Back to Home").right() + 10.0);
     assert_eq!(capsule.top(), 14.0);
     assert_eq!(capsule.height(), 36.0);
     rig.scroll(-100.0);
@@ -134,12 +154,16 @@ fn title_capsule_after_150px() {
 fn page_column_is_700_wide_centred_and_padded() {
     // derived-doc: design/mock/index.html:155-156, commit 2428585 (`.content` padding 22px
     // 28px 48px; `.content-inner` max-width 700px, margin 0 auto), in the 868 px `.main`
-    // (1140 - the 272 px column): 868 - 56 = 812, so 56 px spare on each side of the column.
+    // (1140 - the 272 px column): 868 - 56 = 812, so 56 px spare on each side of the column. A page
+    // with no bar starts at the 22 px, a device page below its bar at 64 (`devBar`, gap G154).
+    let home = Rig::state("home.dark");
+    let (start, _) = home.screen_probe().expect("the screen was drawn");
+    assert_eq!(start.top(), 22.0);
     let mut rig = Rig::state("headphones.dark");
     let (start, _) = rig.screen_probe().expect("the screen was drawn");
     assert_eq!(start.left(), 272.0 + 28.0 + 56.0);
     assert_eq!(start.width(), 700.0);
-    assert_eq!(start.top(), 22.0);
+    assert_eq!(start.top(), 64.0);
     // Scrolled to the end, 48 px of padding are left under the content.
     rig.scroll(5000.0);
     let (_, end) = rig.screen_probe().expect("the screen was drawn");
@@ -369,22 +393,30 @@ fn an_intent_from_a_screen_is_applied_after_drawing() {
 // derived-doc: design/mock/index.html:96-98, :795-797, commit 2428585. Layout observed in Google
 // Chrome 142 (Linux) on 2026-11-30, `getBoundingClientRect` in the 1140 x 780 `#window`: Home
 // 99..139, the "Connected" `.nav-label` 139..178, the first device row 178..230, the
-// "Not connected" label 230+ (one device connected here: the XM4's row).
+// "Not connected" label 230+ (one device connected here: the XM4's row). Batteries is under Home
+// since 2026-12-22 (gap G151, approved by the owner): in design/mock/batteries.js scene `bat`,
+// measured the same way in Chromium 159 that day, Home 99..139, Batteries 139..179, "Connected" 179.
 #[test]
 fn sidebar_labels_follow_the_rows_above_them() {
     let rig = Rig::state("headphones.dark");
     let home = rig.rect_of("Home");
     assert_eq!((home.top(), home.bottom()), (99.0, 139.0));
+    let batteries = rig.rect_of("Batteries");
+    assert_eq!((batteries.top(), batteries.bottom()), (139.0, 179.0));
     let connected = rig.rect_of("Connected 1");
-    assert_eq!(connected.top(), 139.0, "Connected starts where Home ends");
+    assert_eq!(
+        connected.top(),
+        179.0,
+        "Connected starts where Batteries ends"
+    );
     // derived-doc: design/mock/index.html:1057, commit 49b3c2b: an empty group is not drawn, so
-    // the Not connected heading of a device whose link was lost starts where Home ends.
+    // the Not connected heading of a device whose link was lost starts where Batteries ends.
     assert!(!rig.has("Not connected"));
     let stale = Rig::state("headphones.dark.stale");
-    let home = stale.rect_of("Home");
+    let batteries = stale.rect_of("Batteries");
     assert_eq!(
         stale.rect_of("Not connected 1").top(),
-        home.bottom(),
-        "the first group starts where Home ends"
+        batteries.bottom(),
+        "the first group starts where Batteries ends"
     );
 }

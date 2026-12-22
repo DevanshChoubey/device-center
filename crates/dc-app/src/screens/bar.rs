@@ -1,7 +1,6 @@
 //! The main bar over the content's top edge: the back pill and the page's title
-//! (design/mock/index.html:845-853).
+//! (design/mock/index.html:845-853, and `devBar` on a device page).
 
-use dc_core::DeviceId;
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
 use super::shell::{device, float_panel};
@@ -19,38 +18,51 @@ use crate::view::device::display_name;
 use crate::view::labels::sub_title;
 use crate::widgets::{focus, galley, galley_ellipsized, paint_icon, square};
 
+/// Where the back capsule of a device page goes.
+const HOME: &str = "Home";
+
 /// What the main bar shows (design/mock/index.html:845-853).
 pub(super) enum Bar {
     /// Nothing: the bar is empty and the content starts at its normal padding.
     Empty,
-    /// A device page scrolled past 150 px: the device's name.
-    Title(String),
-    /// A sub page: the back capsule to the device, and the page's title.
+    /// The back capsule, and the page's title beside it: a sub page goes back to its device; a
+    /// device page goes Home, and has a title (the device's name) once scrolled past 150 px.
     Back {
-        device: DeviceId,
+        to: Route,
         name: String,
-        title: &'static str,
+        title: Option<String>,
     },
+}
+
+/// The bar of a device page (gap G154).
+fn to_home(title: Option<String>) -> Bar {
+    Bar::Back {
+        to: Route::Home,
+        name: HOME.to_owned(),
+        title,
+    }
 }
 
 pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
-        Route::Home | Route::Settings | Route::AddDevice => Bar::Empty,
+        Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => Bar::Empty,
         Route::Device(id) => match device(core, id) {
-            Some(d) if core.scrolled() => Bar::Title(display_name(d)),
-            Some(_) | None => Bar::Empty,
+            Some(d) => to_home(core.scrolled().then(|| display_name(d))),
+            None => core.headsets.get(id).map_or(Bar::Empty, |headset| {
+                to_home(core.scrolled().then(|| crate::view::headset::name(headset)))
+            }),
         },
         Route::Sub(id, page) => device(core, id).map_or(Bar::Empty, |d| Bar::Back {
-            device: id,
+            to: Route::Device(id),
             name: display_name(d),
-            title: sub_title(page),
+            title: Some(sub_title(page).to_owned()),
         }),
     }
 }
 
 /// `.main-bar`: the capsules, left to right, centred on the bar's 40 px. A name or title wider
-/// than the bar is cut with an ellipsis (the full text is on hover): the title keeps at most half
-/// of the bar, the back pill the rest.
+/// than the bar is cut with an ellipsis (the full text is on hover): the title keeps half
+/// of the bar, or all the back pill leaves; the back pill the rest.
 pub(super) fn main_bar(
     ui: &mut Ui,
     rect: Rect,
@@ -58,26 +70,23 @@ pub(super) fn main_bar(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Route> {
-    let mut x = rect.left();
     let centre = rect.center().y;
     match bar {
         Bar::Empty => None,
-        Bar::Title(name) => {
-            title_capsule(ui, pos2(x, centre), name, rect.width(), pal);
-            None
-        }
-        Bar::Back {
-            device,
-            name,
-            title,
-        } => {
+        Bar::Back { to, name, title } => {
             let room = (rect.width() - MAIN_BAR_GAP).max(0.0);
-            let title_max = title_width(ui, title).min(room / 2.0);
-            let back_max = back_width(ui, name).min((room - title_max).max(0.0));
-            let width = back_capsule(ui, pos2(x, centre), name, back_max, svgs, pal);
-            x += width.0 + MAIN_BAR_GAP;
-            title_capsule(ui, pos2(x, centre), title, title_max, pal);
-            width.1.then_some(Route::Device(*device))
+            let back_wants = back_width(ui, name);
+            let title_max = title.as_ref().map_or(0.0, |title| {
+                title_width(ui, title).min((room - back_wants).max(room / 2.0))
+            });
+            let back_max = back_wants.min((room - title_max).max(0.0));
+            let (width, clicked) =
+                back_capsule(ui, pos2(rect.left(), centre), name, back_max, svgs, pal);
+            if let Some(title) = title {
+                let x = rect.left() + width + MAIN_BAR_GAP;
+                title_capsule(ui, pos2(x, centre), title, title_max, pal);
+            }
+            clicked.then_some(*to)
         }
     }
 }
@@ -134,7 +143,7 @@ fn title_capsule(ui: &mut Ui, at: Pos2, text: &str, max_width: f32, pal: &Palett
     width
 }
 
-/// `.back`: the pill with the back chevron and the device's name; its width and whether it was
+/// `.back`: the pill with the back chevron and where it goes; its width and whether it was
 /// clicked.
 fn back_capsule(
     ui: &mut Ui,

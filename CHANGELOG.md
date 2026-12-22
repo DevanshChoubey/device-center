@@ -3,6 +3,45 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Nothing in this section was checked on a real device by us.
+
+### Added
+
+- Gaming headsets with a USB dongle on Linux, in the app and with `dcx headset`: the battery of twelve SteelSeries,
+  Logitech, Corsair and HyperX models, and, where the model allows it, how loud you hear your own voice (sidetone), the
+  power-off timer and the game and chat balance. `docs/devices.md` lists what each model has.
+- The Linux packages install a udev rule that opens exactly these dongles to the logged-in user.
+- Batteries: a page in the app with the battery of every wireless device, not only headphones and earbuds: mice, keyboards,
+  headsets and game controllers, as the system reports them (through UPower, or the kernel's own list without it). Linux
+  only; on Windows and macOS the page lists headphones and earbuds and says so. A device that gives only a word ("Low")
+  shows that word, never a made-up percentage. The sidebar has an entry for it, with the number of low devices.
+- The tray menu lists these devices under "Other devices", with "All batteries" to open the page.
+- The low-battery alerts cover these devices too, with the same switch.
+- `dcx batteries`: the same list in a terminal, with `--json` and `--watch` ([format](docs/json.md#batteries)).
+- `dcx batteries --passive`: never opens a Bluetooth link, for a program that runs all the time beside the app.
+- Desktop widgets for Linux: a KDE Plasma 6 widget, a Waybar module, and a plain line for other bars
+  ([docs/widgets.md](docs/widgets.md)). Not tried in Plasma, Waybar or Polybar yet.
+- Linux: sound correction for Bluetooth headphones and earbuds from a ParametricEQ.txt file you import, in the app and
+  in `dcx soundfix`. This computer does it; it is not a setting of the headphones. Needs PipeWire with WirePlumber 0.5
+  or newer. Not tested on hardware.
+
+### Changed
+
+- The Flatpak may talk to UPower on the system bus, to read these batteries.
+- A device's main page has a back button to Home at its top left.
+
+### Fixed
+
+- Home, with more than one device: every card's small battery has its own name for screen readers.
+- Linux: the tray menu left out the underscores of a device's name.
+- OnePlus, OPPO, realme and DIZO earbuds that connect but do not say which model they are: the battery they send is shown,
+  and the page says why it has no controls. It said "Settings for this model aren't in the app yet; use the `dcx` CLI", which was
+  wrong (seen with a OnePlus Nord Buds 4 on macOS).
+- `dcx --trace-frames` and `dcx record` never print an AirPods packet that may hold microphone sound, only its type and
+  length. Device Center never asks AirPods for that sound.
+
 ## 0.1.18
 
 Nothing in this section was checked on a real device by us. `docs/devices.md` says what each model has.

@@ -206,6 +206,35 @@ fn about_shows_the_firmware_and_not_the_dcx_notice() {
     }
 }
 
+// Issue 207's earbuds send their battery and never say which model they are. The page must not claim that
+// the settings are missing from the app or are in `dcx`: they are here once the model is known (gap
+// G155, copy approved 2026-12-22 by the coordinator, under the owner's delegation).
+#[test]
+fn earbuds_that_do_not_name_their_model_are_not_sent_to_dcx() {
+    let mut rig = Rig::new(
+        "oppo_nord4_no_product_id_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    for (at, line) in [
+        (
+            "14:28:03",
+            "Device Center shows no controls until it knows the model.",
+        ),
+        (
+            "14:28:20",
+            "The earbuds did not say which model they are, so Device Center shows no controls",
+        ),
+    ] {
+        rig.at(at);
+        rig.show(Screen::Device);
+        let texts = painted(&rig);
+        assert!(!rig.has(NOTICE), "{at}");
+        assert!(texts.iter().any(|t| t == line), "{at}: {texts:?}");
+        assert_eq!(texts.iter().filter(|t| *t == "70").count(), 2, "{texts:?}");
+    }
+}
+
 /// The footnote of a model no owner has confirmed (design/mock/index.html `pageOppoMore`,
 /// readOnly "unconfirmed", scene `oppo-unconf`; approved by the owner on 2026-12-17, G125).
 fn unconfirmed_note(model: &str, brand: &str) -> String {

@@ -64,6 +64,8 @@ pub const HERO_NAME: TextSpec = spec(36.0, 700, -0.03, Some(1.05));
 pub const HERO_MODEL: TextSpec = spec(14.0, 400, 0.0, None);
 /// `.batt-num`: design/mock/index.html:230.
 pub const BATT_NUM: TextSpec = spec(40.0, 300, -0.04, Some(1.0));
+/// `.batt-num` of a level that is a word: `font-size:26px` (design/mock/index.html `batteries()`).
+pub const BATT_WORD: TextSpec = spec(26.0, 300, -0.04, Some(1.0));
 /// `.batt-num small`: design/mock/index.html:231.
 pub const BATT_NUM_UNIT: TextSpec = spec(17.0, 500, 0.0, None);
 /// `.batt-label`: design/mock/index.html:239.

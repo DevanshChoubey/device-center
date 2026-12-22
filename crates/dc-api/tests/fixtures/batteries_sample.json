@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "devices": [
+    {
+      "id": "11111111111111111111111111111111", "name": "Studio Buds", "kind": "earbuds", "source": "bluetooth",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "left", "reading": { "state": "live", "at_ms": 1797900060000, "value": { "percent": 80, "charging": false } } },
+        { "part": "right", "reading": { "state": "live", "at_ms": 1797900060000, "value": { "percent": 75, "charging": false } } },
+        { "part": "case", "reading": { "state": "error", "error": "not-reported", "message": "the device did not report this part" } }
+      ],
+      "noise": { "state": "live", "at_ms": 1797900060000, "value": "noise-cancelling" }
+    },
+    {
+      "id": "21212121212121212121212121212121", "name": "Desk Mouse", "kind": "mouse", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "percent": 62, "charging": false } } }
+      ]
+    },
+    {
+      "id": "22222222222222222222222222222222", "name": "Desk Keyboard", "kind": "keyboard", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "level": "low" } } }
+      ]
+    },
+    {
+      "id": "23232323232323232323232323232323", "name": "Sofa Controller", "kind": "game-controller", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "percent": 35, "charging": true } } }
+      ]
+    },
+    {
+      "id": "24242424242424242424242424242424", "name": "Drawing Pen", "kind": "stylus", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "error", "error": "not-reported", "message": "the device did not report this part" } }
+      ]
+    },
+    {
+      "id": "25252525252525252525252525252525", "name": "Travel Mouse", "kind": "mouse", "source": "system",
+      "link": { "state": "not-connected", "at_ms": 1797900045000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "stale", "at_ms": 1797900045000, "value": { "percent": 48, "charging": false } } }
+      ]
+    },
+    {
+      "id": "26262626262626262626262626262626", "name": "Game Headset", "kind": "headset", "source": "headset-dongle",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "percent": 90, "charging": false } } }
+      ]
+    }
+  ],
+  "system": { "state": "listed" }
+}

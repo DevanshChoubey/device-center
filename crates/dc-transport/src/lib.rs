@@ -19,6 +19,7 @@ mod bluez_scan;
 #[cfg(feature = "fake")]
 mod fake_radio;
 mod fixture;
+pub mod hid;
 pub mod iobluetooth;
 mod link;
 mod listing;

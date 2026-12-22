@@ -726,6 +726,7 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             | SubPage::GalaxyControls
             | SubPage::GalaxyEar
             | SubPage::Microphone
+            | SubPage::SoundCorrection
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch => continue,

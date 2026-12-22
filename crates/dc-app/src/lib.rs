@@ -13,6 +13,7 @@ pub mod core;
 pub mod desktop;
 pub mod finds;
 pub mod forgets;
+pub mod headsets;
 pub mod link_requests;
 pub mod logging;
 pub mod paint;
@@ -30,6 +31,7 @@ pub mod widgets;
 pub mod window;
 pub mod writes;
 
+use crate::headsets::HeadsetHub;
 use std::ops::{Deref, DerefMut};
 use std::time::Instant;
 
@@ -51,6 +53,7 @@ use crate::theme::tokens::{Material, ThemeMode, palette};
 use crate::window::Chrome;
 use dc_api::desktop::shortcuts::MainKeys;
 use dc_api::desktop::tray::MainTray;
+use dc_api::peripherals::SystemBatteries;
 
 /// The core a window draws: its own (tests), or the app's, lent for the window's life.
 enum CoreSlot<'a> {
@@ -486,9 +489,12 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
                 let mics = key.and_then(|k| dc_api::desktop::mic::for_this_system(ids(k)));
                 let codecs = key.and_then(|k| dc_api::desktop::codec::for_this_system(ids(k)));
                 let outputs = key.and_then(|k| dc_api::desktop::output::for_this_system(ids(k)));
+                let soundfix =
+                    key.and_then(|k| dc_api::desktop::soundfix::service::for_this_system(ids(k)));
                 Backends::system(login, tray, mics, codecs)
                     .with_shortcuts(dc_api::desktop::shortcuts::for_this_system(proxy))
                     .with_outputs(outputs)
+                    .with_soundfix(soundfix)
             },
             wake,
         ),
@@ -498,18 +504,27 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
     (hub, host, keys)
 }
 
+/// The other wireless devices the system lists, read on a thread of their own (the key file too). A
+/// replay runs beside the app and lists none.
+fn system_batteries(args: &Args, clock: Clock, waker: &Waker) -> SystemBatteries {
+    if args.is_replay() {
+        return SystemBatteries::none();
+    }
+    SystemBatteries::start_keyed(id_key, clock, waker.repaint())
+}
+
 /// The key the device manager names devices with, so the headset microphones, the headset codecs
 /// and the default output carry the same ids. Without it (no data directory) there are none: the
-/// Microphone page and the codec say they are not available, and a shortcut press finds its
-/// target unclear. Runs on the
-/// desktop thread: it reads the key file.
+/// Microphone page and the codec say they are not available, a shortcut press finds its target
+/// unclear, and no headset with a dongle is listed. Runs on the threads of the desktop and of the
+/// headsets: it reads the key file.
 fn id_key() -> Option<[u8; 32]> {
     let key = boot::system_data_dir()
         .and_then(|dir| dc_api::load_or_create_id_key(&dir).map_err(|e| e.to_string()));
     match key {
         Ok(key) => Some(key),
         Err(error) => {
-            tracing::warn!(%error, "the headset microphone, codec and default output are not available");
+            tracing::warn!(%error, "the headset microphone, codec, default output and dongles are not available");
             None
         }
     }
@@ -571,11 +586,17 @@ pub fn run(args: &Args) -> eframe::Result {
     // guessing.
     let tz = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
     let (hub, mut tray_host, mut keys_host) = system_desktop(args, &waker);
+    let clock_of_headsets = clock.clone();
+    let batteries = system_batteries(args, clock.clone(), &waker);
     let mut core = AppCore::new(boot, clock, tz)
+        .with_batteries(batteries)
         .with_prefs(stored, dir)
         .with_kept_last(kept)
         .with_bluetooth(bluetooth_settings::Detection::start())
         .with_desktop(hub);
+    if !args.is_replay() {
+        core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
+    }
     let in_tray = args.tray && stored.tray && !args.is_replay();
     let mode = CloseMode::for_this_system();
     // Linux starts in the tray with no window; Windows and macOS need the window's event loop

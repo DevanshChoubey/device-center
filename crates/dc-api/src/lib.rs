@@ -43,7 +43,8 @@ pub mod desktop {
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
     pub use dc_desktop::{
-        DesktopError, codec, login, mic, notify, output, player, sandbox, service, shortcuts, tray,
+        DesktopError, codec, login, mic, notify, output, player, sandbox, service, shortcuts,
+        soundfix, tray,
     };
 
     pub mod press;
@@ -70,16 +71,20 @@ mod galaxy_snapshot;
 mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
+pub mod headsets;
 mod hosts;
 pub mod huawei;
 pub mod jabra;
 pub mod jbl;
 pub mod json;
 mod manager;
+pub mod noise;
 pub mod nothing;
 pub mod oppo;
 mod pairing;
+pub mod passive;
 pub mod pause;
+pub mod peripherals;
 pub mod pixel;
 mod pixel_snapshot;
 mod refused;

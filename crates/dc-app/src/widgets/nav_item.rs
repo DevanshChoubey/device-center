@@ -160,7 +160,9 @@ pub fn nav_item(
     let (bold, plain) = item.sub.parts();
     let tail_ink = match &item.sub {
         NavSub::Warn(_) => pal.orange_text,
-        NavSub::Status { .. } | NavSub::Seen(_) | NavSub::Reading { .. } => pal.text_2a,
+        NavSub::Status { .. } | NavSub::Battery(_) | NavSub::Seen(_) | NavSub::Reading { .. } => {
+            pal.text_2a
+        }
     };
     // The charge is being read: a block in the lead's place (`sk(24, 9, 4)`, :915).
     let reading = matches!(item.sub, NavSub::Reading { .. });

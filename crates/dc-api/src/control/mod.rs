@@ -38,6 +38,10 @@ pub use client::Client;
 #[cfg(windows)]
 pub use pipe::{Listener, claim};
 #[cfg(unix)]
+pub(crate) use place::base;
+#[cfg(target_os = "linux")]
+pub(crate) use place::{DIR, SOCKET};
+#[cfg(unix)]
 pub use place::{Listener, claim, claim_in};
 
 /// Asks the app to bring its window to the front. The app sends on the channel once the window is

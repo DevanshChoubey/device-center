@@ -44,7 +44,8 @@ fn last_menu(commands: &[Command]) -> Option<Vec<TrayItem>> {
         | Command::Mic(_)
         | Command::Codec(_)
         | Command::Shortcuts(_)
-        | Command::Output { .. } => None,
+        | Command::Output { .. }
+        | Command::SoundFix(_) => None,
     })
 }
 
@@ -357,7 +358,8 @@ fn the_tray_mutes_the_microphone_once_the_sound_system_confirms() {
             | Command::SetLogin(_)
             | Command::Players(_)
             | Command::Shortcuts(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .unwrap();
     let menu = last_menu(&commands).unwrap();
@@ -444,6 +446,84 @@ fn the_tray_opens_settings_and_a_device_page() {
         Event::TrayEvent(TrayEvent::Action(action("Studio Cans \u{b7} 72%"))),
     );
     assert_eq!(rig.route(), Route::Device(rig.device().id));
+}
+
+// derived-doc: design/mock/batteries.js `menu`, scenes `menu-bat`, `menu-bat-low`, `menu-bat-many`,
+// `menu-bat-unknown`, `menu-bat-silent`, `menu-bat-none` (approved by the coordinator 2026-12-22).
+#[test]
+fn the_other_devices_lines_say_what_the_mock_says() {
+    use rig::batteries::{now, state};
+    let lines = |id: &str| -> Vec<String> {
+        dc_app::view::batteries::menu_lines(&state(id).others, &now())
+            .into_iter()
+            .map(|(_, line)| line)
+            .collect()
+    };
+    let (pad, game) = ("Sofa Controller: 35%, charging", "Game Headset: 90%");
+    let keys = "Desk Keyboard: Normal";
+    assert_eq!(lines("bat"), ["Desk Mouse: 62%", keys, pad, game]);
+    assert_eq!(
+        lines("bat-low"),
+        ["Desk Mouse: 9%", "Desk Keyboard: Low", pad, game]
+    );
+    assert_eq!(
+        lines("bat-many"),
+        ["Travel Mouse: 12%", "Desk Mouse: 62%", keys, pad, game]
+    );
+    assert_eq!(
+        lines("bat-unknown"),
+        ["Drawing Pen: \u{2014}", "Desk Keyboard: \u{2014}"]
+    );
+    // Rule A2: the last known values are not shown as current.
+    assert_eq!(
+        lines("bat-silent"),
+        ["Desk Mouse: \u{2014}", "Desk Keyboard: \u{2014}"]
+    );
+    assert_eq!(lines("bat-stale"), ["Desk Mouse: 62%"]);
+    for id in ["bat-none", "bat-reading", "bat-missing", "bat-os"] {
+        assert_eq!(lines(id), Vec::<String>::new(), "{id}");
+    }
+}
+
+// A menu that is sent again closes while it is open, so it is sent only for something new to see.
+#[test]
+fn the_menu_lists_the_other_devices_and_is_sent_only_when_they_change() {
+    use dc_api::peripherals::SystemStatus;
+    use dc_core::{Freshness, Reading};
+    use rig::batteries::{at, mouse, pct, system};
+    let mut rig = Rig::state("home.dark");
+    let remote = rig.mock_desktop();
+    let first = last_menu(&remote.commands()).unwrap();
+    assert!(!labels(&first).contains(&"Other devices".to_owned()));
+
+    rig.use_batteries(system(SystemStatus::Listed, vec![mouse(pct(62))]));
+    let menu = last_menu(&remote.commands()).expect("a device to list");
+    let section = ["Other devices", "Desk Mouse: 62%", "All batteries"];
+    assert!(labels(&menu).windows(3).any(|w| w == section), "{menu:?}");
+
+    // The same level, read again a minute later, and the clock moving on.
+    let mut again = mouse(pct(62));
+    if let Reading::Value { freshness, .. } = &mut again.batteries[0].reading {
+        *freshness = Freshness::Snapshot {
+            read_at: at("14:32"),
+        };
+    }
+    rig.use_batteries(system(SystemStatus::Listed, vec![again]));
+    assert_eq!(last_menu(&remote.commands()), None, "nothing new to see");
+
+    rig.use_batteries(system(SystemStatus::Listed, vec![mouse(pct(61))]));
+    let menu = last_menu(&remote.commands()).expect("a new level");
+    assert!(labels(&menu).contains(&"Desk Mouse: 61%".to_owned()));
+
+    let all = menu
+        .iter()
+        .find_map(|i| match i {
+            TrayItem::Action { label, action, .. } if label == "All batteries" => Some(*action),
+            TrayItem::Action { .. } | TrayItem::Choice { .. } | TrayItem::Separator => None,
+        })
+        .unwrap();
+    rig.desktop_says(&remote, Event::TrayEvent(TrayEvent::Action(all)));
+    assert_eq!(rig.route(), Route::Batteries);
 }
 
 // ---- Windows and macOS: the window hides in the tray (its event loop runs the tray) ----

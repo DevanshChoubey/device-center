@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use dc_api::control::Client;
 use dc_api::frames::{FrameRecord, FrameSink, RecordedFrom, recording_line};
+use dc_api::passive::{Passive, Starter};
 #[cfg(feature = "replay")]
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{
@@ -97,7 +98,11 @@ impl App {
     /// Starts the manager on the fixtures given with `--replay`, or on the system's Bluetooth
     /// stack, and waits for the first listing of paired devices.
     pub(crate) fn start(cli: &Cli, record: bool) -> Result<Self, Failure> {
-        let wake = Arc::new(Wake::default());
+        Self::start_with(cli, record, Arc::new(Wake::default()))
+    }
+
+    /// [`App::start`], waking `wake`.
+    pub(crate) fn start_with(cli: &Cli, record: bool, wake: Arc<Wake>) -> Result<Self, Failure> {
         let repaint_wake = Arc::clone(&wake);
         let repaint: Repaint = Arc::new(move || repaint_wake.notify());
         let clock = Clock::system();
@@ -125,7 +130,7 @@ impl App {
                 std::io::stderr().lock(),
                 "Frame tracing is on: every raw frame to and from a device is printed to stderr, \
                  tagged with the device's short id. Frames can contain personal data; check them \
-                 before sharing."
+                 before sharing. Microphone sound from AirPods is never printed."
             );
         }
         #[cfg(feature = "replay")]
@@ -233,6 +238,32 @@ impl App {
     }
 }
 
+/// Our devices for `dcx batteries --passive`: the running app's, or listed without opening any.
+/// With `--replay`, the replayed devices and no app.
+pub(crate) fn passive(cli: &Cli, wake: &Arc<Wake>) -> Result<Passive, Failure> {
+    let key = load_or_create_id_key(&data_dir()?).map_err(|e| Failure::new(1, e.to_string()))?;
+    let woken = Arc::clone(wake);
+    let repaint: Repaint = Arc::new(move || woken.notify());
+    #[cfg(feature = "replay")]
+    if !cli.replay.is_empty() {
+        let (transport, _) = replayed(&cli.replay)?;
+        let start: Starter = Box::new(move |config, repaint| {
+            DeviceManager::start(
+                Arc::clone(&transport) as _,
+                Clock::system(),
+                repaint,
+                config,
+            )
+        });
+        return Passive::without_app(key, start, repaint).map_err(|e| start_failure(&e));
+    }
+    #[cfg(not(feature = "replay"))]
+    let _ = cli;
+    let start: Starter =
+        Box::new(|config, repaint| DeviceManager::start_system(Clock::system(), repaint, config));
+    Passive::start(key, start, repaint).map_err(|e| start_failure(&e))
+}
+
 fn listing_failure(e: &ApiError) -> Failure {
     Failure::new(1, format!("Cannot list paired Bluetooth devices: {e}"))
 }
@@ -251,8 +282,16 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Watch { .. }
+        | Command::Batteries { .. }
         | Command::Shortcut { .. } => true,
-        Command::Scan { .. } | Command::Pair { .. } | Command::Record { .. } => false,
+        // The app does not run the headsets with a dongle.
+        Command::Scan { .. }
+        | Command::Pair { .. }
+        | Command::Headset { .. }
+        | Command::Soundfix { .. }
+        | Command::Record { .. }
+        | Command::Waybar { .. }
+        | Command::Widget { .. } => false,
     };
     answers && !cli.trace_frames
 }
@@ -266,7 +305,7 @@ fn frame_sink(
         return None;
     }
     // A recording gets masked frames (and so does tracing during a recording); tracing alone
-    // shows them as they are.
+    // shows them as they are, but never the microphone's sound.
     let make = if record.is_some() {
         FrameSink::masked
     } else {

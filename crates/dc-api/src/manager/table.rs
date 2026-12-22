@@ -240,8 +240,8 @@ fn upsert(
         renamed
     });
     // No session reads this kind (not recognised, not identified yet, a Soundcore model turned
-    // off): the link follows the OS.
-    let Some(session) = entry.kind.session() else {
+    // off), or none may start here: the link follows the OS.
+    let Some(session) = entry.kind.session().filter(|_| !shared.config.passive) else {
         return follow_os_link(entry, device.connected, now);
     };
     if entry.refused.is_some() {

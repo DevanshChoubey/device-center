@@ -5,11 +5,13 @@
 //! earlier snapshot than the one it was handed.
 
 pub mod add;
+pub mod batteries;
 pub mod brands;
 pub mod connection;
 pub mod device;
 pub mod galaxy;
 pub mod headphones;
+pub mod headset;
 pub mod home;
 pub mod kit;
 pub mod labels;
@@ -19,6 +21,7 @@ pub mod nav;
 pub mod oppo;
 pub mod skeleton;
 pub mod sony_touch;
+pub mod soundfix;
 pub mod sub;
 pub mod time;
 pub mod tray;

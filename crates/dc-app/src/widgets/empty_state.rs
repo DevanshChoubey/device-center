@@ -4,10 +4,11 @@
 use egui::text::LayoutJob;
 use egui::{Align, Rect, Response, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
+use super::button::{BtnKind, btn_sized};
 use super::group::group;
-use super::{paint_icon, square};
+use super::{galley, paint_icon, square};
 use crate::paint::svg::{Icon, Svgs};
-use crate::theme::text::{self, DIALOG_BODY, TextSpec};
+use crate::theme::text::{self, BTN, DIALOG_BODY, TextSpec};
 use crate::theme::tokens::Palette;
 
 /// `.empty` padding: top, sides, bottom (:387).
@@ -47,6 +48,50 @@ pub fn empty_state(
     extra: Option<&str>,
     pal: &Palette,
 ) -> Response {
+    empty_state_with(ui, svgs, icon, title, text, extra, pal, |_| {})
+}
+
+/// The margin over the buttons of an empty state (`.flow-actions`, :442).
+const ACTIONS_MARGIN_TOP: f32 = 18.0;
+/// Their height and side padding (`.flow-actions .btn`, :443).
+const ACTION: (f32, f32) = (38.0, 22.0);
+
+/// An empty state with one primary button under its text (`.flow-actions`). True when it was
+/// clicked.
+pub fn empty_state_action(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    (icon, title, text): (Icon, &str, &str),
+    action: &str,
+    pal: &Palette,
+) -> bool {
+    let mut clicked = false;
+    empty_state_with(ui, svgs, icon, title, text, None, pal, |ui| {
+        ui.add_space(ACTIONS_MARGIN_TOP);
+        let label = galley(ui, action, BTN, pal.on_accent, f32::INFINITY);
+        let size = vec2(label.size().x + 2.0 * ACTION.1, ACTION.0);
+        ui.horizontal(|ui| {
+            ui.add_space((ui.available_width() - size.x) / 2.0);
+            clicked = btn_sized(ui, action, BtnKind::Primary, size, true, pal).clicked();
+        });
+    });
+    clicked
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts of one empty state, given by the two functions above"
+)]
+fn empty_state_with(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    icon: Icon,
+    title: &str,
+    text: &str,
+    extra: Option<&str>,
+    pal: &Palette,
+    actions: impl FnOnce(&mut Ui),
+) -> Response {
     group(ui, pal, |ui| {
         let (top, side, bottom) = PAD;
         let width = ui.available_width();
@@ -76,6 +121,7 @@ pub fn empty_state(
             ui.add_space(EXTRA_MARGIN_TOP);
             centred(ui, extra, EXTRA, pal.text_3a, inner, 0.0);
         }
+        actions(ui);
         ui.add_space(bottom);
     })
 }

@@ -17,7 +17,7 @@ use crate::core::AppCore;
 use crate::link_requests::LinkRequest;
 use crate::paint::gradient::Radial;
 use crate::paint::spinner::spinner;
-use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
+use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::{Route, SubPage};
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{
@@ -26,8 +26,8 @@ use crate::theme::size::{
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME, STATUS_LINE};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    Scope, art_of, batteries as battery_views, can_write, display_name, fresh_line, link_view,
-    model_label, settings_notice,
+    BatteryView, FreshLine, Scope, art_of, batteries as battery_views, can_write, display_name,
+    fresh_line, link_view, model_label, settings_notice,
 };
 use crate::view::headphones::{
     DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, about_more_rows, footnote as footnote_text,
@@ -127,9 +127,10 @@ pub fn show(
         }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
+            let go = super::soundfix::more_group(ui, core, device, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             footnote(ui, device, pal);
-            return open.or(forget);
+            return open.or(go).or(forget);
         }
         let intent = listening(ui, core, device, &now, svgs, pal);
         let go = more(ui, core, device, &now, svgs, pal);
@@ -144,8 +145,21 @@ pub fn show(
     .inner
 }
 
-/// The hero: the art, the name, the model, the freshness capsule and the batteries on a card
-/// tinted with the device's tone (:210-235).
+/// What the hero shows.
+pub(super) struct Hero<'a> {
+    pub(super) name: &'a str,
+    /// The line under the name.
+    pub(super) model: &'a str,
+    pub(super) fresh: &'a FreshLine,
+    pub(super) batteries: &'a [BatteryView],
+    /// Which batteries are still being read.
+    pub(super) loading: &'a [bool],
+    pub(super) art: Art,
+    pub(super) tone: Color32,
+    /// Its values are not current: the art is dim.
+    pub(super) off: bool,
+}
+
 fn hero(
     ui: &mut Ui,
     core: &AppCore,
@@ -154,9 +168,24 @@ fn hero(
     svgs: &mut Svgs,
     pal: &Palette,
 ) {
+    let hero = Hero {
+        name: &display_name(device),
+        model: &model_label(device),
+        fresh: &fresh_line(&link_view(device), now, false),
+        batteries: &battery_views(device),
+        loading: &battery_loading(device, now),
+        art: art_of(device),
+        tone: hero_tone(core.devices(), device),
+        off: hero_is_off(device),
+    };
+    hero_card(ui, &hero, svgs, pal);
+}
+
+/// The hero: the art, the name, the model, the freshness capsule and the batteries on a card
+/// tinted with the device's tone (:210-235).
+pub(super) fn hero_card(ui: &mut Ui, hero: &Hero<'_>, svgs: &mut Svgs, pal: &Palette) {
     ui.add_space(HERO_MARGIN_TOP);
-    let off = hero_is_off(device);
-    let tone = hero_tone(core.devices(), device);
+    let (off, tone) = (hero.off, hero.tone);
     let outer_min = ui.cursor().min;
     let width = ui.available_width();
     let (pad_top, pad_x, pad_bottom) = HERO_PAD;
@@ -175,7 +204,7 @@ fn hero(
             ))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    hero_text(&mut text, device, now, svgs, pal);
+    hero_text(&mut text, hero, svgs, pal);
     let text_height = text.min_rect().height();
 
     let content_height = text_height.max(HERO_ART_SIZE);
@@ -211,7 +240,7 @@ fn hero(
     let style = ArtStyle::Stage {
         drop_shadow: HERO_ART_SHADOW,
     };
-    let texture = svgs.art(ui.ctx(), art_of(device), style, ink, card, HERO_ART_SIZE);
+    let texture = svgs.art(ui.ctx(), hero.art, style, ink, card, HERO_ART_SIZE);
     let tint = if off {
         faded(Color32::WHITE, HERO_ART_OFF_OPACITY)
     } else {
@@ -227,35 +256,23 @@ fn hero(
 }
 
 /// The text column of the hero: the name, the model, the freshness capsule and the batteries.
-fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, pal: &Palette) {
+fn hero_text(ui: &mut Ui, hero: &Hero<'_>, svgs: &mut Svgs, pal: &Palette) {
     let text_width = ui.available_width();
-    let name = galley(&*ui, &display_name(device), HERO_NAME, pal.text, text_width);
+    let name = galley(&*ui, hero.name, HERO_NAME, pal.text, text_width);
     let (name_rect, name_response) = ui.allocate_exact_size(name.size(), Sense::hover());
     name_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, name.text()));
-    let lift = half_leading_lift(&*ui, &display_name(device), HERO_NAME, &name);
+    let lift = half_leading_lift(&*ui, hero.name, HERO_NAME, &name);
     ui.painter()
         .galley(name_rect.min - vec2(0.0, lift), name, pal.text);
     ui.add_space(HERO_ROW_GAP + HERO_MODEL_MARGIN_TOP);
-    let model = galley(
-        &*ui,
-        &model_label(device),
-        HERO_MODEL,
-        pal.text_2a,
-        text_width,
-    );
+    let model = galley(&*ui, hero.model, HERO_MODEL, pal.text_2a, text_width);
     let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
     model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
     ui.painter().galley(model_rect.min, model, pal.text_2a);
     ui.add_space(HERO_ROW_GAP);
-    fresh(ui, &fresh_line(&link_view(device), now, false), true, pal);
+    fresh(ui, hero.fresh, true, pal);
     ui.add_space(HERO_ROW_GAP);
-    batteries_with(
-        ui,
-        &battery_views(device),
-        &battery_loading(device, now),
-        svgs,
-        pal,
-    );
+    batteries_with(ui, hero.batteries, hero.loading, svgs, pal);
 }
 
 /// The hero's background: the tone's 14% over the card, two radial glows and a border
@@ -419,7 +436,17 @@ fn more(
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
+        // Sound correction stands before Microphone, else before About, the last row (mock
+        // `fRows`).
+        let before = if rows.iter().any(|r| r.page == SubPage::Microphone) {
+            SubPage::Microphone
+        } else {
+            SubPage::About
+        };
         for more_row in &rows {
+            if more_row.page == before {
+                go = super::soundfix::more_row(ui, core, device, svgs, pal).or(go.take());
+            }
             let (icon, color, title) = match more_row.page {
                 SubPage::Sound | SubPage::GalaxySound => (Icon::Sound, SOUND_COLOR, "Sound"),
                 SubPage::Controls | SubPage::GalaxyControls => {
@@ -436,6 +463,8 @@ fn more(
                 SubPage::GalaxyEar => (Icon::Ear, GALAXY_AMBIENT_COLOR, "Ear Detection"),
                 SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
+                // Never in these lists: `screens::soundfix::more_row` draws that row below.
+                SubPage::SoundCorrection => continue,
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
                 SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
@@ -454,6 +483,7 @@ fn more(
                 | SubPage::GalaxyAmbient
                 | SubPage::GalaxyControls
                 | SubPage::GalaxyEar
+                | SubPage::SoundCorrection
                 | SubPage::SonyTouch
                 | SubPage::OppoTouch => more_row.sub.as_deref(),
             };

@@ -119,9 +119,140 @@ fn no_devices_offers_add_device() {
     assert_eq!(*h.state(), Some(PopClick::AddDevice));
 }
 
+/// The popover of the state `id` of the Batteries mock, with that state's own devices.
+fn with_others(id: &str) -> dc_app::view::tray::Popover {
+    let state = rig::batteries::state(id);
+    dc_app::view::tray::popover(&state.own, &rig::batteries::now(), |_| None)
+        .with_others(state.tray())
+}
+
+// derived-doc: design/mock/batteries.js `tray`, state by state (approved 2026-12-22): connected
+// devices only, the low ones first, five at most, and a line when the list is not all there.
+#[test]
+fn the_other_devices_are_listed_low_ones_first() {
+    let lines = |id: &str| {
+        with_others(id).others.map(|o| {
+            let names: Vec<String> = o.rows.iter().map(|r| r.name.clone()).collect();
+            (names.join(", "), o.more, o.note.map_or("", |(n, _)| n))
+        })
+    };
+    let some = |names: &str, more, note| Some((names.to_owned(), more, note));
+    let four = "Desk Mouse, Desk Keyboard, Sofa Controller, Game Headset";
+    assert_eq!(lines("bat"), some(four, 0, ""));
+    assert_eq!(lines("bat-low"), some(four, 0, ""));
+    assert_eq!(
+        lines("bat-many"),
+        some(
+            "Travel Mouse, Desk Mouse, Desk Keyboard, Sofa Controller, Game Headset",
+            2,
+            ""
+        )
+    );
+    assert_eq!(lines("bat-stale"), some("Desk Mouse", 0, ""));
+    assert_eq!(
+        lines("bat-reading"),
+        some("", 0, "Looking for other devices\u{2026}")
+    );
+    assert_eq!(
+        lines("bat-missing"),
+        some("", 0, "Other batteries cannot be read")
+    );
+    assert_eq!(
+        lines("bat-silent"),
+        some("", 0, "Other batteries are not current")
+    );
+    assert_eq!(
+        lines("bat-partly"),
+        some("Desk Mouse, Desk Keyboard", 0, "")
+    );
+    assert_eq!(lines("bat-none"), None);
+    assert_eq!(lines("bat-os"), None);
+}
+
+#[test]
+fn the_other_devices_lead_to_the_batteries_page() {
+    let pal = palette(ThemeMode::Dark, Material::Solid);
+    let mut svgs = dc_app::paint::svg::Svgs::default();
+    let pop = with_others("bat-many");
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(360.0, 620.0))
+        .build_ui_state(
+            move |ui, click: &mut Option<PopClick>| {
+                *click = popover(ui, &pop, true, &mut svgs, &pal).or(*click);
+            },
+            None,
+        );
+    dc_app::theme::fonts::install(&h.ctx);
+    h.run();
+    for label in ["All batteries", "2 more"] {
+        *h.state_mut() = None;
+        h.get_by_label(label).click();
+        h.run();
+        assert_eq!(*h.state(), Some(PopClick::Batteries), "{label}");
+    }
+    // The headset on a dongle has a page of its own; a mouse has none, so a click on it does nothing.
+    let id = rig::batteries::state("bat-many").others;
+    let id = id
+        .iter()
+        .find(|p| p.name.as_deref() == Some("Game Headset"));
+    for (label, asks) in [
+        ("Game Headset", id.map(|p| PopClick::Page(p.id))),
+        ("Desk Mouse", None),
+    ] {
+        *h.state_mut() = None;
+        h.get_by_label(label).click();
+        h.run();
+        assert_eq!(*h.state(), asks, "{label}");
+    }
+    assert!(h.query_by_label("Battery 12%").is_some());
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
+
+    /// A state of the Batteries mock that changes the popover.
+    fn others(id: &str) {
+        let pop = with_others(id);
+        let name = id.replace("bat", "tray_popover_others").replace('-', "_");
+        rig::snapshot_screen(&name, 520.0, |ui, svgs, pal| {
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                popover(ui, &pop, true, svgs, pal);
+            });
+        });
+    }
+
+    #[test]
+    fn tray_popover_others() {
+        others("bat");
+    }
+
+    #[test]
+    fn tray_popover_others_low() {
+        others("bat-low");
+    }
+
+    #[test]
+    fn tray_popover_others_many() {
+        others("bat-many");
+    }
+
+    #[test]
+    fn tray_popover_others_reading() {
+        others("bat-reading");
+    }
+
+    #[test]
+    fn tray_popover_others_missing() {
+        others("bat-missing");
+    }
+
+    #[test]
+    fn tray_popover_others_silent() {
+        others("bat-silent");
+    }
 
     fn shot(name: &str, devices: Vec<DeviceSnapshot>, now: Now) {
         rig::snapshot_screen(name, 420.0, move |ui, svgs, pal| {

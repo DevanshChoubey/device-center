@@ -83,11 +83,23 @@ pub enum Icon {
     Unlink,
     /// `assets/icons/mic.svg` (design/mock/index.html `IF.mic`).
     Microphone,
+    /// `assets/icons/mouse.svg` (design/mock/batteries.js `ICON.mouse`).
+    Mouse,
+    /// `assets/icons/keyboard.svg` (design/mock/batteries.js `ICON.keyboard`).
+    Keyboard,
+    /// `assets/icons/controller.svg` (design/mock/batteries.js `ICON.controller`).
+    Controller,
+    /// `assets/icons/headset.svg` (design/mock/batteries.js `ICON.headset`).
+    Headset,
+    /// `assets/icons/earbuds.svg` (design/mock/batteries.js `ICON.earbuds`).
+    Earbuds,
+    /// `assets/icons/stylus.svg` (design/mock/batteries.js `ICON.stylus`).
+    Stylus,
 }
 
 impl Icon {
     /// Every icon, in the mock's order.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 40] = [
         Self::Chev,
         Self::Back,
         Self::Home,
@@ -122,6 +134,12 @@ impl Icon {
         Self::Dot,
         Self::Unlink,
         Self::Microphone,
+        Self::Mouse,
+        Self::Keyboard,
+        Self::Controller,
+        Self::Headset,
+        Self::Earbuds,
+        Self::Stylus,
     ];
 
     /// The SVG source, with `currentColor` still in it.
@@ -161,6 +179,12 @@ impl Icon {
             Self::Dot => include_str!("../../assets/icons/dot.svg"),
             Self::Unlink => include_str!("../../assets/icons/unlink.svg"),
             Self::Microphone => include_str!("../../assets/icons/mic.svg"),
+            Self::Mouse => include_str!("../../assets/icons/mouse.svg"),
+            Self::Keyboard => include_str!("../../assets/icons/keyboard.svg"),
+            Self::Controller => include_str!("../../assets/icons/controller.svg"),
+            Self::Headset => include_str!("../../assets/icons/headset.svg"),
+            Self::Earbuds => include_str!("../../assets/icons/earbuds.svg"),
+            Self::Stylus => include_str!("../../assets/icons/stylus.svg"),
         }
     }
 }

@@ -21,6 +21,7 @@
 // Task 3 is the only writer of this file. `galaxy` is Task 16's (`plan_of` for the Galaxy state ids)
 // and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
 pub mod add;
+pub mod batteries;
 mod galaxy;
 pub mod window;
 
@@ -817,6 +818,19 @@ impl Rig {
         remote
     }
 
+    /// Gives the app these headsets with a USB dongle and draws until idle.
+    pub fn use_headsets(&mut self, hub: dc_app::headsets::HeadsetHub) {
+        self.harness.state_mut().core_mut().headsets = hub;
+        self.harness.ctx.request_repaint();
+        self.settle_spinning();
+    }
+
+    /// Puts `batteries` in place of the system's list of wireless devices and draws until idle.
+    pub fn use_batteries(&mut self, batteries: dc_api::peripherals::SystemBatteries) {
+        self.harness.state_mut().core_mut().use_batteries(batteries);
+        self.settle_spinning();
+    }
+
     /// The desktop of the mock's `settings` scene: a notification service, open at login on, and
     /// the tray icon shown.
     pub fn mock_desktop(&mut self) -> dc_api::desktop::fake::Remote {
@@ -1583,6 +1597,9 @@ impl Rig {
             return true;
         }
         let core = self.harness.state().core();
+        if core.headsets.waiting() {
+            return true;
+        }
         // The Microphone page's "Waiting for the sound system to confirm…" turns while a change
         // waits.
         if core.mic_write_pending() {
@@ -1598,6 +1615,10 @@ impl Rig {
         // The Connection page's "Waiting for the sound system to switch to …" turns while a
         // codec switch waits.
         if core.codec_write_pending() {
+            return true;
+        }
+        // The Sound correction page's "Waiting for PipeWire…" turns while a change waits.
+        if core.soundfix_write_pending() {
             return true;
         }
         // Settings' "Waiting for the system to confirm…" turns while open at login waits.

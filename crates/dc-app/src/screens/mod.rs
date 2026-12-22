@@ -9,8 +9,8 @@
 //!             pal: &Palette) -> Option<Intent>
 //! ```
 //!
-//! The shell has already read the route and passes what the screen needs of it: [`home::show`] and
-//! [`settings::show`] nothing, [`headphones::show`] the device's `DeviceSnapshot`, [`sub::show`]
+//! The shell has already read the route and passes what the screen needs of it: [`home::show`],
+//! [`batteries::show`] and [`settings::show`] nothing, [`headphones::show`] the device's `DeviceSnapshot`, [`sub::show`]
 //! the `DeviceSnapshot` and the `SubPage`. No screen matches on the route, and none handles a
 //! missing device: a page of a device that is not listed is never drawn (the window goes Home).
 //! The screen's widgets hang from an id of their own per page (device and sub page), so nothing
@@ -82,12 +82,14 @@
 pub mod add;
 pub mod add_dialogs;
 mod bar;
+pub mod batteries;
 mod chrome;
 pub mod confirm;
 pub mod connection;
 pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
+pub mod headset;
 pub mod home;
 pub mod kit;
 pub mod microphone;
@@ -98,6 +100,7 @@ pub mod settings_keys;
 pub mod shell;
 mod sidebar;
 pub mod sony_touch;
+pub mod soundfix;
 pub mod sub;
 pub mod tray;
 
@@ -118,6 +121,8 @@ pub enum Intent {
     /// Change a setting of a device. The setting is built from the confirmed value in the
     /// snapshot; the device's answer comes back through the snapshot (see the module docs).
     Write(DeviceId, Setting),
+    /// Change a setting of a headset with a USB dongle. The headset confirms it through its reading.
+    WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
     /// Open the Forget dialog for a device (the page's "Forget This Device…" row). The shell
     /// opens it only if the device's snapshot backs a forget, and makes the
     /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.
@@ -142,6 +147,12 @@ pub enum Intent {
     SetEar(crate::prefs::EarPrefs),
     /// Mute microphone or Keep music quality of a headset: the sound system confirms.
     SetMic(DeviceId, crate::view::microphone::Control, bool),
+    /// Turn sound correction on or off: this computer does it.
+    SetSoundFix(DeviceId, bool),
+    /// Choose a profile file to import (the desktop's file chooser).
+    ImportProfile(DeviceId),
+    /// "Change…": use another imported profile.
+    UseProfile(DeviceId, String),
     /// Switch the codec of a headset (a chip, or "Try again"): the sound system confirms.
     SwitchCodec(DeviceId, dc_api::desktop::codec::Offer),
     /// "Show" on a device's Address row: the address is shown at once, until its page is left

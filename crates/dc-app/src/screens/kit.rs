@@ -5,7 +5,8 @@
 //! device last confirmed (rule A5). The hero, the link banner, More and Forget are drawn by
 //! `screens::headphones` around this.
 
-use dc_api::{DeviceSnapshot, Setting};
+use dc_api::DeviceSnapshot;
+use dc_core::DeviceId;
 use egui::{Color32, Ui};
 
 use super::Intent;
@@ -70,18 +71,27 @@ pub(super) fn draw(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let draw = Draw {
-        name: display_name(device),
-        tone: hero_tone(core.devices(), device),
-        pal,
-    };
-    ui.push_id(("kit", device.id), |ui| draw.page(ui, page, svgs))
+    let who = (display_name(device), hero_tone(core.devices(), device));
+    draw_page(ui, device.id, who, page, svgs, pal).map(|setting| Intent::Write(device.id, setting))
+}
+
+/// Draws one page of the kit for the device `id`, called `who.0` and in the tone `who.1`. Returns
+/// what a click sets.
+pub(super) fn draw_page<S: Copy>(
+    ui: &mut Ui,
+    id: DeviceId,
+    (name, tone): (String, Color32),
+    page: &Page<S>,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<S> {
+    let draw = Draw { name, tone, pal };
+    ui.push_id(("kit", id), |ui| draw.page(ui, page, svgs))
         .inner
-        .map(|setting| Intent::Write(device.id, setting))
 }
 
 impl Draw<'_> {
-    fn page(&self, ui: &mut Ui, page: &Page, svgs: &mut Svgs) -> Option<Setting> {
+    fn page<S: Copy>(&self, ui: &mut Ui, page: &Page<S>, svgs: &mut Svgs) -> Option<S> {
         // A line drawn in an earlier frame is not this frame's (test seam).
         #[cfg(feature = "test-seams")]
         {
@@ -129,7 +139,7 @@ impl Draw<'_> {
         }
     }
 
-    fn row(&self, ui: &mut Ui, r: &Row, svgs: &mut Svgs) -> Option<Setting> {
+    fn row<S: Copy>(&self, ui: &mut Ui, r: &Row<S>, svgs: &mut Svgs) -> Option<S> {
         match r {
             Row::ModeStrip(m) => self.strip(ui, m, svgs),
             Row::Choice(c) => self.choice(ui, c, svgs),
@@ -152,7 +162,7 @@ impl Draw<'_> {
         }
     }
 
-    fn strip(&self, ui: &mut Ui, m: &ModeStrip, svgs: &mut Svgs) -> Option<Setting> {
+    fn strip<S: Copy>(&self, ui: &mut Ui, m: &ModeStrip<S>, svgs: &mut Svgs) -> Option<S> {
         #[cfg(feature = "test-seams")]
         crate::testing::record_mode_status(ui.ctx(), &m.block.status);
         let write = match modes_kit(ui, &m.block, &self.name, self.tone, svgs, self.pal) {
@@ -164,7 +174,7 @@ impl Draw<'_> {
         write
     }
 
-    fn choice(&self, ui: &mut Ui, c: &Choice, svgs: &mut Svgs) -> Option<Setting> {
+    fn choice<S: Copy>(&self, ui: &mut Ui, c: &Choice<S>, svgs: &mut Svgs) -> Option<S> {
         row(ui, svgs, &spec(&c.title, c.sub.as_deref(), None), self.pal);
         let specs: Vec<ChipSpec<'_>> = c
             .options
@@ -187,7 +197,7 @@ impl Draw<'_> {
         write_line(ui, &c.line, c.retry.as_ref(), self.pal).or(write)
     }
 
-    fn switch(&self, ui: &mut Ui, s: &Switch, svgs: &mut Svgs) -> Option<Setting> {
+    fn switch<S: Copy>(&self, ui: &mut Ui, s: &Switch<S>, svgs: &mut Svgs) -> Option<S> {
         #[cfg(feature = "test-seams")]
         crate::testing::record_switch(
             ui.ctx(),
@@ -219,7 +229,7 @@ impl Draw<'_> {
     }
 
     /// The write is made when the slider is let go, never mid-drag.
-    fn slider(&self, ui: &mut Ui, s: &Slider, svgs: &mut Svgs) -> Option<Setting> {
+    fn slider<S: Copy>(&self, ui: &mut Ui, s: &Slider<S>, svgs: &mut Svgs) -> Option<S> {
         row(
             ui,
             svgs,

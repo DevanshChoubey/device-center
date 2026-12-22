@@ -29,6 +29,8 @@ pub enum SubPage {
     /// The headset's connection on this computer: its sound codec (feature 5). Shared by the
     /// families.
     Connection,
+    /// Sound correction of a headset, done by this computer. Shared by the families.
+    SoundCorrection,
     /// A Sony protocol v2 device's Touch Controls page: each earbud's touch sensor function and
     /// the noise control cycle (feature 7, G124).
     SonyTouch,
@@ -42,6 +44,8 @@ pub enum SubPage {
 pub enum Route {
     /// The list of devices.
     Home,
+    /// The battery of every wireless device.
+    Batteries,
     /// One device.
     Device(DeviceId),
     /// A page of one device.

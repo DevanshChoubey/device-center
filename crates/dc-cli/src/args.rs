@@ -17,7 +17,9 @@ use crate::args_sennheiser::SennheiserChange;
 use crate::args_soundcore::SoundcoreChange;
 use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
+use crate::headset::HeadsetCommand;
 use crate::oppo::OppoChange;
+use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, NcCycle, PowerOffTime, Speak2ChatSensitivity,
@@ -41,7 +43,7 @@ pub(crate) struct Cli {
     /// Addresses and names are never logged; raw frames only with `--trace-frames`.
     #[arg(long, global = true, value_enum, value_name = "LEVEL")]
     pub(crate) log: Option<LogLevel>,
-    /// Print JSON (`list`, `status` and `watch` only). The format is in docs/json.md.
+    /// Print JSON (`list`, `status`, `watch` and `batteries` only). The format is in docs/json.md.
     #[arg(long, global = true)]
     pub(crate) json: bool,
     #[command(subcommand)]
@@ -94,6 +96,17 @@ pub(crate) enum Command {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
+    /// The battery of every wireless device: headphones and earbuds, and on Linux also the mice,
+    /// keyboards, game controllers and headsets the system knows.
+    Batteries {
+        /// Print a line on every change until Ctrl-C.
+        #[arg(long)]
+        watch: bool,
+        /// Never open a device's control channel, for a widget that starts at login. While Device
+        /// Center runs, its readings are shown; while it does not, only what the system knows.
+        #[arg(long)]
+        passive: bool,
+    },
     /// List the Bluetooth devices nearby that can be paired, for `--seconds` or until Ctrl-C.
     Scan {
         /// How long to scan, in seconds.
@@ -116,6 +129,18 @@ pub(crate) enum Command {
         /// Which shortcut.
         action: ShortcutArg,
     },
+    /// Gaming headsets with a USB dongle (`SteelSeries`, Logitech, Corsair, `HyperX`), on Linux.
+    Headset {
+        #[command(subcommand)]
+        command: HeadsetCommand,
+    },
+    /// Sound correction for the headphones from an AutoEq-style profile, done by this computer
+    /// (Linux).
+    Soundfix {
+        /// What to do.
+        #[command(subcommand)]
+        command: SoundfixCommand,
+    },
     /// Like watch, and write every frame in both directions to a fixture file.
     Record {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
@@ -123,6 +148,18 @@ pub(crate) enum Command {
         /// The fixture file to write (it is replaced).
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
+    },
+    /// For a status bar: read `dcx batteries --watch --passive --json` on stdin and print Waybar lines.
+    Waybar {
+        /// Plain text instead of Waybar's JSON, for Polybar and other bars.
+        #[arg(long)]
+        plain: bool,
+    },
+    /// For the KDE Plasma widget: wait for the next change of the batteries, print it and end.
+    Widget {
+        /// The `rev` printed last time; 0 prints what there is now.
+        #[arg(long, value_name = "REV")]
+        after: String,
     },
 }
 

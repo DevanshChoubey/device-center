@@ -20,16 +20,18 @@ use crate::theme::color::{Mix, mix};
 use crate::theme::size::{
     FRESH_DOT, FRESH_DOT_RING, GROUP_BORDER_WIDTH, TRAY_BORDER_RADIUS, TRAY_WIDTH,
 };
-use crate::theme::text::{TRAY_FOOT_BUTTON, TRAY_NAME, TRAY_OFF};
+use crate::theme::text::{TRAY_FOOT_BUTTON, TRAY_NAME, TRAY_OFF, TextSpec};
 use crate::theme::tokens::Palette;
+use crate::view::batteries::{BatteryRow, TrayOthers};
 use crate::view::device::{FreshKind, FreshLine};
 use crate::view::home::{Card, CardAction, Standing};
 use crate::view::tray::{PopRow, Popover};
 use crate::widgets::battery::{mini_batteries_below, mini_batteries_loading};
 use crate::widgets::button::{BtnKind, btn};
+use crate::widgets::charge::{ChargePlace, Charges};
 use crate::widgets::fresh::fresh;
-use crate::widgets::galley_ellipsized;
 use crate::widgets::modes::{ModesOutcome, modes};
+use crate::widgets::{galley_ellipsized, paint_icon};
 
 /// `.tray padding` (design/mock/index.html:390).
 const PAD: i8 = 8;
@@ -87,6 +89,10 @@ pub enum PopClick {
     Card(DeviceId, CardAction),
     /// "Add device", with no devices.
     AddDevice,
+    /// "All batteries", or "3 more" under the other devices.
+    Batteries,
+    /// The line of another wireless device that has a page.
+    Page(DeviceId),
     /// "Open Device Center".
     Open,
     /// "Settings…".
@@ -161,8 +167,143 @@ fn column(
         first = false;
         click = click.or(got);
     }
+    if let Some(others) = &pop.others {
+        click = click.or(other_devices(ui, others, svgs, pal));
+    }
     click = click.or(foot(ui, pal));
     click
+}
+
+/// `.bt-rule margin: 6px 10px` (design/mock/index.html:463).
+const RULE_MARGIN: egui::Vec2 = vec2(10.0, 6.0);
+/// `.bt-head padding: 4px 10px 2px` (:465).
+const HEAD_PAD: Margin = Margin {
+    left: 10,
+    right: 10,
+    top: 4,
+    bottom: 2,
+};
+/// `.bt-line`: min-height 32, side padding 10, gap 9 (:459).
+const LINE_HEIGHT: f32 = 32.0;
+const LINE_PAD_X: f32 = 10.0;
+const LINE_GAP: f32 = 9.0;
+/// `.bt-ico` (:461).
+const LINE_ICON: f32 = 18.0;
+/// `.bt-name` (:462).
+const LINE_NAME: TextSpec = TextSpec {
+    size: 13.0,
+    weight: 500,
+    letter_spacing_em: 0.0,
+    line_height: None,
+};
+/// `.bt-more padding: 4px 10px 4px 37px` (:467).
+const MORE_PAD: Margin = Margin {
+    left: 37,
+    right: 10,
+    top: 4,
+    bottom: 4,
+};
+/// `.bt-note`: padding 7px 10px, gap 8, a 14 px icon (:466).
+const NOTE_PAD: Margin = Margin::symmetric(10, 7);
+const NOTE_GAP: f32 = 8.0;
+const NOTE_ICON: f32 = 14.0;
+
+/// The other wireless devices (design/mock/batteries.js `tray`).
+fn other_devices(
+    ui: &mut Ui,
+    others: &TrayOthers,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<PopClick> {
+    let mut click = None;
+    let height = GROUP_BORDER_WIDTH + 2.0 * RULE_MARGIN.y;
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter()
+        .rect_filled(area.shrink2(RULE_MARGIN), 0.0, pal.sep);
+    Frame::new().inner_margin(HEAD_PAD).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            text_line(ui, "Other devices", TRAY_FOOT_BUTTON, pal.text_2a);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if text_button(ui, "All batteries", pal) {
+                    click = Some(PopClick::Batteries);
+                }
+            });
+        });
+    });
+    for row in &others.rows {
+        if other_line(ui, row, svgs, pal) {
+            click = row.page.map(PopClick::Page);
+        }
+    }
+    if others.more > 0 {
+        Frame::new().inner_margin(MORE_PAD).show(ui, |ui| {
+            if text_button(ui, &format!("{} more", others.more), pal) {
+                click = Some(PopClick::Batteries);
+            }
+        });
+    }
+    if let Some((note, warn)) = others.note {
+        Frame::new().inner_margin(NOTE_PAD).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = NOTE_GAP;
+                if warn {
+                    let side = vec2(NOTE_ICON, NOTE_ICON);
+                    let (rect, _) = ui.allocate_exact_size(side, Sense::hover());
+                    paint_icon(ui, svgs, Icon::Warn, pal.orange_text, rect);
+                }
+                text_line(ui, note, TRAY_OFF, pal.text_2a);
+            });
+        });
+    }
+    click
+}
+
+/// One device: its drawing, its name, and its batteries at the right. True when it was clicked, which
+/// only one with a page can be.
+fn other_line(ui: &mut Ui, row: &BatteryRow, svgs: &mut Svgs, pal: &Palette) -> bool {
+    let (sense, kind) = if row.page.is_some() {
+        (Sense::click(), WidgetType::Button)
+    } else {
+        (Sense::hover(), WidgetType::Label)
+    };
+    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), LINE_HEIGHT), sense);
+    response.widget_info(|| WidgetInfo::labeled(kind, true, &row.name));
+    let clicked = response.clicked();
+    if row.page.is_some() {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    let area = area.shrink2(vec2(LINE_PAD_X, 0.0));
+    let icon = Rect::from_center_size(
+        pos2(area.left() + LINE_ICON / 2.0, area.center().y),
+        vec2(LINE_ICON, LINE_ICON),
+    );
+    paint_icon(ui, svgs, row.icon, pal.text_2a, icon);
+    let charges = Charges::new(ui, &row.charges, ChargePlace::Tray, svgs, pal);
+    let right = area.with_min_x(area.right() - charges.width());
+    let left = icon.right() + LINE_GAP;
+    let room = (right.left() - LINE_GAP - left).max(0.0);
+    let name = galley_ellipsized(ui, &row.name, LINE_NAME, pal.text, room);
+    let at = pos2(left, area.center().y - name.size().y / 2.0);
+    ui.painter().galley(at, name, pal.text);
+    charges.paint(ui, right, pal);
+    clicked
+}
+
+/// A line of text with its own accessible name.
+fn text_line(ui: &mut Ui, text: &str, spec: TextSpec, ink: Color32) {
+    let line = galley_ellipsized(ui, text, spec, ink, ui.available_width());
+    let (rect, response) = ui.allocate_exact_size(line.size(), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    ui.painter().galley(rect.min, line, ink);
+}
+
+/// A button that is only its text, as the foot's; true when clicked.
+fn text_button(ui: &mut Ui, text: &str, pal: &Palette) -> bool {
+    let line = galley_ellipsized(ui, text, TRAY_FOOT_BUTTON, pal.accent, f32::INFINITY);
+    let (rect, response) = ui.allocate_exact_size(line.size(), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    ui.painter().galley(rect.min, line, pal.accent);
+    response.clicked()
 }
 
 /// One device (`.tray-dev`).
@@ -431,6 +572,7 @@ fn placeholder(pal: &Palette) -> Card {
         loading: false,
         standing: Standing::NotConnected,
         request: None,
+        via: crate::view::home::Via::Bluetooth,
     }
 }
 

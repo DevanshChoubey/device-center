@@ -9,13 +9,35 @@ fn mock() -> std::io::Result<String> {
     std::fs::read_to_string(path)
 }
 
+/// The icons of the Batteries page as `design/mock/batteries.js` writes them (approved 2026-12-22):
+/// `S16('<paths>')`, its frame being the one `S16` of that file, put around `<paths>` here.
+fn batteries_mock() -> std::io::Result<String> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../design/mock/batteries.js"
+    );
+    let script = std::fs::read_to_string(path)?;
+    let frame = script
+        .split_once("const S16 = p => `")
+        .and_then(|(_, rest)| rest.split_once('`'))
+        .and_then(|(frame, _)| frame.split_once("${p}"));
+    let (before, after) = frame.unwrap_or_default();
+    Ok(script
+        .split("S16('")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("')"))
+        .map(|(paths, _)| [before, paths, after, "\n"].concat())
+        .collect::<Vec<_>>()
+        .concat())
+}
+
 fn without_xmlns(svg: &str) -> String {
     svg.replacen(r#" xmlns="http://www.w3.org/2000/svg""#, "", 1)
 }
 
 #[test]
 fn icon_sources_appear_verbatim_in_mock() -> std::io::Result<()> {
-    let mock = mock()?;
+    let mock = mock()? + &batteries_mock()?;
     for icon in Icon::ALL {
         let src = icon.source();
         assert!(
@@ -49,11 +71,13 @@ fn every_asset_file_is_used() -> std::io::Result<()> {
 }
 
 #[test]
-fn variants_are_the_mocks_34_icons_and_4_drawings() {
+fn variants_are_the_mocks_40_icons_and_4_drawings() {
     // derived-doc: the first mock's 27 icons plus the Add flow's `bt`, `check`, `cross` and `dot`
     // (design/mock/index.html:1123-1128, `I2`, commit ad7aa27), the tray's `unlink`, the
     // Microphone row's `mic` (`IF`, New features, approved by the owner 2026-12-05) and the
-    // OnePlus strip's `adaptive` (`I.adaptive`, G105, drawn at the owner's request 2026-12-16).
-    assert_eq!(Icon::ALL.len(), 34);
+    // OnePlus strip's `adaptive` (`I.adaptive`, G105, drawn at the owner's request 2026-12-16),
+    // and the six kinds of device of the Batteries page (design/mock/batteries.js `ICON`,
+    // approved by the owner 2026-12-22).
+    assert_eq!(Icon::ALL.len(), 40);
     assert_eq!(Art::ALL.len(), 4);
 }

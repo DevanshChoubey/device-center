@@ -90,7 +90,7 @@ fn connected_audio_devices_then_connect_lines_then_the_app() {
     buds.listening_modes = studio_cans(0).listening_modes;
     let devices = vec![studio_cans(80), buds, gym_buds()];
     let mut actions = Actions::default();
-    let items = items(&facts(&devices, NO, NONE), &mut actions);
+    let items = items(&facts(&devices, NO, NONE), Vec::new(), &mut actions);
     assert_eq!(
         text(&items),
         [
@@ -115,7 +115,7 @@ fn connected_audio_devices_then_connect_lines_then_the_app() {
 fn a_model_with_no_modes_has_no_mode_line() {
     let devices = [commute_buds()];
     let mut actions = Actions::default();
-    let items = items(&facts(&devices, NO, NONE), &mut actions);
+    let items = items(&facts(&devices, NO, NONE), Vec::new(), &mut actions);
     assert_eq!(
         text(&items)[..2],
         ["Commute Buds \u{b7} L 64% \u{b7} R 61%", "Disconnect"]
@@ -125,7 +125,7 @@ fn a_model_with_no_modes_has_no_mode_line() {
 #[test]
 fn with_no_devices_only_the_app_lines_are_left() {
     let mut actions = Actions::default();
-    let items = items(&facts(&[], NO, NONE), &mut actions);
+    let items = items(&facts(&[], NO, NONE), Vec::new(), &mut actions);
     assert_eq!(
         text(&items),
         ["Open Device Center", "Settings\u{2026}", "Quit"]
@@ -136,7 +136,7 @@ fn with_no_devices_only_the_app_lines_are_left() {
 fn a_lost_device_shows_no_old_values_only_connect() {
     let devices = [lost(studio_cans(80))];
     let mut actions = Actions::default();
-    let items = items(&facts(&devices, NO, NONE), &mut actions);
+    let items = items(&facts(&devices, NO, NONE), Vec::new(), &mut actions);
     assert_eq!(
         text(&items),
         [
@@ -157,7 +157,7 @@ fn a_silent_link_shows_a_dash_and_no_modes() {
     };
     let devices = [cans];
     let mut actions = Actions::default();
-    let items = items(&facts(&devices, NO, NONE), &mut actions);
+    let items = items(&facts(&devices, NO, NONE), Vec::new(), &mut actions);
     assert_eq!(
         text(&items)[..2],
         ["Studio Cans \u{b7} \u{2014}", "Disconnect"]
@@ -180,7 +180,7 @@ fn a_stale_or_unread_battery_is_left_out_and_none_is_a_dash() {
     cans.battery.clear();
     let devices = [buds, cans];
     let mut actions = Actions::default();
-    let lines = text(&items(&facts(&devices, NO, NONE), &mut actions));
+    let lines = text(&items(&facts(&devices, NO, NONE), Vec::new(), &mut actions));
     assert!(
         lines.contains(&"Commute Buds \u{b7} L 64%".to_owned()),
         "{lines:?}"
@@ -204,14 +204,18 @@ fn a_mode_change_waiting_keeps_the_confirmed_mode_ticked_and_greys_the_choice() 
     };
     let devices = [cans];
     let mut actions = Actions::default();
-    let lines = text(&items(&facts(&devices, NO, NONE), &mut actions));
+    let lines = text(&items(&facts(&devices, NO, NONE), Vec::new(), &mut actions));
     assert_eq!(
         lines[1],
         "([Noise Cancelling] | Wind Noise Reduction | Ambient Sound | Off)"
     );
     // A request the core has not seen answered greys it out too.
     let devices = [studio_cans(80)];
-    let lines = text(&items(&facts(&devices, &|_| true, NONE), &mut actions));
+    let lines = text(&items(
+        &facts(&devices, &|_| true, NONE),
+        Vec::new(),
+        &mut actions,
+    ));
     assert!(lines[1].starts_with('('), "{lines:?}");
 }
 
@@ -225,7 +229,7 @@ fn a_mode_not_known_ticks_nothing() {
     cans.listening_modes = &[ListeningMode::NoiseCancelling, ListeningMode::Off];
     let devices = [cans];
     let mut actions = Actions::default();
-    let items = items(&facts(&devices, NO, NONE), &mut actions);
+    let items = items(&facts(&devices, NO, NONE), Vec::new(), &mut actions);
     assert_eq!(text(&items)[1], "Noise Cancelling | Off");
 }
 
@@ -240,7 +244,11 @@ fn a_waiting_connect_or_disconnect_greys_its_line() {
         })
     };
     let mut actions = Actions::default();
-    let lines = text(&items(&facts(&devices, NO, waiting), &mut actions));
+    let lines = text(&items(
+        &facts(&devices, NO, waiting),
+        Vec::new(),
+        &mut actions,
+    ));
     assert!(lines.contains(&"(Disconnect)".to_owned()), "{lines:?}");
     assert!(
         lines.contains(&"(Connect Gym Buds)".to_owned()),
@@ -248,7 +256,7 @@ fn a_waiting_connect_or_disconnect_greys_its_line() {
     );
     // A finished one does not.
     let done: &dyn Fn(DeviceId) -> Option<LinkRequest> = &|_| Some(LinkRequest::ConnectFailed);
-    let lines = text(&items(&facts(&devices, NO, done), &mut actions));
+    let lines = text(&items(&facts(&devices, NO, done), Vec::new(), &mut actions));
     assert!(lines.contains(&"Disconnect".to_owned()), "{lines:?}");
     assert!(lines.contains(&"Connect Gym Buds".to_owned()), "{lines:?}");
 }
@@ -260,7 +268,7 @@ fn clicks_ask_for_the_change_from_the_confirmed_value() {
     let devices = [cans, gym_buds()];
     let f = facts(&devices, NO, NONE);
     let mut actions = Actions::default();
-    let items = items(&f, &mut actions);
+    let items = items(&f, Vec::new(), &mut actions);
     let modes = modes_of(&items);
     // Ambient Sound is the third mode.
     assert_eq!(
@@ -326,7 +334,7 @@ fn clicks_ask_for_the_change_from_the_confirmed_value() {
 fn a_click_on_a_menu_drawn_before_a_change_asks_for_nothing_that_no_longer_applies() {
     let devices = [studio_cans(80)];
     let mut actions = Actions::default();
-    let items = items(&facts(&devices, NO, NONE), &mut actions);
+    let items = items(&facts(&devices, NO, NONE), Vec::new(), &mut actions);
     let modes = modes_of(&items);
     let disconnect = action_of(&items, "Disconnect");
     // The link dropped since the menu was drawn.
@@ -345,9 +353,14 @@ fn a_click_on_a_menu_drawn_before_a_change_asks_for_nothing_that_no_longer_appli
 #[test]
 fn numbers_are_kept_for_an_action_and_never_given_to_another() {
     let mut actions = Actions::default();
-    let a = items(&facts(&[studio_cans(80)], NO, NONE), &mut actions);
+    let a = items(
+        &facts(&[studio_cans(80)], NO, NONE),
+        Vec::new(),
+        &mut actions,
+    );
     let b = items(
         &facts(&[gym_buds(), studio_cans(70)], NO, NONE),
+        Vec::new(),
         &mut actions,
     );
     assert_eq!(action_of(&a, "Quit"), action_of(&b, "Quit"));
@@ -371,7 +384,7 @@ fn the_microphone_line_says_what_a_click_does_and_asks_for_the_other_value() {
         mic: &unmuted,
         ..facts(&devices, NO, NONE)
     };
-    let menu = text(&items(&f, &mut actions));
+    let menu = text(&items(&f, Vec::new(), &mut actions));
     let at = menu.iter().position(|l| l == "Mute microphone").unwrap();
     assert_eq!(menu.get(at + 1).map(String::as_str), Some("Disconnect"));
     assert!(
@@ -388,7 +401,7 @@ fn the_microphone_line_says_what_a_click_does_and_asks_for_the_other_value() {
         mic: &muted,
         ..facts(&devices, NO, NONE)
     };
-    assert!(text(&items(&f, &mut actions)).contains(&"Unmute microphone".to_owned()));
+    assert!(text(&items(&f, Vec::new(), &mut actions)).contains(&"Unmute microphone".to_owned()));
     assert_eq!(
         click(TrayEvent::Action(mic), &actions, &f),
         Some(Click::Mute(id, false))
@@ -399,14 +412,55 @@ fn the_microphone_line_says_what_a_click_does_and_asks_for_the_other_value() {
         mic: &waiting,
         ..facts(&devices, NO, NONE)
     };
-    assert!(text(&items(&f, &mut actions)).contains(&"(Mute microphone)".to_owned()));
+    assert!(text(&items(&f, Vec::new(), &mut actions)).contains(&"(Mute microphone)".to_owned()));
     assert_eq!(click(TrayEvent::Action(mic), &actions, &f), None);
     // Left out: no line, and a click on an old menu asks nothing.
     let f = facts(&devices, NO, NONE);
     assert!(
-        !text(&items(&f, &mut actions))
+        !text(&items(&f, Vec::new(), &mut actions))
             .iter()
             .any(|l| l.contains("microphone"))
     );
     assert_eq!(click(TrayEvent::Action(mic), &actions, &f), None);
+}
+
+// derived-doc: design/mock/batteries.js `menu`, scene `menu-bat-low` (approved by the coordinator
+// 2026-12-22): after the app's own devices, a greyed-out heading, the devices, "All batteries".
+#[test]
+fn the_other_devices_come_after_our_own() {
+    let mut actions = Actions::default();
+    let mouse = DeviceId::from_bytes([10; 16]);
+    let others = vec![(mouse, "Desk Mouse: 9%".to_owned())];
+    let devices = [gym_buds()];
+    let items = items(&facts(&devices, NO, NONE), others, &mut actions);
+    assert_eq!(
+        text(&items),
+        [
+            "Connect Gym Buds",
+            "-",
+            "(Other devices)",
+            "Desk Mouse: 9%",
+            "All batteries",
+            "-",
+            "Open Device Center",
+            "Settings\u{2026}",
+            "Quit",
+        ]
+    );
+    let asks = |label: &str| {
+        let id = items.iter().find_map(|i| match i {
+            TrayItem::Action {
+                label: l, action, ..
+            } if l == label => Some(*action),
+            TrayItem::Action { .. } | TrayItem::Choice { .. } | TrayItem::Separator => None,
+        });
+        click(
+            TrayEvent::Action(id.unwrap()),
+            &actions,
+            &facts(&devices, NO, NONE),
+        )
+    };
+    assert_eq!(asks("All batteries"), Some(Click::Batteries));
+    assert!(matches!(asks("Desk Mouse: 9%"), Some(Click::Battery(_))));
+    assert_eq!(asks("Other devices"), None);
 }

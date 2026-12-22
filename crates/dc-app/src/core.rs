@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use dc_api::peripherals::SystemBatteries;
 use dc_api::{
     ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
     Silence, Ticket,
@@ -19,9 +20,12 @@ use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
 use crate::finds::Finds;
 use crate::forgets::Forgets;
+use crate::headsets::HeadsetHub;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
+use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, menu_lines, tray_others};
+use crate::view::time::Now;
 use crate::writes::Writes;
 
 /// How long a close waits for the links to close before the window closes anyway.
@@ -34,7 +38,10 @@ const MIN_IDLE: Duration = Duration::from_secs(1);
 const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
 
+mod batteries;
 mod find;
+
+use batteries::Batteries;
 
 /// What one [`AppCore::tick`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +100,8 @@ pub struct AppCore {
     events: Option<Receiver<DeviceEvent>>,
     boot_error: Option<String>,
     devices: Vec<DeviceSnapshot>,
+    /// The batteries of the wireless devices this app has no Bluetooth session with.
+    batteries: Batteries,
     /// The manager has shut down: its event stream ended.
     stream_ended: bool,
     closing: Option<Closing>,
@@ -108,6 +117,8 @@ pub struct AppCore {
     pub add: AddFlow,
     /// The writes in flight and the last refused request of each device.
     pub(crate) writes: Writes,
+    /// The headsets with a USB dongle and the changes asked of them (gap G152).
+    pub headsets: HeadsetHub,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
@@ -167,6 +178,9 @@ impl AppCore {
             events: None,
             boot_error: None,
             devices: Vec::new(),
+            // No system list here: the tests never read the machine's. The app gives the real one
+            // (`with_batteries`).
+            batteries: Batteries::new(SystemBatteries::none()),
             stream_ended: false,
             closing: None,
             window: OnScreen::Shown,
@@ -175,6 +189,8 @@ impl AppCore {
             route: Route::Home,
             add: AddFlow::default(),
             writes: Writes::new(),
+            // The app starts it (`run`); a test gives its own.
+            headsets: HeadsetHub::default(),
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
@@ -213,6 +229,38 @@ impl AppCore {
     pub fn with_desktop(mut self, desktop: DesktopHub) -> Self {
         self.desktop = desktop;
         self
+    }
+
+    /// The core with the system's list of wireless devices.
+    #[must_use]
+    pub fn with_batteries(mut self, system: SystemBatteries) -> Self {
+        self.batteries = Batteries::new(system);
+        self
+    }
+
+    /// Replaces the system's list of wireless devices (a test's seam).
+    #[cfg(feature = "test-seams")]
+    pub fn use_batteries(&mut self, system: SystemBatteries) {
+        self.batteries = Batteries::new(system);
+    }
+
+    /// The Batteries page, now.
+    pub fn batteries_page(&self) -> BatteriesPage {
+        let (at, tz) = self.now();
+        batteries_page(
+            &self.devices,
+            &self.batteries.others(&self.devices, self.headsets.list()),
+            self.batteries.status(),
+            !self.booting() && self.boot_error().is_none(),
+            &Now { at, tz },
+        )
+    }
+
+    /// "Other devices" in the tray popover, now.
+    pub fn tray_others(&self) -> Option<TrayOthers> {
+        let (at, tz) = self.now();
+        let others = self.batteries.others(&self.devices, self.headsets.list());
+        tray_others(&others, self.batteries.status(), &Now { at, tz })
     }
 
     /// Replaces the desktop (a test's seam: the rig is built before it knows which desktop the
@@ -319,6 +367,8 @@ impl AppCore {
         if changed {
             self.refresh();
         }
+        changed |= self.batteries.poll();
+        changed |= self.headsets.tick();
         let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
@@ -331,6 +381,9 @@ impl AppCore {
         if let Some(every) = self.mic_read_every() {
             // The microphone is read again while a page or the tray shows it.
             repaint_after = repaint_after.min(every);
+        }
+        if self.soundfix_shown().is_some() {
+            repaint_after = repaint_after.min(crate::desktop::soundfix::READ_EVERY);
         }
         if self.codec_shown().is_some() {
             // The codec is read again while a page shows it.
@@ -353,6 +406,9 @@ impl AppCore {
         if let Some(every) = self.mic_read_every() {
             changed |= self.desktop.want_mic(now, every);
         }
+        if let Some(id) = self.soundfix_shown() {
+            changed |= self.desktop.want_soundfix(id, now);
+        }
         if self.codec_shown().is_some() {
             changed |= self
                 .desktop
@@ -360,13 +416,22 @@ impl AppCore {
         }
         let prefs = self.settings.prefs();
         if devices_changed {
+            let others = self.batteries.others(&self.devices, self.headsets.list());
             self.desktop
-                .check_alerts(&self.devices, &self.tz, prefs.alerts);
+                .check_alerts(&self.devices, &others, &self.tz, prefs.alerts);
             changed |= self.desktop.check_ears(&self.devices, prefs.ear, clock);
         }
         // Once a shutdown has begun the devices are no longer live: the tray shows nothing new.
         if self.closing.is_none() {
             let mics = self.tray_mics(now);
+            let at = Now {
+                at: clock,
+                tz: self.tz.clone(),
+            };
+            let others = menu_lines(
+                &self.batteries.others(&self.devices, self.headsets.list()),
+                &at,
+            );
             let items = menu::items(
                 &Facts {
                     devices: &self.devices,
@@ -374,6 +439,7 @@ impl AppCore {
                     link_request: &|id| self.link_requests.of(id),
                     mic: &|id| mics.get(&id).copied(),
                 },
+                others,
                 &mut self.desktop.actions,
             );
             self.desktop.sync_tray(prefs.tray, items, now);
@@ -492,6 +558,15 @@ impl AppCore {
                     self.go(Route::Settings);
                     self.asks.pending.push(WindowAsk::Open);
                 }
+                Click::Batteries => {
+                    self.go(Route::Batteries);
+                    self.asks.pending.push(WindowAsk::Open);
+                }
+                Click::Battery(id) => {
+                    let page = self.headsets.get(id).map(|_| Route::Device(id));
+                    self.go(page.unwrap_or(Route::Batteries));
+                    self.asks.pending.push(WindowAsk::Open);
+                }
                 Click::Device(id) => {
                     self.go(Route::Device(id));
                     self.asks.pending.push(WindowAsk::Open);
@@ -585,7 +660,11 @@ impl AppCore {
         }
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Microphone) => id,
-            Route::Sub(_, _) | Route::Home | Route::Settings | Route::AddDevice => return None,
+            Route::Sub(_, _)
+            | Route::Home
+            | Route::Batteries
+            | Route::Settings
+            | Route::AddDevice => return None,
         };
         self.devices
             .iter()
@@ -605,7 +684,11 @@ impl AppCore {
         }
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Connection) => id,
-            Route::Sub(_, _) | Route::Home | Route::Settings | Route::AddDevice => return None,
+            Route::Sub(_, _)
+            | Route::Home
+            | Route::Batteries
+            | Route::Settings
+            | Route::AddDevice => return None,
         };
         self.devices
             .iter()
@@ -614,6 +697,27 @@ impl AppCore {
                 crate::view::microphone::has_page(d)
                     && matches!(d.link, LinkState::Connected { .. })
             })
+            .map(|d| d.id)
+    }
+
+    /// The device whose page shows its sound correction now (its device page, with the row, or
+    /// its Sound correction page), connected or not: it may be on and waiting for the headphones.
+    fn soundfix_shown(&self) -> Option<DeviceId> {
+        if self.window == OnScreen::Away {
+            return None;
+        }
+        let id = match self.route {
+            Route::Device(id) | Route::Sub(id, SubPage::SoundCorrection) => id,
+            Route::Sub(_, _)
+            | Route::Home
+            | Route::Batteries
+            | Route::Settings
+            | Route::AddDevice => return None,
+        };
+        self.devices
+            .iter()
+            .find(|d| d.id == id)
+            .filter(|d| crate::view::soundfix::has_row(d))
             .map(|d| d.id)
     }
 
@@ -666,6 +770,42 @@ impl AppCore {
     /// The line of the Microphone row of `device`'s page.
     pub fn mic_row_sub(&self, device: &DeviceSnapshot) -> &'static str {
         crate::view::microphone::row_sub(device, self.desktop.mic_state(device.id, Instant::now()))
+    }
+
+    /// The Sound correction page of `device`.
+    pub fn soundfix_page(&self, device: &DeviceSnapshot) -> crate::view::soundfix::Page {
+        crate::view::soundfix::page(
+            device,
+            self.desktop.soundfix_state(device.id, Instant::now()),
+        )
+    }
+
+    /// The line of the Sound correction row of `device`'s page.
+    pub fn soundfix_row_sub(&self, device: &DeviceSnapshot) -> &'static str {
+        crate::view::soundfix::row_sub(
+            device,
+            self.desktop.soundfix_state(device.id, Instant::now()),
+        )
+    }
+
+    /// Whether a sound correction change waits (its line's spinner turns).
+    pub fn soundfix_write_pending(&self) -> bool {
+        self.desktop.soundfix_write_pending()
+    }
+
+    /// The Sound correction switch.
+    pub(crate) fn set_soundfix(&mut self, device: DeviceId, on: bool) {
+        self.desktop.set_soundfix(device, on);
+    }
+
+    /// "Choose file…".
+    pub(crate) fn import_profile(&mut self, device: DeviceId) {
+        self.desktop.import_profile(device);
+    }
+
+    /// A profile picked under "Change…".
+    pub(crate) fn use_profile(&mut self, device: DeviceId, name: String) {
+        self.desktop.use_profile(device, name);
     }
 
     /// The Connection page's "Sound codec" group of `device`.

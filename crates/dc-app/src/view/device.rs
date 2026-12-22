@@ -146,10 +146,14 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
                 .flat_map(|g| g.all().map(|(_, _, r)| freshness_of(r)).collect::<Vec<_>>())
                 .collect()
         }
-        // The microphone and the codec are read from this computer's sound system, not from
+        // The microphone, the codec and sound correction are read from this computer's sound system, not from
         // the device; Touch Controls on a link that is not connected draws no value.
         Scope::Sub(
-            SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch | SubPage::OppoTouch,
+            SubPage::Microphone
+            | SubPage::SoundCorrection
+            | SubPage::Connection
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch,
         ) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
@@ -229,6 +233,7 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Controls
             | SubPage::Battery
             | SubPage::Microphone
+            | SubPage::SoundCorrection
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch,
@@ -549,6 +554,8 @@ pub struct BatteryView {
     pub label: String,
     /// The charge, or `None` when it is not known. Never 0 for unknown.
     pub percent: Option<u8>,
+    /// The level in the device's own word ("Low"), when it gives no percentage.
+    pub word: Option<&'static str>,
     /// Whether the device says it is charging.
     pub charging: bool,
     /// The bar colour.
@@ -585,6 +592,7 @@ fn battery_view(
     let unknown = |note: String| BatteryView {
         label: label.clone(),
         percent: None,
+        word: None,
         charging: false,
         // design/mock/index.html:557: no bar is drawn, so the level only says old or not.
         level: if link_up { Level::Ok } else { Level::Old },
@@ -601,6 +609,7 @@ fn battery_view(
             BatteryView {
                 label,
                 percent: Some(percent),
+                word: None,
                 charging,
                 level: level(percent, old),
                 note: charging.then(|| "charging".to_owned()),
@@ -613,7 +622,7 @@ fn battery_view(
 }
 
 /// design/mock/index.html:554: low at 15% or less, mid at 30% or less; old wins over both.
-fn level(percent: u8, old: bool) -> Level {
+pub(super) fn level(percent: u8, old: bool) -> Level {
     if old {
         Level::Old
     } else if percent <= 15 {
@@ -632,7 +641,7 @@ const NOT_REPORTED: &str = "not reported";
 /// Why a battery has no value, in the words after the label. "Not reported" is the device not
 /// saying (the mock's copy); "not read yet" is this app not having an answer yet; both are
 /// different from 0%. Everything else is G8: the error's own message.
-fn read_error_note(error: &ReadError) -> String {
+pub(super) fn read_error_note(error: &ReadError) -> String {
     match error {
         // design/mock/index.html:558
         ReadError::NotReported => NOT_REPORTED.to_owned(),
@@ -711,6 +720,33 @@ pub const NO_SETTINGS_YET: &str =
 /// device, or it is being asked (design/mock/brands/soundcore.js, `soundcore-checking`).
 pub const MODEL_NOT_KNOWN: &str = "Device Center shows no controls until it knows the model.";
 
+/// What the page of OPPO-family earbuds says once their first read is over and they have not said which
+/// model they are (gap G155).
+pub const DID_NOT_NAME_THE_MODEL: &str =
+    "The earbuds did not say which model they are, so Device Center shows no controls";
+
+/// The same for earbuds that named a model the table does not have.
+pub const NOT_IN_THE_LIST: &str =
+    "Device Center does not know this model yet, so it shows no controls";
+
+fn is_unnamed_oppo(s: &DeviceSnapshot) -> bool {
+    s.oppo.is_some() && dc_api::oppo::model(s).is_none()
+}
+
+fn unnamed_oppo(s: &DeviceSnapshot) -> &'static str {
+    let named_another = s
+        .oppo
+        .as_ref()
+        .is_some_and(|o| matches!(o.noise_control, Reading::Unsupported { .. }));
+    if named_another {
+        NOT_IN_THE_LIST
+    } else if is_connected(s) && !s.awaiting_first_read {
+        DID_NOT_NAME_THE_MODEL
+    } else {
+        MODEL_NOT_KNOWN
+    }
+}
+
 /// Whether the app draws the device's settings: the generic pages ([`generic_pages`]), or a brand's
 /// page of the kit ([`super::brands`]).
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
@@ -741,6 +777,8 @@ pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
     }
     match snapshot.settings {
         SettingsSupport::Full => None,
+        // The app has a page for every model of the family; this device has not named one.
+        SettingsSupport::CliOnly if is_unnamed_oppo(snapshot) => Some(unnamed_oppo(snapshot)),
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
         SettingsSupport::ReadingsOnly => Some(NO_SETTINGS_YET),
         SettingsSupport::NotSupported => Some(NOT_SUPPORTED_YET),

@@ -63,6 +63,7 @@ mod field;
 mod tests;
 
 pub use build::{Draft, Kit};
+pub(crate) use field::read_error_words;
 pub use field::{Field, has};
 
 use dc_api::{ListeningMode, Setting};
@@ -82,9 +83,10 @@ pub const SWITCH_SKELETON: f32 = 40.0;
 /// The width of any other row's value skeleton.
 pub const VALUE_SKELETON: f32 = 120.0;
 
-/// The settings part of a device page, under the hero and the link banner.
+/// The settings part of a device page, under the hero and the link banner. `S` is what a control
+/// sets: a [`Setting`] of a Bluetooth device, or another kind of device's own.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Page {
+pub enum Page<S = Setting> {
     /// The first read is in flight.
     Loading {
         /// Each group's title and its placeholders.
@@ -97,7 +99,7 @@ pub enum Page {
     /// The groups.
     Groups {
         /// In the page's order; none is empty.
-        groups: Vec<Group>,
+        groups: Vec<Group<S>>,
         /// The footnote under the last group.
         footnote: Option<String>,
     },
@@ -114,26 +116,26 @@ pub enum Skeleton {
 
 /// One titled card of rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Group {
+pub struct Group<S = Setting> {
     /// The title over the card.
     pub title: String,
     /// The rows.
-    pub rows: Vec<Row>,
+    pub rows: Vec<Row<S>>,
     /// The footnote under this card, if it has its own.
     pub note: Option<String>,
 }
 
 /// One row, or one control with its lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Row {
+pub enum Row<S = Setting> {
     /// A strip of 2 to 5 modes with its status line.
-    ModeStrip(ModeStrip),
+    ModeStrip(ModeStrip<S>),
     /// A title and its options as chips.
-    Choice(Choice),
+    Choice(Choice<S>),
     /// A switch.
-    Switch(Switch),
+    Switch(Switch<S>),
     /// A slider.
-    Slider(Slider),
+    Slider(Slider<S>),
     /// A title and a value, or a dash.
     Value(Value),
     /// A line of text in the card.
@@ -249,20 +251,20 @@ impl Range {
 
 /// The mode strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModeStrip {
+pub struct ModeStrip<S = Setting> {
     /// What the strip widget draws. The segment clicked is known by its place, not its mode.
     pub block: ModeBlock,
     /// Lines under the status line: a lock.
     pub notes: Vec<String>,
     /// What each segment sets, in the strip's order.
-    pub targets: Vec<Setting>,
+    pub targets: Vec<S>,
     /// What "Try again" sends.
-    pub retry: Option<Setting>,
+    pub retry: Option<S>,
 }
 
-impl ModeStrip {
+impl<S: Copy> ModeStrip<S> {
     /// The write a click on segment `index` makes. `None` for one that is on or off limits.
-    pub fn write(&self, index: usize) -> Option<Setting> {
+    pub fn write(&self, index: usize) -> Option<S> {
         let button = self.block.buttons.get(index)?;
         (button.enabled && !button.on)
             .then(|| self.targets.get(index).copied())
@@ -272,7 +274,7 @@ impl ModeStrip {
 
 /// One option of a [`Choice`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Opt {
+pub struct Opt<S = Setting> {
     /// Its label.
     pub label: String,
     /// The device confirmed it.
@@ -280,18 +282,18 @@ pub struct Opt {
     /// A write of it waits for the device.
     pub pending: bool,
     /// What a click sets.
-    pub target: Setting,
+    pub target: S,
 }
 
 /// A title with options.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
+pub struct Choice<S = Setting> {
     /// The row's title.
     pub title: String,
     /// The line under the title.
     pub sub: Option<String>,
     /// The options.
-    pub options: Vec<Opt>,
+    pub options: Vec<Opt<S>>,
     /// Whether a click is accepted.
     pub enabled: bool,
     /// Lines under the options: a value that is none of them, a lock, an old value.
@@ -299,12 +301,12 @@ pub struct Choice {
     /// The line about a write.
     pub line: WriteLine,
     /// What "Try again" sends, when the line offers it.
-    pub retry: Option<Setting>,
+    pub retry: Option<S>,
 }
 
-impl Choice {
+impl<S: Copy> Choice<S> {
     /// The write a click on option `index` makes. `None` while off, and for the one that is on.
-    pub fn write(&self, index: usize) -> Option<Setting> {
+    pub fn write(&self, index: usize) -> Option<S> {
         let option = self.options.get(index).filter(|o| self.enabled && !o.on)?;
         Some(option.target)
     }
@@ -312,7 +314,7 @@ impl Choice {
 
 /// A switch row.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Switch {
+pub struct Switch<S = Setting> {
     /// The row's title.
     pub title: String,
     /// The line under the title.
@@ -326,23 +328,23 @@ pub struct Switch {
     /// Lines under the row: a lock, an old value.
     pub notes: Vec<String>,
     /// What a click sets: the other value.
-    pub target: Setting,
+    pub target: S,
     /// The line about a write.
     pub line: WriteLine,
     /// What "Try again" sends, when the line offers it.
-    pub retry: Option<Setting>,
+    pub retry: Option<S>,
 }
 
-impl Switch {
+impl<S: Copy> Switch<S> {
     /// The write a click makes. `None` while it cannot be used.
-    pub fn write(&self) -> Option<Setting> {
+    pub fn write(&self) -> Option<S> {
         (self.enabled && !self.pending).then_some(self.target)
     }
 }
 
 /// A slider row. It sends once, when it is let go.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Slider {
+pub struct Slider<S = Setting> {
     /// The row's title.
     pub title: String,
     /// The line under the title.
@@ -358,14 +360,14 @@ pub struct Slider {
     /// Lines under the row: a lock, an old value.
     pub notes: Vec<String>,
     /// What each step sets, from the lowest.
-    pub targets: Vec<Setting>,
+    pub targets: Vec<S>,
     /// The line about a write.
     pub line: WriteLine,
     /// What "Try again" sends, when the line offers it.
-    pub retry: Option<Setting>,
+    pub retry: Option<S>,
 }
 
-impl Slider {
+impl<S: Copy> Slider<S> {
     /// The step nearest the confirmed value, from the lowest.
     pub fn position(&self) -> usize {
         let from_min = self.value.clamp(self.range.min, self.range.max);
@@ -378,7 +380,7 @@ impl Slider {
 
     /// The write a slider let go at step `position` makes. `None` while it is off, and where it
     /// already was.
-    pub fn write(&self, position: usize) -> Option<Setting> {
+    pub fn write(&self, position: usize) -> Option<S> {
         (self.enabled && position != self.position())
             .then(|| self.targets.get(position).copied())
             .flatten()

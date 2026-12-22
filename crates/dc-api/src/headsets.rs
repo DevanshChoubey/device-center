@@ -1,0 +1,313 @@
+//! Gaming headsets with a USB dongle: battery, hearing your own voice (sidetone), the power-off timer
+//! and the game and chat balance.
+//!
+//! [`Headsets`] runs one background thread that finds the dongles, reads each headset from time to
+//! time and makes the changes asked for. A dongle is open only while it is being read or changed. A
+//! change counts only when the headset's own answer says so (rule A5). Linux only for now:
+//! elsewhere [`Headsets::start`] says that it is not supported.
+//!
+//! Which models, and what each can do: `docs/headset-id-audit.md`.
+
+use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::headsets::models::{Family, Model, Offer};
+use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
+
+use dc_transport::hid::SystemEntry;
+
+pub use dc_protocol::headsets::Balance;
+
+#[cfg(feature = "desktop")]
+use crate::peripherals::peripheral_id;
+use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Source};
+use crate::session::reading::update;
+
+mod service;
+mod session;
+
+pub use service::Headsets;
+
+/// What to do when the system does not let this user open a dongle.
+pub const NO_ACCESS: &str = "Linux does not let Device Center open this headset's dongle. Unplug \
+                             the dongle and plug it in again. If that does not help, install the \
+                             rule file that comes with Device Center, \
+                             60-device-center-headsets.rules";
+/// Why there is no level while some headsets charge.
+pub const LEVEL_WHILE_CHARGING: &str = "it is charging, and this headset does not say how full it \
+                                        is while it charges";
+/// Why a headset has no power-off timer although its model does.
+const NO_TIMER: &str = "this headset's firmware has no power-off timer";
+/// Why the balance is missing on a model that does not report it.
+const NO_BALANCE: &str = "this headset does not report a game and chat balance";
+
+/// Where a headset stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeadsetState {
+    /// It has not been read yet.
+    NotReadYet,
+    /// The headset is on and connected to its dongle.
+    On,
+    /// The dongle is plugged in and says that the headset is off or out of reach.
+    Off,
+    /// The dongle is plugged in and nothing answered. Some headsets that are off do just that.
+    NoAnswer,
+    /// The system does not let this user open the dongle ([`NO_ACCESS`]).
+    NoAccess,
+    /// The dongle was unplugged.
+    Unplugged,
+    /// The system reported an error.
+    Failed(String),
+}
+
+/// The ids the system's list may have for one battery of the kernel's, the most exact first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemEntryIds(Vec<dc_core::DeviceId>);
+
+/// The headsets and the other devices the system lists (`system`), each device once: the system's own
+/// entry for a dongle that is read here is left out, whatever the headset says now.
+#[must_use]
+pub fn beside(headsets: &[HeadsetSnapshot], mut system: Vec<Peripheral>) -> Vec<Peripheral> {
+    for entry in headsets.iter().flat_map(|h| &h.system_entries) {
+        let found = entry
+            .0
+            .iter()
+            .find_map(|id| system.iter().position(|p| p.id == *id));
+        if let Some(at) = found {
+            system.remove(at);
+        }
+    }
+    system.extend(headsets.iter().map(|h| h.peripheral.clone()));
+    system.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
+    system
+}
+
+/// Whether the batteries of two lists show the same, but for when a value that did not change was read.
+#[must_use]
+pub fn shows_the_same(a: &[HeadsetSnapshot], b: &[HeadsetSnapshot]) -> bool {
+    let undated = |list: &[HeadsetSnapshot]| -> Vec<Peripheral> {
+        list.iter()
+            .map(|h| h.peripheral.clone().undated())
+            .collect()
+    };
+    undated(a) == undated(b)
+}
+
+/// The ids of a kernel entry, as `peripherals::system` makes them of the system's list. Two devices with one
+/// serial number are told apart there by the entry's name, so that form comes first.
+#[cfg(feature = "desktop")]
+fn system_entry_ids(key: &[u8; 32], entry: &SystemEntry) -> SystemEntryIds {
+    let id = |bytes: &[u8]| peripheral_id(key, Source::System, bytes);
+    let keys = |serial: &String| {
+        dc_desktop::power::Identity::new(serial, &entry.name)
+            .key()
+            .to_vec()
+    };
+    let told_apart = |mut key: Vec<u8>| {
+        key.extend_from_slice(b" entry ");
+        key.extend_from_slice(entry.name.as_bytes());
+        key
+    };
+    let plain: Vec<Vec<u8>> = entry.serials.iter().map(keys).collect();
+    let exact = plain.iter().cloned().map(told_apart);
+    SystemEntryIds(exact.chain(plain.iter().cloned()).map(|k| id(&k)).collect())
+}
+
+/// Without the feature `desktop` there is no list of the system's to leave anything out of.
+#[cfg(not(feature = "desktop"))]
+fn system_entry_ids(_key: &[u8; 32], _entry: &SystemEntry) -> SystemEntryIds {
+    SystemEntryIds(Vec::new())
+}
+
+/// What is known about one headset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadsetSnapshot {
+    /// Its id, name, link and battery, as every wireless device outside Bluetooth has them.
+    pub peripheral: Peripheral,
+    /// The entries the system's own list may have for this headset ([`beside`]).
+    pub system_entries: Vec<SystemEntryIds>,
+    /// Where it stands.
+    pub state: HeadsetState,
+    /// How loud you hear your own voice: 0 is off, [`Self::sidetone_max`] the loudest. `Unsupported`
+    /// with the reason when it cannot be changed here.
+    pub sidetone: Reading<WriteState<u8>>,
+    /// The loudest sidetone level; 1 when it is only on or off.
+    pub sidetone_max: u8,
+    /// The headset cannot be asked for its sidetone: it says it only when it changes, so until then
+    /// the reading is [`ReadError::NotReported`] and a change can still be asked for.
+    pub sidetone_said_on_change: bool,
+    /// Minutes until the headset switches itself off; 0 is never. `Unsupported` with the reason when
+    /// it cannot be changed here.
+    pub power_off: Reading<WriteState<u8>>,
+    /// The timers that can be set, in minutes, in order.
+    pub power_off_choices: Vec<u8>,
+    /// The position of the headset's own game and chat dial. It is only read.
+    pub balance: Reading<Balance>,
+}
+
+/// A setting of a headset that can be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadsetSetting {
+    /// How loud you hear your own voice; 0 is off.
+    Sidetone(u8),
+    /// Minutes until the headset switches itself off; 0 is never.
+    PowerOff(u8),
+}
+
+/// The name a headset is listed under.
+fn name_of(model: &Model) -> String {
+    format!("{} {}", model.maker, model.name)
+}
+
+/// The first reading of a setting.
+fn unread<T>(offer: Offer) -> Reading<T> {
+    match offer {
+        Offer::Change => Reading::Error(ReadError::NotReadYet),
+        Offer::No(reason) => unsupported(reason),
+    }
+}
+
+fn unsupported<T>(reason: &str) -> Reading<T> {
+    Reading::Unsupported {
+        reason: reason.to_owned(),
+    }
+}
+
+impl HeadsetSnapshot {
+    fn new(id: dc_core::DeviceId, model: &Model) -> Self {
+        Self {
+            peripheral: Peripheral {
+                id,
+                name: Some(name_of(model)),
+                kind: Kind::Headset,
+                source: Source::HeadsetDongle,
+                link: LinkState::NotConnected { last_seen: None },
+                batteries: vec![PartReading {
+                    part: Part::Single,
+                    reading: Reading::Error(ReadError::NotReadYet),
+                }],
+            },
+            system_entries: Vec::new(),
+            state: HeadsetState::NotReadYet,
+            sidetone: unread(model.sidetone),
+            sidetone_max: model.sidetone_max,
+            sidetone_said_on_change: model.family == Family::CloudThreeS,
+            power_off: unread(model.power_off),
+            power_off_choices: model.power_off_choices.to_vec(),
+            balance: if model.balance {
+                Reading::Error(ReadError::NotReadYet)
+            } else {
+                unsupported(NO_BALANCE)
+            },
+        }
+    }
+
+    /// Its battery.
+    #[must_use]
+    pub fn battery(&self) -> Option<&Reading<PeripheralBattery>> {
+        self.peripheral.batteries.first().map(|b| &b.reading)
+    }
+
+    fn set_battery(&mut self, reading: Reading<PeripheralBattery>) {
+        if let Some(battery) = self.peripheral.batteries.first_mut() {
+            battery.reading = reading;
+        }
+    }
+
+    /// The headset answered at `now`.
+    fn is_on(&mut self, now: Timestamp) {
+        self.state = HeadsetState::On;
+        if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
+            self.peripheral.link = LinkState::Connected { since: now };
+        }
+    }
+
+    /// Its dongle is plugged in and must not be opened: only `level`, what the system reports, is known.
+    /// Whether the headset is on is not, so the link is the dongle's, as in the system's own list.
+    fn not_opened(&mut self, level: Option<BatteryReport>, now: Timestamp) {
+        self.state = HeadsetState::NotReadYet;
+        if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
+            self.peripheral.link = LinkState::Connected { since: now };
+        }
+        self.set_battery(level.map_or_else(
+            || unsupported(crate::json::APP_NOT_RUNNING),
+            |level| battery_reading(Ok(level), now),
+        ));
+        for setting in [&mut self.sidetone, &mut self.power_off] {
+            unknown(setting);
+        }
+        unknown(&mut self.balance);
+    }
+
+    /// The headset cannot be read as of `now`: nothing it said before is current any more (rule A2).
+    fn is_gone(&mut self, state: HeadsetState, now: Timestamp) {
+        self.state = state;
+        if matches!(self.peripheral.link, LinkState::Connected { .. }) {
+            self.peripheral = self.peripheral.clone().gone(now);
+        }
+        for battery in &mut self.peripheral.batteries {
+            // "Charging" was only true while it was there.
+            if let Reading::Unsupported { .. } = battery.reading {
+                battery.reading = Reading::Error(ReadError::NotConnected);
+            }
+            gone(&mut battery.reading, now);
+        }
+        gone(&mut self.sidetone, now);
+        gone(&mut self.power_off, now);
+        gone(&mut self.balance, now);
+    }
+}
+
+fn unknown<T>(reading: &mut Reading<T>) {
+    update(reading, |old| match old {
+        Reading::Error(_) | Reading::Value { .. } => Reading::Error(ReadError::NotReadYet),
+        Reading::Unsupported { .. } => old,
+    });
+}
+
+fn gone<T>(reading: &mut Reading<T>, now: Timestamp) {
+    update(reading, |old| match old {
+        Reading::Error(_) => Reading::Error(ReadError::NotConnected),
+        Reading::Value { .. } | Reading::Unsupported { .. } => old.make_stale(now),
+    });
+}
+
+/// A battery report as a reading. [`BatteryReport::HeadsetOff`] is dealt with before.
+fn battery_reading(
+    report: Result<BatteryReport, Invalid>,
+    now: Timestamp,
+) -> Reading<PeripheralBattery> {
+    let (charge, charging) = match report {
+        Ok(BatteryReport::Level { charge, charging }) => (charge, charging),
+        Ok(BatteryReport::NotReported | BatteryReport::HeadsetOff) => {
+            return Reading::Error(ReadError::NotReported);
+        }
+        Err(Invalid { what, raw }) => return invalid(what, raw),
+    };
+    let charge = match charge {
+        Reported::Percent(raw) => match Percent::new(raw) {
+            Some(percent) => Charge::Percent(percent),
+            None => return invalid("battery level", u16::from(raw)),
+        },
+        Reported::Word(word) => Charge::Level(match word {
+            ChargeWord::Critical => Level::Critical,
+            ChargeWord::Low => Level::Low,
+            ChargeWord::Medium => Level::Normal,
+            ChargeWord::High => Level::High,
+            ChargeWord::Full => Level::Full,
+        }),
+        Reported::NotKnownWhileCharging => return unsupported(LEVEL_WHILE_CHARGING),
+    };
+    Reading::Value {
+        value: PeripheralBattery { charge, charging },
+        freshness: dc_core::Freshness::Snapshot { read_at: now },
+    }
+}
+
+fn invalid<T>(what: &'static str, raw: u16) -> Reading<T> {
+    Reading::Error(ReadError::InvalidValue {
+        what,
+        raw: u32::from(raw),
+    })
+}
+
+#[cfg(test)]
+mod tests;

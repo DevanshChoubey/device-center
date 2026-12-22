@@ -24,6 +24,8 @@ replay = ["dc-api/testing"]
 dc-api = { path = "../dc-api", features = ["desktop"] }
 dc-core.workspace = true
 clap = { version = "4", features = ["derive"] }
+# `dcx waybar` and `dcx widget` read the JSON another `dcx` prints.
+serde_json = "1"
 # Local wall-clock times (HH:MM:SS) from the system time zone database; no network.
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Ctrl-C for `dcx watch` and `dcx record`, on every target.
@@ -33,11 +35,9 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 
 [dev-dependencies]
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
-dc-api = { path = "../dc-api", features = ["fake-radio"] }
+dc-api = { path = "../dc-api", features = ["fake-radio", "test-seams"] }
 tempfile = "3"
 tracing.workspace = true
-# Reads what `dcx --json` prints.
-serde_json = "1"
 # Paused clock for the scan and pairing tests.
 tokio = { workspace = true, features = ["test-util"] }
 

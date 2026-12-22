@@ -22,6 +22,7 @@ use crate::player::{PauseReport, PlayerToken, Players, ResumeReport, Touched};
 use crate::shortcuts::{
     ShortcutBackend, ShortcutError, ShortcutEvent, ShortcutRequest, ShortcutSink,
 };
+use crate::soundfix::service::{Answer, Ask, SoundFix};
 use crate::tray::{EventSink, TrayBackend, TrayEvent, TrayModel};
 
 /// How many commands may wait for the desktop thread.
@@ -61,6 +62,9 @@ pub enum Command {
     },
     /// Something of the headset codecs.
     Codec(CodecCommand),
+    /// Sound correction: read it, turn it on or off, choose a profile. Answered with
+    /// [`Event::SoundFix`].
+    SoundFix(Ask),
 }
 
 /// What the app asks of the headset codecs. Each is answered with [`Event::Codec`]: the sound
@@ -196,6 +200,8 @@ pub enum Event {
         /// The output, or why it could not be read.
         result: Result<Output, DesktopError>,
     },
+    /// Sound correction, after a [`Command::SoundFix`].
+    SoundFix(Box<Answer>),
     /// The headset codecs, after a [`Command::Codec`].
     Codec {
         /// The switch's number; `None` for a reading.
@@ -224,6 +230,8 @@ pub struct Backends {
     pub outputs: Option<Box<dyn Outputs>>,
     /// The headset codecs.
     pub codecs: Option<Box<dyn Codecs>>,
+    /// Sound correction. It runs on a thread of its own: starting a filter takes seconds.
+    pub soundfix: Option<SoundFix>,
 }
 
 impl Backends {
@@ -253,7 +261,15 @@ impl Backends {
             shortcuts: None,
             outputs: None,
             codecs,
+            soundfix: None,
         }
+    }
+
+    /// With sound correction (from [`crate::soundfix::service::for_this_system`]).
+    #[must_use]
+    pub fn with_soundfix(mut self, soundfix: Option<SoundFix>) -> Self {
+        self.soundfix = soundfix;
+        self
     }
 
     /// With these global shortcuts (from [`crate::shortcuts::for_this_system`]).
@@ -382,6 +398,10 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
         }
     };
     start(&mut backends, outbox, wake, &emit);
+    let soundfix = backends
+        .soundfix
+        .take()
+        .and_then(|s| s.spawn(soundfix_sink(outbox.clone(), Arc::clone(wake))));
     let sink = tray_sink(outbox.clone(), Arc::clone(wake));
     let mut tray_started = false;
     let mut touched = Touched::default();
@@ -448,6 +468,7 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
             Command::Codec(command) => {
                 codec_command(backends.codecs.as_deref_mut(), command, &emit);
             }
+            Command::SoundFix(ask) => soundfix_command(soundfix.as_ref(), ask, &emit),
         }
     }
     stop(&mut backends);
@@ -622,6 +643,26 @@ fn codec_command(
             }
         }
     }
+}
+
+/// Hands an [`Ask`] to sound correction's thread. With none, or one that is full or gone, the
+/// answer says so at once.
+fn soundfix_command(soundfix: Option<&SyncSender<Ask>>, ask: Ask, emit: &impl Fn(Event)) {
+    let (ask, error) = match soundfix.map(|s| s.try_send(ask.clone())) {
+        Some(Ok(())) => return,
+        Some(Err(_)) => (ask, DesktopError::Refused("busy".to_owned())),
+        None => (ask, DesktopError::NotOnThisSystem),
+    };
+    emit(Event::SoundFix(Box::new(Answer::unread(&ask, error))));
+}
+
+/// Sound correction answers from its own thread.
+fn soundfix_sink(outbox: SyncSender<Event>, wake: Wake) -> crate::soundfix::service::Sink {
+    Arc::new(move |answer| {
+        if outbox.send(Event::SoundFix(Box::new(answer))).is_ok() {
+            wake();
+        }
+    })
 }
 
 /// Makes the change, if one was asked for, then reads the state back.

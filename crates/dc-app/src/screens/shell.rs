@@ -15,8 +15,8 @@ use egui::{
 use super::bar::{Bar, bar_of, main_bar};
 use super::sidebar::sidebar;
 use super::{
-    FindIntent, Intent, KeysIntent, add, add_dialogs, chrome, confirm, galaxy, galaxy_sub,
-    headphones, home, settings, sub,
+    FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, chrome, confirm, galaxy,
+    galaxy_sub, headphones, headset, home, settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
@@ -59,7 +59,13 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         pos2(window.min.x + column, window.max.y - SIDEBAR_MARGIN_BOTTOM),
     );
     let main_rect = Rect::from_min_max(pos2(window.min.x + column, window.min.y), window.max);
-    let nav = nav::nav(core.devices(), &Now { at, tz }).with_find_notes(|id| core.find_note(id));
+    let nav = {
+        let now = Now { at, tz };
+        nav::nav(core.devices(), &now)
+            .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
+            .with_find_notes(|id| core.find_note(id))
+            .with_low(core.batteries_page().low)
+    };
     let route = *core.route();
     // Under every control, so a control wins where they overlap.
     chrome::drag_region(ui, window, chrome);
@@ -135,6 +141,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::WriteHeadset(id, setting)) => {
+            core.headsets.request(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::OpenForget(id)) => {
             core.open_forget(id);
             ui.ctx().request_repaint();
@@ -174,6 +185,21 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         }
         Some(Intent::SetMic(device, control, to)) => {
             core.set_mic(device, control, to);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetSoundFix(device, on)) => {
+            core.set_soundfix(device, on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::ImportProfile(device)) => {
+            core.import_profile(device);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::UseProfile(device, name)) => {
+            core.use_profile(device, name);
             ui.ctx().request_repaint();
             None
         }
@@ -222,12 +248,14 @@ struct Frame {
     rail: bool,
 }
 
-/// Where Back leads: a sub page to its device, anything else Home (the mock's `.back` is only on
-/// sub pages, design/mock/index.html:881; the rule keeps every route answerable).
+/// Where Back leads: a sub page to its device, anything else Home (the mock's `.back` is on device
+/// pages and sub pages; the rule keeps every route answerable).
 fn back_of(route: Route) -> Route {
     match route {
         Route::Sub(id, _) => Route::Device(id),
-        Route::Home | Route::Device(_) | Route::Settings | Route::AddDevice => Route::Home,
+        Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
+            Route::Home
+        }
     }
 }
 
@@ -235,8 +263,9 @@ fn back_of(route: Route) -> Route {
 /// has nothing to show: go Home rather than draw a device by a guessed name (gap G30).
 fn leave_a_device_that_is_gone(core: &mut AppCore) {
     let id = match *core.route() {
+        Route::Device(id) if core.headsets.get(id).is_some() => return,
         Route::Device(id) | Route::Sub(id, _) => id,
-        Route::Home | Route::Settings | Route::AddDevice => return,
+        Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => return,
     };
     if device(core, id).is_none() {
         core.go(Route::Home);
@@ -250,7 +279,9 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 fn redirect_a_mismatched_route(core: &mut AppCore) {
     let (id, page) = match *core.route() {
         Route::Sub(id, page) => (id, page),
-        Route::Home | Route::Device(_) | Route::Settings | Route::AddDevice => return,
+        Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
+            return;
+        }
     };
     let Some(device) = device(core, id) else {
         return;
@@ -270,6 +301,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         SubPage::OppoTouch => !crate::view::oppo::touch::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
         // computer's, the same for every family, and so is the codec.
+        SubPage::SoundCorrection => !crate::view::soundfix::has_row(device),
         SubPage::About | SubPage::Microphone | SubPage::Connection => false,
     };
     if mismatched {
@@ -476,6 +508,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Sub(..) => 2,
         Route::Settings => 3,
         Route::AddDevice => 4,
+        Route::Batteries => 5,
     }
 }
 
@@ -489,8 +522,12 @@ fn screen(
 ) -> Option<Intent> {
     match route {
         Route::Home => home::show(ui, core, svgs, pal),
+        Route::Batteries => batteries::show(ui, core, svgs, pal),
         // A device that is not listed has no page (`leave_a_device_that_is_gone` sends the
         // window Home); nothing is drawn rather than a guess.
+        Route::Device(id) if let Some(headset) = core.headsets.get(id) => {
+            headset::show(ui, core, headset, svgs, pal)
+        }
         Route::Device(id) => device(core, id).and_then(|d| {
             if is_galaxy(d) {
                 galaxy::show(ui, core, d, svgs, pal)
@@ -523,7 +560,9 @@ fn sub_screen(
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => galaxy_sub::show(ui, core, device, page, svgs, pal),
-        SubPage::About | SubPage::Microphone | SubPage::Connection if is_galaxy(device) => {
+        SubPage::About | SubPage::Microphone | SubPage::Connection | SubPage::SoundCorrection
+            if is_galaxy(device) =>
+        {
             galaxy_sub::show(ui, core, device, page, svgs, pal)
         }
         SubPage::Sound
@@ -532,6 +571,7 @@ fn sub_screen(
         | SubPage::About
         | SubPage::Microphone
         | SubPage::Connection
+        | SubPage::SoundCorrection
         | SubPage::SonyTouch
         | SubPage::OppoTouch => sub::show(ui, core, device, page, svgs, pal),
     }

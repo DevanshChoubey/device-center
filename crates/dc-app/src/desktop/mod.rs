@@ -14,6 +14,7 @@ pub mod mic;
 pub mod notice;
 pub mod press;
 pub mod shortcuts;
+pub mod soundfix;
 
 use std::time::{Duration, Instant};
 
@@ -24,6 +25,7 @@ use dc_api::desktop::login::LoginState;
 use dc_api::desktop::notify::Notice;
 use dc_api::desktop::service::{Command, Desktop, Event, TrayStatus};
 use dc_api::desktop::tray::{TrayEvent, TrayIcon, TrayItem, TrayModel};
+use dc_api::peripherals::Peripheral;
 use jiff::tz::TimeZone;
 
 /// The tray icon's name and tooltip.
@@ -115,6 +117,8 @@ pub struct DesktopHub {
     ears: ear::Ears,
     /// The headset microphone.
     mics: mic::Mics,
+    /// Sound correction.
+    soundfix: soundfix::SoundFixes,
     /// The global shortcuts.
     shortcuts: shortcuts::Shortcuts,
     /// The saved keys were put back (Windows, macOS).
@@ -145,6 +149,7 @@ impl DesktopHub {
             patient_until: now.checked_add(TRAY_PATIENCE).unwrap_or(now),
             ears: ear::Ears::default(),
             mics: mic::Mics::default(),
+            soundfix: soundfix::SoundFixes::default(),
             shortcuts: shortcuts::Shortcuts::default(),
             keys_restored: false,
             codecs: codec::Codecs::default(),
@@ -182,6 +187,7 @@ impl DesktopHub {
         // After the answers, so one that came in time is never given up.
         changed |= self.codecs.expire(now);
         changed |= self.mics.expire(now);
+        changed |= self.soundfix.expire(now);
         changed
     }
 
@@ -225,6 +231,7 @@ impl DesktopHub {
                 return false;
             }
             Event::Mic { request, result } => return self.mics.answer(request, result, now),
+            Event::SoundFix(answer) => return self.soundfix.answer(*answer, now),
             Event::Shortcuts(event) => return self.shortcuts.take(event),
             Event::Output { request, result } => {
                 self.shortcuts.output(request, result);
@@ -331,6 +338,7 @@ impl DesktopHub {
             tray,
             self.codecs.give_up_after(now),
             self.mics.give_up_after(now),
+            self.soundfix.give_up_after(now),
         ]
         .into_iter()
         .flatten()
@@ -357,13 +365,26 @@ impl DesktopHub {
     /// Checks the devices for low batteries and, when `on`, shows a notification for each new
     /// one. The checks run with the switch off too, so turning it on does not warn about a level
     /// passed long ago.
-    pub fn check_alerts(&mut self, devices: &[DeviceSnapshot], tz: &TimeZone, on: bool) {
+    /// The switch is one for the app's own devices and the `others`.
+    pub fn check_alerts(
+        &mut self,
+        devices: &[DeviceSnapshot],
+        others: &[Peripheral],
+        tz: &TimeZone,
+        on: bool,
+    ) {
         let alerts = self.alerts.check(devices);
+        let low = self.alerts.check_peripherals(others);
         if !on {
             return;
         }
         for alert in &alerts {
             if let Some(notice) = notice::low_battery(alert, devices, tz) {
+                self.notify(notice);
+            }
+        }
+        for alert in &low {
+            if let Some(notice) = notice::low_peripheral(alert, others, tz) {
                 self.notify(notice);
             }
         }
@@ -415,6 +436,41 @@ impl DesktopHub {
     ) {
         self.mics
             .set(&self.desktop, device, control, to, Instant::now());
+    }
+
+    /// A page shows sound correction of `device`: reads it when due. Returns whether a reading
+    /// went out of date.
+    pub fn want_soundfix(&mut self, device: dc_core::DeviceId, now: Instant) -> bool {
+        self.soundfix.want(&self.desktop, device, now)
+    }
+
+    /// What the Sound correction page of `device` shows at `now`.
+    pub fn soundfix_state(
+        &self,
+        device: dc_core::DeviceId,
+        now: Instant,
+    ) -> crate::view::soundfix::State<'_> {
+        self.soundfix.state(&self.desktop, device, now)
+    }
+
+    /// Whether a sound correction change waits for its answer.
+    pub fn soundfix_write_pending(&self) -> bool {
+        self.soundfix.write_pending()
+    }
+
+    /// Turns sound correction on or off.
+    pub fn set_soundfix(&mut self, device: dc_core::DeviceId, on: bool) {
+        self.soundfix.set(&self.desktop, device, on, Instant::now());
+    }
+
+    /// Opens the file chooser to import a profile.
+    pub fn import_profile(&mut self, device: dc_core::DeviceId) {
+        self.soundfix.choose(&self.desktop, device);
+    }
+
+    /// Uses another imported profile.
+    pub fn use_profile(&mut self, device: dc_core::DeviceId, name: String) {
+        self.soundfix.use_profile(&self.desktop, device, name);
     }
 
     /// What the Shortcuts group of Settings shows.

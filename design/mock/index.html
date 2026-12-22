@@ -445,6 +445,28 @@ input[type=range]:disabled { opacity: .4; }
 .code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-2a); text-align: left; }
 .dialog-icon.ok { color: var(--green-text); } .dialog-icon.bt { color: var(--accent); }
 
+/* ---------- Batteries (gap G151): batteries.js ---------- */
+.bt-vs { display: flex; gap: 16px; align-items: center; flex-shrink: 0; }
+.bt-v { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; }
+.bt-v > b { font-weight: 600; min-width: 34px; text-align: right; }
+.bt-v .mb-bar { flex-shrink: 0; }
+.bt-v.none > b { color: var(--text-3a); }
+.bt-v.low > b { color: var(--red-text); }
+.bt-v.old > b { color: var(--text-2a); font-weight: 500; }
+.bt-part { font-size: 12px; color: var(--text-2a); }
+.bt-bolt { width: 13px; height: 13px; color: var(--green); display: grid; } .bt-bolt svg { width: 13px; height: 13px; }
+.bt-nochev { width: 12px; flex-shrink: 0; }
+.bt-gone .row-title { color: var(--text-2a); }
+.bt-line { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 3px 10px; font-size: 13px; }
+.bt-line .bt-v { font-size: 12px; gap: 5px; } .bt-line .bt-v > b { min-width: 0; }
+.bt-ico { width: 18px; height: 18px; color: var(--text-2a); display: grid; flex-shrink: 0; } .bt-ico svg { width: 18px; height: 18px; }
+.bt-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-rule { border-top: 1px solid var(--sep); margin: 6px 10px; }
+.bt-head { display: flex; justify-content: space-between; padding: 4px 10px 2px; font-size: 12px; font-weight: 600; color: var(--text-2a); } .bt-head button { border: 0; background: none; color: var(--accent); font: inherit; padding: 0; cursor: pointer; }
+.bt-note { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 12px; color: var(--text-2a); } .bt-note svg { width: 14px; height: 14px; color: var(--orange-text); flex-shrink: 0; }
+.bt-more { border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 600; padding: 4px 10px 4px 37px; cursor: pointer; }
+@container grp (max-width: 560px) { .bt-vs .mb-bar { display: none; } .bt-vs { gap: 10px; } }
+
 /* ---------- Window size states (P0-1, proposed): resizable, minimum 720 x 560, default 1140 x 780 ---------- */
 body[data-win="860"] .window { width: 860px; height: 700px; }
 body[data-win="760"] .window { width: 760px; height: 640px; }
@@ -557,6 +579,7 @@ body[data-motion="reduced"].has-sk { animation: none; }
 .f-toast { width: 340px; background: var(--window); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; backdrop-filter: blur(50px) saturate(1.8); -webkit-backdrop-filter: blur(50px) saturate(1.8); line-height: 1.4; }
 .f-toast .row-icon { margin-top: 2px; }
 .f-toast small { display: block; font-size: 11px; color: var(--text-2a); }
+.batt-num.word-low { color: var(--red-text); }
 .f-toast b { display: block; font-weight: 600; }
 .f-menu { width: 300px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; font-size: 13px; }
 .f-menu div { padding: 6px 10px 6px 26px; border-radius: 6px; display: flex; justify-content: space-between; gap: 12px; position: relative; }
@@ -674,6 +697,9 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="brands/jbl.js"></script>
 <script src="brands/huawei.js"></script>
 <script src="brands/jabra.js"></script>
+<script src="brands/headsets.js"></script>
+<!-- Batteries (gap G151): the page and tray list of every wireless device. -->
+<script src="batteries.js"></script>
 <script>
 /* =================================================================================
    Fictional data. Readings carry freshness (rule A2); unknown is null, never 0 (A1).
@@ -794,11 +820,27 @@ function view(id) {
   if (id === "buds") d.mode = D.buds.mode;
   if (id === "gbp") viewGalaxy(d);
   if (FX() && KIT.pages[id]) d.link = fv("kit.link", d.link);
+  if (d.dongle && FX()) {
+    const x = fv("kit.dongle", "");
+    if (x === "offnew" || x === "noanswer" || x === "failed" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "failed" ? "not read" : x === "noanswer" ? "no answer" : "not connected"; }); }
+    if (fv("kit.state") === "reading") d.parts.forEach(p => { p.pct = null; p.word = null; p.note = "not read yet"; });
+  }
   if (FX()) fView(d);
   if (id === "watch" && S.mock.watch === "syncing") d.link = "syncing";
   return d;
 }
 function freshness(d, short) {
+  if (d.dongle) {   // G152
+    const x = fv("kit.dongle", ""), F = (c, t) => `<span class="fresh ${c}"><i></i>${t}</span>`;
+    if (x === "noaccess") return F(isLiveish(d) ? "" : "off", "No access to the dongle");
+    if (x === "noanswer") return F("off", "No answer");
+    if (x === "failed") return F("off", "Not readable");
+    if (x === "offnew") return F("off", short ? "Off" : "Off · nothing read yet");
+    if (x === "unplugged") return F("off", short ? "Dongle unplugged" : "Dongle unplugged · last read 14:29");
+    if (x === "off") return F("off", short ? "Off" : "Off · last read 14:29");
+    if (fv("kit.state") === "reading") return F("", "Reading…");
+    return F("", short ? "On" : "On · read 14:32");
+  }
   switch (d.link) {
     case "live": return `<span class="fresh live"><i></i>${short ? "Connected" : "Connected · live, updated just now"}</span>`;
     case "snapshot": return `<span class="fresh"><i></i>${short ? "Read " + (d.id === "xm4" ? "2 min ago" : d.seen) : "Connected · last read " + (d.id === "xm4" ? "2 min ago" : d.seen)}</span>`;
@@ -835,6 +877,7 @@ function batteries(d) {
   const stale = !isLiveish(d);
   if (reading(d)) return `<div class="batteries">${d.parts.map(p => `<div class="batt" aria-busy="true"><div class="batt-num">${sk("72%", 34, 10)}</div><div class="batt-bar reading">${sk("100%", 5, 3)}</div><div class="batt-label">${p.label}${vh(" battery: not read yet")}</div></div>`).join("")}</div>`;
   return `<div class="batteries">${d.parts.map(p => {
+    if (p.word) return `<div class="batt ${stale ? "stale" : ""}"><div class="batt-num ${/^(Low|Critical)$/.test(p.word) && !stale ? "word-low" : ""}" style="font-size:26px">${p.word}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div><div class="batt-label">${p.label} · battery</div></div>`;
     const cls = stale ? "old" : p.pct == null ? "" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
     return `<div class="batt ${stale ? "stale" : ""}">
       <div class="batt-num ${p.pct == null ? "unknown" : ""}">${p.pct == null ? "—" : `${p.pct}<small>%</small>`}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div>
@@ -850,6 +893,7 @@ function mini(d) {
   const multi = d.parts.length > 1, name = p => p.label;
   return `<div class="minibatt ${stale ? "stale" : ""}">${d.parts.filter(p => !(multi && p.pct == null && p.key === "case")).map(p => {
     const lab = multi ? p.label[0] + " " : "";
+    if (p.word) return `<span class="mb" role="img" title="Battery: ${p.word.toLowerCase()}" aria-label="Battery: ${p.word.toLowerCase()}">Battery <strong>${p.word.toLowerCase()}</strong></span>`;
     if (p.pct == null) return `<span class="mb unk" role="img" title="${multi ? name(p) + " battery" : "Battery"} not reported" aria-label="${multi ? name(p) + " battery" : "Battery"} not reported">${multi ? lab : "Battery "}—</span>`;
     const cls = stale ? "old" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
     const nm = `${multi ? name(p) : "Battery"} ${p.pct}%`;
@@ -890,8 +934,8 @@ function pageHome() {
   const card = d => `<div class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" role="button" tabindex="0" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
-        <span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
-        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${d.link === "off" || d.link === "stale" ? cBtn(d) : ""}</span></div>`;
+        ${d.dongle ? "" : `<span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>`}
+        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${!d.dongle && (d.link === "off" || d.link === "stale") ? cBtn(d) : ""}</span></div>`;
   if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
     <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
       <h2>Add your headphones or earbuds</h2>
@@ -905,6 +949,7 @@ function pageHome() {
   else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? FX() ? "Values are from before then." : "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
   if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
   galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
+  dongleAlerts().forEach(a => alerts.push(row({ ...a, color: "var(--red)", link: true })));
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
@@ -1108,11 +1153,11 @@ function navHtml() {
   const item = (d) => {
     const live = isLiveish(d) || d.link === "unsupported";
     const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
-    const pct = known.length ? `<b>${Math.min(...known)}%</b>` : `<b>—</b>`;
+    const word = d.parts.map(p => p.word).find(Boolean), pct = known.length ? `<b>${Math.min(...known)}%</b>` : word ? `<b>${word}</b>` : `<b>—</b>`;
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
-    const sub = reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
+    const sub = d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     const plain = String(sub).replace(/<[^>]*>/g, "");
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" title="${d.name} · ${plain}" aria-label="${d.name}, ${plain}" style="--tone:${live ? d.tone : "#7d8293"}">
@@ -1121,7 +1166,7 @@ function navHtml() {
   };
   const { up: on, down: off } = groups();
   const attention = homeAlertCount();
-  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home${attention ? ", " + attention + " need attention" : ""}"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
+  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home${attention ? ", " + attention + " need attention" : ""}"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>${BATT.on() ? BATT.nav() : ""}
     ${!on.length && !off.length ? '<p class="nav-empty">No devices yet</p>' : ""}
     ${on.length ? `<div class="nav-label g1">Connected<small>${on.length}</small></div>${on.map(item).join("")}` : ""}
     ${off.length ? `<div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}` : ""}`;
@@ -1129,7 +1174,7 @@ function navHtml() {
 function homeAlertCount() {
   if (!order().length) return 0;
   const xm = view("xm4");
-  let n = 1 + galaxyAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
+  let n = 1 + galaxyAlerts().length + dongleAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
   if (xm.link === "stale" || xm.link === "reconnecting" || xm.link === "silent") n++;
   if (S.pending && S.pending.state === "failed") n++;
@@ -1142,7 +1187,7 @@ function trayHtml() {
   return (!up.length && !down.length ? `<div class="tray-off"><span class="card-art">${ART.headphones}</span>No devices yet<button class="btn small primary" style="margin-left:auto" data-go="add">Add device</button></div>` : "") +
     up.map(dev).join("") +
     down.filter(d => d.link !== "off").map(dev).join("") +
-    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · ${d.cx === "failed" ? "could not connect" : "not connected"}<span style="margin-left:auto">${cBtn(d)}</span></div>`).join("") +
+    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · ${d.cx === "failed" ? "could not connect" : "not connected"}<span style="margin-left:auto">${cBtn(d)}</span></div>`).join("") + (BATT.on() ? BATT.tray() : "") +
     `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button>${FX() ? '<button aria-label="Quit Device Center">Quit</button>' : ""}</div>`;
 }
 function dialogHtml() {
@@ -1172,6 +1217,10 @@ function render() {
   renderInner();
   if (key) { const el = document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`); if (el) el.focus(); }
 }
+// A device page: "‹ Home" (every device page, asked for by the owner 2026-12-22, gap G154), and the device's name once scrolled.
+function devBar(d) {
+  return `<button class="back" data-go="home">${I.back}Home</button>` + (S.scrolled ? `<span class="main-title">${d.name}</span>` : "");
+}
 function renderInner() {
   document.body.dataset.theme = S.appearance === "system" ? S.mock.theme : S.appearance;
   document.body.dataset.blur = S.mock.blur; document.body.dataset.motion = S.mock.motion;
@@ -1184,6 +1233,7 @@ function renderInner() {
   document.getElementById("page").classList.toggle("home", S.view === "home");
   const bar = document.getElementById("mainbar"), page = document.getElementById("page");
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
+  else if (S.view === "batteries") { bar.innerHTML = ""; page.innerHTML = BATT.page(); }
   else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }
   else if (S.view === "settings") { bar.innerHTML = ""; page.innerHTML = pageSettings(); }
   else {
@@ -1194,7 +1244,7 @@ function renderInner() {
       bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
       page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
-      bar.innerHTML = S.scrolled ? `<span class="main-title">${d.name}</span>` : "";
+      bar.innerHTML = devBar(d);
       page.innerHTML = KIT.pages[d.id] ? pageKit(d) : d.id === "walk" ? pageWalk(d) : d.id === "oppo" ? pageOppo(d) : d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
     }
   }
@@ -1212,7 +1262,7 @@ function renderInner() {
    Buds Pro caps row; see docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md.
    ================================================================================= */
 const gbpListed = () => S.mock.gpaired === "yes" || (S.mock.add === "success" && addTargetId() === "gbp");
-const order = () => S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", "walk", "oppo", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed()).concat(FX() && KIT.pages[S.dev] ? [S.dev] : []);
+const order = () => BATT.on() ? BATT.ids() : S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", "walk", "oppo", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed()).concat(FX() && KIT.pages[S.dev] ? [S.dev] : []);
 /* Equalizer changes are off (galaxy-rf-hotfix, owner-approved 2026-12-01): the presets show the reading, read-only, with this reason under them. */
 const EQ_OFF = "Equalizer changes are turned off in this version while a safety fix is checked.";
 const EQL = { off: "Off (flat)", bass: "Bass boost", soft: "Soft", dynamic: "Dynamic", clear: "Clear", treble: "Treble boost" };
@@ -1281,6 +1331,18 @@ function galaxyAlerts() {
   const low = d.parts.slice(0, 2).filter(x => x.pct != null && x.pct <= 15);
   if (!d.gs && isLiveish(d) && low.length) a.push({ icon: I.battery, color: "var(--red)", title: `${gName()} ${low[0].label.toLowerCase()} earbud battery is low (${low[0].pct}%)`, sub: "Reported by the earbuds" });
   return a;
+}
+/* A headset with a USB dongle in "Needs attention" (approved 2026-12-22 by the coordinator, under the owner's delegation, G152): a low
+   battery and a change it did not confirm. One that is off or unplugged is not an entry: it was switched off. */
+function dongleAlerts() {
+  return order().map(view).filter(d => d.dongle && isLiveish(d) && fv("kit.state") !== "reading").flatMap(d => {
+    const go = "dev:" + d.id, p = d.parts[0], low = p.word ? /^(Low|Critical)$/.test(p.word) && p.word.toLowerCase() : p.pct != null && p.pct <= 15 && `low (${p.pct}%)`;
+    const p0 = KIT.pages[d.id](d, () => "");
+    const label = (r, x) => r.words ? r.words(x) : (r.options.find(o => o[0] === x) || [x, x]).at(-1);
+    return [...(low ? [{ icon: I.battery, title: `${d.name} battery is ${low}`, sub: "Read at 14:32", go }] : []),
+      ...p0.groups.flatMap(g => g.rows).filter(r => r && r.key).map(r => [r, fval(`${d.id}.${r.key}`, String(r.value))]).filter(([, v]) => v.bad)
+        .map(([r, v]) => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${r.title}: still ${label(r, v.now)}`, go }))];
+  });
 }
 function gBanner(d) {
   return gxBanner(d) + gLinkBanner(d);
@@ -1978,9 +2040,13 @@ function pageOppo(d) {
    "notreported" | "notlisted" | "none:<reason>" no value; "key.unrec": "0x02" a value this app does not know, from which
    the user can still choose one, "0x02 locked" one dc-api does not take a change from (StateUnknown); "key.refused": the refusal's text.
    Whole page: "kit.state": "reading" | "earlier" | "noanswer" | "busy" | "bad"; "kit.link": "stale" (lost) | "off" | "reconnecting";
-   "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!". */
+   "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!".
+   dongle: true on a device (G152): a headset with a USB dongle. It is no Bluetooth device, so the page has no
+   Bluetooth Settings button, Disconnect or Forget, and "kit.dongle" says what is wrong: "off" | "offnew" | "noanswer" | "failed" | "unplugged" |
+   "noaccess". A part may have word: "Low" in place of pct, for a headset that reports no percentage. */
 const KIT_FACE = { off: "off", transparency: "ambient", nc: "nc", adaptive: "adaptive", wind: "wind" };
-const kitWord = d => d.cls === "headphones" ? "headphones" : "earbuds";
+const DONGLE_NOTE = () => fv("kit.dongle") === "noaccess" ? "Changes are off until Device Center can open the dongle." : ["noanswer", "failed"].includes(fv("kit.dongle")) ? "Changes are off until the headset answers." : fv("kit.dongle") === "unplugged" ? "Changes are off until the dongle is plugged in." : "Changes are off while the headset is off.";
+const kitWord = d => d.dongle ? "headset" : d.cls === "headphones" ? "headphones" : "earbuds";
 /* A reason as a sentence, as view/kit `sentence`: first letter upper-case, unless the first word is a name with its own spelling, and a full stop. */
 const kitSay = t => { if (!t) return t; t = t.replaceAll("device-center", "Device Center"); const w = t.split(/\s/)[0], own = w === "dcx" || /^.+[A-Z0-9]/.test(w), s = own ? t : t[0].toUpperCase() + t.slice(1); return /[.!?…]$/.test(s) ? s : s + "."; };
 function kitRow(d, r, c) {
@@ -2022,6 +2088,18 @@ function kitSkeleton(r) {
   if (r.type !== "modes") return skValueRow(r.title, r.type === "switch" ? 40 : 120);
   return `<div class="modes sk-modes" style="--n:${r.options.length}" aria-busy="true">${r.options.map(() => sk("100%", 46, 999)).join("")}${vh(`${r.title}: not read yet`)}</div><div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div>`;
 }
+function dongleBanner(d) {
+  const at = " Values below are from 14:29.", B = (k, i, t) => `<div class="banner ${k}" role="status">${i}<span class="grow">${t}</span></div>`;
+  switch (fv("kit.dongle", "")) {
+    case "off": return B("info", I.info, `<b>The headset is off or out of reach.</b>${at} Switch it on; this page fills in when it answers.`);
+    case "offnew": return B("info", I.info, "<b>The headset is off or out of reach.</b> Switch it on; this page fills in when it answers.");
+    case "noanswer": return B("warn", I.warn, "<b>The headset does not answer.</b> It may be switched off. Its dongle is plugged in.");
+    case "failed": return B("warn", I.warn, "<b>Device Center could not read this headset.</b> The system could not reach the headset's dongle: input/output error. It is tried again every minute.");
+    case "unplugged": return B("info", I.info, `<b>The dongle is unplugged.</b>${at} Plug it in again.`);
+    case "noaccess": return B("warn", I.warn, `<b>Linux does not let Device Center open this headset's dongle.</b> Unplug the dongle and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-headsets.rules.${isLiveish(d) ? " The battery above is Linux's own reading." : ""}`);
+  }
+  return "";
+}
 function pageKit(d) {
   const find = p => p.groups.flatMap(g => g.rows).filter(Boolean), defs = D[d.id].kitDefs || {};
   const f = key => fval(`${d.id}.${key}`, defs[key] ?? "").now;
@@ -2032,15 +2110,16 @@ function pageKit(d) {
   const p = KIT.pages[d.id](d, f), rows = find(p), live = isLiveish(d), st = fv("kit.state", ""), unread = d.unread;
   const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
-  const out = body => `${hero(d)}${linkBanner(d)}${body}${tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
-  if (st === "reading") return out(p.groups.map(g => fgrp(g.title, g.rows.filter(Boolean).map(kitSkeleton))).join("") + foot(`Changes are off until the ${word} answer.`));
-  if (ST_LINE[st] || unread) return out(fgrp("Settings", rows.filter(r => r.type !== "reason").flatMap(r => fr(r.title, live ? ST_LINE[st](d) : "Not connected", fdash))) + foot(live ? kitSay(p.readOnly) : "Changes are off while not connected."));
+  const banner = d.dongle ? dongleBanner(d) : linkBanner(d);
+  const out = body => `${hero(d)}${banner}${body}${d.dongle ? "" : tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
+  if (st === "reading") return out(p.groups.map(g => fgrp(g.title, g.rows.filter(Boolean).map(kitSkeleton))).join("") + foot(`Changes are off until the ${word} answer${d.dongle ? "s" : ""}.`));
+  if (ST_LINE[st] || unread) return out(fgrp("Settings", rows.filter(r => r.type !== "reason").flatMap(r => fr(r.title, live ? ST_LINE[st](d) : d.dongle ? "Not read" : "Not connected", fdash))) + foot(live ? kitSay(p.readOnly) : d.dongle ? DONGLE_NOTE(d) : "Changes are off while not connected."));
   const earlier = st === "earlier", old = earlier || !live;
   const lock = old || rows.some(r => r.key && fval(`${d.id}.${r.key}`, String(r.value)).wait);
   const why = live ? "" : d.link === "reconnecting" ? " · controls come back when it reconnects" : d.link === "silent" ? " · controls are off while it is not responding" : " · controls are off while disconnected";
   const c = { live, lock, old, why, readOnly: p.readOnly };
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : "";
-  const note = kitSay(p.readOnly) || (!live ? "Changes are off while not connected." : earlier ? `Changes are off until the ${word} send current values.` : p.note || `Every setting shows what the ${word} last confirmed.`);
+  const note = kitSay(p.readOnly) || (!live ? d.dongle ? DONGLE_NOTE(d) : "Changes are off while not connected." : earlier ? `Changes are off until the ${word} send current values.` : p.note || (d.dongle ? "Every setting shows what the headset last confirmed. It is read once a minute." : `Every setting shows what the ${word} last confirmed.`));
   return out(top + p.groups.filter(g => g.rows.some(Boolean)).map(g => fgrp(g.title, g.rows.filter(Boolean).flatMap(r => kitRow(d, r, c)), g.note)).join("") + foot(old ? `Values from ${live || d.link === "stale" ? "14:29" : d.at || d.seen}. ${note}` : note));
 }
 document.addEventListener("change", e => {
@@ -2263,6 +2342,7 @@ function fRows(d) {
   if (d.id === "desk") out.push(row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: "Taps and touch and hold, per earbud", link: true, go: "sub:f-taps" }));
   if (d.id === "gbp" || d.id === "desk") out.push(row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: d.id === "desk" ? "Not read on this model" : "Pause when an earbud comes out", link: true, go: "sub:f-ear" }));
   if (d.id !== "xm4") out.push(row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: codecSub(d, live, codec), link: true, go: "sub:f-conn" }));
+  if (d.id === "xm4") out.push(row({ icon: I.sound, color: "#e07a2f", title: "Sound correction", sub: scSub(d, live), link: true, go: "sub:f-sound" }));
   out.push(row({ icon: IF.mic, color: "#d9534f", title: "Microphone", sub: !live ? "Not connected" : m === "nosystem" || m === "nobackend" ? "Not available on this computer" : m === "reading" ? "Reading the sound system…" : m === "noanswer" ? "The sound system did not answer." : m === "notlisted" && fval("mic.keep", "off").now !== "on" ? "The sound system does not list a microphone for this headset." : fval("mic.keep", "off").now === "on" ? "Off · keeps music quality" : fval("mic.mute", "off").now === "on" ? "Muted" : m === "call" ? "In use · call quality" : "Not in use", link: true, go: "sub:f-mic" }));
   return out.join("");
 }
@@ -2273,6 +2353,7 @@ function fSub(d) {
   if (!FX()) return "";
   switch (S.sub) {
     case "f-mic": return pageMicrophone(d);
+    case "f-sound": return pageSound(d);
     case "f-conn": case "connection": return pageFConn(d);
     case "f-taps": return pageTaps(d);
     case "s-touch": return pageSonyTouch(d);
@@ -2281,7 +2362,34 @@ function fSub(d) {
   }
   return "";
 }
-Object.assign(SUB_TITLE, { "f-mic": "Microphone", "f-conn": "Connection", "f-taps": "Touch Controls", "s-touch": "Touch Controls", "o-touch": "Touch Controls", "f-ear": "Ear Detection" });
+Object.assign(SUB_TITLE, { "f-sound": "Sound correction", "f-mic": "Microphone", "f-conn": "Connection", "f-taps": "Touch Controls", "s-touch": "Touch Controls", "o-touch": "Touch Controls", "f-ear": "Ear Detection" });
+
+/* ---------- Sound correction (approved 2026-12-22): this computer filters the sound; PipeWire confirms ---------- */
+const SC_NOTE = d => `This computer changes what it plays to ${d.name}. It is not a setting of the headphones, so a phone or another computer does not get it. It stays on when you close Device Center, until you turn it off or log out.`;
+const SC_BLOCKED = { os: "Not available on this system yet.", wireplumber: "Needs PipeWire with WirePlumber 0.5 or newer.", reading: "Reading the sound system…", noanswer: "The sound system did not answer.", nc: "Not connected", easyeffects: "EasyEffects is running and already changes what you hear. Close it, or import the profile into EasyEffects instead." };
+function scSub(d, live) {
+  const m = fv("sc"), v = fval("sc.on", "off");
+  if (m === "os" || m === "wireplumber") return "Not available on this computer";
+  if (!live) return v.now === "on" ? "Waiting for the headphones" : "Not connected";
+  return m === "waiting" ? "Waiting for the headphones" : m === "notrunning" ? "Started, but not running" : m === "reading" ? "Reading the sound system…" : v.wait ? (v.wait === "on" ? "Turning on…" : "Turning off…") : v.now === "on" ? "On · done by this computer" : "Off";
+}
+function pageSound(d) {
+  const m = fv("sc"), live = isLiveish(d), v = fval("sc.on", "off"), on = v.now === "on", btn = (l, aria) => `<button class="btn small" aria-label="${aria || l}">${l}</button>`;
+  const head = fgrp("Sound correction", [fr("Correct the sound", SC_BLOCKED[m] || (!live ? "Not connected" : m === "none" ? "Import a profile first." : m === "elsewhere" ? "On for Commute Buds. Turn it off there first." : `An equalizer made for your headphone model, run by this computer.`), fdash)]);
+  const importRow = fr("Import profile…", "A ParametricEQ.txt file you downloaded, for example from AutoEq. Device Center includes no profiles and downloads nothing.", btn("Choose file…", "Choose a profile file"));
+  const imported = m === "badfile" ? `<div class="banner warn">${I.warn}<span class="grow"><b>Not imported.</b> Line 4: a number is out of range (gain ±20 dB, 10 to 24000 Hz, Q 0.1 to 10).</span></div>`
+    : m === "imported" ? `<div class="banner info">${I.info}<span class="grow"><b>Imported “Studio Cans”.</b> 10 filters.</span></div>` : "";
+  const profiles = fgrp("Profile", [m === "none" ? fr("No profile yet", "", fdash) : fr("Studio Cans", "10 filters", btn("Change…", "Choose another profile")), importRow], SC_NOTE(d));
+  if (m === "waiting" || (on && !live)) return fgrp("Sound correction", [fr("Waiting for the headphones", `${d.name} is not connected to this computer's sound. Nothing is changed now. It applies again when they return.`, `<button class="btn small">Turn off</button>`)]) + profiles;
+  if (SC_BLOCKED[m] || !live || m === "none" || m === "elsewhere") return imported + head + (m === "os" ? "" : profiles);
+  const banner = m === "notrunning" ? `<div class="banner warn">${I.warn}<span class="grow"><b>Started, but PipeWire does not show it running.</b> Turn it off, then try again.</span><button class="btn small">Turn off</button></div>`
+    : m === "stopped" ? `<div class="banner warn">${I.warn}<span class="grow"><b>It stopped on its own.</b> The sound is not corrected.</span></div>`
+    : m === "twice" ? `<div class="banner warn">${I.warn}<span class="grow"><b>EasyEffects is running too,</b> so the sound is changed twice. Turn one of them off.</span></div>` : "";
+  return imported + banner + fgrp("Sound correction", [
+      fr("Correct the sound", on ? "Running in this computer's sound system." : "Turning it on makes the sound quieter, so the correction can never clip.", ftog("sc.on", "off", "Correct the sound")),
+      fmsg("sc.on", "off", v.wait === "on" ? "Waiting for PipeWire to show it running…" : "Bringing the level back up…", n => n === "on" ? "PipeWire did not show it removed. It may still be on." : "PipeWire did not show it running, so it was removed. Nothing changed."),
+      on && fr("Level", "Lowered so nothing can clip. Turning it off makes the sound louder, back up over about a second.", '<span class="row-value">6.5 dB quieter</span>')]) + profiles;
+}
 
 /* ---------- Settings: tray, login, alerts, shortcuts, command line ---------- */
 function fGeneral() {
@@ -2328,7 +2436,7 @@ function fMenuMic(d) {
 function fMenu() {
   const { up, down } = groups(), pct = d => { const k = d.parts.filter(p => p.pct != null && p.key !== "case").map(p => (d.parts.length > 1 ? p.label[0] + " " : "") + p.pct + "%"); return k.length ? k.join(" · ") : "—"; };
   return `<div class="f-menu" role="menu">${up.filter(d => ["headphones", "earbuds"].includes(d.cls)).map(d => `<div class="h" role="menuitem"><span>${d.name}</span><span>${pct(d)}</span></div>${(d.modes || []).map(m => `<div class="${m === d.mode ? "on" : ""}" role="menuitemradio" aria-checked="${m === d.mode}">${MODE_LABEL[m]}</div>`).join("")}${fMenuMic(d)}<div role="menuitem">Disconnect</div>`).join("<hr>")}<hr>
-    ${down.map(d => `<div class="h" role="menuitem"><span>Connect ${d.name}</span></div>`).join("")}<hr><div class="h" role="menuitem">Open Device Center</div><div class="h" role="menuitem">Settings…</div><div class="h" role="menuitem">Quit</div></div>`;
+    ${down.map(d => `<div class="h" role="menuitem"><span>Connect ${d.name}</span></div>`).join("")}${BATT.on() ? BATT.menu(down.length) : ""}<hr><div class="h" role="menuitem">Open Device Center</div><div class="h" role="menuitem">Settings…</div><div class="h" role="menuitem">Quit</div></div>`;
 }
 const TOASTS = {
   low: [I.battery, "var(--red)", "Studio Cans battery is low", "10% left, reported at 14:32."],
@@ -2383,6 +2491,11 @@ const SCENES = {
     "tray-os": ["No tray on this system yet", { ...SET, f: { tray: "os" } }], "login-os": ["No open at login on this system yet", { ...SET, f: { "login.os": "os" } }], "alerts-os": ["No notifications on this system yet", { ...SET, f: { alerts: "os" } }] },
   "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }], ["mic-keep-os", "Windows: mute only", { mic: "nokeep" }], ["mic-reading", "Reading the sound system", { mic: "reading" }], ["mic-noanswer", "Sound system did not answer", { mic: "noanswer" }], ["mic-notlisted", "Headset not listed", { mic: "notlisted" }], ["mic-nobackend", "No sound system backend", { mic: "nobackend" }]]
     .map(([id, l, f]) => [id, [l, { ...X, sub: "f-mic", f }]]).concat([["mic-off", ["Not connected", { ...FE, sub: "f-mic" }]]])),
+  "Sound correction": Object.fromEntries([["sound", "Off, a profile imported", {}], ["sound-none", "No profile yet", { sc: "none" }], ["sound-imported", "Just imported", { sc: "imported" }], ["sound-badfile", "File refused", { sc: "badfile" }],
+    ["sound-starting", "Turning on", { "sc.on": "off>on" }], ["sound-on", "On", { "sc.on": "on" }], ["sound-failed", "Not confirmed: removed", { "sc.on": "off!on" }], ["sound-stopping", "Turning off", { "sc.on": "on>off" }], ["sound-offfailed", "Off not confirmed", { "sc.on": "on!off" }],
+    ["sound-waiting", "Headphones left", { sc: "waiting", "sc.on": "on" }], ["sound-notrunning", "Not running", { sc: "notrunning" }], ["sound-stopped", "Stopped on its own", { sc: "stopped" }], ["sound-elsewhere", "On for other headphones", { sc: "elsewhere" }],
+    ["sound-easyeffects", "EasyEffects running", { sc: "easyeffects" }], ["sound-twice", "EasyEffects started afterwards", { sc: "twice", "sc.on": "on" }], ["sound-wireplumber", "No WirePlumber 0.5", { sc: "wireplumber" }], ["sound-os", "Windows and macOS", { sc: "os" }], ["sound-reading", "Reading the sound system", { sc: "reading" }], ["sound-noanswer", "Sound system did not answer", { sc: "noanswer" }]]
+    .map(([id, l, f]) => [id, [l, { ...X, sub: "f-sound", f }]]).concat([["sound-nc", ["Not connected", { ...FE, sub: "f-sound" }]]])),
   "Connected devices": { "devices": ["List, read only (Sony)", { ...X, sub: "connection" }], "devices-switch": ["Two devices: on (Bose)", { ...TC, sub: "f-conn" }], "devices-single": ["Two devices: off", { ...TC, sub: "f-conn", f: { "mp.two": "off" } }], "devices-wait": ["Change waiting", { ...TC, sub: "f-conn", f: { "mp.two": "on>off" } }], "devices-failed": ["Change not confirmed", { ...TC, sub: "f-conn", f: { "mp.two": "on!off" } }],
     "devices-off": ["Change turned off for this model", { ...TC, sub: "f-conn", f: { mp: "readonly" } }], "devices-read": ["Read only (Soundcore)", { ...DK, sub: "f-conn" }], "devices-model": ["Not on this model", { ...G, sub: "f-conn" }], "devices-nc": ["Not connected", { ...X, sub: "connection", f: { "conn.xm4": "down" } }],
     ...Object.fromEntries([["reading", "List not read yet (G123)"], ["noanswer", "List read failed (G123)"], ["busy", "Another app holds the channel (G123)"], ["bad", "List not readable (G123)"], ["notlisted", "List not reported (G123)"], ["model", "List not on this Sony model (G123)"], ["empty", "Empty list (G123)"], ["unnamed", "A host with no name (G123)"], ["earlier", "List from an earlier link (G123)"]].map(([k, l]) => [k === "model" ? "devices-sony-model" : `devices-${k}`, [l, { ...X, sub: "connection", f: { pl: k } }]])),
@@ -2472,6 +2585,7 @@ for (const b of KIT.brands) {
   const own = (dev, f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [/^(kit|conn)\./.test(k) ? k : `${dev}.${k}`, v]));
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
+SCENES["Batteries"] = BATT.scenes;
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
@@ -2548,7 +2662,7 @@ document.addEventListener("change", e => {
 });
 document.getElementById("content").addEventListener("scroll", e => {
   const s = e.target.scrollTop > 150;
-  if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
+  if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = devBar(d); bar.classList.toggle("scrolled", s); }
 });
 document.getElementById("m-add").innerHTML = ADD_STATES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
 for (const k of ["feat", "theme", "blur", "win", "chrome", "devices", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {

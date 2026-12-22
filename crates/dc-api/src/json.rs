@@ -25,6 +25,9 @@ use crate::nothing::{
     NothingHosts, NothingNoise, NothingPress, NothingReadings,
 };
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
+use crate::peripherals::{
+    Charge, Kind, Level, Peripheral, PeripheralBattery, Source, SystemStatus,
+};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
 use crate::sennheiser::{AntiWind, SennheiserReadings};
 use crate::soundcore::{
@@ -70,6 +73,125 @@ pub fn removed(id: DeviceId) -> String {
     json!({ "format": FORMAT, "removed": id.to_string() }).to_string()
 }
 
+/// The batteries of every wireless device: our own (`devices`), then the others (`dcx batteries
+/// --json`), and whether the system's list could be read (`None` when it was not asked). On one line.
+pub fn batteries(
+    devices: &[DeviceSnapshot],
+    peripherals: &[Peripheral],
+    system: Option<SystemStatus>,
+) -> String {
+    all_batteries(devices, peripherals, system, true)
+}
+
+/// [`batteries`] while nothing reads our devices (`dcx batteries --passive` without the app): what
+/// only the app can read of a connected one is the error `app-not-running`.
+pub fn batteries_without_app(
+    devices: &[DeviceSnapshot],
+    peripherals: &[Peripheral],
+    system: Option<SystemStatus>,
+) -> String {
+    all_batteries(devices, peripherals, system, false)
+}
+
+/// Why a reading of a connected device is missing while the app does not run.
+pub const APP_NOT_RUNNING: &str = "only Device Center can read this, and it is not running";
+
+/// Whether [`APP_NOT_RUNNING`] is why this reading of `s` failed, while nothing reads our devices.
+/// Not for a device the app would not read either.
+#[must_use]
+pub fn needs_app<T>(s: &DeviceSnapshot, r: &Reading<T>) -> bool {
+    let failed = match r {
+        Reading::Error(e) => *e != ReadError::ModelNotRecognised,
+        Reading::Value { .. } | Reading::Unsupported { .. } => false,
+    };
+    failed && s.model.is_some() && matches!(s.link, LinkState::Connected { .. })
+}
+
+fn all_batteries(
+    devices: &[DeviceSnapshot],
+    peripherals: &[Peripheral],
+    system: Option<SystemStatus>,
+    app: bool,
+) -> String {
+    let own = devices.iter().map(|s| own_batteries(s, app));
+    let others = peripherals.iter().map(peripheral_batteries);
+    let mut all = json!({ "format": FORMAT, "devices": own.chain(others).collect::<Vec<_>>() });
+    if let (Some(system), Some(o)) = (system, all.as_object_mut()) {
+        let mut status = json!({ "state": system.json() });
+        if let (Some(message), Some(status)) = (system.message(), status.as_object_mut()) {
+            status.insert("message".to_owned(), json!(message));
+        }
+        o.insert("system".to_owned(), status);
+    }
+    all.to_string()
+}
+
+fn own_batteries(s: &DeviceSnapshot, app: bool) -> Value {
+    // A device that stopped answering has no live readings, whoever asks.
+    let s = s.shown();
+    let mut o = Map::new();
+    o.insert("id".to_owned(), json!(s.id.to_string()));
+    // The name the system has, else the model's; neither is a guess.
+    if let Some(name) = s.name.as_deref().or(s.model) {
+        o.insert("name".to_owned(), json!(name));
+    }
+    if let Some(class) = s.class {
+        o.insert("kind".to_owned(), class.json());
+    }
+    o.insert("source".to_owned(), json!("bluetooth"));
+    o.insert("link".to_owned(), link(&s));
+    let parts: Vec<Value> = battery_readings(&s)
+        .iter()
+        .map(|(part, read)| json!({ "part": part.json(), "reading": beside_app(&s, read, app) }))
+        .collect();
+    o.insert("parts".to_owned(), Value::Array(parts));
+    if let Some(noise) = crate::noise::noise(&s) {
+        o.insert("noise".to_owned(), beside_app(&s, &noise, app));
+    }
+    Value::Object(o)
+}
+
+fn app_not_running() -> Value {
+    json!({ "state": "error", "error": "app-not-running", "message": APP_NOT_RUNNING })
+}
+
+/// A reading of one of our devices, while the app reads them (`app`) or nobody does.
+fn beside_app<T: Json>(s: &DeviceSnapshot, r: &Reading<T>, app: bool) -> Value {
+    if !app && needs_app(s, r) {
+        app_not_running()
+    } else {
+        reading(r, |v| (v.json(), None))
+    }
+}
+
+fn peripheral_batteries(p: &Peripheral) -> Value {
+    let mut o = Map::new();
+    o.insert("id".to_owned(), json!(p.id.to_string()));
+    if let Some(name) = &p.name {
+        o.insert("name".to_owned(), json!(name));
+    }
+    o.insert("kind".to_owned(), p.kind.json());
+    o.insert("source".to_owned(), p.source.json());
+    o.insert("link".to_owned(), link_state(p.link));
+    let parts: Vec<Value> = p
+        .batteries
+        .iter()
+        .map(|b| {
+            // A headset whose dongle must not be opened (`headsets::Headsets::start_passive`).
+            let needs_app =
+                matches!(&b.reading, Reading::Unsupported { reason } if reason == APP_NOT_RUNNING);
+            let read = if needs_app {
+                app_not_running()
+            } else {
+                reading(&b.reading, |v| (v.json(), None))
+            };
+            json!({ "part": b.part.json(), "reading": read })
+        })
+        .collect();
+    o.insert("parts".to_owned(), Value::Array(parts));
+    Value::Object(o)
+}
+
 /// What a device is and its link. A name, model, maker or kind that is not known is left out;
 /// `identified` is there, `false`, only while the system has not read what identifies the device.
 fn identity(s: &DeviceSnapshot) -> Map<String, Value> {
@@ -96,19 +218,23 @@ fn ms(t: Timestamp) -> i64 {
 
 fn link(s: &DeviceSnapshot) -> Value {
     match (s.link, s.silence) {
-        (LinkState::Connecting, _) => json!({ "state": "connecting" }),
         (LinkState::Connected { .. }, Silence::Silent { last_frame }) => {
             json!({ "state": "not-responding", "at_ms": ms(last_frame) })
         }
-        (LinkState::Connected { since }, Silence::Answering) => {
-            json!({ "state": "connected", "at_ms": ms(since) })
-        }
-        (LinkState::Reconnecting { lost_at }, _) => {
+        (link, _) => link_state(link),
+    }
+}
+
+fn link_state(link: LinkState) -> Value {
+    match link {
+        LinkState::Connecting => json!({ "state": "connecting" }),
+        LinkState::Connected { since } => json!({ "state": "connected", "at_ms": ms(since) }),
+        LinkState::Reconnecting { lost_at } => {
             json!({ "state": "reconnecting", "at_ms": ms(lost_at) })
         }
-        (LinkState::Lost { at }, _) => json!({ "state": "lost", "at_ms": ms(at) }),
-        (LinkState::NotConnected { last_seen: None }, _) => json!({ "state": "not-connected" }),
-        (LinkState::NotConnected { last_seen: Some(t) }, _) => {
+        LinkState::Lost { at } => json!({ "state": "lost", "at_ms": ms(at) }),
+        LinkState::NotConnected { last_seen: None } => json!({ "state": "not-connected" }),
+        LinkState::NotConnected { last_seen: Some(t) } => {
             json!({ "state": "not-connected", "at_ms": ms(t) })
         }
     }
@@ -147,6 +273,25 @@ words! {
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
         Mic: "mic", Other: "other",
+    };
+    crate::noise::Noise {
+        NoiseCancelling: "noise-cancelling", Ambient: "ambient", Transparency: "transparency",
+        Adaptive: "adaptive", Wind: "wind", Off: "off",
+    };
+    Part { Single: "single", Left: "left", Right: "right", Case: "case" };
+    Kind {
+        Mouse: "mouse", Keyboard: "keyboard", Headset: "headset",
+        GameController: "game-controller", Tablet: "tablet", Stylus: "stylus",
+        Speaker: "speaker", Phone: "phone", Other: "other",
+    };
+    SystemStatus {
+        NotReadYet: "not-read-yet", Listed: "listed", WithoutService: "without-service",
+        ServiceMissing: "service-missing", NotAnswering: "not-answering",
+        NotOnThisSystem: "not-on-this-system",
+    };
+    Source { System: "system", HeadsetDongle: "headset-dongle" };
+    Level {
+        Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };
     crate::sennheiser::NoiseMode {
         NoiseCancelling: "noise-cancelling", Transparency: "transparency", Off: "off",
@@ -375,6 +520,16 @@ values! {
     Battery: |v| match v.charging {
         Some(charging) => json!({ "percent": v.percent.get(), "charging": charging }),
         None => json!({ "percent": v.percent.get() }),
+    };
+    PeripheralBattery: |v| {
+        let mut value = match v.charge {
+            Charge::Percent(percent) => json!({ "percent": percent.get() }),
+            Charge::Level(level) => json!({ "level": level.json() }),
+        };
+        if let (Some(charging), Some(o)) = (v.charging, value.as_object_mut()) {
+            o.insert("charging".to_owned(), json!(charging));
+        }
+        value
     };
     NcAsmSetting: |v| json!({
         "mode": v.mode.json(), "ambient_level": v.ambient_level,
@@ -651,8 +806,14 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
     r.0
 }
 
-/// Every part the model has; one not read says so.
 fn battery(r: &mut Readings, s: &DeviceSnapshot) {
+    for (part, reading) in battery_readings(s) {
+        r.value(part_key("battery", part), &reading);
+    }
+}
+
+/// Every battery part the model has, then any other the device reported; one not read says so.
+pub fn battery_readings(s: &DeviceSnapshot) -> Vec<(Part, Reading<Battery>)> {
     let missing = match s.link {
         LinkState::Connected { .. } if !s.identified => ReadError::NotReadYet,
         LinkState::Connected { .. } if s.model.is_none() && s.parts.is_empty() => {
@@ -665,14 +826,21 @@ fn battery(r: &mut Readings, s: &DeviceSnapshot) {
         | LinkState::NotConnected { .. } => ReadError::NotConnected,
     };
     if s.parts.is_empty() && s.battery.is_empty() {
-        r.put("battery", error(&missing));
+        return vec![(Part::Single, Reading::Error(missing))];
     }
-    for part in s.parts {
-        r.put(part_key("battery", *part), error(&missing));
-    }
+    let mut parts: Vec<(Part, Reading<Battery>)> = s
+        .parts
+        .iter()
+        .map(|p| (*p, Reading::Error(missing.clone())))
+        .collect();
     for b in &s.battery {
-        r.value(part_key("battery", b.part), &b.reading);
+        let read = b.reading.clone();
+        match parts.iter_mut().find(|(part, _)| *part == b.part) {
+            Some((_, shown)) => *shown = read,
+            None => parts.push((b.part, read)),
+        }
     }
+    parts
 }
 
 fn sony(r: &mut Readings, s: &DeviceSnapshot) {
@@ -1001,7 +1169,7 @@ fn soundcore(r: &mut Readings, c: &SoundcoreReadings) {
 
 #[cfg(test)]
 mod tests {
-    use super::Json;
+    use super::*;
     use serde_json::json;
 
     // Switch device's byte `0D` is disputed, so it has no word: it is the raw byte
@@ -1072,5 +1240,167 @@ mod tests {
                 "bands": [{ "hz": 62, "gain": -6 }, { "hz": 250, "gain": 0 }],
             }])
         );
+    }
+
+    // derived-doc: docs/json.md ("Batteries"), written by hand from its tables. The devices are
+    // made up (rule E8); one per state the format can show.
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table of made-up devices, one per state of the format"
+    )]
+    fn batteries_print_the_recorded_sample() {
+        use dc_core::PartReading;
+        let at = Timestamp::from_millis;
+        let up = LinkState::Connected {
+            since: at(1_797_900_000_000),
+        };
+        let live = Freshness::Live {
+            received_at: at(1_797_900_060_000),
+        };
+        let read = Freshness::Snapshot {
+            read_at: at(1_797_900_030_000),
+        };
+        let percent = |n| dc_core::Percent::new(n).unwrap();
+        let mut buds = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([0x11; 16]),
+            Some("Studio Buds".to_owned()),
+            Some("Galaxy Buds2 Pro"),
+            Some(DeviceClass::Earbuds),
+        );
+        let model = dc_protocol::galaxy::models::GALAXY_MODELS
+            .iter()
+            .find(|m| m.name == "Galaxy Buds2 Pro")
+            .unwrap();
+        crate::galaxy_snapshot::galaxy_unreadable(&mut buds, model, &ReadError::NotReadYet);
+        buds.galaxy.as_mut().unwrap().noise_control = Reading::Value {
+            value: WriteState::Confirmed(NoiseControl::NoiseReduction),
+            freshness: live,
+        };
+        buds.link = up;
+        buds.parts = &[Part::Left, Part::Right, Part::Case];
+        for (part, level) in [(Part::Left, 80), (Part::Right, 75)] {
+            buds.battery.push(PartReading {
+                part,
+                reading: Reading::Value {
+                    value: Battery {
+                        percent: percent(level),
+                        charging: Some(false),
+                    },
+                    freshness: live,
+                },
+            });
+        }
+        buds.battery.push(PartReading {
+            part: Part::Case,
+            reading: Reading::Error(ReadError::NotReported),
+        });
+        let other =
+            |n: u8, name: &str, kind, source, charge: Option<Charge>, charging| Peripheral {
+                id: DeviceId::from_bytes([n; 16]),
+                name: Some(name.to_owned()),
+                kind,
+                source,
+                link: up,
+                batteries: vec![PartReading {
+                    part: Part::Single,
+                    reading: match charge {
+                        Some(charge) => Reading::Value {
+                            value: PeripheralBattery { charge, charging },
+                            freshness: read,
+                        },
+                        None => Reading::Error(ReadError::NotReported),
+                    },
+                }],
+            };
+        let some = |n| Some(Charge::Percent(percent(n)));
+        let peripherals = [
+            other(
+                0x21,
+                "Desk Mouse",
+                Kind::Mouse,
+                Source::System,
+                some(62),
+                Some(false),
+            ),
+            other(
+                0x22,
+                "Desk Keyboard",
+                Kind::Keyboard,
+                Source::System,
+                Some(Charge::Level(Level::Low)),
+                None,
+            ),
+            other(
+                0x23,
+                "Sofa Controller",
+                Kind::GameController,
+                Source::System,
+                some(35),
+                Some(true),
+            ),
+            other(
+                0x24,
+                "Drawing Pen",
+                Kind::Stylus,
+                Source::System,
+                None,
+                None,
+            ),
+            other(
+                0x25,
+                "Travel Mouse",
+                Kind::Mouse,
+                Source::System,
+                some(48),
+                Some(false),
+            )
+            .gone(at(1_797_900_045_000)),
+            other(
+                0x26,
+                "Game Headset",
+                Kind::Headset,
+                Source::HeadsetDongle,
+                some(90),
+                Some(false),
+            ),
+        ];
+        let printed = batteries(&[buds], &peripherals, Some(SystemStatus::Listed));
+        assert!(!printed.contains('\n'));
+        let sample: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/batteries_sample.json")).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&printed).unwrap(), sample);
+    }
+
+    // Rule A1: a paired device that is not recognised or not connected is listed with the reason,
+    // and an empty list is an empty list.
+    #[test]
+    fn a_device_without_a_reading_says_why() {
+        let s = DeviceSnapshot::not_connected(DeviceId::from_bytes([1; 16]), None, None, None);
+        let v: Value = serde_json::from_str(&batteries(&[s], &[], None)).unwrap();
+        assert_eq!(v["devices"][0]["parts"][0]["part"], "single");
+        assert_eq!(
+            v["devices"][0]["parts"][0]["reading"]["error"],
+            "not-connected"
+        );
+        assert!(v["devices"][0].get("name").is_none());
+        assert_eq!(batteries(&[], &[], None), r#"{"devices":[],"format":1}"#);
+    }
+
+    // An empty list and a list that cannot be read are told apart (rule A1).
+    #[test]
+    fn a_system_list_that_cannot_be_read_says_so() {
+        let system = |status| -> Value {
+            let text = batteries(&[], &[], Some(status));
+            serde_json::from_str::<Value>(&text).unwrap()["system"].clone()
+        };
+        let state = |status| system(status)["state"].clone();
+        assert_eq!(system(SystemStatus::Listed), json!({ "state": "listed" }));
+        assert_eq!(state(SystemStatus::ServiceMissing), "service-missing");
+        assert_eq!(state(SystemStatus::NotAnswering), "not-answering");
+        assert_eq!(state(SystemStatus::NotOnThisSystem), "not-on-this-system");
+        let partly = system(SystemStatus::WithoutService);
+        assert_eq!(partly["state"], "without-service");
+        assert!(partly["message"].as_str().unwrap().contains("UPower"));
     }
 }
