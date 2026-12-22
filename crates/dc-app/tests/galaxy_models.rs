@@ -301,6 +301,10 @@ fn adaptive_is_offered_in_the_strip() {
     }
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per mode, in the order of the chips"
+)]
 fn set(off: bool, ambient: bool, anc: bool, adaptive: bool) -> CycleSet {
     CycleSet {
         off,
@@ -323,6 +327,10 @@ fn cycling(rig: &Rig, model: &'static str, cycle: WriteState<NoiseCycle>) -> Dev
     device
 }
 
+#[expect(
+    clippy::panic,
+    reason = "test support: a cycle without chips must stop the test"
+)]
 fn chips_of(cycle: &controls::CycleGroup, side: Side) -> Vec<(&'static str, bool, bool)> {
     let CycleBody::Chips { left, right } = &cycle.body else {
         panic!("chips: {:?}", cycle.body);

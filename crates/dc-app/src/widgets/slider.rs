@@ -1,15 +1,35 @@
 //! The slider (mock `input[type=range]`, design/mock/index.html:193-196; the vertical form is
 //! the EQ band, :312).
 
-use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Key, Pos2, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
+use super::group::not_a_row;
 use super::{black_shadow, faded, radius};
 use crate::theme::effect::{RANGE_DISABLED_OPACITY, RANGE_THUMB_SHADOW};
 use crate::theme::size::{
     EQ_BAND_SLIDER_HEIGHT, RANGE_MARGIN, RANGE_THUMB, RANGE_TRACK_HEIGHT, RANGE_TRACK_RADIUS,
-    SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_VALUE_WIDTH,
+    SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP,
+    SLIDER_ROW_PAD_X, SLIDER_VALUE_WIDTH,
 };
 use crate::theme::tokens::Palette;
+
+/// The `.slider-row` under a row's title, which holds the slider `add` draws and nothing else. The
+/// row is as high as the input with its margin, so the thumb overflows that; the row below it has
+/// no separator (`.row + .row`, design/mock/index.html).
+pub(crate) fn slider_under_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let content = RANGE_TRACK_HEIGHT + 2.0 * RANGE_MARGIN;
+    let height = SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let middle = rect.top() + SLIDER_ROW_PAD_TOP + content / 2.0;
+    let side = SLIDER_ROW_PAD_X + RANGE_MARGIN;
+    let slider = Rect::from_min_max(
+        pos2(rect.left() + side, middle - RANGE_THUMB / 2.0),
+        pos2(rect.right() - side, middle + RANGE_THUMB / 2.0),
+    );
+    let drawn = add(&mut ui.new_child(UiBuilder::new().max_rect(slider)));
+    not_a_row(ui);
+    drawn
+}
 
 /// The widths a `.slider-row` gives its label, track and value (design/mock/index.html:273-275).
 #[derive(Clone, Copy, Debug, PartialEq)]
