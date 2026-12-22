@@ -41,8 +41,8 @@ use dc_protocol::jabra::models::{JabraModel, match_readable};
 use dc_protocol::jabra::scrub::JabraScrubber;
 use dc_protocol::jbl::scrub::JblScrubber;
 use dc_protocol::model::{
-    BOSE_UUID, DeviceFacts, GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID,
-    SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
+    BOSE_UUID, DeviceFacts, GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_SHARED_UUID,
+    OPPO_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
 };
 use dc_protocol::nothing::models::NOTHING_UUID;
 use dc_protocol::nothing::scrub::NothingScrubber;
@@ -475,7 +475,10 @@ impl Tap {
             // The Maestro UUID belongs to the Pixel family alone, so it decides.
             None if service == GOOGLE_MAESTRO_UUID => TapScrubber::Pixel(PixelScrubber::new(rules)),
             None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
-            None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
+            // Other makers' devices have the shared service too, but only this family is opened on it.
+            None if service == OPPO_UUID || service == OPPO_SHARED_UUID => {
+                TapScrubber::Oppo(OppoScrubber::new(rules))
+            }
             None if service == XIAOMI_UUID => TapScrubber::Xiaomi(XiaomiScrubber::new()),
             None if service == SENNHEISER_UUID => {
                 TapScrubber::Sennheiser(SennheiserScrubber::new())
@@ -982,5 +985,7 @@ mod tests {
         );
         assert_eq!(seen[0].masked, 1);
         assert_eq!(seen[0].unmasked, 0);
+        // The chip's shared service is opened as this family only, so its frames are masked alike.
+        assert_eq!(recorded_on(OPPO_SHARED_UUID, &frame).await, seen);
     }
 }
