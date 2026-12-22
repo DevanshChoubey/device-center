@@ -101,6 +101,17 @@ const BATT = (() => {
     const shown = others.slice(0, 5), more = others.length - shown.length;
     return !others.length && !note ? "" : `<div class="bt-rule"></div><div class="bt-head">Other devices<button>All batteries</button></div>${shown.map(line).join("")}${more > 0 ? `<button class="bt-more">${more} more</button>` : ""}${note}`;
   };
+  /* The text menu, which is what Linux trays show (approved by the coordinator 2026-12-22): a greyed-out heading, one line per
+     device, then "All batteries"; a line opens the page too. The same devices and order as the popover's; a value that is not current is a dash, as in
+     the lines of the app's own devices. No section when there is no device to list. */
+  const menu = rule => {
+    const others = state().list.filter(d => !d.own && d.fresh !== "gone").sort((a, b) => b.parts.some(isLow) - a.parts.some(isLow));
+    const text = p => p.why || p.old ? "—" : (p.pct != null ? p.pct + "%" : WORD[p.level]) + (p.charging ? ", charging" : "");
+    const line = t => `<div role="menuitem">${t}</div>`;
+    return others.length ? `${rule ? "<hr>" : ""}<div class="h dis" role="menuitem" aria-disabled="true">Other devices</div>${others.slice(0, 5).map(d => line(`${d.name}: ${d.parts.map(text).join(" · ")}`)).join("")}<div role="menuitem">All batteries</div>` : "";
+  };
   const scenes = Object.fromEntries(Object.entries(STATES).map(([id, [label]]) => [id, [label, { view: "batteries", f: { bat: id } }]]));
-  return { on, ids, nav, page, tray, scenes };
+  for (const [id, label] of [["bat", "Text menu: other devices"], ["bat-low", "Text menu: low ones first"], ["bat-many", "Text menu: more than five"], ["bat-unknown", "Text menu: level not known"], ["bat-silent", "Text menu: battery service does not answer"], ["bat-none", "Text menu: no other devices"]])
+    scenes["menu-" + id] = [label, { view: "batteries", f: { bat: id, tray: "menu" } }];
+  return { on, ids, nav, page, tray, menu, scenes };
 })();

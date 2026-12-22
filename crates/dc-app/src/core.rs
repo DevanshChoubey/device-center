@@ -24,7 +24,7 @@ use crate::headsets::HeadsetHub;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
-use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, tray_others};
+use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, menu_lines, tray_others};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -418,6 +418,14 @@ impl AppCore {
         // Once a shutdown has begun the devices are no longer live: the tray shows nothing new.
         if self.closing.is_none() {
             let mics = self.tray_mics(now);
+            let at = Now {
+                at: clock,
+                tz: self.tz.clone(),
+            };
+            let others = menu_lines(
+                &self.batteries.others(&self.devices, self.headsets.list()),
+                &at,
+            );
             let items = menu::items(
                 &Facts {
                     devices: &self.devices,
@@ -425,6 +433,7 @@ impl AppCore {
                     link_request: &|id| self.link_requests.of(id),
                     mic: &|id| mics.get(&id).copied(),
                 },
+                others,
                 &mut self.desktop.actions,
             );
             self.desktop.sync_tray(prefs.tray, items, now);
@@ -541,6 +550,10 @@ impl AppCore {
                 Click::Open => self.asks.pending.push(WindowAsk::Open),
                 Click::Settings => {
                     self.go(Route::Settings);
+                    self.asks.pending.push(WindowAsk::Open);
+                }
+                Click::Batteries => {
+                    self.go(Route::Batteries);
                     self.asks.pending.push(WindowAsk::Open);
                 }
                 Click::Device(id) => {

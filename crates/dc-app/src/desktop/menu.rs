@@ -4,8 +4,8 @@
 //! confirmed one ticked, none when it is not known, all greyed out while a change waits), and
 //! "Mute microphone" or "Unmute microphone" (mock `fMenuMic`, G118: by the sound system's
 //! confirmed reading, left out where it cannot be changed, greyed out while not read or while a
-//! change waits), and Disconnect. Then Connect for each device that is not connected, then Open
-//! Device Center, Settings… and Quit. A click asks; the device or the system confirms (rule A5).
+//! change waits), and Disconnect. Then Connect for each device that is not connected, then the
+//! other wireless devices' batteries (G151), then Open Device Center, Settings… and Quit. A click asks; the device or the system confirms (rule A5).
 
 // The press's helpers are the menu's too: one copy, in dc-api.
 pub(crate) use dc_api::desktop::press::{answering, is_pending, is_up, listening};
@@ -38,6 +38,12 @@ pub enum TrayAction {
     Connect(DeviceId),
     /// Mute or unmute the device's microphone.
     Mic(DeviceId),
+    /// "Other devices", the heading: does nothing.
+    OtherDevices,
+    /// Another wireless device's battery: opens the Batteries page.
+    Battery(DeviceId),
+    /// "All batteries": opens the Batteries page.
+    Batteries,
 }
 
 /// Numbers the actions. A number is never given to another action, so a click on a menu drawn
@@ -81,8 +87,13 @@ pub struct Facts<'a> {
     pub mic: &'a dyn Fn(DeviceId) -> Option<TrayMic>,
 }
 
-/// The menu, top to bottom.
-pub fn items(facts: &Facts<'_>, actions: &mut Actions) -> Vec<TrayItem> {
+/// The menu, top to bottom. `others`: the lines of the other wireless devices
+/// ([`menu_lines`](crate::view::batteries::menu_lines)).
+pub fn items(
+    facts: &Facts<'_>,
+    others: Vec<(DeviceId, String)>,
+    actions: &mut Actions,
+) -> Vec<TrayItem> {
     let mut groups: Vec<Vec<TrayItem>> = facts
         .devices
         .iter()
@@ -100,6 +111,7 @@ pub fn items(facts: &Facts<'_>, actions: &mut Actions) -> Vec<TrayItem> {
         })
         .collect();
     groups.push(down);
+    groups.push(other_devices(others, actions));
     groups.push(vec![
         action("Open Device Center", TrayAction::Open, actions),
         action("Settings\u{2026}", TrayAction::Settings, actions),
@@ -113,6 +125,24 @@ pub fn items(facts: &Facts<'_>, actions: &mut Actions) -> Vec<TrayItem> {
         out.extend(group);
     }
     out
+}
+
+/// "Other devices", greyed out, a line per device and "All batteries" (design/mock/batteries.js
+/// `menu`); nothing without a device.
+fn other_devices(others: Vec<(DeviceId, String)>, actions: &mut Actions) -> Vec<TrayItem> {
+    if others.is_empty() {
+        return Vec::new();
+    }
+    let mut group = vec![TrayItem::Action {
+        label: "Other devices".to_owned(),
+        action: actions.id(TrayAction::OtherDevices),
+        enabled: false,
+    }];
+    for (id, line) in others {
+        group.push(action(&line, TrayAction::Battery(id), actions));
+    }
+    group.push(action("All batteries", TrayAction::Batteries, actions));
+    group
 }
 
 fn action(label: &str, action: TrayAction, actions: &mut Actions) -> TrayItem {
@@ -223,6 +253,8 @@ pub enum Click {
     Open,
     /// Open the window on Settings.
     Settings,
+    /// Open the window on the Batteries page.
+    Batteries,
     /// Open the window on the device's page.
     Device(DeviceId),
     /// Quit: close the links, then end.
@@ -250,6 +282,8 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
         (TrayAction::Open, None) => Some(Click::Open),
         (TrayAction::Settings, None) => Some(Click::Settings),
         (TrayAction::Quit, None) => Some(Click::Quit),
+        // The page is there whether or not the device still is.
+        (TrayAction::Batteries | TrayAction::Battery(_), None) => Some(Click::Batteries),
         (TrayAction::Device(d), None) => device(d).map(|_| Click::Device(d)),
         (TrayAction::Disconnect(d), None) => device(d)
             .filter(|s| is_up(s) && !(facts.link_request)(d).is_some_and(LinkRequest::waiting))
@@ -281,10 +315,14 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
             | TrayAction::Device(_)
             | TrayAction::Disconnect(_)
             | TrayAction::Connect(_)
-            | TrayAction::Mic(_),
+            | TrayAction::Mic(_)
+            | TrayAction::OtherDevices
+            | TrayAction::Battery(_)
+            | TrayAction::Batteries,
             Some(_),
         )
-        | (TrayAction::Modes(_), None) => None,
+        // The heading does nothing, and a mode is picked by its index.
+        | (TrayAction::Modes(_) | TrayAction::OtherDevices, None) => None,
     }
 }
 

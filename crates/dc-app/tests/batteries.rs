@@ -493,6 +493,7 @@ mod snapshots {
 // once, as the headset this app reads. derived-upstream: the frames of docs/headset-id-audit.md: 10 %.
 #[test]
 fn a_headset_dongle_is_there_once() {
+    use dc_api::desktop::tray::TrayItem;
     use dc_api::headsets::Headsets;
     use dc_api::peripherals::{Kind, Source, peripheral_id};
     use dc_app::headsets::HeadsetHub;
@@ -532,8 +533,35 @@ fn a_headset_dongle_is_there_once() {
         .map(|r| r.name)
         .collect();
     assert_eq!(tray, [name, "Desk Mouse"], "the low one first");
-    let low: Vec<String> = remote
-        .commands()
+    let commands = remote.commands();
+    let menu = commands.iter().rev().find_map(|c| match c {
+        Command::ShowTray(tray) => Some(tray.items.clone()),
+        Command::Notify(_)
+        | Command::HideTray
+        | Command::SetLogin(_)
+        | Command::Players(_)
+        | Command::Mic(_)
+        | Command::Codec(_)
+        | Command::Shortcuts(_)
+        | Command::Output { .. } => None,
+    });
+    let menu: Vec<String> = menu
+        .unwrap()
+        .into_iter()
+        .filter_map(|i| match i {
+            TrayItem::Action { label, .. } => Some(label),
+            TrayItem::Choice { .. } | TrayItem::Separator => None,
+        })
+        .collect();
+    let headset = format!("{name}: 10%");
+    let section = [
+        "Other devices",
+        headset.as_str(),
+        "Desk Mouse: 62%",
+        "All batteries",
+    ];
+    assert!(menu.windows(4).any(|w| w == section), "{menu:?}");
+    let low: Vec<String> = commands
         .into_iter()
         .filter_map(|c| match c {
             Command::Notify(notice) => Some(notice.summary),

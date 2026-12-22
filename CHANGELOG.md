@@ -17,6 +17,7 @@ Nothing in this section was checked on a real device by us.
   headsets and game controllers, as the system reports them (through UPower, or the kernel's own list without it). Linux
   only; on Windows and macOS the page lists headphones and earbuds and says so. A device that gives only a word ("Low")
   shows that word, never a made-up percentage. The sidebar has an entry for it, with the number of low devices.
+- The tray menu lists these devices under "Other devices", with "All batteries" to open the page.
 - The low-battery alerts cover these devices too, with the same switch.
 - `dcx batteries`: the same list in a terminal, with `--json` and `--watch` ([format](docs/json.md#batteries)).
 - `dcx batteries --passive`: never opens a Bluetooth link, for a program that runs all the time beside the app.
@@ -30,6 +31,7 @@ Nothing in this section was checked on a real device by us.
 ### Fixed
 
 - Home, with more than one device: every card's small battery has its own name for screen readers.
+- Linux: the tray menu left out the underscores of a device's name.
 
 ## 0.1.18
 
