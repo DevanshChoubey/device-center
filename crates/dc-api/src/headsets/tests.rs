@@ -316,6 +316,41 @@ fn nothing_is_sent_to_a_headset_that_is_off() {
     );
 }
 
+// The headset may have taken it, so this is no "not connected; try again".
+#[test]
+fn a_link_lost_after_a_change_was_sent_is_not_confirmed() {
+    for lost in ["unplug\n", "out 00 09\nout 00 b0\nin b0 02 50 03 64 3c\n"] {
+        let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
+        let change = format!("{NOVA}{NOVA_ON}out 00 39 02\n{lost}");
+        assert_eq!(
+            rig.set(&change, HeadsetSetting::Sidetone(2)),
+            Ok(WriteOutcome::NotConfirmed),
+            "{lost}"
+        );
+        let Reading::Value { value, freshness } = rig.one().sidetone else {
+            panic!("no value");
+        };
+        assert_eq!(freshness, Freshness::Stale { since: at(0) });
+        assert_eq!(
+            value,
+            WriteState::NotConfirmed {
+                requested: 2,
+                last_confirmed: 1
+            }
+        );
+    }
+}
+
+#[test]
+fn a_battery_out_of_range_does_not_make_the_headset_off() {
+    let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
+    let odd = nova_sidetone("in 20 07 02 00\n").replace("b0 03 50", "b0 03 7f");
+    assert_eq!(
+        rig.set(&odd, HeadsetSetting::Sidetone(2)),
+        Ok(WriteOutcome::Confirmed)
+    );
+}
+
 #[test]
 fn values_and_models_that_do_not_fit_are_refused_before_anything_is_sent() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));

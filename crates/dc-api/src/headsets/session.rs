@@ -88,9 +88,18 @@ struct Talk<'a> {
     link: Box<dyn HidLink>,
     model: &'static Model,
     stop: &'a AtomicBool,
+    /// A change was sent: from here on the headset may have taken it.
+    sent: bool,
 }
 
 impl Talk<'_> {
+    fn send(&mut self, request: Request, feature: Option<Feature>) -> Result<(), Fault> {
+        let frame = encode(self.model, request, feature)?;
+        self.sent |= matches!(request, Request::SetSidetone(_) | Request::SetPowerOff(_));
+        self.link.write(&frame)?;
+        Ok(())
+    }
+
     /// Writes `request` and returns the first report `answer` takes.
     fn ask<T>(
         &mut self,
@@ -98,7 +107,7 @@ impl Talk<'_> {
         feature: Option<Feature>,
         answer: impl Fn(&[u8]) -> Option<Result<T, Fault>>,
     ) -> Result<T, Fault> {
-        self.link.write(&encode(self.model, request, feature)?)?;
+        self.send(request, feature)?;
         self.hear(REPLY_SLICES, answer)
     }
 
@@ -298,6 +307,7 @@ impl Session<'_> {
             link: self.bus.open(self.dongle)?,
             model: self.dongle.model,
             stop: self.stop,
+            sent: false,
         })
     }
 
@@ -450,9 +460,12 @@ impl Session<'_> {
         features: &mut Features,
         setting: HeadsetSetting,
     ) -> Result<WriteOutcome, ApiError> {
-        let answer = self
-            .open()
-            .and_then(|mut talk| talk.change(features, setting));
+        let mut sent = false;
+        let answer = self.open().and_then(|mut talk| {
+            let answer = talk.change(features, setting);
+            sent = talk.sent;
+            answer
+        });
         let (HeadsetSetting::Sidetone(requested) | HeadsetSetting::PowerOff(requested)) = setting;
         let reading = match setting {
             HeadsetSetting::Sidetone(_) => &mut s.sidetone,
@@ -478,6 +491,9 @@ impl Session<'_> {
                     Fault::Refused => Err(ApiError::Shutdown),
                     Fault::Off | Fault::Hid(_) => {
                         self.give_up(s, &fault);
+                        if sent {
+                            return Ok(WriteOutcome::NotConfirmed);
+                        }
                         Err(if s.state == HeadsetState::NoAccess {
                             ApiError::Refused { reason: NO_ACCESS }
                         } else {
@@ -493,9 +509,11 @@ impl Session<'_> {
 impl Talk<'_> {
     /// [`Fault::Off`] unless the dongle says that the headset is on.
     fn is_on(&mut self, features: &mut Features) -> Result<(), Fault> {
-        match self.status(features, false)? {
-            (Some(Ok(BatteryReport::Level { .. })), _) => Ok(()),
-            _ => Err(Fault::Off),
+        match self.status(features, false)?.0 {
+            Some(Ok(BatteryReport::Level { .. }) | Err(_)) => Ok(()),
+            Some(Ok(BatteryReport::HeadsetOff | BatteryReport::NotReported)) | None => {
+                Err(Fault::Off)
+            }
         }
     }
 
@@ -529,14 +547,14 @@ impl Talk<'_> {
                 // The dongle takes and repeats a setting for a headset that is off, which confirms
                 // nothing.
                 self.is_on(features)?;
-                self.link.write(&encode(self.model, request, None)?)?;
+                self.send(request, None)?;
                 self.pause(1)?;
-                self.link.write(&encode(self.model, Request::Save, None)?)?;
+                self.send(Request::Save, None)?;
                 self.pause(SAVE_SLICES)?;
                 self.is_on(features)?;
             }
             Family::CloudTwo | Family::CorsairVoid => {
-                self.link.write(&encode(self.model, request, None)?)?;
+                self.send(request, None)?;
                 self.pause(1)?;
             }
         }
