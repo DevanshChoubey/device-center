@@ -254,6 +254,55 @@ fn a_backlight_is_steady_or_breathes() {
     assert!(!board.takes(&light(LightEffect::Static, Some(BLUE), None)));
 }
 
+/// What the app asks for when a person picks an effect or a colour (`with_effect` in `dc-app`): every part that can be
+/// chosen and that the effect uses, and no other.
+#[test]
+fn every_effect_a_keyboard_offers_is_sent_and_confirmed() {
+    use LightEffect::{Breathing, Reactive, Static, Unknown};
+    let mut seen = 0;
+    for board in [Board::new(), Board::backlight()] {
+        let known = board.clone().known();
+        let offer = known
+            .offers
+            .iter()
+            .find(|o| o.field == InputField::Light(ZONE));
+        let Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } = offer.unwrap().limits.clone()
+        else {
+            panic!("the limits of a light are of another kind");
+        };
+        assert_eq!(colours, board.channel == 3);
+        for effect in effects {
+            let uses = colours && matches!(effect, Static | Breathing | Reactive);
+            let speed = (speeds > 0 && matches!(effect, Breathing | Reactive)).then_some(speeds);
+            let mut all = vec![light(effect, uses.then_some(RED), speed)];
+            if colours && matches!(effect, Unknown(_)) {
+                // It says a colour and a speed, so the app offers other colours beside them.
+                all.push(light(effect, Some(RED), Some(90)));
+            }
+            for wanted in all {
+                assert!(offer.unwrap().takes(&wanted), "{wanted:?}");
+                let mut board = board.clone();
+                let before = board.values;
+                let (value, taken) = board.change(&wanted);
+                assert!(taken, "{wanted:?} became {value:?}");
+                // The last message keeps it. What is so already is not sent.
+                let kept = board.sent.last().is_some_and(|m| *m == [9, board.channel]);
+                assert_eq!(kept, board.values != before, "{wanted:?}");
+                seen += 1;
+            }
+        }
+        if !colours {
+            let red = light(Static, Some(RED), None);
+            assert!(!offer.unwrap().takes(&red));
+        }
+    }
+    assert_eq!(seen, 6);
+}
+
 #[test]
 fn what_the_light_cannot_do_is_not_begun() {
     let mut board = Board::new();

@@ -186,7 +186,8 @@ fn the_offers_are_what_the_device_says_it_has() {
         Limits::Light {
             // Every effect of the fake sits at its own id but breathing (10, at index 2).
             effects: vec![LightEffect::Off, LightEffect::Static, LightEffect::Spectrum],
-            speeds: 0
+            speeds: 0,
+            colours: true,
         }
     );
     let values = values(&settings);

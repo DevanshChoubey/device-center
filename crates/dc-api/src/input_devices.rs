@@ -35,12 +35,12 @@ pub use dc_core::input::{
     WheelMode,
 };
 pub use dc_core::input_keys::{
-    DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
-    KeyStroke, MediaKey, MouseButton, OtherAction, PressDepth,
+    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
+    KeyPosition, KeyStroke, MediaKey, MouseButton, OtherAction, PressDepth,
 };
 pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
 pub use key_words::{key_action_word, key_change};
-pub use keys::{InputKeys, KeyRequest, KeyWrite};
+pub use keys::{InputKeys, KeyCopyChoice, KeyRequest, KeyWrite, OlderCopy};
 pub use list::{beside, for_alerts, once_each, shows_the_same};
 pub use words::{effect_word, field_word, timer_word, wheel_word, zone_word};
 
@@ -144,6 +144,11 @@ enum Order {
     },
     ReadKeys {
         id: DeviceId,
+        done: Completer<()>,
+    },
+    ChooseKeyCopy {
+        id: DeviceId,
+        choice: KeyCopyChoice,
         done: Completer<()>,
     },
     ChangeKeys {
@@ -352,7 +357,9 @@ impl InputDevices {
         match order {
             // A full queue has a look at every device in it already.
             Order::Listed(_) | Order::Refresh | Order::Open(_) => {}
-            Order::ReadSettings { done, .. } | Order::ReadKeys { done, .. } => {
+            Order::ReadSettings { done, .. }
+            | Order::ReadKeys { done, .. }
+            | Order::ChooseKeyCopy { done, .. } => {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Order::Set { id, done, .. } | Order::ChangeKeys { id, done, .. } => {
@@ -449,6 +456,9 @@ impl Worker {
                         done.complete(outcome);
                     }
                     Ok(Order::ReadKeys { id, done }) => done.complete(self.read_keys(id)),
+                    Ok(Order::ChooseKeyCopy { id, choice, done }) => {
+                        done.complete(self.choose_key_copy(id, choice));
+                    }
                     Ok(Order::ChangeKeys {
                         id,
                         requested,
@@ -581,6 +591,8 @@ impl Shared {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_depth;
 #[cfg(test)]
 mod tests_keys;
 #[cfg(test)]

@@ -182,7 +182,12 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
     };
     let does_what = Offer {
         field: InputField::Light(zone(form)),
-        limits: Limits::Light { effects, speeds },
+        limits: Limits::Light {
+            effects,
+            speeds,
+            // A backlight has one colour of its own.
+            colours: form != LightForm::Backlight,
+        },
         read_only,
     };
     vec![

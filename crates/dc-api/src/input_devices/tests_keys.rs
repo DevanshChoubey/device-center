@@ -37,6 +37,9 @@ struct State {
     mood: Mood,
     /// Where the copy must be before anything is written.
     copy: PathBuf,
+    /// What tells this mouse from others: its port is in it.
+    port: &'static str,
+    by_cable: bool,
 }
 
 #[derive(Clone, Default)]
@@ -116,11 +119,13 @@ impl State {
 
 impl InputBus for Mouse {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let (port, by_cable) = self.with(|m| (m.port, m.by_cable));
+        let ids = (0x1532, if by_cable { 0x00AA } else { 0x00AB });
         Ok(vec![Interface {
-            model: find(0x1532, 0x00AB).unwrap(),
-            ids: (0x1532, 0x00AB),
+            model: find(ids.0, ids.1).unwrap(),
+            ids,
             name: None,
-            identity: b"SYNTHETIC-SERIAL".to_vec(),
+            identity: format!("SYNTHETIC-SERIAL{port}{by_cable}").into_bytes(),
             node: "made-up".to_owned(),
         }])
     }
@@ -405,7 +410,140 @@ fn a_first_copy_never_takes_the_place_of_another() {
     // As when another program made the first copy a moment before.
     let backups = Backups::in_data_dir(dir.path());
     let before = std::fs::read(&r.file).unwrap();
+    let other = backups::Kept {
+        backup: other,
+        made: None,
+    };
     let kept = backups.keep_first(r.id, other.clone()).unwrap();
     assert_ne!(kept, other);
     assert_eq!(std::fs::read(&r.file).unwrap(), before);
+}
+
+/// A mouse whose back button was changed at its first port, and the same mouse at another port or on its cable.
+fn moved(dir: &Path, by_cable: bool) -> (Mouse, Rig, DeviceId) {
+    let mouse = Mouse::new(1);
+    let first = rig_in(dir, &mouse);
+    assert_eq!(first.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    let old = first.id;
+    drop(first);
+    mouse.with(|m| {
+        m.port = " port 2";
+        m.by_cable = by_cable;
+    });
+    let r = rig_in(dir, &mouse);
+    assert_ne!(r.id, old);
+    r.clock.advance(5_000);
+    (mouse, r, old)
+}
+
+#[test]
+fn at_another_port_or_by_cable_the_older_copy_is_told_and_not_used_by_itself() {
+    for by_cable in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mouse, r, old) = moved(dir.path(), by_cable);
+        r.service.read_keys(r.id).wait().unwrap();
+        let keys = r.keys();
+        assert!(!keys.has_backup);
+        let told = OlderCopy {
+            id: old,
+            made: Some(Timestamp::from_millis(1_002_000)),
+            differing: vec![BACK],
+        };
+        assert_eq!(keys.older, [told]);
+        for result in [
+            r.set(FORWARD, KeyChange::Off),
+            r.set(BACK, KeyChange::Original),
+            r.put_all_back(),
+        ] {
+            assert!(says(&result, "older copy"), "{result:?}");
+        }
+        assert!(!r.file.exists());
+        assert_eq!(mouse.writes(), 1);
+    }
+}
+
+#[test]
+fn the_older_copy_is_carried_over_when_chosen_and_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mouse, r, old) = moved(dir.path(), true);
+    let old_file = r.file.with_file_name(format!("{old}-1.json"));
+    let before = std::fs::read(&old_file).unwrap();
+    let choose = |choice| r.service.choose_key_copy(r.id, choice).wait();
+    let missing = KeyCopyChoice::Older(DeviceId::from_bytes([1; 16]));
+    assert_eq!(
+        choose(missing),
+        Err(ApiError::InvalidValue { what: "copy" })
+    );
+    assert_eq!(choose(KeyCopyChoice::Older(old)), Ok(()));
+    let keys = r.keys();
+    assert!(keys.has_backup && keys.older.is_empty());
+    assert_eq!(mouse.writes(), 1, "choosing changes nothing on the mouse");
+    // The one it has now is never replaced.
+    assert!(choose(KeyCopyChoice::New).is_err());
+    assert_eq!(r.put_all_back(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(mouse.does(1, BACK), [1, 1, 4, 0, 0, 0, 0]);
+    assert_eq!(std::fs::read(&old_file).unwrap(), before);
+    // The date is the one of the first copy, also after it was written again.
+    let made = |file: &Path| {
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        file["made"].clone()
+    };
+    assert_eq!(made(&r.file), made(&old_file));
+}
+
+#[test]
+fn a_new_copy_is_made_of_changed_keys_only_when_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mouse, r, _) = moved(dir.path(), false);
+    let new = r.service.choose_key_copy(r.id, KeyCopyChoice::New).wait();
+    assert_eq!(new, Ok(()));
+    assert_eq!(r.set(FORWARD, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.put_all_back(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(mouse.does(1, FORWARD), [1, 1, 5, 0, 0, 0, 0]);
+    assert_eq!(mouse.does(1, BACK), OFF);
+}
+
+const OFF: Block = [0; 7];
+
+#[test]
+fn a_second_mouse_of_the_model_as_it_was_made_needs_no_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = rig_in(dir.path(), &Mouse::new(1));
+    assert_eq!(first.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    let other = Mouse::new(1);
+    other.with(|m| m.port = " port 2");
+    // Its keys are as in the copy of the first one, so a copy of its own is the same.
+    let r = rig_in(dir.path(), &other);
+    assert_eq!(r.set(FORWARD, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.keys().older, []);
+    assert_eq!(r.kept(), first.kept());
+    assert_eq!(first.put_all_back(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(other.does(1, FORWARD), OFF, "the other mouse is left alone");
+}
+
+#[test]
+fn a_copy_without_a_date_or_of_another_model_is_handled() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, r, old) = moved(dir.path(), false);
+    let file = r.file.with_file_name(format!("{old}-1.json"));
+    let mut copy: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    copy.as_object_mut().unwrap().remove("made");
+    std::fs::write(&file, copy.to_string()).unwrap();
+    // What is no copy, or no file of ours, is left out.
+    std::fs::write(file.with_file_name("notes.txt"), "x").unwrap();
+    std::fs::write(
+        file.with_file_name(format!("{}-1.json", "0".repeat(32))),
+        "x",
+    )
+    .unwrap();
+    r.service.read_keys(r.id).wait().unwrap();
+    let older = r.keys().older;
+    assert_eq!(older.len(), 1);
+    assert_eq!(older[0].made, None);
+    copy["layout"] = serde_json::json!("BasiliskV3Pro35k");
+    std::fs::write(&file, copy.to_string()).unwrap();
+    r.service.read_keys(r.id).wait().unwrap();
+    assert_eq!(r.keys().older, []);
 }

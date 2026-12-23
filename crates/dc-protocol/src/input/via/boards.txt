@@ -1,3 +1,6 @@
+# Made by scripts/via-boards.py from the definitions of https://github.com/the-via/keyboards, commit
+# 9a9b0e35ebf2987eea28e195108d9c30ca495a32, which are under the GPL-3.0. Do not edit.
+# USB vendor and product id, rows, columns, and which places have a key: four in each digit, the first in the lowest bit.
 0007 0007 6 17 fffdfffffffffff71fffbe48b3
 0011 0011 6 17 ffffffffffffffff1fffbe88f3
 0015 414b 6 4 2ff7f5

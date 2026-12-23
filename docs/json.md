@@ -265,7 +265,7 @@ Each of the `settings` has:
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
-| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, and `speeds`, the highest speed (0: it cannot be chosen) |
+| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 
 ```json
 {
@@ -280,16 +280,26 @@ Each of the `settings` has:
 - `dcx input keys <device> --json` prints `{"format": 1, "device": {...}}`, with `keys` in place of `settings`.
 - `dcx input key <device> <key> <action> --json` changes one key, and `dcx input keys <device> restore --json` puts all of
   them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.
+- `dcx input depth <device> <key> <millimetres> --json` changes how far a magnetic key is pressed until it counts;
+  `original` puts it back. It prints the same.
+- `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.
 
 Before the first change of a profile, `dcx` and the app keep one copy of what all its keys do, in the folder `key-backups` of the
 app's data folder. `original` and `restore` go back to it. When it cannot be written, nothing is changed.
+
+A copy belongs to the device as it was connected then. At another USB port, or on its cable instead of its receiver, a device
+counts as another one. When there is a copy of the same model and profile from such a time, and the keys do something else now,
+it is in `older_copies`, and nothing is changed or put back until somebody chooses: `use-copy <id>` for that copy, `use-copy new`
+for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever replaced or deleted.
 
 | Field of `keys` | Meaning |
 | --- | --- |
 | `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
 | `has_copy` | Whether there is a copy of this profile to put back |
-| `depths` | For magnetic keys, read only: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
+| `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
+| `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
+| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,

@@ -20,6 +20,9 @@ section was.
 
 ### Fixed
 
+- Linux with an NVIDIA graphics card on Wayland: after the window had been hidden for a while it could stand still for
+  minutes at a time and take no clicks. NVIDIA's driver asked the desktop to hold each frame that long; the window now
+  draws without the driver's vsync, which stops those requests.
 - Sony WH-1000XM5, WH-1000XM6, WF-1000XM5, LinkBuds and the other newer Sony models: the sound codec stayed on "Reading
   the sound system".
 - Windows and macOS: starting the app while it was hidden in the tray did not show it, and opened a second copy.

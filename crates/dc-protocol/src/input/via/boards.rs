@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-/// A line for each: vendor and product id, rows, columns, and four places in each hexadecimal digit, the first in the
+/// Lines with a # say where it comes from. A line for each keyboard: vendor and product id, rows, columns, and four places in each hexadecimal digit, the first in the
 /// lowest bit.
 static BOARDS: &str = include_str!("boards.txt");
 
@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn every_line_is_a_board_of_its_own() {
         let mut last = "";
-        for line in BOARDS.lines() {
+        for line in BOARDS.lines().filter(|l| !l.starts_with('#')) {
             let (ids, _) = line.split_at(9);
             assert!(last < ids, "{line}");
             last = ids;

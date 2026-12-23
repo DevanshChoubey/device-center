@@ -10,8 +10,13 @@ layout. Boards with the same USB ids and different sizes are left out, and those
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
+HEAD = """\
+# Made by scripts/via-boards.py from the definitions of https://github.com/the-via/keyboards, commit
+# {commit}, which are under the GPL-3.0. Do not edit.
+# USB vendor and product id, rows, columns, and which places have a key: four in each digit, the first in the lowest bit."""
 PLACE = re.compile(r"\s*(\d+)\s*,\s*(\d+)\s*(\n|$)")
 
 
@@ -35,6 +40,8 @@ def main():
             size = board["matrix"]["rows"], board["matrix"]["cols"]
             used = boards.setdefault(ids, {}).setdefault(size, set())
             used.update(places(board["layouts"]["keymap"]))
+    commit = subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip()
+    print(HEAD.format(commit=commit))
     for (vendor, product), sizes in sorted(boards.items()):
         if len(sizes) != 1:
             continue

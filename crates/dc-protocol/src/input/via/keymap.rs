@@ -182,6 +182,11 @@ pub(in crate::input) fn is_whole(layout: Layout, profile: u8, keys: &[RawKey]) -
         && keys.iter().all(|k| code(k.block).is_some())
 }
 
+/// The place of a key, counted through all layers.
+pub(in crate::input) fn position(layout: Layout, key: &RawKey) -> KeyPosition {
+    Shape::of(layout).map_or(key.position.into(), |shape| shape.position(key))
+}
+
 /// How to get from `current` to `backup`.
 pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKey]) -> RestorePlan {
     let (writes, left): (Vec<_>, Vec<_>) = differing(backup, current)

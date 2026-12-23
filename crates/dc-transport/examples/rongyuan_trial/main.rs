@@ -8,8 +8,9 @@
 //! It answers what one source alone says of this keyboard: whether its sleep timers can be changed, and which
 //! light byte means one fixed colour. It is in no release. Every part asks first and shows the bytes. The order is
 //! always: save what is there, write the same back, change one thing, put the old back. It stops at the first
-//! surprise and then writes nothing more. It touches the light and the sleep timers and nothing else; every report
-//! goes through the guard of `dc_protocol::input::guard`. Its report has no serial number and no USB port.
+//! surprise and then writes nothing more, but for a key, which gets its saved value back. It touches the light, the
+//! sleep timers and, in the part of [`keys`], two keys; every report goes through the guard of
+//! `dc_protocol::input::guard`. Its report has no serial number and no USB port.
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -24,6 +25,8 @@ use std::time::Duration;
 
 use dc_protocol::input::{Family, Frame};
 use dc_transport::input::{InputBus, InputLink, system_input};
+
+mod keys;
 
 const IDS: (u16, u16) = (0x38EE, 0x0040);
 /// `MonsGeek` M1 V5 TMR, ISO and ANSI.
@@ -218,7 +221,7 @@ impl Trial<'_> {
     }
 
     /// Checks the model, and that it answers as the newer command set does.
-    fn identify(&mut self) -> Result<u32, Stop> {
+    fn identify(&mut self) -> Result<(u32, u16), Stop> {
         let mut info = Vec::new();
         for _ in 0..TRIES {
             info = self.once(INFO)?;
@@ -235,7 +238,7 @@ impl Trial<'_> {
             return Err("this trial is only for models 4211 and 4212".to_owned());
         }
         self.read(OPTIONS)?;
-        Ok(id)
+        Ok((id, firmware))
     }
 
     fn brightness(&mut self, light: &[u8]) -> Result<(), Stop> {
@@ -331,20 +334,21 @@ fn trial(
         desk,
         log: Vec::new(),
     };
-    let done = parts(&mut trial, folder);
+    let done = parts(&mut trial, bus, folder);
     (trial.log, done)
 }
 
-fn parts(trial: &mut Trial<'_>, folder: &Path) -> Result<(), Stop> {
+fn parts(trial: &mut Trial<'_>, bus: &dyn InputBus, folder: &Path) -> Result<(), Stop> {
     trial.desk.say(
-        "This trial changes the light and the sleep timers of this keyboard for a moment and puts them back.\n\
+        "This trial changes the light, the sleep timers and two keys of this keyboard for a moment and puts them \
+         back. Each part is asked for.\n\
          Close the maker's app and every page of it first. Leave the cable in until the end.\n\
          First it only reads, and saves what it read.",
     );
     if trial.desk.ask("Type yes to read:") != "yes" {
         return Err("nothing was sent".to_owned());
     }
-    let id = trial.identify()?;
+    let (id, firmware) = trial.identify()?;
     let mut saved = format!("model {id}\n");
     let (mut light, mut sleep) = (Vec::new(), Vec::new());
     for command in SAVED {
@@ -376,10 +380,15 @@ fn parts(trial: &mut Trial<'_>, folder: &Path) -> Result<(), Stop> {
     } else {
         trial.note("The timers are out of range: no part 3.".to_owned());
     }
-    Ok(())
+    if id == keys::MODEL {
+        trial.keys(bus, firmware, folder)
+    } else {
+        trial.note("Part 4, keys, is only for model 4211: left out.".to_owned());
+        Ok(())
+    }
 }
 
-/// Puts the light and the sleep timers of a saved file back.
+/// Puts the settings, or the keys, of a saved file back.
 fn restore(bus: &dyn InputBus, desk: &mut dyn Desk, saved: &str) -> Result<(), Stop> {
     let parse = |line: &str| -> Option<Vec<u8>> {
         let bytes = line.split_whitespace().map(|b| u8::from_str_radix(b, 16));
@@ -392,13 +401,22 @@ fn restore(bus: &dyn InputBus, desk: &mut dyn Desk, saved: &str) -> Result<(), S
         .next()
         .and_then(|line| line.strip_prefix("model ")?.parse().ok())
         .ok_or("this is not a file of the trial")?;
+    let saved_keys = keys::Keys::from_text(saved);
+    let of_keys = saved.lines().any(|line| line.starts_with("keys "));
+    if of_keys && saved_keys.is_none() {
+        return Err("the file of the keys is not whole".to_owned());
+    }
     let mut trial = Trial {
         link: open(bus)?,
         desk,
         log: Vec::new(),
     };
-    if trial.identify()? != model {
+    let (id, firmware) = trial.identify()?;
+    if id != model {
         return Err("the file is of another model".to_owned());
+    }
+    if let Some(saved) = saved_keys {
+        return trial.restore_keys(firmware, &saved);
     }
     for answer in lines.filter_map(parse) {
         if matches!(answer.first(), Some(&(LIGHT | SLEEP)))
@@ -439,7 +457,8 @@ fn main() -> ExitCode {
         Err(stop) => {
             println!(
                 "Stopped: {stop}\nNothing more was sent. If the light or a timer is not as before, run this \
-                 again with: restore {FILE}"
+                 again with: restore {FILE}\nFor a key: restore {}",
+                keys::FILE
             );
             ExitCode::FAILURE
         }
@@ -465,6 +484,39 @@ mod tests {
         writes: Vec<Vec<u8>>,
         /// How many writes it takes as asked; the ones after them go wrong.
         good: usize,
+        keys: Vec<u8>,
+        depths: Vec<u8>,
+    }
+
+    impl State {
+        /// The answer to a question about keys, and what a write of one does.
+        fn page(&self) -> Option<Vec<u8>> {
+            let part = |table: &[u8], page: u8| {
+                let from = usize::from(page).checked_mul(REPORT).unwrap();
+                table.iter().skip(from).take(REPORT).copied().collect()
+            };
+            match self.last[..5] {
+                [0x84, 0xEE, ..] => Some(full(&[0x84, 1])),
+                [0x8A, 1, 0xFF, page, 0] => Some(part(&self.keys, page)),
+                [0xE5, 7, 1, _, 0] => Some(full(&[])),
+                [0xE5, 0, 1, page, 0] => Some(part(&self.depths, page)),
+                _ => None,
+            }
+        }
+
+        fn write_key(&mut self, bytes: &[u8]) -> bool {
+            let off = u8::from(self.writes.len() > self.good);
+            let (table, place, size) = match bytes[0] {
+                0x0A => (&mut self.keys, bytes[2], 4_usize),
+                0x65 => (&mut self.depths, bytes[3], 2),
+                _ => return false,
+            };
+            let from = usize::from(place).checked_mul(size).unwrap();
+            for (to, value) in table.iter_mut().skip(from).take(size).zip(&bytes[8..]) {
+                *to = *value ^ off;
+            }
+            true
+        }
     }
 
     fn full(start: &[u8]) -> Vec<u8> {
@@ -488,6 +540,18 @@ mod tests {
                 last: Vec::new(),
                 writes: Vec::new(),
                 good: usize::MAX,
+                keys: (0..=127)
+                    .flat_map(|place| {
+                        // Caps Lock, Delete, and anything that differs from its neighbour.
+                        let usage = match place {
+                            3 => 0x39,
+                            78 => 0x4C,
+                            other => other,
+                        };
+                        [0, 0, usage, 0]
+                    })
+                    .collect(),
+                depths: [0x90, 1].repeat(128),
             })))
         }
 
@@ -502,6 +566,8 @@ mod tests {
                 .iter()
                 .map(|k| (k[0], value(k).to_vec()))
                 .collect();
+            all.push((0x8A, state.keys.clone()));
+            all.push((0xE5, state.depths.clone()));
             all.sort();
             all
         }
@@ -532,6 +598,9 @@ mod tests {
                 return Ok(());
             }
             state.writes.push(bytes.clone());
+            if state.write_key(&bytes) {
+                return Ok(());
+            }
             let mut answer = bytes;
             answer[0] |= 0x80;
             if state.writes.len() > state.good {
@@ -551,6 +620,9 @@ mod tests {
                 info.extend([0, 0, 1, 5]);
                 return Ok(full(&info));
             }
+            if let Some(page) = state.page() {
+                return Ok(page);
+            }
             let kept = state.kept.iter().find(|k| k[0] == state.last[0]);
             Ok(kept.unwrap_or(&state.last).clone())
         }
@@ -562,7 +634,10 @@ mod tests {
     impl Desk for Person {
         fn say(&mut self, _: &str) {}
 
-        fn ask(&mut self, _: &str) -> String {
+        fn ask(&mut self, question: &str) -> String {
+            if question.starts_with("Unplug") {
+                return "done".to_owned();
+            }
             let yes = self.0 > 0;
             self.0 = self.0.saturating_sub(1);
             if yes { "yes" } else { "no" }.to_owned()
@@ -588,7 +663,13 @@ mod tests {
             assert_eq!(fake.settings(), before);
             let writes = fake.writes();
             let commands: Vec<u8> = writes.iter().map(|w| w[0]).collect();
-            assert_eq!(commands, [7, 7, 7, 7, 7, 7, 7, 0x11, 0x11, 0x11]);
+            assert_eq!(commands[..10], [7, 7, 7, 7, 7, 7, 7, 0x11, 0x11, 0x11]);
+            let of_keys: &[u8] = if id == 4211 {
+                &[0x0A, 0x0A, 0x0A, 0x65, 0x65, 0x65]
+            } else {
+                &[]
+            };
+            assert_eq!(commands[10..], *of_keys);
             for (same, old) in [(0, 2), (3, 6), (7, 9)] {
                 assert_eq!(writes[same], writes[old]);
             }
@@ -634,7 +715,7 @@ mod tests {
         let fake = Fake::new(4211);
         fake.0.lock().unwrap().kept[1][1] = 21;
         assert_eq!(run(&fake, 100).1, Ok(()));
-        assert!(fake.writes().iter().all(|w| w[0] == 0x11));
+        assert!(fake.writes().iter().all(|w| w[0] != 0x07));
     }
 
     #[test]
@@ -646,6 +727,92 @@ mod tests {
         let other = "model 4212\n87 01 01 01 08\n";
         assert!(restore(&fake, &mut Person(100), other).is_err());
         assert!(restore(&fake, &mut Person(100), "mine").is_err());
+        assert_eq!(fake.writes().len(), 0);
+    }
+
+    /// The trial with only part 4 agreed to, and the file it saved.
+    fn run_keys(fake: &Fake) -> (Result<(), Stop>, String) {
+        struct OnlyKeys;
+        impl Desk for OnlyKeys {
+            fn say(&mut self, text: &str) {
+                PART.with(|p| {
+                    if text.starts_with("\nPart") {
+                        p.set(text.starts_with("\nPart 4"));
+                    }
+                });
+            }
+            fn ask(&mut self, question: &str) -> String {
+                let done = question.starts_with("Unplug");
+                let yes = question == "Type yes to read:" || PART.with(std::cell::Cell::get);
+                if done {
+                    "done"
+                } else if yes {
+                    "yes"
+                } else {
+                    "no"
+                }
+                .to_owned()
+            }
+            fn rest(&mut self, _: Duration) {}
+        }
+        thread_local!(static PART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+        let folder = tempfile::tempdir().unwrap();
+        let done = trial(fake, &mut OnlyKeys, folder.path()).1;
+        let saved = std::fs::read_to_string(folder.path().join(keys::FILE));
+        (done, saved.unwrap_or_default())
+    }
+
+    #[test]
+    fn the_keys_get_their_own_bytes_first_and_are_put_back() {
+        let fake = Fake::new(4211);
+        let before = fake.settings();
+        let (done, saved) = run_keys(&fake);
+        assert_eq!(done, Ok(()));
+        assert_eq!(fake.settings(), before);
+        assert!(keys::Keys::from_text(&saved).is_some());
+        let sent: Vec<_> = fake.writes().iter().map(|w| w[..12].to_vec()).collect();
+        // derived-doc: docs/research/input/remapping.md, "The smallest trial", for profile 1.
+        let expected = [
+            [0x0A, 1, 3, 0, 0, 1, 0, 0xF0, 0, 0, 0x39, 0],
+            [0x0A, 1, 78, 0, 0, 1, 0, 0xA5, 0, 0, 0x73, 0],
+            [0x0A, 1, 78, 0, 0, 1, 0, 0xA5, 0, 0, 0x4C, 0],
+            [0x65, 0, 0, 78, 1, 0, 0, 0x4B, 0x90, 1, 0, 0],
+            [0x65, 0, 0, 78, 1, 0, 0, 0x4B, 0x2C, 1, 0, 0],
+            [0x65, 0, 0, 78, 1, 0, 0, 0x4B, 0x90, 1, 0, 0],
+        ];
+        assert_eq!(sent, expected);
+    }
+
+    #[test]
+    fn a_key_that_goes_wrong_is_put_back_once_and_nothing_follows() {
+        for good in 0..6_usize {
+            let fake = Fake::new(4211);
+            let before = fake.settings();
+            fake.0.lock().unwrap().good = good;
+            let (done, saved) = run_keys(&fake);
+            assert!(done.unwrap_err().contains("NOT"));
+            assert_eq!(fake.writes().len(), good.saturating_add(2));
+            fake.0.lock().unwrap().good = usize::MAX;
+            assert_eq!(restore(&fake, &mut Person(100), &saved), Ok(()));
+            assert_eq!(fake.settings(), before);
+        }
+    }
+
+    #[test]
+    fn keys_that_could_not_be_put_back_are_only_read() {
+        // Delete types something else already.
+        let fake = Fake::new(4211);
+        fake.0.lock().unwrap().keys[78 * 4 + 2] = 4;
+        let (done, saved) = run_keys(&fake);
+        assert_eq!(done, Ok(()));
+        assert!(saved.starts_with("model 4211\n"));
+        assert_eq!(fake.writes().len(), 0);
+        // A file that lost a line, and one of a 4212.
+        let (_, whole) = run_keys(&Fake::new(4211));
+        let short: Vec<&str> = whole.lines().take(9).collect();
+        for wrong in [short.join("\n"), whole.replace("4211", "4212")] {
+            assert!(restore(&fake, &mut Person(100), &wrong).is_err());
+        }
         assert_eq!(fake.writes().len(), 0);
     }
 }

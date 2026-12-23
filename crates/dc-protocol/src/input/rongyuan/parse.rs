@@ -160,10 +160,13 @@ fn light(board: Board, raw: Option<RawLight>) -> Vec<Read> {
     let shown = raw.ok_or(ReadError::NotReported).map(|raw| {
         let effect = effect(raw.effect);
         let still = matches!(effect, LightEffect::Off | LightEffect::Static);
+        let lights = board.tried.lights;
+        let speed_counts = lights.effects.is_empty() || lights.speeds.is_some();
         let light = Light {
             effect,
             colour: colour(board.tried.lights, raw).filter(|_| effect != LightEffect::Off),
-            speed: speed_of(board, raw.speed).filter(|_| !still),
+            // A speed that cannot be chosen is not part of what a change asks for, nor of what confirms it.
+            speed: speed_of(board, raw.speed).filter(|_| !still && speed_counts),
         };
         InputSetting::Light(zone, light)
     });

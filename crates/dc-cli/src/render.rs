@@ -23,6 +23,17 @@ pub(crate) fn clock_time(t: Timestamp) -> String {
     }
 }
 
+/// A day and time, for something that can be long ago.
+pub(crate) fn day_time(t: Timestamp) -> String {
+    match jiff::Timestamp::from_millisecond(t.as_millis()) {
+        Ok(at) => at
+            .to_zoned(TimeZone::system())
+            .strftime("%Y-%m-%d %H:%M")
+            .to_string(),
+        Err(_) => format!("(time {} ms out of range)", t.as_millis()),
+    }
+}
+
 pub(crate) fn freshness(f: Freshness) -> String {
     match f {
         Freshness::Live { received_at } => format!("live, {}", clock_time(received_at)),

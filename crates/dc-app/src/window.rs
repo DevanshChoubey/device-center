@@ -10,7 +10,7 @@
 )]
 
 use eframe::egui_wgpu::SurfaceErrorAction;
-use eframe::wgpu::CurrentSurfaceTexture;
+use eframe::wgpu::{CurrentSurfaceTexture, PresentMode};
 use egui::viewport::ResizeDirection;
 use egui::{CursorIcon, Pos2, Rect, Vec2, ViewportBuilder, pos2, vec2};
 
@@ -44,13 +44,15 @@ pub fn viewport() -> ViewportBuilder {
 }
 
 /// The options the window is created with: its [`viewport`], and what the renderer does when it
-/// cannot get a frame to draw into: a frame that times out reconfigures the surface. With a
-/// `watch` (`--log`), every such status and the action taken are told to it as well.
+/// cannot get a frame to draw into: a frame that times out reconfigures the surface. With
+/// NVIDIA's driver on Wayland it draws without vsync (`present_mode`). With a `watch` (`--log`),
+/// every such status and the action taken are told to it as well.
 pub fn native_options(watch: Option<&RenderWatch>) -> eframe::NativeOptions {
     let mut options = eframe::NativeOptions {
         viewport: viewport(),
         ..eframe::NativeOptions::default()
     };
+    options.wgpu_options.surface.present_mode = system_present_mode();
     options.wgpu_options.on_surface_status = match watch {
         None => std::sync::Arc::new(surface_action),
         Some(watch) => {
@@ -63,6 +65,36 @@ pub fn native_options(watch: Option<&RenderWatch>) -> eframe::NativeOptions {
         }
     };
     options
+}
+
+/// How finished frames are handed to the window system.
+///
+/// On Wayland, NVIDIA's driver times vsync (FIFO) frames itself: it asks the compositor to hold
+/// each one until a target time (`wp_commit_timer_v1`). After the window was hidden for a while,
+/// those targets lay minutes ahead, and the window stood still until each had passed (observed
+/// 2026-12-23, driver 580.196.07, RTX 4090, GNOME Shell 51.0: targets 231 s and 234 s ahead, and
+/// the frame callback came at the target both times; also NVIDIA developer forum, thread 386504).
+/// Without vsync the driver sent no such request in a trace of the same system, and the window
+/// still draws only when the compositor asks for a frame.
+/// `AutoNoVsync` rather than `Mailbox`: wgpu picks a mode the surface has instead of failing.
+const fn present_mode(wayland: bool, nvidia: bool) -> PresentMode {
+    if wayland && nvidia {
+        PresentMode::AutoNoVsync
+    } else {
+        PresentMode::AutoVsync
+    }
+}
+
+/// The [`present_mode`] of the system the app runs on. A computer with a second GPU counts as
+/// NVIDIA's too: which one draws is not known before the window is made.
+fn system_present_mode() -> PresentMode {
+    let wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
+    present_mode(
+        cfg!(target_os = "linux") && wayland,
+        std::path::Path::new("/proc/driver/nvidia/version").exists(),
+    )
 }
 
 /// What the renderer does when it gets no frame to draw into.
@@ -257,6 +289,32 @@ mod tests {
             action(&CurrentSurfaceTexture::Timeout),
             SurfaceErrorAction::Reconfigure
         ));
+    }
+
+    // Observed 2026-12-23 on GNOME Shell 51.0 (Wayland), NVIDIA RTX 4090, driver 580.196.07: after
+    // the window was hidden, the driver asked for its vsync frames to be held 231 s and 234 s
+    // (`wp_commit_timer_v1`), and the window stood still for that long.
+    #[test]
+    fn nvidia_on_wayland_draws_without_the_drivers_vsync() {
+        assert_eq!(present_mode(true, true), PresentMode::AutoNoVsync);
+        for (wayland, nvidia) in [(true, false), (false, true), (false, false)] {
+            assert_eq!(
+                present_mode(wayland, nvidia),
+                PresentMode::AutoVsync,
+                "wayland={wayland} nvidia={nvidia}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_window_is_created_with_this_systems_present_mode() {
+        assert_eq!(
+            native_options(None).wgpu_options.surface.present_mode,
+            system_present_mode()
+        );
+        if !cfg!(target_os = "linux") {
+            assert_eq!(system_present_mode(), PresentMode::AutoVsync);
+        }
     }
 
     // The other statuses keep egui-wgpu 0.36.2's handling (`WgpuConfiguration::default`).

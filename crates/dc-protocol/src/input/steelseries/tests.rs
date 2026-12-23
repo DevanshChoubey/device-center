@@ -12,24 +12,37 @@ fn input(bytes: &[u8]) -> Vec<u8> {
     report
 }
 
-/// Plays `answers` to the conversation; after them it is silent. Returns what was found and how often it sent.
-fn play(answers: &[Vec<u8>]) -> (Found, usize) {
-    let mut talk = Battery::new(&MODELS[0]);
+/// The model with this product id.
+fn known(product: u16) -> &'static Model {
+    MODELS.iter().find(|m| m.product == product).unwrap()
+}
+
+/// Plays `answers` to the conversation with `product`; after them it is silent. Returns what was found and the
+/// first bytes of what it sent.
+fn play_with(product: u16, answers: &[Vec<u8>]) -> (Found, Vec<Vec<u8>>) {
+    let mut talk = Battery::new(known(product));
     let mut answers = answers.iter();
-    let (mut sends, mut exchanges) = (0_usize, 0_usize);
+    let (mut sent, mut exchanges) = (Vec::new(), 0_usize);
     while let Some(next) = talk.next() {
         exchanges = exchanges.saturating_add(1);
         assert!(exchanges < 40, "it never ends");
         if let Some(frame) = next.frame {
-            assert_eq!(frame.bytes(), input(&[0xD2]));
-            sends = sends.saturating_add(1);
+            assert_eq!(frame.bytes().len(), REPORT + 1);
+            sent.push(frame.bytes()[1..3].to_vec());
         }
         assert!(next.read);
         talk.answer(answers.next().map_or(&[], Vec::as_slice));
     }
     let found = talk.found();
     assert_eq!(found.len(), 1);
-    (found[0].clone(), sends)
+    (found[0].clone(), sent)
+}
+
+/// The same with an Aerox 3 Wireless by its receiver, which is only ever asked `D2`.
+fn play(answers: &[Vec<u8>]) -> (Found, usize) {
+    let (found, sent) = play_with(0x1838, answers);
+    assert!(sent.iter().all(|s| s == &[0xD2, 0]));
+    (found, sent.len())
 }
 
 #[test]
@@ -120,21 +133,124 @@ fn reports_that_never_stop_end_it_after_one_question() {
 }
 
 #[test]
-fn only_the_battery_question_passes_the_guard() {
-    assert!(Frame::new(Family::SteelSeries, packet(BATTERY)).is_ok());
+fn only_what_is_listed_passes_the_guard() {
+    let passes = |bytes: Vec<u8>| Frame::new(Family::SteelSeries, bytes).is_ok();
+    for sent in SENT.iter().filter(|s| s.purpose == Purpose::Ask) {
+        let command = u8::try_from(sent.command).unwrap();
+        assert!(passes(question(command)), "{}", sent.name);
+        let mut argument = question(command);
+        argument[3] = 1;
+        assert!(!passes(argument), "{}", sent.name);
+        assert!(!passes(question(command)[..3].to_vec()), "{}", sent.name);
+    }
     for never in NEVER_SENT {
         let command = u8::try_from(never.command).unwrap();
-        assert!(
-            Frame::new(Family::SteelSeries, packet(command)).is_err(),
-            "{}",
-            never.name
+        assert!(!passes(packet(&[command])), "{}", never.name);
+    }
+    for code in 0..=u8::MAX {
+        assert_eq!(passes(packet(&[SET_RATE, code])), (1..=4).contains(&code));
+    }
+    // The DPI is only read, and the battery of a Rival 3 Wireless only asked with its argument.
+    for wrong in [
+        packet(&[0x2D, 1]),
+        packet(&[0x6D, 1]),
+        packet(&[0x34, 1]),
+        packet(&[BATTERY_PLAIN]),
+    ] {
+        assert!(!passes(wrong));
+    }
+}
+
+#[test]
+fn a_cable_says_whether_it_charges() {
+    // derived-upstream: OpenMouse docs/steelseries-testing.md 87-88 and mouse-monitor battery_test.go 31, both read
+    // `92 95` from a mouse that charged at 100 percent.
+    for (byte, percent, charging) in [(0x95, 100, true), (0x15, 100, false), (0x8B, 50, true)] {
+        let (found, sent) = play_with(0x1854, &[input(&[0x92, byte])]);
+        assert_eq!(
+            (found.percent, found.charging),
+            (Some(percent), Some(charging))
         );
+        assert_eq!(sent, [[0x92, 0]]);
     }
-    let mut argument = packet(BATTERY);
-    argument[2] = 1;
-    for wrong in [argument, packet(0x92), packet(BATTERY)[..3].to_vec()] {
-        assert!(Frame::new(Family::SteelSeries, wrong).is_err());
+    let (found, _) = play_with(0x1854, &[input(&[0x92, 0xFF])]);
+    assert_eq!((found.percent, found.charging), (None, None));
+}
+
+#[test]
+fn the_second_aerox_3_says_percent() {
+    // derived-upstream: an owner's log in rivalcfg issue 276 (ccoenen, 2026-08-28): `92 01 64 00` by cable,
+    // `92 02 64 00` when full, `D2 00 61 00` by receiver.
+    for (product, answer, percent) in [
+        (0x1892, [0x92, 0x01, 0x64], Some(100)),
+        (0x1892, [0x92, 0x02, 0x64], Some(100)),
+        (0x1890, [0xD2, 0x00, 0x61], Some(97)),
+        // Not measured yet, an unknown status, and nothing.
+        (0x1892, [0x92, 0x01, 0xFF], None),
+        (0x1892, [0x92, 0x03, 0x64], None),
+        (0x1892, [0x92, 0x00, 0x00], None),
+    ] {
+        let (found, _) = play_with(product, &[input(&answer)]);
+        assert_eq!(
+            (found.presence, found.percent),
+            (Presence::On, percent),
+            "{answer:?}"
+        );
+        assert_eq!(found.charging, None);
     }
+    let (found, _) = play_with(0x1890, &[input(&[0x40, 0xFF, 0, 0])]);
+    assert_eq!(found.presence, Presence::Off);
+}
+
+#[test]
+fn the_base_of_a_rival_pro_says_percent_with_status_zero() {
+    let (found, sent) = play_with(0x1880, &[input(&[0x92, 0, 83, 0, 100])]);
+    assert_eq!((found.presence, found.percent), (Presence::On, Some(83)));
+    assert_eq!(sent, [[0x92, 0]]);
+    let (found, _) = play_with(0x1880, &[input(&[0x92, 1, 83, 0, 100])]);
+    assert_eq!(found.percent, None);
+}
+
+#[test]
+fn a_level_without_an_echo_counts_only_twice_in_a_row() {
+    // derived-upstream: ssmouse src/fake.rs 29, captured: `2F 00 00` is 47 percent.
+    let level = input(&[0x2F, 0, 0]);
+    let (found, sent) = play_with(0x1830, &[level.clone(), level.clone()]);
+    assert_eq!((found.presence, found.percent), (Presence::On, Some(47)));
+    assert_eq!(sent, [[0xAA, 1], [0xAA, 1]]);
+    // One that another program asked for in between, answers that are no level, and a mouse that never repeats.
+    let (found, _) = play_with(0x1830, &[input(&[2]), level.clone(), level.clone()]);
+    assert_eq!(found.percent, Some(47));
+    for other in [&[5_u8, 1, 4, 0, 9][..], &[0], &[101], &[0x40, 0xFF]] {
+        let (found, _) = play_with(0x1830, &[input(other)]);
+        assert_eq!(found.percent, None, "{other:?}");
+    }
+    let (found, _) = play_with(0x1872, &[input(&[1]), input(&[2]), input(&[3])]);
+    assert_eq!((found.presence, found.percent), (Presence::On, None));
+}
+
+#[test]
+fn a_keyboard_is_asked_for_its_level_only_when_its_receiver_reaches_it() {
+    // derived-upstream: OpenGG docs/protocol.md 11 (`BC 01` is connected), APEX docs/RESEARCH.md 163 (`D2 14`).
+    let there = input(&[0xBC, 1]);
+    let (found, sent) = play_with(0x1624, &[there, input(&[0xD2, 0x14, 0, 0, 2])]);
+    assert_eq!((found.presence, found.percent), (Presence::On, Some(95)));
+    assert_eq!(sent, [[0xBC, 0], [0xD2, 0]]);
+    // A level that the receiver may have kept is not taken for one.
+    let (found, sent) = play_with(0x1644, &[input(&[0xBC, 0]), input(&[0xD2, 0x14])]);
+    assert_eq!((found.presence, found.percent), (Presence::Off, None));
+    assert_eq!(sent, [[0xBC, 0]]);
+    let (found, sent) = play_with(0x1644, &[input(&[0xD2, 0x14])]);
+    assert_eq!((found.presence, found.percent), (Presence::NoAnswer, None));
+    assert!(sent.iter().all(|s| s == &[0xBC, 0]));
+}
+
+#[test]
+fn a_mouse_without_a_battery_is_only_there() {
+    let (found, _) = play_with(0x1870, &[input(&[0xAB, 1])]);
+    assert_eq!((found.presence, found.percent), (Presence::On, None));
+    assert!(!has_battery(known(0x1870)));
+    assert_eq!(MODELS.iter().filter(|m| !has_battery(m)).count(), 1);
 }
 
 proptest! {

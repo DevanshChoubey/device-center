@@ -32,6 +32,8 @@ const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or 
 /// The dialog takes less than the limits of an offer can say.
 pub(super) const NO_COLOUR: &str = "this device needs a colour for this light effect";
 pub(super) const A_COLOUR: &str = "this device takes no colour for this light effect";
+/// How the model keeps a colour is not known for certain, so none is sent.
+pub(super) const OWN_COLOUR: &str = "the colour of this device cannot be chosen yet";
 pub(super) const A_SPEED: &str = "this device takes no speed for this light effect";
 pub(super) const NOT_NOW: &str = "this device cannot be asked for this change";
 const FAILED: &str = "the system reported an error while the device was asked; try again";
@@ -197,6 +199,12 @@ fn allowed(offers: &[Offer], setting: &InputSetting, model: &Model) -> Result<()
         return Err(ApiError::Refused {
             reason: reason(why),
         });
+    }
+    if let (dc_core::input::Limits::Light { colours: false, .. }, InputSetting::Light(_, light)) =
+        (&offer.limits, setting)
+        && light.colour.is_some()
+    {
+        return Err(ApiError::Refused { reason: OWN_COLOUR });
     }
     if !offer.takes(setting) {
         return Err(ApiError::InvalidValue {

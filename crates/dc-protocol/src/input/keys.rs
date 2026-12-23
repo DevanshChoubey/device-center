@@ -214,6 +214,20 @@ impl KeyBackup {
         &self.keys
     }
 
+    /// The place of one of [`Self::keys`], as an offer has it.
+    #[must_use]
+    pub fn position_of(&self, key: &RawKey) -> KeyPosition {
+        match family(self.layout) {
+            Family::Via => via::position(self.layout, key),
+            Family::Razer
+            | Family::RongYuan
+            | Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair
+            | Family::CorsairNxp => key.position.into(),
+        }
+    }
+
     /// How far each key was pressed, in the order they were read.
     #[must_use]
     pub fn depths(&self) -> &[RawDepth] {

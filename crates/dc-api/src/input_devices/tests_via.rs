@@ -186,6 +186,28 @@ fn a_change_that_reached_another_key_is_told_and_is_the_last() {
 }
 
 #[test]
+fn an_older_copy_names_the_keys_of_its_layers() {
+    let r = rig(KB03);
+    // The second key of the third layer, and a copy of before under the id of another USB port.
+    let off = r.service.set_key(r.id, KeyPosition(11), KeyChange::Off);
+    assert_eq!(off.wait(), Ok(WriteOutcome::Confirmed));
+    let folder = r.dir.path().join("key-backups");
+    let name = format!("{}-0.json", r.id);
+    let id = r.id.to_string();
+    let (first, rest) = id.split_at(1);
+    let other = if first == "0" { "1" } else { "0" };
+    std::fs::rename(
+        folder.join(name),
+        folder.join(format!("{other}{rest}-0.json")),
+    )
+    .unwrap();
+    r.service.read_keys(r.id).wait().unwrap();
+    let keys = r.service.snapshots().remove(0).keys.unwrap();
+    assert_eq!(keys.older.len(), 1);
+    assert_eq!(keys.older[0].differing, [KeyPosition(11)]);
+}
+
+#[test]
 fn a_keyboard_of_unknown_size_is_left_alone() {
     let r = rig((0xFEED, 0x0001));
     let read = r.service.read_keys(r.id).wait();

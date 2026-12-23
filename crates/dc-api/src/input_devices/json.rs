@@ -179,6 +179,25 @@ fn keys(k: &InputKeys) -> Value {
     all.insert("map".to_owned(), map);
     all.insert("places".to_owned(), Value::Array(places));
     all.insert("has_copy".to_owned(), json!(k.has_backup));
+    if !k.older.is_empty() {
+        let older: Vec<Value> = k
+            .older
+            .iter()
+            .map(|o| {
+                let differing: Vec<u16> = o.differing.iter().map(|p| p.0).collect();
+                let mut one = json!({ "id": o.id.to_string(), "differing": differing });
+                if let (Some(made), Some(one)) = (o.made, one.as_object_mut()) {
+                    one.insert("made_ms".to_owned(), json!(made.as_millis()));
+                }
+                one
+            })
+            .collect();
+        all.insert("older_copies".to_owned(), Value::Array(older));
+    }
+    if let Some(limits) = k.limits {
+        let limits = json!({ "min": limits.min.0, "max": limits.max.0 });
+        all.insert("depth_limits".to_owned(), limits);
+    }
     if !k.depths.is_empty() {
         let depths: Vec<Value> = k
             .depths
@@ -228,9 +247,13 @@ fn takes(offer: &Offer) -> Value {
             step,
             stages,
         } => json!({ "min": min, "max": max, "step": step, "stages": stages }),
-        Limits::Light { effects, speeds } => {
+        Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } => {
             let effects: Vec<Value> = effects.iter().map(|e| effect(*e)).collect();
-            json!({ "effects": effects, "speeds": speeds })
+            json!({ "effects": effects, "speeds": speeds, "colours": colours })
         }
     }
 }

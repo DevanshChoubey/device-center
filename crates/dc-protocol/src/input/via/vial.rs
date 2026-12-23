@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::io::Read as _;
 
-use lzma_rust2::XzReader;
+use lzma_rust2::{Lzma2Reader, XzReader};
 use serde_json::Value;
 
 use super::MESSAGE;
@@ -24,8 +24,9 @@ const VERSION: u32 = 6;
 pub(super) const MOST_PACKED: u16 = 0x4000;
 /// And when it is unpacked.
 const MOST_PLAIN: u64 = 0x8_0000;
-/// The largest dictionary, as xz writes it: 64 MiB.
-const DICTIONARY: u8 = 28;
+/// The largest dictionary, as xz writes it: 16 MiB. That is memory the unpacking takes, whatever the file holds. The
+/// keyboards' own tools ask for 8.
+const DICTIONARY: u8 = 24;
 
 /// A question of Vial.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,10 +59,12 @@ pub(super) fn parts(size: u16) -> u16 {
     u16::try_from(usize::from(size).div_ceil(MESSAGE)).unwrap_or(0)
 }
 
-/// Unpacks an xz file with one block and a checksum.
+/// Unpacks an xz file with one block and a checksum. It takes no more memory than the limits above, whatever the
+/// keyboard sends.
 fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
     // The file starts with 12 bytes: a mark, and the kind of the checksum, which is 0 without one. The block says in its
-    // third byte which filter it has (21: LZMA2, with one byte that is the size of the dictionary).
+    // first byte how long its head is and in its third which filter it has (21: LZMA2, with one byte that is the size of
+    // the dictionary).
     let &[
         0xFD,
         b'7',
@@ -75,8 +78,8 @@ fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
         _,
         _,
         _,
-        _,
-        flags,
+        head,
+        0,
         0x21,
         1,
         dictionary,
@@ -84,14 +87,40 @@ fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
     else {
         return None;
     };
-    if check == 0 || flags != 0 || dictionary > DICTIONARY {
+    let check = match check {
+        1 => 4,
+        4 => 8,
+        10 => 32,
+        _ => return None,
+    };
+    if dictionary > DICTIONARY {
         return None;
     }
+    let bits = u32::from(dictionary);
+    let size = (2 | (bits & 1)).checked_shl((bits / 2).checked_add(11)?)?;
+    let start = usize::from(head)
+        .checked_add(1)?
+        .checked_mul(4)?
+        .checked_add(12)?;
+    let mut rest = packed.get(start..)?;
     let mut plain = Vec::new();
-    let mut reader = XzReader::new(packed, false).take(MOST_PLAIN);
+    let mut reader = Lzma2Reader::new(&mut rest, size, None).take(MOST_PLAIN);
     reader.read_to_end(&mut plain).ok()?;
-    // One that is longer was cut off, and is no JSON.
-    Some(plain)
+    if u64::try_from(plain.len()).ok()? >= MOST_PLAIN {
+        return None;
+    }
+    // After the block, filled up to four bytes, and its checksum comes the index, which starts with 0. Another block
+    // would start with something else, and could ask for a dictionary of 4 GiB.
+    let block = packed.len().checked_sub(rest.len())?;
+    let index = block.checked_next_multiple_of(4)?.checked_add(check)?;
+    if packed.get(index) != Some(&0) {
+        return None;
+    }
+    // Again, now with the checksum.
+    let mut checked = Vec::new();
+    let mut reader = XzReader::new(packed, false).take(MOST_PLAIN);
+    reader.read_to_end(&mut checked).ok()?;
+    (checked == plain).then_some(plain)
 }
 
 /// The row and column on a key of the layout. The turns of a knob look the same and have an "e" as their tenth label.
