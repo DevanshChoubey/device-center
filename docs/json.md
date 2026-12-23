@@ -56,14 +56,14 @@ A code this version does not know is `{"unknown": <code>}`.
 
 `dcx batteries --json` prints `{"format": 1, "devices": [...], "system": {"state": "listed"}}`: the devices this app runs over Bluetooth, then
 the other wireless devices (mouse, keyboard, headset, game controller) that the system or a headset's own
-dongle reports. A device this app runs is not listed a second time.
+dongle reports, and the mice and keyboards this app reads over USB. A device this app runs is not listed a second time.
 
 | Field | Meaning |
 | --- | --- |
 | `id` | An opaque id for this computer. It holds no serial number and no address. `dcx` accepts it as `<device>` only when `source` is `bluetooth` |
 | `name` | Text, left out when not known |
 | `kind` | `mouse`, `keyboard`, `headset`, `game-controller`, `tablet`, `stylus`, `speaker`, `phone` or `other`. With `source` `bluetooth`, the kinds of [a device](#a-device), left out when not known |
-| `source` | `bluetooth` (this app's own connection), `system` (the operating system) or `headset-dongle` |
+| `source` | `bluetooth` (this app's own connection), `system` (the operating system), `headset-dongle` or `input-device` (a mouse or keyboard, by its own receiver or cable) |
 | `link` | As in [a device](#a-device). `not-connected`: the device is gone. `lost`, for `system`: the system stopped answering, so whether the device is there is not known. In both its values are `stale` |
 | `parts` | One entry per battery: `part` (`single`, `left`, `right` or `case`) and `reading`, [a reading](#a-reading) |
 | `noise` | [A reading](#a-reading) of the noise control mode, with `source` `bluetooth` only: `noise-cancelling`, `ambient`, `transparency`, `adaptive`, `wind` or `off`. It is the mode the device reported, never one being changed to. Left out when the model has none, and in a mode none of the words fits |
@@ -100,6 +100,26 @@ app's own devices are listed; without Bluetooth, only the other ones. When neith
 is 1 and nothing is printed. With `--watch`, a value that is read again unchanged from the system is not
 printed again.
 
+### Mice and keyboards on USB
+
+`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. Linux only for now.
+Nothing is changed on it.
+
+| What it is | `link` | the battery's `reading` |
+| --- | --- | --- |
+| On | `connected` | `read`, or the error `not-reported` or `invalid-value` |
+| Asleep, switched off or out of reach | `not-connected` | `stale` with the level from before, else the error `not-connected` |
+| Unplugged | `not-connected` | the same |
+| Plugged in, no usable answer | `not-connected` | `stale` with the level from before, else the error `no-reply` |
+| The system does not let this user open it | `connected` | `unsupported`, with what to do as `reason` |
+
+A device is asked every 5 minutes, or every minute while it is asleep.
+
+The system's own list may have the same mouse or keyboard. It does not say which USB device an entry is, so an entry is
+taken for it only when both have the same name and kind (the system may also not know the kind), and there is exactly one of
+each. Then it is listed once: as `input-device`, or as `system` while this app has no current level, the system has one,
+and the device has not said that it is asleep. Otherwise both are listed.
+
 ### `--passive`
 
 For a program that runs all the time beside the app, such as a widget. `dcx batteries --passive`, with or without
@@ -111,8 +131,10 @@ For a program that runs all the time beside the app, such as a widget. `dcx batt
 - A headset on a USB dongle (`source` `headset-dongle`) is asked over its dongle only while Device Center runs. While it does not, the
   dongle is not opened: the headset has the level the system itself reports, or the error `app-not-running`, and its `link` is
   the dongle's.
+- A mouse or keyboard on USB (`source` `input-device`) is asked only while Device Center runs, as a headset dongle is. While it
+  does not, nothing is opened: it has the error `app-not-running`, unless the system lists it with a level (see below).
 - With `--watch` it goes over by itself when the app starts and when it closes. The stream does not end, and a device keeps
-  its `id`. On Linux it sleeps until the app's socket or a battery changes, and looks for dongles once a minute; on Windows and macOS it looks for the app every 30 seconds.
+  its `id`. On Linux it sleeps until the app's socket or a battery changes, and looks for dongles, mice and keyboards once a minute; on Windows and macOS it looks for the app every 30 seconds.
 
 ```json
 { "part": "left", "reading": { "state": "error", "error": "app-not-running", "message": "only Device Center can read this, and it is not running" } }
