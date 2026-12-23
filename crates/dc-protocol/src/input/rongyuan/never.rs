@@ -19,7 +19,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     no(0x07, "set lighting", "changes the device"),
     no(0x08, "set side lighting", "changes the device"),
     no(0x09, "set options", "changes the device"),
-    no(0x0A, "set keys", "overwrites what the keys type"),
     no(0x0B, "set macros", "overwrites stored macros"),
     no(0x0C, "set key colours", "changes the device"),
     no(0x10, "set Fn layer", "overwrites what the keys type"),
