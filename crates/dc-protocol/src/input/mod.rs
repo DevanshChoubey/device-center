@@ -77,6 +77,48 @@ pub enum Channel {
         /// The longest wait for an answer. Without one the conversation gets an empty answer.
         limit: Duration,
     },
+    /// Two kinds beside each other: feature reports, which are asked and answered as with [`Channel::Feature`], and
+    /// output reports, which get no answer. No input report is read. Only for an interface whose every collection
+    /// is the maker's own.
+    Both {
+        /// The length of the feature report. Its [`Frame`] and answer have no number.
+        feature: usize,
+        /// The length of the output report without its number, 0, with which its [`Frame`] starts. With the number
+        /// it must differ from `feature`: that is how the two are told apart.
+        output: usize,
+    },
+}
+
+/// The kinds of report that are sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportKind {
+    /// A feature report, sent without a number.
+    Feature,
+    /// An output report, which starts with its number.
+    Output,
+}
+
+impl Channel {
+    /// Which report of this channel `bytes` are, exactly as long as the device wants it; `None` when they are none.
+    #[must_use]
+    pub fn kind_of(self, bytes: &[u8]) -> Option<ReportKind> {
+        let output = |number: u8, length: usize| {
+            bytes.first() == Some(&number) && Some(bytes.len()) == length.checked_add(1)
+        };
+        let (feature, output) = match self {
+            Self::Feature(length) => (bytes.len() == length, false),
+            Self::Interrupt { reports, .. } => (false, reports.iter().any(|r| output(r.0, r.1))),
+            Self::Both {
+                feature,
+                output: length,
+            } => (bytes.len() == feature, output(0, length)),
+        };
+        match (feature, output) {
+            (true, false) => Some(ReportKind::Feature),
+            (false, true) => Some(ReportKind::Output),
+            (true, true) | (false, false) => None,
+        }
+    }
 }
 
 /// What is plugged in: a device, or the receiver of one.
@@ -265,20 +307,35 @@ mod tests {
         assert_eq!(ids.len(), all);
     }
 
-    fn fits(model: &Model, length: usize) -> bool {
-        match model.channel {
-            Channel::Feature(len) => length == len,
-            Channel::Interrupt { reports, .. } => {
-                reports.iter().any(|r| r.1.checked_add(1) == Some(length))
+    #[test]
+    fn input_reports_are_read_only_from_a_makers_own_collection() {
+        for model in models() {
+            if let Channel::Interrupt { .. } | Channel::Both { .. } = model.channel {
+                assert!(model.usage.0 >= 0xFF00, "{}", model.name);
             }
         }
     }
 
     #[test]
-    fn input_reports_are_read_only_from_a_makers_own_collection() {
+    fn the_two_kinds_of_one_device_cannot_be_mixed_up() {
+        let both = Channel::Both {
+            feature: 8,
+            output: 4,
+        };
+        assert_eq!(both.kind_of(&[0; 8]), Some(ReportKind::Feature));
+        assert_eq!(both.kind_of(&[0; 5]), Some(ReportKind::Output));
+        for bytes in [&[1, 0, 0, 0, 0][..], &[0; 4], &[0; 9], &[]] {
+            assert_eq!(both.kind_of(bytes), None);
+        }
+        // Were they equally long, nothing would be sent.
+        let same = Channel::Both {
+            feature: 5,
+            output: 4,
+        };
+        assert_eq!(same.kind_of(&[0; 5]), None);
         for model in models() {
-            if let Channel::Interrupt { .. } = model.channel {
-                assert!(model.usage.0 >= 0xFF00, "{}", model.name);
+            if let Channel::Both { feature, output } = model.channel {
+                assert_ne!(feature, output + 1, "{}", model.name);
             }
         }
     }
@@ -293,7 +350,11 @@ mod tests {
                 assert!(exchanges < 100, "{} never ends", model.name);
                 if let Some(frame) = next.frame {
                     assert!(guard::allowed(model.family, frame.bytes()));
-                    assert!(fits(model, frame.bytes().len()), "{}", model.name);
+                    assert!(
+                        model.channel.kind_of(frame.bytes()).is_some(),
+                        "{}",
+                        model.name
+                    );
                 }
                 if next.read {
                     talk.answer(&[0; 64]);

@@ -17,7 +17,7 @@
     <p>
       This is an early release. Almost nothing has been checked on real devices yet.
     </p>
-    <p>Local only: no account, no network, no telemetry.</p>
+    <p>No account, no cloud, no telemetry. The Flatpak has no network access.</p>
   </description>
   <launchable type="desktop-id">io.github.DevanshChoubey.device_center.desktop</launchable>
   <url type="homepage">https://github.com/DevanshChoubey/device-center</url>

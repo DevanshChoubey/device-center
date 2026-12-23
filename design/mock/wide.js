@@ -53,7 +53,9 @@ const WIDE = (() => {
     if (draw) {                                              // the drawing takes the width, what belongs to it stands beside it
       const side = clampW(Math.round(w * .36), 520, 640), wide = Math.min(w - GAP - side, 1180);
       page.classList.add("w-draw"); page.style.width = wide + GAP + side + "px";
-      return sheet(page, [wide, side], [parts[0], parts.slice(1).flat()]);
+      const at = parts.findIndex(p => p.some(el => el.contains(draw)));
+      for (const el of parts.slice(0, at).flat()) el.style.maxWidth = MAX + "px";   // a question that comes first stays above
+      return sheet(page, [wide, side], [parts[at], parts.slice(at + 1).flat()]);
     }
     if (hero && w >= SIDE.from) {
       const three = w >= SIDE.small + 3 * (MIN + GAP), n = three ? 3 : 2, side = clampW(w - n * (MAX + GAP), SIDE.small, SIDE.large);

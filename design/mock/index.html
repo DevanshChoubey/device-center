@@ -503,6 +503,7 @@ body[data-inputs] .btn:disabled { opacity: .45; cursor: default; }
 .in-legend { display: flex; align-items: center; gap: 8px; padding: 6px 20px 14px; font-size: 12px; color: var(--text); } .in-legend i { width: 12px; height: 12px; border-radius: 4px; background: color-mix(in srgb, var(--tone) 36%, transparent); border: 1px solid var(--tone); } .in-legend span { margin-left: auto; color: var(--text-2a); text-align: right; }
 .in-cats { padding: 12px 16px; } .in-cats .chips { justify-content: flex-start; } .in-cats .seg.wrap { justify-content: flex-start; } .chips.in-small .chip { min-width: 38px; justify-content: center; }
 .in-back { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .in-back svg { width: 14px; height: 14px; }
+.in-older { padding: 14px 16px 6px; font-size: 13px; line-height: 1.45; color: var(--text-2a); }
 .in-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: center; } .in-mouse { width: 100%; max-height: 400px; color: var(--text-2a); }
 .in-dot { cursor: pointer; } .in-dot circle { fill: var(--card); stroke: var(--text-2a); stroke-width: 1.5; } [data-theme="dark"] .in-dot circle { fill: #2a2d38; } .in-dot text { fill: var(--text); stroke: none; font-size: 12px; font-weight: 650; } .in-dot.changed circle { stroke: var(--tone); stroke-width: 3; } .in-dot.on circle { fill: var(--text); stroke: var(--text); } [data-theme="dark"] .in-dot.on circle { fill: #fff; } .in-dot.on text { fill: var(--card); } [data-theme="dark"] .in-dot.on text { fill: #14161e; }
 .in-list { display: grid; gap: 2px; } .in-list button { display: flex; gap: 10px; align-items: center; border: 0; background: none; border-radius: 12px; padding: 5px 8px; text-align: left; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--text); } .in-list button:hover { background: var(--fill); } .in-list button[aria-pressed="true"] { background: var(--fill-2); cursor: default; }
@@ -1011,7 +1012,7 @@ function pageHome() {
   if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
     <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
       <h2>Add your headphones or earbuds</h2>
-      <p>Device Center shows battery and changes settings on supported models, fully offline.</p>
+      <p>Device Center shows battery and changes settings on supported models. No account, no cloud.</p>
       <button class="btn primary" data-go="add">Add device</button>
       <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
   const xm = view("xm4");
@@ -1025,6 +1026,7 @@ function pageHome() {
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
+    ${updHome()}
     <div class="group-title">Needs attention</div><div class="group">${alerts.join("")}</div>
     ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
     ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
@@ -1190,6 +1192,39 @@ function pageSub(d) {
 }
 const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient": "Ambient Sound", "g-controls": "Controls & Gestures", "g-about": "About", sound: "Sound", controls: "Controls & Gestures", battery: "Battery", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
 
+/* ---------- Updates (approved 2026-12-23 by the coordinator, under the owner's delegation) ----------
+   "upd": uptodate (default), never, checking, failed, available (downloads itself or on click), page (no signing key yet, or a copy
+   that cannot install: Update opens the download page), downloading, ready, macready, opened, installing, dlfailed, badfile,
+   installfailed, managed (Flatpak, AUR, a distribution's package). "upd.auto": on (default) or off. */
+const UPD_V = "0.1.21", UPD_AT = "Last checked at 14:32";
+const updState = () => fv("upd", "uptodate");
+function updRow() {
+  const u = updState(), b = (label, to) => `<button class="btn small" data-fx="upd::${to}:">${label}</button>`;
+  const check = b("Check now", "checking"), update = b("Update", "downloading"), install = b("Install and restart", "installing"), page = b("Open download page", u);
+  const title = u === "never" ? "Not checked yet" : u === "checking" ? "Checking…" : u === "uptodate" ? "Up to date" : u === "failed" ? "Could not check"
+    : u === "downloading" ? `Downloading version ${UPD_V}…` : u === "ready" || u === "macready" || u === "installfailed" ? `Version ${UPD_V} is ready to install`
+    : u === "opened" ? "Drag Device Center from the download to Applications" : u === "installing" ? `Installing version ${UPD_V}…` : `Version ${UPD_V} is available`;
+  const note = u === "page" ? "Update opens the download page. " : u === "dlfailed" ? "Could not download it. " : u === "badfile" ? "The download did not pass its check, so it was deleted. "
+    : u === "installfailed" ? "It could not be installed. " : "";
+  const buttons = u === "checking" || u === "downloading" || u === "installing" ? "" : u === "available" || u === "dlfailed" || u === "badfile" ? update + check
+    : u === "page" ? update + check : u === "ready" ? install + check : u === "macready" ? b("Open download", "opened") + check : u === "installfailed" ? install + page : check;
+  return fr(title, u === "never" ? "" : note + UPD_AT, buttons && `<span class="row-actions">${buttons}</span>`);
+}
+function fUpdates() {
+  if (updState() === "managed") return fgrp("Updates", [fr("Updates come from your software centre")]);
+  const on = fv("upd.auto", "on") === "on";
+  return fgrp("Updates", [fr("Check for updates automatically", "Asks GitHub once a day for the newest version. Sends nothing about you or your devices.",
+    fsw(on, `upd.auto::${on ? "off" : "on"}:`, "Check for updates automatically")), updRow()]);
+}
+/* The one quiet line on Home when there is a newer version. */
+function updHome() {
+  const u = updState(), b = (label, to) => `<button class="btn small" data-fx="upd::${to}:">${label}</button>`;
+  const line = u === "available" || u === "page" || u === "dlfailed" || u === "badfile" ? [`Device Center ${UPD_V} is available`, b("Update", "downloading")]
+    : u === "downloading" ? [`Downloading Device Center ${UPD_V}…`, ""] : u === "ready" || u === "installfailed" ? [`Device Center ${UPD_V} is ready to install`, b("Install and restart", "installing")]
+    : u === "macready" ? [`Device Center ${UPD_V} is ready to install`, b("Open download", "opened")] : u === "installing" ? [`Installing Device Center ${UPD_V}…`, ""] : null;
+  return line ? `<div class="group">${fr(line[0], "", line[1])}</div>` : "";
+}
+
 function pageSettings() {
   return `<div class="home-head"><h1>Settings</h1></div>
     <div class="group-title">General</div><div class="group">
@@ -1198,10 +1233,9 @@ function pageSettings() {
       ${FX() ? fGeneral() : `<div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>`}
-    </div>${fSettings()}
+    </div>${fSettings()}${fUpdates()}
     <div class="group-title">Privacy</div><div class="group">
-      ${row({ title: "Network", value: "None · works fully offline" })}
-      ${row({ title: "Check for updates", value: "Off", link: true })}
+      ${row({ title: "Network", value: updState() === "managed" ? "None · works fully offline" : fv("upd.auto", "on") === "on" ? "Only to check for updates" : "Only when you check for updates" })}
       ${row({ title: "Diagnostics log", sub: "Device addresses and names are never written in full", link: true })}
     </div>`;
 }
@@ -2068,7 +2102,24 @@ function pageOppoMore(d0, m0) {
     ${controlRows.length ? fgrp("Controls", controlRows, NOTE) : ""}${m.battery ? `<p class="footnote">Device Center reads only the battery and the firmware version of these earbuds.</p>` : ""}
     ${tail}`;
 }
+/* Earbuds that have not said which model they are and whose Bluetooth name is a model's full name (issue 207): that model's page, read
+   only. Approved 2026-12-23 by the coordinator, under the owner's delegation. The model line stays the family's: the earbuds named none. */
+const BY_NAME = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
+const byName = () => ["byname", "byname-none"].includes(fv("op"));
+function pageOppoByName(d0) {
+  const d = { ...d0, name: "OnePlus Nord Buds 4", model: "OPPO, OnePlus, Realme or DIZO earbuds" }, none = `${d.name} did not report this setting.`;
+  const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`), dash = t => fr(t, none, fdash);
+  const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: "Single tap, double tap, triple tap, touch and hold", link: true, go: "sub:o-touch" })}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
+    <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  const why = `<div class="banner info">${I.info}<span class="grow">${BY_NAME}</span></div>`;
+  const extra = hear => fgrp("Hearing", [hear]) + fgrp("Custom EQ", [dash("Custom presets")]) + fgrp("Connected devices", [dash("Connected devices")]);
+  if (fv("op") === "byname-none") return `${hero(d)}${linkBanner(d)}${why}${fgrp("Settings", ["Noise control", "EQ preset", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"].map(dash))}${extra(dash("Hearing profile"))}${tail}`;
+  return `${hero(d)}${linkBanner(d)}${why}${fgrp("Noise control", [val("Noise control", "Noise cancelling, auto")])}
+    ${fgrp("Sound", [val("EQ preset", "Balanced"), val("Spatial audio", "Off"), val("Dynamic bass", "Off")])}
+    ${fgrp("Controls", [val("In-ear detection", "On"), val("Dual connection", "On")])}${extra(val("Hearing profile", "Off"))}${tail}`;
+}
 function pageOppo(d) {
+  if (byName()) return pageOppoByName(d);
   const om = fv("op.model", "nord4");
   if (OP_MODELS[om]) return pageOppoMore(d, OP_MODELS[om]);
   const st = fv("op"), live = isLiveish(d), why = ST_LINE[st], earlier = st === "earlier";
@@ -2244,13 +2295,13 @@ function pageOppoTouch(d) {
     const k = `ox.${s}.${g}`, v = fval(k, OX_DEF[k]), unrec = st === "unrec" && s === "r" && g === "double";
     if (why) return fr(title, why, fdash);
     if (st === "reading") return skValueRow(title, 110);
-    if (st === "ro") return fr(title, "", oxVal(v.now));
+    if (st === "ro" || byName()) return fr(title, "", oxVal(v.now));
     const list = unrec || acts.includes(v.now) ? acts : [...acts, v.now];
     return `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span></span></div><div class="f-pick"><span class="chips">${list.map(x => `<button class="chip ${v.wait === x ? "pending" : ""}" aria-label="${name}, ${title.toLowerCase()}: ${x}" aria-pressed="${!unrec && x === v.now}" ${!unrec && x === v.now ? "" : `data-fx="${fto(k, v.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`
       + (unrec ? `<div class="status-line">${title}: unrecognised value (0x0D). No option is selected.</div>` : list.length > acts.length ? `<div class="status-line">Device Center cannot set ${v.now} on these earbuds. After a change, set it again in the ${b} app.</div>` : "")
       + fmsg(k, OX_DEF[k], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`);
   }));
-  const note = !live ? "Changes are off while not connected." : st === "reading" ? "Changes are off until the earbuds answer." : earlier ? "Changes are off until the earbuds send current values." : st === "noanswer" ? "" : st === "ro" ? `These settings are not confirmed on the ${oxShort(d)} yet, so Device Center only shows them. Change them in the ${b} app.` : "Every setting shows what the earbuds last confirmed.";
+  const note = !live ? "Changes are off while not connected." : st === "reading" ? "Changes are off until the earbuds answer." : earlier ? "Changes are off until the earbuds send current values." : st === "noanswer" ? "" : byName() ? BY_NAME : st === "ro" ? `These settings are not confirmed on the ${oxShort(d)} yet, so Device Center only shows them. Change them in the ${b} app.` : "Every setting shows what the earbuds last confirmed.";
   return top + side("l", "Left earbud") + side("r", "Right earbud") + (note ? `<p class="footnote">${note}</p>` : "");
 }
 /* Find my earbuds: the Galaxy proposal's row, states and copy (G129). Both earbuds always ring together, and this app does not read
@@ -2567,6 +2618,10 @@ const SCENES = {
     "background": ["First time the window closes to the tray", { view: "home", f: { toast: "background" } }], "settings": ["Settings", SET], "tray-none": ["Desktop has no tray", { ...SET, f: { tray: "none" } }], "login-wait": ["Open at login, waiting", { ...SET, f: { login: "on>off" } }], "login-failed": ["Open at login, refused", { ...SET, f: { login: "on!off" } }], "login-blocked": ["Open at login, blocked by the system", { ...SET, f: { "login.os": "blocked" } }],
     "alerts-blocked": ["Alerts blocked by the system", { ...SET, f: { alerts: "blocked" } }], "alerts-none": ["No notification service", { ...SET, f: { alerts: "none" } }],
     "tray-os": ["No tray on this system yet", { ...SET, f: { tray: "os" } }], "login-os": ["No open at login on this system yet", { ...SET, f: { "login.os": "os" } }], "alerts-os": ["No notifications on this system yet", { ...SET, f: { alerts: "os" } }] },
+  "Updates": Object.fromEntries([["upd-uptodate", "Up to date", {}], ["upd-never", "Not checked yet", { upd: "never" }], ["upd-checking", "Checking", { upd: "checking" }], ["upd-failed", "Could not check", { upd: "failed" }], ["upd-off", "Automatic check off", { "upd.auto": "off" }],
+    ["upd-available", "A new version", { upd: "available" }], ["upd-page", "A new version, download page only", { upd: "page" }], ["upd-downloading", "Downloading", { upd: "downloading" }], ["upd-ready", "Ready to install", { upd: "ready" }], ["upd-macready", "macOS: ready", { upd: "macready" }], ["upd-opened", "macOS: disk image opened", { upd: "opened" }], ["upd-installing", "Installing", { upd: "installing" }],
+    ["upd-dlfailed", "Download failed", { upd: "dlfailed" }], ["upd-badfile", "Download refused", { upd: "badfile" }], ["upd-installfailed", "Install failed", { upd: "installfailed" }], ["upd-managed", "Flatpak and distribution packages", { upd: "managed" }]]
+    .map(([id, l, f]) => [id, [l, { ...SET, f }]]).concat([["upd-home", ["Home: a new version", { view: "home", f: { upd: "available" } }]], ["upd-home-ready", ["Home: ready to install", { view: "home", f: { upd: "ready" } }]]])),
   "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }], ["mic-keep-os", "Windows: mute only", { mic: "nokeep" }], ["mic-reading", "Reading the sound system", { mic: "reading" }], ["mic-noanswer", "Sound system did not answer", { mic: "noanswer" }], ["mic-notlisted", "Headset not listed", { mic: "notlisted" }], ["mic-nobackend", "No sound system backend", { mic: "nobackend" }]]
     .map(([id, l, f]) => [id, [l, { ...X, sub: "f-mic", f }]]).concat([["mic-off", ["Not connected", { ...FE, sub: "f-mic" }]]])),
   "Sound correction": Object.fromEntries([["sound", "Off, a profile imported", {}], ["sound-none", "No profile yet", { sc: "none" }], ["sound-imported", "Just imported", { sc: "imported" }], ["sound-badfile", "File refused", { sc: "badfile" }],
@@ -2593,7 +2648,9 @@ const SCENES = {
     "oppo-transparency": ["Transparency, no level row", { ...OP, f: { "op.nc": "transparency" } }], "oppo-unrec": ["Unrecognised noise control value", { ...OP, f: { op: "unrec" } }],
     "oppo-eq-unknown": ["Preset not in the model's list", { ...OP, f: { op: "eq-unknown" } }], "oppo-reading": ["Not read yet", { ...OP, f: { op: "reading" } }],
     "oppo-noanswer": ["No answer", { ...OP, f: { op: "noanswer" } }], "oppo-busy": ["Another app holds the channel", { ...OP, f: { op: "busy" } }], "oppo-bad": ["Value not readable", { ...OP, f: { op: "bad" } }],
-    "oppo-earlier": ["Values from an earlier link", { ...OP, f: { op: "earlier" } }], "oppo-nc": ["Not connected", { ...OP, f: { "conn.oppo": "down" } }] },
+    "oppo-earlier": ["Values from an earlier link", { ...OP, f: { op: "earlier" } }],
+    "oppo-byname": ["Recognised by their name: read only", { ...OP, f: { op: "byname" } }], "oppo-byname-none": ["Recognised by their name, nothing reported but the battery", { ...OP, f: { op: "byname-none" } }],
+    "oppo-byname-touch": ["Recognised by their name: gestures, read only", { ...OP, sub: "o-touch", f: { op: "byname", "ox.on": "1" } }], "oppo-nc": ["Not connected", { ...OP, f: { "conn.oppo": "down" } }] },
   "OnePlus and Realme, the other models (approved, G105)": { "oppo-buds4": ["Buds 4: Adaptive, bass level, game mode", { ...OP, f: { "op.model": "buds4" } }],
     "oppo-buds4-adaptive-wait": ["Buds 4: Adaptive waiting", { ...OP, f: { "op.model": "buds4", "op.nc": "nc-auto>adaptive" } }],
     "oppo-buds4-adaptive": ["Buds 4: Adaptive on", { ...OP, f: { "op.model": "buds4", "op.nc": "adaptive" } }],

@@ -35,6 +35,8 @@ struct State {
     profile: u8,
     writes: Vec<Vec<u8>>,
     mood: Mood,
+    /// Is told of each question about a key.
+    on_question: Option<Box<dyn FnMut() + Send>>,
     /// Where the copy must be before anything is written.
     copy: PathBuf,
     /// What tells this mouse from others: its port is in it.
@@ -71,7 +73,7 @@ impl Mouse {
     }
 
     fn does(&self, profile: u8, key: KeyPosition) -> Block {
-        self.with(|m| m.keys[&(profile, 0, key.0)])
+        self.with(|m| m.keys[&(profile, 0, u8::try_from(key.0).unwrap())])
     }
 
     fn writes(&self) -> usize {
@@ -89,6 +91,9 @@ impl State {
             0x0784 => {}
             0x0584 => answer[8] = self.profile,
             0x028C => {
+                if let Some(tell) = &mut self.on_question {
+                    tell();
+                }
                 if self.mood == Mood::SilentAfterAWrite && !self.writes.is_empty() {
                     return Ok(Vec::new());
                 }
@@ -287,7 +292,8 @@ fn all_keys_go_back_after_a_restart() {
     assert!(says(&again(&r), "too often"));
     assert_eq!(r.put_all_back(), Ok(WriteOutcome::Confirmed));
     for key in [BACK, FORWARD] {
-        assert_eq!(mouse.does(1, key), [1, 1, key.0, 0, 0, 0, 0]);
+        let click = u8::try_from(key.0).unwrap();
+        assert_eq!(mouse.does(1, key), [1, 1, click, 0, 0, 0, 0]);
     }
     assert_eq!(mouse.writes(), 4);
 }
@@ -391,6 +397,34 @@ fn a_key_that_stays_as_it_is_and_a_sleeping_mouse_are_not_written_to() {
     assert_eq!(r.set(BACK, KeyChange::Off), Err(ApiError::NotConnected));
     assert!(!r.file.exists());
     assert_eq!(r.mouse.writes(), 0);
+}
+
+#[test]
+fn a_reading_of_the_keys_gives_way_to_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    r.service.read_keys(r.id).wait().unwrap();
+    let (shared, id) = (Arc::clone(&r.service.shared), r.id);
+    let asked = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&asked);
+    r.mouse.with(|m| {
+        m.on_question = Some(Box::new(move || {
+            let mut count = count.lock().unwrap();
+            *count += 1;
+            // Someone changes a setting while the third button is asked.
+            if *count == 3 {
+                shared.changing().insert(id);
+            }
+        }));
+    });
+    let read = r.service.read_keys(r.id).wait();
+    assert_eq!(read, Err(ApiError::WritePending));
+    assert_eq!(*asked.lock().unwrap(), 3, "nothing more was asked");
+    assert!(!r.is_stale(), "what was read before stands");
+    // A change itself reads all it needs.
+    r.service.shared.changing().remove(&r.id);
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.service.read_keys(r.id).wait(), Ok(()));
 }
 
 #[test]
@@ -557,7 +591,12 @@ fn a_copy_without_a_date_or_of_another_model_is_handled() {
 /// A FUN60 Ultra on its cable, as `docs/research/input/remapping.md` describes it. Synthetic: the letters
 /// and digits type what is printed on them, the others A, and each is pressed after 2 mm.
 #[derive(Clone)]
-struct Keyboard(Arc<Mutex<Vec<u8>>>);
+struct Keyboard(Arc<Mutex<Tables>>);
+
+struct Tables {
+    keys: Vec<u8>,
+    depths: Vec<u8>,
+}
 
 impl InputBus for Keyboard {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
@@ -581,21 +620,22 @@ impl InputLink for Cable {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         let frame = frame.bytes();
         let page = |table: &[u8]| table.chunks(64).nth(frame[3].into()).unwrap().to_vec();
-        let mut keys = self.0.0.lock().unwrap();
+        let put = |table: &mut [u8], place: u8, value: &[u8]| {
+            let mut places = table.chunks_mut(value.len());
+            places.nth(place.into()).unwrap().copy_from_slice(value);
+            Vec::new()
+        };
+        let mut tables = self.0.0.lock().unwrap();
         self.1 = match (frame[0], frame[1]) {
             // Model 2307, firmware 3.06.
             (0x8F, _) => [&[0x8F, 3, 9, 0, 0, 0, 0, 6, 3][..], &[0; 55]].concat(),
             // The first profile.
             (0x84, _) => [&[0x84, 0][..], &frame[2..]].concat(),
-            (0x8A, _) => page(&keys),
-            (0xE5, 0) => page(&[200, 0].repeat(128)),
+            (0x8A, _) => page(&tables.keys),
+            (0xE5, 0) => page(&tables.depths),
             (0xE5, _) => page(&[0; 128]),
-            (0x0A, _) => {
-                let mut places = keys.chunks_mut(4);
-                let place = places.nth(frame[2].into()).unwrap();
-                place.copy_from_slice(&frame[8..12]);
-                Vec::new()
-            }
+            (0x0A, _) => put(&mut tables.keys, frame[2], &frame[8..12]),
+            (0x65, 0) => put(&mut tables.depths, frame[3], &frame[8..10]),
             other => panic!("{other:02X?}"),
         };
         Ok(())
@@ -628,23 +668,45 @@ fn letters_in_place() -> Vec<u8> {
     keys
 }
 
-// A change of a key reads only the keys. The depths that were read before belong to the same profile and stay.
+// A change of a key reads only the keys: what was read of the depths before belongs to the same profile and stays.
 #[test]
-fn a_change_of_a_key_keeps_the_depths() {
+fn it_says_which_keys_and_depths_were_changed() {
+    const A: KeyPosition = KeyPosition(9);
+    const S: KeyPosition = KeyPosition(15);
     let dir = tempfile::tempdir().unwrap();
-    let keyboard = Keyboard(Arc::new(Mutex::new(letters_in_place())));
+    let keyboard = Keyboard(Arc::new(Mutex::new(Tables {
+        keys: letters_in_place(),
+        depths: [200, 0].repeat(128),
+    })));
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
-    let service =
-        InputDevices::on(Box::new(keyboard), [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    let service = InputDevices::on(
+        Box::new(keyboard),
+        [7; 32],
+        clock.clone(),
+        Arc::new(|| {}),
+        true,
+    )
+    .unwrap();
     service.keep_backups_in(dir.path());
     service.listed().wait().unwrap();
     let id = service.snapshots()[0].peripheral.id;
     service.read_keys(id).wait().unwrap();
     let keys = || service.snapshots().remove(0).keys.unwrap();
-    let depths = keys().depths;
-    assert_eq!(depths.len(), 61);
-    let set = service.set_key(id, KeyPosition(9), KeyChange::Off);
-    assert_eq!(set.wait(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(keys().depths, depths);
-    assert_eq!(keys().changed.len(), 1);
+    assert_eq!((keys().depths.len(), keys().changed_depths), (61, vec![]));
+    let depth = service.set_depth(id, S, DepthChange::To(PressDepth(40)));
+    assert_eq!(depth.wait(), Ok(WriteOutcome::Confirmed));
+    clock.advance(2_000);
+    let off = service.set_key(id, A, KeyChange::Off);
+    assert_eq!(off.wait(), Ok(WriteOutcome::Confirmed));
+    let after = keys();
+    assert_eq!(after.changed_depths, [(S, Some(PressDepth(200)))]);
+    assert_eq!(after.changed.len(), 1);
+    assert_eq!(after.changed[0].position, A);
+    let deep = |p| after.depths.iter().find(|d| d.position == p).unwrap().press;
+    assert_eq!((deep(S), deep(A)), (PressDepth(40), PressDepth(200)));
+    clock.advance(2_000);
+    let back = service.restore_keys(id);
+    assert_eq!(back.wait(), Ok(WriteOutcome::Confirmed));
+    let after = keys();
+    assert!(after.changed.is_empty() && after.changed_depths.is_empty());
 }

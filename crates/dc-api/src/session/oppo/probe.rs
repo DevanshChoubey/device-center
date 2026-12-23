@@ -29,10 +29,13 @@ impl Session {
     }
 
     fn asked(&self) -> Option<&'static OppoModel> {
-        self.model.filter(|m| !m.features.is_empty())
+        self.model
+            .or(self.by_name)
+            .filter(|m| !m.features.is_empty())
     }
 
-    /// When the silence timer is due. Never while the model, and so its switches, is not known.
+    /// When the silence timer is due. Never while neither the product id nor the name says a model,
+    /// and so its switches.
     pub(super) fn silence_due(&self) -> Option<Instant> {
         self.watchdog.deadline().filter(|_| self.asked().is_some())
     }

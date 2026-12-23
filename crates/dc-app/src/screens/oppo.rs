@@ -27,9 +27,10 @@ use crate::view::oppo::extras::groups;
 use crate::view::oppo::{
     BASS_RANGE, BASS_ROW, BassRow, CONTROLS_GROUP, Control, EQ_ROW, EqChips, Groups, LEVEL_ROW,
     Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage, READING_NOTE, SETTINGS_GROUP, SOUND_GROUP,
-    Skeleton, SwitchRow, bass_words, page,
+    Skeleton, SwitchRow, bass_words, by_name_banner, page,
 };
 use crate::view::time::Now;
+use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
@@ -63,6 +64,9 @@ pub fn show(
     let now = Now { at, tz };
     let model = page(device, &core.writes, &now)?;
     let tone = hero_tone(core.devices(), device);
+    if let Some(text) = by_name_banner(device, &model) {
+        banner(&mut columns::top(ui), BannerKind::Info, "", text, svgs, pal);
+    }
     let write = ui
         .push_id(("oppo", device.id), |ui| {
             let write = match &model {
@@ -189,7 +193,9 @@ fn groups_of(
             }
         });
     }
-    footnote_of(&mut columns::stay(ui), &groups.note, pal);
+    if !groups.note.is_empty() {
+        footnote_of(&mut columns::stay(ui), &groups.note, pal);
+    }
     write
 }
 

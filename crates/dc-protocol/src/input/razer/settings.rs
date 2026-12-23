@@ -2,7 +2,8 @@
 //!
 //! Facts only, with their sources in `docs/input-id-audit.md`, "Razer settings". Many settings are kept once per
 //! profile of the mouse, and the first argument says which: 0 is what the mouse does now, 1 to 5 are the stored
-//! profiles. A change is only ever written to profile 1, and only while the mouse uses it ([`super::dialog`]).
+//! profiles. A change is written to the stored profile in use, and only where that was seen to work: always to profile 1,
+//! to the others by [`super::offers::Banks`].
 
 use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, WheelMode};
@@ -12,6 +13,8 @@ use super::offers::Polling;
 use super::{ARGUMENTS, CLASS, ID, LENGTH, TRANSACTION, report};
 
 pub(super) const PROFILE: u16 = 0x0584;
+pub(super) const PROFILES: u16 = 0x0581;
+pub(super) const SET_PROFILE: u16 = 0x0504;
 pub(super) const DPI: u16 = 0x0485;
 pub(super) const SET_DPI: u16 = 0x0405;
 pub(super) const STAGES: u16 = 0x0486;
@@ -37,8 +40,8 @@ pub(super) const SET_LIGHT: u16 = 0x0F02;
 
 /// The profile number that stands for what the mouse does now.
 pub(super) const LIVE: u8 = 0;
-/// The only profile that is written.
-pub(super) const WRITTEN: u8 = 1;
+/// The first stored profile. A mouse with one has this.
+pub(super) const FIRST: u8 = 1;
 /// The highest profile number.
 pub(super) const LAST_PROFILE: u8 = 5;
 
@@ -96,6 +99,16 @@ pub(super) fn ask_profile() -> Command {
     Command::new(PROFILE, 1, Vec::new())
 }
 
+/// The question for the profiles the mouse has. `length` is the one that was tried on the model.
+pub(super) fn ask_profiles(length: u8) -> Command {
+    Command::new(PROFILES, length, Vec::new())
+}
+
+/// The command that makes the mouse use `profile`.
+pub(super) fn use_profile(profile: u8) -> Command {
+    Command::new(SET_PROFILE, 1, vec![profile])
+}
+
 /// The question for `field` of `profile`. `None` when Razer's devices have no such setting.
 pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Command> {
     let of = |id, length| Some(Command::new(id, length, vec![profile]));
@@ -119,20 +132,25 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
             let led = lighting::led(zone)?;
             Some(Command::new(LIGHT, 0x0C, vec![profile, led]))
         }
+        InputField::Profile => Some(ask_profile()),
         InputField::Debounce
         | InputField::Sleep(_)
         | InputField::ArrowSwap
         | InputField::Layers
-        | InputField::LayoutOptions
-        | InputField::Profile => None,
+        | InputField::LayoutOptions => None,
     }
 }
 
-/// The commands that set `setting`, in order. `first` is the number the mouse gives its first stage. `None` when the
+/// The commands that set `setting` of `profile`, in order. `first` is the number the mouse gives its first stage. `None` when the
 /// value cannot be sent.
-pub(super) fn set(polling: Polling, setting: &InputSetting, first: u8) -> Option<Vec<Command>> {
+pub(super) fn set(
+    polling: Polling,
+    setting: &InputSetting,
+    profile: u8,
+    first: u8,
+) -> Option<Vec<Command>> {
     let commands = match setting {
-        InputSetting::PollingRate(rate) => set_polling(polling, *rate)?,
+        InputSetting::PollingRate(rate) => set_polling(polling, *rate, profile)?,
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::SleepAfter(_)
@@ -146,12 +164,12 @@ pub(super) fn set(polling: Polling, setting: &InputSetting, first: u8) -> Option
         | InputSetting::SmartReel(_)
         | InputSetting::Profile(_)
         | InputSetting::Light(..)
-        | InputSetting::Brightness(..) => vec![set_one(setting, first)?],
+        | InputSetting::Brightness(..) => vec![set_one(setting, profile, first)?],
     };
     commands.iter().all(within).then_some(commands)
 }
 
-fn set_polling(polling: Polling, rate: u16) -> Option<Vec<Command>> {
+fn set_polling(polling: Polling, rate: u16, profile: u8) -> Option<Vec<Command>> {
     let code = polling.rates().iter().find(|r| r.0 == rate)?.1;
     Some(match polling {
         Polling::Classic => vec![Command::new(SET_POLLING, 1, vec![code])],
@@ -159,20 +177,20 @@ fn set_polling(polling: Polling, rate: u16) -> Option<Vec<Command>> {
         Polling::High => [0, 1]
             .map(|which| Command::new(SET_HIGH_POLLING, 2, vec![which, code]))
             .into(),
-        Polling::PerProfile => vec![Command::new(SET_PROFILE_POLLING, 2, vec![WRITTEN, code])],
+        Polling::PerProfile => vec![Command::new(SET_PROFILE_POLLING, 2, vec![profile, code])],
     })
 }
 
 /// The command of a setting that takes only one.
-fn set_one(setting: &InputSetting, first: u8) -> Option<Command> {
-    let on = |id, value: u8| Some(Command::new(id, 2, vec![WRITTEN, value]));
+fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
+    let on = |id, value: u8| Some(Command::new(id, 2, vec![profile, value]));
     match setting {
         InputSetting::Dpi(dpi) => {
-            let mut arguments = vec![WRITTEN];
+            let mut arguments = vec![profile];
             push_dpi(&mut arguments, *dpi);
             Some(Command::new(SET_DPI, 7, arguments))
         }
-        InputSetting::DpiStages(stages) => set_stages(stages, first),
+        InputSetting::DpiStages(stages) => set_stages(stages, profile, first),
         InputSetting::SleepAfter(seconds) => {
             Some(Command::new(SET_SLEEP, 2, seconds.to_be_bytes().to_vec()))
         }
@@ -185,15 +203,17 @@ fn set_one(setting: &InputSetting, first: u8) -> Option<Command> {
         ),
         InputSetting::WheelAcceleration(value) => on(SET_ACCELERATION, u8::from(*value)),
         InputSetting::SmartReel(value) => on(SET_SMART_REEL, u8::from(*value)),
-        InputSetting::Brightness(zone, percent) => lighting::set_brightness(*zone, *percent),
-        InputSetting::Light(zone, light) => lighting::set_light(*zone, *light),
+        InputSetting::Brightness(zone, percent) => {
+            lighting::set_brightness(profile, *zone, *percent)
+        }
+        InputSetting::Light(zone, light) => lighting::set_light(profile, *zone, *light),
+        InputSetting::Profile(number) => number.checked_add(FIRST).map(use_profile),
         InputSetting::PollingRate(_)
         | InputSetting::Debounce(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
         | InputSetting::Layers(_)
-        | InputSetting::LayoutOptions(_)
-        | InputSetting::Profile(_) => None,
+        | InputSetting::LayoutOptions(_) => None,
     }
 }
 
@@ -202,10 +222,10 @@ fn push_dpi(arguments: &mut Vec<u8>, dpi: Dpi) {
     arguments.extend(dpi.y.to_be_bytes());
 }
 
-fn set_stages(stages: &DpiStages, first: u8) -> Option<Command> {
+fn set_stages(stages: &DpiStages, profile: u8, first: u8) -> Option<Command> {
     let count = u8::try_from(stages.stages.len()).ok()?;
     let active = first.checked_add(stages.active)?;
-    let mut arguments = vec![WRITTEN, active, count];
+    let mut arguments = vec![profile, active, count];
     for (number, dpi) in (first..=u8::MAX).zip(&stages.stages) {
         arguments.push(number);
         push_dpi(&mut arguments, *dpi);
@@ -219,30 +239,31 @@ pub(super) fn within(command: &Command) -> bool {
     let a = command.arguments.as_slice();
     let at = |i: usize| a.get(i).copied().unwrap_or(0);
     let end = |n: usize| a.iter().skip(n).all(|b| *b == 0);
-    let written = at(0) == WRITTEN;
-    let stored = (WRITTEN..=LAST_PROFILE).contains(&at(0));
+    let stored = (FIRST..=LAST_PROFILE).contains(&at(0));
     let any = at(0) <= LAST_PROFILE;
     let rate = |polling: Polling, code| polling.rates().iter().any(|r| r.1 == code);
     match (command.id, command.length) {
-        (PROFILE | POLLING | HIGH_POLLING, 1) | (SLEEP, 2) => end(0),
+        (PROFILE | POLLING | HIGH_POLLING, 1) | (SLEEP, 2) | (PROFILES, 6 | 0x10) => end(0),
         (DPI, 7) | (STAGES, 0x26) => any && end(1),
-        (WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING, 2) => stored && end(1),
+        (SET_PROFILE, 1) | (WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING, 2) => {
+            stored && end(1)
+        }
         (BRIGHTNESS, 3) | (LIGHT, 0x0C) => any && lighting::is_led(at(1)) && end(2),
-        (SET_DPI, 7) => written && dpi_at(a, 1).is_some_and(may_be_sent) && end(5),
-        (SET_STAGES, 0x26) => written && stages_may_be_sent(a),
+        (SET_DPI, 7) => stored && dpi_at(a, 1).is_some_and(may_be_sent) && end(5),
+        (SET_STAGES, 0x26) => stored && takes_stages(at(0), at(2).into()) && stages_may_be_sent(a),
         (SET_POLLING, 1) => rate(Polling::Classic, at(0)) && end(1),
         (SET_HIGH_POLLING, 2) => at(0) <= 1 && rate(Polling::High, at(1)) && end(2),
-        (SET_PROFILE_POLLING, 2) => written && rate(Polling::PerProfile, at(1)) && end(2),
+        (SET_PROFILE_POLLING, 2) => at(0) == FIRST && rate(Polling::PerProfile, at(1)) && end(2),
         (SET_SLEEP, 2) => {
             let (min, max, step) = SLEEP_RANGE;
             let seconds = u16::from_be_bytes([at(0), at(1)]);
             (min..=max).contains(&seconds) && seconds.checked_rem(step) == Some(0) && end(2)
         }
-        (SET_WHEEL | SET_ACCELERATION | SET_SMART_REEL, 2) => written && at(1) <= 1 && end(2),
+        (SET_WHEEL | SET_ACCELERATION | SET_SMART_REEL, 2) => stored && at(1) <= 1 && end(2),
         (SET_BRIGHTNESS, 3) => {
-            written && lighting::is_led(at(1)) && lighting::is_level(at(2)) && end(3)
+            stored && lighting::is_led(at(1)) && lighting::is_level(at(2)) && end(3)
         }
-        (SET_LIGHT, length) => written && lighting::may_be_sent(length, a),
+        (SET_LIGHT, length) => stored && lighting::may_be_sent(length, a),
         // An open list: every other command is not ours.
         _ => false,
     }
@@ -252,6 +273,11 @@ fn may_be_sent(dpi: Dpi) -> bool {
     [dpi.x, dpi.y]
         .iter()
         .all(|v| (DPI_MIN..=DPI_MAX).contains(v))
+}
+
+/// Whether `profile` takes a table of `count` stages. All but the first keep exactly [`STAGES_MAX`].
+pub(super) fn takes_stages(profile: u8, count: usize) -> bool {
+    profile == FIRST || count == usize::from(STAGES_MAX)
 }
 
 fn stages_may_be_sent(arguments: &[u8]) -> bool {
@@ -313,8 +339,26 @@ fn dpi(answer: &[u8], at: usize) -> Result<Dpi, ReadError> {
 /// The profile the mouse says it uses.
 pub(super) fn profile(answer: &[u8]) -> Result<u8, ReadError> {
     match byte(answer, 0)? {
-        number @ WRITTEN..=LAST_PROFILE => Ok(number),
+        number @ FIRST..=LAST_PROFILE => Ok(number),
         other => Err(invalid("profile number", other)),
+    }
+}
+
+/// The profiles the mouse has: how many there can be, and the number of each.
+pub(super) fn profiles(answer: &[u8]) -> Result<Vec<u8>, ReadError> {
+    let most = byte(answer, 0)?;
+    if !(FIRST..=LAST_PROFILE).contains(&most) {
+        return Err(invalid("number of profiles", most));
+    }
+    let numbers = answer.iter().skip(1).take(most.into()).copied();
+    let mut all: Vec<u8> = numbers.take_while(|n| *n != 0).collect();
+    let said = all.len();
+    all.sort_unstable();
+    all.dedup();
+    match all.last() {
+        Some(last) if all.len() == said && *last <= most => Ok(all),
+        Some(last) => Err(invalid("list of profiles", *last)),
+        None => Err(invalid("list of profiles", 0_u8)),
     }
 }
 
@@ -402,11 +446,13 @@ pub(super) fn value(
         InputField::Light(zone) => {
             lighting::light(answer).map(|light| InputSetting::Light(zone, light))
         }
+        InputField::Profile => {
+            profile(answer).map(|p| InputSetting::Profile(p.saturating_sub(FIRST)))
+        }
         InputField::Debounce
         | InputField::Sleep(_)
         | InputField::ArrowSwap
         | InputField::Layers
-        | InputField::LayoutOptions
-        | InputField::Profile => Err(ReadError::FeatureNotOnModel),
+        | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
     }
 }

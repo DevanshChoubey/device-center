@@ -7,7 +7,8 @@ mod rig;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, LightEffect, LightZone, NO_ACCESS,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, LightEffect, LightZone, Limits,
+    NO_ACCESS,
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -342,10 +343,11 @@ fn a_keyboard_whose_colour_cannot_be_chosen_is_not_asked_for_one() {
     let mut s = keyboard();
     let settings = s.settings.as_mut().unwrap();
     let offer = settings.offers.iter_mut().find(|o| o.field == field);
-    let dc_api::input_devices::Limits::Light { colours, .. } = &mut offer.unwrap().limits else {
-        panic!("the limits of a light are of another kind");
-    };
-    *colours = false;
+    let mut limits = offer.map(|o| &mut o.limits);
+    assert!(matches!(limits, Some(Limits::Light { .. })));
+    if let Some(Limits::Light { colours, .. }) = &mut limits {
+        *colours = false;
+    }
     let has = |effect, speed| {
         let now = InputSetting::Light(keys, light(effect, None, speed));
         with(s.clone(), field, read(WriteState::Confirmed(now)))

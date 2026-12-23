@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, Family, Frame, find, logitech, recognise};
+use dc_protocol::input::{Channel, Family, Frame, ReportKind, find, logitech, recognise};
 use rustix::fs::OFlags;
 
-use super::listed::{answer_with_number, has_the_report, takes};
+use super::listed::{answer_with_number, has_the_report};
 use super::listing::{hid_name, uevent};
 use super::{HidError, InputBus, InputLink, Interface};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
@@ -177,18 +177,16 @@ const DROPPED: usize = 64;
 impl InputLink for Node {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         let bytes = frame.bytes();
-        if !takes(self.channel, bytes) {
-            return Err(HidError::NotTheListedInterface);
-        }
-        match self.channel {
-            Channel::Feature(_) => {
+        let kind = self.channel.kind_of(bytes);
+        match kind.ok_or(HidError::NotTheListedInterface)? {
+            ReportKind::Feature => {
                 // Number 0: the interface numbers no reports.
                 let mut report = vec![0];
                 report.extend_from_slice(bytes);
                 dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
                 Ok(())
             }
-            Channel::Interrupt { .. } => {
+            ReportKind::Output => {
                 // What came before the question answers somebody else.
                 for _ in 0..DROPPED {
                     if next_report(&mut self.file, Duration::ZERO)?.is_none() {
@@ -202,7 +200,10 @@ impl InputLink for Node {
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
         match self.channel {
-            Channel::Feature(length) => {
+            Channel::Feature(length)
+            | Channel::Both {
+                feature: length, ..
+            } => {
                 let mut report = vec![0; length.saturating_add(1)];
                 let got = dc_transport_linux::get_feature(&self.file, &mut report)
                     .map_err(|e| failure(&e))?;

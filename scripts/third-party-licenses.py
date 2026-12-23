@@ -3,7 +3,7 @@
 
 Usage: scripts/third-party-licenses.py <target-triple> <out-dir>
 
-The linked set is what `cargo tree -e normal,no-proc-macro --no-default-features -p dc-app
+The linked set is what `cargo tree -e normal,no-proc-macro --no-default-features --features dc-app/update,dc-cli/update -p dc-app
 -p dc-cli --target <triple>` prints: the real release build's normal dependencies, without dev
 dependencies, build-script dependencies or proc-macro crates (which run at build time and are not
 linked). `cargo metadata` is used only for each crate's directory and licence fields. Crates are
@@ -165,7 +165,7 @@ def main() -> int:
 
     run(["cargo", "fetch", "--locked", "--target", triple])
     tree = run([
-        "cargo", "tree", "--locked", "-e", "normal,no-proc-macro", "--no-default-features",
+        "cargo", "tree", "--locked", "-e", "normal,no-proc-macro", "--no-default-features", "--features", "dc-app/update,dc-cli/update",
         "--target", triple, "--prefix", "none", "--format", "{p}",
         *[a for r in ROOTS for a in ("-p", r)],
     ])
@@ -183,7 +183,7 @@ def main() -> int:
         return 1
 
     meta = json.loads(run([
-        "cargo", "metadata", "--format-version", "1", "--locked", "--no-default-features",
+        "cargo", "metadata", "--format-version", "1", "--locked", "--no-default-features", "--features", "dc-app/update,dc-cli/update",
         "--filter-platform", triple,
     ]))
     pkgs = {(p["name"], p["version"]): p for p in meta["packages"] if p["source"]}
@@ -251,7 +251,7 @@ def main() -> int:
 
     with open(os.path.join(out, "THIRD-PARTY-LICENSES.md"), "w", encoding="utf-8") as md:
         md.write(f"# Third-party licences\n\nEverything third-party linked into the `{triple}` "
-                 "binaries (`--no-default-features` release build): the crates that "
+                 "binaries (release build, `--no-default-features` plus `update`): the crates that "
                  "`cargo tree -e normal,no-proc-macro` lists, and the Rust standard library. "
                  f"{len(rows)} crates.\n\n")
         md.write("| Crate | Version | Licence (SPDX) | Licence text |\n"

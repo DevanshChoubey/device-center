@@ -23,7 +23,8 @@ use std::time::Duration;
 use dc_api::ApiError;
 use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
-    InputDevices, InputField, InputSetting, InputSnapshot, InputState, KeyRequest, Limits, Offer,
+    InputDevices, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
+    Limits, Offer,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::testing::ReplayOptions;
@@ -77,6 +78,10 @@ impl InputService for Kept {
 
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<dc_api::WriteOutcome> {
         InputService::set_keys(&*self.service, id, requested)
+    }
+
+    fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
+        InputService::choose_copy(&*self.service, id, choice)
     }
 }
 
@@ -151,6 +156,7 @@ fn polling_rate(read_only: Option<&str>) -> [Offer; 1] {
         field: InputField::PollingRate,
         limits: Limits::Choices(vec![125, 500, 1000]),
         read_only: read_only.map(str::to_owned),
+        kept: true,
     }]
 }
 

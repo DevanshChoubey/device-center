@@ -6,7 +6,7 @@
 use dc_core::ReadError;
 use dc_core::input::{Colour, Light, LightEffect, LightZone};
 
-use super::settings::{Command, SET_BRIGHTNESS, SET_LIGHT, WRITTEN};
+use super::settings::{Command, SET_BRIGHTNESS, SET_LIGHT};
 
 /// The lights that are asked for, by the mouse's own numbers.
 const LEDS: [(LightZone, u8); 4] = [
@@ -55,17 +55,17 @@ pub(super) fn percent(raw: u8) -> u8 {
     if raw == 0 { 0 } else { rounded.max(1) }
 }
 
-pub(super) fn set_brightness(zone: LightZone, percent: u8) -> Option<Command> {
-    let arguments = vec![WRITTEN, led(zone)?, level(percent)?];
+pub(super) fn set_brightness(profile: u8, zone: LightZone, percent: u8) -> Option<Command> {
+    let arguments = vec![profile, led(zone)?, level(percent)?];
     Some(Command::new(SET_BRIGHTNESS, 3, arguments))
 }
 
 /// `None` when the colour is missing or not used, or the effect or its speed cannot be chosen.
-pub(super) fn set_light(zone: LightZone, light: Light) -> Option<Command> {
+pub(super) fn set_light(profile: u8, zone: LightZone, light: Light) -> Option<Command> {
     let led = led(zone)?;
-    let plain = |effect| (6, vec![WRITTEN, led, effect]);
+    let plain = |effect| (6, vec![profile, led, effect]);
     let coloured = |effect, kind, c: Colour| {
-        let arguments = vec![WRITTEN, led, effect, kind, 0, 1, c.r, c.g, c.b];
+        let arguments = vec![profile, led, effect, kind, 0, 1, c.r, c.g, c.b];
         (9, arguments)
     };
     let (length, arguments) = match (light.effect, light.colour, light.speed) {

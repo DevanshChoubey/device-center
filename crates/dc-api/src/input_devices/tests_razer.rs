@@ -89,6 +89,11 @@ impl State {
             0x0780 => say(&[0, 0xD9]),
             0x0784 => say(&[0, 0]),
             0x0584 => say(&[self.profile]),
+            0x0581 => say(&[5, 1, 2, 3]),
+            0x0504 => {
+                self.writes = self.writes.saturating_add(1);
+                self.profile = a[0];
+            }
             _ if command & 0x80 == 0 => {
                 self.writes = self.writes.saturating_add(1);
                 if self.mood == Mood::Well {
@@ -183,7 +188,7 @@ fn every_kind_of_change_is_confirmed_and_the_list_stays_whole() {
     let r = rig();
     assert_eq!(r.1.read_settings(r.2).wait(), Ok(()));
     let offers = r.settings().offers;
-    assert_eq!(offers.len(), 13);
+    assert_eq!(offers.len(), 14);
     let two = |a, b| {
         let stages = [a, b].map(|x| Dpi { x, y: x }).to_vec();
         InputSetting::DpiStages(DpiStages { stages, active: 1 })
@@ -217,6 +222,31 @@ fn every_kind_of_change_is_confirmed_and_the_list_stays_whole() {
 }
 
 #[test]
+fn another_profile_is_chosen_and_its_settings_are_changed() {
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    r.0.with(|m| m.says.insert((0x0294, 3, 0), vec![3, 1]));
+    let steps = InputSetting::Wheel(WheelMode::Steps);
+    let wheel = || r.value(InputField::Wheel);
+    assert_eq!(wheel(), Some(WriteState::Confirmed(steps.clone())));
+    let third = InputSetting::Profile(2);
+    assert_eq!(r.set(third.clone()), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        r.value(InputField::Profile),
+        Some(WriteState::Confirmed(third))
+    );
+    // Everything was read again: this is the wheel of that profile.
+    let free = InputSetting::Wheel(WheelMode::Free);
+    assert_eq!(wheel(), Some(WriteState::Confirmed(free)));
+    assert_eq!(r.set(steps.clone()), Ok(WriteOutcome::Confirmed));
+    assert_eq!(wheel(), Some(WriteState::Confirmed(steps)));
+    r.0.with(|m| {
+        assert_eq!((m.profile, m.writes), (3, 2));
+        assert_eq!(m.says[&(0x0294, 3, 0)][..2], [3, 0]);
+    });
+}
+
+#[test]
 fn on_another_profile_nothing_is_written_and_the_reason_is_shown() {
     // One that everything is read again for, and one that nothing is.
     for setting in [
@@ -233,10 +263,17 @@ fn on_another_profile_nothing_is_written_and_the_reason_is_shown() {
         assert_eq!(r.0.with(|m| m.writes), 0);
         assert_eq!(r.value(setting.field()), before);
         let settings = r.settings();
-        assert_eq!(settings.offers.len(), 13);
+        assert_eq!(settings.offers.len(), 14);
         let offer = settings.offers.iter().find(|o| o.field == setting.field());
-        let why = offer.unwrap().read_only.as_ref().unwrap();
-        assert!(why.contains("stored profile 3"), "{why}");
+        let why = offer.unwrap().read_only.as_ref();
+        if setting.field() == InputField::Dpi {
+            // Read again: the page is about that profile now, and its settings can be changed.
+            assert_eq!(why, None);
+            let third = WriteState::Confirmed(InputSetting::Profile(2));
+            assert_eq!(r.value(InputField::Profile), Some(third));
+        } else {
+            assert!(why.unwrap().contains("stored profile 3"), "{why:?}");
+        }
     }
 }
 

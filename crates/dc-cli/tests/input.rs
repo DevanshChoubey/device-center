@@ -62,6 +62,7 @@ fn answer(values: &[Value]) -> String {
         field,
         limits,
         read_only: None,
+        kept: true,
     };
     let mut debounce = offer(InputField::Debounce, Limits::Choices(vec![5]));
     debounce.read_only = Some("its sources disagree".to_owned());

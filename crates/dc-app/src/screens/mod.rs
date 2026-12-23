@@ -129,15 +129,12 @@ pub enum Intent {
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
     /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
     WriteInput(DeviceId, dc_api::input_devices::InputSetting),
-    /// Change what one key or button of a mouse or keyboard does; the original is one of the changes.
-    WriteKey(
-        DeviceId,
-        dc_api::input_devices::KeyPosition,
-        dc_api::input_devices::KeyChange,
-    ),
-    /// Open the dialog that asks before every key gets its original back.
-    AskPutKeysBack(DeviceId),
-    /// Confirm that dialog: one request, for the device it names.
+    /// Change what a key or button of a mouse or keyboard does, or how deep it must go; the original is one of
+    /// the changes. For all of them this only opens the dialog that asks first.
+    ChangeKeys(DeviceId, dc_api::input_devices::KeyRequest),
+    /// Say which copy of what the keys did is the original.
+    ChooseKeyCopy(DeviceId, dc_api::input_devices::KeyCopyChoice),
+    /// Confirm the dialog "Put every original back?": one request, for the device it names.
     PutKeysBack,
     /// Open the Forget dialog for a device (the page's "Forget This Device…" row). The shell
     /// opens it only if the device's snapshot backs a forget, and makes the
@@ -157,6 +154,10 @@ pub enum Intent {
     SetTray(bool),
     /// The low-battery alerts switch on Settings: applies at once.
     SetAlerts(bool),
+    /// The "Check for updates automatically" switch.
+    SetUpdates(bool),
+    /// A button of the update rows or of Home's update line.
+    Update(dc_api::update::Command),
     /// The open-at-login switch (or its "Try again"): the system confirms by its read-back.
     SetLogin(bool),
     /// Ear Detection's switches: apply at once (the app's own, for every earbud).

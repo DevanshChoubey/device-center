@@ -4,7 +4,7 @@
 # crates/dc-transport-macos/build.rs (the probe). Runs anywhere (no macOS tools needed).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-usage='device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices or use the network.'
+usage='device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices, and nothing about them goes over the network.'
 plist=$root/packaging/macos/Info.plist
 cli=$root/crates/dc-cli/build.rs
 probe=$root/crates/dc-transport-macos/build.rs

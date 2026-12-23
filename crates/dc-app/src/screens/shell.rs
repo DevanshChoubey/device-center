@@ -157,13 +157,13 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
-        Some(Intent::WriteKey(id, position, change)) => {
-            core.input_devices.request_key(id, position, change);
+        Some(Intent::ChangeKeys(id, requested)) => {
+            core.input_devices.request_keys(id, requested);
             ui.ctx().request_repaint();
             None
         }
-        Some(Intent::AskPutKeysBack(id)) => {
-            core.input_devices.ask_to_put_back(id);
+        Some(Intent::ChooseKeyCopy(id, choice)) => {
+            core.input_devices.choose_copy(id, choice);
             ui.ctx().request_repaint();
             None
         }
@@ -202,6 +202,15 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         Some(Intent::SetAlerts(on)) => {
             core.set_alerts(on);
             ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetUpdates(on)) => {
+            core.set_updates(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Update(command)) => {
+            core.updates.send(command);
             None
         }
         Some(Intent::SetEar(ear)) => {

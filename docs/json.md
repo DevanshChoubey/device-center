@@ -211,6 +211,20 @@ lines):
 }
 ```
 
+## Updates
+
+`dcx update check --json` asks GitHub once and prints one line:
+
+```json
+{"format": 1, "current": "0.1.20", "managed": false, "latest": "0.1.21", "newer": true,
+ "page": "https://github.com/DevanshChoubey/device-center/releases/tag/v0.1.21"}
+```
+
+`current` is this `dcx`. `latest` is the newest published release, or `null` when GitHub's answer is a draft or a
+pre-release. `newer` is whether `latest` is higher than `current`, and `page` is its release page then, else
+`null`. `managed` is `true` where something else updates the program (Flatpak, a distribution's package):
+nothing is asked then. A check that fails prints nothing on stdout and exits 1.
+
 ## Settings of mice and keyboards
 
 `dcx input` reads and changes the settings of a mouse or keyboard on USB (`docs/input-id-audit.md`). On Linux, Windows and macOS.
@@ -300,10 +314,10 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
 | `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
-| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say |
+| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
-`layer`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
+`layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
 
 - `off`
 - `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`

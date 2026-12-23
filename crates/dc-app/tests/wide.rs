@@ -11,7 +11,7 @@
 
 mod rig;
 
-use dc_api::input_devices::InputSnapshot;
+use dc_api::input_devices::{Dpi, InputSetting, InputSnapshot};
 use dc_app::route::{InputSub, Route, SubPage};
 use egui::Rect;
 use rig::inputs::*;
@@ -299,6 +299,69 @@ fn a_choice_that_is_half_made_outlives_another_width() {
         let focused = rig.focused_label();
         assert_eq!(focused.as_deref(), Some("Stage 4, 3200 DPI"), "{window:?}");
     }
+}
+
+#[test]
+fn a_slider_that_is_held_is_not_let_go_by_another_width() {
+    for (first, then) in [(NARROW, THREE), (TWO, NARROW), (THREE, TWO)] {
+        let fake = Fake::with(vec![mouse()]);
+        let mut rig = home(&fake, ThemeMode::Dark);
+        rig.go(Route::Device(mouse().peripheral.id));
+        rig.advance_ms(100);
+        // Tall enough for all of it, so that the last slider can be reached.
+        size(&mut rig, (first.0, 2000.0));
+        let last = rig.sliders().len() - 1;
+        let at = rig.drag_nth_slider_to_max(last);
+        size(&mut rig, (then.0, 2000.0));
+        assert_eq!(
+            fake.sets(),
+            [],
+            "{first:?} to {then:?}: nothing is sent while it is held"
+        );
+        rig.release_at(at);
+        assert_eq!(fake.sets().len(), 1, "{first:?} to {then:?}");
+    }
+}
+
+#[test]
+fn a_text_that_is_being_typed_outlives_another_width() {
+    let fake = Fake::with(vec![mouse()]);
+    let mut rig = home(&fake, ThemeMode::Dark);
+    rig.go(Route::Device(mouse().peripheral.id));
+    rig.advance_ms(100);
+    size(&mut rig, NARROW);
+    rig.click_field("DPI now");
+    rig.press_keys(egui::Modifiers::COMMAND, egui::Key::A);
+    rig.type_text("24");
+    for window in [TWO, THREE, NARROW] {
+        size(&mut rig, window);
+        assert_eq!(
+            rig.focused_label().as_deref(),
+            Some("DPI now"),
+            "{window:?}"
+        );
+        assert_eq!(fake.sets(), [], "{window:?}");
+    }
+    size(&mut rig, THREE);
+    rig.type_text("00");
+    rig.press_keys(egui::Modifiers::NONE, egui::Key::Enter);
+    let want = InputSetting::Dpi(Dpi { x: 2400, y: 2400 });
+    assert_eq!(fake.sets(), [want]);
+}
+
+/// The question about older copies stands above the drawing, and the groups under it stay where they are.
+#[test]
+fn a_question_that_comes_first_is_above_the_columns() {
+    let mut rig = input(older_copies(), Some(InputSub::Keys), ThemeMode::Dark);
+    size(&mut rig, (THREE.0, 2000.0));
+    let asked = text(&rig, "Which ones are the original?");
+    let keys = text(&rig, "What each key does");
+    assert!((asked.left() - keys.left()).abs() < 1.0 && asked.bottom() < keys.top());
+    let button = rig.rects_containing("Use these: As they are now");
+    assert!(
+        button.iter().all(|b| b.right() - asked.left() < COLUMN),
+        "{button:?}"
+    );
 }
 
 #[test]

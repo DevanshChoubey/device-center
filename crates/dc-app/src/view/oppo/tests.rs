@@ -107,6 +107,8 @@ pub(super) fn trail() -> DeviceSnapshot {
         gestures: dc_api::oppo::OppoGestures::default(),
         // found by its name, as a snapshot saved before the product id was kept
         product_id: None,
+        by_name: None,
+        silent_link: false,
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
     });
@@ -190,6 +192,8 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(model.product_id),
+        by_name: None,
+        silent_link: false,
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
     });
@@ -1355,4 +1359,102 @@ fn a_model_with_no_setting_row_says_only_what_is_true() {
     let (rows, _, note) = lines(&page_of(&by_id(0x06_1812)));
     let battery = "Device Center reads only the battery and the firmware version of these earbuds.";
     assert_eq!((rows, note), (vec![], Some(battery)));
+}
+
+/// Trail Buds that have not said which model they are, with a Nord Buds 4's name.
+fn named_only() -> DeviceSnapshot {
+    let mut s = trail();
+    s.model = Some(dc_api::oppo::FAMILY_LABEL);
+    s.brand = None;
+    s.oppo.as_mut().unwrap().by_name = Some(0x06_7014);
+    s
+}
+
+// provenance: design/mock/index.html `pageOppoByName`, scenes `oppo-byname` and `oppo-byname-none`
+// (approved 2026-12-23 by the coordinator, under the owner's delegation, G156).
+#[test]
+fn earbuds_recognised_by_their_name_have_values_and_no_control() {
+    let s = named_only();
+    let drawn = page(&s, &Writes::default(), &now()).unwrap();
+    assert_eq!(by_name_banner(&s, &drawn), Some(BY_NAME_NOTE));
+    let OppoPage::Groups(g) = drawn else {
+        panic!("no groups");
+    };
+    assert_eq!(g.note, "", "said once, in the banner");
+    assert_eq!(
+        g.noise,
+        Some(Noise::Value("Noise cancelling, auto".to_owned()))
+    );
+    let rows: Vec<(&str, &str)> = g
+        .sound
+        .iter()
+        .chain(&g.controls)
+        .map(|c| match c {
+            Control::ReadOnly {
+                title,
+                line: None,
+                value,
+            } => (*title, value.as_str()),
+            other @ (Control::ReadOnly { .. }
+            | Control::Dash { .. }
+            | Control::Eq(_)
+            | Control::Bass(_)
+            | Control::Switch(_)) => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("EQ preset", "Balanced"),
+            ("Spatial audio", "Off"),
+            ("Dynamic bass", "Off"),
+            ("In-ear detection", "On"),
+            ("Dual connection", "On"),
+        ]
+    );
+    assert!(!find::offered(&s), "nothing rings by a name");
+}
+
+// Whatever the cause, what the earbuds did not send is "did not report", never a value.
+#[test]
+fn what_earbuds_known_by_name_did_not_send_is_not_reported() {
+    let mut s = named_only();
+    let o = s.oppo.as_mut().unwrap();
+    o.noise_control = Reading::Error(ReadError::NoReply);
+    o.eq_preset = Reading::Error(ReadError::NotReported);
+    for reading in [
+        &mut o.spatial_audio,
+        &mut o.dynamic_bass,
+        &mut o.in_ear_detection,
+        &mut o.dual_connection,
+    ] {
+        *reading = Reading::Error(ReadError::NoReply);
+    }
+    let drawn = page(&s, &Writes::default(), &now()).unwrap();
+    assert_eq!(by_name_banner(&s, &drawn), Some(BY_NAME_NOTE));
+    let OppoPage::Lines { rows, note } = drawn else {
+        panic!("no lines");
+    };
+    assert_eq!(note, None);
+    assert_eq!(rows.len(), 6);
+    for (title, line) in rows {
+        assert_eq!(line, "Trail Buds did not report this setting.", "{title}");
+    }
+}
+
+// The banner is for connected earbuds known by name alone, and not before their first read is over.
+#[test]
+fn no_other_page_has_the_banner_of_a_name() {
+    let banner = |s: &DeviceSnapshot| {
+        let drawn = page(s, &Writes::default(), &now()).unwrap();
+        by_name_banner(s, &drawn)
+    };
+    assert_eq!(banner(&trail()), None, "they named their model");
+    let mut away = named_only();
+    away.link = LinkState::NotConnected { last_seen: None };
+    assert_eq!(banner(&away), None, "the link's own banner says it");
+    let mut reading = named_only();
+    reading.link = LinkState::Connected { since: now().at };
+    reading.oppo.as_mut().unwrap().noise_control = not_read();
+    assert_eq!(banner(&reading), None);
 }

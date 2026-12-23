@@ -385,9 +385,10 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
     plan
 }
 
-pub(in crate::input) fn add(positions: &mut Vec<KeyPosition>, position: u8) {
-    if !positions.contains(&KeyPosition(position)) {
-        positions.push(KeyPosition(position));
+pub(in crate::input) fn add(positions: &mut Vec<KeyPosition>, position: impl Into<KeyPosition>) {
+    let position = position.into();
+    if !positions.contains(&position) {
+        positions.push(position);
     }
 }
 
@@ -395,7 +396,7 @@ fn reading(mouse: &Mouse, profile: u8, raw: &[RawKey]) -> KeyReading {
     let normal = raw.iter().filter(|k| k.layer == NORMAL);
     let agrees = mouse.agrees(raw);
     let offer = |b: &Button| KeyOffer {
-        position: KeyPosition(b.0),
+        position: b.0.into(),
         name: b.1.to_owned(),
         read_only: b.2.or((!agrees).then_some(MOVED)).map(str::to_owned),
     };
@@ -405,7 +406,7 @@ fn reading(mouse: &Mouse, profile: u8, raw: &[RawKey]) -> KeyReading {
             profile,
             keys: normal
                 .map(|k| KeyBinding {
-                    position: KeyPosition(k.position),
+                    position: k.position.into(),
                     action: mouse.decode(k.block),
                 })
                 .collect(),
@@ -533,7 +534,10 @@ impl Buttons {
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
         let mouse = mouse(model).ok_or(NotChanged::Model)?;
-        let button = mouse.buttons.iter().find(|b| b.0 == position.0);
+        let button = mouse
+            .buttons
+            .iter()
+            .find(|b| KeyPosition::from(b.0) == position);
         let (position, _, read_only) = button.ok_or(NotChanged::NoSuchKey)?;
         if let Some(why) = read_only {
             return Err(NotChanged::ReadOnly(why));
@@ -751,7 +755,7 @@ impl Buttons {
             add(&mut wrong, key.position);
         }
         for position in &self.not_live {
-            add(&mut wrong, position.0);
+            add(&mut wrong, *position);
         }
         self.end(if !wrong.is_empty() {
             KeyOutcome::Differs(reading, wrong)

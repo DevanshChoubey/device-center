@@ -313,6 +313,20 @@ pub(super) fn top(ui: &mut Ui) -> Part<'_> {
     }
 }
 
+/// A group above the columns, no wider than one: a question that comes before all the rest.
+pub(super) fn above(ui: &mut Ui) -> Part<'_> {
+    let place = flow(ui).map(|flow| {
+        let width = flow.top.width.min(COLUMN.1);
+        (Span { width, ..flow.top }, flow.top_y + flow.shift)
+    });
+    let slot = if place.is_some() {
+        Slot::Top
+    } else {
+        Slot::Here
+    };
+    Part::new(ui, slot, place)
+}
+
 /// The part whose column is `pick`ed from the page's columns and the column of the group before it.
 fn part(ui: &mut Ui, pick: impl FnOnce(&Flow) -> usize) -> Part<'_> {
     let Some(flow) = flow(ui) else {
@@ -459,5 +473,54 @@ mod tests {
             let card = (width - (n - 1.0) * 12.0) / n;
             assert!((380.0..=440.0).contains(&card), "{available}: {card}");
         }
+    }
+
+    /// Draws a page of these groups and returns the column of each, from its left edge.
+    fn columns_of(titles: &[&str], width: f32) -> Vec<usize> {
+        let mut lefts = Vec::new();
+        let mut spans = Vec::new();
+        egui::__run_test_ui(|ui| {
+            lefts.clear();
+            set_room(ui.ctx(), Some(room(width)));
+            begin(ui, Sheet::Device);
+            spans = flow(ui).expect("columns").columns.to_vec();
+            for title in titles {
+                let mut part = at(ui, title);
+                lefts.push(part.max_rect().left());
+                part.add_space(10.0);
+            }
+            set_room(ui.ctx(), None);
+        });
+        let of = |left: &f32| spans.iter().position(|s| (s.left - left).abs() < 0.5);
+        lefts
+            .iter()
+            .map(|left| of(left).expect("a column"))
+            .collect()
+    }
+
+    // The coordinator, 2026-12-23: a group whose title is not known here is placed after the one before it.
+    #[test]
+    fn a_group_with_an_unknown_title_is_placed_after_the_one_before_it() {
+        let titles = ["DPI", "Something new", "Lighting", "Another", "More"];
+        assert_eq!(columns_of(&titles, 2232.0), [0, 1, 1, 2, 2]);
+        assert_eq!(columns_of(&titles, 1272.0), [0, 1, 1, 1, 1]);
+        // It can be the first and the only one too.
+        assert_eq!(columns_of(&["Something new"], 2232.0), [0]);
+        assert_eq!(columns_of(&["Something new", "DPI"], 2232.0), [0, 0]);
+    }
+
+    // The coordinator, 2026-12-23: some mice have the group "Profile", before "DPI".
+    #[test]
+    fn the_profile_of_a_mouse_is_in_the_first_column() {
+        let titles = [
+            "Profile",
+            "DPI",
+            "Buttons",
+            "Wheel",
+            "Lighting",
+            "Connection and power",
+        ];
+        assert_eq!(columns_of(&titles, 2232.0), [0, 0, 0, 0, 1, 2]);
+        assert_eq!(columns_of(&titles, 1272.0), [0, 0, 0, 0, 1, 1]);
     }
 }

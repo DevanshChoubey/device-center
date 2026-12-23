@@ -12,7 +12,7 @@ Description: Desktop app and command line for Bluetooth headphones
  device-center shows the battery, noise control, equalizer and other settings
  of Bluetooth headphones and earbuds (Sony, Samsung Galaxy Buds Pro) and
  changes them, over BlueZ. It shows only what the device reported, and a
- setting counts as changed only when the device confirms it. Local only: no
- account, no network, no telemetry.
+ setting counts as changed only when the device confirms it. No account, no
+ cloud, no telemetry. The network is used only to check for updates.
  .
  The device-center program is the desktop app; dcx is the command line.

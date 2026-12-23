@@ -8,8 +8,9 @@ mod depth;
 mod dpi;
 mod keys;
 mod light;
+mod older;
 
-use dc_api::input_devices::{InputSetting, KeyPosition};
+use dc_api::input_devices::InputSetting;
 use dc_core::DeviceId;
 use egui::{Color32, Id, Ui};
 
@@ -24,7 +25,7 @@ use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
-use crate::view::input::{self, Battery, InputPage, InputRow, Shown};
+use crate::view::input::{self, Battery, InputPage, InputRow, KeysRead, Opened, Shown};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
@@ -82,7 +83,12 @@ pub fn show(
         notice(&mut above, &note, svgs, pal);
     }
     drop(above);
-    let read = (hub.read_ended(id), hub.keys_read_ended(id));
+    let keys_read = if hub.reads_keys(id) {
+        KeysRead::Reading
+    } else {
+        KeysRead::Ended(hub.keys_read_ended(id))
+    };
+    let read = (hub.read_ended(id), keys_read);
     let page = input::page(device, read, hub.ask(id), &now);
     let mut go = None;
     let write = ui
@@ -112,9 +118,12 @@ fn page_of<'a>(core: &AppCore, device: &Shown, name: &'a str, pal: &'a Palette) 
     }
 }
 
-/// The key that was chosen in the drawing.
-fn chosen(ui: &Ui, page: &Page<'_>) -> Option<KeyPosition> {
-    ui.data(|d| d.get_temp(page.id.with("key")))
+/// What is open on the pages about keys.
+fn opened(ui: &Ui, page: &Page<'_>) -> Opened {
+    ui.data(|d| Opened {
+        key: d.get_temp(page.id.with("key")),
+        layer: d.get_temp(page.id.with("layer")),
+    })
 }
 
 /// Draws the page of what each key or button does. Returns what a click asks for.
@@ -131,7 +140,7 @@ pub fn keys(
     let name = input::name(device);
     let draw = page_of(core, device, &name, pal);
     let read = hub.keys_read_ended(id);
-    let page = input::keys_page(device, read, hub.ask_keys(id), chosen(ui, &draw), &now);
+    let page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     begin_drawing(ui, &page);
     if let Some(note) = input::keys_banner(device, &now) {
         notice(&mut columns::top(ui), &note, svgs, pal);
@@ -139,7 +148,7 @@ pub fn keys(
     draw.keys(ui, &page, svgs)
 }
 
-/// Draws the page of how deep each key must go. There is nothing to change on it.
+/// Draws the page of how deep each key must go. Returns what a click asks for.
 pub fn depth(
     ui: &mut Ui,
     core: &AppCore,
@@ -151,14 +160,14 @@ pub fn depth(
     let now = Now { at, tz };
     let name = input::name(device);
     let draw = page_of(core, device, &name, pal);
-    let read = core.input_devices.keys_read_ended(device.peripheral.id);
-    let page = input::depth_page(device, read, chosen(ui, &draw), &now);
+    let (id, hub) = (device.peripheral.id, &core.input_devices);
+    let read = hub.keys_read_ended(id);
+    let page = input::depth_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     begin_drawing(ui, &page);
     if let Some(note) = input::keys_banner(device, &now) {
         notice(&mut columns::top(ui), &note, svgs, pal);
     }
-    draw.depth(ui, &page, svgs);
-    None
+    draw.depth(ui, &page, svgs)
 }
 
 /// A page that is only a line of text keeps the width of one column.

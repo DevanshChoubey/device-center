@@ -15,6 +15,9 @@ pub struct Args {
     /// or no tray, the window opens as usual.
     #[arg(long)]
     pub tray: bool,
+    /// Start again after an update: waits for the copy that installed it to end (the app's own).
+    #[arg(long, hide = true)]
+    pub after_update: bool,
     /// Write diagnostics to stderr at this level (off by default): device-center's own, and the
     /// renderer's (frames, surface errors, the GPU adapter). Bluetooth addresses and device
     /// names are never logged.

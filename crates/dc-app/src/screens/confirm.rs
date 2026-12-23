@@ -98,27 +98,19 @@ fn find(ctx: &Context, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) 
 
 /// "Put every original back?" of a mouse or keyboard (design/mock/inputs.js `dialog`).
 fn put_back(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    let effect = input::put_back_words(device)?;
-    let (name, part) = (input::name(device), input::part(device));
-    let changes = match device.keys.as_ref().map_or(0, |k| k.changed.len()) {
-        1 => "1 change".to_owned(),
-        n => format!("{n} changes"),
-    };
-    let body = format!(
-        "Every {part} does again what it did before the first change made here. Your {changes} will be gone."
-    );
-    let all = format!("All {part}s, in the profile in use");
+    let asks = input::put_back(device)?;
+    let name = input::name(device);
     let facts = [
         ("Device", name.as_str()),
-        ("Part", all.as_str()),
-        ("Effect", effect.as_str()),
+        ("Part", asks.part.as_str()),
+        ("Effect", asks.effect.as_str()),
         ("Stays as it is", "Other profiles, lights, settings"),
     ];
     let spec = DialogSpec {
         icon: Icon::Warn,
         icon_color: pal.red_text,
         title: "Put every original back?",
-        body: &[(&body, false)],
+        body: &[(&asks.text, false)],
         facts: &facts,
         cancel: "Cancel",
         confirm: "Put back",

@@ -100,6 +100,13 @@ code is copied from them.
 
 -------------------------------------------------------------------------------------------------
 
+Keyboards that speak VIA: the list of keyboards in crates/dc-protocol/src/input/via/boards.txt (USB ids, rows,
+columns, and which places have a key) is made by scripts/via-boards.py from the definitions of the-via/keyboards
+(https://github.com/the-via/keyboards, GPL-3.0, commit 9a9b0e3). No code is copied from it. The other projects that
+are read for the protocol are listed in docs/research/input/via.md.
+
+-------------------------------------------------------------------------------------------------
+
 On Linux, device-center links a vendored copy of libdbus (the D-Bus reference library), built
 from the C sources shipped in the `libdbus-sys` crate (0.2.7, dbus 1.14.4) through the `dbus`
 crate's `vendored` feature:

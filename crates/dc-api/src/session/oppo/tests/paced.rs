@@ -21,6 +21,7 @@ use super::*;
 use crate::oppo::{CUSTOM_EQ_CAPS_NOT_READ, HOSTS_CAPS_NOT_READ, OppoSetting};
 
 mod gates;
+mod issue207;
 mod recording;
 
 /// The Buds 4 bitmap (bit 56, the batch, set).
@@ -95,6 +96,20 @@ struct Buds {
     hearing: bool,
     /// The reply to a write, and the read value it leaves.
     after_write: Option<(u16, Vec<u8>)>,
+    /// How many times the product id is asked for before it is answered.
+    product_unheard: usize,
+    /// How long the product id's answer takes.
+    product_delay: u64,
+    /// Every frame arrives cut into pieces of this many bytes, each on its own.
+    cut: Option<usize>,
+    /// These bytes come in front of every reply, in the same packet.
+    glued: Vec<u8>,
+    /// The link closes then.
+    drop_at: Option<u64>,
+    /// Frames written from this time on are lost.
+    deaf_from: Option<u64>,
+    /// The payload of the answer to the subscription.
+    subscribed: Vec<u8>,
 }
 
 impl Buds {
@@ -121,6 +136,13 @@ impl Buds {
             mute: false,
             hearing: true,
             after_write: None,
+            product_unheard: 0,
+            product_delay: 10,
+            cut: None,
+            glued: Vec::new(),
+            drop_at: None,
+            deaf_from: None,
+            subscribed: vec![0x00],
         }
     }
 
@@ -138,6 +160,7 @@ impl Buds {
     fn respond(&mut self, w: &Written) -> Vec<(u64, Vec<u8>)> {
         if self.mute
             || w.at < self.deaf_until
+            || self.deaf_from.is_some_and(|from| w.at >= from)
             || w.command & 0x8000 != 0
             || self.unanswered.contains(&w.command)
         {
@@ -146,17 +169,21 @@ impl Buds {
         let reply = |payload: Vec<u8>| vec![(10, raw(w.command | 0x8000, w.seq, &payload))];
         match w.command {
             0x0100 => self.bitmap.clone().map_or_else(Vec::new, reply),
+            0x0103 if self.product_unheard > 0 => {
+                self.product_unheard = self.product_unheard.saturating_sub(1);
+                Vec::new()
+            }
             0x0103 => {
                 let mut p = vec![0x00];
                 p.extend(self.product);
-                reply(p)
+                vec![(self.product_delay, raw(0x8103, w.seq, &p))]
             }
             0x0200 => self.offered.clone().map_or_else(Vec::new, |codes| {
                 let mut p = vec![0x00, u8::try_from(codes.len()).unwrap()];
                 p.extend(codes);
                 reply(p)
             }),
-            0x0205 | 0x0201 => reply(vec![0x00]),
+            0x0205 | 0x0201 => reply(self.subscribed.clone()),
             0x012F => self.batch(w),
             // the hearing profile's own switch read
             0x010D if w.payload == HEARING_QUERY => {
@@ -245,6 +272,20 @@ struct Paced {
     task: JoinHandle<SessionEnd>,
 }
 
+/// The earbuds' end of the link; `None` once they closed it.
+type ToHost = Arc<Mutex<Option<mpsc::Sender<Vec<u8>>>>>;
+
+/// Delivers `bytes`, in pieces of `cut` bytes if given.
+async fn deliver(to_host: &ToHost, bytes: Vec<u8>, cut: Option<usize>) {
+    let sender = to_host.lock().unwrap().clone();
+    let Some(sender) = sender else {
+        return;
+    };
+    for piece in bytes.chunks(cut.unwrap_or(bytes.len()).max(1)) {
+        let _ = sender.send(piece.to_vec()).await;
+    }
+}
+
 /// A session over the fake link of `buds`, named `name`, on `earlier` if given.
 fn paced(buds: Buds, name: &str, earlier: Option<DeviceSnapshot>) -> Paced {
     let (to_host, rx) = mpsc::channel::<Vec<u8>>(64);
@@ -254,13 +295,22 @@ fn paced(buds: Buds, name: &str, earlier: Option<DeviceSnapshot>) -> Paced {
     let recorded = Arc::clone(&writes);
     let wire = Arc::new(Mutex::new(Vec::new()));
     let mut device = buds;
+    let (cut, glued) = (device.cut, device.glued.clone());
+    let to_host: ToHost = Arc::new(Mutex::new(Some(to_host)));
+    if let Some(at) = device.drop_at {
+        let to_host = Arc::clone(&to_host);
+        tokio::spawn(async move {
+            sleep_until(after(start, at)).await;
+            to_host.lock().unwrap().take();
+        });
+    }
     for (at, bytes) in device.pushes.clone() {
-        let to_host = to_host.clone();
+        let to_host = Arc::clone(&to_host);
         let wire = Arc::clone(&wire);
         tokio::spawn(async move {
             sleep_until(after(start, at)).await;
             wire.lock().unwrap().push((at, 1, bytes.clone()));
-            let _ = to_host.send(bytes).await;
+            deliver(&to_host, bytes, cut).await;
         });
     }
     let tap = Arc::clone(&wire);
@@ -271,13 +321,14 @@ fn paced(buds: Buds, name: &str, earlier: Option<DeviceSnapshot>) -> Paced {
             let w = parse_written(at, &bytes);
             recorded.lock().unwrap().push(w.clone());
             for (delay, frame) in device.respond(&w) {
-                let to_host = to_host.clone();
+                let to_host = Arc::clone(&to_host);
                 let tap = Arc::clone(&tap);
+                let packet = [glued.as_slice(), &frame].concat();
                 tokio::spawn(async move {
                     let due = at.saturating_add(delay);
                     sleep_until(after(start, due)).await;
-                    tap.lock().unwrap().push((due, 1, frame.clone()));
-                    let _ = to_host.send(frame).await;
+                    tap.lock().unwrap().push((due, 1, frame));
+                    deliver(&to_host, packet, cut).await;
                 });
             }
         }
@@ -544,25 +595,44 @@ async fn the_offered_codes_limit_the_subscription() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn without_a_bitmap_reply_everything_is_allowed() {
+async fn without_a_bitmap_reply_every_read_is_allowed_and_no_batch() {
+    // The earbuds have not said that they take a batch (issue 207: they answered no handshake), and
+    // one they ignore would cost every reading in it.
     let mut buds = Buds::nord4(&BITMAP_BATCH);
     buds.bitmap = None;
     buds.offered = None;
     let h = paced(buds, NORD4, None);
-    h.at(1200).await;
-    let mut expected = head();
-    expected.push(w(1100, 0x012F, 0x05, &nord4_batch()));
-    assert_eq!(h.requests(), expected);
-    nord4_read_at(&h.snapshot(), 1110);
     h.at(7000).await;
+    let mut expected = head();
     expected.extend([
-        w(1300, 0x0108, 0x06, &[]),
-        w(1500, 0x010D, 0x07, &HEARING_QUERY),
+        w(1100, 0x010D, 0x00, &feature_request(&NORD4_IDS)),
+        w(1300, 0x010C, 0x05, &[0x01, 0x01]),
+        w(1500, 0x0106, 0xF0, &[]),
+        w(1700, 0x0105, 0x06, &[]),
+        w(1900, 0x010F, 0x07, &[]),
+        w(2100, 0x0108, 0x08, &[]),
+        w(2300, 0x010D, 0x09, &HEARING_QUERY),
     ]);
     assert_eq!(h.requests(), expected);
     // what is read only where a bitmap lists it says why it is not
     let s = h.snapshot();
     let o = s.oppo.as_ref().unwrap();
+    // every reading of the five, each at its own answer
+    assert_eq!(s.model, Some("Nord Buds 4"));
+    assert_eq!(o.in_ear_detection, confirmed(true, snapshot_at(1110)));
+    assert_eq!(
+        o.noise_control,
+        confirmed(NoiseMode::Off, snapshot_at(1310))
+    );
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        &value(battery(80, false), snapshot_at(1510))
+    );
+    assert_eq!(s.firmware, value("1.2.3.4".to_owned(), snapshot_at(1710)));
+    assert_eq!(
+        o.eq_preset,
+        confirmed(OppoEqPreset::Vocal, snapshot_at(1910))
+    );
     assert_eq!(
         o.custom_eq,
         Reading::Unsupported {
@@ -762,7 +832,7 @@ async fn missing_acknowledgements_do_not_hold_up_the_init() {
     buds.unanswered = vec![0x0205];
     buds.after_write = Some((0x010C, vec![0x00, 1, 1, 0x00, 0x01]));
     let h = paced(buds, NORD4, None);
-    h.at(1600).await;
+    h.at(2400).await;
     let (tx, rx) = oneshot::channel();
     h.commands
         .send(SessionCommand::Set(
@@ -772,7 +842,7 @@ async fn missing_acknowledgements_do_not_hold_up_the_init() {
         .await
         .unwrap();
     assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.requests()[7], w(1600, 0x0404, 0x08, &[0x01, 0x01, 0x04]));
+    assert_eq!(h.requests()[11], w(2400, 0x0404, 0x0A, &[0x01, 0x01, 0x04]));
 }
 
 #[tokio::test(start_paused = true)]

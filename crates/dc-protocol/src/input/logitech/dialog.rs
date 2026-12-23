@@ -289,6 +289,7 @@ impl Talk {
                 stages: 1,
             },
             read_only: profiles.or_else(|| (!even).then(|| UNEVEN.to_owned())),
+            kept: true,
         };
         if let Some(InputSetting::Dpi(dpi)) = self.wanted_of(&offer) {
             let [high, low] = dpi.x.to_be_bytes();
@@ -327,6 +328,7 @@ impl Talk {
             field: InputField::PollingRate,
             limits: Limits::Choices(choices),
             read_only: profiles,
+            kept: true,
         };
         if let Some(InputSetting::PollingRate(rate)) = self.wanted_of(&offer)
             && let Some(ms) = (1..=8).filter(listed).find(|ms| hertz(*ms) == Some(*rate))
@@ -358,6 +360,7 @@ impl Talk {
             field: InputField::Wheel,
             limits: Limits::Fixed,
             read_only: None,
+            kept: true,
         };
         if let Some(InputSetting::Wheel(mode)) = self.wanted_of(&offer) {
             let mode = match mode {
@@ -415,6 +418,7 @@ impl Talk {
                 colours: true,
             },
             read_only: profiles.then(|| PROFILE_LIGHTS.to_owned()),
+            kept: true,
         };
         if let Some(InputSetting::Light(_, light)) = self.wanted_of(&offer)
             && let Some(effect) = effects.iter().find(|e| e.kind == light.effect)

@@ -26,9 +26,11 @@ use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
+use crate::updates::UpdateHub;
 use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, menu_lines, tray_others};
 use crate::view::time::Now;
 use crate::writes::Writes;
+use dc_api::update::Restart;
 
 /// How long a close waits for the links to close before the window closes anyway.
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
@@ -152,6 +154,10 @@ pub struct AppCore {
     bluetooth: Handoff,
     /// The tray, notifications and open at login (feature 2). It outlives the window.
     pub(crate) desktop: DesktopHub,
+    /// New versions (`dc_api::update`); none in a replay, and in tests that give none.
+    pub updates: UpdateHub,
+    /// The program to start again once this one has ended, after an update.
+    relaunch: Option<std::path::PathBuf>,
     /// The Bluetooth address the user asked to see on a device's Connection page (G123 (c)),
     /// dropped when the page is left: another route, or the window hidden or closed to the tray. Its `Debug` is masked; it is never logged (rule D7).
     shown_address: Option<(DeviceId, dc_api::BluetoothAddress)>,
@@ -213,6 +219,9 @@ impl AppCore {
             // No desktop here either: the tests and the rig never reach the session bus. The app
             // gives the real one (`with_desktop`); a test gives a fake.
             desktop: DesktopHub::new(dc_api::desktop::service::Desktop::none(), Instant::now()),
+            // No updater here either: the tests never reach the network or the disk of a user.
+            updates: UpdateHub::default(),
+            relaunch: None,
             shown_address: None,
             asks: Asks::default(),
             kept_last: KeptLast::default(),
@@ -388,7 +397,8 @@ impl AppCore {
         let system = self.batteries.others(&self.devices, &[], &[]);
         changed |= self.input_devices.tick(&system);
         let input_due = self.show_input();
-        let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
+        let desktop_changed =
+            self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links) | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
@@ -647,6 +657,43 @@ impl AppCore {
     /// away, so it would be out of reach (gap G112(b)).
     pub fn needs_window(&self) -> bool {
         !self.settings.prefs().tray || self.desktop.needs_window()
+    }
+
+    /// The updater's part of a tick: its status, the notification of a new version, and the quit
+    /// an install asks for. Returns whether anything to draw changed.
+    fn tick_updates(&mut self) -> bool {
+        let changed = self.updates.poll();
+        // Only where a notification can be shown: otherwise the version stays untold.
+        if self.settings.prefs().alerts
+            && self.desktop.can_notify()
+            && let Some(version) = self.updates.take_news()
+        {
+            self.desktop.notify(crate::view::updates::notice(version));
+        }
+        if let Some(restart) = self.updates.take_restart() {
+            if let Restart::Relaunch(exe) = restart {
+                self.relaunch = Some(exe);
+            }
+            self.asks.quitting = true;
+            self.asks.pending.push(WindowAsk::Quit);
+        }
+        changed
+    }
+
+    /// What to start again after the app has ended, when an update was installed.
+    pub fn relaunch(&self) -> Option<&std::path::Path> {
+        self.relaunch.as_deref()
+    }
+
+    /// Whether the app looks for new versions by itself (Settings).
+    pub fn automatic_updates(&self) -> bool {
+        self.settings.prefs().updates
+    }
+
+    /// The update switch (Settings): applies at once.
+    pub(crate) fn set_updates(&mut self, on: bool) {
+        self.settings.update(|p| p.updates = on);
+        self.updates.send(dc_api::update::Command::SetAutomatic(on));
     }
 
     /// The window closed and the app runs on in the tray. The first time, a notice says so
