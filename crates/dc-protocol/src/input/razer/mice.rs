@@ -69,6 +69,7 @@ pub static MODELS: &[Model] = &[
     mouse(0x007C, "DeathAdder V2 Pro", Cable, 0x3F, 60),
     mouse(0x007D, "DeathAdder V2 Pro", Receiver, 0x3F, 60),
     mouse(0x0080, "Pro Click", Cable, 0x1F, 31),
+    no_charging(mouse(0x0083, "Basilisk X HyperSpeed", Receiver, 0xFF, 31)),
     mouse(0x0086, "Basilisk Ultimate", Cable, 0x1F, 31),
     mouse(0x0088, "Basilisk Ultimate", Receiver, 0x1F, 31),
     mouse(0x008F, "Naga Pro", Cable, 0x1F, 1),

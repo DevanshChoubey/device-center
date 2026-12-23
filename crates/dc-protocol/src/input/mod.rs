@@ -165,6 +165,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
     razer::mice::MODELS
         .iter()
         .chain(razer::keyboards::MODELS)
+        .chain(razer::wired::MODELS)
         .chain(rongyuan::MODELS)
         .chain(logitech::MODELS)
         .chain(steelseries::MODELS)
@@ -184,6 +185,15 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
         (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
         (Family::RongYuan, Plug::Receiver)
         | (Family::Razer | Family::Logitech | Family::SteelSeries | Family::Corsair, _) => None,
+    }
+}
+
+/// Whether `model` has a battery. One without is only asked whether it is there; it is listed for its settings.
+#[must_use]
+pub fn has_battery(model: &Model) -> bool {
+    match model.family {
+        Family::Razer => razer::has_battery(model),
+        Family::RongYuan | Family::Logitech | Family::SteelSeries | Family::Corsair => true,
     }
 }
 

@@ -8,6 +8,7 @@ use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, WheelMode};
 
 use super::lighting;
+use super::offers::Polling;
 use super::{ARGUMENTS, CLASS, ID, LENGTH, TRANSACTION, report};
 
 pub(super) const PROFILE: u16 = 0x0584;
@@ -17,6 +18,10 @@ pub(super) const STAGES: u16 = 0x0486;
 pub(super) const SET_STAGES: u16 = 0x0406;
 pub(super) const POLLING: u16 = 0x0085;
 pub(super) const SET_POLLING: u16 = 0x0005;
+pub(super) const HIGH_POLLING: u16 = 0x00C0;
+pub(super) const SET_HIGH_POLLING: u16 = 0x0040;
+pub(super) const PROFILE_POLLING: u16 = 0x008E;
+pub(super) const SET_PROFILE_POLLING: u16 = 0x000E;
 pub(super) const SLEEP: u16 = 0x0783;
 pub(super) const SET_SLEEP: u16 = 0x0703;
 pub(super) const WHEEL: u16 = 0x0294;
@@ -45,8 +50,6 @@ pub(super) const DPI_MAX: u16 = 50_000;
 pub(super) const STAGES_MAX: u8 = 5;
 /// Seconds until it sleeps: the lowest, the highest, and the step.
 pub(super) const SLEEP_RANGE: (u16, u16, u16) = (60, 900, 60);
-/// The polling rates, and the byte that stands for each.
-pub(super) const RATES: [(u16, u8); 3] = [(125, 8), (500, 2), (1000, 1)];
 
 /// The bytes of one stage: its number, X, Y, and two that are 0.
 const ROW: usize = 7;
@@ -78,7 +81,7 @@ impl Command {
     pub(super) fn repeated_in(&self, answer: &[u8]) -> bool {
         let same = |i: usize| self.arguments.get(i) == answer.get(i);
         match self.id {
-            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL => same(0),
+            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING => same(0),
             BRIGHTNESS => same(0) && same(1),
             // Its first byte is 0 whatever profile was asked.
             LIGHT => same(1),
@@ -93,13 +96,17 @@ pub(super) fn ask_profile() -> Command {
     Command::new(PROFILE, 1, Vec::new())
 }
 
-/// The question for `field` of `profile`. `None` when Razer mice have no such setting.
-pub(super) fn ask(field: InputField, profile: u8) -> Option<Command> {
+/// The question for `field` of `profile`. `None` when Razer's devices have no such setting.
+pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Command> {
     let of = |id, length| Some(Command::new(id, length, vec![profile]));
     match field {
         InputField::Dpi => of(DPI, 7),
         InputField::DpiStages => of(STAGES, 0x26),
-        InputField::PollingRate => Some(Command::new(POLLING, 1, Vec::new())),
+        InputField::PollingRate => match polling {
+            Polling::Classic => Some(Command::new(POLLING, 1, Vec::new())),
+            Polling::High => Some(Command::new(HIGH_POLLING, 1, Vec::new())),
+            Polling::PerProfile => of(PROFILE_POLLING, 2),
+        },
         InputField::SleepAfter => Some(Command::new(SLEEP, 2, Vec::new())),
         InputField::Wheel => of(WHEEL, 2),
         InputField::WheelAcceleration => of(ACCELERATION, 2),
@@ -119,21 +126,49 @@ pub(super) fn ask(field: InputField, profile: u8) -> Option<Command> {
     }
 }
 
-/// The report arguments that set `setting`. `first` is the number the mouse gives its first stage. `None` when the
+/// The commands that set `setting`, in order. `first` is the number the mouse gives its first stage. `None` when the
 /// value cannot be sent.
-pub(super) fn set(setting: &InputSetting, first: u8) -> Option<Command> {
+pub(super) fn set(polling: Polling, setting: &InputSetting, first: u8) -> Option<Vec<Command>> {
+    let commands = match setting {
+        InputSetting::PollingRate(rate) => set_polling(polling, *rate)?,
+        InputSetting::Dpi(_)
+        | InputSetting::DpiStages(_)
+        | InputSetting::SleepAfter(_)
+        | InputSetting::Sleep(..)
+        | InputSetting::ArrowSwap(_)
+        | InputSetting::Debounce(_)
+        | InputSetting::Wheel(_)
+        | InputSetting::WheelAcceleration(_)
+        | InputSetting::SmartReel(_)
+        | InputSetting::Profile(_)
+        | InputSetting::Light(..)
+        | InputSetting::Brightness(..) => vec![set_one(setting, first)?],
+    };
+    commands.iter().all(within).then_some(commands)
+}
+
+fn set_polling(polling: Polling, rate: u16) -> Option<Vec<Command>> {
+    let code = polling.rates().iter().find(|r| r.0 == rate)?.1;
+    Some(match polling {
+        Polling::Classic => vec![Command::new(SET_POLLING, 1, vec![code])],
+        // The makers' app and two other sources send some models both; which one counts is not known.
+        Polling::High => [0, 1]
+            .map(|which| Command::new(SET_HIGH_POLLING, 2, vec![which, code]))
+            .into(),
+        Polling::PerProfile => vec![Command::new(SET_PROFILE_POLLING, 2, vec![WRITTEN, code])],
+    })
+}
+
+/// The command of a setting that takes only one.
+fn set_one(setting: &InputSetting, first: u8) -> Option<Command> {
     let on = |id, value: u8| Some(Command::new(id, 2, vec![WRITTEN, value]));
-    let command = match setting {
+    match setting {
         InputSetting::Dpi(dpi) => {
             let mut arguments = vec![WRITTEN];
             push_dpi(&mut arguments, *dpi);
             Some(Command::new(SET_DPI, 7, arguments))
         }
         InputSetting::DpiStages(stages) => set_stages(stages, first),
-        InputSetting::PollingRate(rate) => {
-            let code = RATES.iter().find(|r| r.0 == *rate)?.1;
-            Some(Command::new(SET_POLLING, 1, vec![code]))
-        }
         InputSetting::SleepAfter(seconds) => {
             Some(Command::new(SET_SLEEP, 2, seconds.to_be_bytes().to_vec()))
         }
@@ -148,12 +183,12 @@ pub(super) fn set(setting: &InputSetting, first: u8) -> Option<Command> {
         InputSetting::SmartReel(value) => on(SET_SMART_REEL, u8::from(*value)),
         InputSetting::Brightness(zone, percent) => lighting::set_brightness(*zone, *percent),
         InputSetting::Light(zone, light) => lighting::set_light(*zone, *light),
-        InputSetting::Debounce(_)
+        InputSetting::PollingRate(_)
+        | InputSetting::Debounce(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
         | InputSetting::Profile(_) => None,
-    }?;
-    within(&command).then_some(command)
+    }
 }
 
 fn push_dpi(arguments: &mut Vec<u8>, dpi: Dpi) {
@@ -181,14 +216,17 @@ pub(super) fn within(command: &Command) -> bool {
     let written = at(0) == WRITTEN;
     let stored = (WRITTEN..=LAST_PROFILE).contains(&at(0));
     let any = at(0) <= LAST_PROFILE;
+    let rate = |polling: Polling, code| polling.rates().iter().any(|r| r.1 == code);
     match (command.id, command.length) {
-        (PROFILE | POLLING, 1) | (SLEEP, 2) => end(0),
+        (PROFILE | POLLING | HIGH_POLLING, 1) | (SLEEP, 2) => end(0),
         (DPI, 7) | (STAGES, 0x26) => any && end(1),
-        (WHEEL | ACCELERATION | SMART_REEL, 2) => stored && end(1),
+        (WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING, 2) => stored && end(1),
         (BRIGHTNESS, 3) | (LIGHT, 0x0C) => any && lighting::is_led(at(1)) && end(2),
         (SET_DPI, 7) => written && dpi_at(a, 1).is_some_and(may_be_sent) && end(5),
         (SET_STAGES, 0x26) => written && stages_may_be_sent(a),
-        (SET_POLLING, 1) => RATES.iter().any(|r| r.1 == at(0)) && end(1),
+        (SET_POLLING, 1) => rate(Polling::Classic, at(0)) && end(1),
+        (SET_HIGH_POLLING, 2) => at(0) <= 1 && rate(Polling::High, at(1)) && end(2),
+        (SET_PROFILE_POLLING, 2) => written && rate(Polling::PerProfile, at(1)) && end(2),
         (SET_SLEEP, 2) => {
             let (min, max, step) = SLEEP_RANGE;
             let seconds = u16::from_be_bytes([at(0), at(1)]);
@@ -314,13 +352,21 @@ fn switch(what: &'static str, answer: &[u8]) -> Result<bool, ReadError> {
 }
 
 /// What `answer` (its arguments) says of `field`.
-pub(super) fn value(field: InputField, answer: &[u8]) -> Result<InputSetting, ReadError> {
+pub(super) fn value(
+    polling: Polling,
+    field: InputField,
+    answer: &[u8],
+) -> Result<InputSetting, ReadError> {
     match field {
         InputField::Dpi => dpi(answer, 1).map(InputSetting::Dpi),
         InputField::DpiStages => stages(answer).map(|s| InputSetting::DpiStages(s.0)),
         InputField::PollingRate => {
-            let code = byte(answer, 0)?;
-            let known = RATES.iter().find(|r| r.1 == code);
+            let at = match polling {
+                Polling::Classic => 0,
+                Polling::High | Polling::PerProfile => 1,
+            };
+            let code = byte(answer, at)?;
+            let known = polling.rates().iter().find(|r| r.1 == code);
             known
                 .map(|r| InputSetting::PollingRate(r.0))
                 .ok_or_else(|| invalid("polling rate", code))

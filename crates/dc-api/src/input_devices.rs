@@ -117,7 +117,10 @@ const NO_SETTINGS: ApiError = ApiError::NotSupported {
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
 #[must_use]
 pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peripheral> {
-    let inputs = once_each(inputs);
+    // One without a battery has no place in a list of batteries.
+    let with_battery = |i: &&InputSnapshot| !i.peripheral.batteries.is_empty();
+    let inputs: Vec<InputSnapshot> = inputs.iter().filter(with_battery).cloned().collect();
+    let inputs = once_each(&inputs);
     let mut ours = Vec::new();
     for input in &inputs {
         match only_twin(&inputs, input, &others) {
@@ -141,7 +144,9 @@ pub fn for_alerts(inputs: &[InputSnapshot], mut shown: Vec<Peripheral>) -> Vec<P
     let hidden: Vec<Peripheral> = inputs
         .iter()
         .map(|i| &i.peripheral)
-        .filter(|p| !p.has_current_value() && shown.iter().all(|s| s.id != p.id))
+        .filter(|p| {
+            !p.batteries.is_empty() && !p.has_current_value() && shown.iter().all(|s| s.id != p.id)
+        })
         .cloned()
         .collect();
     shown.extend(hidden);
@@ -742,10 +747,14 @@ impl Known {
                     kind: kind_of(kind),
                     source: Source::InputDevice,
                     link: LinkState::NotConnected { last_seen: None },
-                    batteries: vec![PartReading {
-                        part: Part::Single,
-                        reading: Reading::Error(ReadError::NotReadYet),
-                    }],
+                    batteries: if input::has_battery(interface.model) {
+                        vec![PartReading {
+                            part: Part::Single,
+                            reading: Reading::Error(ReadError::NotReadYet),
+                        }]
+                    } else {
+                        Vec::new()
+                    },
                 },
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,

@@ -13,7 +13,8 @@ use dc_core::input::{InputField, InputSetting, Offer};
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Family, Frame, Model};
 
-use super::offers::{self, Has, Profiles, has_live_value, per_profile};
+use super::has;
+use super::offers::{Has, Profiles};
 use super::settings::{self as wire, Command, LIVE, WRITTEN};
 use super::{AGAIN, Answer, QUESTIONS, READS, read, report};
 
@@ -52,6 +53,7 @@ impl Outcome {
 #[derive(Debug)]
 struct Turn {
     command: Command,
+    transaction: u8,
     frame: Frame,
     /// How often it may still be sent. A change is sent once.
     sends: u8,
@@ -61,10 +63,12 @@ struct Turn {
 }
 
 impl Turn {
-    fn new(model: &Model, command: Command, sends: u8) -> Option<Self> {
-        let frame = Frame::new(Family::Razer, report(model.variant, &command)).ok()?;
+    fn new(has: &Has, command: Command, sends: u8) -> Option<Self> {
+        let transaction = has.id_for(&command);
+        let frame = Frame::new(Family::Razer, report(transaction, &command)).ok()?;
         Some(Self {
             command,
+            transaction,
             frame,
             sends,
             sent: false,
@@ -93,8 +97,8 @@ impl Turn {
         (self.sends == 0).then_some(outcome)
     }
 
-    fn answer(&mut self, bytes: &[u8], transaction: u8) -> Option<Outcome> {
-        match read(bytes, transaction, &self.command) {
+    fn answer(&mut self, bytes: &[u8]) -> Option<Outcome> {
+        match read(bytes, self.transaction, &self.command) {
             Answer::Said(arguments) => Some(Outcome::Said(arguments)),
             Answer::Refused => Some(Outcome::Refused),
             Answer::Unsupported => Some(Outcome::Unsupported),
@@ -118,16 +122,20 @@ impl Used {
     fn before_asking(has: &Has) -> Self {
         Self(match has.profiles {
             Profiles::One => Ok(WRITTEN),
-            Profiles::Several => Err(ReadError::NotReadYet),
+            Profiles::Several | Profiles::Perhaps => Err(ReadError::NotReadYet),
         })
     }
 
     /// From the answer to the profile question.
-    fn said(answer: Result<Vec<u8>, ReadError>) -> Self {
-        Self(match answer.and_then(|a| wire::profile(&a)) {
+    fn said(has: &Has, outcome: Outcome) -> Self {
+        Self(match (outcome, has.profiles) {
+            // It has no profiles to choose from.
+            (Outcome::Unsupported, Profiles::Perhaps) => Ok(WRITTEN),
             // Not having the question is not the same as not having the settings.
-            Err(ReadError::FeatureNotOnModel) => Err(ReadError::NotReported),
-            other => other,
+            (Outcome::Unsupported, Profiles::One | Profiles::Several) => {
+                Err(ReadError::NotReported)
+            }
+            (outcome, _) => outcome.arguments().and_then(|a| wire::profile(&a)),
         })
     }
 
@@ -137,12 +145,12 @@ impl Used {
 
     /// The question for `field`, or why it cannot be asked.
     fn ask(&self, has: &Has, field: InputField) -> Result<Command, ReadError> {
-        let profile = if !per_profile(field) || (has.live && has_live_value(field)) {
+        let profile = if !has.per_profile(field) || has.reads_live(field) {
             LIVE
         } else {
             self.0.clone()?
         };
-        wire::ask(field, profile).ok_or(ReadError::FeatureNotOnModel)
+        wire::ask(has.polling, field, profile).ok_or(ReadError::FeatureNotOnModel)
     }
 }
 
@@ -164,15 +172,17 @@ struct Read {
     silent: u8,
     /// The settings the mouse says it does not have.
     gone: Vec<InputField>,
+    /// The settings it does not tell: a change of one could not be confirmed.
+    untold: Vec<InputField>,
     values: Vec<(InputField, Result<InputSetting, ReadError>)>,
 }
 
 /// Starts asking `model` for its settings. `None` when none are known.
 pub(in crate::input) fn read_all(model: &'static Model) -> Option<Box<dyn Dialog>> {
-    let has = offers::of(model.product)?;
+    let has = has::of(model.product)?;
     let first = match has.profiles {
         Profiles::One => None,
-        Profiles::Several => Some(Question::Profile),
+        Profiles::Several | Profiles::Perhaps => Some(Question::Profile),
     };
     Some(Box::new(Read {
         model,
@@ -185,6 +195,7 @@ pub(in crate::input) fn read_all(model: &'static Model) -> Option<Box<dyn Dialog
         asking: None,
         silent: 0,
         gone: Vec::new(),
+        untold: Vec::new(),
         values: Vec::new(),
     }))
 }
@@ -216,7 +227,7 @@ impl Read {
                 Question::Setting(field) => self.used.ask(self.has, field),
             };
             let turn = command.and_then(|c| {
-                Turn::new(self.model, c, QUESTIONS).ok_or(ReadError::FeatureNotOnModel)
+                Turn::new(self.has, c, QUESTIONS).ok_or(ReadError::FeatureNotOnModel)
             });
             match (turn, question) {
                 (Ok(turn), _) => self.asking = Some((question, turn)),
@@ -239,7 +250,7 @@ impl Dialog for Read {
         let Some((question, turn)) = self.asking.as_mut() else {
             return;
         };
-        let Some(outcome) = turn.answer(report, self.model.variant) else {
+        let Some(outcome) = turn.answer(report) else {
             return;
         };
         let question = *question;
@@ -251,13 +262,14 @@ impl Dialog for Read {
         };
         // Asking on would only keep a sleeping mouse's receiver busy.
         let over = outcome == Outcome::Asleep || self.silent >= SILENCES;
-        let said = outcome.arguments();
         match question {
-            Question::Profile => {
-                self.used = Used::said(said);
-            }
+            Question::Profile => self.used = Used::said(self.has, outcome),
             Question::Setting(field) => {
-                let value = said.and_then(|a| wire::value(field, &a));
+                if outcome == Outcome::Refused {
+                    self.untold.push(field);
+                }
+                let said = outcome.arguments();
+                let value = said.and_then(|a| wire::value(self.has.polling, field, &a));
                 self.say(field, value);
             }
         }
@@ -274,7 +286,13 @@ impl Dialog for Read {
             .filter(|f| !self.gone.contains(f));
         Settings {
             offers: fields
-                .map(|f| self.has.offer(f, self.used.number()))
+                .map(|f| {
+                    let mut offer = self.has.offer(f, self.used.number());
+                    if self.untold.contains(&f) && offer.read_only.is_none() {
+                        offer.read_only = Some("It does not say what is set here.".to_owned());
+                    }
+                    offer
+                })
                 .collect(),
             values: self.values.clone(),
         }
@@ -288,8 +306,9 @@ enum Step {
     Profile,
     /// Ask for the stages it has, for the numbers it gives them.
     Table,
-    /// Send the change; the first stage has this number.
-    Write(u8),
+    /// Send the change, whose first stage has this number. Some changes are several commands: this is how many
+    /// went out before.
+    Write(u8, usize),
     /// Ask for the setting.
     Check,
 }
@@ -314,11 +333,11 @@ pub(in crate::input) fn change(
     model: &'static Model,
     setting: &InputSetting,
 ) -> Option<Box<dyn Dialog>> {
-    let has = offers::of(model.product)?;
+    let has = has::of(model.product)?;
     let field = setting.field();
     let offered = has.fields().contains(&field) && has.offer(field, Some(WRITTEN)).takes(setting);
     // Also what the limits cannot say, such as an effect without its colour.
-    if !offered || wire::set(setting, WRITTEN).is_none() {
+    if !offered || wire::set(has.polling, setting, WRITTEN).is_none() {
         return None;
     }
     let mut dialog = Change {
@@ -332,7 +351,7 @@ pub(in crate::input) fn change(
         checks: 0,
         value: Err(ReadError::NotReadYet),
     };
-    dialog.step = Some(if per_profile(field) && has.profiles == Profiles::Several {
+    dialog.step = Some(if has.per_profile(field) && has.profiles != Profiles::One {
         Step::Profile
     } else {
         dialog.first_after_profile()
@@ -346,22 +365,23 @@ impl Change {
     }
 
     fn first_after_profile(&self) -> Step {
-        if per_profile(self.field()) && self.used.number() != Some(WRITTEN) {
+        if self.has.per_profile(self.field()) && self.used.number() != Some(WRITTEN) {
             Step::Check
         } else if self.field() == InputField::DpiStages {
             Step::Table
         } else {
-            Step::Write(WRITTEN)
+            Step::Write(WRITTEN, 0)
         }
     }
 
     fn command(&self, step: Step) -> Result<Command, ReadError> {
         match step {
             Step::Profile => Ok(wire::ask_profile()),
-            Step::Table => wire::ask(self.field(), WRITTEN).ok_or(ReadError::FeatureNotOnModel),
-            Step::Write(first) => {
-                wire::set(&self.setting, first).ok_or(ReadError::FeatureNotOnModel)
-            }
+            Step::Table => wire::ask(self.has.polling, self.field(), WRITTEN)
+                .ok_or(ReadError::FeatureNotOnModel),
+            Step::Write(first, sent) => wire::set(self.has.polling, &self.setting, first)
+                .and_then(|all| all.into_iter().nth(sent))
+                .ok_or(ReadError::FeatureNotOnModel),
             Step::Check => self.used.ask(self.has, self.field()),
         }
     }
@@ -373,7 +393,7 @@ impl Change {
 
     fn checked(&mut self, said: Result<Vec<u8>, ReadError>) {
         self.checks = self.checks.saturating_add(1);
-        let value = said.and_then(|a| wire::value(self.field(), &a));
+        let value = said.and_then(|a| wire::value(self.has.polling, self.field(), &a));
         let other = value.as_ref().is_ok_and(|v| *v != self.setting);
         // A mouse can take a moment to use what it stored.
         if !(self.written && other && self.checks < CHECKS) {
@@ -387,19 +407,20 @@ impl Dialog for Change {
         while self.turn.is_none() {
             let step = self.step?;
             let sends = match step {
-                Step::Write(_) => 1,
+                Step::Write(..) => 1,
                 Step::Profile | Step::Table | Step::Check => QUESTIONS,
             };
             let turn = self
                 .command(step)
-                .and_then(|c| Turn::new(self.model, c, sends).ok_or(ReadError::FeatureNotOnModel));
+                .and_then(|c| Turn::new(self.has, c, sends).ok_or(ReadError::FeatureNotOnModel));
             match (turn, step) {
                 (Ok(turn), _) => {
-                    self.written |= matches!(step, Step::Write(_));
+                    self.written |= matches!(step, Step::Write(..));
                     self.turn = Some(turn);
                 }
                 (Err(error), Step::Check) => self.end(Err(error)),
-                (Err(_), Step::Profile | Step::Table | Step::Write(_)) => {
+                // Also how a change ends: there is no command after its last.
+                (Err(_), Step::Profile | Step::Table | Step::Write(..)) => {
                     self.step = Some(Step::Check);
                 }
             }
@@ -411,25 +432,34 @@ impl Dialog for Change {
         let (Some(step), Some(turn)) = (self.step, self.turn.as_mut()) else {
             return;
         };
-        let Some(outcome) = turn.answer(report, self.model.variant) else {
+        let Some(outcome) = turn.answer(report) else {
             return;
         };
         self.turn = None;
-        let asleep = outcome == Outcome::Asleep;
-        let said = outcome.arguments();
         match step {
-            Step::Profile if asleep => self.end(Err(ReadError::NoReply)),
+            Step::Profile if outcome == Outcome::Asleep => self.end(Err(ReadError::NoReply)),
             Step::Profile => {
-                self.used = Used::said(said);
+                self.used = Used::said(self.has, outcome);
                 self.step = Some(self.first_after_profile());
             }
             Step::Table => {
-                let first = said.and_then(|a| wire::stages(&a)).map(|t| t.1);
-                self.step = Some(first.map_or(Step::Check, Step::Write));
+                let first = outcome
+                    .arguments()
+                    .and_then(|a| wire::stages(&a))
+                    .map(|t| t.1);
+                self.step = Some(first.map_or(Step::Check, |f| Step::Write(f, 0)));
             }
             // Its own answer says only that it came; the next question says whether it counts.
-            Step::Write(_) => self.step = Some(Step::Check),
-            Step::Check => self.checked(said),
+            Step::Write(first, sent) => {
+                self.step = Some(match outcome {
+                    // Nothing more is sent to a mouse that is not there.
+                    Outcome::Asleep | Outcome::Silent => Step::Check,
+                    Outcome::Said(_) | Outcome::Refused | Outcome::Unsupported => {
+                        Step::Write(first, sent.saturating_add(1))
+                    }
+                });
+            }
+            Step::Check => self.checked(outcome.arguments()),
         }
     }
 

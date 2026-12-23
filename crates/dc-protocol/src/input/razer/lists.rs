@@ -61,6 +61,31 @@ macro_rules! profiler_data {
     };
 }
 
+macro_rules! peripherals {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/immortalbob/razer-peripherals-protocol/blob/5813fa91e109840412a4b2d21ce4708375e3b3ab/",
+            $at
+        )
+    };
+}
+macro_rules! opensnek_research {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/research/",
+            $at
+        )
+    };
+}
+macro_rules! openrazer_v4 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/openrazer/openrazer/blob/d9bdbf495a64e6194446ebfe1a6c77342a86b447/driver/",
+            $at
+        )
+    };
+}
+
 /// A source that saw it on a real device.
 const fn seen(url: &'static str) -> Proof {
     Proof { url, real: true }
@@ -290,6 +315,46 @@ pub static SENT: &[Sent] = &[
         proofs: [
             seen(mouse_control!("PHASE2.md#L18")),
             code(openrazer!("razerchromacommon.c#L481-L521")),
+        ],
+    },
+    Sent {
+        command: settings::HIGH_POLLING,
+        name: "high polling rate",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(peripherals!("razer-huntsman-v2.md#L331-L345")),
+            code(openrazer!("razerchromacommon.c#L1138-L1141")),
+        ],
+    },
+    Sent {
+        command: settings::SET_HIGH_POLLING,
+        name: "change high polling rate",
+        purpose: Purpose::Change {
+            read_back: settings::HIGH_POLLING,
+        },
+        proofs: [
+            seen(peripherals!("razer-huntsman-v2.md#L331-L345")),
+            code(openrazer!("razerchromacommon.c#L1153-L1186")),
+        ],
+    },
+    Sent {
+        command: settings::PROFILE_POLLING,
+        name: "polling rate of a profile",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek_research!("BASILISK_V4_HYPERSPEED_USB.md#L26")),
+            code(openrazer_v4!("razerchromacommon.c#L1200-L1207")),
+        ],
+    },
+    Sent {
+        command: settings::SET_PROFILE_POLLING,
+        name: "change polling rate of a profile",
+        purpose: Purpose::Change {
+            read_back: settings::PROFILE_POLLING,
+        },
+        proofs: [
+            seen(opensnek_research!("BASILISK_V4_HYPERSPEED_USB.md#L26")),
+            code(openrazer_v4!("razerchromacommon.c#L1216-L1240")),
         ],
     },
 ];
