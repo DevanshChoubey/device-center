@@ -227,14 +227,6 @@ impl InputHub {
         connected: Vec<ConnectedInput>,
         system: &[Peripheral],
     ) -> Vec<Shown> {
-        let once: Vec<DeviceId> = input_devices::beside(list, Vec::new())
-            .iter()
-            .map(|p| p.id)
-            .collect();
-        // One without a battery has no place in `beside`, and is known by one way only.
-        let shown = |s: &&InputSnapshot| {
-            s.peripheral.batteries.is_empty() || once.contains(&s.peripheral.id)
-        };
         // Where the system reads the battery, `beside` has it.
         let with_system = input_devices::beside(list, system.to_vec());
         let read = |s: &InputSnapshot| {
@@ -249,7 +241,7 @@ impl InputHub {
                 None => shown,
             }
         };
-        let mut each: Vec<Shown> = list.iter().filter(shown).map(read).collect();
+        let mut each: Vec<Shown> = input_devices::once_each(list).iter().map(read).collect();
         let ours = |id: &DeviceId| list.iter().any(|s| s.peripheral.id == *id);
         let only_listed = connected
             .into_iter()
