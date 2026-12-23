@@ -206,14 +206,17 @@ impl Has {
             InputField::Dpi
             | InputField::DpiStages
             | InputField::Debounce
-            | InputField::Sleep(_)
-            | InputField::ArrowSwap
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
             | InputField::Light(_)
             | InputField::Brightness(_) => true,
-            InputField::SleepAfter | InputField::Profile => false,
+            InputField::SleepAfter
+            | InputField::Sleep(_)
+            | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
+            | InputField::Profile => false,
         }
     }
 
@@ -232,13 +235,15 @@ impl Has {
             | (
                 Live::Nothing | Live::Effect | Live::All,
                 InputField::Debounce
-                | InputField::Sleep(_)
-                | InputField::ArrowSwap
                 | InputField::Wheel
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
                 | InputField::PollingRate
                 | InputField::SleepAfter
+                | InputField::Sleep(_)
+                | InputField::ArrowSwap
+                | InputField::Layers
+                | InputField::LayoutOptions
                 | InputField::Profile,
             ) => false,
         }
@@ -273,6 +278,8 @@ impl Has {
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel

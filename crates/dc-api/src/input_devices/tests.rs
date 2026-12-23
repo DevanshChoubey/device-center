@@ -442,6 +442,119 @@ fn a_cable_that_does_not_say_whether_it_charges_warns_of_nothing() {
     assert_eq!(for_alerts(&inputs, shown), Vec::new());
 }
 
+// Logitech: synthetic reports (derived-doc, the layout of `dc_protocol::input::logitech`;
+// docs/research/input/logitech.md, 2026-12-23). The receiver is a Bolt one.
+
+/// The ping of `slot` and the receiver's answer for one that is empty (08) or asleep (09).
+fn refused(slot: u8, code: u8) -> String {
+    let mark = 0x50_u8.wrapping_add(slot);
+    format!("out 10 {slot:02x} 00 1c 00 00 {mark:02x}\nin 10 {slot:02x} 8f 00 1c {code:02x} 00\n")
+}
+
+fn empty_from(first: u8) -> String {
+    (first..=6).map(|slot| refused(slot, 8)).collect()
+}
+
+/// A mouse in slot 1 that says it is an MX Master 3 at 70 %.
+fn mouse_in_slot_1() -> String {
+    [
+        "out 10 01 00 1c 00 00 51\nin 11 01 00 1c 04 05 51 00*13\n",
+        "out 10 01 00 0c 00 05 00\nin 11 01 00 0c 03 00*15\n",
+        "out 10 01 03 0c 00 00 00\nin 11 01 03 0c 0b 00*15\n",
+        "out 10 01 03 1c 00 00 00\nin 11 01 03 1c 4d 58 20 4d 61 73 74 65 72 20 33 00*5\n",
+        "out 10 01 03 2c 00 00 00\nin 11 01 03 2c 03 00*15\n",
+        "out 10 01 00 0c 10 00 00\nin 11 01 00 0c 08 00*15\n",
+        "out 10 01 08 0c 00 00 00\nin 11 01 08 0c 46 32 00 00*13\n",
+    ]
+    .concat()
+}
+
+/// Every ping left without an answer.
+fn silent() -> String {
+    let unanswered = |slot: u8| {
+        let mark = 0x50_u8.wrapping_add(slot);
+        format!("out 10 {slot:02x} 00 1c 00 00 {mark:02x}\nsilent\n")
+    };
+    (1..=6).map(unanswered).collect::<Vec<_>>().concat()
+}
+
+#[test]
+fn a_logitech_mouse_that_falls_asleep_or_silent_keeps_its_name_and_no_current_level() {
+    for (then, state) in [
+        (
+            format!("{}{}", refused(1, 9), empty_from(2)),
+            InputState::Off,
+        ),
+        (silent(), InputState::NoAnswer),
+    ] {
+        let first = format!("{}{}", mouse_in_slot_1(), empty_from(2));
+        let bus = RecordedInput::parse(&format!("device 046d c548\n{first}{then}")).unwrap();
+        let service = devices(&bus, true);
+        settle(&service);
+        let mouse = only(&service);
+        assert_eq!(
+            mouse.peripheral.name.as_deref(),
+            Some("Logitech MX Master 3")
+        );
+        assert!(mouse.peripheral.has_current_value());
+        service.refresh();
+        settle(&service);
+        assert!(bus.finished());
+        let mouse = only(&service);
+        assert_eq!(mouse.state, state);
+        assert_eq!(mouse.peripheral.kind, Kind::Mouse);
+        assert_eq!(
+            mouse.peripheral.name.as_deref(),
+            Some("Logitech MX Master 3")
+        );
+        assert!(!mouse.peripheral.has_current_value());
+    }
+}
+
+#[test]
+fn a_logitech_receiver_that_carries_nothing_lists_nothing() {
+    let bus = RecordedInput::parse(&format!("device 046d c548\n{}", empty_from(1))).unwrap();
+    // Not asked yet, the receiver stands for what it may carry; asked, it carries nothing.
+    let service = devices(&bus, false);
+    settle(&service);
+    assert_eq!(only(&service).peripheral.kind, Kind::Other);
+    service.open_devices(true);
+    settle(&service);
+    assert!(bus.finished());
+    assert_eq!(service.snapshots(), Vec::new());
+}
+
+#[test]
+fn a_logitech_receiver_that_answers_nothing_is_listed_once_and_then_replaced() {
+    let answers = format!("{}{}", mouse_in_slot_1(), empty_from(2));
+    let bus = RecordedInput::parse(&format!("device 046d c548\n{}{answers}", silent())).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::NoAnswer);
+    service.refresh();
+    settle(&service);
+    assert!(bus.finished());
+    assert_eq!(only(&service).state, InputState::On);
+}
+
+// A Logitech device the kernel drives is never asked, so the system's entry of the same name is another way to
+// the same model: a mouse also paired over Bluetooth, say. Its level is not to be hidden by the receiver's.
+#[test]
+fn a_logitech_receivers_entry_never_hides_the_systems() {
+    let first = format!("{}{}", mouse_in_slot_1(), empty_from(2));
+    let asleep = format!("{}{}", refused(1, 9), empty_from(2));
+    let bus = RecordedInput::parse(&format!("device 046d c548\n{first}{asleep}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    service.refresh();
+    settle(&service);
+    let others = vec![system(1, "Logitech MX Master 3", Kind::Mouse, Some(40))];
+    let list = beside(&service.snapshots(), others);
+    assert_eq!(list.len(), 2, "{list:?}");
+    let system = list.iter().find(|p| p.source == Source::System);
+    assert!(system.is_some_and(Peripheral::has_current_value));
+}
+
 // The request is the model id question of `dc_protocol::input::rongyuan`; the answer is synthetic: id 4211.
 #[test]
 fn a_keyboard_that_cannot_say_its_level_by_cable_is_listed_and_says_so() {
@@ -461,6 +574,14 @@ fn a_keyboard_that_cannot_say_its_level_by_cable_is_listed_and_says_so() {
         keyboard.battery(),
         Some(Reading::Unsupported { reason }) if reason.contains("on its cable")
     ));
+}
+
+// On macOS it would show the system's question.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn there_is_no_permission_to_ask_for_elsewhere() {
+    let answer = ask_for_access(Arc::new(|| {})).wait();
+    assert!(matches!(answer, Err(ApiError::NotSupported { .. })));
 }
 
 // Synthetic bytes, in the layout of `docs/input-id-audit.md`, "Razer settings": a mouse without a battery is asked
@@ -484,4 +605,95 @@ fn a_mouse_without_a_battery_is_listed_and_is_not_among_the_batteries() {
     service.refresh();
     settle(&service);
     assert_eq!(for_alerts(&service.snapshots(), Vec::new()), []);
+}
+
+/// The question for the version of VIA, and synthetic answers: version 12, and an unknown command.
+const VIA: &str = "via feed 0001 Hobby Board\n";
+const VERSION: &str = "out 00 01 00*31\n";
+const IS_12: &str = "in 00 01 00 0c 00*29\n";
+const UNKNOWN: &str = "in 00 ff 00*31\n";
+
+#[test]
+fn a_keyboard_that_speaks_via_is_there_and_not_among_the_batteries() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    let keyboard = only(&service);
+    assert_eq!(keyboard.state, InputState::On);
+    assert_eq!(keyboard.peripheral.name.as_deref(), Some("Hobby Board"));
+    assert_eq!(keyboard.battery(), None);
+    let all = [keyboard];
+    assert_eq!(beside(&all, Vec::new()), Vec::new());
+    assert_eq!(for_alerts(&all, Vec::new()), Vec::new());
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::Unplugged);
+}
+
+#[test]
+fn one_that_answers_something_else_is_not_listed_and_not_asked_again() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{UNKNOWN}{VERSION}{IS_12}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(service.snapshots(), []);
+    assert!(!bus.finished());
+    // It was unplugged and is back, maybe with other firmware.
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    bus.plug(0);
+    service.refresh();
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::On);
+}
+
+#[test]
+fn a_keyboard_that_may_speak_via_and_may_not_be_opened_says_so() {
+    let bus = RecordedInput::parse(&format!("{VIA}denied")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::NoAccess);
+    assert_eq!(beside(&service.snapshots(), Vec::new()), Vec::new());
+}
+
+#[test]
+fn beside_the_app_a_keyboard_is_not_asked_and_not_guessed() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}")).unwrap();
+    let service = devices(&bus, false);
+    settle(&service);
+    assert_eq!(service.snapshots(), []);
+    assert!(!bus.finished());
+}
+
+// All of them share one entry of the table: the ids are what tells them apart.
+#[test]
+fn another_keyboard_does_not_take_the_place_of_one_that_was_unplugged() {
+    let second = format!("via feed 0002 Other Board\n{VERSION}{IS_12}");
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}{second}")).unwrap();
+    bus.unplug(1);
+    let service = devices(&bus, true);
+    settle(&service);
+    bus.unplug(0);
+    bus.plug(1);
+    service.refresh();
+    settle(&service);
+    let states: Vec<_> = service.snapshots().into_iter().map(|s| s.state).collect();
+    assert_eq!(states, [InputState::Unplugged, InputState::On]);
+}
+
+#[test]
+fn one_that_comes_back_with_other_firmware_is_not_listed_any_more() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}{VERSION}{UNKNOWN}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    bus.plug(0);
+    service.refresh();
+    settle(&service);
+    assert!(bus.finished());
+    assert_eq!(service.snapshots(), []);
 }

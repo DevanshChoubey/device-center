@@ -1,9 +1,9 @@
 # USB ids and commands of mice and keyboards
 
 Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and those whose
-settings it reads and changes ("Razer settings", "RongYuan"). What changes a device is marked as a change. Every
-command has two independent sources, one of them from a real device; they are stored beside it in the code (`SENT` in
-`crates/dc-protocol/src/input/<family>/`). Facts only: no code was taken from any source.
+settings it reads and changes. Every command has two independent sources, one of them from a real device (weaker for VIA,
+see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
+device. Facts only: no code was taken from any source.
 
 What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`), its models and its
 sources, is in `docs/research/input/remapping.md`.
@@ -596,3 +596,296 @@ do it by cable only. Every other model is read only. 1478 VGN A75 is left out be
 
 `rongyuan/seen.rs`: ids a real keyboard gave itself. `rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
 maker and name. An id that is not there gives the family name.
+
+## Logitech
+
+HID++ 2.0, read only: name, kind and battery. Code: `crates/dc-protocol/src/input/logitech/`. Sources, all read
+2026-12-23:
+
+- **S** pwr-Solaar/Solaar e7304c4c: `lib/logitech_receiver/base_usb.py`, `base.py`, `descriptors.py`, `hidpp20.py`,
+  and `docs/devices/` (output of real devices).
+- **K** torvalds/linux 204d9a62: `drivers/hid/hid-logitech-hidpp.c`, `hid-logitech-dj.c`, `hid-ids.h`,
+  `hid-core.c`.
+- **R** libratbag/libratbag f77322f9: `src/hidpp20.c`, `data/devices/`. It shares an author with K's HID++ code.
+- **B** SuchAFuriousDeath/bolt-uhid 7d836c6f: README run on a real Bolt receiver with an MX Keys S.
+
+Nothing was tried on a device by us. No report descriptor was read.
+
+### Receivers
+
+USB interface 2 (S `base_usb.py`), collection FF00:0001, output reports 0x10 (6 bytes) and 0x11 (19 bytes). If an
+interface has no such collection or reports, the receiver is not found and nothing is sent.
+
+| Id | Receiver | Ids from | The kernel runs it |
+|---|---|---|---|
+| 046D:C52B, C532 | Unifying | S, K | yes |
+| 046D:C539, C53A, C53F, C541, C545, C547, C54D | Lightspeed | S, K | yes |
+| 046D:C548 | Bolt | S, K | no |
+
+Slots 1 to 6 are asked, each with one ping. A receiver answers for an empty slot (error 08: not listed) and for a
+device that sleeps or is off (09, 04: shown as off, asked nothing more). The split between 08 and 09 is from S
+only (`base.py`). A device keeps its name while it sleeps; one that never answered has the receiver's name.
+
+### Cabled devices
+
+Id in K's `hidpp_devices` list; interface 2 from S (`descriptors.py`, `base.py` L170-L173). Collection FF00:0001 is
+assumed. No source used here saw these USB ids on a real device.
+
+046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
+Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
+
+### Linux: what the kernel does is left to it
+
+The kernel's `hid-logitech-hidpp` already gives the batteries of most of these, and the app lists the system's
+entries. So a Logitech interface is neither opened nor listed when (`dc_transport::input`):
+
+- the driver `logitech-djreceiver` runs it. That driver has the receiver send what is typed as input reports on
+  the same interface (K `hid-logitech-dj.c`, `logi_dj_raw_event`), and they reach `hidraw` (K `hid-core.c`). So
+  the node must not be read, and the udev rule gives no access to it; or
+- a cabled device already has a `power_supply` entry.
+
+We then ask only Bolt receivers, receivers and cabled devices without that driver, and nothing twice. It is
+decided from `sysfs` at run time, not from a kernel version. Because such a device is never asked, our entry and a
+system entry of the same name are never merged: it can be the same model over Bluetooth.
+
+One gap: a device that the kernel's driver lists but reads no battery from is not asked by us either.
+
+### Commands
+
+Software id 0x0C. An answer is taken only when report length, device index, feature index, function and software
+id match, and for a ping the mark byte. The index of a feature is looked up first (root function 0).
+
+| Command | What | Real device | Second source |
+|---|---|---|---|
+| root f1 | ping, protocol version | S dump MX Keys S | K |
+| root f0 | index of 0005, 1000 or 1004 | S dump MX Keys S | K |
+| 0005 f0, f1 | name | S dump MX Keys S | K |
+| 0005 f2 | kind | S dump MX Keys S | B |
+| 1000 f0 | level, status | S dump MX Master 3 | K |
+| 1004 f0 | whether it has a percentage | B | K |
+| 1004 f1 | percentage, charging | S dump MX Keys S | K |
+
+The dumps are decoded output, not captured bytes: they show that the device has the feature and answers it.
+
+A level of 0 or above 100 is not known, never shown as 0%. 1000 is tried before 1004, as K does. 1004 charging
+values 2 and 4 say nothing (the sources disagree). A device with levels only shows no level.
+
+**Limit of the guard.** A report carries a feature's index, not its id. The guard therefore checks the shape: only
+functions 0 to 2 with the parameters above, an index of at most 0x3F (so no receiver register command can be
+built), and at the root only the three listed features. That an index belongs to a listed feature is up to the
+conversation, which uses only what the device answered to the lookup.
+
+### Left out
+
+| What | Why |
+|---|---|
+| 046D:C53D, C543 | One source each (S; K) |
+| Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
+| 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface |
+| Cabled devices not in K's list | One source for the id, or no battery |
+| Bluetooth devices | Another path; the system lists their batteries |
+| HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
+| 0x1001, 0x1F20 (voltage) | No percentage from the device |
+| Every setting, register write and pairing | Read only; on `NEVER_SENT` |
+
+## SteelSeries
+
+Vendor `1038`. Wireless mice by their own receiver: battery only, no setting is read or changed. Read 2026-12-23; nothing was tried on hardware by
+us. Research: `docs/research/input/steelseries.md`.
+
+Short names: R = flozz/rivalcfg `189ff05f` (WTFPL). G = gort818/aerox3-wireless `aa1020d4` (own captures, no
+licence). M = WilliamWinterDev/mouseforge `049f45a0` (MIT). H = HeyOkay/HaloBattery `ee15d11b` (GPL-3.0). C =
+galdorork/ratcommander-linux `28793474` (GPL-3.0).
+
+### Receivers
+
+| USB id | Model | Interface | Sources |
+| --- | --- | --- | --- |
+| 1838 | Aerox 3 Wireless | 3, usage FFC0:0001 | R (`devices/aerox3_wireless_wireless.py` 21-34), G (`aerox3-wireless.txt` 123-128, 151; real) |
+| 1858 | Aerox 9 Wireless | 3, usage FFC0:0001 | R (`devices/aerox9_wireless_wireless.py` 23-32), M (`docs/PROTOCOL.md` 13, 45: captures of the maker's app; real), H (`docs/protocols.md` 1535) and C (`docs/HARDWARE-RESULTS.md` 52-54) read a level on the mouse |
+
+### Command
+
+Output report 0, 64 bytes: `D2`, zeros. The answer is an input report of 64 bytes.
+
+| Answer | Meaning |
+| --- | --- |
+| `D2 v` | `v` without bit 7 is a step: 1 to 21 is `(v - 1) * 5` percent. 0: no answer. Above 21: no level |
+| `40 FF ..` | the mouse is asleep, off or out of reach. It can come just before the answer |
+| other | another program's traffic: not taken |
+
+A silent question is asked again, three times in all. Bit 7 is "charging" by R. It was not seen through these two
+receivers, so no charging state is reported.
+
+### Never sent
+
+Restore defaults (`91`, `D1`: they look like reads, and are said to wipe the settings and write the memory),
+save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), receiver restart (`41`), firmware version
+(`90`, `D0`). The guard lets through only the one `D2` report.
+
+### Not supported
+
+- **Other ids** (the cables, Aerox 5, the CS2 and WoW editions, Prime, Aerox 3 Gen 2, Rival 3 Wireless Gen 2,
+  Rival 650): one origin. Every other project found that reads them took the command from R; some ran it on a real
+  mouse, which does not add a source.
+- **Rival 3 Wireless (1830):** the only second source says it took its commands from the maker's device description.
+- **Keyboards:** one origin.
+- **Settings and lights:** no setting of these mice can be asked for by two independent sources, so no value is
+  shown and nothing is changed. What a write without confirmation would allow is in
+  `docs/research/input/steelseries.md`.
+
+## Corsair
+
+Vendor `1B1C`. Wireless mice and keyboards by a receiver that speaks "Bragi": battery and settings, read only. Read 2026-12-23; nothing
+was tried on hardware by us. Research: `docs/research/input/corsair.md`.
+
+Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). H =
+HeyOkay/HaloBattery `ee15d11b` (GPL-3.0, user reports from real devices). W = itayavra/batterywatch `6defd151`
+(GPL-3.0, captured replies; built on K and O). P = OpenMouse-Project/mouse-protocol `da38edb5` (AGPL-3.0, own
+captures).
+
+### Receivers
+
+All on interface 1, usage FF42:0001, reports of 64 bytes without a number.
+
+| USB id | Sold with | Sources |
+| --- | --- | --- |
+| 1B7F | Dark Core RGB Pro SE | K (`src/daemon/usb.h` 171-172), O (`src/devices/devices.go` 913), H (`docs/protocols.md` 610; real) |
+| 1BA6 | M65 RGB Ultra Wireless and others | K (`usb.h` 188), O (`devices.go` 914), H (`protocols.md` 622; real) |
+| 1B62 | K57 RGB Wireless | K (`usb.h` 51), W (`contents/bin/tests/test_read_hid_devices.py` 360-383; real). O knows the keyboard behind a receiver (`src/devices/slipstream/slipstream.go`, case 7022) |
+
+A receiver can be paired with another device, so it is listed as "Corsair wireless device" and the device's own
+product id names it.
+
+### Commands
+
+`TT 02 PP`, zeros. `TT` 08 is the receiver, 09 the device in its first place. The answer is `SS 02 ST v0 v1`: who
+answers, a status (0 is a value) and the value, low byte first. It does not name the property.
+
+| Sent | Reads | Sources |
+| --- | --- | --- |
+| `09 02 12` | the device's product id | K (`bragi_proto.h` 42), P (`captures/corsair-ironclaw-rgb-wireless/README.md` 24-30; real) |
+| `09 02 0F` | level, tenths of a percent | K (`bragi_proto.h` 43), O (`slipstream.go` 1198-1207), H (610; real) |
+| `08 02 36` | the places in use, one bit each; asked only when the device is silent | K (`bragi_proto.h` 57, `device_bragi.c` 269-275), W (374-383; real) |
+
+The level is taken when two readings are within 1 percent, at most three readings. Under 1 percent and above 100 is
+no level. No charging state: it was not seen through 1B7F, and these receivers were not seen to say "charging".
+
+### Settings, all read only
+
+Asked as `09 02 PP`, each until two answers agree, at most three times. A status other than 0 means the device
+does not have it, and it is not shown. M = `captures/corsair-scimitar-elite-wireless-se/sweeps.txt` of P; I =
+`captures/corsair-ironclaw-rgb-wireless/README.md` of P.
+
+| `PP` | Setting | Values | Sources |
+| --- | --- | --- | --- |
+| `01` | report rate | codes 1 to 6 are 125 to 4000 Hz; 7 is refused, the sources disagree | K (`bragi_proto.h` 17), O (`slipstreamV2.go` 133-139), M 27 (real) |
+| `02` | brightness | 0 to 1000, shown in percent | K (`bragi_proto.h` 18, `led_bragi.c` 108-111), O (`k65plusWU.go` 134), M 30 (real) |
+| `21`, `22` | resolution | DPI, 100 to 36000 believed | K (`bragi_proto.h` 27-28), O (`m65rgbultraWU.go` 165-168), I 13-30 (real) |
+
+**Why nothing is changed:** every write a source shows is made in software mode, in which the device no longer
+behaves as set on board and its buttons can stop working. On the one mouse where it was tried, hardware mode
+refused a write with status 3 (I 29-30). The mode is never switched.
+
+Not read: DPI stages and light effects are stored in the device's memory, which is opened only in software mode.
+The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have no setting here to show them.
+
+### Product ids
+
+| Id | Name | Sources |
+| --- | --- | --- |
+| 1B4C | Ironclaw RGB Wireless | K (`usb.h`), O (`devices.go`) |
+| 1B5E | Harpoon RGB Wireless | K, O |
+| 1B6E | K57 RGB Wireless | K, O |
+| 1B7E | Dark Core RGB Pro SE | K, O |
+| 1B80 | Dark Core RGB Pro | K, O |
+| 1BB5 | M65 RGB Ultra Wireless | O, H (622; real) |
+| 2B22 | Scimitar Elite Wireless SE | O, P (`captures/corsair-scimitar-elite-wireless-se`; real) |
+
+### Never sent
+
+Mode switch (`01 03`), any other set (`01 ..`), opening, writing and closing the device's memory (`0D`, `06`, `07`,
+`05`: profiles, lights, pairing keys). No firmware update command is known. The guard lets through only the
+reads above.
+
+### Not supported
+
+- **Sabre v2 Pro (2B2A).** Two sources agree on its level. Its interface 1 also carries media and system keys
+  (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
+- **Places 2 to 7** of a receiver: no record of a real device in one on these three.
+- **Cables.** Ironclaw RGB Wireless (1B4C) is reported to say 100 percent whatever its charge (H 633). The other
+  cables have one origin or no record from a real device.
+- **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
+  from a real device.
+- **Older "NXP" mice:** the sources disagree on the level.
+
+## VIA (QMK keyboards)
+
+Read only. Research, with every source and commit: `docs/research/input/via.md`. **Q** qmk/qmk_firmware 8994cbeb,
+**Y** bskaplou/vitaly e851da22, **B** Sora-bluesky/kbd-signal 09a3e26f, **V** vial-kb/vial-gui aef8222a. Nothing here
+was tried on a keyboard by us, and no capture exists: the test data is synthetic.
+
+### How sure the commands are
+
+Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
+**B** show. But **Y** and **B** were written from that definition. So these are two sources, one of them real, and not two
+*independent* ones. That is weaker than the other families here. It is used for questions only, never for a change.
+
+| Command | What | Seen on a real keyboard |
+|---|---|---|
+| 01 | protocol version | B: Keychron K8 Pro (9), Q1 HE 8K (13); Y: K6 Pro (12) |
+| 11 | layer count | Y: K6 Pro |
+| 02 02 | layout options | Y: Corne v4, with Vial firmware |
+| 08 03 01 to 04 | RGB matrix: brightness, effect, speed, colour; version 11 and up | B: Q1 HE 8K |
+| 08 80 to 83 | the same of the one light it has; up to version 10 | B: K8 Pro |
+
+### How a keyboard is recognised
+
+Any USB id can speak VIA, so there is no table of ids. A family can also be recognised by a report descriptor:
+`dc_protocol::input::recognise` gives one entry (`via::MODEL`) that stands for all of them, and the USB ids and the name
+come from the keyboard found (`Interface::ids`, `Interface::name`).
+
+1. The USB id is not in a table above. A listed device is only what its table says.
+2. One interface has the collection FF60:61 and nothing else, with one output report of 32 bytes and no number.
+3. The answer to command 01 is right: a version from 9 to 13, and zeros after it.
+
+Until step 3 nothing else is sent, because other firmware uses the same collection and may use any number for
+something else. A keyboard that answers wrongly or not at all is asked again only when it is plugged in again, when the
+user refreshes, or after a day. It is then a keyboard that can't be controlled yet.
+
+### What is not shown as a value
+
+- Firmware may send a question back unchanged. So a layer count of 0 is "not reported", and there is a light only if
+  one of its four values is not 0. A keyboard whose four values are all 0 shows no light.
+- Layout options of 0 are shown as 0: the firmware marks a command it does not know with FF.
+- The number of an effect means something else in each firmware. Only 0 (off) has a name; the others are
+  `LightEffect::Unknown`.
+- Backlight, underglow from version 11 on, and LED matrix are not asked: no real keyboard was seen to answer.
+- VIA has no battery reading. Such a keyboard is not in the list of batteries.
+
+### Access on Linux
+
+No rule for these keyboards comes with Device Center. A rule in `60-device-center-input.rules` needs USB ids, and a
+udev rule alone cannot look at the usage page. The options:
+
+| Option | Why (not) |
+|---|---|
+| Open every `hidraw` node | No. Every program could then read what is typed, and talk to security keys. |
+| Open the nodes of known keyboards by a list of ids | No. Ids are reused by hobby boards, and the list is another project's (GPL-3.0). |
+| A helper that udev runs, which reads the descriptor and opens only FF60:61 | Exact, but a program that runs as root for every HID device. And see below. |
+| A rule that the user writes for one keyboard | Exact, and the user decides. |
+| No access | **Chosen.** |
+
+Even exact access has a price: through this interface every program of the user can change what the keys do, and on some
+firmware read which keys are held down (02 03). That must be the user's decision. The app says so
+(`VIA_NO_ACCESS`), and a keyboard that is already open to the user, as some VIA guides advise, just works.
+
+For one keyboard, as `/etc/udev/rules.d/61-my-keyboard.rules`. `lsusb` shows the ids (here FEED:0001); the interface
+number is often 01, and must not be the one of the keys, which is usually 00:
+
+```text
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="01", ENV{MY_KEYBOARD_INTERFACE}="01"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{MY_KEYBOARD_INTERFACE}=="01", ATTRS{idVendor}=="feed", ATTRS{idProduct}=="0001", TAG+="uaccess"
+```
+
+Then run `sudo udevadm control --reload` and plug the keyboard in again. This rule was not tried on a real system.

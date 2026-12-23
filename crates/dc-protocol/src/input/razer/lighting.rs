@@ -80,7 +80,8 @@ pub(super) fn set_light(zone: LightZone, light: Light) -> Option<Command> {
             | LightEffect::Spectrum
             | LightEffect::Wave
             | LightEffect::Reactive
-            | LightEffect::Other,
+            | LightEffect::Other
+            | LightEffect::Unknown(_),
             _,
             _,
         ) => return None,

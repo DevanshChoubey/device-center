@@ -2,7 +2,10 @@
 //!
 //! [`InputDevices`] runs one background thread that finds the listed ones and asks each for its battery from
 //! time to time. A device is open only while it is asked. Nothing is ever changed, and what is typed or moved
-//! is never read. Linux only for now: elsewhere [`InputDevices::start`] says that it is not supported.
+//! is never read. On Linux, Windows and macOS: elsewhere [`InputDevices::start`] says that it is not supported.
+//!
+//! macOS wants the "Input Monitoring" permission before a program may open anything that is also a mouse or a
+//! keyboard. Such a device is [`InputState::NoAccess`] until it is there. Only [`ask_for_access`] makes macOS ask.
 //!
 //! Which models: `docs/input-id-audit.md`.
 
@@ -17,7 +20,7 @@ use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
     WriteState,
 };
-use dc_protocol::input::{self, Conversation, Found, Model, Plug, Presence};
+use dc_protocol::input::{self, Conversation, Family, Found, Model, Plug, Presence};
 use dc_transport::input::{HidError, InputBus, Interface, system_input};
 
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -35,16 +38,74 @@ const RESCAN: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_mins(5);
 /// How often one that is asleep, or that gave no answer, is asked whether it is back.
 const POLL_OFF: Duration = Duration::from_mins(1);
+/// When one that does not speak what its descriptor promised is asked again. What it takes our question for is not
+/// known, so it is asked once, and again only when it is plugged in again or the user asks for it.
+const POLL_NOT_OURS: Duration = Duration::from_hours(24);
 /// The longest wait before looking whether to stop.
 const SLICE: Duration = Duration::from_millis(100);
 /// Requests that may wait.
 const REQUESTS: usize = 16;
 
 /// What to do when the system does not let this user open a device.
+#[cfg(windows)]
+pub const NO_ACCESS: &str = "Windows does not let Device Center ask this device for its battery. \
+                             Unplug it or its receiver and plug it in again. If that does not \
+                             help, close the maker's own program: it may keep the device for itself";
+/// What to do when the system does not let this user open a device.
+#[cfg(target_os = "macos")]
+pub const NO_ACCESS: &str = "macOS needs the Input Monitoring permission before an app may open this device, even \
+                             only to read its battery. The permission would also let an app read what you type. \
+                             Device Center never does that, and it does not ask for the permission by itself. \
+                             If you want to allow it, open System Settings, Privacy & Security, Input Monitoring, \
+                             add Device Center (for dcx: your terminal app), then quit it and open it again";
+
+/// What to do when the system does not let this user open a device.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device for its battery. \
                              Unplug it or its receiver and plug it in again. If that does not \
                              help, install the rule file that comes with Device Center, \
                              60-device-center-input.rules. The Flatpak version cannot do this";
+
+/// [`NO_ACCESS`] in a few words, after "battery level".
+pub const NO_ACCESS_SHORT: &str = if cfg!(target_os = "macos") {
+    "needs permission"
+} else {
+    "could not be read"
+};
+
+/// Makes macOS ask the person for the "Input Monitoring" permission. Answered with whether it is there, once they
+/// answered; if they refused it before, macOS asks nothing and the answer is no. macOS may want the program to be
+/// opened again before the permission counts.
+///
+/// Call it only for a click of the person on something that says what the permission allows ([`NO_ACCESS`]). Nothing
+/// else in this crate makes macOS ask.
+///
+/// The answer is [`ApiError::NotSupported`] on every other system.
+#[must_use]
+pub fn ask_for_access(repaint: Repaint) -> Ticket<bool> {
+    let (ticket, done) = Ticket::pending(repaint);
+    // Dropping `done` answers too, when the thread cannot start.
+    let started = std::thread::Builder::new()
+        .name("input-permission".to_owned())
+        .spawn(move || {
+            done.complete(dc_transport::input::ask_for_access().map_err(|_| {
+                ApiError::NotSupported {
+                    reason: "only macOS has a permission for mice and keyboards",
+                }
+            }));
+        });
+    if let Err(error) = started {
+        tracing::warn!(%error, "the permission could not be asked for");
+    }
+    ticket
+}
+
+/// What to say when the system does not let this user open a keyboard that may speak VIA. No rule comes with
+/// Device Center for these: "VIA" in `docs/input-id-audit.md`.
+pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not let Device Center \
+                                 ask it. Device Center does not change that by itself: every \
+                                 program you run could then change the keys of the keyboard. Its \
+                                 documentation says how to allow it";
 
 /// Until the service talks with devices about their settings.
 const NO_SETTINGS: ApiError = ApiError::NotSupported {
@@ -58,6 +119,9 @@ const NO_SETTINGS: ApiError = ApiError::NotSupported {
 /// twice is better than another device left out.
 ///
 /// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
+///
+/// A Logitech entry is never paired: the kernel's Logitech devices are not asked at all, so a system entry of
+/// the same name is another device, or another way to it such as Bluetooth.
 ///
 /// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
@@ -145,6 +209,9 @@ fn only_twin(
     input: &InputSnapshot,
     others: &[Peripheral],
 ) -> Option<usize> {
+    if input.only_ours {
+        return None;
+    }
     let ours = &input.peripheral;
     let plugged = |i: &InputSnapshot| i.state != InputState::Unplugged;
     // One that was unplugged claims nothing while another of its name is there.
@@ -224,12 +291,18 @@ pub enum InputState {
 /// What is known about one mouse or keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSnapshot {
-    /// Its id, name, link and battery, as every wireless device outside Bluetooth has them.
+    /// Its id, name, link and battery, as every wireless device outside Bluetooth has them. A keyboard that speaks
+    /// VIA has no battery to tell of, so its list of batteries is empty.
     pub peripheral: Peripheral,
+    /// The id of what is plugged in: the same for all devices of one receiver.
+    pub plugged: DeviceId,
     /// Where it stands.
     pub state: InputState,
     /// Whether this is its cable; its receiver otherwise.
     pub by_cable: bool,
+    /// Whether no entry of the system's can be this one: it is asked only when the system's own driver does
+    /// not see to it ([`beside`]).
+    pub only_ours: bool,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
 }
@@ -270,7 +343,7 @@ impl std::fmt::Debug for InputDevices {
 
 fn system() -> Result<Box<dyn InputBus>, ApiError> {
     system_input().map_err(|_| ApiError::NotSupported {
-        reason: "the batteries of mice and keyboards on USB are only read on Linux for now",
+        reason: "the batteries of mice and keyboards on USB are not read on this system",
     })
 }
 
@@ -279,7 +352,7 @@ impl InputDevices {
     /// `repaint` is called on every change.
     ///
     /// # Errors
-    /// [`ApiError::NotSupported`] on Windows and macOS, [`ApiError::Startup`] when the thread cannot start.
+    /// [`ApiError::NotSupported`] on another system, [`ApiError::Startup`] when the thread cannot start.
     pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
         Self::on(system()?, key, clock, repaint, true)
     }
@@ -521,7 +594,7 @@ impl Worker {
                 }
             } else {
                 changed.push(interface.model);
-                self.forget_moved(interface.model);
+                self.forget_moved(interface.ids);
                 self.known.push(Known {
                     interface,
                     plugged: true,
@@ -546,12 +619,9 @@ impl Worker {
         }
     }
 
-    /// One of `model` is new at a USB port: if another was unplugged before, this is that one, moved.
-    fn forget_moved(&mut self, model: &Model) {
-        let moved = |k: &Known| {
-            let ours = k.interface.model;
-            !k.plugged && (ours.vendor, ours.product) == (model.vendor, model.product)
-        };
+    /// One with these ids is new at a USB port: if another was unplugged before, this is that one, moved.
+    fn forget_moved(&mut self, ids: (u16, u16)) {
+        let moved = |k: &Known| !k.plugged && k.interface.ids == ids;
         if let Some(at) = self.known.iter().position(moved) {
             let mut old = self.known.remove(at);
             let entries = std::mem::take(&mut old.snapshots);
@@ -606,18 +676,30 @@ impl Shared {
     }
 }
 
+/// What one conversation heard.
+struct Heard {
+    found: Vec<Found>,
+    /// The slots nothing is known of ([`Conversation::unheard`]).
+    unheard: Vec<u8>,
+}
+
+impl Heard {
+    fn of(talk: &dyn Conversation) -> Self {
+        Self {
+            found: talk.found(),
+            unheard: talk.unheard(),
+        }
+    }
+}
+
 /// Has the whole conversation with one interface.
-fn ask(
-    bus: &dyn InputBus,
-    interface: &Interface,
-    stop: &AtomicBool,
-) -> Result<Vec<Found>, HidError> {
+fn ask(bus: &dyn InputBus, interface: &Interface, stop: &AtomicBool) -> Result<Heard, HidError> {
     let mut link = bus.open(interface)?;
     let mut talk = input::ask(interface.model);
     let failed = |talk: &dyn Conversation, error: HidError| match error {
         // One transfer failed: what was read before it stands.
         HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
-            Ok(talk.found())
+            Ok(Heard::of(talk))
         }
         HidError::Os(_)
         | HidError::Unplugged
@@ -647,13 +729,19 @@ fn ask(
             }
         }
     }
-    Ok(talk.found())
+    Ok(Heard::of(&*talk))
 }
 
-fn kind_of(kind: input::Kind) -> Kind {
+/// The id of what is plugged in, by [`Interface::identity`].
+pub(crate) fn plugged_id(key: &[u8; 32], identity: &[u8]) -> DeviceId {
+    peripheral_id(key, Source::InputDevice, identity)
+}
+
+pub(crate) fn kind_of(kind: input::Kind) -> Kind {
     match kind {
         input::Kind::Mouse => Kind::Mouse,
         input::Kind::Keyboard => Kind::Keyboard,
+        input::Kind::Other => Kind::Other,
     }
 }
 
@@ -665,12 +753,12 @@ impl Known {
             let mut identity = interface.identity.clone();
             identity.extend_from_slice(format!(" slot {slot}").as_bytes());
             InputSnapshot {
+                plugged: plugged_id(key, &interface.identity),
                 peripheral: Peripheral {
                     id: peripheral_id(key, Source::InputDevice, &identity),
-                    name: Some(format!(
-                        "{} {}",
-                        interface.model.maker, interface.model.name
-                    )),
+                    name: Some(interface.name.clone().unwrap_or_else(|| {
+                        format!("{} {}", interface.model.maker, interface.model.name)
+                    })),
                     kind: kind_of(kind),
                     source: Source::InputDevice,
                     link: LinkState::NotConnected { last_seen: None },
@@ -685,9 +773,44 @@ impl Known {
                 },
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
+                only_ours: interface.model.family == input::Family::Logitech,
                 settings: None,
             }
         })
+    }
+
+    /// Whether it was only recognised by its descriptor, and has not shown yet that it is what that promised.
+    fn unproven(&self) -> bool {
+        let by_descriptor = match self.interface.model.family {
+            Family::Razer
+            | Family::RongYuan
+            | Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair => false,
+            Family::Via => true,
+        };
+        // It may come back with other firmware.
+        let mut entries = self.snapshots.values();
+        by_descriptor
+            && (self.stand_in.is_some() || entries.all(|s| s.state == InputState::Unplugged))
+    }
+
+    /// Takes in what was heard from one that is [`Self::unproven`]. `None` when that is to be shown; otherwise it is
+    /// a device like any other, which is not listed here, and this says when to ask again.
+    fn not_ours(&mut self, heard: &Result<Heard, HidError>) -> Option<Duration> {
+        let wait = match heard {
+            Ok(heard) if heard.found.iter().any(|f| f.presence == Presence::On) => return None,
+            Err(HidError::PermissionDenied) => return None,
+            Ok(_) | Err(HidError::NotTheListedInterface | HidError::NotOnThisPlatform) => {
+                POLL_NOT_OURS
+            }
+            Err(HidError::Unplugged | HidError::Os(_)) => POLL_OFF,
+        };
+        let entries = std::mem::take(&mut self.snapshots);
+        self.withdrawn
+            .extend(entries.into_values().map(|s| s.peripheral.id));
+        self.stand_in = None;
+        Some(wait)
     }
 
     /// Lists the interface itself while nothing was heard of what it carries.
@@ -698,9 +821,12 @@ impl Known {
         }
     }
 
-    /// What was heard takes the place of the stand-in, which may have another slot.
-    fn drop_stand_in(&mut self, found: &[Found]) {
-        if found.iter().all(|f| f.presence == Presence::NoAnswer) {
+    /// What was heard takes the place of the stand-in, which may have another slot. A receiver that says
+    /// that it carries nothing takes it away.
+    fn drop_stand_in(&mut self, heard: &Heard) {
+        let Heard { found, unheard } = heard;
+        let silent = !found.is_empty() || !unheard.is_empty();
+        if silent && found.iter().all(|f| f.presence == Presence::NoAnswer) {
             // Nothing was heard: what it lists now, if it had nothing yet, stands for it too.
             if self.snapshots.is_empty() {
                 self.stand_in = found.first().map(|f| f.slot);
@@ -718,14 +844,19 @@ impl Known {
     /// Takes in what was heard, and says when to ask again.
     fn take_in(
         &mut self,
-        heard: Result<Vec<Found>, HidError>,
+        heard: Result<Heard, HidError>,
         key: &[u8; 32],
         clock: &Clock,
     ) -> Duration {
+        if self.unproven()
+            && let Some(wait) = self.not_ours(&heard)
+        {
+            return wait;
+        }
         let (kind, now) = (self.interface.model.kind, clock.now());
         let no_battery = input::no_battery(self.interface.model);
-        let found = match heard {
-            Ok(found) => found,
+        let heard = match heard {
+            Ok(heard) => heard,
             Err(error) => {
                 let (state, wait) = match error {
                     HidError::PermissionDenied => (InputState::NoAccess, RESCAN),
@@ -740,7 +871,13 @@ impl Known {
                 return wait;
             }
         };
-        self.drop_stand_in(&found);
+        self.drop_stand_in(&heard);
+        let Heard { found, unheard } = heard;
+        // A receiver that answered nothing at all is still listed, so that its silence can be seen.
+        if found.is_empty() && !unheard.is_empty() && self.snapshots.is_empty() {
+            self.stand_for(kind, key);
+            self.stand_in = Some(0);
+        }
         // One that a receiver does not name any more is not there; if the receiver gave no usable answer, nothing
         // is known of it. Either way its last level is not current (rule A2).
         let unnamed = if found.iter().any(|f| f.presence == Presence::NoAnswer) {
@@ -748,18 +885,27 @@ impl Known {
         } else {
             InputState::Off
         };
+        let mut away = false;
         for (slot, snapshot) in &mut self.snapshots {
             if found.iter().all(|f| f.slot != *slot) {
-                snapshot.leave(&unnamed, now);
+                // The stand-in is of whichever slot did not answer.
+                if unheard.contains(slot) || (self.stand_in == Some(*slot) && !unheard.is_empty()) {
+                    away = true;
+                    snapshot.leave(&InputState::NoAnswer, now);
+                } else {
+                    snapshot.leave(&unnamed, now);
+                }
             }
         }
-        let mut away = false;
         for device in found {
             let snapshot = self.slot(device.slot, device.kind, key);
-            // The stand-in for the receiver may have been of the other kind.
-            snapshot.peripheral.kind = kind_of(device.kind);
-            if let Some(name) = device.name {
-                snapshot.peripheral.name = Some(name.to_owned());
+            // The stand-in for the receiver may have been of the other kind. A device that did not say keeps
+            // what it said before.
+            if device.kind != input::Kind::Other {
+                snapshot.peripheral.kind = kind_of(device.kind);
+            }
+            if let Some(name) = &device.name {
+                snapshot.peripheral.name = Some(name.as_ref().to_owned());
             }
             match device.presence {
                 Presence::On => snapshot.is_on(&device, no_battery, now),
@@ -784,6 +930,9 @@ impl Known {
 
     /// It is plugged in and must not be opened: nothing is known of its battery.
     fn not_opened(&mut self, key: &[u8; 32], clock: &Clock) {
+        if self.unproven() {
+            return;
+        }
         let kind = self.interface.model.kind;
         self.stand_for(kind, key);
         for snapshot in self.snapshots.values_mut() {

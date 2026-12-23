@@ -60,6 +60,7 @@ pub mod desktop {
         })
     }
 }
+pub mod connected_inputs;
 mod device_id;
 pub mod edifier;
 mod error;

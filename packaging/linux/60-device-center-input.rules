@@ -11,16 +11,51 @@
 # Two steps, because udev matches all ATTRS of one rule on one parent device: the interface number is
 # on the USB interface, the ids are on the USB device above it. The first rules note the number.
 #
+# A Logitech receiver that the kernel's own driver runs gets no access: the system already lists its
+# batteries, and what is typed reaches that interface.
+#
 # Install by hand: copy to /etc/udev/rules.d/, run `sudo udevadm control --reload`, then unplug the
 # device or its receiver and plug it in again.
 
 # The interface number.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="00", ENV{DEVICE_CENTER_USB_INTERFACE}="00"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="01", ENV{DEVICE_CENTER_USB_INTERFACE}="01"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="02", ENV{DEVICE_CENTER_USB_INTERFACE}="02"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="03", ENV{DEVICE_CENTER_USB_INTERFACE}="03"
 
+# A receiver that the kernel splits into its devices.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", DRIVERS=="logitech-djreceiver", ENV{DEVICE_CENTER_KERNEL_RECEIVER}="1"
+
 # Cherry
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046a", ATTRS{idProduct}=="012d", TAG+="uaccess"
+
+# Corsair
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="01", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="1b62", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="01", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="1b7f", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="01", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="1ba6", TAG+="uaccess"
+
+# Logitech
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c081", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c082", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c086", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c087", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c088", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c08a", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c08d", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c090", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c091", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c094", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c343", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52b", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c532", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c539", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53a", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53f", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c541", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c545", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c547", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c54d", TAG+="uaccess"
 
 # MonsGeek
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5038", TAG+="uaccess"
@@ -176,3 +211,7 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5030", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5041", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5054", TAG+="uaccess"
+
+# SteelSeries
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1838", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1858", TAG+="uaccess"

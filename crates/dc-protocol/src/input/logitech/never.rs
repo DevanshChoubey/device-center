@@ -1,0 +1,43 @@
+//! What is never sent to a Logitech device or receiver. Numbers: a feature id as it is, or a receiver
+//! register as its sub id and address. None of them can be built here ([`super::command_of`]).
+
+use crate::input::guard::NeverSent;
+
+const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
+    NeverSent { command, name, why }
+}
+
+/// Firmware, reset, host switching, key changes, pairing and the receiver's registers. Of onboard profiles (8100)
+/// only the mode is read ([`super::SENT`]); nothing switches or writes them.
+pub static NEVER_SENT: &[NeverSent] = &[
+    never(0x00C0, "firmware update control", "firmware update"),
+    never(0x00C1, "firmware update control", "firmware update"),
+    never(0x00C2, "firmware update control", "firmware update"),
+    never(0x00C3, "firmware update control", "firmware update"),
+    never(0x00D0, "firmware update", "firmware update"),
+    never(0x0003, "device information", "carries serial numbers"),
+    never(0x1802, "device reset", "resets the device"),
+    never(0x1814, "change host", "the device leaves this computer"),
+    never(0x1C00, "persistent key actions", "changes what the keys do"),
+    never(
+        0x1E00,
+        "hidden features",
+        "opens functions meant for the maker",
+    ),
+    never(0x1B04, "key reassignment", "another part of the app"),
+    never(
+        0x8071,
+        "lights under the program's control",
+        "takes the lights over from the device",
+    ),
+    never(0x8000, "receiver notifications", "writes to the receiver"),
+    never(
+        0x8002,
+        "receiver connection state",
+        "writes to the receiver",
+    ),
+    never(0x80B2, "receiver pairing", "pairs or unpairs"),
+    never(0x82C0, "Bolt discovery", "pairing"),
+    never(0x82C1, "Bolt pairing", "pairs or unpairs"),
+    never(0x83B5, "receiver pairing record", "carries serial numbers"),
+];

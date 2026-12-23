@@ -1,6 +1,6 @@
 [package]
 name = "dc-transport-windows"
-description = "WinRT Bluetooth backend for device-center (RFCOMM)."
+description = "Windows backend for device-center: WinRT Bluetooth (RFCOMM) and USB HID."
 version = "0.1.20"
 edition.workspace = true
 rust-version.workspace = true
@@ -21,13 +21,20 @@ windows = { version = "0.62.2", features = [
   "Devices_Radios",
   "Foundation",
   "Foundation_Collections",
+  "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_FunctionDiscovery",
+  "Win32_Devices_HumanInterfaceDevice",
+  "Win32_Devices_Properties",
   "Win32_Foundation",
   "Win32_Media_Audio",
   "Win32_Media_KernelStreaming",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Console",
+  "Win32_System_IO",
+  "Win32_System_Threading",
   "Win32_System_Variant",
   "Win32_UI_Shell_PropertiesSystem",
   "Networking",

@@ -730,10 +730,13 @@ mod tests {
         let seen = sources.see().unwrap();
         let shown = lines(&seen).join("\n");
         assert!(shown.contains(input_devices::NO_ACCESS), "{shown}");
-        assert!(
-            seen.json(&seen.others)
-                .contains("60-device-center-input.rules")
-        );
+        let json = seen.json(&seen.others);
+        assert!(json.contains(input_devices::NO_ACCESS), "{json}");
+        if cfg!(target_os = "macos") {
+            assert!(json.contains("Input Monitoring"));
+        } else if cfg!(not(windows)) {
+            assert!(json.contains("60-device-center-input.rules"));
+        }
     }
 
     #[test]

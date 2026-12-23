@@ -6,7 +6,9 @@ those files are the authority and their tests check them.
 
 **Result.** Twelve models are read. Sidetone can be changed on seven, the power-off timer on four. The game and chat
 balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
-the owner has none of these headsets. Linux only: there is no access code for Windows and macOS yet.
+the owner has none of these headsets. They are read on Linux and Windows (not
+tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
+read there only from usage pages FF00 and up, and its page is 01C0.
 
 ## Sources
 
