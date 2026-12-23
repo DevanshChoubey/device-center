@@ -324,7 +324,7 @@ impl Keys {
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
         let board = board(FUN60_ULTRA).ok_or(NotChanged::Model)?;
-        let KeyPosition(position) = position;
+        let position = u8::try_from(position.0).map_err(|_| NotChanged::NoSuchKey)?;
         if position == board.fn_key {
             return Err(NotChanged::ReadOnly(FN));
         }
@@ -564,7 +564,7 @@ impl Keys {
             }
         }
         let offer = |(place, name): Place| KeyOffer {
-            position: KeyPosition(place),
+            position: place.into(),
             name: name.to_owned(),
             read_only: if place == board.fn_key {
                 Some(FN.to_owned())
@@ -579,7 +579,7 @@ impl Keys {
                 keys: raw
                     .iter()
                     .map(|k| KeyBinding {
-                        position: KeyPosition(k.position),
+                        position: k.position.into(),
                         action: action(k),
                     })
                     .collect(),

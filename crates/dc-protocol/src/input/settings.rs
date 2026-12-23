@@ -28,6 +28,12 @@ pub trait Dialog: Send {
 
     /// What was learned.
     fn settings(&self) -> Settings;
+
+    /// How the device says the value it was asked for, when it did take it and has another way to put it: it rounds, or
+    /// keeps only a part of a colour. It is then the value in [`Self::settings`].
+    fn taken_as(&self) -> Option<InputSetting> {
+        None
+    }
 }
 
 /// Asks the device in `slot` ([`super::Found::slot`]) of `model` for its settings. `None` when none are known.
@@ -59,6 +65,7 @@ pub fn change(
         Family::Razer => razer::dialog::change(model, setting),
         Family::RongYuan => rongyuan::settings::change(model, slot, setting),
         Family::Logitech => logitech::dialog::change(model, slot, setting),
-        Family::SteelSeries | Family::Corsair | Family::Via => None,
+        Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
+        Family::SteelSeries | Family::Corsair => None,
     }
 }

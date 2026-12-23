@@ -116,7 +116,7 @@ impl Board {
     }
 
     fn run(&mut self) -> KeyOutcome {
-        self.talk(read(&CABLE).unwrap())
+        self.talk(read(&CABLE, (0, 0)).unwrap())
     }
 
     fn talk(&mut self, mut talk: Box<dyn KeyDialog>) -> KeyOutcome {
@@ -193,7 +193,7 @@ fn reads_keys_and_depths() {
     let KeyOutcome::Read(reading) = board.run() else {
         panic!("not read");
     };
-    let action = |p| reading.map.action(KeyPosition(p)).unwrap();
+    let action = |p| reading.map.action(KeyPosition::from(p)).unwrap();
     assert_eq!(reading.map.profile, 2);
     assert_eq!(action(8), KeyAction::Media(MediaKey::VolumeUp));
     assert_eq!(action(9), KeyAction::Key(KeyStroke::new(2, 0).unwrap()));
@@ -263,7 +263,7 @@ fn values_that_cannot_be_are_not_shown() {
 #[test]
 fn a_profile_that_changes_meanwhile_ends_it() {
     let mut board = Board::new();
-    let mut talk = read(&CABLE).unwrap();
+    let mut talk = read(&CABLE, (0, 0)).unwrap();
     let mut last = Vec::new();
     while let Some(next) = talk.next() {
         if board.asked.len() == 5 {
@@ -315,7 +315,12 @@ fn newer_firmware_counts_halves_and_is_not_rounded() {
     let KeyOutcome::Read(reading) = board.run() else {
         panic!("not read");
     };
-    let depth = |p| reading.depths.iter().find(|d| d.position == KeyPosition(p));
+    let depth = |p| {
+        reading
+            .depths
+            .iter()
+            .find(|d| d.position == KeyPosition::from(p))
+    };
     assert_eq!(depth(8).unwrap().press, PressDepth(100));
     assert_eq!(depth(9), None);
 }

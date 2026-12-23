@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
-use dc_core::{DeviceId, Freshness, Reading, Timestamp};
+use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 use dc_transport::input::HidError;
 
@@ -292,8 +292,8 @@ impl Desk<'_> {
     ) -> Result<KeyReading, ApiError> {
         // The conversation is with the device of the interface itself, not with others of its receiver.
         let dialog = (slot == 0)
-            .then_some(known.interface.model)
-            .and_then(keys::read);
+            .then(|| keys::read(known.interface.model, known.interface.ids))
+            .flatten();
         let dialog = dialog.ok_or(ApiError::NotSupported { reason: NO_KEYS })?;
         let heard = self.talk_keys(known, dialog);
         let result = match &heard.outcome {
@@ -304,6 +304,11 @@ impl Desk<'_> {
                 Ok(reading.clone())
             }
             KeyOutcome::Refused(why) => Err(not_changed(*why)),
+            // It answered, and is not the model it looked like.
+            KeyOutcome::NotRead(ReadError::ModelNotRecognised) if heard.error.is_none() => {
+                known.keys_are_old(slot, self.clock.now());
+                Err(ApiError::NotSupported { reason: NO_KEYS })
+            }
             KeyOutcome::NotRead(_) | KeyOutcome::NotConfirmed(_) => {
                 Err(self.keys_unknown(known, slot, heard.fault()))
             }

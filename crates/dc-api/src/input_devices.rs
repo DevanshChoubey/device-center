@@ -585,3 +585,5 @@ mod tests_keys;
 mod tests_razer;
 #[cfg(test)]
 mod tests_settings;
+#[cfg(test)]
+mod tests_via;

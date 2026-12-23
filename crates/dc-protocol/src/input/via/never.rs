@@ -6,6 +6,8 @@ const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent
     NeverSent { command, name, why }
 }
 
+const NOT_KEPT: &str = "nobody shows that a keyboard kept it";
+
 /// Never sent: the command byte in the high half, its first argument in the low half where that matters.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(
@@ -15,16 +17,29 @@ pub static NEVER_SENT: &[NeverSent] = &[
     ),
     never(0x0302, "set layout options", "not verified"),
     never(0x0305, "device indication", "it switches the lights"),
-    never(0x0500, "set a key", "not verified"),
     never(0x0600, "keymap reset", "it deletes the keymap"),
-    never(0x0700, "set a light value", "not verified"),
-    never(0x0900, "save the light values", "it writes the memory"),
+    never(
+        0x0700,
+        "set a value of the keyboard's own",
+        "what it means differs per keyboard",
+    ),
+    never(0x0702, "set the light below", "not verified"),
+    never(0x0704, "set the sound", "not verified"),
+    never(0x0705, "set the LED matrix", "not verified"),
+    never(0x0780, "set the brightness before version 11", NOT_KEPT),
+    never(0x0781, "set the effect before version 11", NOT_KEPT),
+    never(0x0782, "set the speed before version 11", NOT_KEPT),
+    never(0x0783, "set the colour before version 11", NOT_KEPT),
+    never(0x0900, "keep the light before version 11", NOT_KEPT),
+    never(0x0902, "keep the light below", "not verified"),
+    never(0x0904, "keep the sound", "not verified"),
+    never(0x0905, "keep the LED matrix", "not verified"),
     never(0x0A00, "memory reset", "it deletes all settings"),
     never(0x0B00, "bootloader", "the keyboard stops being one"),
     never(0x0E00, "read macros", "they may hold passwords"),
     never(0x0F00, "write macros", "it overwrites them"),
     never(0x1000, "macro reset", "it deletes the macros"),
-    never(0x1300, "write the keymap", "it overwrites the keymap"),
+    never(0x1300, "write the keymap", "keys are set one by one"),
     never(0x1500, "set a knob", "not verified"),
     never(
         0xA400,

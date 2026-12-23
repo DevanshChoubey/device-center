@@ -170,7 +170,7 @@ impl Mouse {
     }
 
     fn read(&mut self) -> KeyReading {
-        let KeyOutcome::Read(reading) = self.run(read(self.model).unwrap()) else {
+        let KeyOutcome::Read(reading) = self.run(read(self.model, (0, 0)).unwrap()) else {
             panic!("not read");
         };
         reading
@@ -297,9 +297,9 @@ fn reads_every_button_and_writes_nothing() {
 #[test]
 fn other_mice_are_not_asked() {
     for product in [0x007D, 0x00BF, 0x00E6, 0x00B8, 0x00D7] {
-        assert!(read(find(0x1532, product).unwrap()).is_none());
+        assert!(read(find(0x1532, product).unwrap(), (0x1532, product)).is_none());
     }
-    assert!(read(find(0x1532, 0x00AA).unwrap()).is_some());
+    assert!(read(find(0x1532, 0x00AA).unwrap(), (0x1532, 0x00AA)).is_some());
 }
 
 #[test]
@@ -603,7 +603,7 @@ fn every_mouse_is_changed_and_put_back_with_its_own_buttons() {
         let mut backup = back_up(&mouse.read()).unwrap();
         for (time, button) in table.buttons.iter().enumerate() {
             let now = at(i64::try_from(time).unwrap().saturating_mul(2000));
-            let position = KeyPosition(button.0);
+            let position = KeyPosition::from(button.0);
             let key = KeyChange::Key(stroke(0x68));
             let talk = change(model, &mut backup, position, key, now);
             if button.2.is_some() {
@@ -711,7 +711,7 @@ proptest! {
             put(&mut keys, *write);
             prop_assert!(has_left(&keys));
         }
-        let left_out = |k: &RawKey| plan.left_out.contains(&KeyPosition(k.position));
+        let left_out = |k: &RawKey| plan.left_out.contains(&KeyPosition::from(k.position));
         for key in differing(&backup, &keys) {
             prop_assert!(left_out(&key), "{key:?} is neither written nor told");
         }
@@ -727,7 +727,7 @@ proptest! {
         let can: Vec<u8> = v3_pro().buttons.iter().filter(|b| b.2.is_none()).map(|b| b.0).collect();
         for (index, (button, new)) in changes.iter().enumerate() {
             let time = at(i64::try_from(index).unwrap().saturating_mul(2000));
-            let place = KeyPosition(can[*button]);
+            let place = KeyPosition::from(can[*button]);
             let talk = change(self::mouse(), &mut backup, place, *new, time).unwrap();
             let done = matches!(mouse.run(talk), KeyOutcome::Confirmed(_) | KeyOutcome::Read(_));
             prop_assert!(done);

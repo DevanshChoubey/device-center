@@ -5,9 +5,16 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The place of a key or button: the number its device gives it.
+/// The place of a key or button: the number its device gives it. A keyboard whose layers can all be changed counts
+/// through all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct KeyPosition(pub u8);
+pub struct KeyPosition(pub u16);
+
+impl From<u8> for KeyPosition {
+    fn from(position: u8) -> Self {
+        Self(position.into())
+    }
+}
 
 /// A button of a mouse, or a step of its wheel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -136,8 +143,10 @@ pub enum OtherAction {
     Profile,
     /// It changes how the wheel turns.
     WheelMode,
-    /// While held, the other keys do something else.
+    /// The other keys do something else, while it is held or from then on.
     Layer,
+    /// What the same key does in the layer below.
+    LayerBelow,
     /// It repeats a button or key while held.
     Repeat,
     /// It plays a macro.

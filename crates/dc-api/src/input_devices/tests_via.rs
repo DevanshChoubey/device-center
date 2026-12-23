@@ -1,0 +1,183 @@
+//! A keyboard that speaks VIA, through the whole service, with the real conversations. The keyboard is synthetic: it does
+//! what `docs/research/input/via.md` says of real ones, with the matrix of a DOIO KB03-01.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "small numbers of a made-up keyboard"
+)]
+
+use dc_core::Timestamp;
+use dc_protocol::input::{Frame, via};
+use dc_transport::input::{HidError, InputLink};
+
+use super::*;
+
+const COLS: usize = 5;
+
+struct State {
+    /// Four layers of five keys.
+    codes: [u16; 4 * COLS],
+    /// Brightness, effect, speed, colour.
+    light: [[u8; 2]; 4],
+    kept: usize,
+    writes: usize,
+}
+
+#[derive(Clone)]
+struct Keyboard(Arc<Mutex<State>>, (u16, u16));
+
+impl Keyboard {
+    fn new(ids: (u16, u16)) -> Self {
+        let mut codes = [1; 4 * COLS];
+        // A to E in the first layer.
+        for (key, code) in codes.iter_mut().take(COLS).zip(4..) {
+            *key = code;
+        }
+        let state = State {
+            codes,
+            light: [[255, 0], [1, 0], [128, 0], [0, 255]],
+            kept: 0,
+            writes: 0,
+        };
+        Self(Arc::new(Mutex::new(state)), ids)
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        f(&mut self.0.lock().unwrap())
+    }
+}
+
+impl State {
+    fn respond(&mut self, sent: &[u8]) -> Vec<u8> {
+        let mut answer = sent.to_vec();
+        let at = |s: &[u8]| usize::from(s[2]) * COLS + usize::from(s[4]);
+        match sent[1] {
+            1 => answer[3] = 12,
+            0x11 => answer[2] = 4,
+            0x12 => {
+                let from = usize::from(sent[3]) / 2;
+                let codes = &self.codes[from..from + usize::from(sent[4]) / 2];
+                for (to, code) in answer[5..].chunks_mut(2).zip(codes) {
+                    to.copy_from_slice(&code.to_be_bytes());
+                }
+            }
+            4 => answer[5..7].copy_from_slice(&self.codes[at(sent)].to_be_bytes()),
+            5 => {
+                self.writes += 1;
+                self.codes[at(sent)] = u16::from_be_bytes([sent[5], sent[6]]);
+            }
+            7 if sent[2] == 3 => {
+                let mut value = [sent[4], sent[5]];
+                if sent[3] == 1 {
+                    // It rounds down, as real ones do.
+                    value[0] = value[0].saturating_sub(3);
+                }
+                self.light[usize::from(sent[3]) - 1] = value;
+            }
+            8 if sent[2] == 3 => {
+                answer[4..6].copy_from_slice(&self.light[usize::from(sent[3]) - 1]);
+            }
+            9 if sent[2] == 3 => self.kept += 1,
+            _ => answer[1] = 0xFF,
+        }
+        answer
+    }
+}
+
+impl InputBus for Keyboard {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        Ok(vec![Interface {
+            model: &via::MODEL,
+            ids: self.1,
+            name: Some("Hobby Board".to_owned()),
+            identity: b"SYNTHETIC-SERIAL".to_vec(),
+            node: "made-up".to_owned(),
+        }])
+    }
+
+    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Ok(Box::new(Link(self.clone(), Vec::new())))
+    }
+}
+
+struct Link(Keyboard, Vec<u8>);
+
+impl InputLink for Link {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        self.1 = self.0.with(|k| k.respond(frame.bytes()));
+        Ok(())
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        Ok(std::mem::take(&mut self.1))
+    }
+}
+
+struct Rig {
+    keyboard: Keyboard,
+    service: InputDevices,
+    id: DeviceId,
+    dir: tempfile::TempDir,
+}
+
+fn rig(ids: (u16, u16)) -> Rig {
+    let keyboard = Keyboard::new(ids);
+    let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
+    let bus = Box::new(keyboard.clone());
+    let service = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    service.keep_backups_in(dir.path());
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    Rig {
+        keyboard,
+        service,
+        id,
+        dir,
+    }
+}
+
+const KB03: (u16, u16) = (0xD010, 0x0301);
+
+#[test]
+fn a_key_in_an_upper_layer_is_changed_after_the_whole_map_was_kept() {
+    let r = rig(KB03);
+    // The second key of the third layer.
+    let position = KeyPosition(11);
+    let set = r.service.set_key(r.id, position, KeyChange::Off).wait();
+    assert_eq!(set, Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.keyboard.with(|k| (k.codes[11], k.writes)), (0, 1));
+    let keys = r.service.snapshots().remove(0).keys.unwrap();
+    assert_eq!(keys.offers.len(), 20);
+    assert_eq!(keys.offers[11].name, "Layer 3, row 1, column 2: B");
+    let does = keys.map.value().unwrap().action(position);
+    assert_eq!((does, keys.has_backup), (Some(KeyAction::Off), true));
+    let folder = r.dir.path().join("key-backups");
+    let file = folder.join(format!("{}-0.json", r.id));
+    let copy: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(copy["keys"].as_array().unwrap().len(), 20);
+    assert_eq!(copy["keys"][11]["block"][1], 1);
+}
+
+#[test]
+fn a_keyboard_of_unknown_size_is_left_alone() {
+    let r = rig((0xFEED, 0x0001));
+    let read = r.service.read_keys(r.id).wait();
+    assert!(matches!(read, Err(ApiError::NotSupported { .. })));
+    let set = r.service.set_key(r.id, KeyPosition(0), KeyChange::Off);
+    assert!(set.wait().is_err());
+    assert_eq!(r.keyboard.with(|k| k.writes), 0);
+}
+
+#[test]
+fn a_brightness_the_keyboard_rounds_is_confirmed_as_it_says_it() {
+    let r = rig(KB03);
+    let zone = LightZone::Keys;
+    let half = InputSetting::Brightness(zone, 50);
+    let set = r.service.set(r.id, half).wait();
+    assert_eq!(set, Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.keyboard.with(|k| (k.light[0][0], k.kept)), (124, 1));
+    let settings = r.service.snapshots().remove(0).settings.unwrap();
+    let value = settings.values[&InputField::Brightness(zone)].value();
+    let as_it_is = InputSetting::Brightness(zone, 49);
+    assert_eq!(value, Some(&dc_core::WriteState::Confirmed(as_it_is)));
+}

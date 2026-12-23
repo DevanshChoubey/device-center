@@ -21,6 +21,7 @@ use thiserror::Error;
 
 use super::razer::buttons;
 use super::rongyuan::keymap;
+use super::via::keymap as via;
 use super::{Exchange, Family, Model, Plug};
 
 /// How long the memory of a device rests between two changes.
@@ -49,6 +50,21 @@ pub enum Layout {
     ViperV3Pro,
     /// `MonsGeek` FUN60 Ultra, model id 2307.
     Fun60Ultra,
+    /// A keyboard that speaks VIA. The map of one is not written to another, nor to one with other firmware.
+    Via {
+        /// USB vendor id.
+        vendor: u16,
+        /// USB product id.
+        product: u16,
+        /// The version of the protocol.
+        version: u8,
+        /// How many layers.
+        layers: u8,
+        /// How many rows a layer has.
+        rows: u8,
+        /// How many columns a row has.
+        cols: u8,
+    },
 }
 
 /// Which module a layout belongs to.
@@ -62,6 +78,7 @@ fn family(layout: Layout) -> Family {
         | Layout::NagaV2HyperSpeed
         | Layout::ViperV3Pro => Family::Razer,
         Layout::Fun60Ultra => Family::RongYuan,
+        Layout::Via { .. } => Family::Via,
     }
 }
 
@@ -70,9 +87,9 @@ fn family(layout: Layout) -> Family {
 pub struct RawKey {
     /// 0 is the normal layer.
     pub layer: u8,
-    /// The place.
+    /// The place in that layer.
     pub position: u8,
-    /// The bytes the device gave. A keyboard gives four; the others are then 0.
+    /// The bytes the device gave. A keyboard gives two or four; the others are then 0.
     pub block: buttons::Block,
 }
 
@@ -130,7 +147,8 @@ impl TryFrom<Stored> for KeyBackup {
         let whole = match family(layout) {
             Family::Razer => buttons::is_whole(layout, profile, &keys),
             Family::RongYuan => keymap::is_whole(profile, &keys),
-            Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => false,
+            Family::Via => via::is_whole(layout, profile, &keys),
+            Family::Logitech | Family::SteelSeries | Family::Corsair => false,
         };
         if !whole || written.len() > MOST {
             return Err(NotChanged::BadBackup);
@@ -160,6 +178,11 @@ impl KeyBackup {
     #[must_use]
     pub fn profile(&self) -> u8 {
         self.profile
+    }
+
+    /// Whose it is.
+    pub(super) fn layout(&self) -> Layout {
+        self.layout
     }
 
     /// The bytes of every place, in the order they were read.
@@ -271,15 +294,16 @@ pub trait KeyDialog: Send {
     fn outcome(&self) -> KeyOutcome;
 }
 
-/// Asks `model` what its keys do. `None` when its keys are not known.
+/// Asks `model`, plugged in with the USB ids `ids`, what its keys do. `None` when its keys are not known.
 #[must_use]
-pub fn read(model: &'static Model) -> Option<Box<dyn KeyDialog>> {
+pub fn read(model: &'static Model, ids: (u16, u16)) -> Option<Box<dyn KeyDialog>> {
     match model.family {
         Family::Razer => Some(Box::new(buttons::Buttons::read(model)?)),
         // How a receiver passes these questions on is not settled between the sources.
         Family::RongYuan if model.plug == Plug::Receiver => None,
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => None,
+        Family::Via => Some(Box::new(via::Keys::read(ids)?)),
+        Family::Logitech | Family::SteelSeries | Family::Corsair => None,
     }
 }
 
@@ -300,8 +324,8 @@ fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
     let fits = match model.family {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
-        Family::RongYuan => family(backup.layout) == Family::RongYuan,
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => {
+        Family::RongYuan | Family::Via => family(backup.layout) == model.family,
+        Family::Logitech | Family::SteelSeries | Family::Corsair => {
             return Err(NotChanged::Model);
         }
     };
@@ -330,7 +354,8 @@ pub fn change(
     let dialog: Box<dyn KeyDialog> = match model.family {
         Family::Razer => Box::new(buttons::Buttons::change(model, backup, position, change)?),
         Family::RongYuan => Box::new(keymap::Keys::change(model, backup, position, change)?),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => {
+        Family::Via => Box::new(via::Keys::change(backup, position, change)?),
+        Family::Logitech | Family::SteelSeries | Family::Corsair => {
             return Err(NotChanged::Model);
         }
     };
@@ -355,7 +380,8 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     Ok(match family(backup.layout) {
         Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
         Family::RongYuan => keymap::plan(&backup.keys, &current.raw),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => {
+        Family::Via => via::plan(backup.layout, &backup.keys, &current.raw),
+        Family::Logitech | Family::SteelSeries | Family::Corsair => {
             return Err(NotChanged::Model);
         }
     })
@@ -379,7 +405,8 @@ pub fn restore(
             Box::new(buttons::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
         }
         Family::RongYuan => Box::new(keymap::Keys::restore(model, backup)),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => {
+        Family::Via => Box::new(via::Keys::restore(backup).ok_or(NotChanged::Model)?),
+        Family::Logitech | Family::SteelSeries | Family::Corsair => {
             return Err(NotChanged::Model);
         }
     };

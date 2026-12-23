@@ -1,0 +1,280 @@
+//! What a VIA keyboard is sent, with the sources.
+//!
+//! QMK and the VIA app are one source: they come from the same project. A keyboard whose maker built its firmware from
+//! QMK shows what that firmware does, and a program that somebody else wrote for it is the second source when its author
+//! says what the keyboard did. PRK Firmware (Ruby), RMK (Rust) and Remap (a web page) took no code from QMK or the VIA
+//! app. More on each: "Sources for changes" in `docs/research/input/via.md`.
+
+use crate::input::guard::{Proof, Purpose, Sent};
+
+macro_rules! at {
+    ($project:literal, $commit:literal, $place:literal) => {
+        concat!(
+            "https://github.com/",
+            $project,
+            "/blob/",
+            $commit,
+            "/",
+            $place
+        )
+    };
+}
+macro_rules! qmk {
+    ($at:literal) => {
+        at!(
+            "qmk/qmk_firmware",
+            "8994cbebf5784968a835ca128e154bf2ea82a5c5",
+            $at
+        )
+    };
+}
+macro_rules! vitaly {
+    ($at:literal) => {
+        at!(
+            "bskaplou/vitaly",
+            "e851da22228fe29515d0849b2208feb8682dab02",
+            $at
+        )
+    };
+}
+macro_rules! kbd_signal {
+    ($at:literal) => {
+        at!(
+            "Sora-bluesky/kbd-signal",
+            "09a3e26f50a431a961c7d7e6714c39532960edf1",
+            $at
+        )
+    };
+}
+/// For a Keychron K3 Pro.
+macro_rules! keychron_control {
+    ($at:literal) => {
+        at!(
+            "puppe1990/keychron-control",
+            "068ecf257014710c05f244da641d97b90f11d593",
+            $at
+        )
+    };
+}
+/// For a DOIO KB03-01.
+macro_rules! doio {
+    ($at:literal) => {
+        at!(
+            "daefron-cmd/DOIO-KB03-01-editor",
+            "5d17c41880840b33db98862eda32ca86e6457018",
+            $at
+        )
+    };
+}
+/// For a Lofree Flow 2.
+macro_rules! flow2 {
+    ($at:literal) => {
+        at!(
+            "linder3hs/lofree-flow-2",
+            "ebf1283358d14427b133aa9c725f710f514d5d98",
+            $at
+        )
+    };
+}
+/// By Framework, for the keyboards of its own laptop.
+macro_rules! qmk_hid {
+    ($at:literal) => {
+        at!(
+            "FrameworkComputer/qmk_hid",
+            "621ef71153b118ca5bf81620af2e6a1e7f11786b",
+            $at
+        )
+    };
+}
+macro_rules! remap {
+    ($at:literal) => {
+        at!(
+            "remap-keys/remap",
+            "6f41d2f412e9a6144d2166bb504f620e8bb9e333",
+            $at
+        )
+    };
+}
+macro_rules! rmk {
+    ($at:literal) => {
+        at!(
+            "HaoboGu/rmk",
+            "a7f3bf408193121722dce00477af4b1034a5bd85",
+            $at
+        )
+    };
+}
+/// The part of PRK Firmware that speaks VIA.
+macro_rules! prk {
+    ($at:literal) => {
+        at!(
+            "picoruby/picoruby",
+            "3e161879fb6f03486d11b339ebf4d6ca37623d79",
+            $at
+        )
+    };
+}
+
+const fn listed(
+    command: u16,
+    name: &'static str,
+    purpose: Purpose,
+    [real, second]: [&'static str; 2],
+) -> Sent {
+    Sent {
+        command,
+        name,
+        purpose,
+        proofs: [
+            Proof {
+                url: real,
+                real: true,
+            },
+            Proof {
+                url: second,
+                real: false,
+            },
+        ],
+    }
+}
+
+const fn asks(command: u16, name: &'static str, proofs: [&'static str; 2]) -> Sent {
+    listed(command, name, Purpose::Ask, proofs)
+}
+
+const fn changes(
+    command: u16,
+    name: &'static str,
+    read_back: u16,
+    proofs: [&'static str; 2],
+) -> Sent {
+    listed(command, name, Purpose::Change { read_back }, proofs)
+}
+
+/// Every command we send: the command byte, and its first argument where that is not a place.
+///
+/// The first proof is of a real keyboard. For the first three, and the light up to version 10, the second is the
+/// firmware or client the first was written from: they are weaker, and only ask.
+pub static SENT: &[Sent] = &[
+    asks(
+        0x0100,
+        "protocol version",
+        [
+            kbd_signal!("README.md#L244-L250"),
+            qmk!("quantum/via.c#L301-L305"),
+        ],
+    ),
+    asks(
+        0x0202,
+        "layout options",
+        [
+            vitaly!("README.md#L428-L440"),
+            qmk!("quantum/via.c#L316-L322"),
+        ],
+    ),
+    asks(
+        0x1100,
+        "layer count",
+        [
+            vitaly!("README.md#L91-L99"),
+            qmk!("quantum/via.c#L451-L454"),
+        ],
+    ),
+    asks(
+        0x0400,
+        "what one key does",
+        [
+            doio!("core.py#L15-L22"),
+            prk!("mrbgems/picoruby-prk-via/mrblib/via.rb#L408-L411"),
+        ],
+    ),
+    asks(
+        0x1200,
+        "a part of the key map",
+        [
+            vitaly!("README.md#L395-L420"),
+            rmk!("rmk/src/host/via/mod.rs#L222-L236"),
+        ],
+    ),
+    // The first: keys changed with Remap on a keyboard with PRK Firmware, neither of them from QMK or VIA.
+    changes(
+        0x0500,
+        "set what one key does",
+        0x0400,
+        [
+            "https://github.com/picoruby/prk_firmware/issues/116#issuecomment-1187302191",
+            keychron_control!("src-tauri/src/protocol.rs#L79-L95"),
+        ],
+    ),
+    asks(
+        0x0803,
+        "a value of the RGB matrix (version 11 and up)",
+        [
+            kbd_signal!("kbd_signal/via.py#L96-L125"),
+            keychron_control!("src-tauri/src/protocol.rs#L126-L143"),
+        ],
+    ),
+    changes(
+        0x0703,
+        "set a value of the RGB matrix (version 11 and up)",
+        0x0803,
+        [
+            kbd_signal!("kbd_signal/via.py#L96-L125"),
+            keychron_control!("src-tauri/src/protocol.rs#L145-L172"),
+        ],
+    ),
+    changes(
+        0x0903,
+        "keep the light of the RGB matrix",
+        0x0803,
+        [
+            doio!("docs/KB03_led_findings.md#L3-L14"),
+            keychron_control!("src-tauri/src/protocol.rs#L168-L170"),
+        ],
+    ),
+    asks(
+        0x0801,
+        "a value of the backlight (version 11 and up)",
+        [
+            qmk_hid!("README.md#L111-L121"),
+            remap!("src/services/hid/Commands.ts#L152-L180"),
+        ],
+    ),
+    changes(
+        0x0701,
+        "set a value of the backlight (version 11 and up)",
+        0x0801,
+        [
+            flow2!("README.md#L23-L46"),
+            remap!("src/services/hid/Commands.ts#L189-L218"),
+        ],
+    ),
+    changes(
+        0x0901,
+        "keep the backlight",
+        0x0801,
+        [
+            flow2!("README.md#L44-L46"),
+            remap!("src/services/hid/Commands.ts#L220-L239"),
+        ],
+    ),
+    light_before_11(0x0880, "brightness of the light (up to version 10)"),
+    light_before_11(0x0881, "effect of the light (up to version 10)"),
+    light_before_11(0x0882, "speed of the light (up to version 10)"),
+    light_before_11(0x0883, "colour of the light (up to version 10)"),
+];
+
+const fn light_before_11(command: u16, name: &'static str) -> Sent {
+    asks(
+        command,
+        name,
+        [
+            kbd_signal!("README.md#L244-L250"),
+            at!(
+                "vial-kb/vial-gui",
+                "aef8222a2d0429a183b2ed692d5f9efcfd383f08",
+                "src/main/python/protocol/constants.py#L22-L25"
+            ),
+        ],
+    )
+}

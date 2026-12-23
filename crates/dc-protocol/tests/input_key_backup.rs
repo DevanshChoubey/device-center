@@ -52,3 +52,41 @@ fn a_file_that_is_not_a_whole_map_is_refused() {
         assert!(from_value::<KeyBackup>(bad).is_err());
     }
 }
+
+/// A DOIO KB03-01 with two layers of one row and five columns.
+fn via_file() -> Value {
+    let key = |i: u8| json!({ "layer": i / 5, "position": i % 5, "block": [0, i, 0, 0, 0, 0, 0] });
+    let layout = json!({
+        "vendor": 0xD010, "product": 0x0301, "version": 12, "layers": 2, "rows": 1, "cols": 5,
+    });
+    json!({
+        "layout": { "Via": layout },
+        "profile": 0,
+        "keys": (0..10).map(key).collect::<Vec<_>>(),
+        "written": [],
+    })
+}
+
+#[test]
+fn the_map_of_a_via_keyboard_is_kept_whole_or_refused() {
+    let backup: KeyBackup = from_value(via_file()).unwrap();
+    assert_eq!(to_value(&backup).unwrap(), via_file());
+    let changed = |change: fn(&mut Value)| {
+        let mut file = via_file();
+        change(&mut file);
+        file
+    };
+    for bad in [
+        changed(|f| f["layout"]["Via"]["cols"] = json!(4)),
+        changed(|f| f["layout"]["Via"]["rows"] = json!(0)),
+        changed(|f| f["layout"]["Via"]["layers"] = json!(3)),
+        changed(|f| f["profile"] = json!(1)),
+        changed(|f| f["keys"][3]["position"] = json!(4)),
+        changed(|f| f["keys"][3]["block"][2] = json!(1)),
+        changed(|f| {
+            f["keys"].as_array_mut().unwrap().pop();
+        }),
+    ] {
+        assert!(from_value::<KeyBackup>(bad).is_err());
+    }
+}
