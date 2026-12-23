@@ -1,0 +1,161 @@
+//! The models that are known, and how each is asked.
+
+use super::{BATTERY, BATTERY_CABLE, BATTERY_PLAIN, LIMIT, RATE, REPORT, SETTLE};
+use crate::input::{Channel, Family, Kind, Model, Plug};
+
+/// How an answer about the battery reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Layout {
+    /// The command, then a level of `(step - 1) * 5` percent for a step of 1 to 21, with bit 7 for charging.
+    Steps {
+        /// Whether that bit was seen on real devices connected this way.
+        charging: bool,
+    },
+    /// The command, a status, then the percent.
+    Status,
+    /// The percent, a zero, whether it charges. Nothing says which question it answers.
+    Percent,
+    /// It has none; its report rate is asked for, to see that it is there.
+    NoBattery,
+}
+
+/// How a model is asked.
+#[derive(Debug)]
+pub(super) struct Way {
+    /// The question.
+    pub ask: u8,
+    /// Whether the receiver is asked first if it reaches its device.
+    pub link: bool,
+    /// How the answer reads.
+    pub layout: Layout,
+    /// For [`Layout::Status`]: the highest status with which a level is one.
+    pub highest_status: u8,
+}
+
+const fn asked(ask: u8, layout: Layout) -> Way {
+    Way {
+        ask,
+        link: false,
+        layout,
+        highest_status: 0,
+    }
+}
+
+/// An index into [`WAYS`], kept as [`Model::variant`].
+const RECEIVER: u8 = 0;
+const CABLE: u8 = 1;
+const PLAIN: u8 = 2;
+const GEN2_RECEIVER: u8 = 3;
+const GEN2_CABLE: u8 = 4;
+const KEYBOARD: u8 = 5;
+const BASE: u8 = 6;
+const WIRED: u8 = 7;
+
+static WAYS: [Way; 8] = [
+    asked(BATTERY, Layout::Steps { charging: false }),
+    asked(BATTERY_CABLE, Layout::Steps { charging: true }),
+    asked(BATTERY_PLAIN, Layout::Percent),
+    // The status is 0 on battery, 1 while it charges, and was seen as 2 when full. Nobody says for sure, so it is
+    // not reported.
+    Way {
+        highest_status: 2,
+        ..asked(BATTERY, Layout::Status)
+    },
+    Way {
+        highest_status: 2,
+        ..asked(BATTERY_CABLE, Layout::Status)
+    },
+    // The one project that read a keyboard this way asks for the link first.
+    Way {
+        link: true,
+        ..asked(BATTERY, Layout::Steps { charging: false })
+    },
+    asked(BATTERY_CABLE, Layout::Status),
+    asked(RATE, Layout::NoBattery),
+];
+
+/// How `model` is asked.
+pub(super) fn way(model: &Model) -> &'static Way {
+    let [first, ..] = &WAYS;
+    WAYS.get(usize::from(model.variant)).unwrap_or(first)
+}
+
+const fn model(product: u16, name: &'static str, plug: Plug, variant: u8) -> Model {
+    Model {
+        vendor: 0x1038,
+        product,
+        maker: "SteelSeries",
+        name,
+        kind: Kind::Mouse,
+        plug,
+        family: Family::SteelSeries,
+        interface: 3,
+        usage: (0xFFC0, 0x0001),
+        channel: Channel::Interrupt {
+            reports: &[(0, REPORT)],
+            limit: LIMIT,
+        },
+        variant,
+        charging: variant == CABLE,
+        wait: SETTLE,
+    }
+}
+
+const fn receiver(product: u16, name: &'static str) -> Model {
+    model(product, name, Plug::Receiver, RECEIVER)
+}
+
+const fn cable(product: u16, name: &'static str) -> Model {
+    model(product, name, Plug::Cable, CABLE)
+}
+
+const fn keyboard(product: u16, name: &'static str, plug: Plug, variant: u8) -> Model {
+    Model {
+        kind: Kind::Keyboard,
+        ..model(product, name, plug, variant)
+    }
+}
+
+/// The devices and receivers that are known.
+pub static MODELS: &[Model] = &[
+    receiver(0x1838, "Aerox 3 Wireless"),
+    cable(0x183A, "Aerox 3 Wireless"),
+    receiver(0x1878, "Aerox 3 Wireless CS2 Dragon Lore Edition"),
+    cable(0x187A, "Aerox 3 Wireless CS2 Dragon Lore Edition"),
+    receiver(0x1852, "Aerox 5 Wireless"),
+    cable(0x1854, "Aerox 5 Wireless"),
+    receiver(0x185C, "Aerox 5 Wireless Destiny 2 Edition"),
+    cable(0x185E, "Aerox 5 Wireless Destiny 2 Edition"),
+    receiver(0x1860, "Aerox 5 Wireless Diablo IV Edition"),
+    cable(0x1862, "Aerox 5 Wireless Diablo IV Edition"),
+    receiver(0x1858, "Aerox 9 Wireless"),
+    cable(0x185A, "Aerox 9 Wireless"),
+    receiver(0x1874, "Aerox 9 Wireless WoW Edition"),
+    cable(0x1876, "Aerox 9 Wireless WoW Edition"),
+    receiver(0x1840, "Prime Wireless"),
+    cable(0x1842, "Prime Wireless"),
+    receiver(0x1848, "Prime Mini Wireless"),
+    cable(0x184A, "Prime Mini Wireless"),
+    model(
+        0x1890,
+        "Aerox 3 Wireless Gen 2",
+        Plug::Receiver,
+        GEN2_RECEIVER,
+    ),
+    model(0x1892, "Aerox 3 Wireless Gen 2", Plug::Cable, GEN2_CABLE),
+    model(0x1830, "Rival 3 Wireless", Plug::Receiver, PLAIN),
+    model(0x1872, "Rival 3 Wireless Gen 2", Plug::Receiver, PLAIN),
+    model(0x1870, "Rival 3 Gen 2", Plug::Cable, WIRED),
+    Model {
+        interface: 2,
+        ..model(0x1880, "Rival Pro", Plug::Receiver, BASE)
+    },
+    keyboard(0x1624, "Apex Pro Mini Wireless", Plug::Receiver, KEYBOARD),
+    keyboard(
+        0x1644,
+        "Apex Pro TKL Wireless Gen 3",
+        Plug::Receiver,
+        KEYBOARD,
+    ),
+    keyboard(0x1646, "Apex Pro TKL Wireless Gen 3", Plug::Cable, CABLE),
+];

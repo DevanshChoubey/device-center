@@ -733,49 +733,70 @@ A change is sent once. The value shown is what the device says when asked again.
 
 ## SteelSeries
 
-Vendor `1038`. Wireless mice by their own receiver: battery only, no setting is read or changed. Read 2026-12-23; nothing was tried on hardware by
-us. Research: `docs/research/input/steelseries.md`.
+Vendor `1038`. Batteries of wireless mice and keyboards; the report rate of one mouse, read and changed; the DPI stages
+of two, read only. Read 2026-12-23; nothing was tried on hardware by us. Research, with everything that stays off and
+the test that would settle it: `docs/research/input/steelseries.md`.
 
-Short names: R = flozz/rivalcfg `189ff05f` (WTFPL). G = gort818/aerox3-wireless `aa1020d4` (own captures, no
-licence). M = WilliamWinterDev/mouseforge `049f45a0` (MIT). H = HeyOkay/HaloBattery `ee15d11b` (GPL-3.0). C =
-galdorork/ratcommander-linux `28793474` (GPL-3.0).
+Short names, with where each comes from. "GG" is the maker's software and counts as one source, whoever read it.
 
-### Receivers
+| Key | Project | Origin |
+| --- | --- | --- |
+| R | flozz/rivalcfg `189ff05f` (WTFPL), its issues and pull requests | captures of GG; each owner in an issue is named |
+| G | gort818/aerox3-wireless `aa1020d4` | own captures |
+| M | WilliamWinterDev/mouseforge `049f45a0` (MIT) | battery from R; own captures of GG, which ask `92` |
+| W | mlkonrad/mousework `99d3824e`, `mousework/probe.py` | GG, described by others for a clean room; its Rival 3 Wireless was run on the mouse |
+| O | GUHPY/OpenGG `620f4b3a`, `docs/protocol.md` | own captures and tests on an Apex Pro TKL Wireless Gen 3. The scale of the level comes from R and was not compared with GG |
+| X | aw2p/APEX `1fd6a75a`, `docs/RESEARCH.md` | asks as O does; read on an Apex Pro Mini Wireless |
+| S | milescoviello/steelmc `e957348f` (MIT) | the devices' firmware and GG; run on an Aerox 9 Wireless |
+| V | Ven0m0/steelseriesgg-rs `117e08f1`, `src/devices/hid_reports.rs` | report rate command from R, its question from W; both run on a Rival 3 Gen 2 by a contributor, 2026-11-17 |
+| F | MrMati/rival_re `4f5a3e12` | the firmware of the Rival 3 Gen 2, read by hand |
+| H | HeyOkay/HaloBattery `ee15d11b`, C galdorork/ratcommander-linux `28793474`, K kboeckler/mouse-monitor `e05e7639`, Q OpenMouse-Project/mouse-protocol `da38edb5`, D joaoarebalo/Wireless-Device-Battery-Monitor-Fallen `770625bf`, L ViktorPetrov0605/ssmouse `c515a307` | battery commands from R or GG: they add real readings, not a source |
 
-| USB id | Model | Interface | Sources |
-| --- | --- | --- | --- |
-| 1838 | Aerox 3 Wireless | 3, usage FFC0:0001 | R (`devices/aerox3_wireless_wireless.py` 21-34), G (`aerox3-wireless.txt` 123-128, 151; real) |
-| 1858 | Aerox 9 Wireless | 3, usage FFC0:0001 | R (`devices/aerox9_wireless_wireless.py` 23-32), M (`docs/PROTOCOL.md` 13, 45: captures of the maker's app; real), H (`docs/protocols.md` 1535) and C (`docs/HARDWARE-RESULTS.md` 52-54) read a level on the mouse |
+### Models
 
-### Command
+All on usage FFC0:0001, interface 3; the Rival Pro on 2. R and W give every mouse of a row the same command and
+layout, so what was seen on one holds for the row. The ids are in W 313-337.
 
-Output report 0, 64 bytes: `D2`, zeros. The answer is an input report of 64 bytes.
+| USB ids (receiver, cable) | Model | Battery | Settings | Seen on the device |
+| --- | --- | --- | --- | --- |
+| 1838, 183A; 1878, 187A | Aerox 3 Wireless; CS2 Dragon Lore | yes | none | G; Q 87-88 (`d2 15`, `92 95`); D for the Dragon Lore |
+| 1852, 1854; 185C, 185E; 1860, 1862 | Aerox 5 Wireless; Destiny 2; Diablo IV | yes | none | K `battery_test.go` 29-32; an owner in S issue 102 |
+| 1858, 185A; 1874, 1876 | Aerox 9 Wireless; WoW | yes | none | M 45, H 1535, C 52-54 |
+| 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
+| 1890, 1892 | Aerox 3 Wireless Gen 2 | yes | DPI stages, read | R issue 276: ccoenen (both ids), demencia89 (1890) |
+| 1830; 1872 | Rival 3 Wireless; Gen 2 | yes | none | W and L (1830) |
+| 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, read and **changed** | V |
+| 1880 | Rival Pro | yes | DPI stages, read | R pull request 294: alexandru-g, firmware 2.14.2 |
+| 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
+| 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
-| Answer | Meaning |
-| --- | --- |
-| `D2 v` | `v` without bit 7 is a step: 1 to 21 is `(v - 1) * 5` percent. 0: no answer. Above 21: no level |
-| `40 FF ..` | the mouse is asleep, off or out of reach. It can come just before the answer |
-| other | another program's traffic: not taken |
+### Commands
 
-A silent question is asked again, three times in all. Bit 7 is "charging" by R. It was not seen through these two
-receivers, so no charging state is reported.
+Output report 0, 64 bytes, zeros after what is shown. The answer is an input report of 64 bytes. `40 FF ..` means that
+the device is asleep, off or out of reach, and can come just before the answer.
+
+| Sent | Answer | Sources |
+| --- | --- | --- |
+| `D2`, by receiver; `92`, by cable | `D2 v`, `92 v`. `v` without bit 7 is a step: 1 to 21 is `(v - 1) * 5` percent, 0 is no answer, above 21 no level. Bit 7 is charging; it is reported by cable only, where it was seen | G 151, R `aerox3_wireless_wired.py` 165-171, W 136-141, O 25 |
+| the same, Aerox 3 Gen 2 | `D2 s p`: `p` percent, `FF` not measured yet. `s` is 0 to 2; 1 was seen while charging and 2 when full, by one owner, so it is not reported | R issue 276, W 153-155 |
+| `92`, Rival Pro | `92 0 p ..`: percent of the battery in the mouse | R pull request 294, W 185-187 |
+| `AA 01` | `p 0 c`, no echo: `p` percent, `c` 0 or 1. The sources disagree on `c`, so it is not reported. Taken when two answers in a row are the same | R `rival3_wireless.py` 71-77, W 72-73 and 239 |
+| `BC` | `BC 1` the receiver reaches its device, `BC 0` not. Keyboards are asked this first: O reads no level without it | O 11, S `aerox/src/protocol.rs` 90 and 196 |
+| `AB` | `AB c`, report rate: 1, 2, 3, 4 are 1000, 500, 250, 125 Hz | V 2809-2815 (1 and 4 seen), F `AGENTS.md` 26 and `decomp.c` 3328-3333, W 121-124 |
+| `2B c` | `2B 0`, received. **Confirmed only by `AB` afterwards** | V 2728-2733 (125 and 1000 Hz, counted), F `decomp.c` 3336-3342 (takes 1 to 4), R `rival3_gen2.py` 30-44 |
+| `AD` | `AD n a`, then per stage left-right and forward-back (16 bits, low byte first) and lift | R issue 276 comment 7663164931, W 158-163 |
+| `B4` | `B4 0 n a`, then the same and landing | R pull request 294 ("read back with command or 80"; layout of the write), W 195-202 |
+
+A 0 percent without steps is not taken for a level: it is also what an empty answer says.
+
+**The changed report rate is lost when the mouse is unplugged** (V 2731). The command that would save it writes the
+mouse's memory and is not sent.
 
 ### Never sent
 
-Restore defaults (`91`, `D1`: they look like reads, and are said to wipe the settings and write the memory),
+Restore defaults (`91`, `D1`, `FD`: they look like reads, and are said to wipe the settings and write the memory),
 save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), receiver restart (`41`), firmware version
-(`90`, `D0`). The guard lets through only the one `D2` report.
-
-### Not supported
-
-- **Other ids** (the cables, Aerox 5, the CS2 and WoW editions, Prime, Aerox 3 Gen 2, Rival 3 Wireless Gen 2,
-  Rival 650): one origin. Every other project found that reads them took the command from R; some ran it on a real
-  mouse, which does not add a source.
-- **Rival 3 Wireless (1830):** the only second source says it took its commands from the maker's device description.
-- **Keyboards:** one origin.
-- **Settings and lights:** no setting of these mice can be asked for by two independent sources, so no value is
-  shown and nothing is changed. What a write without confirmation would allow is in
-  `docs/research/input/steelseries.md`.
+(`90`, `D0`). The guard lets through only the reports in the table above, byte for byte.
 
 ## Corsair
 

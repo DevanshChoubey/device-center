@@ -44,7 +44,7 @@ pub enum Family {
     RongYuan,
     /// Logitech's HID++ 2.0 ([`logitech`]).
     Logitech,
-    /// `SteelSeries` wireless mice ([`steelseries`]).
+    /// `SteelSeries` mice and keyboards ([`steelseries`]).
     SteelSeries,
     /// Corsair's Bragi protocol ([`corsair`]).
     Corsair,
@@ -203,7 +203,8 @@ pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
         Family::Via => false,
-        Family::RongYuan | Family::Logitech | Family::SteelSeries | Family::Corsair => true,
+        Family::SteelSeries => steelseries::has_battery(model),
+        Family::RongYuan | Family::Logitech | Family::Corsair => true,
     }
 }
 
