@@ -172,8 +172,14 @@ fn every_state_says_what_the_mock_says() {
             ],
             "bat-os" => vec![
                 "2 connected",
-                "! Only headphones and earbuds are listed. The batteries of other wireless \
-                 devices are not available on this system yet, only on Linux.",
+                if cfg!(windows) {
+                    "! Not every wireless device is listed. The system's own list of batteries is not \
+                     read on this system yet, only on Linux. Some mice, keyboards and gaming headsets \
+                     on USB are read directly."
+                } else {
+                    "! Only headphones and earbuds are listed. The batteries of other wireless \
+                     devices are not available on this system yet, only on Linux."
+                },
                 OWN,
                 CANS,
                 BUDS,

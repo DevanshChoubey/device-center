@@ -225,6 +225,12 @@ fn service_note(status: SystemStatus) -> Option<ServiceNote> {
             "The batteries of other wireless devices are not current.",
             "The system's battery service (UPower) did not answer.",
         ),
+        SystemStatus::NotOnThisSystem if cfg!(windows) => (
+            false,
+            "Not every wireless device is listed.",
+            "The system's own list of batteries is not read on this system yet, only on Linux. Some \
+             mice, keyboards and gaming headsets on USB are read directly.",
+        ),
         SystemStatus::NotOnThisSystem => (
             false,
             "Only headphones and earbuds are listed.",

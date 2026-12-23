@@ -2,7 +2,7 @@
 //!
 //! [`InputDevices`] runs one background thread that finds the listed ones and asks each for its battery from
 //! time to time. A device is open only while it is asked. Nothing is ever changed, and what is typed or moved
-//! is never read. Linux only for now: elsewhere [`InputDevices::start`] says that it is not supported.
+//! is never read. On Linux and Windows for now: elsewhere [`InputDevices::start`] says that it is not supported.
 //!
 //! Which models: `docs/input-id-audit.md`.
 
@@ -41,6 +41,12 @@ const SLICE: Duration = Duration::from_millis(100);
 const REQUESTS: usize = 16;
 
 /// What to do when the system does not let this user open a device.
+#[cfg(windows)]
+pub const NO_ACCESS: &str = "Windows does not let Device Center ask this device for its battery. \
+                             Unplug it or its receiver and plug it in again. If that does not \
+                             help, close the maker's own program: it may keep the device for itself";
+/// What to do when the system does not let this user open a device.
+#[cfg(not(windows))]
 pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device for its battery. \
                              Unplug it or its receiver and plug it in again. If that does not \
                              help, install the rule file that comes with Device Center, \
@@ -265,7 +271,7 @@ impl std::fmt::Debug for InputDevices {
 
 fn system() -> Result<Box<dyn InputBus>, ApiError> {
     system_input().map_err(|_| ApiError::NotSupported {
-        reason: "the batteries of mice and keyboards on USB are only read on Linux for now",
+        reason: "the batteries of mice and keyboards on USB are only read on Linux and Windows for now",
     })
 }
 
@@ -274,7 +280,7 @@ impl InputDevices {
     /// `repaint` is called on every change.
     ///
     /// # Errors
-    /// [`ApiError::NotSupported`] on Windows and macOS, [`ApiError::Startup`] when the thread cannot start.
+    /// [`ApiError::NotSupported`] on macOS, [`ApiError::Startup`] when the thread cannot start.
     pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
         Self::on(system()?, key, clock, repaint, true)
     }
