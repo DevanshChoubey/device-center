@@ -114,6 +114,8 @@ as `MonsGeek or Akko keyboard`.
 | Plugged in, no usable answer | `not-connected` | `stale` with the level from before, else the error `no-reply` |
 | The system does not let this user open it | `connected` | `unsupported`, with what to do as `reason` |
 
+A device that is plugged in by its cable and whose receiver is plugged in too is listed once, by the one that reaches it.
+
 A device is asked every 5 minutes, or every minute while it is asleep.
 
 The system's own list may have the same mouse or keyboard. It does not say which USB device an entry is, so an entry is

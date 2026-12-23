@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
 };
-use dc_protocol::input::{self, Found, Presence};
+use dc_protocol::input::{self, Found, Plug, Presence};
 use dc_transport::input::{HidError, InputBus, Interface, system_input};
 
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -46,13 +46,20 @@ pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device fo
 /// by its kind and name, and only when there is exactly one of each. Otherwise both are listed: one device
 /// twice is better than another device left out.
 ///
+/// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
+///
 /// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
 #[must_use]
 pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peripheral> {
+    let inputs: Vec<InputSnapshot> = inputs
+        .iter()
+        .filter(|i| !inputs.iter().any(|o| other_way(i, o)))
+        .cloned()
+        .collect();
     let mut ours = Vec::new();
-    for input in inputs {
-        match only_twin(inputs, input, &others) {
+    for input in &inputs {
+        match only_twin(&inputs, input, &others) {
             Some(at) if others.get(at).is_some_and(|o| system_knows_more(input, o)) => continue,
             Some(at) => {
                 others.remove(at);
@@ -64,6 +71,17 @@ pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peri
     others.extend(ours);
     others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
     others
+}
+
+/// Whether `other` is the same model by its other way, cable or receiver, and says more than `input`: a mouse that
+/// charges on its cable is away for its receiver, and a cable that was pulled out leaves the receiver.
+fn other_way(input: &InputSnapshot, other: &InputSnapshot) -> bool {
+    let gone = |i: &InputSnapshot| i.state == InputState::Unplugged;
+    input.by_cable != other.by_cable
+        && same_device(&input.peripheral, &other.peripheral)
+        && ((input.state != InputState::On && other.state == InputState::On)
+            || (gone(input) && !gone(other))
+            || (gone(input) && gone(other) && input.by_cable))
 }
 
 /// Where in `others` the system's entry for `input` is, when that is certain enough ([`beside`]).
@@ -155,6 +173,8 @@ pub struct InputSnapshot {
     pub peripheral: Peripheral,
     /// Where it stands.
     pub state: InputState,
+    /// Whether this is its cable; its receiver otherwise.
+    pub by_cable: bool,
 }
 
 enum Order {
@@ -530,6 +550,7 @@ impl Known {
                     }],
                 },
                 state: InputState::NotReadYet,
+                by_cable: interface.model.plug == Plug::Cable,
             }
         })
     }

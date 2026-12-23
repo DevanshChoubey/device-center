@@ -285,3 +285,35 @@ fn what_a_receiver_carries_takes_the_place_of_what_stood_for_it() {
         assert!(mouse_of(&service).peripheral.has_current_value());
     }
 }
+
+#[test]
+fn a_mouse_on_its_cable_and_its_receiver_is_listed_once() {
+    // While it charges by cable, its receiver says that it is away.
+    let cable = format!("device 1532 00aa\n{LEVEL}{AT_85}{CHARGE}{CHARGING}");
+    let away = format!("device 1532 00ab\n{LEVEL}{ASLEEP}{LEVEL}{ASLEEP}");
+    let bus = RecordedInput::parse(&format!("{cable}{away}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    let one = |service: &InputDevices| {
+        let mut all = beside(&service.snapshots(), Vec::new());
+        assert_eq!(all.len(), 1, "{all:?}");
+        all.remove(0)
+    };
+    assert!(one(&service).has_current_value());
+    // The cable is pulled: the receiver's entry is the one that stays.
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    let receiver = service.snapshots().into_iter().find(|s| !s.by_cable);
+    assert_eq!(one(&service).id, receiver.unwrap().peripheral.id);
+}
+
+#[test]
+fn two_mice_of_one_model_are_both_listed() {
+    let on = format!("device 1532 00ab\n{LEVEL}{AT_85}{CHARGE}{CHARGING}");
+    let away = format!("device 1532 00ab\n{LEVEL}{ASLEEP}{LEVEL}{ASLEEP}");
+    let bus = RecordedInput::parse(&format!("{on}{away}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(beside(&service.snapshots(), Vec::new()).len(), 2);
+}
