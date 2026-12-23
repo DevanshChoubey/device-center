@@ -5,6 +5,7 @@
 #   LICENSE, LICENSING.md, NOTICE           our licence and the upstream notices
 #   README.md, CHANGELOG.md
 #   60-device-center-headsets.rules         Linux: access to the listed headset dongles
+#   60-device-center-input.rules            Linux: access to the listed mice and keyboards
 #   licenses/Inter-OFL-1.1.txt              licence of the embedded Inter font
 #   SOURCE                                  where the corresponding source is (AGPL-3.0 section 6)
 #   licenses/Apache-2.0.txt                 verbatim Apache-2.0 text, for crates without their own
@@ -94,7 +95,8 @@ done
 case "$target" in
   *-linux-*)
     # For whoever installs from the archive; the .deb installs it itself.
-    install -m 0644 "$root/packaging/linux/60-device-center-headsets.rules" "$dir/" ;;
+    install -m 0644 "$root/packaging/linux/60-device-center-headsets.rules" \
+      "$root/packaging/linux/60-device-center-input.rules" "$dir/" ;;
 esac
 for entry in "${third_party_licences[@]}"; do
   install -m 0644 "$root/${entry%%:*}" "$dir/${entry##*:}"
