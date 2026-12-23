@@ -422,7 +422,7 @@ pub(crate) fn other_name(p: &Peripheral) -> String {
 
 fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     let several = p.batteries.len() > 1;
-    let mut charges: Vec<ChargeView> = p
+    let charges: Vec<ChargeView> = p
         .batteries
         .iter()
         .map(|b| match &b.reading {
@@ -441,10 +441,7 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     }
     let (state, place) = other_standing(p, &charges, now);
     bits.extend(state);
-    if charges.is_empty() {
-        charges.push(unknown_charge(None, NOT_REPORTED));
-        bits.push("no battery reported".to_owned());
-    }
+
     BatteryRow {
         id: p.id,
         page: match p.source {

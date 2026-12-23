@@ -5,7 +5,7 @@ settings it reads and changes. Every command has two independent sources, one of
 see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
 device. Facts only: no code was taken from any source.
 
-What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`), its models and its
+What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`, `65`), its models and its
 sources, is in `docs/research/input/remapping.md`.
 
 ## Rules for an entry
@@ -500,7 +500,8 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
 The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). It is an RY5088 board (chip AT32F405) of the new set. The owner of
 a 4211 with firmware 5.01 wrote a driver for it and tried it there (D), so 4211 and 4212 can be changed; see "Settings". The others
-with this id are read only.
+with this id are read only. What its keys do and how far they are pressed is changed on 4211 alone
+(`docs/research/input/remapping.md`).
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 
@@ -892,6 +893,60 @@ reads above.
 - **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.
+
+## Corsair wired mice without a battery ("NXP")
+
+Vendor `1B1C`. Settings of two older wired mice; they change without a mode switch. Added 2026-12-23; nothing was
+tried on hardware by us.
+
+Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). P =
+OpenMouse-Project/mouse-protocol `da38edb5` (AGPL-3.0): its command bytes come from K, so it is not counted as a
+second source for them; it is the record of a real device. Z = z64me/harpoon-rgb-mouse `927c914` (`src/harpoon.c`
+118-163), a separate tool that writes `07 13 02`, `07 13 Dn` and `07 13 05` to a Harpoon RGB with no mode switch.
+
+| USB id | Model | Firmware read | Interface | Sources |
+| --- | --- | --- | --- | --- |
+| 1B5D | Ironclaw RGB | 3.24 | 1, usage FFC2:0004 | K, O (`src/devices/ironclaw`), P (`captures/corsair-ironclaw-rgb/README.md`; real, on Linux, no maker's software) |
+| 1B5C | Nightsword RGB | 3.41 | 1, usage FFC2:0004 | K, O (`src/devices/nightswordrgb`), P (`captures/corsair-nightsword/PROTOCOL.md`; real, with the maker's software running) |
+
+### Commands
+
+Feature reports of 64 bytes. `0E ..` reads and is answered with its first four bytes; `07 ..` writes and is not
+answered. Byte 3 is 0: the settings in use.
+
+| Sent | Does | Sources |
+| --- | --- | --- |
+| `0E 01 00` | firmware, ids, milliseconds between reports | K (`nxp_proto.h` 11), P (real) |
+| `0E 13 02 00`, `05`, `D1`-`D5` | stage in use, stages on, a stage (DPI high byte first, colour) | K (`dpi.c` 253-256, 280), P (real) |
+| `07 13 02 00 n` | use stage `n` | K (`dpi.c` 164), O (`ironclaw.go` `toggleDPI`), P (real) |
+| `07 13 05 00 mask` | switch stages on and off (Ironclaw only) | K (`dpi.c` 200), P (real); the maker's software sends it to a Scimitar RGB (hex-dump/perihub `docs/protocols/corsair-legacy-mouse.md`) |
+| `07 13 Dn 00 f xl xh yl yh r g b` | a stage: DPI low byte first, `f` 1 when X and Y differ | K (`dpi.c` 177-195), O (`nightswordrgb.go` `updateMouseDPI`), P (real) |
+
+**What can be changed:** the DPI stages and which one is used. The Ironclaw takes 1 to 3 stages; the Nightsword keeps
+the number it has. Stage 0 (the button held to aim) and each stage's colour are left as they are. A change is lost
+when the mouse is unplugged. The report rate is shown and not changed.
+
+**Another firmware:** only the report rate is shown, because the byte order of a stage was seen on these two
+firmwares only.
+
+### Never sent
+
+Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, light and key modes (`07 04`, `07 05`,
+`07 40`), stored profiles (byte 3 = 1, `07 15`, `07 16`, `07 17`, `7F`), report rate (`07 0A`), light colours
+(`07 22`).
+
+## Corsair: what stays read only or off
+
+| What | Missing | The smallest test an owner could run |
+| --- | --- | --- |
+| Settings of Bragi devices (receivers 1B7F, 1BA6, 1B62) | a write that a device takes in hardware mode. The one record says it is refused (status 3) | with no Corsair software running, send `09 01 02 00 2C 01` (brightness 30 percent) and note the status byte of the answer. 0 means hardware mode takes it |
+| Report rate of the NXP mice | a real record of `07 0A` | on an Ironclaw RGB, send `07 0A 00 00 02`, wait for it to come back, read `0E 01 00`: byte 16 is 2 |
+| Lights | every source takes them over first (`07 05 02`, or software mode) | none: a mode switch is not sent |
+| M65 RGB Elite, Glaive and other NXP mice | the firmware version and reply format of a real one, over feature reports on interface 1 | send `0E 01 00` and `0E 13 02 00` as feature reports and post both answers with the DPI the mouse was set to |
+| Scimitar RGB | on firmware 3.04 it answers on the interface that carries the pointer, which is not opened | none |
+| Harpoon RGB (1B3C, wired) | the writes are shown (Z), and its answers come on the pointer's interface, so nothing can be read back | none while that interface is not opened |
+| Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
+| Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 
 ## VIA (QMK keyboards)
 

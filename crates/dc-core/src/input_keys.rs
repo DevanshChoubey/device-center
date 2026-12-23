@@ -248,6 +248,15 @@ pub struct KeyDepth {
     pub rapid: bool,
 }
 
+/// A change of how far one magnetic key is pressed when it counts as pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DepthChange {
+    /// This depth.
+    To(PressDepth),
+    /// Back to what it was in the backup.
+    Original,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

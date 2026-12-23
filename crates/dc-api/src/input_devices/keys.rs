@@ -170,6 +170,10 @@ fn not_changed(why: NotChanged) -> ApiError {
         NotChanged::BadBackup => refused(UNREADABLE),
         NotChanged::LeftClick => refused("no button would be left for the left click"),
         NotChanged::NoWayBack => refused("what this key does could not be put back later"),
+        NotChanged::OtherPlaces => {
+            refused("the keys of this keyboard are not where they are expected")
+        }
+        NotChanged::Depth => ApiError::InvalidValue { what: "depth" },
         NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
         NotChanged::TooOften => refused(
             "the memory of the device was written to a moment ago, or too often today; try again \

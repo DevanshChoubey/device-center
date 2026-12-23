@@ -63,7 +63,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     no(0x31, "screen firmware transfer", "writes firmware"),
     no(0x2C, "erase the screen memory", "erases stored pictures"),
     no(0x50, "write the model number", "changes what the board is"),
-    no(0x65, "set key actuation", "changes the device"),
     no(0x7A, "pairing control", "can break the pairing"),
     no(
         0x7F,

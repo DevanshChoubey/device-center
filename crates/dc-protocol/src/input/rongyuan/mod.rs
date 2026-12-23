@@ -280,6 +280,23 @@ pub static SENT: &[Sent] = &[
             },
         ],
     },
+    Sent {
+        command: magnetic::SET as u16,
+        name: "set how far one key is pressed (newer boards)",
+        purpose: Purpose::Change {
+            read_back: magnetic::TABLE as u16,
+        },
+        proofs: [
+            Proof {
+                url: openfun60!("docs/PROTOCOL.md?plain=1#L70-L74"),
+                real: true,
+            },
+            Proof {
+                url: "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/ui/PROTOCOLLO.md?plain=1#L95-L104",
+                real: true,
+            },
+        ],
+    },
 ];
 
 /// What the receiver says of one of its two places.

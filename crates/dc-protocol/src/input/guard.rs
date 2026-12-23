@@ -110,6 +110,7 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Logitech => logitech::SENT,
         Family::SteelSeries => steelseries::SENT,
         Family::Corsair => corsair::SENT,
+        Family::CorsairNxp => corsair::nxp::SENT,
         Family::Via => via::SENT,
     }
 }
@@ -123,6 +124,7 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Logitech => logitech::NEVER_SENT,
         Family::SteelSeries => steelseries::NEVER_SENT,
         Family::Corsair => corsair::NEVER_SENT,
+        Family::CorsairNxp => corsair::nxp::NEVER_SENT,
         Family::Via => via::NEVER_SENT,
     }
 }
@@ -136,6 +138,7 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
         Family::Logitech => logitech::command_of(bytes),
         Family::SteelSeries => steelseries::command_of(bytes),
         Family::Corsair => corsair::command_of(bytes),
+        Family::CorsairNxp => corsair::nxp::command_of(bytes),
         Family::Via => via::command_of(bytes),
     };
     command.is_some_and(|c| {
@@ -148,12 +151,13 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    const FAMILIES: [Family; 6] = [
+    const FAMILIES: [Family; 7] = [
         Family::Razer,
         Family::RongYuan,
         Family::Logitech,
         Family::SteelSeries,
         Family::Corsair,
+        Family::CorsairNxp,
         Family::Via,
     ];
 

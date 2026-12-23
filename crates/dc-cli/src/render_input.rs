@@ -3,8 +3,9 @@
 use std::fmt::Write as _;
 
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, Light, LightEffect, Limits, Offer,
-    SleepTimer, effect_word, wheel_word, zone_word,
+    Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyMap,
+    KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, SleepTimer, effect_word,
+    key_action_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -242,4 +243,79 @@ fn steps(field: InputField, step: u16) -> String {
         step if field == InputField::Profile => format!(", in steps of {step}"),
         step => format!(", in steps of {}", number(field, step)),
     }
+}
+
+/// What a key does, in the word that asks for it, or in brackets when nobody can.
+fn does(offer: &KeyOffer, map: &KeyMap) -> String {
+    map.action(offer.position).map_or_else(
+        || "—".to_owned(),
+        |action| {
+            let word = key_action_word(action);
+            match action {
+                KeyAction::Other(_) => format!("({word})"),
+                KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Off => {
+                    word
+                }
+            }
+        },
+    )
+}
+
+/// The lines about the keys: how current they are, then one for each.
+pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
+    let copy = if keys.has_backup {
+        "there is a copy to put back"
+    } else {
+        "never changed from here"
+    };
+    let mut lines = vec![render::value_line(
+        "Keys",
+        &render::reading(&keys.map, |_| copy.to_owned()),
+    )];
+    let Some(map) = keys.map.value() else {
+        return lines;
+    };
+    for offer in &keys.offers {
+        let mut text = does(offer, map);
+        if let Some(depth) = keys.depths.iter().find(|d| d.position == offer.position) {
+            let (whole, rest) = (
+                depth.press.0.checked_div(100).unwrap_or(0),
+                depth.press.0.checked_rem(100).unwrap_or(0),
+            );
+            let _ = write!(text, ", at {whole}.{rest:02} mm");
+        }
+        if let Some(why) = &offer.read_only {
+            let _ = write!(text, "  (read only: {why})");
+        }
+        lines.push(render::value_line(&offer.name, &text));
+    }
+    lines
+}
+
+/// After a change of the keys the device did not confirm.
+pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
+    let start = "Not confirmed by the device.";
+    let keys = s.keys.as_ref();
+    let differing = keys.and_then(|k| match &k.change {
+        Some(KeyWrite::NotConfirmed { differing, .. }) if !differing.is_empty() => {
+            Some((k, differing))
+        }
+        Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
+    });
+    let Some((keys, differing)) = differing else {
+        return format!("{start} What its keys do now is not known; see `dcx input keys`.");
+    };
+    let told: Vec<String> = keys
+        .offers
+        .iter()
+        .filter(|o| differing.contains(&o.position))
+        .map(|o| {
+            let now = keys
+                .map
+                .value()
+                .map_or_else(|| "—".to_owned(), |m| does(o, m));
+            format!("{} does {now}", o.name)
+        })
+        .collect();
+    format!("{start} {}.", told.join("; "))
 }
