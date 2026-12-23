@@ -7,15 +7,32 @@ use dc_core::input::{
 };
 use proptest::prelude::*;
 
+use super::offers::Polling;
 use super::settings::{self as wire, Command, command_of as setting_command_of};
 use super::*;
+use crate::input::find;
 use crate::input::settings::{Dialog, Settings, change, read as read_settings};
-use crate::input::{find, models};
 
-const V3_PRO: u16 = 0x00AB;
+pub(super) const V3_PRO: u16 = 0x00AB;
 
-fn model(product: u16) -> &'static Model {
+pub(super) fn model(product: u16) -> &'static Model {
     find(VENDOR, product).unwrap()
+}
+
+/// The commands that set `setting` on a mouse with the classic polling rates.
+fn set_on(setting: &InputSetting, first: u8) -> Option<Vec<Command>> {
+    wire::set(Polling::Classic, setting, first)
+}
+
+/// The same, for a setting that takes one command.
+fn one(setting: &InputSetting) -> Command {
+    let mut all = set_on(setting, 1).unwrap();
+    assert_eq!(all.len(), 1);
+    all.remove(0)
+}
+
+fn heard(field: InputField, answer: &[u8]) -> Result<InputSetting, ReadError> {
+    wire::value(Polling::Classic, field, answer)
 }
 
 fn answer_to(command: &Command, status: u8, arguments: &[u8]) -> Vec<u8> {
@@ -28,7 +45,7 @@ fn answer_to(command: &Command, status: u8, arguments: &[u8]) -> Vec<u8> {
 
 /// How the made-up mouse behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mood {
+pub(super) enum Mood {
     Well,
     /// Its receiver answers for it.
     Asleep,
@@ -43,20 +60,20 @@ enum Mood {
 }
 
 /// A made-up mouse. What it says is synthetic; the layouts are those of the audit.
-struct Mouse {
+pub(super) struct Mouse {
     mood: Mood,
     /// The profile it uses.
     used: u8,
     /// The arguments of the answer to each question, by command, profile and light.
-    says: BTreeMap<(u16, u8, u8), Vec<u8>>,
+    pub(super) says: BTreeMap<(u16, u8, u8), Vec<u8>>,
     old: Option<((u16, u8, u8), Vec<u8>)>,
     /// The commands it got.
-    got: Vec<u16>,
+    pub(super) got: Vec<u16>,
 }
 
 fn key(id: u16, a: &[u8]) -> (u16, u8, u8) {
     let profile = match id {
-        wire::POLLING | wire::SLEEP | wire::PROFILE => 0,
+        wire::POLLING | wire::HIGH_POLLING | wire::SLEEP | wire::PROFILE => 0,
         _ => a[0],
     };
     let led = match id {
@@ -77,19 +94,21 @@ fn table(profile: u8, active: u8, first: u8, values: &[u16]) -> Vec<u8> {
 }
 
 impl Mouse {
-    fn new(mood: Mood, used: u8) -> Self {
+    pub(super) fn new(mood: Mood, used: u8) -> Self {
         let mut says = BTreeMap::new();
         says.insert((wire::POLLING, 0, 0), vec![1]);
+        says.insert((wire::HIGH_POLLING, 0, 0), vec![0, 8]);
         says.insert((wire::SLEEP, 0, 0), vec![0x01, 0x2C]);
         for profile in 0..=5 {
             let mut put = |id, led, a: Vec<u8>| says.insert((id, profile, led), a);
             put(wire::DPI, 0, vec![profile, 0x06, 0x40, 0x06, 0x40]);
             let values = [400, 800, 1600, 3200, 6400];
             put(wire::STAGES, 0, table(profile, 3, 1, &values));
+            put(wire::PROFILE_POLLING, 0, vec![profile, 1]);
             put(wire::WHEEL, 0, vec![profile, 0]);
             put(wire::ACCELERATION, 0, vec![profile, 0]);
             put(wire::SMART_REEL, 0, vec![profile, 1]);
-            for led in [1, 4, 0x0A] {
+            for led in [1, 4, 5, 0x0A] {
                 put(wire::BRIGHTNESS, led, vec![profile, led, 84]);
                 put(wire::LIGHT, led, vec![0, led, 3]);
             }
@@ -123,7 +142,16 @@ impl Mouse {
         }
     }
 
-    fn reply(&mut self, frame: &[u8]) -> Vec<u8> {
+    /// Its answer, with the transaction id of the question.
+    pub(super) fn reply(&mut self, frame: &[u8]) -> Vec<u8> {
+        let mut said = self.say(frame);
+        if let Some(id) = said.get_mut(TRANSACTION) {
+            *id = frame[TRANSACTION];
+        }
+        said
+    }
+
+    fn say(&mut self, frame: &[u8]) -> Vec<u8> {
         let id = u16::from_be_bytes([frame[CLASS], frame[ID]]);
         let a = frame[ARGUMENTS].to_vec();
         self.got.push(id);
@@ -166,16 +194,16 @@ fn talk(mut dialog: Box<dyn Dialog>, mouse: &mut Mouse) -> Settings {
     panic!("the dialog does not end");
 }
 
-fn read_from(product: u16, mouse: &mut Mouse) -> Settings {
+pub(super) fn read_from(product: u16, mouse: &mut Mouse) -> Settings {
     talk(read_settings(model(product), 0).unwrap(), mouse)
 }
 
-fn known(product: u16) -> Settings {
+pub(super) fn known(product: u16) -> Settings {
     read_from(product, &mut Mouse::new(Mood::Well, 1))
 }
 
 /// Changes a setting; the value the mouse then says, and its offer.
-fn set(
+pub(super) fn set(
     product: u16,
     setting: &InputSetting,
     mouse: &mut Mouse,
@@ -188,7 +216,7 @@ fn set(
     (value, said.offers.remove(0))
 }
 
-fn light(effect: LightEffect, colour: Option<Colour>) -> Light {
+pub(super) fn light(effect: LightEffect, colour: Option<Colour>) -> Light {
     Light {
         effect,
         colour,
@@ -286,7 +314,7 @@ fn nothing_is_written_to_a_profile_the_mouse_does_not_use() {
         let mut mouse = Mouse::new(Mood::Well, 3);
         let (value, offer) = set(V3_PRO, &setting, &mut mouse);
         let wrote = mouse.got.iter().any(|id| id & 0x80 == 0);
-        if offers::per_profile(setting.field()) {
+        if has::of(V3_PRO).unwrap().per_profile(setting.field()) {
             assert!(!wrote, "{setting:?}");
             assert_ne!(value.unwrap(), setting);
             assert!(offer.read_only.unwrap().contains("profile 3"));
@@ -304,7 +332,7 @@ fn with_another_profile_in_use_its_values_are_read_and_only_shown() {
     let free = Ok(InputSetting::Wheel(WheelMode::Free));
     assert!(said.values.contains(&(InputField::Wheel, free)));
     for offer in said.offers {
-        let per_profile = offers::per_profile(offer.field);
+        let per_profile = has::of(V3_PRO).unwrap().per_profile(offer.field);
         assert_eq!(offer.read_only.is_some(), per_profile, "{:?}", offer.field);
     }
 }
@@ -444,7 +472,7 @@ fn the_reports_are_the_ones_a_real_mouse_took() {
     ];
     for (setting, id, length, arguments) in cases {
         let expected = Command::new(id, length, arguments.to_vec());
-        assert_eq!(wire::set(&setting, 1), Some(expected));
+        assert_eq!(one(&setting), expected);
     }
 }
 
@@ -454,8 +482,8 @@ fn the_reports_are_the_ones_a_real_mouse_took() {
 fn stages_are_written_with_the_numbers_the_mouse_gave_them() {
     let real = table(1, 2, 1, &[400, 800, 1600, 3200, 6400]);
     let setting = stages(&[400, 800, 1600, 3200, 6400], 1);
-    assert_eq!(wire::set(&setting, 1).unwrap().arguments, real);
-    assert_eq!(wire::value(InputField::DpiStages, &real), Ok(setting));
+    assert_eq!(one(&setting).arguments, real);
+    assert_eq!(heard(InputField::DpiStages, &real), Ok(setting));
 
     // Synthetic: a mouse that counts from 0.
     let mut mouse = Mouse::new(Mood::Well, 1);
@@ -489,11 +517,11 @@ fn real_answers_are_understood() {
     let mut whole = vec![0x02, 0x1F, 0, 0, 0, 0x02, 0x07, 0x83, 0x01, 0x2C];
     whole.resize(88, 0);
     whole.extend([0xAB, 0]);
-    let ask = wire::ask(InputField::SleepAfter, 0).unwrap();
+    let ask = wire::ask(Polling::Classic, InputField::SleepAfter, 0).unwrap();
     let Answer::Said(said) = read(&whole, 0x1F, &ask) else {
         panic!("not taken");
     };
-    let sleep = wire::value(InputField::SleepAfter, &said);
+    let sleep = heard(InputField::SleepAfter, &said);
     assert_eq!(sleep, Ok(InputSetting::SleepAfter(300)));
 
     let spectrum = [0, 0x0A, 3, 1, 0x28, 1, 0, 255, 0, 0, 255, 0];
@@ -523,18 +551,18 @@ fn an_effect_that_cannot_be_told_in_full_is_an_error() {
 #[test]
 fn brightness_is_in_whole_percent() {
     let zone = LightZone::Logo;
-    let sent = wire::set(&InputSetting::Brightness(zone, 33), 1).unwrap();
+    let sent = one(&InputSetting::Brightness(zone, 33));
     assert_eq!(sent.arguments, [1, 4, 84]);
     assert_eq!(lighting::percent(84), 33);
     for percent in 0..=100 {
-        let sent = wire::set(&InputSetting::Brightness(zone, percent), 1).unwrap();
+        let sent = one(&InputSetting::Brightness(zone, percent));
         assert_eq!(lighting::percent(sent.arguments[2]), percent);
     }
     assert_eq!(lighting::percent(1), 1, "a light that is on is not at 0");
-    assert_eq!(wire::set(&InputSetting::Brightness(zone, 101), 1), None);
+    assert_eq!(set_on(&InputSetting::Brightness(zone, 101), 1), None);
 }
 
-fn refused(id: u16, length: u8, arguments: &[u8]) {
+pub(super) fn refused(id: u16, length: u8, arguments: &[u8]) {
     let command = Command::new(id, length, arguments.to_vec());
     let bytes = report(0x1F, &command);
     assert!(Frame::new(Family::Razer, bytes).is_err(), "{command:?}");
@@ -575,7 +603,7 @@ fn a_value_outside_its_limits_never_becomes_a_frame() {
         refused(id, 3, &[1, 1]);
     }
     // Lights that do not exist, effects that are not offered, a brightness between two percentages.
-    for led in [0, 2, 5, 0x0F] {
+    for led in [0, 2, 0x0F, 0x10] {
         refused(0x0F04, 3, &[1, led, 255]);
         refused(0x0F84, 3, &[1, led]);
         refused(0x0F02, 6, &[1, led, 3]);
@@ -635,31 +663,6 @@ fn a_change_the_model_does_not_take_is_not_started() {
     assert!(change(model(V3_PRO), 0, &seen, &high).is_none());
 }
 
-#[test]
-fn only_models_with_evidence_offer_something() {
-    let with: Vec<u16> = models()
-        .filter(|m| read_settings(m, 0).is_some())
-        .map(|m| m.product)
-        .collect();
-    let expected = [
-        0x00A8, 0x00AA, 0x00AB, 0x00B4, 0x00B9, 0x00CC, 0x00CD, 0x00D3, 0x00D4, 0x00E7, 0x00E8,
-        0x00EA,
-    ];
-    assert_eq!(with, expected);
-    for product in expected {
-        assert_eq!(model(product).variant, 0x1F, "{product:04X}");
-        let said = known(product);
-        assert_eq!(said.offers.len(), said.values.len(), "{product:04X}");
-        assert!(said.values.iter().all(|v| v.1.is_ok()), "{product:04X}");
-        for ((_, value), offer) in said.values.iter().zip(&said.offers) {
-            let value = value.as_ref().unwrap();
-            assert_eq!(value.field(), offer.field);
-            let started = change(model(product), 0, &said, value).is_some();
-            assert_eq!(started, offer.takes(value), "{product:04X} {value:?}");
-        }
-    }
-}
-
 fn any_setting() -> impl Strategy<Value = InputSetting> {
     let dpi = || (any::<u16>(), any::<u16>()).prop_map(|(x, y)| Dpi { x, y });
     let zone = || {
@@ -705,21 +708,21 @@ fn any_setting() -> impl Strategy<Value = InputSetting> {
 proptest! {
     #[test]
     fn what_is_built_passes_the_guard_and_reads_back(setting in any_setting(), first in 0..3_u8) {
-        if let Some(command) = wire::set(&setting, first) {
+        for command in set_on(&setting, first).unwrap_or_default() {
             let bytes = report(0x1F, &command);
             prop_assert!(Frame::new(Family::Razer, bytes).is_ok());
             let mut said = command.arguments;
             said.resize(80, 0);
-            prop_assert_eq!(wire::value(setting.field(), &said), Ok(setting));
+            prop_assert_eq!(heard(setting.field(), &said), Ok(setting.clone()));
         }
     }
 
     #[test]
     fn no_answer_breaks_a_parser(answer in prop::collection::vec(any::<u8>(), 0..100)) {
-        let has = offers::of(V3_PRO).unwrap();
+        let has = has::of(V3_PRO).unwrap();
         for field in has.fields() {
-            let _ = wire::value(field, &answer);
-            let ask = wire::ask(field, 1).unwrap();
+            let _ = heard(field, &answer);
+            let ask = wire::ask(Polling::Classic, field, 1).unwrap();
             let _ = read(&answer, 0x1F, &ask);
         }
         let _ = wire::profile(&answer);
@@ -730,7 +733,7 @@ proptest! {
     fn one_changed_byte_of_a_change_is_refused_or_is_another_change(
         setting in any_setting(), at in 0..REPORT, to in any::<u8>()
     ) {
-        if let Some(command) = wire::set(&setting, 1) {
+        for command in set_on(&setting, 1).unwrap_or_default() {
             let mut bytes = report(0x1F, &command);
             bytes[at] = to;
             // Without a new checksum nothing but the transaction id may differ.

@@ -441,3 +441,26 @@ fn a_cable_that_does_not_say_whether_it_charges_warns_of_nothing() {
     assert!(shown[0].has_current_value());
     assert_eq!(for_alerts(&inputs, shown), Vec::new());
 }
+
+// Synthetic bytes, in the layout of `docs/input-id-audit.md`, "Razer settings": a mouse without a battery is asked
+// for its resolution, only to hear whether it is there.
+#[test]
+fn a_mouse_without_a_battery_is_listed_and_is_not_among_the_batteries() {
+    let bus = RecordedInput::parse(
+        "device 1532 0084\n\
+         out 00 1f 00 00 00 07 04 85 01 00*79 87 00\n\
+         in 02 1f 00 00 00 07 04 85 01 06 40 06 40 00*75 87 00\n",
+    )
+    .unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    let mouse = only(&service);
+    assert_eq!(mouse.state, InputState::On);
+    assert_eq!(mouse.battery(), None);
+    assert_eq!(beside(&service.snapshots(), Vec::new()), []);
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    assert_eq!(for_alerts(&service.snapshots(), Vec::new()), []);
+}

@@ -147,6 +147,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
     razer::mice::MODELS
         .iter()
         .chain(razer::keyboards::MODELS)
+        .chain(razer::wired::MODELS)
         .chain(rongyuan::MODELS)
 }
 
@@ -154,6 +155,15 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
 #[must_use]
 pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
     models().find(|m| (m.vendor, m.product) == (vendor, product))
+}
+
+/// Whether `model` has a battery. One without is only asked whether it is there; it is listed for its settings.
+#[must_use]
+pub fn has_battery(model: &Model) -> bool {
+    match model.family {
+        Family::Razer => razer::has_battery(model),
+        Family::RongYuan => true,
+    }
 }
 
 /// Starts asking `model` for its battery.
