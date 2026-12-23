@@ -235,7 +235,7 @@ fn earbuds_that_do_not_name_their_model_are_not_sent_to_dcx() {
     }
 }
 
-/// The footnote of earbuds recognised by their name (design/mock/index.html `BY_NAME`, scene
+/// The line of earbuds recognised by their name (design/mock/index.html `BY_NAME`, scene
 /// `oppo-byname`; approved 2026-12-23 by the coordinator, under the owner's delegation, G156).
 const BY_NAME: &str = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
 
@@ -251,7 +251,10 @@ fn earbuds_recognised_by_their_name_have_a_read_only_page_until_they_name_the_mo
     rig.at("14:28:10");
     rig.show(Screen::Device);
     let texts = painted(&rig);
-    assert!(texts.iter().any(|t| t == BY_NAME), "{texts:?}");
+    // once, in a banner above the settings
+    let at = |text: &str| texts.iter().position(|t| t == text);
+    assert_eq!(texts.iter().filter(|t| *t == BY_NAME).count(), 1);
+    assert!(at(BY_NAME) < at("Noise control"), "{texts:?}");
     assert_eq!(texts.iter().filter(|t| *t == "70").count(), 2, "{texts:?}");
     for text in [
         "Noise cancelling, auto",

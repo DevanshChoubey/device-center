@@ -1256,7 +1256,8 @@ the table. The battery they send is shown, with the parts it names. No scene of 
 
 Some earbuds never say which model they are (issue 207). When they are on the family's service and their Bluetooth name is, letter for
 letter, the full name of one model, they have that model's page, **read only**: the values-only page of `oppo-unconf`, for each setting a
-value or a dash, no control, no "Find My Buds…". New copy, one sentence as the footnote, on Touch Controls too: "These earbuds are recognised by their
+value or a dash, no control, no "Find My Buds…". New copy, one sentence, in an info banner right under the hero
+(changed from a footnote on 2026-12-23 by the coordinator, under the owner's delegation, so that it is seen) and as the footnote of Touch Controls: "These earbuds are recognised by their
 name, so changes are off until they say which model they are."
 - A value is what the earbuds reported. Everything else is a dash with the approved line "{name} did not report this setting."
 - The line under the name stays "OPPO, OnePlus, Realme or DIZO earbuds": the earbuds have named no model.
