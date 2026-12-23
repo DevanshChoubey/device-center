@@ -220,6 +220,9 @@ pub(super) static NAMES: &[(u32, &str)] = &[
 /// The name of the model with this id, when it is listed.
 #[must_use]
 pub fn name_of(id: u32) -> Option<&'static str> {
-    let at = NAMES.binary_search_by_key(&id, |(known, _)| *known).ok()?;
-    NAMES.get(at).map(|(_, name)| *name)
+    let listed = NAMES.binary_search_by_key(&id, |(known, _)| *known).ok();
+    match listed.and_then(|at| NAMES.get(at)) {
+        Some((_, name)) => Some(name),
+        None => super::seen::seen(id).map(|(_, _, name)| name),
+    }
 }

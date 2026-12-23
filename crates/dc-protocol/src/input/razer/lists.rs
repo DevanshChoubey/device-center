@@ -1,0 +1,350 @@
+//! What is sent to a Razer device, with the sources of each command, and what never is.
+
+use super::{buttons, settings};
+use crate::input::guard::{NeverSent, Proof, Purpose, Sent};
+
+macro_rules! openrazer {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/openrazer/openrazer/blob/d2ef6275b0a4b8accc30df10993dd0c2ed7f26dd/driver/",
+            $at
+        )
+    };
+}
+macro_rules! opensnek {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/",
+            $at
+        )
+    };
+}
+
+macro_rules! mouse_control {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/bhattyash32/razer-basilisk-v3-pro/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/",
+            $at
+        )
+    };
+}
+macro_rules! uncoil {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/",
+            $at
+        )
+    };
+}
+macro_rules! profiler {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/freddirty/basilisk-profiler/blob/3257c3ef68a580d80436da17bde7eb6b2c59ea0d/docs/",
+            $at
+        )
+    };
+}
+macro_rules! qdhid {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/geezmolycos/razerqdhid/blob/4363a8836ab970c712fa8f2a9dd530a7e7bc5011/public/py/",
+            $at
+        )
+    };
+}
+macro_rules! profiler_data {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/freddirty/basilisk-profiler/blob/3257c3ef68a580d80436da17bde7eb6b2c59ea0d/data/",
+            $at
+        )
+    };
+}
+
+/// A source that saw it on a real device.
+const fn seen(url: &'static str) -> Proof {
+    Proof { url, real: true }
+}
+
+/// A source that is program code only.
+const fn code(url: &'static str) -> Proof {
+    Proof { url, real: false }
+}
+
+/// Every command we send.
+pub static SENT: &[Sent] = &[
+    Sent {
+        command: super::BATTERY,
+        name: "battery level",
+        purpose: Purpose::Ask,
+        proofs: [
+            Proof {
+                url: opensnek!("USB_PROTOCOL.md#L468-L475"),
+                real: true,
+            },
+            Proof {
+                url: openrazer!("razerchromacommon.c#L1057-L1060"),
+                real: false,
+            },
+        ],
+    },
+    Sent {
+        command: super::CHARGING,
+        name: "charging",
+        purpose: Purpose::Ask,
+        proofs: [
+            Proof {
+                url: opensnek!("USB_PROTOCOL.md#L477-L488"),
+                real: true,
+            },
+            Proof {
+                url: openrazer!("razerchromacommon.c#L1067-L1070"),
+                real: false,
+            },
+        ],
+    },
+    Sent {
+        command: settings::PROFILE,
+        name: "used profile",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L630-L642")),
+            seen(profiler!("basilisk-v3-pro-protocol.md#L131")),
+        ],
+    },
+    Sent {
+        command: settings::DPI,
+        name: "resolution",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(mouse_control!("PHASE1.md#L14")),
+            code(openrazer!("razerchromacommon.c#L1234-L1241")),
+        ],
+    },
+    Sent {
+        command: settings::SET_DPI,
+        name: "change resolution",
+        purpose: Purpose::Change {
+            read_back: settings::DPI,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L9")),
+            code(openrazer!("razerchromacommon.c#L1211-L1229")),
+        ],
+    },
+    Sent {
+        command: settings::STAGES,
+        name: "DPI stages",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L376-L391")),
+            code(openrazer!("razerchromacommon.c#L1317-L1324")),
+        ],
+    },
+    Sent {
+        command: settings::SET_STAGES,
+        name: "change DPI stages",
+        purpose: Purpose::Change {
+            read_back: settings::STAGES,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L11")),
+            code(openrazer!("razerchromacommon.c#L1281-L1312")),
+        ],
+    },
+    Sent {
+        command: settings::POLLING,
+        name: "polling rate",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(mouse_control!("PHASE1.md#L15")),
+            code(openrazer!("razerchromacommon.c#L1092-L1095")),
+        ],
+    },
+    Sent {
+        command: settings::SET_POLLING,
+        name: "change polling rate",
+        purpose: Purpose::Change {
+            read_back: settings::POLLING,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L13")),
+            code(openrazer!("razerchromacommon.c#L1104-L1124")),
+        ],
+    },
+    Sent {
+        command: settings::SLEEP,
+        name: "sleep time",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L29")),
+            code(openrazer!("razerchromacommon.c#L1329-L1332")),
+        ],
+    },
+    Sent {
+        command: settings::SET_SLEEP,
+        name: "change sleep time",
+        purpose: Purpose::Change {
+            read_back: settings::SLEEP,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L15")),
+            code(openrazer!("razerchromacommon.c#L1341-L1352")),
+        ],
+    },
+    Sent {
+        command: settings::WHEEL,
+        name: "scroll wheel mode",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L31")),
+            code(openrazer!("razerchromacommon.c#L1571-L1578")),
+        ],
+    },
+    Sent {
+        command: settings::SET_WHEEL,
+        name: "change scroll wheel mode",
+        purpose: Purpose::Change {
+            read_back: settings::WHEEL,
+        },
+        proofs: [
+            seen(uncoil!("PROTOCOL.md#L117-L125")),
+            code(openrazer!("razerchromacommon.c#L1558-L1566")),
+        ],
+    },
+    Sent {
+        command: settings::ACCELERATION,
+        name: "wheel acceleration",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L32")),
+            code(openrazer!("razerchromacommon.c#L1600-L1607")),
+        ],
+    },
+    Sent {
+        command: settings::SET_ACCELERATION,
+        name: "change wheel acceleration",
+        purpose: Purpose::Change {
+            read_back: settings::ACCELERATION,
+        },
+        proofs: [
+            seen(profiler_data!("session1/session1_rsp.txt#L18")),
+            code(openrazer!("razerchromacommon.c#L1587-L1595")),
+        ],
+    },
+    Sent {
+        command: settings::SMART_REEL,
+        name: "smart reel",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L33")),
+            code(openrazer!("razerchromacommon.c#L1630-L1637")),
+        ],
+    },
+    Sent {
+        command: settings::SET_SMART_REEL,
+        name: "change smart reel",
+        purpose: Purpose::Change {
+            read_back: settings::SMART_REEL,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L19")),
+            code(openrazer!("razerchromacommon.c#L1617-L1625")),
+        ],
+    },
+    Sent {
+        command: settings::BRIGHTNESS,
+        name: "brightness",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L41-L42")),
+            code(openrazer!("razerchromacommon.c#L731-L739")),
+        ],
+    },
+    Sent {
+        command: settings::SET_BRIGHTNESS,
+        name: "change brightness",
+        purpose: Purpose::Change {
+            read_back: settings::BRIGHTNESS,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L17")),
+            code(openrazer!("razerchromacommon.c#L714-L723")),
+        ],
+    },
+    Sent {
+        command: settings::LIGHT,
+        name: "light effect",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L591-L593")),
+            seen(qdhid!("qdrazer/device.py#L225-L228")),
+        ],
+    },
+    Sent {
+        command: settings::SET_LIGHT,
+        name: "change light effect",
+        purpose: Purpose::Change {
+            read_back: settings::LIGHT,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE2.md#L18")),
+            code(openrazer!("razerchromacommon.c#L481-L521")),
+        ],
+    },
+    Sent {
+        command: buttons::GET,
+        name: "what a button does",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L195-L208")),
+            seen(mouse_control!("PHASE3.md#L42-L68")),
+        ],
+    },
+    Sent {
+        command: buttons::SET,
+        name: "change what a button does",
+        purpose: Purpose::Change {
+            read_back: buttons::GET,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE3.md#L81-L95")),
+            seen(profiler_data!("session2/session2_cmds.txt#L106-L191")),
+        ],
+    },
+];
+
+const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
+    NeverSent { command, name, why }
+}
+
+/// Commands next to ours that must never be sent.
+#[rustfmt::skip]
+pub static NEVER_SENT: &[NeverSent] = &[
+    never(0x0004, "device mode", "in driver mode the buttons stop working by themselves; another value starts the bootloader"),
+    never(0x0002, "serial number", "it is the device's identity"),
+    never(0x0082, "serial number", "it is not read or shown"),
+    never(0x0006, "edition", "it is the device's identity"),
+    never(0x000B, "device reset", "nobody has shown what it erases"),
+    never(0x0041, "pairing", "the device can lose its receiver"),
+    never(0x0042, "unpairing", "the device can lose its receiver"),
+    never(0x0046, "pairing mode", "the device can lose its receiver"),
+    never(0x0502, "new profile", "it disturbs what the profile holds"),
+    never(0x0503, "delete profile", "it removes what the owner stored"),
+    never(0x0504, "use profile", "the owner chooses it with the button under the mouse"),
+    never(0x0508, "profile name", "a partly written one damages the profile"),
+    never(0x050B, "profile reset", "it erases what the owner stored"),
+    never(0x0603, "delete macro", "it erases what the owner stored"),
+    never(0x060A, "format macro memory", "it erases what the owner stored"),
+    never(0x0701, "low battery threshold", "the sources disagree on its values"),
+    never(0x0712, "charge limit", "nobody has shown what it does"),
+    never(0x0714, "discharge curve", "nobody has shown what it does"),
+    never(0x0B02, "sensor setting", "a wrong value spoils the tracking"),
+    never(0x0B04, "sensor setting", "a wrong value spoils the tracking"),
+    never(0x0B05, "sensor calibration", "a wrong value spoils the tracking"),
+    never(0x0B08, "sensor calibration", "a wrong value spoils the tracking"),
+    never(0x0B09, "sensor calibration", "the pointer stops while it runs"),
+    never(0x0B0C, "sensor calibration", "a wrong value spoils the tracking"),
+    never(0x0B0D, "sensor calibration", "a wrong value spoils the tracking"),
+    never(0x0F05, "light calibration", "it changes the colours for good"),
+];

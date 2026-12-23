@@ -7,7 +7,7 @@ fn v3_pro() -> &'static Model {
 
 /// An answer, built from the report's layout.
 fn answer(status: u8, command: u16, value: u8) -> Vec<u8> {
-    let mut report = question(0x1F, command);
+    let mut report = report(0x1F, &question(command));
     report[STATUS] = status;
     report[VALUE] = value;
     report[CHECKSUM] = checksum(&report);
@@ -35,7 +35,7 @@ fn the_questions_are_the_ones_of_the_makers_app() {
         let mut expected = vec![0x00, 0x1F, 0, 0, 0, 0x02, 0x07, id];
         expected.resize(88, 0);
         expected.extend([sum, 0]);
-        assert_eq!(question(0x1F, command), expected);
+        assert_eq!(report(0x1F, &question(command)), expected);
         assert_eq!(command_of(&expected), Some(command));
     }
 }
@@ -109,9 +109,9 @@ fn an_answer_to_another_question_or_with_a_wrong_checksum_is_not_taken() {
 #[test]
 fn a_command_that_changes_the_mouse_is_refused() {
     for command in [0x0700_u16, 0x0704, 0x0701, 0x0405, 0x0004] {
-        assert!(Frame::new(Family::Razer, question(0x1F, command)).is_err());
+        assert!(Frame::new(Family::Razer, report(0x1F, &question(command))).is_err());
     }
-    let mut argument = question(0x1F, BATTERY);
+    let mut argument = report(0x1F, &question(BATTERY));
     argument[20] = 1;
     argument[CHECKSUM] = checksum(&argument);
     assert!(Frame::new(Family::Razer, argument).is_err());

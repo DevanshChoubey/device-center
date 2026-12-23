@@ -26,8 +26,7 @@ On every mouse the two main buttons and the wheel's steps are never written. Onl
 change, and one of them did so on a real mouse and read it back. **The rule for reading.** The command has two sources, and
 someone read that very model.
 
-Keyboards are reached only when their cable id is in our list of models (3151:5029 and 3151:5030 here). It is added on another
-branch.
+Keyboards are reached only when their cable id is in our list of models: 3151:5029 and 3151:5030 for these.
 
 ## Razer Basilisk V3 Pro
 

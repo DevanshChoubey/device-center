@@ -1,9 +1,12 @@
 # USB ids and commands of mice and keyboards
 
-Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable. Nothing
-here changes a device. Every command has two independent sources, one of them from a real device; they are
-stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/mod.rs`). Facts only: no code was
-taken from any source.
+Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and those whose
+settings it reads and changes ("Razer settings", "RongYuan"). What changes a device is marked as a change. Every
+command has two independent sources, one of them from a real device; they are stored beside it in the code (`SENT` in
+`crates/dc-protocol/src/input/<family>/`). Facts only: no code was taken from any source.
+
+What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`), its models and its
+sources, is in `docs/research/input/remapping.md`.
 
 ## Rules for an entry
 
@@ -199,13 +202,126 @@ Left out:
 
 Bluetooth ids are not listed. Neither are keyboards without a battery, such as the BlackWidow V3 TKL (0A24).
 
+## Razer settings
+
+Mice only, on the USB ids above, transaction id 1F. All read 2026-12-23. The commands and two sources for each are in
+`SENT` in `crates/dc-protocol/src/input/razer/lists.rs`; what each model has is in `offers.rs` beside it. Nothing here was
+tried on a device by us.
+
+Sources, besides **O**, **S** and **P** above:
+
+- **H** bhattyash32/razer-basilisk-v3-pro 67d6a782, `probe/PHASE1.md`, `PHASE2.md`, `PHASE3.md`: a Basilisk V3 Pro on its
+  receiver, 2026-12-05. Every change was read back.
+- **U** justinthevoid/uncoil 18c6b69f, `docs/PROTOCOL.md`: a Basilisk V3 Pro, 2026-10-07.
+- **F** freddirty/basilisk-profiler 3257c3ef, `docs/basilisk-v3-pro-protocol.md`, `data/`: USB captures of the maker's
+  app with a Basilisk V3 Pro on a Mouse Dock Pro, 2026-11-01.
+- **G** geezmolycos/razerqdhid 4363a883, `public/py/qdrazer/device.py`: captures of a wired Basilisk V3.
+- **Z** cemozkeser/rz3 0d5ef35c, `docs/PROTOCOL.md`: a Basilisk V3 Pro 35K. Only what it measured on the mouse.
+- **C** shreyk273/basilisk-v3-pro-ctl 84334754, `basiliskctl/razer.py`, `docs/protocol-notes.md`: a Basilisk V3 Pro 35K
+  on its cable.
+
+O is counted as program code only. S, H and U took the layout of the report from O; what they saw on a mouse is their own.
+
+### Commands
+
+| Ask | Change | Setting | Arguments | Limits sent | Seen on a Basilisk V3 Pro |
+|---|---|---|---|---|---|
+| 05:84 | never | used profile | answer: number 1 to 5 | | S, F, U |
+| 04:85 | 04:05 | resolution now | profile, X, Y (2 bytes each, high first), 0, 0 | 100 to the model's highest | H, U, S |
+| 04:86 | 04:06 | DPI stages | profile, active number, count, then per stage: number, X, Y, 0, 0 | 1 to 5 stages | H, U, F |
+| 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
+| 07:83 | 07:03 | sleep time | seconds, 2 bytes, high first | 60 to 900, whole minutes | H |
+| 02:94 | 02:14 | scroll wheel | profile, 0 steps or 1 free | 0, 1 | U; H read it |
+| 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
+| 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
+| 0F:84 | 0F:04 | brightness | profile, light, 0 to 255 | the bytes of 0 to 100 % | H, S |
+| 0F:82 | 0F:02 | light effect | profile, light, effect, 2 bytes, colours, colours | see below | H, S |
+
+- **07:03** was on the list of commands that are never sent. It moved on two proofs: O (code), and H, which set 360 s and
+  300 s on a real mouse and read both back with 07:83.
+- **0F:82** had one source in `docs/research/input/razer-lighting.md`. Two more were found: H L44-L46 read effect and
+  colour of all three lights of a V3 Pro, and G L225-L228 reads the same layout on a wired V3. `SENT` names S and G,
+  because H says elsewhere that it uses S as a reference.
+- **Wheel acceleration** has no change on a V3 Pro that a source read back. S, G, Z and C use the same command on its sister
+  models. A change here is shown only if the mouse says it.
+- **Lights** of the V3 Pro: 01 wheel, 04 logo, 0A strip (H saw each). Light 00 is never used: it cannot be read (H, S).
+- **Effects** that can be chosen: off (0), static (1, one colour), breathing (2, one colour), spectrum (3). H saw static and
+  spectrum, U breathing; off is in O and S. Wave and reactive are shown and not offered: the V3 Pro does not list wave
+  itself (U, `devices/razer-basilisk-v3-pro.toml`), and reactive has only S. Two breathing colours and pictures sent by a
+  program are not described in full, so they are reported as not understood.
+- An effect without colours can be followed by bytes of an earlier one (S,
+  `captures/usb/2026-11-08-basilisk-v4-hyperspeed`): they are ignored.
+- The first byte of an effect's answer is 0 whatever profile was asked (S, H), so only the light is compared.
+
+### Profiles
+
+Resolution, stages, wheel and lights are kept once per profile. A change of a profile the mouse does not use is
+accepted and has no effect (F L130). So 05:84 is asked first, also right before a change. Only profile 1 is written,
+and only when it is the used one. On another profile the settings are shown and cannot be changed.
+
+Profile 0 stands for what the mouse does now (S, H PHASE3, Z). On the Basilisk V3 Pro and the 35K resolution, stages and
+lights are read from there, so a change counts only when it took effect. The scroll wheel is asked from the used profile
+(S, `USB_PROFILE_CRUD_SPEC.md`).
+
+The mouse numbers its stages from 1 (H, F, S); O and the maker's app write them from 0. We ask for the table before a change
+and keep its numbers. A table whose numbers have a hole, or whose active stage is missing, is not overwritten.
+
+### Models
+
+"Change" and "read" list what is offered. The second source of each line is O, or P for 00E7, 00E8 (pull request 2904) and
+00EA (2959).
+
+| Id | Model | Highest DPI | Change | Read only | Seen on it by |
+|---|---|---|---|---|---|
+| 1532:00AA, 00AB | Basilisk V3 Pro | 30000 | resolution, stages, polling, sleep, wheel, smart reel, acceleration, brightness and effect of wheel, logo, strip | none | H, S on 00AB; U |
+| 1532:00CC, 00CD | Basilisk V3 Pro 35K | 35000 | the same | none | Z, C on 00CC; Z says that 00CD speaks the same |
+| 1532:00B4 | Naga V2 HyperSpeed | 30000 | resolution, stages, polling, sleep | none | S, `captures/usb/2026-12-07-naga-v2-hyperspeed` |
+| 1532:00A8 | Naga V2 Pro, receiver | 30000 | resolution, polling, sleep, effect of the logo | stages, brightness of the logo | S, `2026-10-06-naga-v2-pro-wireless` |
+| 1532:00E8 | Naga V3 Pro, receiver | 50000 | resolution, polling, sleep, brightness and effect of wheel and logo | stages | S, `2026-10-17-naga-v3-pro` |
+| 1532:00E7 | Naga V3 Pro, cable | 50000 | resolution, polling, sleep, brightness of wheel and logo | stages, effects | S, `2026-10-18-naga-v3-pro-wired` |
+| 1532:00EA | Basilisk V4 HyperSpeed, receiver | 33000 | sleep | resolution, stages, brightness of the strip | S, `2026-11-08-basilisk-v4-hyperspeed` |
+| 1532:00B9 | Basilisk V3 X HyperSpeed | 18000 | polling, sleep | none | S, `docs/protocol/PARITY.md` L74-L81 |
+| 1532:00D3 | Basilisk Mobile, cable | 18000 | polling, sleep | none | S, `2026-11-23-basilisk-mobile` |
+| 1532:00D4 | Basilisk Mobile, receiver | 18000 | none | polling | the same |
+
+Left out, by model:
+
+- **00B9**: resolution and stages: right after a change the mouse can still give the old table (S, `USB_PROTOCOL.md` L405).
+  Lights: its stored and its shown effect were seen to differ (S L589).
+- **00D3, 00D4**: resolution and stages: nobody asked it which profile it uses. Lights: S uses light 04 and saw 00 refused, O
+  uses 00.
+- **00B4**: it has one profile (S: 05:8A answers 1) and no lights. 05:84 is refused, so it is not asked.
+- **00A8**: scroll wheel: 02:94 is refused, and only S read the acceleration. Brightness: S wrote it to light 00 only.
+- **00E7, 00E8**: the side panel (light 05) has no name in `LightZone`. The scroll wheel cannot be read with 02:94 (S). Stages
+  were only written back unchanged.
+- **00EA**: polling uses 00:8E and 00:0E, which other sources describe differently. Brightness and effect are written to light
+  00 and read from 0A. Stages behind the count read as 0, and S does not write them without the full table.
+- **00A7** (Naga V2 Pro, cable): S has no log of a change over the cable.
+- **00D6, 00D7** (35K Phantom Green): in O; S says that nobody has tried it.
+- **Every other Razer mouse**: only O. SorcRR/MacRazer b41e6343, `README.md` L121-L154, lists more models as working, mostly from
+  reports without a name and without the bytes. That is not used as proof.
+- **Keyboards**: none. MacRazer has reports of the brightness of the DeathStalker V2 Pro Tenkeyless (0296, 0298), but on 0296 with
+  transaction id FF where O sends 9F, and nobody says which profile a keyboard uses. The keyboards with better proof
+  (BlackWidow V4 Pro 75% in U; Huntsman Mini and Tartarus Pro in S) have no battery entry in our table, so they are not found.
+
+Not offered on any model: low battery threshold (the sources disagree on its values), polling above 1000 Hz (O only, and
+not for these models), sensitivity of the smart reel and strength of the acceleration (35K only), colours per light.
+
+Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile and macro storage, calibration. The numbers are from
+O (`razerchromacommon.c` L1669-L1705), G (`docs/cmd_basic-en.md`) and C (`docs/protocol-notes.md`, section 9).
+
 ## RongYuan (MonsGeek, Akko and others)
 
 Sources, all read 2026-12-23: **F** dniminenn/sharkfin 5402ec28, `docs/PROTOCOL.md`, `receiver.rs`,
 `data/devices.json`; **M** echtzeit-solutions/monsgeek-akko-linux b9bce32b, `docs/PROTOCOL.md`,
 `data/devices.json` (no licence: facts only); **W** krisgfx9/Wireless-Device-Battery-Monitor c745b8f8,
 `src/drivers/rongyuan.cpp`; **T** qu1ncky/BatteryTray 6df64dd7, `src/providers/rongyuan.rs`; **X**
-youmikk/X-Battery 7eec9f8e, `src/backends/readonly_table.rs`.
+youmikk/X-Battery 7eec9f8e, `src/backends/readonly_table.rs`; **O** inarisound/OpenFun60 2da31a06,
+`docs/PROTOCOL.md`; **K** alkaiyali/keydous-nj81-linux 9853de72, `keydous/protocol.py`, `README.md`; **Y**
+STACKSKB/byakko b5dfb924, `docs/settings-protocol.md`; **G** GKihlstadius/hallboard e44694eb, `hallboard/`; **V**
+PlayerintheBUG/monsgeek-m1v5-recovery 53ee67e5, `docs/08-usb-protocol.md`; **R** Lightning-13/monsgeek-rgb
+b3f76925, `docs/protocol.md`. All of them worked from the maker's own software; "real" below means that the source
+also tried it on a keyboard.
 
 Interface 2, usage FFFF:0002, 64-byte feature report without number (F, M, W). Byte 7 of a request is FF minus
 the sum of bytes 0 to 6 (F, M).
@@ -218,8 +334,40 @@ the sum of bytes 0 to 6 (F, M).
 | 3151:4011 | RongYuan keyboard | T, W, X | F |
 | 3151:402D | RongYuan mouse | T, W | T, W (Attack Shark R3, AJ179 Pro) |
 | 3151:5038 | MonsGeek keyboard | T, W, M | W |
+| 3151:502B | RongYuan keyboard | T, W, M, O | O (MonsGeek FUN60 Ultra) |
+| 3151:5007 | RongYuan mouse | T, W | W (AJAZZ AJ159 APEX on its dock) |
 
 W and T took their lists from the makers' web drivers, so they are one origin for an id they alone give.
+
+### Cables
+
+Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/devices.json`). Many models share one id.
+
+| Id | Real device |
+|---|---|
+| 38EE:0005 | F, `devices.extra.json`: Akko Air01, model 4010 |
+| 38EE:0040 | V, lines 14 to 21 and 210: MonsGeek M1 V5 TMR ISO, model 4211, firmware 5.01 |
+| 3151:4010 | K, `README.md` line 132: Keydous NJ81 |
+| 3151:4015 | F: Akko 5075B Plus, model 1042 |
+| 3151:4018 | F: Kwumsy K3, model 1074 |
+| 3151:5029 | F: Akko MOD68, model 3163 |
+| 3151:502D | F: MonsGeek FUN60 PRO UK, model 2505 |
+| 3151:502F | R, lines 15 to 21: MonsGeek FUN60 Pro; F: model 4258 |
+| 3151:5030 | O: FUN60 Ultra, model 2307; M: M1 V5 HE; G: Gamakay TK75 V5 |
+| 3151:5041 | F: Siukie ACH105W and PL87W, models 3488 and 3489 |
+| 3151:5054 | F: VGN Neon75 Extreme, models 3288 and 3391 |
+| 046A:012D | F: Cherry MX8.2 TMR, model 3098 |
+
+**38EE:0040.** Both lists give it to MonsGeek M1 V5 TMR (4212) and M1 V5 TMR ISO (4211), FUN60 PRO ISO (4372), Akko 5098 V5
+HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
+The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). Nobody we know of changed a setting on a keyboard with this id,
+so everything on it is read only.
+
+Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
+
+Not listed: 38EE:0001, 0003, 0009, 000A, 0016 and 0046 and the other 3151 ids (only the maker's lists have them);
+3151:4002 and 4003, and 05AC:024F (some of these keyboards answer on the interface that carries the typing, F); 379A:1806
+(a keyboard on its cable for F, a receiver for W).
 
 ### Commands
 
@@ -229,6 +377,23 @@ W and T took their lists from the makers' web drivers, so they are one origin fo
 | F6 0A | send the next command to the keyboard | F (real), W |
 | 8F | model id, a u32 little-endian after the echoed 8F | F (real), M |
 | FC | fetch the answer | F (real), M |
+
+For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` in the sources):
+
+| Command | New | Old | Sources |
+|---|---|---|---|
+| 83 | stored report rate, byte 2 | not sent | F (real), M |
+| 84 | active profile, byte 1 | not sent | O (real), F (real) |
+| 85 | not sent | active profile, byte 1 | F (real), K (real) |
+| 86 | debounce, byte 1 | not sent | O (real), F (real) |
+| 87 | main light, bytes 1 to 7 | the same | F (real), K (real) |
+| 89 | options; byte 5 swaps W A S D and the arrows | not sent | M (real), F (real) |
+| 91 | sleep timers, from byte 8 | debounce, byte 2 | O (real), F (real) |
+| 92 | not sent | sleep timers, from byte 1 | Y (real), F (real) |
+| 04, a change | profile | not sent | O (real), F (real) |
+| 05, a change | not sent | profile | F (real), K (real) |
+| 07, a change | main light | the same | F (real), K (real) |
+| 11, a change | sleep timers | not sent | O (real), M |
 
 The status reply, without the report number: answer waiting, keyboard %, mouse %, keyboard offline, mouse
 offline, receiver ready, paired (1 keyboard, 2 mouse, 3 both). The meaning of the last byte is from F and X. A
@@ -241,19 +406,59 @@ same moment can lose its answer.
 
 ### Not supported
 
-- **A keyboard on its cable, 38EE:0040 included.** M and F (`data/devices.json`) give 38EE:0040 as the USB id
-  of a keyboard itself (MonsGeek M1 V5 TMR, Akko MOD007 PC HE and others), and no source lists it as a receiver.
-  F says a keyboard has no battery command of its own. M names a command 83 for it, but its own command table
-  and F give 83 as the report rate. So nothing is sent to a cable id.
+- **The battery of a keyboard on its cable.** F says there is no such command. O reads the level with 82 on a FUN60
+  Ultra (new set); K reads it with 83 on an NJ81 (old set), where it says 0 while the cable charges it. That is one source for each
+  set, so neither is sent. The keyboard is listed by name, without a level.
 - **Charging.** M reads byte 3 of the status as "charging"; F, W and T read it as "keyboard offline", and W saw
   it on a 3151:5038. We read it as offline and report no charging.
 - **Mouse model names.** Only W lists mouse ids, so a mouse is named by its family and is not asked.
-- **Other receivers** that T lists (other 3151 products and other vendors): no source used here says which of
-  them belong to a keyboard or a mouse.
+- **Other receivers** that T and W list (other 3151 products and other vendors): no source used here saw one work and says
+  whether it belongs to a keyboard or a mouse.
+- **Settings of mice.** No source used here describes them.
 - **3151:5026** (Attack Shark X82 Pro HE): T reports a level 20 to 30 points too high while its cable charges
   it, and nothing in the reply says that the cable is in.
 
+### Settings
+
+**Which command set.** One byte means different things in the two sets: 01 and 02 reset one of them, 11 is sleep in one and
+debounce in the other. A model is asked its settings only when its set is certain:
+
+- 126 models of the new set and 33 of the old: F names the set, and the chip in the maker's board name in M says the same
+  (`rongyuan/boards.rs`).
+- 48 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
+  ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
+
+49 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
+
+**What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
+
+| Model | Profile | Main light | Brightness | Sleep timers | Source |
+|---|---|---|---|---|---|
+| 2307 MonsGeek FUN60 Ultra | 4 | five effects, speed, colour | yes | yes | O |
+| 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
+| 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
+| 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
+| 3163 Akko MOD68, 2505 MonsGeek FUN60 PRO UK, 742 EPOMAKER TH80, 762 FEKER IK75 PRO, 840 OUSAID DK67 V2, 1265 EPOMAKER RT100, 1768 KiiBoom81 V3, 1819 Gamakay TK75-PRO, 1855 Luminkey60 Pro, 3489 Siukie PL87W, 4258 Nyfter HE 82K | 4 | - | - | - | F |
+| 2403 AJAZZ ALUX68 MAX | - | - | yes | - | F |
+
+A dash is read only. F without a line is `devices.extra.json`, `_evidence` of that id. F changed the X86 through its receiver; we
+do it by cable only. Every other model is read only. 1478 VGN A75 is left out because its light did not come back.
+
+- **Profiles.** No command says how many there are, and the sources differ for the same model (4211 and 4212: F two, M four).
+- **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
+  someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86 alone. A light that was switched off with a key can still report its effect.
+- **Sleep, old set.** It is set with 12, which overwrites stored pictures on the new set. 12 stays refused for all.
+- **Debounce.** The sources differ on the range (1 to 10, or 0 to 50). Read only.
+- **Report rate.** The FUN60 Ultra stores it and does not use it (O), so it is not shown for it and its sisters. Elsewhere it is
+  shown as the stored rate. The old set has no agreed command.
+- **Options.** Only the swap of W A S D and the arrows is shown. On the old set the sources differ on byte 1. Read only.
+- **Memory wear.** One change writes once, is never repeated by itself, and is left out when the value is there already.
+  0.5 seconds before and 1.5 seconds after it nothing is sent.
+- **Busy.** A keyboard that is saving sends the question back (O, line 18), which looks like 0. It counts only when it came twice
+  with a good answer to 8F after each.
+
 ### Model names
 
-`rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
+`rongyuan/seen.rs`: ids a real keyboard gave itself. `rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
 maker and name. An id that is not there gives the family name.

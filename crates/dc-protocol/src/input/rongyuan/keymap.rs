@@ -24,7 +24,8 @@ use dc_core::input_keys::{
     OtherAction,
 };
 
-use super::{INFO, REPORT, magnetic, model_id, packet, packet_with};
+use super::wire::{GET_PROFILE as PROFILE, INFO, packet, packet_with};
+use super::{REPORT, magnetic, model_id};
 use crate::input::guard::Frame;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
@@ -36,7 +37,6 @@ mod boards;
 
 use boards::{BOARDS, Board, Place};
 
-pub(super) const PROFILE: u8 = 0x84;
 pub(super) const KEYS: u8 = 0x8A;
 pub(super) const SET: u8 = 0x0A;
 
@@ -46,7 +46,7 @@ const FUN60_ULTRA: u32 = 2307;
 const TRIED: std::ops::Range<u16> = 0x0300..0x0500;
 /// The argument of [`PROFILE`]. It means nothing: an answer has the profile in its place, and a question that comes
 /// back unanswered still has this.
-pub(super) const MARK: u8 = 0xEE;
+const MARK: u8 = 0xEE;
 /// How many profiles these keyboards have, from 0.
 const PROFILES: u8 = 4;
 /// How many pages the keys have.
@@ -104,6 +104,7 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
         return false;
     };
     match command {
+        PROFILE => bytes == packet(PROFILE, MARK),
         KEYS => {
             a < PROFILES
                 && b == PAGE

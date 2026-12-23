@@ -193,7 +193,7 @@ fn a_change_is_the_one_of_the_makers_app() {
     expected.extend([0x2E, 0]);
     let sum = expected[2..88].iter().fold(0, |s, b| s ^ b);
     assert_eq!(sum, 0x2E);
-    assert_eq!(report(OURS, SET, &args), expected);
+    assert_eq!(report(OURS, &command(SET, args.to_vec())), expected);
     let key = KeyChange::Key(stroke(0x1F));
     assert_eq!(encode(key).unwrap(), args[3..]);
     assert!(Frame::new(Family::Razer, expected).is_ok());
@@ -239,7 +239,11 @@ fn captured_bytes_mean_what_the_sources_say() {
 fn only_exact_changes_of_listed_buttons_pass_the_guard() {
     let good = [1, 0x04, 0, 2, 2, 0, 0x04, 0, 0, 0];
     let sent = |transaction, args: &[u8]| {
-        Frame::new(Family::Razer, report(transaction, SET, args)).is_ok()
+        Frame::new(
+            Family::Razer,
+            report(transaction, &command(SET, args.to_vec())),
+        )
+        .is_ok()
     };
     assert!(sent(OURS, &good));
     assert!(!sent(0x3F, &good), "another mouse's transaction id");
@@ -262,14 +266,14 @@ fn only_exact_changes_of_listed_buttons_pass_the_guard() {
         args[index] = wrong;
         assert!(!sent(OURS, &args), "{args:?}");
     }
-    let mut longer = report(OURS, SET, &good);
+    let mut longer = report(OURS, &command(SET, good.to_vec()));
     longer[40] = 1;
     longer[CHECKSUM] = checksum(&longer);
     assert!(Frame::new(Family::Razer, longer).is_err());
     for args in [[1, 0x04, 2], [6, 0x04, 0], [1, 0x06, 0]] {
         let mut question = args.to_vec();
         question.resize(10, 0);
-        assert!(Frame::new(Family::Razer, report(OURS, GET, &question)).is_err());
+        assert!(Frame::new(Family::Razer, report(OURS, &command(GET, question))).is_err());
     }
 }
 
