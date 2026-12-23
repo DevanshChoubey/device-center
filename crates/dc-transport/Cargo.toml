@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 thiserror.workspace = true
 tokio.workspace = true
+dc-core.workspace = true
 dc-protocol.workspace = true
 dc-transport-windows.workspace = true
 dc-transport-macos.workspace = true

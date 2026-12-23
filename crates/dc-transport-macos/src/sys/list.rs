@@ -18,13 +18,14 @@
 use super::runloop::{Job, spawn};
 use crate::addr::parse_address_string;
 use crate::bridge::{Bridge, answer_within};
-use crate::error::{MacError, from_authorization, from_power_state};
+use crate::error::{MacError, from_authorization, from_power_state, permission, radio};
 use crate::host::host_from_env;
 use crate::raw::{
     CALL_TIMEOUT, EVENT_CAPACITY, PnpId, RawDevice, RawEvent, device_name, pick_pnp,
     pnp_from_record,
 };
 use crate::uuid::expand_uuid;
+use dc_core::steps::RadioHealth;
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2_core_bluetooth::CBManager;
@@ -103,6 +104,15 @@ impl MacBluetooth {
         self.call(list_paired).await
     }
 
+    /// Whether this app may use Bluetooth, and the radio, each with macOS's own code when it is not
+    /// one we know. It asks no device anything.
+    ///
+    /// # Errors
+    /// [`MacError::Stopped`] or [`MacError::Timeout`] when the thread does not answer.
+    pub async fn health(&self) -> Result<RadioHealth, MacError> {
+        self.call(|| Ok(read_health())).await
+    }
+
     /// Subscribes to connect and disconnect events of paired devices.
     ///
     /// The bounded channel (capacity [`EVENT_CAPACITY`]) is made here, on the calling side, and
@@ -134,6 +144,17 @@ impl MacBluetooth {
     /// `NotPaired` when `addr` is not paired, `Unpair` when it is; the checks' errors first.
     pub async fn forget(&self, addr: [u8; 6]) -> Result<(), MacError> {
         self.call(move || forget_paired(addr)).await
+    }
+}
+
+/// The authorization and the power state as they are; see [`check_ready`].
+fn read_health() -> RadioHealth {
+    // SAFETY: as in `check_ready`.
+    let authorization = unsafe { CBManager::authorization_class() };
+    let ready = check_ready();
+    RadioHealth {
+        permission: permission(authorization.0),
+        radio: radio(ready),
     }
 }
 

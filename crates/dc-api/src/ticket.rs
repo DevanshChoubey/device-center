@@ -133,6 +133,11 @@ pub(crate) struct Completer<T> {
 }
 
 impl<T> Completer<T> {
+    /// Whether nobody holds the ticket any more.
+    pub(crate) fn abandoned(&self) -> bool {
+        self.slot.as_ref().is_none_or(|s| Arc::strong_count(s) == 1)
+    }
+
     /// Answers the ticket and wakes the front end.
     pub(crate) fn complete(mut self, result: Result<T, ApiError>) {
         self.fill(result);

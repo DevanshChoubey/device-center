@@ -61,7 +61,10 @@ pub struct Refused;
 
 /// A report that may be sent ([`super::Channel`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frame(Vec<u8>);
+pub struct Frame {
+    bytes: Vec<u8>,
+    listed: &'static Sent,
+}
 
 impl Frame {
     /// Checks `bytes` against the lists of `family`.
@@ -71,11 +74,8 @@ impl Frame {
     pub fn new(family: Family, bytes: Vec<u8>) -> Result<Self, Refused> {
         // A Logitech report to a feature says which one by an index; only [`Self::logitech`] can check it.
         let by_index = family == Family::Logitech && bytes.get(2) != Some(&0);
-        if !by_index && allowed(family, &bytes) {
-            Ok(Self(bytes))
-        } else {
-            Err(Refused)
-        }
+        let listed = listed(family, &bytes).filter(|_| !by_index);
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
     /// Checks a Logitech report to `feature` (0 for the root) against what is sent to that feature.
@@ -83,21 +83,21 @@ impl Frame {
     /// # Errors
     /// [`Refused`] when it is not one of its listed commands.
     pub fn logitech(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
-        let listed = |c| {
-            logitech::SENT.iter().any(|s| s.command == c)
-                && !logitech::NEVER_SENT.iter().any(|n| n.command == c)
-        };
-        if logitech::command_of_feature(feature, &bytes).is_some_and(listed) {
-            Ok(Self(bytes))
-        } else {
-            Err(Refused)
-        }
+        let command = logitech::command_of_feature(feature, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// The command it is, with what it is for.
+    #[must_use]
+    pub fn command(&self) -> &'static Sent {
+        self.listed
     }
 
     /// The report.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
-        &self.0
+        &self.bytes
     }
 }
 
@@ -132,6 +132,18 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
 /// Whether `bytes` is exactly a report on the family's list.
 #[must_use]
 pub fn allowed(family: Family, bytes: &[u8]) -> bool {
+    listed(family, bytes).is_some()
+}
+
+/// The entry of a command on the family's list, unless it must never be sent.
+fn on_list(family: Family, command: u16) -> Option<&'static Sent> {
+    let never = never_sent(family).iter().any(|n| n.command == command);
+    let mut sent = sent(family).iter();
+    sent.find(|s| s.command == command && !never)
+}
+
+/// The entry that `bytes` is exactly a report of.
+fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
     let command = match family {
         Family::Razer => razer::command_of(bytes),
         Family::RongYuan => rongyuan::command_of(bytes),
@@ -141,10 +153,7 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
         Family::CorsairNxp => corsair::nxp::command_of(bytes),
         Family::Via => via::command_of(bytes),
     };
-    command.is_some_and(|c| {
-        sent(family).iter().any(|s| s.command == c)
-            && !never_sent(family).iter().any(|n| n.command == c)
-    })
+    command.and_then(|c| on_list(family, c))
 }
 
 #[cfg(test)]

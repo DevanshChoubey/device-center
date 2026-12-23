@@ -1,5 +1,7 @@
 //! macOS error codes mapped to one small enum, with fixed English text and no OS strings.
 
+use dc_core::steps::{Permission, Radio, SystemCode};
+
 /// Why an IOBluetooth call failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum MacError {
@@ -76,6 +78,43 @@ pub fn from_authorization(raw: isize) -> Result<(), MacError> {
     }
 }
 
+/// What a `CBManagerAuthorization` raw value says for a report: as [`from_authorization`], with "not
+/// asked yet" (0) kept apart from "allowed" (3).
+#[must_use]
+pub fn permission(raw: isize) -> Permission {
+    match raw {
+        0 => Permission::NotAsked,
+        1 | 2 => Permission::Denied,
+        3 => Permission::Allowed,
+        other => Permission::NotKnown(i64::try_from(other).ok().map(SystemCode::Number)),
+    }
+}
+
+/// What the readiness check says of the radio.
+#[must_use]
+pub fn radio(ready: Result<(), MacError>) -> Radio {
+    match ready {
+        Ok(()) => Radio::On,
+        Err(MacError::AdapterOff) => Radio::Off,
+        Err(MacError::AdapterMissing) => Radio::Missing,
+        Err(MacError::PowerState(state)) => {
+            Radio::NotKnown(Some(SystemCode::Number(i64::from(state))))
+        }
+        Err(
+            MacError::NotPaired
+            | MacError::NotConnected
+            | MacError::ServiceNotFound
+            | MacError::ProfileBusy
+            | MacError::Timeout
+            | MacError::PermissionDenied
+            | MacError::Unpair
+            | MacError::Stopped
+            | MacError::IoReturn(_)
+            | MacError::AuthorizationUnknown(_),
+        ) => Radio::NotKnown(None),
+    }
+}
+
 /// Maps a `BluetoothHCIPowerState` raw value.
 ///
 /// derived-doc: <https://developer.apple.com/documentation/iobluetooth/bluetoothhcipowerstate>
@@ -136,6 +175,30 @@ mod tests {
             from_authorization(9),
             Err(MacError::AuthorizationUnknown(9))
         );
+    }
+
+    #[test]
+    fn a_report_tells_not_asked_from_allowed() {
+        // derived-doc: the CBManagerAuthorization values of `authorization_maps`.
+        assert_eq!(permission(0), Permission::NotAsked);
+        assert_eq!(permission(1), Permission::Denied);
+        assert_eq!(permission(2), Permission::Denied);
+        assert_eq!(permission(3), Permission::Allowed);
+        let code = Some(SystemCode::Number(9));
+        assert_eq!(permission(9), Permission::NotKnown(code));
+    }
+
+    #[test]
+    fn a_denied_permission_says_nothing_of_the_radio() {
+        assert_eq!(radio(Ok(())), Radio::On);
+        assert_eq!(radio(Err(MacError::AdapterOff)), Radio::Off);
+        assert_eq!(radio(Err(MacError::AdapterMissing)), Radio::Missing);
+        assert_eq!(
+            radio(Err(MacError::PermissionDenied)),
+            Radio::NotKnown(None)
+        );
+        let code = Some(SystemCode::Number(2));
+        assert_eq!(radio(Err(MacError::PowerState(2))), Radio::NotKnown(code));
     }
 
     #[test]

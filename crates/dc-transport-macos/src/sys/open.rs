@@ -21,6 +21,7 @@ use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, RawLink};
 use crate::sink::{LinkSink, write_chunks};
 use crate::stuck_link::{OpenOutcome, RESET_PAUSE};
 use crate::writer::{WriterJob, run_writer};
+use dc_core::steps::{LinkEnd, LinkNotes, LinkStep, RecordFrom, SystemCall};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_foundation::NSString;
@@ -42,6 +43,7 @@ struct OpenChannel {
     addr: [u8; 6],
     channel: Retained<IOBluetoothRFCOMMChannel>,
     delegate: Retained<DcRfcommDelegate>,
+    notes: LinkNotes,
 }
 
 thread_local! {
@@ -53,6 +55,14 @@ thread_local! {
 /// Turns an `IOReturn` into a result.
 fn io_result(status: i32) -> Result<(), MacError> {
     from_ioreturn(status).map_or(Ok(()), Err)
+}
+
+/// As [`io_result`]; a failure is told with its code as macOS gave it, which [`MacError`] groups.
+fn noted(status: i32, call: SystemCall, notes: &LinkNotes) -> Result<(), MacError> {
+    if status != 0 {
+        notes.failed(call, status.cast_unsigned());
+    }
+    io_result(status)
 }
 
 /// The paired, connected device at `addr`.
@@ -80,7 +90,7 @@ fn paired_connected_device(addr: [u8; 6]) -> Result<Retained<IOBluetoothDevice>,
 
 /// Reads the cached service record for `service`: its RFCOMM channel ID, or `None` when macOS has
 /// no such record yet.
-fn sdp_lookup(addr: [u8; 6], service: [u8; 16]) -> Result<Option<u8>, MacError> {
+fn sdp_lookup(addr: [u8; 6], service: [u8; 16], notes: &LinkNotes) -> Result<Option<u8>, MacError> {
     let device = paired_connected_device(addr)?;
     // SAFETY: `service` is a live 16-byte buffer and the length says 16, so the read stays inside
     // it. Whether the call copies the bytes is not stated by the binding (objc2-io-bluetooth
@@ -96,19 +106,19 @@ fn sdp_lookup(addr: [u8; 6], service: [u8; 16]) -> Result<Option<u8>, MacError> 
     // (derived-doc: objc2-io-bluetooth 0.3.2 `Bluetooth.rs:6039` and `IOBluetoothSDPServiceRecord.rs`
     // `getRFCOMMChannelID:`, read 2026-12-01).
     let status = unsafe { record.getRFCOMMChannelID(&raw mut channel_id) };
-    io_result(status)?;
+    noted(status, SystemCall::ReadRecord, notes)?;
     Ok(Some(channel_id))
 }
 
 /// Starts one asynchronous SDP query. With no target, macOS makes no callback; `open` polls the
 /// cache instead (derived-doc: `IOBluetoothDevice performSDPQuery:`, read 2026-12-01).
-fn sdp_query(addr: [u8; 6]) -> Result<(), MacError> {
+fn sdp_query(addr: [u8; 6], notes: &LinkNotes) -> Result<(), MacError> {
     let device = paired_connected_device(addr)?;
     // SAFETY: a plain call on a live device; a nil target is documented as allowed, with no
     // callback (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothDevice.rs` `performSDPQuery:`,
     // read 2026-12-01).
     let status = unsafe { device.performSDPQuery(None) };
-    io_result(status)
+    noted(status, SystemCall::AskDevice, notes)
 }
 
 /// Starts opening RFCOMM channel `rfcomm_id` and registers it under `id`. The outcome arrives on
@@ -119,10 +129,11 @@ fn open_channel(
     rfcomm_id: u8,
     sink: LinkSink,
     answer: oneshot::Sender<OpenStep>,
+    notes: LinkNotes,
 ) -> Result<(), MacError> {
     let device = paired_connected_device(addr)?;
     let inbox = inbox().ok_or(MacError::Stopped)?;
-    let delegate = DcRfcommDelegate::new(id, sink, answer, inbox);
+    let delegate = DcRfcommDelegate::new(id, sink, answer, inbox, notes.clone());
     let mut channel: Option<Retained<IOBluetoothRFCOMMChannel>> = None;
     let as_object: &AnyObject = &delegate;
     // SAFETY: `channel` is a live out-parameter that objc2 writes back with the autoreleasing
@@ -137,7 +148,7 @@ fn open_channel(
             Some(as_object),
         )
     };
-    let started = io_result(status);
+    let started = noted(status, SystemCall::Open, &notes);
     let channel = match (open_start(started.is_ok(), channel.is_some()), channel) {
         (OpenStart::Register, Some(channel)) => channel,
         (OpenStart::Register, None) | (OpenStart::LeakDelegate, _) => {
@@ -151,6 +162,7 @@ fn open_channel(
         addr,
         channel,
         delegate,
+        notes,
     };
     let registered = CHANNELS.with(|channels| {
         if let Ok(mut map) = channels.try_borrow_mut() {
@@ -268,12 +280,12 @@ pub(super) fn on_turn() {
 /// read 2026-12-01), and host frames are short protocol messages, so the pause is brief.
 fn write_job(id: u64, data: &[u8]) {
     let channel = CHANNELS.with(|channels| {
-        channels
-            .try_borrow()
-            .ok()
-            .and_then(|map| map.get(&id).map(|entry| entry.channel.clone()))
+        channels.try_borrow().ok().and_then(|map| {
+            map.get(&id)
+                .map(|entry| (entry.channel.clone(), entry.notes.clone()))
+        })
     });
-    let Some(channel) = channel else {
+    let Some((channel, notes)) = channel else {
         // Already closed; the writer sees the channel end and stops.
         return;
     };
@@ -290,7 +302,8 @@ fn write_job(id: u64, data: &[u8]) {
         // sent", objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, read 2026-12-01).
         let status =
             unsafe { channel.writeSync_length(chunk.as_ptr().cast_mut().cast::<c_void>(), length) };
-        if let Err(error) = io_result(status) {
+        if let Err(error) = noted(status, SystemCall::Write, &notes) {
+            notes.note(LinkStep::Ended(LinkEnd::WriteFailed));
             tracing::debug!(kind = ?error, "an RFCOMM write failed; closing the channel");
             teardown(id);
             return;
@@ -362,15 +375,36 @@ impl MacBluetooth {
 
     /// Finds the RFCOMM channel ID of `service` in the device's service records: one SDP query
     /// if it is not cached, then a wait for the records until [`SDP_TIMEOUT`].
-    async fn rfcomm_channel_id(&self, addr: [u8; 6], service: [u8; 16]) -> Result<u8, MacError> {
+    async fn rfcomm_channel_id(
+        &self,
+        addr: [u8; 6],
+        service: [u8; 16],
+        notes: &LinkNotes,
+    ) -> Result<u8, MacError> {
         let started = Instant::now();
         let mut queried = false;
         loop {
-            let found = self.call(move || sdp_lookup(addr, service)).await?;
+            let told = notes.clone();
+            let found = self.call(move || sdp_lookup(addr, service, &told)).await?;
+            if !queried {
+                notes.note(LinkStep::DeviceReady);
+            }
             match sdp_next(found, queried, started.elapsed() >= SDP_TIMEOUT) {
-                SdpLookup::Found(id) => return Ok(id),
+                SdpLookup::Found(id) => {
+                    notes.note(LinkStep::ServiceFound {
+                        channel: Some(id),
+                        from: if queried {
+                            RecordFrom::Device
+                        } else {
+                            RecordFrom::Cache
+                        },
+                    });
+                    return Ok(id);
+                }
                 SdpLookup::QueryOnce => {
-                    match self.call(move || sdp_query(addr)).await {
+                    notes.note(LinkStep::AskingDevice);
+                    let told = notes.clone();
+                    match self.call(move || sdp_query(addr, &told)).await {
                         Ok(()) => {}
                         Err(error) if query_start_failure_ends_open(error) => return Err(error),
                         // The cache is still read until the deadline (`open_state.rs`).
@@ -381,7 +415,10 @@ impl MacBluetooth {
                     queried = true;
                 }
                 SdpLookup::Wait => sleep(SDP_POLL).await,
-                SdpLookup::NotFound => return Err(MacError::ServiceNotFound),
+                SdpLookup::NotFound => {
+                    notes.note(LinkStep::ServiceMissing);
+                    return Err(MacError::ServiceNotFound);
+                }
             }
         }
     }
@@ -390,12 +427,18 @@ impl MacBluetooth {
     ///
     /// Dropping the returned future, a timeout, or dropping either half of the [`RawLink`] closes
     /// the OS channel (D4). The link ends (`rx` yields `None`) when the device or an overflow
-    /// closes it.
+    /// closes it. Each step on the way is told to `notes`.
     ///
     /// # Errors
     /// `NotPaired`, `NotConnected`, `ServiceNotFound`, `Timeout`, or the open's own error.
-    pub async fn open_rfcomm(&self, addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, MacError> {
-        let rfcomm_id = self.rfcomm_channel_id(addr, service).await?;
+    pub async fn open_rfcomm(
+        &self,
+        addr: [u8; 6],
+        service: [u8; 16],
+        notes: LinkNotes,
+    ) -> Result<RawLink, MacError> {
+        let rfcomm_id = self.rfcomm_channel_id(addr, service, &notes).await?;
+        notes.note(LinkStep::Opening);
         let id = NEXT_CHANNEL.fetch_add(1, Ordering::Relaxed);
         let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
         let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
@@ -406,7 +449,7 @@ impl MacBluetooth {
             id,
             armed: true,
         };
-        self.call(move || open_channel(id, addr, rfcomm_id, sink, answer))
+        self.call(move || open_channel(id, addr, rfcomm_id, sink, answer, notes))
             .await?;
         let answer = timeout(OPEN_TIMEOUT, opened).await;
         let outcome = match &answer {

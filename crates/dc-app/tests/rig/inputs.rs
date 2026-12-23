@@ -50,6 +50,7 @@ pub fn can(field: InputField, limits: Limits) -> Offer {
         field,
         limits,
         read_only: None,
+        kept: true,
     }
 }
 
@@ -220,6 +221,7 @@ pub fn keyboard() -> InputSnapshot {
         field,
         limits: Limits::Choices(Vec::new()),
         read_only: Some(why.to_owned()),
+        kept: true,
     };
     s.settings = Some(settings(&[
         (
@@ -343,6 +345,7 @@ pub struct State {
     pub read_ends: Option<Result<(), ApiError>>,
     pub sets: Vec<InputSetting>,
     pub set_ends: Option<Result<WriteOutcome, ApiError>>,
+    pub check_ends: Option<Result<dc_api::check::Report, ApiError>>,
     pub key_reads: usize,
     pub key_read_ends: Option<Result<(), ApiError>>,
     pub key_sets: Vec<KeyRequest>,
@@ -391,6 +394,11 @@ impl InputService for Fake {
         self.0.lock().unwrap().copies.push(choice);
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().copy_ends.clone())
+    }
+
+    fn check(&self, _id: DeviceId) -> Answer<dc_api::check::Report> {
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().check_ends.clone())
     }
 }
 

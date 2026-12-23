@@ -5,6 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::Listing;
+use dc_core::steps::{LinkNotes, Permission, Radio, RadioHealth};
 use dc_protocol::model::Uuid128;
 use tokio::sync::mpsc;
 
@@ -238,6 +239,30 @@ pub enum TransportError {
 pub const PERMISSION_DENIED: &str =
     "device-center is not allowed to use Bluetooth; allow it in the system's privacy settings";
 
+/// What a listing's answer says of the permission and the radio.
+#[must_use]
+pub fn health_of(listed: &Result<(), TransportError>) -> RadioHealth {
+    let (permission, radio) = match listed {
+        Ok(()) => (Permission::Allowed, Radio::On),
+        Err(TransportError::AdapterOff) => (Permission::Allowed, Radio::Off),
+        Err(TransportError::AdapterMissing) => (Permission::Allowed, Radio::Missing),
+        Err(TransportError::PermissionDenied) => (Permission::Denied, Radio::NotKnown(None)),
+        Err(
+            TransportError::NotPaired
+            | TransportError::NotConnected
+            | TransportError::ProfileBusy
+            | TransportError::HeldBySystem
+            | TransportError::ConnectionRefused
+            | TransportError::Timeout
+            | TransportError::ServiceNotFound
+            | TransportError::NotOnThisPlatform
+            | TransportError::Os(_)
+            | TransportError::Unsupported { .. },
+        ) => (Permission::NotKnown(None), Radio::NotKnown(None)),
+    };
+    RadioHealth { permission, radio }
+}
+
 /// The one seam to the OS Bluetooth stack.
 pub trait Transport: Send + Sync {
     /// Lists paired devices.
@@ -262,6 +287,22 @@ pub trait Transport: Send + Sync {
         addr: BtAddr,
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>>;
+    /// As [`Transport::open`], telling each step on the way, and later how the link ended, to
+    /// `notes`. The default tells nothing.
+    fn open_noted(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+        notes: LinkNotes,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        let _ = notes;
+        self.open(addr, profile)
+    }
+    /// Whether this app may use Bluetooth, and whether the radio is on. It asks no device anything.
+    /// The default reads both from what [`Transport::list`] answers.
+    fn health(&self) -> BoxFuture<'_, RadioHealth> {
+        Box::pin(async move { health_of(&self.list().await.map(|_| ())) })
+    }
     /// Forgets (unpairs) a device: the OS removes its pairing, and disconnects it first if it is
     /// connected. The device must be paired again to be used.
     ///

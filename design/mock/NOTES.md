@@ -82,7 +82,7 @@ Home and tray all use them.
 | Device without controls | Sidebar > Field Mic | Says plainly there are no controls for this model and where its battery comes from |
 | Sub pages | Any row in More | Sound (EQ preset, 5 bands, Clear Bass, DSEE), Controls, Battery, Connection, About, Ear detection, Notifications, Health |
 | Add device | Sidebar footer | Nearby devices while scanning, supported or audio-only |
-| Settings | Sidebar footer or tray | Appearance (System / Light / Dark; System follows the desktop and is the default), tray, login, low-battery alerts, privacy (no network, update check off, log hides addresses) |
+| Settings | Sidebar footer or tray | Appearance (System / Light / Dark; System follows the desktop and is the default), tray, login, low-battery alerts, privacy (network only for the update check, log hides addresses) |
 | Confirmations | Find My Buds, Find My Watch, Forget | Device, model, part and effect named before acting (rule A4) |
 
 ## Behaviour the mock demonstrates
@@ -1341,3 +1341,47 @@ keyboards, also with a tall Enter; its two extra keys show what they do, because
 of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
 lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
 change made here has the colour.
+
+## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
+
+- **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row
+  with where the update stands, when GitHub was last asked and the buttons ("Check now", "Update", "Install and restart", on macOS
+  "Open download"). A Flatpak or a distribution's package has one row, "Updates come from your software centre".
+- **Privacy:** the "Check for updates" row is gone; "Network" says "Only to check for updates", "Only when you check for updates" (switch off) or
+  "None · works fully offline" (software centre).
+- **Home:** one quiet row above the groups when there is a newer version, with "Update" or "Install and restart". Nothing otherwise.
+- **First run:** "fully offline" became "No account, no cloud."
+- **Notification:** once per new version, when low-battery alerts are on: "Device Center 0.1.21 is available" / "Open Device Center to update."
+- Scenes: group "Updates" (upd-*).
+
+## Check my device (approved 2026-12-23 by the coordinator, under the owner's delegation)
+
+When something does not work for a person far away, one press has to say which step failed. The person needs no terminal; what they get is
+plain text they can send to somebody.
+
+**Where** (`check.js`; `CHK` in `index.html`): the row "Check my device" above Disconnect on every device page, also on one without settings
+or that never connected, and on the page of a mouse or keyboard; and in Settings, Privacy, in the place of "Diagnostics log", a row that
+opened nothing.
+
+| What | Scenes |
+|---|---|
+| The row | `check-page`, `check-page-lost`, `check-settings` |
+| From Settings: which device | `check-choose`, `check-choose-none`, `check-computer` |
+| Running, all well, a step failed | `check-running`, `check-well`, `check-failed` |
+| Saved, copied, not saved | `check-saved`, `check-copied`, `check-notsaved` |
+
+**Behaviour.**
+
+- On a device page the check starts at once: it changes nothing, so nothing is asked first. It takes at most about 30 seconds and runs on the
+  app's own connection. Leaving the page ends it and drops the report.
+- The banner is the report's first line: what failed, in words, or that all is well. Then "Save report", "Copy report", "Check again".
+- **Save** writes a new file into the Downloads folder, `device-center-check-<day>.txt`, and never over another one. If that fails the page
+  says so and points to Copy. The app sends the report to nobody.
+- The report is shown whole, so the person can read what they are about to send. It has no names, addresses or serial numbers.
+- From Settings the person chooses the device first, from every device the system lists, or checks this computer's Bluetooth alone when the
+  device is not listed.
+- "‹ Home" is at the top left, and "‹ {device}" or "‹ Settings" beside it.
+- A headset with a USB dongle has no row yet: there is no check for one.
+
+**Built (2026-12-23):** all of it (`checks.rs`, `screens/check.rs`; snapshots `check_*`; the reports: `dc-api/src/check`). `dcx check <device>`
+prints the same report.

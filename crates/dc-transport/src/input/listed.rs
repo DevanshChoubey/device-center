@@ -12,25 +12,29 @@ pub(super) fn has_the_report(model: &Model, d: &Descriptor) -> bool {
         .iter()
         .any(|c| (c.page, c.usage) == model.usage)
         && match model.channel {
-            Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
+            Channel::Feature(len) => has_feature(d, len),
+            Channel::Both { feature, output } => {
+                only_the_makers(d) && has_feature(d, feature) && has_output(d, 0, output)
+            }
             // An interface that also carries what is typed or moved is not opened for its input reports.
             Channel::Interrupt { reports, .. } => {
-                d.collections.iter().all(|c| c.page >= OWN_PAGES)
-                    && reports.iter().all(|(number, len)| {
-                        d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
-                    })
+                only_the_makers(d) && reports.iter().all(|r| has_output(d, r.0, r.1))
             }
         }
 }
 
-/// Whether `bytes` are a report of `channel`, exactly as long as the device wants it. Nothing is filled up here.
-pub(super) fn takes(channel: Channel, bytes: &[u8]) -> bool {
-    match channel {
-        Channel::Feature(length) => bytes.len() == length,
-        Channel::Interrupt { reports, .. } => reports.iter().any(|(number, length)| {
-            bytes.first() == Some(number) && bytes.len() == length.saturating_add(1)
-        }),
-    }
+fn only_the_makers(d: &Descriptor) -> bool {
+    d.collections.iter().all(|c| c.page >= OWN_PAGES)
+}
+
+fn has_feature(d: &Descriptor, length: usize) -> bool {
+    d.features.iter().any(|f| f.id == 0 && f.len() == length)
+}
+
+fn has_output(d: &Descriptor, number: u8, length: usize) -> bool {
+    d.outputs
+        .iter()
+        .any(|o| (o.id, o.len()) == (number, length))
 }
 
 /// An input report as [`Channel::Interrupt`] has it. The systems leave the number out when there is none, and an
@@ -47,26 +51,33 @@ pub(super) fn answer_with_number(reports: &[(u8, usize)], report: Option<Vec<u8>
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use dc_protocol::headsets::descriptor;
 
     use super::*;
 
-    const fn numbered(reports: &'static [(u8, usize)]) -> Channel {
-        Channel::Interrupt {
-            reports,
-            limit: Duration::ZERO,
-        }
-    }
+    /// The configuration interface of an Apex 3 TKL. derived-upstream: gorkemgun/apex-3-tkl `2246f1c3`,
+    /// `apex3_tkl/device.py` 20-23.
+    const APEX: [u8; 37] = [
+        0x06, 0xC0, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x06, 0xC1, 0xFF, 0x15, 0x00, 0x26, 0xFF, 0x00,
+        0x75, 0x08, 0x09, 0xF0, 0x95, 0x40, 0x81, 0x02, 0x09, 0xF1, 0x95, 0x40, 0x91, 0x02, 0x09,
+        0xF2, 0x96, 0x00, 0x01, 0xB1, 0x02, 0xC0,
+    ];
 
     #[test]
-    fn only_a_report_of_the_listed_length_and_number_is_sent() {
-        assert!(takes(Channel::Feature(3), &[1, 2, 3]));
-        assert!(!takes(Channel::Feature(3), &[1, 2]));
-        assert!(!takes(Channel::Feature(3), &[0, 1, 2, 3]));
-        let channel = numbered(&[(5, 2), (6, 3)]);
-        assert!(takes(channel, &[5, 0, 0]) && takes(channel, &[6, 0, 0, 0]));
-        assert!(!takes(channel, &[5, 0, 0, 0]) && !takes(channel, &[7, 0, 0]));
-        assert!(!takes(channel, &[]));
+    fn a_device_with_two_kinds_needs_both_and_nothing_that_is_typed() {
+        let model = dc_protocol::input::find(0x1038, 0x1622).unwrap();
+        let fits = |bytes: &[u8]| has_the_report(model, &descriptor::parse(bytes).unwrap());
+        assert!(fits(&APEX));
+        let mut other = APEX;
+        // Another length of the feature report, then of the output report.
+        other[32] = 2;
+        assert!(!fits(&other));
+        other = APEX;
+        other[26] = 0x20;
+        assert!(!fits(&other));
+        // A keyboard collection on the same interface.
+        let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+        assert!(!fits(&[&APEX[..], &keys].concat()));
     }
 
     #[test]

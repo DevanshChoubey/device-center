@@ -400,6 +400,19 @@ fn a_key_that_stays_as_it_is_and_a_sleeping_mouse_are_not_written_to() {
 }
 
 #[test]
+fn a_change_of_a_key_that_was_never_sent_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    r.mouse.with(|m| m.mood = Mood::Asleep);
+    let ended = r.set(BACK, KeyChange::Original);
+    assert!(says(&ended, "was not sent"), "{ended:?}");
+    assert_eq!(r.mouse.writes(), 1, "only the first change");
+    assert_eq!(r.keys().change, None);
+    assert!(r.is_stale());
+}
+
+#[test]
 fn a_reading_of_the_keys_gives_way_to_a_change() {
     let dir = tempfile::tempdir().unwrap();
     let r = rig_in(dir.path(), &Mouse::new(1));

@@ -83,6 +83,7 @@ pub mod add;
 pub mod add_dialogs;
 mod bar;
 pub mod batteries;
+pub mod check;
 mod chrome;
 pub mod confirm;
 pub mod connection;
@@ -151,6 +152,10 @@ pub enum Intent {
     SetTray(bool),
     /// The low-battery alerts switch on Settings: applies at once.
     SetAlerts(bool),
+    /// The "Check for updates automatically" switch.
+    SetUpdates(bool),
+    /// A button of the update rows or of Home's update line.
+    Update(dc_api::update::Command),
     /// The open-at-login switch (or its "Try again"): the system confirms by its read-back.
     SetLogin(bool),
     /// Ear Detection's switches: apply at once (the app's own, for every earbud).
@@ -181,6 +186,8 @@ pub enum Intent {
     /// Ask the OS to disconnect the device (the Disconnect row, or Try again after a disconnect
     /// that failed). It stays paired, so nothing is asked first (NOTES.md, New features).
     Disconnect(DeviceId),
+    /// "Check my device": a step of it.
+    Check(check::CheckIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).
     Keys(KeysIntent),
 }

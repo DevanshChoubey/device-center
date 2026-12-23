@@ -9,6 +9,7 @@ pub mod add;
 pub mod args;
 pub mod bluetooth_settings;
 pub mod boot;
+pub mod checks;
 pub mod core;
 pub mod desktop;
 pub mod finds;
@@ -27,6 +28,7 @@ pub mod single;
 #[cfg(feature = "test-seams")]
 pub mod testing;
 pub mod theme;
+pub mod updates;
 pub mod view;
 pub mod widgets;
 pub mod window;
@@ -525,6 +527,64 @@ fn system_batteries(args: &Args, clock: Clock, waker: &Waker) -> SystemBatteries
     SystemBatteries::start_keyed(id_key, clock, waker.repaint())
 }
 
+/// The updater on its own thread, the app's only use of the network. None in a replay, which
+/// uses no network, and in a build without the `update` feature.
+#[cfg(feature = "update")]
+fn system_updates(
+    args: &Args,
+    dir: Option<std::path::PathBuf>,
+    automatic: bool,
+    clock: Clock,
+    waker: &Waker,
+) -> updates::UpdateHub {
+    use dc_api::update::{Updater, Version, system_engine};
+    if args.is_replay() {
+        return updates::UpdateHub::default();
+    }
+    let Some(current) = Version::parse(env!("CARGO_PKG_VERSION")) else {
+        return updates::UpdateHub::default();
+    };
+    let engine = move || system_engine(current, dir, automatic, clock);
+    match Updater::start(engine, waker.repaint()) {
+        Ok(updater) => updates::UpdateHub::new(updater),
+        Err(error) => {
+            tracing::warn!(%error, "the update check could not start");
+            updates::UpdateHub::default()
+        }
+    }
+}
+
+#[cfg(not(feature = "update"))]
+fn system_updates(
+    _: &Args,
+    _: Option<std::path::PathBuf>,
+    _: bool,
+    _: Clock,
+    _: &Waker,
+) -> updates::UpdateHub {
+    updates::UpdateHub::default()
+}
+
+/// Starts `exe` again after an update. It waits for this process to end: its standard input is a
+/// pipe this process holds until then.
+fn relaunch(exe: &std::path::Path) {
+    let child = std::process::Command::new(exe)
+        .arg("--after-update")
+        .stdin(std::process::Stdio::piped())
+        .spawn();
+    match child {
+        // Kept, so the pipe closes when the process ends and not before.
+        Ok(child) => std::mem::forget(child),
+        Err(error) => tracing::warn!(%error, "the new version could not be started"),
+    }
+}
+
+/// Returns when the copy that started this one after an update has ended.
+fn wait_for_the_old_copy() {
+    // Nothing is ever written: the read ends when the other end of the pipe closes.
+    let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+}
+
 /// The key the device manager names devices with, so the headset microphones, the headset codecs
 /// and the default output carry the same ids. Without it (no data directory) there are none: the
 /// Microphone page and the codec say they are not available, a shortcut press finds its target
@@ -573,6 +633,9 @@ pub fn run(args: &Args) -> eframe::Result {
         tracing::warn!(%error, "render: the stall watchdog could not start");
     }
     let watch = Some(watch);
+    if args.after_update {
+        wait_for_the_old_copy();
+    }
     // A replay uses no Bluetooth, so it runs beside the app.
     let listener = if args.is_replay() {
         None
@@ -601,12 +664,15 @@ pub fn run(args: &Args) -> eframe::Result {
     let clock_of_headsets = clock.clone();
     let clock_of_inputs = clock.clone();
     let batteries = system_batteries(args, clock.clone(), &waker);
+    let core_clock = clock.clone();
     let mut core = AppCore::new(boot, clock, tz)
         .with_batteries(batteries)
         .with_prefs(stored, dir.clone())
         .with_kept_last(kept)
         .with_bluetooth(bluetooth_settings::Detection::start())
         .with_desktop(hub);
+    core.updates = system_updates(args, dir.clone(), stored.updates, core_clock, &waker);
+    core.checks = checks::Checks::on_this_computer(waker.repaint());
     if !args.is_replay() {
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
         core.input_devices = InputHub::start(id_key, dir, clock_of_inputs, waker.repaint());
@@ -616,7 +682,7 @@ pub fn run(args: &Args) -> eframe::Result {
     // Linux starts in the tray with no window; Windows and macOS need the window's event loop
     // for their tray, so the window opens and hides at once.
     let window_first = !in_tray || mode == CloseMode::Hide;
-    run_loop::run(&mut core, &sleeper, &front, window_first, |core| {
+    let ran = run_loop::run(&mut core, &sleeper, &front, window_first, |core| {
         let options = window::native_options(watch.as_ref());
         let (waker, front, watch) = (&waker, front.clone(), watch.clone());
         let host = tray_host.as_mut();
@@ -633,5 +699,9 @@ pub fn run(args: &Args) -> eframe::Result {
                 ))
             }),
         )
-    })
+    });
+    if let Some(exe) = core.relaunch() {
+        relaunch(exe);
+    }
+    ran
 }

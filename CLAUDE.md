@@ -29,7 +29,9 @@ screen is built before its mock is approved, and every screen matches the mock p
 - `dc-protocol` is pure (bytes in, messages out, no I/O). `Transport` is the one seam to the
   OS Bluetooth stack; tests run on recorded byte streams.
 - The UI thread never blocks; event channels are bounded and cancellable.
-- No network, no telemetry. Bluetooth addresses and device names never reach logs in full.
+- No telemetry, no accounts, no cloud. The only use of the network is the update check
+  (`dc-update`, `docs/updates.md`): it asks GitHub for the newest release, sends nothing about the
+  user, the computer or devices, and can be turned off. Bluetooth addresses and device names never reach logs in full.
   Health and activity data stays on this machine, is never logged, and leaves only by export.
 - Ported files carry a header naming the upstream file(s) and commit; syncs are recorded in
   `docs/upstream-sync.md`.

@@ -32,8 +32,8 @@
   allows the combination in any case (coordinator's decision, 2026-12-23). The other
   projects in `docs/research/input/via.md` are read for facts only, and the code is written fresh.
 - Releases up to and including 0.1.6 were labelled GPL-3.0-or-later.
-- device-center has no network interaction: it talks only to local Bluetooth devices and serves
-  nothing to remote users, so section 13 of the AGPL (the source offer to users who interact with
+- device-center serves nothing to remote users: it talks to local Bluetooth devices, and its only
+  use of the network is a client's download from GitHub (the update check, `docs/updates.md`). So section 13 of the AGPL (the source offer to users who interact with
   the program over a network) has no practical effect. The section 6 source offer applies as
   before when binaries are conveyed (`SOURCE` in every archive and installer).
 - Third-party dependencies must use permissive licences compatible with GPL-3.0 and AGPL-3.0,

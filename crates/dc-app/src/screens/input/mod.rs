@@ -90,8 +90,10 @@ pub fn show(
     let write = ui
         .push_id(("input", id), |ui| draw.settings(ui, &page, &mut go, svgs))
         .inner;
-    go.map(|page| Intent::Go(Route::Input(id, page)))
-        .or(write.map(|setting| Intent::WriteInput(id, setting)))
+    let asked = go
+        .map(|page| Intent::Go(Route::Input(id, page)))
+        .or(write.map(|setting| Intent::WriteInput(id, setting)));
+    super::check::check_group(ui, id, svgs, pal).or(asked)
 }
 
 /// The tone of the device, by its place in the sidebar, and what else the drawing of its pages needs.

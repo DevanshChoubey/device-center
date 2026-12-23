@@ -1,6 +1,9 @@
 //! The models that are known, and how each is asked.
 
-use super::{BATTERY, BATTERY_CABLE, BATTERY_PLAIN, LIMIT, RATE, REPORT, SETTLE};
+use super::settings::LATE;
+use super::{
+    BATTERY, BATTERY_CABLE, BATTERY_PLAIN, BRIGHTNESS, FEATURE, LIMIT, RATE, REPORT, SETTLE,
+};
 use crate::input::{Channel, Family, Kind, Model, Plug};
 
 /// How an answer about the battery reads.
@@ -15,7 +18,7 @@ pub(super) enum Layout {
     Status,
     /// The percent, a zero, whether it charges. Nothing says which question it answers.
     Percent,
-    /// It has none; its report rate is asked for, to see that it is there.
+    /// It has none; one of its settings is asked for, to see that it is there.
     NoBattery,
 }
 
@@ -50,8 +53,9 @@ const GEN2_CABLE: u8 = 4;
 const KEYBOARD: u8 = 5;
 const BASE: u8 = 6;
 const WIRED: u8 = 7;
+const ZONES: u8 = 8;
 
-static WAYS: [Way; 8] = [
+static WAYS: [Way; 9] = [
     asked(BATTERY, Layout::Steps { charging: false }),
     asked(BATTERY_CABLE, Layout::Steps { charging: true }),
     asked(BATTERY_PLAIN, Layout::Percent),
@@ -72,6 +76,7 @@ static WAYS: [Way; 8] = [
     },
     asked(BATTERY_CABLE, Layout::Status),
     asked(RATE, Layout::NoBattery),
+    asked(BRIGHTNESS, Layout::NoBattery),
 ];
 
 /// How `model` is asked.
@@ -157,5 +162,14 @@ pub static MODELS: &[Model] = &[
         Plug::Receiver,
         KEYBOARD,
     ),
+    Model {
+        interface: 1,
+        channel: Channel::Both {
+            feature: FEATURE,
+            output: REPORT,
+        },
+        wait: LATE,
+        ..keyboard(0x1622, "Apex 3 TKL", Plug::Cable, ZONES)
+    },
     keyboard(0x1646, "Apex Pro TKL Wireless Gen 3", Plug::Cable, CABLE),
 ];

@@ -32,6 +32,7 @@ pub mod bose {
 }
 
 pub mod cambridge;
+pub mod check;
 mod confirm;
 mod console;
 pub mod control;
@@ -101,6 +102,11 @@ pub mod testing;
 mod ticket;
 mod touch;
 pub mod ui_guard;
+
+/// Finding, verifying and installing new versions (`dc-update`), for front ends (rule C1).
+pub mod update {
+    pub use dc_update::*;
+}
 pub mod vivo;
 pub mod xiaomi;
 

@@ -7,6 +7,27 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 Nothing in this section was checked on a real device by us.
 
+### Added
+
+- Device Center looks for a new version by itself: after it starts and then once a day it asks GitHub for the latest
+  release. Nothing about you or your devices is sent. It is on by default and can be turned off in Settings. A new
+  version is shown on Home and in Settings, with one notification.
+- Once the releases are signed with the project's key (`docs/updates.md`), a newer version is downloaded and checked,
+  and installed after one click: the setup `.exe` on Windows, the `.deb` on Linux; on macOS the disk image is opened.
+  Until then the app only tells and opens the release page. Flatpak and distribution packages never ask.
+- `dcx update check`, with `--json`. `dcx` never checks by itself.
+- "Check my device", on every device's page and in Settings: when something does not work, it finds out in about 30 seconds at
+  most which step failed: the Bluetooth permission, the radio, the connection, the service, the channel, the first answer, each
+  question, or the model. The report is plain text to save or copy. It changes nothing on the device, has no names, addresses or
+  serial numbers in it, and the app sends it to nobody. For a mouse or keyboard on USB it also says whether the last change was
+  sent at all.
+- `dcx check <device>` prints the same report.
+
+### Changed
+
+- The app is no longer "no network at all": the update check is its one use of the network.
+- Settings: the row "Diagnostics log", which opened nothing, is gone.
+
 ### Fixed
 
 - OnePlus Nord Buds 4 that never say which model they are (issue 207) showed their battery and nothing else. Earbuds of this family

@@ -270,6 +270,7 @@ impl Talk {
                 stages,
             },
             read_only: None,
+            kept: false,
         }
     }
 }
@@ -349,6 +350,7 @@ impl Dialog for Talk {
                 field: InputField::PollingRate,
                 limits: Limits::Choices(vec![125, 250, 500, 1000]),
                 read_only: Some(POLL_ONLY.to_owned()),
+                kept: true,
             });
             settings.values.push((InputField::PollingRate, rate));
         }

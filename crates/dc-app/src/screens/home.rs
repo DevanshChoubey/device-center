@@ -33,7 +33,7 @@ use crate::widgets::button::{BtnKind, btn, btn_sized};
 use crate::widgets::empty_state::centred;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::row::{RowSpec, row};
+use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::{count, galley, radius};
 
 /// `.home-head padding`, top (design/mock/index.html:278).
@@ -95,7 +95,19 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         available: core.bluetooth_settings_available(),
         error: core.bluetooth_settings_error(),
     };
-    draw(ui, &view, core.devices(), counted, &settings, svgs, pal)
+    let update = core
+        .updates
+        .status()
+        .and_then(crate::view::updates::home_line);
+    draw(
+        ui,
+        &view,
+        core.devices(),
+        counted,
+        (&settings, update),
+        svgs,
+        pal,
+    )
 }
 
 /// What Home needs to know about "Open Bluetooth settings" (P0-3): whether this system has a panel
@@ -112,7 +124,7 @@ fn draw(
     view: &HomeView,
     devices: &[DeviceSnapshot],
     counted: bool,
-    settings: &SettingsButton,
+    (settings, update): (&SettingsButton, Option<UpdateLine>),
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -124,13 +136,13 @@ fn draw(
     // failed: zero would be a guess), the first-run state replaces everything under the title.
     let first_run = counted && view.is_first_run();
     head(ui, &view.head, counted && !first_run, pal);
+    let mut intent = update.and_then(|line| update_line(ui, line, svgs, pal));
     if first_run {
-        return first_run_state(ui, svgs, pal);
+        return intent.or_else(|| first_run_state(ui, svgs, pal));
     }
     if let Some(line) = &settings.error {
         banner(ui, BannerKind::Err, line, "", svgs, pal);
     }
-    let mut intent = None;
     for group_kind in view.visible_groups() {
         group_title(ui, group_kind.title(), pal);
         let go = match group_kind {
@@ -142,6 +154,41 @@ fn draw(
     }
     intent
 }
+
+/// What Home's update line says, and its button.
+type UpdateLine = (String, Option<crate::view::updates::Button>);
+
+/// The one quiet line for a newer version (mock `updHome`): a group of one row.
+fn update_line(
+    ui: &mut Ui,
+    (text, button): UpdateLine,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let mut intent = None;
+    let spec = RowSpec {
+        icon: None,
+        title: &text,
+        sub: None,
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    ui.add_space(UPDATE_LINE_TOP);
+    group(ui, pal, |ui| {
+        row_with(ui, svgs, &spec, pal, |ui| {
+            if let Some(button) = button
+                && btn(ui, button.label, BtnKind::Plain, true, true, pal).clicked()
+            {
+                intent = Some(Intent::Update(button.command));
+            }
+        });
+    });
+    intent
+}
+
+/// The gap above the update line (`.home-head` to the group).
+const UPDATE_LINE_TOP: f32 = 14.0;
 
 /// `.first-run` margin-top as a share of the window's height (`12vh`, design/mock/index.html:470).
 const FIRST_RUN_TOP_SHARE: f32 = 0.12;
@@ -185,7 +232,7 @@ const FIRST_RUN_SMALL_MARGIN_TOP: f32 = 14.0;
 pub(crate) const FIRST_RUN_HEADING: &str = "Add your headphones or earbuds";
 /// The one line under the heading.
 pub(crate) const FIRST_RUN_TEXT: &str =
-    "Device Center shows battery and changes settings on supported models, fully offline.";
+    "Device Center shows battery and changes settings on supported models. No account, no cloud.";
 /// The honest line under the button: what works today.
 pub(crate) const FIRST_RUN_WORKS_WITH: &str = "Works with Galaxy Buds and Sony WH-1000XM4 today";
 /// The button's label.
@@ -682,8 +729,15 @@ mod tests {
                     UiBuilder::new().max_rect(Rect::from_min_size(origin, vec2(COLUMN, 3000.0))),
                     |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        if let Some(i) = draw(ui, &view, &devices, counted, &panel, &mut svgs, &pal)
-                        {
+                        if let Some(i) = draw(
+                            ui,
+                            &view,
+                            &devices,
+                            counted,
+                            (&panel, None),
+                            &mut svgs,
+                            &pal,
+                        ) {
                             out.set(Some(i));
                         }
                     },

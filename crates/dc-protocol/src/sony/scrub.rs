@@ -127,6 +127,12 @@ impl Scrubber {
         Self::with(rules, false, HostLayout::V1)
     }
 
+    /// Whether the stream is one of Sony frames.
+    #[must_use]
+    pub fn is_framed(&self) -> bool {
+        self.framed
+    }
+
     fn with(rules: ScrubRules, framed: bool, layout: HostLayout) -> Self {
         let own = hex_key(&format_address(rules.address, b':'));
         Self {

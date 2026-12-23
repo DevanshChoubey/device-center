@@ -22,6 +22,7 @@ use dc_core::{Clock, DeviceId, Reading, WriteState};
 use dc_protocol::input::Model;
 use dc_transport::input::{InputBus, Interface, system_input};
 
+use crate::check::Report;
 use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
@@ -46,6 +47,7 @@ pub use words::{effect_word, field_word, timer_word, wheel_word, zone_word};
 
 mod access;
 mod backups;
+mod check;
 mod json;
 mod key_words;
 mod keys;
@@ -59,6 +61,7 @@ mod talk;
 mod words;
 
 use backups::Backups;
+use check::ChangeNote;
 use keys::KeysRead;
 pub(crate) use known::{kind_of, plugged_id};
 use live::Follow;
@@ -148,6 +151,10 @@ enum Order {
         id: DeviceId,
         setting: InputSetting,
         done: Completer<WriteOutcome>,
+    },
+    Check {
+        id: DeviceId,
+        done: Completer<Report>,
     },
     ReadKeys {
         id: DeviceId,
@@ -286,6 +293,7 @@ impl InputDevices {
             open,
             dialogs,
             follow: None,
+            changes: BTreeMap::new(),
         };
         let thread = std::thread::Builder::new()
             .name("input-devices".to_owned())
@@ -353,6 +361,16 @@ impl InputDevices {
         ticket
     }
 
+    /// Checks a device ("Check my device", see [`crate::check`]): whether it is plugged in, may be opened and
+    /// answers, each setting, and what came of the last change that was asked for here. It changes nothing.
+    /// A device this app cannot control gets a report too.
+    #[must_use]
+    pub fn check(&self, id: DeviceId) -> Ticket<Report> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::Check { id, done });
+        ticket
+    }
+
     /// Asks every device again now.
     pub fn refresh(&self) {
         self.order(Order::Refresh);
@@ -381,6 +399,7 @@ impl InputDevices {
             | Order::ChooseKeyCopy { done, .. } => {
                 done.complete(Err(ApiError::TooManyRequests));
             }
+            Order::Check { done, .. } => done.complete(Err(ApiError::TooManyRequests)),
             Order::Set { id, done, .. } | Order::ChangeKeys { id, done, .. } => {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
@@ -442,6 +461,8 @@ struct Worker {
     open: bool,
     dialogs: Dialogs,
     follow: Option<Follow>,
+    /// The last change asked of each device, for [`InputDevices::check`].
+    changes: BTreeMap<DeviceId, ChangeNote>,
 }
 
 impl Worker {
@@ -494,6 +515,7 @@ impl Worker {
                 return true;
             }
             Order::Follow => self.follow_page(),
+            Order::Check { id, done } => done.complete(Ok(self.check(id))),
             Order::ReadSettings { id, done } => {
                 let read = self.read_settings(id);
                 if read.is_ok() {
@@ -650,6 +672,8 @@ impl Shared {
     }
 }
 
+#[cfg(test)]
+mod check_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

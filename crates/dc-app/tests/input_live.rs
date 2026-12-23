@@ -62,6 +62,10 @@ impl InputService for Service {
         self.0.choose_copy(id, choice)
     }
 
+    fn check(&self, id: DeviceId) -> Answer<dc_api::check::Report> {
+        self.0.check(id)
+    }
+
     fn follow(&self, id: Option<DeviceId>) {
         self.1.lock().unwrap().push(Asked::Follow(id));
     }

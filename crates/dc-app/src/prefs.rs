@@ -37,6 +37,8 @@ const EAR_RESUME_KEY: &str = "ear-resume";
 const SHORTCUT_KEYS: [&str; 3] = ["shortcut-next-mode", "shortcut-mute", "shortcut-connect"];
 /// The key of [`Prefs::last_connected`].
 const LAST_KEY: &str = "last-headphones";
+/// The key of [`Prefs::updates`].
+const UPDATES_KEY: &str = "updates";
 
 /// Which theme the app draws (Settings > General > Appearance).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -128,6 +130,10 @@ fn temp_name() -> String {
 
 /// Everything stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is its own switch in Settings, stored under its own key"
+)]
 pub struct Prefs {
     /// The theme choice.
     pub appearance: Appearance,
@@ -146,6 +152,8 @@ pub struct Prefs {
     /// The headphones last connected through the app and confirmed by the OS, by id (never an
     /// address): the target of the Connect shortcut when sound plays to no headphones.
     pub last_connected: Option<dc_core::DeviceId>,
+    /// Check for updates automatically. On by default (the owner asked for automatic).
+    pub updates: bool,
 }
 
 /// Ear Detection's two switches (design/mock/index.html `pageFEar`, "On this computer"). They are
@@ -178,6 +186,7 @@ impl Default for Prefs {
             ear: EarPrefs::default(),
             keys: [None; 3],
             last_connected: None,
+            updates: true,
         }
     }
 }
@@ -235,6 +244,7 @@ impl Prefs {
                 EAR_PAUSE_KEY => prefs.ear.pause = switch(value).unwrap_or(defaults.ear.pause),
                 EAR_RESUME_KEY => prefs.ear.resume = switch(value).unwrap_or(defaults.ear.resume),
                 LAST_KEY => prefs.last_connected = device_id(value),
+                UPDATES_KEY => prefs.updates = switch(value).unwrap_or(defaults.updates),
                 other => {
                     if let Some(slot) = SHORTCUT_KEYS
                         .iter()
@@ -253,6 +263,10 @@ impl Prefs {
     pub fn render(&self) -> String {
         // Unset keys and no headphones used yet write no line, so the file stays as it was.
         let mut lines = vec![self.render_switches()];
+        // On is the default and writes no line.
+        if !self.updates {
+            lines.push(format!("{UPDATES_KEY}=off\n"));
+        }
         for (key, keys) in SHORTCUT_KEYS.iter().zip(self.keys) {
             if let Some(keys) = keys {
                 lines.push(format!("{key}={}\n", keys.to_text()));
@@ -458,6 +472,19 @@ impl Default for Settings {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_update_switch_is_on_unless_the_file_turns_it_off() {
+        assert!(Prefs::parse("").updates);
+        assert!(Prefs::parse("updates=nonsense\n").updates);
+        let off = Prefs {
+            updates: false,
+            ..Prefs::default()
+        };
+        assert!(off.render().contains("updates=off\n"));
+        assert!(!Prefs::parse(&off.render()).updates);
+        assert!(!Prefs::default().render().contains("updates"));
+    }
 
     #[test]
     fn every_choice_round_trips_through_the_file() {

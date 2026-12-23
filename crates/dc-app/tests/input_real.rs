@@ -83,6 +83,10 @@ impl InputService for Kept {
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
         InputService::choose_copy(&*self.service, id, choice)
     }
+
+    fn check(&self, id: DeviceId) -> Answer<dc_api::check::Report> {
+        InputService::check(&*self.service, id)
+    }
 }
 
 /// The app at 14:32 on Home, with the devices of the recording.
@@ -156,6 +160,7 @@ fn polling_rate(read_only: Option<&str>) -> [Offer; 1] {
         field: InputField::PollingRate,
         limits: Limits::Choices(vec![125, 500, 1000]),
         read_only: read_only.map(str::to_owned),
+        kept: true,
     }]
 }
 
@@ -362,4 +367,39 @@ fn a_button_is_changed_on_the_real_service() {
         );
     }
     assert!(!rig.disabled("Put the original back"));
+}
+
+/// "Check my device" on the page of a real service: the way back is Home first, then the device.
+#[test]
+fn the_page_checks_a_mouse_and_leaves_its_settings_alone() {
+    let (mut rig, devices) = page(&format!("{START}{}", format!("{ASK}silent\n").repeat(6)));
+    // The rows move when the first reading of the settings ends.
+    let id = devices.snapshots().first().unwrap().peripheral.id;
+    let read = |rig: &Rig| rig.core().input_devices.read_ended(id).is_some();
+    for _ in 0..500 {
+        if read(&rig) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        rig.advance_ms(100);
+    }
+    assert!(read(&rig));
+    rig.click("Check my device");
+    assert_eq!(rig.route(), Route::Check(Some(id)));
+    rig.wait_until_shown("Save report");
+    let dc_app::checks::Stage::Done(report) = rig.core().checks.stage() else {
+        panic!("{:?}", rig.core().checks.stage());
+    };
+    assert_eq!(
+        report.first_line, "The device answers, but its settings could not be read.",
+        "{}",
+        report.text
+    );
+    let (home, up) = (
+        rig.rect_of("Back to Home"),
+        rig.rect_of("Back to Razer Basilisk V3 Pro"),
+    );
+    assert!(home.right() < up.left());
+    rig.click("Back to Razer Basilisk V3 Pro");
+    assert!(matches!(rig.route(), Route::Device(_)));
 }

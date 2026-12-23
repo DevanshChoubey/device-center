@@ -29,6 +29,8 @@ pub(super) const DIALOGS: Dialogs = Dialogs {
     read,
     change,
     glance: |_, _, _, _| None,
+    // The report that stands for the change is the one whose answer is not read.
+    alters: |next| !next.read,
     fresh: Dialogs::REAL.fresh,
     pace: Dialogs::REAL.pace,
 };

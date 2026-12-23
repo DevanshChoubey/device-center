@@ -819,6 +819,22 @@ impl Rig {
         remote
     }
 
+    /// Gives the app a fake updater and draws until idle. The test keeps the other end: it sets
+    /// the status and reads what was asked.
+    pub fn use_updates(&mut self) -> dc_api::update::fake::Remote {
+        let (updater, remote) = dc_api::update::fake::updater();
+        self.harness.state_mut().core_mut().updates = dc_app::updates::UpdateHub::new(updater);
+        self.settle_spinning();
+        remote
+    }
+
+    /// One tick of the core with no frame, and what it asks of the window.
+    pub fn tick_and_take_asks(&mut self) -> Vec<dc_app::core::WindowAsk> {
+        let core = self.harness.state_mut().core_mut();
+        core.tick();
+        core.take_window_asks()
+    }
+
     /// Gives the app these headsets with a USB dongle and draws until idle.
     pub fn use_headsets(&mut self, hub: dc_app::headsets::HeadsetHub) {
         self.harness.state_mut().core_mut().headsets = hub;
@@ -844,6 +860,26 @@ impl Rig {
         self.harness.state_mut().core_mut().input_devices = hub;
         self.harness.ctx.request_repaint();
         self.settle_spinning();
+    }
+
+    /// Has the app save its reports where these checks say.
+    pub fn use_checks(&mut self, checks: dc_app::checks::Checks) {
+        self.harness.state_mut().core_mut().checks = checks;
+    }
+
+    /// Clicks the widget with this label and draws one frame at a time; what the app asked the
+    /// system to do on the way, such as to copy a text.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn click_and_copy(&mut self, label: &str) -> Vec<egui::OutputCommand> {
+        self.harness.get_by_label(label).click();
+        let mut asked = Vec::new();
+        for _ in 0..8 {
+            self.harness.step();
+            asked.extend(self.harness.output().platform_output.commands.clone());
+        }
+        asked
     }
 
     /// Puts `batteries` in place of the system's list of wireless devices and draws until idle.
@@ -1632,6 +1668,10 @@ impl Rig {
         }
         let core = self.harness.state().core();
         if core.headsets.waiting() || core.input_devices.waiting() {
+            return true;
+        }
+        // "Check my device" turns while its check runs.
+        if core.checks.stage() == dc_app::checks::Stage::Running {
             return true;
         }
         // The Microphone page's "Waiting for the sound system to confirm…" turns while a change

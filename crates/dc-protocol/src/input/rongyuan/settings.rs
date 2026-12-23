@@ -130,6 +130,7 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
                 colours: tried.lights.colours.is_some(),
             },
             read_only: can(lit),
+            kept: true,
         },
         Offer {
             field: InputField::Brightness(LightZone::Keys),
@@ -139,11 +140,13 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
                 step: 25,
             },
             read_only: can(tried.lights.brightness),
+            kept: true,
         },
         Offer {
             field: InputField::Profile,
             limits: Limits::Choices((0..u16::from(tried.profiles)).collect()),
             read_only: can(tried.profiles > 0),
+            kept: true,
         },
     ];
     if board.wireless {
@@ -155,6 +158,7 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
                 DEEP_AFTER.to_vec()
             }),
             read_only: can(tried.sleep),
+            kept: true,
         }));
     }
     offers.push(Offer {
@@ -165,18 +169,21 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
             step: 1,
         },
         read_only: can(tried.debounce),
+        kept: true,
     });
     if board.commands == Commands::New {
         offers.push(Offer {
             field: InputField::ArrowSwap,
             limits: Limits::Fixed,
             read_only: can(tried.options),
+            kept: true,
         });
         if board.rate {
             offers.push(Offer {
                 field: InputField::PollingRate,
                 limits: Limits::Choices(Vec::new()),
                 read_only: Some(RATE.to_owned()),
+                kept: true,
             });
         }
     }

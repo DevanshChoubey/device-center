@@ -1,0 +1,48 @@
+[package]
+name = "dc-update"
+description = "device-center: finds, verifies and installs new versions of itself. The one crate that uses the network."
+version = "0.1.20"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The HTTPS client. Without it nothing here can reach the network: packagers build the front
+# ends without their `update` feature, which turns this on.
+network = ["dep:ureq", "dep:rustls"]
+# `dc_update::fake`: an updater with no thread and no network, for front-end tests. Dev only.
+fake = []
+
+[dependencies]
+dc-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+# The release list GitHub answers with.
+serde_json = "1"
+# The signature over SHA256SUMS (minisign, ed25519). Verification only, no dependencies (MIT).
+minisign-verify = "0.2"
+# The checksums in SHA256SUMS.
+sha2 = "0.10"
+
+# Linux: rustls with ring, and the system's certificates.
+[target.'cfg(target_os = "linux")'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+# The sealed in-memory copy the package manager installs from, and the folder's owner.
+rustix = { version = "1", features = ["fs", "process"] }
+
+# Windows and macOS: the system's own TLS (SChannel, Security framework). `ring` compiles C, which
+# the Linux-hosted checks of these targets cannot build (rule D10).
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "platform-verifier"], optional = true }
+
+[dev-dependencies]
+sha2 = "0.10"
+# Signs the test releases with a key made while the test runs.
+minisign = "0.7"
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -13,6 +13,7 @@ use dc_protocol::input::settings::{self, Dialog, Glance, InUse, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
+use super::check::{ChangeNote, changes_something};
 use super::{
     InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
     NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
@@ -26,6 +27,9 @@ pub(super) const FRESH: Duration = Duration::from_secs(10);
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
 pub(super) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
+/// A change that ended before anything that changes the device went out.
+pub(super) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
+     it may be asleep or out of reach. Try again";
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
                              settings are not known yet";
@@ -51,6 +55,8 @@ pub(super) struct Dialogs {
     pub(super) read: fn(&'static Model, u8) -> Option<Box<dyn Dialog>>,
     pub(super) change: Change,
     pub(super) glance: ShortLook,
+    /// Whether an exchange sends something that changes the device.
+    pub(super) alters: fn(&dc_protocol::input::Exchange) -> bool,
     /// How long an answer may be used for a change.
     pub(super) fresh: Duration,
     /// How often a followed device is looked at (`live.rs`).
@@ -62,6 +68,7 @@ impl Dialogs {
         read: settings::read,
         change: settings::change,
         glance: settings::glance,
+        alters: changes_something,
         fresh: FRESH,
         pace: super::live::PACE,
     };
@@ -92,6 +99,8 @@ struct Heard {
     taken_as: Option<InputSetting>,
     /// Something was sent, or may have been: from here on the device may have taken a change.
     sent: bool,
+    /// How many reports that change something were given to the system.
+    changes: usize,
     error: Option<HidError>,
     stopped: bool,
 }
@@ -404,6 +413,19 @@ impl Worker {
         id: DeviceId,
         setting: &InputSetting,
     ) -> Result<WriteOutcome, ApiError> {
+        let mut note = ChangeNote::of(setting);
+        let outcome = self.set_noted(id, setting, &mut note);
+        note.ended(&outcome);
+        self.changes.insert(id, note);
+        outcome
+    }
+
+    fn set_noted(
+        &mut self,
+        id: DeviceId,
+        setting: &InputSetting,
+        note: &mut ChangeNote,
+    ) -> Result<WriteOutcome, ApiError> {
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         // What it cannot take by what is known already is not worth waking it for.
@@ -415,7 +437,7 @@ impl Worker {
         if !known.read.get(&slot).is_some_and(fresh) {
             desk.read(known, slot)?;
         }
-        desk.change(known, slot, setting)
+        desk.change(known, slot, setting, note)
     }
 }
 
@@ -452,6 +474,7 @@ impl Desk<'_> {
     /// Has one conversation about settings.
     fn talk(&self, interface: &Interface, mut dialog: Box<dyn Dialog>) -> Heard {
         let mut sent = false;
+        let mut changes = 0usize;
         let mut error = None;
         match self.bus.open(interface) {
             Err(e) => error = Some(e),
@@ -461,6 +484,7 @@ impl Desk<'_> {
                 {
                     // Also when sending fails: nobody knows how far it came.
                     sent |= next.frame.is_some();
+                    changes = changes.saturating_add(usize::from((self.dialogs.alters)(&next)));
                     match exchange(&mut *link, &next, self.stop()) {
                         Ok(Some(report)) => dialog.answer(&report),
                         Ok(None) => {}
@@ -476,6 +500,7 @@ impl Desk<'_> {
             settings: dialog.settings(),
             taken_as: dialog.taken_as(),
             sent,
+            changes,
             error,
             stopped: self.pausing(),
         }
@@ -586,6 +611,7 @@ impl Desk<'_> {
         known: &mut Known,
         slot: u8,
         setting: &InputSetting,
+        note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
         let (model, field) = (known.interface.model, setting.field());
         let Some(read) = known.read.get(&slot) else {
@@ -606,9 +632,11 @@ impl Desk<'_> {
         }
         self.shared.publish(known);
         let heard = self.talk(&known.interface, dialog);
+        note.sent = Some(heard.changes);
         // From here on, what was asked for is what the device made of it.
         let setting = heard.taken_as.as_ref().unwrap_or(setting);
         let mut value = heard.value(field);
+        note.said(value.as_ref());
         // The answer has the offer of this setting only, and it can say why nothing was written.
         let offer = heard.settings.offers.iter().find(|o| o.field == field);
         let refused = offer
@@ -617,7 +645,9 @@ impl Desk<'_> {
         if let Some(offer) = offer {
             known.offer_is(slot, offer);
         }
-        self.settle(known, slot, setting, value.as_ref(), refused);
+        // Nothing can be confirmed that never went out.
+        let unsent = (heard.changes == 0 && value.as_ref() != Some(setting)).then_some(NOT_SENT);
+        self.settle(known, slot, setting, value.as_ref(), refused.or(unsent));
         if field == InputField::Profile || refused.is_some() {
             // Each profile has keys of its own, and one that was refused can be for another profile than was shown.
             known.keys_are_old(slot, self.clock.now());
@@ -631,6 +661,7 @@ impl Desk<'_> {
             {
                 self.settle(known, slot, setting, Some(&now), refused);
                 value = Some(now);
+                note.said(value.as_ref());
             }
         } else if let Some(fault) = fault {
             let error = self.give_up(known, slot, fault);
@@ -640,7 +671,7 @@ impl Desk<'_> {
             }
         }
         self.shared.publish(known);
-        if let Some(reason) = refused {
+        if let Some(reason) = refused.or(unsent) {
             return Err(ApiError::Refused { reason });
         }
         Ok(if value.as_ref() == Some(setting) {

@@ -179,6 +179,7 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
             step: if read_only.is_some() { 1 } else { STEP },
         },
         read_only: read_only.clone(),
+        kept: true,
     };
     let does_what = Offer {
         field: InputField::Light(zone(form)),
@@ -189,6 +190,7 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
             colours: form != LightForm::Backlight,
         },
         read_only,
+        kept: true,
     };
     vec![
         (bright, brightness(form, light).ok_or(ReadError::NoReply)),
@@ -326,6 +328,7 @@ impl Dialog for Read {
                 field,
                 limits: Limits::Fixed,
                 read_only: Some(READ_ONLY.to_owned()),
+                kept: true,
             });
             settings.values.push((field, value));
         }
