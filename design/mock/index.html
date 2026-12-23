@@ -2054,11 +2054,12 @@ function pageOppoByName(d0) {
   const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`), dash = t => fr(t, none, fdash);
   const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: "Single tap, double tap, triple tap, touch and hold", link: true, go: "sub:o-touch" })}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  const why = `<div class="banner info">${I.info}<span class="grow">${BY_NAME}</span></div>`;
   const extra = hear => fgrp("Hearing", [hear]) + fgrp("Custom EQ", [dash("Custom presets")]) + fgrp("Connected devices", [dash("Connected devices")]);
-  if (fv("op") === "byname-none") return `${hero(d)}${linkBanner(d)}${fgrp("Settings", ["Noise control", "EQ preset", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"].map(dash), BY_NAME)}${extra(dash("Hearing profile"))}${tail}`;
-  return `${hero(d)}${linkBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling, auto")])}
+  if (fv("op") === "byname-none") return `${hero(d)}${linkBanner(d)}${why}${fgrp("Settings", ["Noise control", "EQ preset", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"].map(dash))}${extra(dash("Hearing profile"))}${tail}`;
+  return `${hero(d)}${linkBanner(d)}${why}${fgrp("Noise control", [val("Noise control", "Noise cancelling, auto")])}
     ${fgrp("Sound", [val("EQ preset", "Balanced"), val("Spatial audio", "Off"), val("Dynamic bass", "Off")])}
-    ${fgrp("Controls", [val("In-ear detection", "On"), val("Dual connection", "On")], BY_NAME)}${extra(val("Hearing profile", "Off"))}${tail}`;
+    ${fgrp("Controls", [val("In-ear detection", "On"), val("Dual connection", "On")])}${extra(val("Hearing profile", "Off"))}${tail}`;
 }
 function pageOppo(d) {
   if (byName()) return pageOppoByName(d);

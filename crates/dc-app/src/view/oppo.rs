@@ -71,8 +71,9 @@ pub const READING_NOTE: &str = "Changes are off until the earbuds answer.";
 /// The footnote of a model with no setting this app reads or changes (`oppo-battery`).
 pub const BATTERY_ONLY_NOTE: &str =
     "Device Center reads only the battery and the firmware version of these earbuds.";
-/// The footnote of earbuds that have not said which model they are and are recognised by their name
-/// (`oppo-byname`, gap G156), on every page of theirs.
+/// What is said of earbuds that have not said which model they are and are recognised by their name
+/// (`oppo-byname`, gap G156): the banner under the hero of their page ([`by_name_banner`]), and the
+/// footnote of Touch Controls.
 pub const BY_NAME_NOTE: &str = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
 /// The width of a switch row's value skeleton (`skValueRow(.., 40)`).
 pub const SWITCH_SKELETON: f32 = 40.0;
@@ -321,6 +322,16 @@ pub fn has_page(s: &DeviceSnapshot) -> bool {
     drawn_model(s).is_some()
 }
 
+/// The banner under the hero while only their name says which model connected earbuds are, once their
+/// first read is over: why nothing can be changed. `None` for every other page.
+pub fn by_name_banner(s: &DeviceSnapshot, page: &OppoPage) -> Option<&'static str> {
+    let read = match page {
+        OppoPage::Groups(_) | OppoPage::Lines { .. } => true,
+        OppoPage::Reading(_) => false,
+    };
+    (read && link_is_connected(s) && by_name(s)).then_some(BY_NAME_NOTE)
+}
+
 /// The page under the hero and the banners.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OppoPage {
@@ -359,7 +370,7 @@ pub struct Groups {
     pub sound: Vec<Control>,
     /// "Controls".
     pub controls: Vec<Control>,
-    /// The footnote under the last group.
+    /// The footnote under the last group; empty where the page's banner says it.
     pub note: String,
 }
 
@@ -786,11 +797,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
     let ctx = Ctx::of(s, model, brand, writes, readings);
     let stale = drawn.any(|r| r.stale());
     if ctx.by_name {
-        return Some(OppoPage::Groups(values_only(
-            &ctx,
-            &drawn,
-            BY_NAME_NOTE.to_owned(),
-        )));
+        return Some(OppoPage::Groups(values_only(&ctx, &drawn, String::new())));
     }
     if model.is_unconfirmed() {
         let note = unconfirmed::note(model, brand);
@@ -852,9 +859,7 @@ fn lines(s: &DeviceSnapshot, drawn: &Drawn<'_>) -> OppoPage {
             rows.push((title, no_value_line(s, *r)));
         }
     }
-    let note = if link_is_connected(s) && by_name(s) {
-        Some(BY_NAME_NOTE)
-    } else if dc_api::oppo::has_settings(drawn.model) || drawn.model.is_unconfirmed() {
+    let note = if dc_api::oppo::has_settings(drawn.model) || drawn.model.is_unconfirmed() {
         (!link_is_connected(s)).then_some(OFF_NOTE)
     } else {
         Some(BATTERY_ONLY_NOTE)
