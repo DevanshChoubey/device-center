@@ -350,7 +350,7 @@ const fn cap(name: &'static str, full: &'static str, print: &'static str, width:
 const BESIDE_ENTER: &str = "Key left of Enter";
 const BESIDE_Z: &str = "Key left of Z";
 
-const CAPS: [Cap; 47] = [
+const CAPS: [Cap; 45] = [
     cap("Esc", "Escape", "Esc", 4),
     cap("`", "Backquote", "`", 4),
     cap("-", "Minus", "-", 4),
@@ -389,8 +389,6 @@ const CAPS: [Cap; 47] = [
     cap("Scroll Lock", "Scroll Lock", "ScrLk", 4),
     cap("Num Lock", "Num Lock", "NumLk", 4),
     cap("Right Win", "Right Win", "Win", 0),
-    cap(BESIDE_ENTER, "Key left of Enter", "", 4),
-    cap(BESIDE_Z, "Key left of Z", "", 4),
     cap("Num /", "Keypad slash", "Num /", 4),
     cap("Num *", "Keypad star", "Num *", 4),
     cap("Num -", "Keypad minus", "Num \u{2212}", 4),
@@ -400,36 +398,72 @@ const CAPS: [Cap; 47] = [
     cap("Num 0", "Keypad 0", "Num 0", 4),
 ];
 
-fn known(offer: &KeyOffer) -> Option<&'static Cap> {
-    CAPS.iter().find(|c| c.name == offer.name)
+/// The layer in the name of a key, counted from 1, and the rest of the name: "Layer 2, row 1, column 3: Q".
+fn layered(name: &str) -> Option<(u16, &str)> {
+    let (layer, rest) = name.strip_prefix("Layer ")?.split_once(", ")?;
+    Some((layer.parse().ok()?, rest))
 }
 
-/// The name of a key in words: "Minus", not "-".
-pub(super) fn full_name(offer: &KeyOffer) -> String {
-    match (known(offer), offer.name.strip_prefix("Num ")) {
-        (Some(cap), _) => cap.full.to_owned(),
-        (None, Some(digit)) => format!("Keypad {digit}"),
-        (None, None) => offer.name.clone(),
+/// The layer a key belongs to, on a keyboard that has several.
+pub(super) fn layer(offer: &KeyOffer) -> Option<u16> {
+    layered(&offer.name).map(|(layer, _)| layer)
+}
+
+/// What is printed on a key, as the service names it; `None` when that is not known.
+fn print(offer: &KeyOffer) -> Option<&str> {
+    match layered(&offer.name) {
+        Some((_, rest)) => rest.split_once(": ").map(|(_, label)| label),
+        None if offer.name == BESIDE_ENTER || offer.name == BESIDE_Z => None,
+        None => Some(&offer.name),
     }
 }
 
-/// What is printed on it.
-pub(super) fn printed(offer: &KeyOffer) -> String {
-    known(offer).map_or_else(|| offer.name.clone(), |c| c.print.to_owned())
+fn known(name: &str) -> Option<&'static Cap> {
+    CAPS.iter().find(|c| c.name == name)
 }
 
-/// Whether what is printed on it is not known here: it is not the same in every country.
-pub(super) fn unprinted(offer: &KeyOffer) -> bool {
-    offer.name == BESIDE_ENTER || offer.name == BESIDE_Z
+/// What is printed on a key in words: "Minus", not "-".
+fn in_words(print: &str) -> String {
+    match (known(print), print.strip_prefix("Num ")) {
+        (Some(cap), _) => cap.full.to_owned(),
+        (None, Some(digit)) => format!("Keypad {digit}"),
+        (None, None) => print.to_owned(),
+    }
 }
 
-/// What its cap shows: what is printed on it, unless it does something else.
-pub(super) fn on_cap(offer: &KeyOffer, action: Option<KeyAction>) -> String {
-    match action {
-        Some(action) if action_name(action) != full_name(offer) && offer.name != "Fn" => {
-            short(action)
+/// The name of a key in words. Without its layer: the page shows one at a time.
+pub(super) fn full_name(offer: &KeyOffer) -> String {
+    match layered(&offer.name) {
+        Some((_, rest)) => {
+            let mut letters = rest.chars();
+            letters.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(letters).collect()
+            })
         }
-        Some(_) | None => printed(offer),
+        None => in_words(&offer.name),
+    }
+}
+
+/// Whether the key does what is printed on it.
+pub(super) fn as_printed(offer: &KeyOffer, action: KeyAction) -> bool {
+    print(offer).is_some_and(|p| p == "Fn" || in_words(p) == action_name(action))
+}
+
+/// What its cap shows: what is printed on it, unless it does something else or that is not known.
+pub(super) fn on_cap(offer: &KeyOffer, action: Option<KeyAction>) -> String {
+    let printed = print(offer).map(|p| known(p).map_or(p, |c| c.print).to_owned());
+    match (action, printed) {
+        (Some(action), Some(printed)) if as_printed(offer, action) => printed,
+        (Some(action), _) => short(action),
+        (None, printed) => printed.unwrap_or_default(),
+    }
+}
+
+/// What its cap shows on the page of the depths: what is printed on it, as far as that is known.
+pub(super) fn cap_of(offer: &KeyOffer, action: Option<KeyAction>) -> String {
+    match print(offer) {
+        Some(p) => known(p).map_or(p, |c| c.print).to_owned(),
+        None => action.map_or_else(String::new, short),
     }
 }
 
@@ -473,11 +507,11 @@ const IN_A_ROW: u8 = 14;
 
 /// The drawing of a keyboard. When its places are not the grid that the keyboards of the first makers have, the keys
 /// stand one after the other.
-pub(super) fn board(offers: &[KeyOffer]) -> Board {
+pub(super) fn board(offers: &[&KeyOffer]) -> Board {
     grid(offers).unwrap_or_else(|| in_order(offers))
 }
 
-fn in_order(offers: &[KeyOffer]) -> Board {
+fn in_order(offers: &[&KeyOffer]) -> Board {
     let rows = offers.chunks(usize::from(IN_A_ROW));
     let count = u8::try_from(rows.len()).unwrap_or(u8::MAX);
     let place = |index: usize| {
@@ -506,7 +540,7 @@ fn width(row: &[Loose<'_>]) -> u8 {
 }
 
 /// The keys by row, by the places their keyboard gives them. `None` when those are not the grid.
-fn by_row(offers: &[KeyOffer]) -> Option<Vec<Vec<Loose<'_>>>> {
+fn by_row<'a>(offers: &[&'a KeyOffer]) -> Option<Vec<Vec<Loose<'a>>>> {
     let has = |name: &str| offers.iter().any(|o| o.name == name);
     let at = |name: &str| {
         let key = offers.iter().find(|o| o.name == name)?;
@@ -524,7 +558,7 @@ fn by_row(offers: &[KeyOffer]) -> Option<Vec<Vec<Loose<'_>>>> {
         return None;
     }
     let tall = has(BESIDE_ENTER);
-    let mut rows: Vec<Vec<Loose<'_>>> = vec![Vec::new(); usize::from(ROWS)];
+    let mut rows: Vec<Vec<Loose<'a>>> = vec![Vec::new(); usize::from(ROWS)];
     for (index, offer) in offers.iter().enumerate() {
         let (name, KeyPosition(mut place)) = (offer.name.as_str(), offer.position);
         if name == BESIDE_ENTER {
@@ -534,7 +568,7 @@ fn by_row(offers: &[KeyOffer]) -> Option<Vec<Vec<Loose<'_>>>> {
         let width = match name {
             "Left Shift" if has(BESIDE_Z) => SHORT_SHIFT,
             "Enter" if tall => TALL_ENTER.0,
-            _ => known(offer).map_or(LETTER, |c| c.width),
+            _ => known(name).map_or(LETTER, |c| c.width),
         };
         let row = if name == BESIDE_ENTER {
             3
@@ -556,7 +590,7 @@ fn by_row(offers: &[KeyOffer]) -> Option<Vec<Vec<Loose<'_>>>> {
     Some(rows)
 }
 
-fn grid(offers: &[KeyOffer]) -> Option<Board> {
+fn grid(offers: &[&KeyOffer]) -> Option<Board> {
     let mut rows = by_row(offers)?;
     let whole = rows.iter().map(|row| width(row)).max()?;
     // Keys whose width is not the same everywhere share what their row has left: those right of Space.
@@ -612,7 +646,7 @@ fn grid(offers: &[KeyOffer]) -> Option<Board> {
 }
 
 /// Where the buttons of a mouse are in its drawing (`Art::Buttons`, 300 wide and 390 high), by index in the offers; empty for a mouse that has none here.
-pub(super) fn spots(model: Option<&str>, offers: &[KeyOffer]) -> Vec<(usize, [f32; 2])> {
+pub(super) fn spots(model: Option<&str>, offers: &[&KeyOffer]) -> Vec<(usize, [f32; 2])> {
     // The drawing (design/mock/inputs.js `mouseArt`) is of this mouse only.
     if model != Some("Razer Basilisk V3 Pro") {
         return Vec::new();
@@ -631,6 +665,6 @@ pub(super) fn spots(model: Option<&str>, offers: &[KeyOffer]) -> Vec<(usize, [f3
             _ => return None,
         })
     };
-    let at = |(i, offer): (usize, &KeyOffer)| Some((i, spot(offer)?));
+    let at = |(i, offer): (usize, &&KeyOffer)| Some((i, spot(offer)?));
     offers.iter().enumerate().filter_map(at).collect()
 }

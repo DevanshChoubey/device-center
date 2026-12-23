@@ -6,8 +6,8 @@
 
 use dc_api::input_devices::{KeyChange, KeyPosition, KeyRequest};
 use egui::{
-    Color32, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder,
-    WidgetInfo, WidgetType, pos2, vec2,
+    Color32, CursorIcon, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo,
+    WidgetType, pos2, vec2,
 };
 
 use super::{Page, notice, plain, skeleton};
@@ -17,14 +17,15 @@ use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::{pick_specs, write_line};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::DISABLED_OPACITY;
-use crate::theme::size::{BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, ROW_PAD_X};
+use crate::theme::size::{BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X};
 use crate::theme::text::{BTN_SMALL, ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
-use crate::view::input::{ActionKind, Board, ChosenKey, Drawing, KeyCell, KeysPage, KeysView};
+use crate::view::input::{
+    ActionKind, Board, ChosenKey, Count, Drawing, KeyCell, KeysPage, KeysView,
+};
 use crate::widgets::chips::{ChipSpec, outline};
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::{RowSpec, row_act, row_with};
-use crate::widgets::seg::{GalaxySeg, seg_galaxy};
 use crate::widgets::{count, faded, focus, galley, galley_ellipsized, paint_art, radius, square};
 
 /// `.in-draw`: its padding at the top and the sides, and at the bottom.
@@ -126,8 +127,12 @@ impl Page<'_> {
     fn shown(&self, ui: &mut Ui, view: &KeysView, svgs: &mut Svgs) -> Option<Intent> {
         let pal = self.pal;
         let chosen = view.chosen.as_ref().map(|c| c.position);
+        let mut asked = self.older(ui, view.older.as_ref(), svgs);
         group_title(ui, view.title, pal);
         group(ui, pal, |ui| {
+            if let Some((layers, shown)) = &view.layers {
+                self.layers(ui, layers, *shown);
+            }
             let picked = match &view.drawing {
                 Drawing::Board(board) => {
                     let cells: Vec<Cell<'_>> =
@@ -137,29 +142,50 @@ impl Page<'_> {
                 Drawing::List(spots) => self.pair(ui, view, spots, svgs),
             };
             self.remember(ui, picked);
-            self.legend(ui, view.count.as_deref(), view.changed() > 0, &view.hint);
+            self.legend(ui, view.count.as_ref(), &view.hint);
         });
-        let mut asked = None;
         if let Some(chosen) = &view.chosen {
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
-                asked = self.chosen(ui, view, chosen, svgs);
+                asked = self.chosen(ui, view, chosen, svgs).or(asked.take());
             });
         }
-        if let Some((can, sub)) = &view.back_all {
-            ui.add_space(UNTITLED);
-            group(ui, pal, |ui| {
-                let spec = RowSpec {
-                    danger: *can,
-                    ..plain("Put every original back\u{2026}", Some(sub), None)
-                };
-                if row_act(ui, svgs, &spec, *can, pal).clicked() && *can {
-                    asked = Some(Intent::AskPutKeysBack(self.device));
-                }
-            });
-        }
+        let asked = self.back_all(ui, view.back_all.as_ref(), svgs).or(asked);
         footnote_of(ui, &view.footnote, pal);
         asked
+    }
+
+    /// The row "Put every original back…". A click only asks first.
+    pub(super) fn back_all(
+        &self,
+        ui: &mut Ui,
+        row: Option<&(bool, String)>,
+        svgs: &mut Svgs,
+    ) -> Option<Intent> {
+        let (can, sub) = row?;
+        let mut asked = None;
+        ui.add_space(UNTITLED);
+        group(ui, self.pal, |ui| {
+            let spec = RowSpec {
+                danger: *can,
+                ..plain("Put every original back\u{2026}", Some(sub), None)
+            };
+            if row_act(ui, svgs, &spec, *can, self.pal).clicked() && *can {
+                asked = Some(Intent::ChangeKeys(self.device, KeyRequest::PutAllBack));
+            }
+        });
+        asked
+    }
+
+    /// The layers of a keyboard, of which one is shown.
+    fn layers(&self, ui: &mut Ui, layers: &[u16], shown: u16) {
+        let labels: Vec<String> = layers.iter().map(|l| format!("Layer {l}")).collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let on = layers.iter().position(|l| *l == shown);
+        if let Some(layer) = self.strip(ui, &labels, on).and_then(|i| layers.get(i)) {
+            ui.data_mut(|d| d.insert_temp(self.id.with("layer"), *layer));
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The key a click in the drawing chose is the open one from the next frame on.
@@ -460,7 +486,9 @@ impl Page<'_> {
     }
 
     /// `.in-legend`.
-    pub(super) fn legend(&self, ui: &mut Ui, text: Option<&str>, mark: bool, hint: &str) {
+    pub(super) fn legend(&self, ui: &mut Ui, count: Option<&Count>, hint: &str) {
+        let text = count.map(|c| c.text.as_str());
+        let mark = count.is_some_and(|c| c.some);
         let pal = self.pal;
         let margin = 20.0;
         let width = ui.available_width();
@@ -507,12 +535,10 @@ impl Page<'_> {
         svgs: &mut Svgs,
     ) -> Option<Intent> {
         let pal = self.pal;
-        let write = |position, change| Intent::WriteKey(self.device, position, change);
+        let write =
+            |position, change| Intent::ChangeKeys(self.device, KeyRequest::One(position, change));
         let mut asked = None;
-        let icon = (chosen.back.is_some()).then(|| {
-            let ink = back_ink(pal, chosen.back == Some(true));
-            svgs.icon(ui.ctx(), Icon::PutBack, ink, BACK_ICON)
-        });
+        let icon = chosen.back.map(|can| back_icon(ui, svgs, pal, can));
         row_with(
             ui,
             svgs,
@@ -528,11 +554,7 @@ impl Page<'_> {
         );
         let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
         asked = again
-            .map(|requested| match requested {
-                KeyRequest::One(position, change) => write(position, change),
-                // It asks again first, as the first time.
-                KeyRequest::PutAllBack => Intent::AskPutKeysBack(self.device),
-            })
+            .map(|requested| Intent::ChangeKeys(self.device, requested))
             .or(asked);
         if chosen.kinds.is_empty() {
             return asked;
@@ -571,32 +593,14 @@ impl Page<'_> {
 
     /// `.in-cats`: the kinds of action; the one that was clicked.
     fn kinds(&self, ui: &mut Ui, kinds: &[ActionKind], open: ActionKind) -> Option<ActionKind> {
-        let width = ui.available_width();
-        let top_left = ui.cursor().min + vec2(ROW_PAD_X, 12.0);
-        let mut inner = ui.new_child(
-            UiBuilder::new()
-                .max_rect(Rect::from_min_size(
-                    top_left,
-                    vec2(width - 2.0 * ROW_PAD_X, f32::INFINITY),
-                ))
-                .layout(egui::Layout::top_down(egui::Align::Min)),
-        );
         let labels: Vec<&str> = kinds.iter().map(|k| k.label()).collect();
         let on = kinds.iter().position(|k| *k == open);
-        let look = GalaxySeg {
-            pending: None,
-            tone: self.tone,
-            wrap: true,
-        };
-        let picked = seg_galaxy(&mut inner, &labels, on, true, look, self.pal);
-        let used = inner.min_rect().height();
-        ui.allocate_exact_size(vec2(width, used + 24.0), Sense::hover());
-        not_a_row(ui);
+        let picked = self.strip(ui, &labels, on);
         picked.and_then(|i| kinds.get(i).copied())
     }
 
     /// `.in-back`: "Put the original back".
-    fn back_button(&self, ui: &mut Ui, can: bool, icon: &TextureHandle) -> bool {
+    pub(super) fn back_button(&self, ui: &mut Ui, can: bool, icon: &TextureHandle) -> bool {
         const TEXT: &str = "Put the original back";
         let pal = self.pal;
         let ink = back_ink(pal, can);
@@ -632,6 +636,11 @@ impl Page<'_> {
     }
 }
 
+/// The icon of "Put the original back", for `Page::back_button`.
+pub(super) fn back_icon(ui: &Ui, svgs: &mut Svgs, pal: &Palette, can: bool) -> TextureHandle {
+    svgs.icon(ui.ctx(), Icon::PutBack, back_ink(pal, can), BACK_ICON)
+}
+
 fn back_ink(pal: &Palette, can: bool) -> Color32 {
     faded(pal.text, if can { 1.0 } else { DISABLED_OPACITY })
 }
@@ -639,9 +648,9 @@ fn back_ink(pal: &Palette, can: bool) -> Color32 {
 /// A key on this page: its name says what it does when that is not what is printed on it.
 fn cell_of(key: &KeyCell, chosen: Option<KeyPosition>) -> Cell<'_> {
     let mut label = key.name.clone();
-    if key.does != key.name {
+    if let Some(does) = &key.instead {
         label.push_str(": ");
-        label.push_str(&key.does);
+        label.push_str(does);
     }
     if key.changed {
         label.push_str(", changed");

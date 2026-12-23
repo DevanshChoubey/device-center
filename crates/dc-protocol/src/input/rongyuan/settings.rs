@@ -89,7 +89,11 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
     let mut offers = vec![
         Offer {
             field: InputField::Light(LightZone::Keys),
-            limits: Limits::Light { speeds, effects },
+            limits: Limits::Light {
+                speeds,
+                effects,
+                colours: tried.lights.colours.is_some(),
+            },
             read_only: can(lit),
         },
         Offer {

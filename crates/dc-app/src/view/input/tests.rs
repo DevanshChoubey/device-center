@@ -131,6 +131,14 @@ fn offers(all: &[(u8, &str)]) -> Vec<KeyOffer> {
     all.iter().map(offer).collect()
 }
 
+fn refs(all: &[KeyOffer]) -> Vec<&KeyOffer> {
+    all.iter().collect()
+}
+
+fn board_of(all: &[KeyOffer]) -> Board {
+    names::board(&refs(all))
+}
+
 /// The rows of a small keyboard whose places are the grid: a column every six.
 const SMALL: [(u8, &str); 17] = [
     (1, "Esc"),
@@ -161,7 +169,7 @@ fn seat(board: &Board, all: &[(u8, &str)], name: &str) -> (u8, u8, u8) {
 
 #[test]
 fn a_keyboard_is_drawn_row_by_row_and_the_open_keys_fill_their_row() {
-    let board = names::board(&offers(&SMALL));
+    let board = board_of(&offers(&SMALL));
     assert!(board.as_built);
     assert_eq!(
         (board.width, board.rows, board.keys.len()),
@@ -203,7 +211,7 @@ const ISO: [(u8, &str); 82] = [
 fn a_tall_enter_reaches_into_the_row_above() {
     let mut all = ISO.to_vec();
     all.push((65, "Fn"));
-    let board = names::board(&offers(&all));
+    let board = board_of(&offers(&all));
     assert!(board.as_built);
     assert_eq!((board.width, board.rows), (64, 6));
     let seat = |name| seat(&board, &all, name);
@@ -231,10 +239,10 @@ fn a_tall_enter_reaches_into_the_row_above() {
     // Another keyboard gives the key beside Enter a place in the row above.
     let at = all.iter().position(|k| k.1 == "Key left of Enter").unwrap();
     all[at].0 = 80;
-    assert_eq!(names::board(&offers(&all)), board);
+    assert_eq!(board_of(&offers(&all)), board);
     // The arrow up stands over the one down also when there is no key right of it.
     let short: Vec<(u8, &str)> = all.iter().copied().filter(|k| k.1 != "End").collect();
-    let board = names::board(&offers(&short));
+    let board = board_of(&offers(&short));
     let seat = |name| super::tests::seat(&board, &short, name);
     assert_eq!(seat("Up").1, seat("Down").1);
 }
@@ -242,7 +250,7 @@ fn a_tall_enter_reaches_into_the_row_above() {
 #[test]
 fn a_keyboard_with_other_places_has_its_keys_in_order() {
     let in_order = |all: &[(u8, &str)]| {
-        let board = names::board(&offers(all));
+        let board = board_of(&offers(all));
         assert_eq!(board.keys.len(), all.len());
         !board.as_built
     };
@@ -255,7 +263,7 @@ fn a_keyboard_with_other_places_has_its_keys_in_order() {
     let mut low = SMALL.to_vec();
     low.push((71, "Delete"));
     assert!(in_order(&low));
-    let board = names::board(&offers(&other));
+    let board = board_of(&offers(&other));
     let last = board.keys.last().unwrap();
     assert_eq!((board.rows, last.row, last.x, last.width), (2, 1, 8, 4));
 }
@@ -263,14 +271,14 @@ fn a_keyboard_with_other_places_has_its_keys_in_order() {
 #[test]
 fn only_the_mouse_that_was_drawn_has_numbers_in_a_drawing() {
     let buttons = offers(&[(1, "Left button"), (9, "Wheel up"), (4, "Back button")]);
-    let spots = names::spots(Some("Razer Basilisk V3 Pro"), &buttons);
+    let spots = names::spots(Some("Razer Basilisk V3 Pro"), &refs(&buttons));
     assert_eq!(spots.iter().map(|s| s.0).collect::<Vec<_>>(), [0, 2]);
     for other in [
         Some("Razer Naga Pro"),
         Some("Razer Basilisk V3 Pro 35K"),
         None,
     ] {
-        assert_eq!(names::spots(other, &buttons), []);
+        assert_eq!(names::spots(other, &refs(&buttons)), []);
     }
 }
 
@@ -327,4 +335,22 @@ fn each_kind_offers_what_it_says() {
     for kind in names::OF_A_BUTTON.iter().chain(names::OF_A_KEY) {
         assert!(!kind.changes().contains(&KeyChange::Original));
     }
+}
+
+#[test]
+fn a_key_of_a_layer_is_named_without_it_and_shows_what_is_not_printed() {
+    let all = offers(&[
+        (0, "Layer 1, row 1, column 2: -"),
+        (1, "Layer 2, row 1, column 2"),
+    ]);
+    let layers: Vec<_> = all.iter().map(names::layer).collect();
+    assert_eq!(layers, [Some(1), Some(2)]);
+    let names: Vec<_> = all.iter().map(names::full_name).collect();
+    assert_eq!(names, ["Row 1, column 2: -", "Row 1, column 2"]);
+    let minus = KeyAction::Key(KeyStroke::new(0, 0x2D).unwrap());
+    let caps: Vec<_> = all.iter().map(|o| names::on_cap(o, Some(minus))).collect();
+    assert_eq!(caps, ["-", "-"]);
+    assert_eq!(names::on_cap(&all[0], Some(KeyAction::Off)), "None");
+    // Nothing is known of the second: not what is printed on it, nor what it does.
+    assert_eq!(names::on_cap(&all[1], None), "");
 }

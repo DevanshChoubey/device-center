@@ -8,8 +8,9 @@ mod depth;
 mod dpi;
 mod keys;
 mod light;
+mod older;
 
-use dc_api::input_devices::{InputSetting, KeyPosition};
+use dc_api::input_devices::InputSetting;
 use dc_core::DeviceId;
 use egui::{Color32, Id, Ui};
 
@@ -23,7 +24,7 @@ use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
-use crate::view::input::{self, Battery, InputPage, InputRow, Shown};
+use crate::view::input::{self, Battery, InputPage, InputRow, Opened, Shown};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
@@ -108,9 +109,12 @@ fn page_of<'a>(core: &AppCore, device: &Shown, name: &'a str, pal: &'a Palette) 
     }
 }
 
-/// The key that was chosen in the drawing.
-fn chosen(ui: &Ui, page: &Page<'_>) -> Option<KeyPosition> {
-    ui.data(|d| d.get_temp(page.id.with("key")))
+/// What is open on the pages about keys.
+fn opened(ui: &Ui, page: &Page<'_>) -> Opened {
+    ui.data(|d| Opened {
+        key: d.get_temp(page.id.with("key")),
+        layer: d.get_temp(page.id.with("layer")),
+    })
 }
 
 /// Draws the page of what each key or button does. Returns what a click asks for.
@@ -130,11 +134,11 @@ pub fn keys(
         notice(ui, &note, svgs, pal);
     }
     let read = hub.keys_read_ended(id);
-    let page = input::keys_page(device, read, hub.ask_keys(id), chosen(ui, &draw), &now);
+    let page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     draw.keys(ui, &page, svgs)
 }
 
-/// Draws the page of how deep each key must go. There is nothing to change on it.
+/// Draws the page of how deep each key must go. Returns what a click asks for.
 pub fn depth(
     ui: &mut Ui,
     core: &AppCore,
@@ -149,10 +153,10 @@ pub fn depth(
     if let Some(note) = input::keys_banner(device, &now) {
         notice(ui, &note, svgs, pal);
     }
-    let read = core.input_devices.keys_read_ended(device.peripheral.id);
-    let page = input::depth_page(device, read, chosen(ui, &draw), &now);
-    draw.depth(ui, &page, svgs);
-    None
+    let (id, hub) = (device.peripheral.id, &core.input_devices);
+    let read = hub.keys_read_ended(id);
+    let page = input::depth_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
+    draw.depth(ui, &page, svgs)
 }
 
 fn notice(ui: &mut Ui, note: &Banner, svgs: &mut Svgs, pal: &Palette) {

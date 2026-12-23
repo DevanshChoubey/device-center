@@ -208,6 +208,8 @@ pub enum Limits {
         effects: Vec<LightEffect>,
         /// The highest speed; 0 when the speed cannot be chosen.
         speeds: u8,
+        /// Whether a colour can be chosen. If not, a light is set without one, and the device keeps the one it has.
+        colours: bool,
     },
 }
 
@@ -298,8 +300,14 @@ impl Offer {
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
-                Limits::Light { effects, speeds } => {
-                    effects.contains(&light.effect) && light.speed.is_none_or(|s| s <= *speeds)
+                Limits::Light {
+                    effects,
+                    speeds,
+                    colours,
+                } => {
+                    effects.contains(&light.effect)
+                        && light.speed.is_none_or(|s| s <= *speeds)
+                        && (*colours || light.colour.is_none())
                 }
                 Limits::Fixed | Limits::Choices(_) | Limits::Range { .. } | Limits::Dpi { .. } => {
                     false
@@ -369,6 +377,7 @@ mod tests {
         let limits = Limits::Light {
             effects: vec![LightEffect::Off, LightEffect::Static],
             speeds: 0,
+            colours: false,
         };
         let light = offer(InputField::Light(zone), limits);
         let of = |effect, speed| {

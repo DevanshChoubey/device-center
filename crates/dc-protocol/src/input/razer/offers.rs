@@ -274,6 +274,7 @@ impl Has {
             InputField::Light(_) => Limits::Light {
                 effects: self.effects.to_vec(),
                 speeds: 0,
+                colours: true,
             },
             InputField::Debounce
             | InputField::Sleep(_)

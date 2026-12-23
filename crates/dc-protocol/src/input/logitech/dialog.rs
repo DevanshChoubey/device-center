@@ -412,6 +412,7 @@ impl Talk {
             limits: Limits::Light {
                 effects: effects.iter().map(|e| e.kind).collect(),
                 speeds: 0,
+                colours: true,
             },
             read_only: profiles.then(|| PROFILE_LIGHTS.to_owned()),
         };

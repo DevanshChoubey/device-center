@@ -1,7 +1,7 @@
 /* Mice and keyboards (approved 2026-12-23 by the owner). Loaded before the main script of index.html, which calls it only while a
    scene of this file is open, so every approved scene is as before. Values are made up. The settings, their values and their limits are those
    of crates/dc-core/src/input.rs: a control is drawn only for an Offer, and one that is only read says why. What each key or button does
-   is crates/dc-core/src/input_keys.rs: names and reasons are a KeyOffer's. How deep a key must go is only read; the page that sets it is for later.
+   is crates/dc-core/src/input_keys.rs: names and reasons are a KeyOffer's. How deep a key must go is set for one key at a time; several at once is for later.
    S.f, by "<device>.<key>": "a" confirmed, "a>b" b waits, "a!b" b was not confirmed (as in the page kit). "in.*" is what the page itself
    keeps (the zone, the key that is chosen), which no device is asked about. "in.state": "reading" | "asleep" | "unplugged" | "noaccess" |
    "noanswer" | "failed", for the device of the scene. */
@@ -18,13 +18,15 @@ const INP = (() => {
       vals: { dpi: "1600", stages: "400,800,1600,3200@2", poll: "1000", sleep: "300", wheel: "steps", reel: "on", accel: "off", "bri.logo": "80", "bri.wheel": "60", "bri.strip": "80", map: "tiltl=Volume down~tiltr=Volume up" } },
     inkeys: { name: "MonsGeek M1 V5 HE", kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.",
       zones: { keys: ["breathing", "ff9500", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4,
-      vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "-", depth: "w=0.4,a=0.4,s=0.4,d=0.4" }, fixed: "no second source changed the keys of this keyboard" },
+      vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "-", depth: "w=0.4,a=0.4,s=0.4,d=0.4" } },
     /* The keyboard whose keys can be changed. */
-    inkeys60: { name: "MonsGeek FUN60 Ultra", kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.", small: true,
+    inkeys60: { name: "MonsGeek FUN60 Ultra", kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.", small: true, deep: true,
       zones: { keys: ["breathing", "ff9500", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4,
       vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "caps=Left Ctrl~rctrl=Mute", depth: "w=0.4,a=0.4,s=0.4,d=0.4" } },
     inkeysbatt: { name: "Razer BlackWidow V4 Tenkeyless HyperSpeed", kind: "keyboard", by: "receiver", tone: "#8f6be8", pct: 72,
       zones: { keys: ["wave", "", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4, vals: { sleep: "600", "bri.keys": "60" } },
+    /* A VIA keyboard: its places are rows and columns, and it has several layers. */
+    invia: { name: "Hobby Board", kind: "keyboard", by: "cable", tone: "#5b8def", noBattery: "The battery can't be read by cable.", layers: 4, zones: {}, effects: [], speeds: 0, vals: { map: "k1=F5" } },
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
     inotherbatt: { name: "Razer Orochi V2", kind: "mouse", by: "receiver", tone: "#93a0b8", none: true, pct: 62 }
   };
@@ -167,7 +169,9 @@ const INP = (() => {
   const ROWS60 = [K("Esc||esc|Escape 1 2 3 4 5 6 7 8 9 0 -||minus|Minus =||equal|Equals Backspace|2|bksp"), ROWS[2].slice(0, 14), ROWS[3].slice(0, 13),
     K("Shift|2.25|lshift|Left_Shift Z X C V B N M ,||comma|Comma .||dot|Full_stop /||slash|Slash Shift|2.75|rshift|Right_Shift"),
     K("Ctrl|1.25|lctrl|Left_Ctrl Win|1.25|super|Left_Win Alt|1.25|lalt|Left_Alt Space|6.25 Alt|1.25|ralt|Right_Alt Fn|1.25 Menu|1.25 Ctrl|1.25|rctrl|Right_Ctrl")];
-  const rowsOf = d => X(d).small ? ROWS60 : ROWS;
+  const VIA = [..."QWERTYUIOPASDFGHJKLZXCVBNM12345"].map((l, i) => ({ l: l, w: 1, id: "k" + i, full: `Row ${Math.floor(i / 12) + 1}, column ${i % 12 + 1}: ${l}` }));
+  const VIAROWS = [VIA.slice(0, 14), VIA.slice(14, 28), [...VIA.slice(28), ...Array.from({ length: 11 }, () => null)]];
+  const rowsOf = d => X(d).layers ? VIAROWS : X(d).small ? ROWS60 : ROWS;
   const KEYS = Object.fromEntries(ROWS.flat().map(k => [k.id, k]));
   const SHORT = { "Left Ctrl": "Ctrl", "Right Ctrl": "Ctrl", "Volume up": "Vol+", "Volume down": "Vol−", "Play or pause": "Play", "Does nothing": "None", "Next track": "Next", "Previous track": "Prev", "Caps Lock": "Caps", "Left Shift": "Shift", "Left Alt": "Alt" };
   /* A Basilisk V3 Pro: name, what it does when new, its place in the drawing, and why it cannot be changed. */
@@ -189,9 +193,9 @@ const INP = (() => {
   const join = (o, sep) => Object.entries(o).map(([a, b]) => `${a}=${b}`).join(sep) || "-";
   const low = t => t[0].toLowerCase() + t.slice(1);
   const partsOf = d => X(d).kind === "mouse" ? Object.fromEntries(BUTTONS.map(([id, full, orig, , , why]) => [id, { full, orig, why }]))
-    : Object.fromEntries(rowsOf(d).flat().map(k => [k.id, { full: k.full, orig: k.id === "fn" ? OTHER[3] : k.full, why: k.id === "fn" ? "the Fn key always stays the Fn key" : X(d).fixed }]));
+    : Object.fromEntries(rowsOf(d).flat().filter(Boolean).map(k => [k.id, { full: k.full, orig: k.id === "fn" ? OTHER[3] : X(d).layers ? k.l : k.full, why: k.id === "fn" ? "the Fn key always stays the Fn key" : fv("in.fixed", "") ? "no second source changed the keys of this keyboard" : null }]));
   const thing = d => X(d).kind === "mouse" ? "button" : "key";
-  const board = (cell, rows = ROWS) => `<div class="in-board" role="group" aria-label="The keyboard">${rows.map(r => `<div>${r.map(k => { const c = cell(k); return `<button class="in-key ${c.cls || ""}" style="flex:${k.w} 1 0;${c.style || ""}" aria-pressed="${!!c.on}" aria-label="${c.aria}" title="${c.aria}" ${c.fx ? `data-fx="${c.fx}"` : ""}>${c.html}</button>`; }).join("")}</div>`).join("")}</div>`;
+  const board = (cell, rows = ROWS) => `<div class="in-board" role="group" aria-label="The keyboard">${rows.map(r => `<div>${r.map(k => { if (!k) return `<span style="flex:1 1 0"></span>`; const c = cell(k); return `<button class="in-key ${c.cls || ""}" style="flex:${k.w} 1 0;${c.style || ""}" aria-pressed="${!!c.on}" aria-label="${c.aria}" title="${c.aria}" ${c.fx ? `data-fx="${c.fx}"` : ""}>${c.html}</button>`; }).join("")}</div>`).join("")}</div>`;
   const mouseArt = (sel, map) => `<svg class="in-mouse" viewBox="0 0 300 390" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M150 34c56 0 78 34 78 96 0 34 6 60 6 108 0 74-32 122-84 122S66 312 66 238c0-30 4-46 4-68 0-88 24-136 80-136z" fill="var(--in-body)"/>
     <path d="M150 34v44M150 190v16M72 198c30 14 126 14 156 0" opacity=".6"/><rect x="137" y="78" width="26" height="62" rx="13" fill="var(--in-body)"/><path d="M143 92h14M143 126h14" opacity=".5"/><rect x="141" y="154" width="18" height="28" rx="8"/>
@@ -201,11 +205,22 @@ const INP = (() => {
   const mapSay = (d, v) => t => { const a = parse(v.now, "~"), b = parse(t === v.now ? v.wait || v.bad : t, "~"), P = partsOf(d), ids = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(i => a[i] !== b[i]);
     if (ids.length !== 1) return t === v.now ? "as before" : `the originals`;
     const here = parse(t, "~"), id = ids[0]; return t === v.now ? here[id] || P[id].orig : here[id] ? `${P[id].full} as ${here[id]}` : `the original of ${P[id].full}`; };
+  /* Copies made under another name: at another port, or of another keyboard of the model. Nothing can be changed before one is chosen, and
+     none is chosen in advance (approved 2026-12-23 by the coordinator). */
+  const older = d => { const n = +fv("in.older", "0"), t = thing(d); if (!n) return "";
+    const all = [["3 December, 14:29", 2], ["28 November, 09:12", 5]].slice(0, n), it = word(d);
+    return `<div class="group-title">Which ones are the original?</div><div class="group">
+      <div class="in-older">The ${t}s of a ${it} of this model were saved before, and some of them differ now. Until you choose, nothing can be changed here. No copy is deleted. You are asked only once.</div>
+      ${all.map(([at, k]) => row({ title: `As saved on ${at}`, sub: `${k} ${t}s differ now`, right: `<button class="btn small" aria-label="Use the copy of ${at}">Use this copy</button>` })).join("")}
+      ${row({ title: "As they are now", sub: "A new copy is made of what they do now", right: `<button class="btn small">Use these</button>` })}</div>`; };
+  const layerPick = d => { const n = X(d).layers; if (!n) return ""; const on = +fv("in.layer", "1");
+    return `<div class="in-cats"><span class="seg g wrap" role="group" aria-label="Layer">${Array.from({ length: n }, (_, i) => `<button class="${i + 1 === on ? "on" : ""}" aria-pressed="${i + 1 === on}" ${i + 1 === on ? "" : `data-fx="${ui("layer", i + 1)}"`}>Layer ${i + 1}</button>`).join("")}</span></div>`; };
+  const CHOOSE = "Choose above which ones are the original.";
   const keysPage = d => {
     const c = ctx(d), v = val(d, "map"), map = parse(v.now, "~"), wait = v.wait ? parse(v.wait, "~") : null, P = partsOf(d), t = thing(d), mouse = t === "button", k = `${d.id}.map`, title = `What each ${t} does`, st = fv("in.keys", "");
     if (st === "reading") return `<div class="group-title">${title}</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh(`${title}: not read yet`)}</div><p class="footnote">Waiting for the ${word(d)} to say what its ${t}s do. This can take some seconds.</p>`;
     if (st === "error") return `<div class="banner warn" role="status">${I.warn}<span class="grow"><b>Device Center could not read the ${t}s of this ${word(d)}.</b> The device does not answer. It is tried again every minute.</span></div>`;
-    const all = Object.keys(P), fixed = all.every(i => P[i].why), sel = fv("in.key", mouse ? "tiltl" : "caps"), now = map[sel] || P[sel].orig, n = Object.keys(map).length;
+    const locked = c.lock || !!+fv("in.older", "0"), all = Object.keys(P), fixed = all.every(i => P[i].why), sel = fv("in.key", mouse ? "tiltl" : X(d).layers ? "k1" : "caps"), now = map[sel] || P[sel].orig, n = Object.keys(map).length, nAll = new Set([...Object.keys(map), ...(X(d).deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size;
     const set = to => { const m = { ...map }; if (to === P[sel].orig) delete m[sel]; else m[sel] = to; return fto(k, v.now, join(m, "~")); };
     const cats = [...(mouse ? ["mouse"] : []), ...(mouse ? ["media", "keys"] : ["keys"]), "letters", "fkeys", ...(mouse ? [] : ["media"]), "none"];
     const cat = cats.includes(fv("in.cat", "")) ? fv("in.cat") : cats.find(q => LIST[q][1].includes(now)) || cats[0];
@@ -214,32 +229,40 @@ const INP = (() => {
       : board(q => { const ch = map[q.id]; return { on: q.id === sel, cls: `${ch ? "changed" : ""} ${wait && wait[q.id] !== map[q.id] ? "pending" : ""}`, aria: `${q.full}${ch ? `, changed to ${ch}` : ""}`, fx: q.id === sel ? "" : ui("key", q.id), html: `<span>${ch ? SHORT[ch] || ch : q.l}</span>` }; }, rowsOf(d));
     const still = mapSay(d, v), want = wait ? wait[sel] || P[sel].orig : null, why = P[sel].why, does = OTHER.includes(now) ? low(now) : now === "Does nothing" ? "nothing" : now, was = P[sel].orig;
     const choose = why ? "" : `<div class="in-cats"><span class="seg g wrap" role="group" aria-label="Kind of action">${cats.map(q => `<button class="${q === cat ? "on" : ""}" aria-pressed="${q === cat}" ${q === cat ? "" : `data-fx="${ui("cat", q)}"`}>${LIST[q][0]}</button>`).join("")}</span></div>
-        <div class="f-pick"><span class="chips ${cat === "letters" || cat === "fkeys" ? "in-small" : ""}">${LIST[cat][1].map(a => `<button class="chip ${want === a && a !== now ? "pending" : ""}" aria-label="${P[sel].full}: ${a}" aria-pressed="${a === now}" ${a === now ? "" : `data-fx="${set(a)}"`} ${c.lock ? "disabled" : ""}>${a}</button>`).join("")}</span></div>`;
+        <div class="f-pick"><span class="chips ${cat === "letters" || cat === "fkeys" ? "in-small" : ""}">${LIST[cat][1].map(a => `<button class="chip ${want === a && a !== now ? "pending" : ""}" aria-label="${P[sel].full}: ${a}" aria-pressed="${a === now}" ${a === now ? "" : `data-fx="${set(a)}"`} ${locked ? "disabled" : ""}>${a}</button>`).join("")}</span></div>`;
     const foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : fixed ? `Each ${t} shows what the ${word(d)} last said.` : `The ${word(d)} keeps this itself, in the profile in use, also on another computer. Device Center never reads what you ${mouse ? "click" : "type"}: you choose from the list. Letters are those of a US keyboard.`;
-    return `${banner(d)}<div class="group-title">${title}</div><div class="group"><div class="in-draw">${draw}</div>
-        <div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} changed` : fixed ? "" : "Nothing is changed here"}<span>${mouse ? `Choose a button in the drawing or in the list. ${drawn + 1} to ${BUTTONS.length} are only in the list.` : "Choose a key in the drawing."}</span></div></div>
+    return `${banner(d)}${older(d)}<div class="group-title">${title}</div><div class="group">${layerPick(d)}<div class="in-draw">${draw}</div>
+        <div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} changed` : fixed || +fv("in.older", "0") ? "" : "Nothing is changed here"}<span>${mouse ? `Choose a button in the drawing or in the list. ${drawn + 1} to ${BUTTONS.length} are only in the list.` : X(d).layers ? "Choose a key. They are in the order of a list, not as on the keyboard." : "Choose a key in the drawing."}</span></div></div>
       <div class="group-title">${P[sel].full}</div><div class="group">
-        ${fr(`Does now: ${does}`, why ? `It can't be changed here: ${why}.` : !(sel in map) ? "Not changed here." : OTHER.includes(was) ? `The original: ${low(was)}.` : `The original is ${was}.`, why ? "" : `<button class="btn small in-back" ${c.lock || !(sel in map) ? "disabled" : ""} data-fx="${set(was)}">${ICO.back}Put the original back</button>`)}
+        ${fr(`Does now: ${does}`, why ? `It can't be changed here: ${why}.` : !(sel in map) ? +fv("in.older", "0") ? CHOOSE : "Not changed here." : OTHER.includes(was) ? `The original: ${low(was)}.` : `The original is ${was}.`, why ? "" : `<button class="btn small in-back" ${locked || !(sel in map) ? "disabled" : ""} data-fx="${set(was)}">${ICO.back}Put the original back</button>`)}
         ${status(d, "map", still, c)}${choose}</div>
-      ${fixed ? "" : `<div class="group-title"> </div><div class="group">${row({ title: `Put every original back…`, sub: n ? `${n} ${t}${n > 1 ? "s" : ""} changed` : "Nothing is changed here", danger: !!n && !c.lock, act: n && !c.lock ? "in-map" : "" })}</div>`}
+      ${fixed ? "" : `<div class="group-title"> </div><div class="group">${row({ title: `Put every original back…`, sub: +fv("in.older", "0") ? CHOOSE : X(d).deep && nAll ? `${nAll} keys changed: what they do, or how deep they go` : n ? `${n} ${t}${n > 1 ? "s" : ""} changed` : "Nothing is changed here", danger: !!nAll && !locked, act: nAll && !locked ? "in-map" : "" })}</div>`}
       <p class="footnote">${foot}</p>`;
   };
 
-  /* ---------- How deep each key must go: only read. No second source confirmed the command that sets it. ---------- */
-  const readPage = d => {
-    const v = val(d, "depth"), at = depthOf(v.now), sel = fv("in.key", "w"), one = at(sel), P = partsOf(d), y = p => 26 + p * 22;
-    const side = `<svg class="in-side" viewBox="0 0 150 120" role="img" aria-label="A key counts as pressed after ${one} of ${TOP} millimetres" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M30 26l6-16h46l6 16z" fill="var(--in-body)"/><path d="M59 26v10" opacity=".5"/><path d="M20 ${y(0)}h78M20 ${y(TOP)}h78" opacity=".35"/>
-      <rect x="30" y="${y(0)}" width="58" height="${y(+one) - y(0)}" fill="color-mix(in srgb, var(--tone) 30%, transparent)" stroke="none"/><path d="M20 ${y(+one)}h84" stroke="var(--tone)" stroke-width="3"/><text x="110" y="${y(+one) + 4}">${one}</text>${+one > .5 ? `<text x="110" y="${y(0) + 4}" class="dim">0</text>` : ""}${+one < 2.9 ? `<text x="110" y="${y(TOP) + 4}" class="dim">${TOP}</text>` : ""}</svg>`;
-    return `${banner(d)}<div class="banner info" role="status">${I.info}<span class="grow"><b>Key depth can be seen here and not changed yet.</b> Device Center does not know a safe way to set it.</span></div>
-      <div class="group-title">How deep each key must go</div><div class="group"><div class="in-draw">${board(q => ({ on: q.id === sel, cls: "deep", aria: `${q.full}, ${at(q.id)} millimetres`, fx: q.id === sel ? "" : ui("key", q.id), html: `<span>${q.l}</span><small>${at(q.id)}</small>` }), rowsOf(d))}</div>
-        <div class="in-legend"><span>The number is the depth in millimetres. Choose a key for more.</span></div></div>
+  /* ---------- How deep each key must go: one key at a time, as InputDevices::set_depth takes it. Without InputKeys::limits it is only read. ---------- */
+  const deepPage = d => {
+    const c = ctx(d), v = val(d, "depth"), at = depthOf(v.now), sel = fv("in.key", "w"), one = at(sel), P = partsOf(d), y = p => 26 + p * 22, can = X(d).deep, locked = c.lock || !!+fv("in.older", "0"), k = `${d.id}.depth`;
+    const ids = rowsOf(d).flat().map(q => q.id), n = ids.filter(i => at(i) !== ORIG).length, keys = Object.keys(parse(val(d, "map").now, "~")), both = new Set([...keys, ...ids.filter(i => at(i) !== ORIG)]).size;
+    const put = to => join(Object.fromEntries(ids.map(i => [i, i === sel ? to : at(i)]).filter(([, x]) => x !== ORIG)), ",");
+    const wants = v.wait ? depthOf(v.wait) : null, first = v.wait || v.bad, moved = first ? ids.find(i => depthOf(first)(i) !== at(i)) : null;
+    const say = t => t === v.now ? `${at(moved)} mm` : depthOf(t)(moved) === ORIG ? `the original depth of ${P[moved].full}` : `${P[moved].full} at ${depthOf(t)(moved)} mm`;
+    const side = `<svg class="in-side" viewBox="0 0 150 120" role="img" aria-label="A key counts as pressed after ${one}${can ? ` of ${TOP}` : ""} millimetres" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M30 26l6-16h46l6 16z" fill="var(--in-body)"/><path d="M59 26v10" opacity=".5"/><path d="M20 ${y(0)}h78${can ? `M20 ${y(TOP)}h78` : ""}" opacity=".35"/>
+      <rect x="30" y="${y(0)}" width="58" height="${y(+one) - y(0)}" fill="color-mix(in srgb, var(--tone) 30%, transparent)" stroke="none"/><path d="M20 ${y(+one)}h84" stroke="var(--tone)" stroke-width="3"/><text x="110" y="${y(+one) + 4}">${one}</text>${+one > .5 ? `<text x="110" y="${y(0) + 4}" class="dim">0</text>` : ""}${can && +one < 2.9 ? `<text x="110" y="${y(TOP) + 4}" class="dim">${TOP}</text>` : ""}</svg>`;
+    const slide = can ? `<div class="in-slide"><input type="range" min="1" max="${TOP * 10}" value="${Math.round(one * 10)}" aria-label="Depth of ${P[sel].full}" aria-valuetext="${one} millimetres" data-indeep="${k}:${v.now}" ${locked ? "disabled" : ""}><span class="in-ends"><i>Light touch, 0.1 mm</i><i>All the way, ${TOP} mm</i></span></div>
+        <div class="in-foot"><span>${+one <= .3 ? "This shallow, a resting finger can press the key." : ""}</span><button class="btn small in-back" ${locked || one === ORIG ? "disabled" : ""} data-fx="${fto(k, v.now, put(ORIG))}">${ICO.back}Put the original back</button></div>` : "";
+    return `${banner(d)}${older(d)}${can ? "" : `<div class="banner info" role="status">${I.info}<span class="grow"><b>Key depth can be seen here and not changed yet.</b> Device Center does not know a safe way to set it on this keyboard.</span></div>`}
+      <div class="group-title">How deep each key must go</div><div class="group"><div class="in-draw">${board(q => ({ on: q.id === sel, cls: `deep ${can && at(q.id) !== ORIG ? "changed" : ""} ${wants && wants(q.id) !== at(q.id) ? "pending" : ""}`, aria: `${q.full}, ${at(q.id)} millimetres`, fx: q.id === sel ? "" : ui("key", q.id), html: `<span>${q.l}</span><small>${at(q.id)}</small>` }), rowsOf(d))}</div>
+        <div class="in-legend">${can && n ? "<i></i>" : ""}${can ? n ? `${n} changed` : "Nothing is changed here" : ""}<span>The number is the depth in millimetres. Choose a key for more.</span></div></div>
       <div class="group-title">${P[sel].full}</div><div class="group"><div class="in-depth">${side}<div>
-        ${fr("Counts as pressed after", `This keyboard takes 0.1 to ${TOP} mm.`, `<span class="row-value in-big">${one} mm</span>`)}
-        ${fr("Rapid trigger", "Also reacts when the key changes direction further down", `<span class="row-value">${+one < 1 ? "On" : "Off"}</span>`)}</div></div></div>
-      <p class="footnote">${isOld(d) ? `Values from 14:29.` : "Each key shows what the keyboard last said, for the profile in use."}</p>`;
+        ${fr("Counts as pressed after", can ? one === ORIG ? "Not changed here." : `The original is ${ORIG} mm.` : "", `<span class="row-value in-big">${one} mm</span>`)}${slide}
+        ${can ? "" : fr("Rapid trigger", "Also reacts when the key changes direction further down", `<span class="row-value">${+one < 1 ? "On" : "Off"}</span>`)}</div></div>
+        ${can ? `${status(d, "depth", say, c)}${fr("Rapid trigger", "Also reacts when the key changes direction further down", `<span class="row-value">${+one < 1 ? "On" : "Off"}</span>`)}` : ""}</div>
+      ${can ? `<div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: both ? `${both} key${both > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!both && !locked, act: both && !locked ? "in-map" : "" })}</div>` : ""}
+      <p class="footnote">${isOld(d) ? `Values from 14:29. ${can ? offNote(d) : ""}` : can ? "The keyboard keeps this itself, in the profile in use, also on another computer." : "Each key shows what the keyboard last said, for the profile in use."}</p>`;
   };
 
-  /* ---------- FOR LATER: setting how deep a key must go. Approved, and not built until the command has two sources. ---------- */
+  /* ---------- FOR LATER: the depth of several keys at once. Approved, and not built: the service sets one key at a time. ---------- */
   const ORIG = "2.0", TOP = 3.4;
   const depthOf = t => { const m = parse(t, ","); return id => m[id] || m.all || ORIG; };
   const WASD = "w,a,s,d";
@@ -263,11 +286,13 @@ const INP = (() => {
         <div class="in-slide"><input type="range" class="${one ? "" : "nothumb"}" min="1" max="${TOP * 10}" value="${one ? Math.round(one * 10) : 1}" aria-label="Depth of ${names}" aria-valuetext="${one ? one + " millimetres" : "different depths"}" data-indepth="${k}:${v.now}" ${c.lock || !sel.length ? "disabled" : ""}><span class="in-ends"><i>Light touch, 0.1 mm</i><i>All the way, ${TOP} mm</i></span></div>
         <div class="in-foot"><span>${one && +one <= .3 ? "This shallow, a resting finger can press the key." : ""}</span><button class="btn small in-back" ${c.lock || !some ? "disabled" : ""} data-fx="${fto(k, v.now, put(ORIG))}">${ICO.back}Put the original back</button></div></div></div>
         ${status(d, "depth", sayD, c)}</div>
-      <div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: changed ? `${changed} key${changed > 1 ? "s" : ""} changed` : "Nothing is changed", danger: !!changed && !c.lock, act: changed && !c.lock ? "in-depth" : "" })}</div>
+      <div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: changed ? `${changed} key${changed > 1 ? "s" : ""} changed` : "Nothing is changed", danger: !!changed && !c.lock, act: changed && !c.lock ? "in-depth-several" : "" })}</div>
       <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "The keyboard keeps this itself, also on another computer."}</p>`;
   };
   document.addEventListener("change", e => {
     const t = e.target, q = t.dataset || {};
+    if (q.indeep) { const i = q.indeep.indexOf(":"), k = q.indeep.slice(0, i), now = q.indeep.slice(i + 1), to = (t.value / 10).toFixed(1), at = depthOf(now), sel = fv("in.key", "w"), m = {};
+      Object.keys(KEYS).forEach(id => { const x = id === sel ? to : at(id); if (x !== ORIG) m[id] = x; }); return fxRun(fto(k, now, join(m, ","))); }
     if (q.indepth) { const i = q.indepth.indexOf(":"), k = q.indepth.slice(0, i), now = q.indepth.slice(i + 1), to = (t.value / 10).toFixed(1), at = depthOf(now), raw = fv("in.sel", WASD), sel = raw === "all" ? Object.keys(KEYS) : raw.split(","), m = {};
       Object.keys(KEYS).forEach(id => { const x = sel.includes(id) ? to : at(id); if (x !== ORIG) m[id] = x; }); return fxRun(fto(k, now, join(m, ","))); }
     if (q.inhex) { const p = S.f["in.colour"].match(/../g); p[+q.inhex] = (+t.value).toString(16).padStart(2, "0"); S.f["in.colour"] = p.join(""); return render(); }
@@ -301,16 +326,16 @@ const INP = (() => {
       ${light}${fgrp("Connection and power", [...poll(), ...sleep])}<p class="footnote">${foot}</p>`);
     if (!x.vals.map) return out(`${light}${fgrp("Power", sleep)}<p class="footnote">${foot}</p>`);
     return out(`${fgrp("Profile", kr({ type: "choice", key: "profile", title: "Profile in use", sub: "The keyboard keeps its keys and lights per profile. This page shows the one in use.", value: x.vals.profile, options: [["0", "1"], ["1", "2"], ["2", "3"], ["3", "4"]], words: p => `profile ${+p + 1}` }))}
-      ${fgrp("Keys", [more("in-map", I.hand, "What each key does", nMap ? `${nMap} changed` : x.fixed ? "They can't be changed here" : "Nothing is changed here"), more("in-depth-read", ICO.depth, "How deep each key must go", `${deep.length > 1 ? `${deep[0]} to ` : ""}${deep.at(-1)} mm`),
+      ${fgrp("Keys", [more("in-map", I.hand, "What each key does", nMap ? `${nMap} changed` : "Nothing is changed here"), more("in-depth", ICO.depth, "How deep each key must go", `${deep.length > 1 ? `${deep[0]} to ` : ""}${deep.at(-1)} mm`),
         ...kr({ type: "slider", key: "debounce", title: "Debounce", sub: "How long a key must be quiet before it counts again. Too short, and one press can type twice.", value: x.vals.debounce, min: 0, max: 30, words: v => `${v} ms` }),
         ...kr({ type: "switch", key: "swap", title: "Swap W A S D and the arrow keys", sub: "Each does what the other did", value: x.vals.swap })])}
       ${light}${fgrp("Sleep", timers, "In minutes without use.")}${fgrp("Connection", [...poll({ readOnly: "The keyboard stores this value but is not known to follow it, so it can't be changed here." })])}<p class="footnote">${foot}</p>`);
   };
   const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
-  const sub = d => S.sub === "in-depth-read" ? readPage(d) : S.sub === "in-depth" ? depthPage(d) : keysPage(d);
-  const dialog = d => { const depth = S.dialog.kind === "in-depth", key = depth ? "depth" : "map", v = val(d, key), n = Object.keys(parse(v.now, depth ? "," : "~")).length, t = depth ? "key" : thing(d), what = depth ? `Every key counts as pressed after ${ORIG} mm again.` : `Every ${t} does again what it did before the first change made here.`;
+  const sub = d => S.sub === "in-depth" ? deepPage(d) : S.sub === "in-depth-several" ? depthPage(d) : keysPage(d);
+  const dialog = d => { const depth = S.dialog.kind === "in-depth-several", key = depth ? "depth" : "map", v = val(d, key), deep = !depth && X(d).deep, n = depth ? Object.keys(parse(v.now, ",")).length : new Set([...Object.keys(parse(v.now, "~")), ...(deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size, t = depth ? "key" : thing(d), what = depth ? `Every key counts as pressed after ${ORIG} mm again.` : `Every ${t} does again what it did${deep ? ", and goes as deep as it did," : ""} before the first change made here.`;
     return `<div class="scrim"><div class="dialog" role="dialog" aria-label="Put every original back?"><div class="dialog-icon">${I.warn}</div><h2>Put every original back?</h2><p>${what} Your ${n} change${n > 1 ? "s" : ""} will be gone.</p>
-      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>${depth ? "Depth of all keys" : `All ${t}s, in the profile in use`}</b></div><div><span>Effect</span><b>${n} ${t}${n > 1 ? "s" : ""} put back</b></div><div><span>Stays as it is</span><b>${depth ? "Keys, lights, other settings" : "Other profiles, lights, settings"}</b></div></div>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>${depth ? "Depth of all keys" : deep ? "All keys and depths, in this profile" : `All ${t}s, in the profile in use`}</b></div><div><span>Effect</span><b>${n} ${t}${n > 1 ? "s" : ""} put back</b></div><div><span>Stays as it is</span><b>${depth ? "Keys, lights, other settings" : "Other profiles, lights, settings"}</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1" data-fx="${fto(`${d.id}.${key}`, v.now, "-")}">Put back</button></div></div></div>`; };
 
   /* ---------- Home and Batteries ---------- */
@@ -318,14 +343,14 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60"].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia"].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
   const register = () => { for (const [id, x] of Object.entries(DEVICES)) D[id] = { id, input: true, dongle: true, link: "live", seen: "now", cls: x.kind, tone: x.tone, name: x.name, brand: "", model: `${KIND[x.kind]} · USB ${x.by}`, parts: x.pct == null ? [] : [{ key: "one", label: "Battery", pct: x.pct }], battLine: x.noBattery, about: {} };
     Object.assign(ART, ART_IN); };
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
-  const M = "inmouse", KB = "inkeys", F6 = "inkeys60", mp = { sub: "in-map" }, dp = { sub: "in-depth" }, rp = { sub: "in-depth-read" };
+  const M = "inmouse", KB = "inkeys", F6 = "inkeys60", mp = { sub: "in-map" }, dp = { sub: "in-depth-several" }, rp = { sub: "in-depth" };
   const scenes = {
     "Mice and keyboards: mouse": {
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
@@ -339,14 +364,17 @@ const INP = (() => {
       "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },
     "Mice and keyboards: what a key does": {
       "in-keys": ["Keys", sc(F6, {}, mp)], "in-keys-letters": ["Keys: letters", sc(F6, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute>caps=Escape~rctrl=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute!rctrl=Mute" }, mp)],
-      "in-keys-reset": ["Put every original back", sc(F6, {}, { ...mp, dialog: "in-map" })], "in-keys-unplugged": ["Keys: unplugged", sc(F6, { "in.state": "unplugged" }, mp)], "in-keys-none": ["Nothing changed yet", sc(F6, { [F6 + ".map"]: "-" }, mp)], "in-keys-fn": ["Fn stays Fn", sc(F6, { "in.key": "fn" }, mp)], "in-keys-fixed": ["A keyboard whose keys can't be changed", sc(KB, {}, mp)],
+      "in-keys-reset": ["Put every original back", sc(F6, {}, { ...mp, dialog: "in-map" })], "in-keys-unplugged": ["Keys: unplugged", sc(F6, { "in.state": "unplugged" }, mp)], "in-keys-none": ["Nothing changed yet", sc(F6, { [F6 + ".map"]: "-" }, mp)], "in-keys-fn": ["Fn stays Fn", sc(F6, { "in.key": "fn" }, mp)], "in-keys-fixed": ["A keyboard whose keys can't be changed", sc(F6, { "in.fixed": "1", [F6 + ".map"]: "-" }, mp)],
       "in-keys-reading": ["Keys not read yet", sc(F6, { "in.keys": "reading" }, mp)], "in-keys-error": ["Keys not readable", sc(F6, { "in.keys": "error" }, mp)],
+      "in-keys-older": ["An older copy: which one is the original?", sc(F6, { "in.older": "1", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-older-two": ["Two older copies", sc(F6, { "in.older": "2", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-layers": ["Several layers, places not known", sc("invia", {}, mp)],
       "in-buttons": ["Mouse buttons", sc(M, {}, mp)], "in-buttons-left": ["A button that stays as it is", sc(M, { "in.key": "left" }, mp)], "in-buttons-macro": ["A button that plays a macro", sc(M, { "in.key": "front", [M + ".map"]: "front=Plays a macro" }, mp)] },
-    "Mice and keyboards: key depth, only read": {
-      "in-depth-read": ["Depth of each key", sc(F6, {}, rp)], "in-depth-read-key": ["Another key", sc(F6, { "in.key": "enter" }, rp)], "in-depth-read-unplugged": ["Depth: unplugged", sc(F6, { "in.state": "unplugged" }, rp)] },
-    "Mice and keyboards: setting key depth (for later)": {
-      "in-depth": ["W A S D", sc(KB, {}, dp)], "in-depth-all": ["All keys, different depths", sc(KB, { "in.sel": "all" }, dp)], "in-depth-wait": ["Waiting", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.8,s=0.8,d=0.8" }, dp)], "in-depth-failed": ["Not confirmed", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.8,s=0.8,d=0.8" }, dp)],
-      "in-depth-reset": ["Put every original back", sc(KB, {}, { ...dp, dialog: "in-depth" })] },
+    "Mice and keyboards: key depth": {
+      "in-depth": ["Depth of one key", sc(F6, {}, rp)], "in-depth-wait": ["Waiting", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.4,s=0.4,d=0.4" }, rp)], "in-depth-failed": ["Not confirmed", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.4,s=0.4,d=0.4" }, rp)],
+      "in-depth-shallow": ["A light touch", sc(F6, { [F6 + ".depth"]: "w=0.2" }, rp)], "in-depth-unplugged": ["Depth: unplugged", sc(F6, { "in.state": "unplugged" }, rp)], "in-depth-reset": ["Put every original back", sc(F6, {}, { ...rp, dialog: "in-map" })],
+      "in-depth-read": ["Only read", sc(KB, {}, rp)] },
+    "Mice and keyboards: depth of several keys (for later)": {
+      "in-depth-several": ["W A S D", sc(KB, {}, dp)], "in-depth-several-all": ["All keys, different depths", sc(KB, { "in.sel": "all" }, dp)], "in-depth-several-wait": ["Waiting", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.8,s=0.8,d=0.8" }, dp)], "in-depth-several-failed": ["Not confirmed", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.8,s=0.8,d=0.8" }, dp)],
+      "in-depth-several-reset": ["Put every original back", sc(KB, {}, { ...dp, dialog: "in-depth-several" })] },
     "Mice and keyboards: where they are": {
       "in-other": ["Cannot be controlled yet", sc("inother")], "in-other-battery": ["Cannot be controlled yet, battery read", sc("inotherbatt")], "in-home": ["Home", sc(null, {}, { view: "home" })],
       "in-home-attention": ["Home: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home" })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],

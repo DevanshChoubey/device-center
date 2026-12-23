@@ -7,7 +7,8 @@ mod rig;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, LightEffect, LightZone, NO_ACCESS,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, LightEffect, LightZone, Limits,
+    NO_ACCESS,
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -331,6 +332,43 @@ fn a_light_keeps_what_the_next_effect_uses() {
     assert_eq!(fake.sets(), []);
     rig.click("Other colour\u{2026}");
     assert_eq!(rig.count("Colour as a code"), 0);
+}
+
+// The owner of a MonsGeek M1 V5 TMR chose Breathing, and the page asked for white as well, which nobody can choose
+// there. Nothing was sent, and the page said that the keyboard did not confirm it.
+#[test]
+fn a_keyboard_whose_colour_cannot_be_chosen_is_not_asked_for_one() {
+    let keys = LightZone::Keys;
+    let field = InputField::Light(keys);
+    let mut s = keyboard();
+    let settings = s.settings.as_mut().unwrap();
+    let offer = settings.offers.iter_mut().find(|o| o.field == field);
+    let mut limits = offer.map(|o| &mut o.limits);
+    assert!(matches!(limits, Some(Limits::Light { .. })));
+    if let Some(Limits::Light { colours, .. }) = &mut limits {
+        *colours = false;
+    }
+    let has = |effect, speed| {
+        let now = InputSetting::Light(keys, light(effect, None, speed));
+        with(s.clone(), field, read(WriteState::Confirmed(now)))
+    };
+    for (name, effect, speed) in [
+        ("One colour", LightEffect::Static, None),
+        ("Breathing", LightEffect::Breathing, Some(2)),
+        ("When pressed", LightEffect::Reactive, Some(2)),
+    ] {
+        let (mut rig, fake) = page(has(LightEffect::Spectrum, Some(2)));
+        rig.click(&format!("Effect: {name}"));
+        let wanted = InputSetting::Light(keys, light(effect, None, speed));
+        assert_eq!(fake.sets(), [wanted], "{name}");
+        let (rig, _) = page(has(effect, speed));
+        assert_eq!(rig.count("Colour: Green"), 0, "{name}");
+        shows(
+            name,
+            &rig,
+            &["Colour", "It cannot be chosen on this keyboard yet."],
+        );
+    }
 }
 
 #[test]

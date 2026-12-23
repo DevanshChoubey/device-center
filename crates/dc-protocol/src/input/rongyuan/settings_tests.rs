@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use dc_core::ReadError;
-use dc_core::input::{Colour, InputField, InputSetting, Light, LightEffect, LightZone, SleepTimer};
+use dc_core::input::{
+    Colour, InputField, InputSetting, Light, LightEffect, LightZone, Limits, SleepTimer,
+};
 use proptest::prelude::*;
 
 use super::boards::{self, Commands, board};
@@ -469,6 +471,53 @@ fn each_board_gets_its_own_colour_and_speed_bytes() {
     assert_eq!(fake.writes()[0][4], 0x27);
 }
 
+/// What the app asks for when a person picks an effect: every part that can be chosen, and no other.
+#[test]
+fn every_effect_a_keyboard_offers_is_sent_and_confirmed() {
+    let ids = boards::all().filter(|b| !b.tried.lights.effects.is_empty());
+    let mut seen = 0;
+    for board in ids {
+        let mut fake = Fake::new(0x3151, 0x5030, board.id);
+        fake.put(GET_LIGHT, &[3, 2, 4, 7, 10, 20, 30]);
+        fake.put(GET_OPTIONS, &[0, 0, 0, 0, 1]);
+        fake.put(GET_SLEEP_OLD, &[120, 0, 120, 0, 0x58, 2, 0x58, 2]);
+        let known = fake.read();
+        let offer = known
+            .offers
+            .iter()
+            .find(|o| o.field == InputField::Light(KEYS));
+        let Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } = offer.unwrap().limits.clone()
+        else {
+            panic!("the limits of a light are of another kind");
+        };
+        for effect in effects {
+            use LightEffect::{Breathing, Reactive, Static};
+            let still = effect == Static;
+            let coloured = colours && matches!(effect, Static | Breathing | Reactive);
+            let speed = (speeds > 0 && !still).then_some(2);
+            let wanted = light(effect, coloured.then_some(RED), speed);
+            let changed = fake.change(&wanted);
+            let id = board.id;
+            let changed = changed.unwrap_or_else(|| panic!("{id} {effect:?} is not sent"));
+            assert_eq!(
+                changed.values,
+                [(InputField::Light(KEYS), Ok(wanted))],
+                "{id}"
+            );
+            seen += 1;
+        }
+        if !colours {
+            let red = light(LightEffect::Static, Some(RED), None);
+            assert!(!offer.unwrap().takes(&red), "{}", board.id);
+        }
+    }
+    assert!(seen > 30, "{seen}");
+}
+
 #[test]
 fn white_is_sent_as_the_maker_does_and_shown_as_white() {
     let white = Colour {
@@ -698,7 +747,8 @@ fn the_m1_v5_tmr_is_changed_and_keeps_what_was_not_asked() {
             .unwrap();
         assert_eq!(fake.writes()[0][4..8], [8, 10, 20, 30]);
         let red = light(LightEffect::Static, Some(RED), None);
-        fake.change(&red).unwrap();
+        // It is refused at once, so that nobody waits for a keyboard that was never asked.
+        assert!(fake.change(&red).is_none());
         assert_eq!(fake.writes().len(), 0);
     }
 }

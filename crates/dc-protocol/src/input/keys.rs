@@ -16,6 +16,7 @@
 
 use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
+    PressDepth,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -486,6 +487,35 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
             action: did(k.block),
         })
         .collect())
+}
+
+/// The keys that are pressed to another depth than in `backup`, each with its depth then; `None` for one that is no
+/// whole number of hundredths of a millimetre, which is not rounded. Empty when `current` has no depths.
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_depths(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, Option<PressDepth>)>, NotChanged> {
+    changed(backup, current)?;
+    let differs = |then: &&RawDepth| {
+        let mut now = current.raw_depths.iter();
+        // A newer firmware can count in another unit.
+        let length =
+            |d: &RawDepth, other: &RawDepth| u32::from(d.count).saturating_mul(other.per_mm.into());
+        now.find(|now| now.position == then.position)
+            .is_some_and(|now| length(now, then) != length(then, now))
+    };
+    let depth = |then: &RawDepth| {
+        let hundredths = u32::from(then.count).checked_mul(100)?;
+        let unit = u32::from(then.per_mm);
+        let whole = hundredths.checked_rem(unit)? == 0;
+        let depth = u16::try_from(hundredths.checked_div(unit)?).ok()?;
+        whole.then_some(PressDepth(depth))
+    };
+    let then = backup.depths.iter().filter(differs);
+    Ok(then.map(|d| (KeyPosition(d.position), depth(d))).collect())
 }
 
 /// Writes back every place that differs from `backup`, then compares the whole map. It can be run again when it

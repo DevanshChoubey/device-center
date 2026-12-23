@@ -717,7 +717,12 @@ impl Rows<'_> {
             });
             return std::iter::once(row).chain(colour).collect();
         }
-        let Limits::Light { effects, speeds } = &offer.limits else {
+        let Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } = &offer.limits
+        else {
             return Vec::new();
         };
         let stand = self.stand(field, Names::All);
@@ -725,11 +730,17 @@ impl Rows<'_> {
             Some(InputSetting::Light(_, light)) => Some(*light),
             _ => None,
         };
-        let mut rows = vec![self.effects(zone, now, (effects, *speeds), asked)];
+        let mut rows = vec![self.effects(zone, now, (effects, *speeds, *colours), asked)];
         if let Some(light) = now {
-            if (uses_colour(light.effect) || light.colour.is_some())
-                && effects.contains(&light.effect)
-            {
+            let shows_colour = (uses_colour(light.effect) || light.colour.is_some())
+                && effects.contains(&light.effect);
+            if shows_colour && !colours {
+                rows.push(InputRow::Kit(Row::Value(Value {
+                    title: "Colour".to_owned(),
+                    sub: Some(format!("It cannot be chosen on this {} yet.", self.word)),
+                    value: light.colour.map(rows::colour_name),
+                })));
+            } else if shows_colour {
                 let unsaid = format!(
                     "The {} has not said which colour is on, so none is marked.",
                     self.word
@@ -762,7 +773,7 @@ impl Rows<'_> {
         &self,
         zone: LightZone,
         now: Option<Light>,
-        (effects, speeds): (&[LightEffect], u8),
+        (effects, speeds, colours): (&[LightEffect], u8, bool),
         asked: Option<Light>,
     ) -> InputRow {
         let effect = now.map(|l| l.effect);
@@ -770,7 +781,7 @@ impl Rows<'_> {
             label: rows::effect_name(*e).to_owned(),
             on: effect == Some(*e),
             pending: effect != Some(*e) && asked.is_some_and(|a| a.effect == *e),
-            target: InputSetting::Light(zone, with_effect(now, *e, speeds)),
+            target: InputSetting::Light(zone, with_effect(now, *e, speeds, colours)),
         });
         let notes = match effect {
             Some(e) if effects.contains(&e) => Vec::new(),
@@ -856,13 +867,14 @@ fn uses_speed(effect: LightEffect) -> bool {
     }
 }
 
-/// `now` with another effect: its colour and speed stay where the new effect uses them.
-fn with_effect(now: Option<Light>, effect: LightEffect, speeds: u8) -> Light {
+/// `now` with another effect: its colour and speed stay where the new effect uses them. No colour is asked for where
+/// none can be chosen: the device would get nothing at all.
+fn with_effect(now: Option<Light>, effect: LightEffect, speeds: u8, colours: bool) -> Light {
     let speed = now.and_then(|l| l.speed).unwrap_or(speeds.div_ceil(2));
     let colour = now.and_then(|l| l.colour).unwrap_or(WHITE);
     Light {
         effect,
-        colour: uses_colour(effect).then_some(colour),
+        colour: (colours && uses_colour(effect)).then_some(colour),
         speed: (speeds > 0 && uses_speed(effect)).then_some(speed.min(speeds)),
     }
 }

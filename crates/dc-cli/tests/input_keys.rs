@@ -198,6 +198,84 @@ fn a_key_is_changed_and_all_are_put_back_by_a_later_run() {
 }
 
 #[test]
+fn an_older_copy_is_shown_and_used_only_when_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let was = click(BACK);
+    let first = start() + &reads(was) + &reads(was) + &changes(was, OFF, OFF);
+    assert_eq!(dcx(dir.path(), &first, &["key", NAME, "#4", "off"]).0, 0);
+    // The mouse as it was made at another USB port: the same file under another id.
+    let app = if cfg!(target_os = "macos") {
+        dir.path().join("Library").join("Application Support")
+    } else {
+        dir.path().join("data")
+    };
+    let folder = app.join("device-center").join("key-backups");
+    let file = std::fs::read_dir(&folder)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let old = "a1b2c3d4".repeat(4);
+    std::fs::rename(&file, folder.join(format!("{old}-1.json"))).unwrap();
+
+    let now = start() + &reads(OFF);
+    let (code, out, _) = dcx(dir.path(), &now, &["keys", NAME]);
+    assert_eq!(code, 0);
+    let row = out.lines().find(|l| l.contains("Older copy")).unwrap();
+    assert!(
+        row.contains("a1b2c3d4, of 20") && row.ends_with("different now: Back button"),
+        "{out}"
+    );
+    let (_, out, _) = dcx(dir.path(), &now, &["keys", NAME, "--json"]);
+    let older = &json(&out)["device"]["keys"]["older_copies"];
+    assert_eq!(
+        (&older[0]["id"], &older[0]["differing"][0]),
+        (&old.into(), &4.into())
+    );
+    assert!(older[0]["made_ms"].is_i64());
+
+    // Nothing is sent before somebody chose.
+    let twice = now.clone() + &reads(OFF);
+    let (code, _, err) = dcx(dir.path(), &twice, &["key", NAME, "Forward button", "off"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("There is an older copy"), "{err}");
+    let (code, _, err) = dcx(dir.path(), &now, &["keys", NAME, "use-copy", "ffffffff"]);
+    assert_eq!(code, 2, "{err}");
+
+    // Read to find the copy, read to choose it, then put back.
+    let mut args = vec![1, BACK, 0];
+    args.extend(was);
+    let back = profile()
+        + &map(2, OFF)
+        + &profile()
+        + &asks([0x02, 0x0C], &args, &args)
+        + &map(2, was)
+        + &button(0, 0, BACK, was);
+    let chosen = twice + &back;
+    let restore = ["keys", NAME, "restore", "--copy", "a1b2c3d4"];
+    let (code, out, err) = dcx(dir.path(), &chosen, &restore);
+    assert_eq!((code, out.as_str(), err.as_str()), (0, "Confirmed\n", ""));
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+}
+
+#[test]
+fn a_mouse_has_no_depth() {
+    let dir = tempfile::tempdir().unwrap();
+    let recording = start() + &reads(click(BACK));
+    let (code, _, err) = dcx(
+        dir.path(),
+        &recording,
+        &["depth", NAME, "Back button", "1.5"],
+    );
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("How far the keys of this device are pressed cannot be changed"),
+        "{err}"
+    );
+}
+
+#[test]
 fn a_button_that_does_not_change_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let was = click(BACK);
