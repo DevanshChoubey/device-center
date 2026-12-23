@@ -8,6 +8,7 @@
 //! - `silent`: the next read gets no answer in time.
 //! - `unplug`: from here on it is gone.
 //! - `denied`: the system does not let this user open it.
+//! - `system`: a driver of the system reads its batteries.
 //!
 //! Bytes are hex; `00*80` is 80 times `00`. When the recording is over, sending or reading is an error.
 
@@ -42,6 +43,7 @@ struct Device {
     steps: VecDeque<Step>,
     denied: bool,
     unplugged: bool,
+    system: bool,
 }
 
 /// A recording. Clones share it, so a test can see what is left.
@@ -83,6 +85,7 @@ impl RecordedInput {
                     steps: VecDeque::new(),
                     denied: false,
                     unplugged: false,
+                    system: false,
                 });
                 continue;
             }
@@ -96,6 +99,7 @@ impl RecordedInput {
                 "silent" => device.steps.push_back(Step::In(Vec::new())),
                 "unplug" => device.steps.push_back(Step::Unplug),
                 "denied" => device.denied = true,
+                "system" => device.system = true,
                 _ => return Err(error("not an item of a recording")),
             }
         }
@@ -156,6 +160,10 @@ impl InputBus for RecordedInput {
                 .map(|d| d.interface.clone())
                 .collect()
         }))
+    }
+
+    fn system_has_battery(&self, interface: &Interface) -> bool {
+        self.with(|d| d.iter().any(|d| d.interface == *interface && d.system))
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {

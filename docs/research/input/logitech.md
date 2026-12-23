@@ -246,3 +246,28 @@ S notes both need onboard profiles off to take effect ([settings_templates.py L1
 - Waking sleeping devices drains them.
 - Showing 0% while charging on 0x1000.
 - Test recordings must come from real devices (rules E); Solaar dumps are decoded text, not byte captures.
+
+## Settings: checked while building (2026-12-23)
+
+New source: **L** PixlOne/logiops `d3a6685e`, GPL-3.0; `AdjustableDPI.cpp`, `SmartShift.cpp`. Its author tested it
+on MX mice. Independent of S. Facts only.
+
+| Command | Request | Reply | Sources |
+|---|---|---|---|
+| 8100 mode | f2 | 1 profiles, 2 host | S, R [hidpp20.c L2058-2080](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c#L2058-L2080) |
+| 2201 list | f1 sensor | sensor, values; over 0xE000 = step | S, R, L |
+| 2201 get, set | f2 sensor; f3 sensor hi lo | sensor, value, default | S, R, L |
+| 8060 list, get, set | f0; f1; f2 ms | mask (bit n = n+1 ms); ms | S, R |
+| 2110 get, set | f0; f1 mode ad 0 | mode (1 free, 2 ratchet), ad | S, L |
+| 2111 get, set | f1; f2 mode ad torque | mode, ad, torque | S, L |
+| 8070 info | f0 | zones, nv(2), ext(2); ext bit 0 = effect can be read | S, R |
+| 8070 zone, effect | f1 zone; f2 zone index | index, location(2), count; zone, index, id(2), caps(2), period(2) | S, R |
+| 8070 get, set | f14 zone; f3 zone effect params(10) store | zone, effect, params | S, R |
+
+- **D** 8070: the effect byte of get and set is the zone's index for S, the effect id for R. The store byte is 0
+  for S, 1 (RAM and flash) for R.
+- 8070 parameters (S and R agree): static colour 0-2; breathing colour 0-2, period 3-4, intensity 6; cycle period
+  5-6, intensity 7. Intensity 0 means 100 (R).
+- One source only, not used: 2202, 8061, 8040, 1982, 1990, and 0xFF as "never free the wheel".
+- 8071: no read-back (S).
+- The wheel, rate and resolution are set again by S after a reconnect: they are not kept.

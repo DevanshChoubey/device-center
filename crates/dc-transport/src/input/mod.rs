@@ -47,6 +47,11 @@ pub trait InputBus: Send {
     /// When the system cannot be asked. A device that cannot be read is left out.
     fn interfaces(&self) -> Result<Vec<Interface>, HidError>;
 
+    /// Whether a driver of the system reads the batteries behind `interface`. They are then not asked here.
+    fn system_has_battery(&self, _interface: &Interface) -> bool {
+        false
+    }
+
     /// Opens `interface`, after checking again that it is the listed one.
     ///
     /// # Errors
