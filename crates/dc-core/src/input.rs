@@ -75,6 +75,8 @@ pub enum LightEffect {
     Wave,
     /// A key or button lights up when pressed.
     Reactive,
+    /// One the firmware gives only a number for. Whether it uses the colour and the speed is not known.
+    Unknown(u8),
 }
 
 /// The light of one zone. A part its effect does not use, or the device does not report, is `None`.
@@ -113,6 +115,10 @@ pub enum InputField {
     Light(LightZone),
     /// How bright a light is, in percent.
     Brightness(LightZone),
+    /// How many layers its keys have. A property: it is never changed.
+    Layers,
+    /// Which variant of its layout a keyboard is set to.
+    LayoutOptions,
 }
 
 /// A setting with its value.
@@ -140,6 +146,10 @@ pub enum InputSetting {
     Light(LightZone, Light),
     /// [`InputField::Brightness`].
     Brightness(LightZone, u8),
+    /// [`InputField::Layers`].
+    Layers(u8),
+    /// [`InputField::LayoutOptions`], as the firmware keeps them. What a bit means differs per model.
+    LayoutOptions(u32),
 }
 
 /// What values a setting takes.
@@ -210,6 +220,8 @@ impl InputSetting {
             Self::Profile(_) => InputField::Profile,
             Self::Light(zone, _) => InputField::Light(*zone),
             Self::Brightness(zone, _) => InputField::Brightness(*zone),
+            Self::Layers(_) => InputField::Layers,
+            Self::LayoutOptions(_) => InputField::LayoutOptions,
         }
     }
 }
@@ -256,6 +268,7 @@ impl Offer {
             InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_) => self.limits == Limits::Fixed,
+            InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
                 Limits::Light { effects, speeds } => {
                     effects.contains(&light.effect) && light.speed.is_none_or(|s| s <= *speeds)

@@ -9,10 +9,13 @@
 
 use std::time::Duration;
 
+use crate::headsets::descriptor::Descriptor;
+
 pub mod guard;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
+pub mod via;
 
 pub use guard::Frame;
 
@@ -32,6 +35,8 @@ pub enum Family {
     Razer,
     /// Keyboards and mice on `RongYuan` hardware: `MonsGeek`, Akko and others ([`rongyuan`]).
     RongYuan,
+    /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
+    Via,
 }
 
 /// How it is plugged in.
@@ -156,12 +161,20 @@ pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
     models().find(|m| (m.vendor, m.product) == (vendor, product))
 }
 
+/// What a device whose USB ids [`find`] does not know may be, by the report descriptor of one of its interfaces.
+/// Only its answers show that it is: until a [`Found`] says [`Presence::On`], it is a device like any other.
+#[must_use]
+pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
+    via::recognise(descriptor).then_some(&via::MODEL)
+}
+
 /// Starts asking `model` for its battery.
 #[must_use]
 pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Razer => Box::new(razer::Battery::new(model)),
         Family::RongYuan => Box::new(rongyuan::Battery::new(model)),
+        Family::Via => Box::new(via::Battery::new()),
     }
 }
 

@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::{Family, razer, rongyuan};
+use super::{Family, razer, rongyuan, via};
 
 /// One independent source of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +32,8 @@ pub enum Purpose {
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
-    /// Its number in the family's own numbering: Razer, class and id; `RongYuan`, the command byte.
+    /// Its number in the family's own numbering: Razer, class and id; `RongYuan`, the command byte;
+    /// VIA, the command byte and its first argument.
     pub command: u16,
     /// What it asks or changes.
     pub name: &'static str,
@@ -88,6 +89,7 @@ pub fn sent(family: Family) -> &'static [Sent] {
     match family {
         Family::Razer => razer::SENT,
         Family::RongYuan => rongyuan::SENT,
+        Family::Via => via::SENT,
     }
 }
 
@@ -97,6 +99,7 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
     match family {
         Family::Razer => razer::NEVER_SENT,
         Family::RongYuan => rongyuan::NEVER_SENT,
+        Family::Via => via::NEVER_SENT,
     }
 }
 
@@ -106,6 +109,7 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
     let command = match family {
         Family::Razer => razer::command_of(bytes),
         Family::RongYuan => rongyuan::command_of(bytes),
+        Family::Via => via::command_of(bytes),
     };
     command.is_some_and(|c| {
         sent(family).iter().any(|s| s.command == c)
@@ -117,7 +121,7 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    const FAMILIES: [Family; 2] = [Family::Razer, Family::RongYuan];
+    const FAMILIES: [Family; 3] = [Family::Razer, Family::RongYuan, Family::Via];
 
     #[test]
     fn every_command_has_two_sources_and_one_of_a_real_device() {
