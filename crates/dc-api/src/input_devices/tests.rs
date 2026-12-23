@@ -575,3 +575,11 @@ fn a_keyboard_that_cannot_say_its_level_by_cable_is_listed_and_says_so() {
         Some(Reading::Unsupported { reason }) if reason.contains("on its cable")
     ));
 }
+
+// On macOS it would show the system's question.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn there_is_no_permission_to_ask_for_elsewhere() {
+    let answer = ask_for_access(Arc::new(|| {})).wait();
+    assert!(matches!(answer, Err(ApiError::NotSupported { .. })));
+}

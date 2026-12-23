@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use dc_api::desktop::service::Command;
 use dc_api::desktop::tray::TrayItem;
-use dc_api::input_devices::{InputDevices, NO_ACCESS};
+use dc_api::input_devices::{InputDevices, NO_ACCESS, NO_ACCESS_SHORT};
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_app::input_devices::InputHub;
 use dc_app::route::Route;
@@ -139,7 +139,12 @@ fn a_mouse_that_sleeps_has_no_level_and_no_warning() {
 fn a_mouse_that_may_not_be_opened_says_why() {
     let (rig, remote) = app("device 1532 00ab\ndenied", Vec::new());
     let row = row(&rig);
+    #[cfg(not(target_os = "macos"))]
     assert_eq!(row.sub, "Mouse · USB · battery level could not be read");
+    assert_eq!(
+        row.sub,
+        format!("Mouse · USB · battery level {NO_ACCESS_SHORT}")
+    );
     assert_eq!(row.charges[0].text, "—");
     assert_eq!(row.charges[0].name, format!("Battery: {NO_ACCESS}"));
     assert_eq!(desktop(&remote).1, Vec::<String>::new());

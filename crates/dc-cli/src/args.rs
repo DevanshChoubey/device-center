@@ -97,7 +97,7 @@ pub(crate) enum Command {
         device: String,
     },
     /// The battery of every wireless device: headphones and earbuds, some mice, keyboards and gaming
-    /// headsets on USB (Linux and Windows), and on Linux also every other device the system knows.
+    /// headsets on USB, and on Linux also every other device the system knows.
     Batteries {
         /// Print a line on every change until Ctrl-C.
         #[arg(long)]

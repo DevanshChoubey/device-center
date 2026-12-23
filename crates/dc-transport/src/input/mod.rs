@@ -1,7 +1,7 @@
 //! Mice and keyboards on USB: finds the listed ones and exchanges reports with them.
 //!
 //! Only [`Frame`]s are sent, and only to the listed interface of a listed device
-//! (`dc_protocol::input`). On Linux and Windows for now.
+//! (`dc_protocol::input`). On Linux, Windows and macOS.
 
 use std::fmt;
 
@@ -11,12 +11,18 @@ pub use crate::hid::HidError;
 
 #[cfg(target_os = "linux")]
 mod hidraw;
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+mod listed;
+#[cfg(any(test, target_os = "macos"))]
+mod macos;
 mod recorded;
 #[cfg(any(windows, test))]
 pub(crate) mod windows;
 
 #[cfg(target_os = "linux")]
 pub use hidraw::HidrawInput;
+#[cfg(target_os = "macos")]
+pub use macos::MacInput;
 pub use recorded::{RecordedInput, RecordingError};
 #[cfg(windows)]
 pub use windows::WindowsInput;
@@ -78,7 +84,7 @@ pub trait InputLink: Send {
 /// The mice and keyboards of this computer.
 ///
 /// # Errors
-/// [`HidError::NotOnThisPlatform`] on macOS.
+/// [`HidError::NotOnThisPlatform`] on any other system.
 pub fn system_input() -> Result<Box<dyn InputBus>, HidError> {
     #[cfg(target_os = "linux")]
     {
@@ -88,7 +94,29 @@ pub fn system_input() -> Result<Box<dyn InputBus>, HidError> {
     {
         Ok(Box::new(WindowsInput))
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Box::new(MacInput))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        Err(HidError::NotOnThisPlatform)
+    }
+}
+
+/// Makes macOS ask the person for the "Input Monitoring" permission, if they never answered that, and waits for the
+/// answer; whether it is there afterwards. Nothing else in this crate ever makes macOS ask.
+///
+/// Only for a click of the person, and never on the main thread.
+///
+/// # Errors
+/// [`HidError::NotOnThisPlatform`] elsewhere: no other system has such a permission.
+pub fn ask_for_access() -> Result<bool, HidError> {
+    #[cfg(target_os = "macos")]
+    {
+        Ok(dc_transport_macos::request_input_access())
+    }
+    #[cfg(not(target_os = "macos"))]
     {
         Err(HidError::NotOnThisPlatform)
     }
