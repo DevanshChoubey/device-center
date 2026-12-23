@@ -48,6 +48,7 @@ const BATT = (() => {
     "bat-missing": ["No battery service and no list", { list: [cans, buds], service: "missing" }],
     "bat-missing-none": ["No battery service and no devices", { list: [], service: "missing" }],
     "bat-silent": ["Battery service does not answer", { list: [cans, buds, lost(mouse), lost(keys)], service: "silent" }],
+    "bat-inputs": ["Mice and keyboards with their pages (proposed): inputs.js", { get list() { return [cans, buds, ...INP.battery()]; } }],
     "bat-os": ["Windows and macOS: not available yet", { list: [cans, buds], service: "os" }]
   };
   const state = () => STATES[S.f.bat][1];
@@ -67,24 +68,24 @@ const BATT = (() => {
   };
   const icon = d => ICON[d.kind === "headphones" ? "headset" : d.kind];
   const sub = d => {
-    const p = d.parts[0], bits = [KIND[d.kind] + (d.dongle ? " · USB dongle" : "")];
+    const p = d.parts[0], bits = [KIND[d.kind] + (d.dongle ? " · USB dongle" : d.usb ? " · USB" : "")];
     if (d.fresh === "lost") bits.push("values from 14:29");
     else if (d.fresh === "gone") bits.push(`not connected · ${d.parts.some(x => x.old) ? "values from 14:29" : "last seen 14:29"}`);
-    else if (d.parts.length === 1 && p.why) bits.push("battery level not reported");
+    else if (d.parts.length === 1 && p.why) bits.push(d.usb ? p.why : "battery level not reported");
     else bits.push(d.fresh === "live" ? "live" : "read 1 min ago", ...(d.parts.some(x => x.charging) ? ["charging"] : []), ...d.parts.filter(x => x.why).map(x => x.part.toLowerCase() + " " + x.why));
     return bits.join(" · ");
   };
   /* The app's own devices and a headset on a dongle have a page, so their rows and lines are links (the headset: approved 2026-12-22 by the
      coordinator, under the owner's delegation, G152). */
-  const hasPage = d => d.own || d.dongle;
-  const rowOf = d => `<div class="row ${hasPage(d) ? "link" : ""} ${!isUp(d) ? "bt-gone" : ""}" ${hasPage(d) ? 'role="button" tabindex="0"' : ""}>
+  const hasPage = d => d.own || d.dongle || d.page;
+  const rowOf = d => `<div class="row ${hasPage(d) ? "link" : ""} ${!isUp(d) ? "bt-gone" : ""}" ${hasPage(d) ? 'role="button" tabindex="0"' : ""} ${d.page ? `data-dev="${d.page}"` : ""}>
     <span class="row-icon" style="--c:${!isUp(d) ? "var(--text-2a)" : d.parts.some(isLow) ? "var(--red)" : "var(--accent)"}">${icon(d)}</span>
     <span class="row-main"><span class="row-title">${d.name}</span><span class="row-sub">${sub(d)}</span></span>
     <span class="bt-vs">${d.parts.map(p => value(p, d.parts.length > 1)).join("")}</span>${hasPage(d) ? I.chev : '<span class="bt-nochev"></span>'}</div>`;
   const group = (title, list, more) => list.length || more ? `<div class="group-title">${title}</div><div class="group">${list.map(rowOf).join("")}${more || ""}</div>` : "";
   const banner = st => { if (!st.service) return ""; const [k, b, t] = SERVICE[st.service]; return `<div class="banner ${k}">${k === "warn" ? I.warn : I.info}<span class="grow"><b>${b}</b> ${t}</span></div>`; };
   const low = st => st.list.filter(d => d.parts.some(isLow)).length;
-  const nav = () => { const n = low(state()); return `<button class="nav-item nav-home ${S.view === "batteries" ? "active" : ""}" title="Batteries" aria-label="Batteries${n ? ", " + n + " low" : ""}"><span class="nav-chip">${I.battery}</span><span class="nav-text"><span class="nav-name">Batteries</span></span>${n ? `<span class="nav-badge" title="Low">${n}</span>` : ""}</button>`; };
+  const nav = () => { const n = low(state()); return `<button class="nav-item nav-home ${S.view === "batteries" ? "active" : ""}" data-go="batteries" title="Batteries" aria-label="Batteries${n ? ", " + n + " low" : ""}"><span class="nav-chip">${I.battery}</span><span class="nav-text"><span class="nav-name">Batteries</span></span>${n ? `<span class="nav-badge" title="Low">${n}</span>` : ""}</button>`; };
   const page = () => {
     const st = state(), up = st.list.filter(d => isUp(d)), off = st.list.filter(d => d.fresh === "gone"), old = st.list.filter(d => d.fresh === "lost"), n = low(st);
     const head = [up.length ? `${up.length} connected` : "", n ? `${n} low` : "", off.length ? `${off.length} not connected` : ""].filter(Boolean).join(" · ");
@@ -94,7 +95,7 @@ const BATT = (() => {
       ${group("Headphones and earbuds", up.filter(d => d.own))}${group("Other devices", up.filter(d => !d.own), wait)}${group("Last known", old)}${group("Not connected", off)}`;
   };
   /* The app's own devices of this state, for the sidebar and the tray. */
-  const ids = () => state().list.flatMap(d => d === cans ? ["xm4"] : d === buds ? ["buds"] : []);
+  const ids = () => state().list.flatMap(d => d === cans ? ["xm4"] : d === buds ? ["buds"] : d.id ? [d.id] : []);
   /* In the tray, between the app's own devices and the foot: the others that are connected, the low ones first, five at most. */
   const tray = () => {
     const st = state(), others = st.list.filter(d => !d.own && isUp(d)).sort((a, b) => b.parts.some(isLow) - a.parts.some(isLow));
@@ -113,7 +114,7 @@ const BATT = (() => {
     const line = t => `<div role="menuitem">${t}</div>`;
     return others.length ? `${rule ? "<hr>" : ""}<div class="h dis" role="menuitem" aria-disabled="true">Other devices</div>${others.slice(0, 5).map(d => line(`${d.name}: ${d.parts.map(text).join(" · ")}`)).join("")}<div role="menuitem">All batteries</div>` : "";
   };
-  const scenes = Object.fromEntries(Object.entries(STATES).map(([id, [label]]) => [id, [label, { view: "batteries", f: { bat: id } }]]));
+  const scenes = Object.fromEntries(Object.entries(STATES).filter(([id]) => id !== "bat-inputs").map(([id, [label]]) => [id, [label, { view: "batteries", f: { bat: id } }]]));
   for (const [id, label] of [["bat", "Text menu: other devices"], ["bat-low", "Text menu: low ones first"], ["bat-many", "Text menu: more than five"], ["bat-unknown", "Text menu: level not known"], ["bat-silent", "Text menu: battery service does not answer"], ["bat-none", "Text menu: no other devices"]])
     scenes["menu-" + id] = [label, { view: "batteries", f: { bat: id, tray: "menu" } }];
   return { on, ids, nav, page, tray, menu, scenes };

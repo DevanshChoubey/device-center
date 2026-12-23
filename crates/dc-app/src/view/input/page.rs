@@ -1,0 +1,931 @@
+//! The settings part of the page of a mouse or keyboard, as plain data.
+
+use dc_api::input_devices::{
+    Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, Light, LightEffect,
+    LightZone, Limits, Offer, WheelMode,
+};
+use dc_api::{ApiError, WriteOutcome};
+use dc_core::{Freshness, ReadError, Reading, WriteState};
+
+use super::rows::{
+    self, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, WHITE, ZoneLights,
+};
+use super::{Ask, ReadEnd, name, not_controlled, settings_read, word};
+use crate::view::galaxy::WriteLine;
+use crate::view::headset::Banner;
+use crate::view::kit::{
+    Choice, Opt, Range, Row, Slider, Switch, Value, on_off, read_error_words, sentence,
+};
+use crate::view::time::{Now, day_time};
+
+/// The most places a slider has here; the widget counts them in an `i8`.
+const PLACES: u16 = 100;
+
+/// The settings part of the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputPage {
+    /// One banner in place of the settings: it cannot be controlled, or its settings were not read.
+    Notice(Banner),
+    /// The first read is in flight. Which settings it has is not known yet, so none is named.
+    Loading(String),
+    /// Nothing: the banner of the page says why.
+    Nothing,
+    /// The groups.
+    Groups {
+        /// In the page's order; none is empty.
+        groups: Vec<InputGroup>,
+        /// The footnote under the last group.
+        footnote: String,
+    },
+}
+
+/// One titled card of rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputGroup {
+    /// The title over the card.
+    pub title: &'static str,
+    /// The rows.
+    pub rows: Vec<InputRow>,
+    /// The footnote under this card, if it has its own.
+    pub note: Option<&'static str>,
+}
+
+/// The settings part of the page of `s`. `read` is how the last reading of its settings ended.
+#[must_use]
+pub fn page(s: &InputSnapshot, read: ReadEnd<'_>, ask: Ask<'_>, now: &Now) -> InputPage {
+    let it = word(s);
+    if s.state == InputState::NoAccess && s.settings.as_ref().is_none_or(|s| s.offers.is_empty()) {
+        return InputPage::Nothing;
+    }
+    if not_controlled(s, read) {
+        return not_yet(s);
+    }
+    let Some(settings) = &s.settings else {
+        return without_settings(s, read);
+    };
+    let on = s.state == InputState::On;
+    let old = !on || settings.values.values().any(is_old);
+    let pending = |r: &Reading<WriteState<InputSetting>>| {
+        matches!(r.value(), Some(WriteState::Pending { .. }))
+    };
+    let waits = matches!(ask, Ask::Waiting(_)) || settings.values.values().any(pending);
+    let rows = Rows {
+        settings,
+        ask,
+        name: name(s),
+        word: it,
+        on,
+        enabled: !old && !waits,
+    };
+    let note = off_note(s);
+    InputPage::Groups {
+        groups: rows.groups(),
+        footnote: match settings_read(s) {
+            Some(at) if old => format!("Values from {}. {note}", day_time(at, now)),
+            Some(_) | None if old => note,
+            Some(_) | None => format!("Every setting shows what the {it} last confirmed."),
+        },
+    }
+}
+
+/// Device Center knows no settings of this model.
+fn not_yet(s: &InputSnapshot) -> InputPage {
+    let it = word(s);
+    let why = if super::battery_view(s).is_some_and(|b| b.percent.is_some() || b.word.is_some()) {
+        "Device Center reads its battery. It"
+    } else {
+        "Device Center"
+    };
+    InputPage::Notice(Banner {
+        warn: false,
+        title: format!("This {it} can't be controlled yet."),
+        text: format!(
+            "{why} does not know a safe way to change its settings, so none are shown. The {it} \
+                 works as usual."
+        ),
+    })
+}
+
+/// The page of one whose settings are not known: they are being read, could not be, or it is away.
+fn without_settings(s: &InputSnapshot, read: ReadEnd<'_>) -> InputPage {
+    let it = word(s);
+    match (&s.state, read) {
+        (InputState::On, Some(Err(error))) => InputPage::Notice(Banner {
+            warn: true,
+            title: format!("Device Center could not read the settings of this {it}."),
+            text: format!(
+                "{} It is tried again every minute.",
+                sentence(&error.to_string())
+            ),
+        }),
+        (InputState::On | InputState::NotReadYet, _) => InputPage::Loading(format!(
+            "Waiting for the {it} to say which settings it has."
+        )),
+        (
+            InputState::Off
+            | InputState::NoAnswer
+            | InputState::NoAccess
+            | InputState::Unplugged
+            | InputState::Failed(_),
+            _,
+        ) => InputPage::Nothing,
+    }
+}
+
+fn is_old(r: &Reading<WriteState<InputSetting>>) -> bool {
+    match r {
+        Reading::Value { freshness, .. } => match freshness {
+            Freshness::Stale { .. } => true,
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => false,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => false,
+    }
+}
+
+/// Why nothing can be changed while its values are old.
+fn off_note(s: &InputSnapshot) -> String {
+    let it = word(s);
+    match &s.state {
+        InputState::Unplugged if !s.by_cable => {
+            "Changes are off until the receiver is plugged in.".to_owned()
+        }
+        InputState::Unplugged => format!("Changes are off until the {it} is plugged in."),
+        InputState::NoAccess => {
+            format!("Changes are off until Device Center can open the {it}.")
+        }
+        InputState::NotReadYet
+        | InputState::On
+        | InputState::Off
+        | InputState::NoAnswer
+        | InputState::Failed(_) => format!("Changes are off until the {it} answers."),
+    }
+}
+
+/// How a setting stands: the value shown, the one that waits, and the line under it.
+struct Stand {
+    shown: Option<InputSetting>,
+    waits: Option<InputSetting>,
+    line: WriteLine,
+    retry: Option<InputSetting>,
+}
+
+/// What the line under a control names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// Neither what waits nor what failed: the control marks it.
+    Nothing,
+    /// What waits, which a slider does not mark.
+    Waiting,
+    /// Both.
+    All,
+}
+
+/// What a row needs to know of the whole page.
+struct Rows<'a> {
+    settings: &'a InputSettings,
+    ask: Ask<'a>,
+    name: String,
+    word: &'static str,
+    on: bool,
+    /// It is on, its values are current and nothing waits.
+    enabled: bool,
+}
+
+/// One option or place of a control: its value and its label.
+type Option_ = (InputSetting, String);
+
+impl Rows<'_> {
+    fn offer(&self, field: InputField) -> Option<&Offer> {
+        self.settings.offers.iter().find(|o| o.field == field)
+    }
+
+    fn has(&self, field: InputField) -> bool {
+        self.offer(field).is_some()
+    }
+
+    fn groups(&self) -> Vec<InputGroup> {
+        let keyboard = self.word == "keyboard";
+        let all = |fields: &[InputField]| -> Vec<InputRow> {
+            fields.iter().flat_map(|f| self.rows(*f)).collect()
+        };
+        let sleep: Vec<InputField> = self
+            .settings
+            .offers
+            .iter()
+            .map(|o| o.field)
+            .filter(|f| matches!(f, InputField::Sleep(_)))
+            .collect();
+        let connection = match (
+            self.has(InputField::PollingRate),
+            self.has(InputField::SleepAfter),
+        ) {
+            (true, true) => "Connection and power",
+            (true, false) => "Connection",
+            (false, _) => "Power",
+        };
+        let keys = if keyboard { "Keys" } else { "Buttons" };
+        let groups = [
+            ("Profile", all(&[InputField::Profile]), None),
+            ("DPI", all(&[InputField::Dpi, InputField::DpiStages]), None),
+            (
+                keys,
+                // Not its layout options: they are bits whose meaning differs from model to model.
+                all(&[
+                    InputField::Debounce,
+                    InputField::ArrowSwap,
+                    InputField::Layers,
+                ]),
+                None,
+            ),
+            (
+                "Wheel",
+                all(&[
+                    InputField::Wheel,
+                    InputField::SmartReel,
+                    InputField::WheelAcceleration,
+                ]),
+                None,
+            ),
+            ("Lighting", self.lights(), None),
+            ("Sleep", all(&sleep), Some("In minutes without use.")),
+            (
+                connection,
+                all(&[InputField::PollingRate, InputField::SleepAfter]),
+                None,
+            ),
+        ];
+        let group = |(title, rows, note): (&'static str, Vec<InputRow>, _)| {
+            (!rows.is_empty()).then_some(InputGroup { title, rows, note })
+        };
+        groups.into_iter().filter_map(group).collect()
+    }
+
+    /// The line under the title: what a setting is for.
+    fn sub(&self, field: InputField) -> Option<String> {
+        let text = match field {
+            InputField::PollingRate => {
+                return Some(format!(
+                    "How often the {} reports to the computer, in times a second",
+                    self.word
+                ));
+            }
+            InputField::SleepAfter if self.word == "mouse" => {
+                "Saves the battery. A touch wakes it."
+            }
+            InputField::SleepAfter => "Saves the battery. A key wakes it.",
+            InputField::Debounce => {
+                "How long a key must be quiet before it counts again. Too short, and one press can \
+                 type twice."
+            }
+            InputField::SmartReel => "A fast turn frees the wheel until it stops",
+            InputField::WheelAcceleration => "A fast turn scrolls further",
+            InputField::ArrowSwap => "Each does what the other did",
+            InputField::Profile => {
+                return Some(format!(
+                    "The {} keeps its settings per profile. This page shows the one in use.",
+                    self.word
+                ));
+            }
+            InputField::Layers => "How many sets of keys it can switch between",
+            InputField::LayoutOptions
+            | InputField::Dpi
+            | InputField::DpiStages
+            | InputField::Sleep(_)
+            | InputField::Wheel
+            | InputField::Light(_)
+            | InputField::Brightness(_) => return None,
+        };
+        Some(text.to_owned())
+    }
+
+    /// The rows of a setting the device offers; none of one it does not.
+    fn rows(&self, field: InputField) -> Vec<InputRow> {
+        let Some(offer) = self.offer(field) else {
+            return Vec::new();
+        };
+        let title = rows::title(field);
+        if let Some(row) = self.only_shown(offer, &title) {
+            return vec![row];
+        }
+        vec![match field {
+            InputField::Dpi => self.dpi(offer),
+            InputField::DpiStages => self.stages(offer),
+            InputField::Wheel => self.choice(
+                field,
+                title,
+                [WheelMode::Steps, WheelMode::Free]
+                    .map(InputSetting::Wheel)
+                    .map(|s| (s.clone(), rows::words(&s)))
+                    .to_vec(),
+            ),
+            InputField::SmartReel => self.switch(field, title, InputSetting::SmartReel),
+            InputField::WheelAcceleration => {
+                self.switch(field, title, InputSetting::WheelAcceleration)
+            }
+            InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
+            InputField::PollingRate
+            | InputField::SleepAfter
+            | InputField::Sleep(_)
+            | InputField::Debounce
+            | InputField::Profile
+            | InputField::Light(_)
+            | InputField::Layers
+            | InputField::LayoutOptions
+            | InputField::Brightness(_) => self.number(offer, title),
+        }]
+    }
+
+    fn reading(&self, field: InputField) -> Option<&Reading<WriteState<InputSetting>>> {
+        self.settings.values.get(&field)
+    }
+
+    fn shown(&self, field: InputField) -> Option<&InputSetting> {
+        Some(self.reading(field)?.value()?.shown())
+    }
+
+    /// The device sent a value nobody here can name, or one that is no option: one can still be chosen.
+    fn unnamed(&self, field: InputField) -> bool {
+        matches!(
+            self.reading(field),
+            Some(Reading::Error(ReadError::InvalidValue { .. }))
+        )
+    }
+
+    /// The row of a setting that has no control: one that is only read, or has no value.
+    fn only_shown(&self, offer: &Offer, title: &str) -> Option<InputRow> {
+        let field = offer.field;
+        let value = self.shown(field).map(rows::words);
+        let choosable = match field {
+            InputField::Wheel
+            | InputField::PollingRate
+            | InputField::SleepAfter
+            | InputField::Sleep(_)
+            | InputField::Debounce
+            | InputField::Profile
+            | InputField::Light(_) => {
+                self.unnamed(field) && !matches!(offer.limits, Limits::Range { .. })
+            }
+            InputField::Dpi
+            | InputField::DpiStages
+            | InputField::SmartReel
+            | InputField::WheelAcceleration
+            | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
+            | InputField::Brightness(_) => false,
+        };
+        let sub = match (&offer.read_only, &value) {
+            (_, None) if offer.read_only.is_some() || !choosable => self.why(field),
+            (Some(why), _) => sentence(why),
+            (None, _) => return None,
+        };
+        Some(InputRow::Kit(Row::Value(Value {
+            title: title.to_owned(),
+            sub: Some(sub),
+            value,
+        })))
+    }
+
+    /// Why a setting has no value.
+    fn why(&self, field: InputField) -> String {
+        match self.reading(field) {
+            Some(Reading::Error(error)) if self.on => read_error_words(&self.name, error),
+            Some(Reading::Unsupported { reason }) => sentence(reason),
+            Some(Reading::Error(_) | Reading::Value { .. }) => "Not read".to_owned(),
+            None => read_error_words(&self.name, &ReadError::NotReported),
+        }
+    }
+
+    /// How a setting stands. What was asked for here fills in what the reading cannot say yet.
+    fn stand(&self, field: InputField, names: Names) -> Stand {
+        let name = &self.name;
+        let state = self.reading(field).and_then(Reading::value);
+        let shown = state.map(|v| v.shown().clone());
+        let say = |one: &InputSetting| match &shown {
+            Some(now) => rows::difference(one, now),
+            None => rows::words(one),
+        };
+        let waits = match (state, self.ask) {
+            (Some(WriteState::Pending { requested, .. }), _) => Some(requested.clone()),
+            (_, Ask::Waiting(asked)) if asked.field() == field => Some(asked.clone()),
+            (_, Ask::Nothing | Ask::Waiting(_) | Ask::Ended(..)) => None,
+        };
+        let stand = |line, retry: Option<InputSetting>| Stand {
+            shown: shown.clone(),
+            waits: waits.clone(),
+            line,
+            retry: retry.filter(|_| self.enabled),
+        };
+        if let Some(value) = &waits {
+            let what = if names == Names::Nothing {
+                String::new()
+            } else {
+                format!(" {}", say(value))
+            };
+            let text = format!("Waiting for {name} to confirm{what}\u{2026}");
+            return stand(WriteLine::Waiting(text), None);
+        }
+        let ended = match self.ask {
+            Ask::Ended(asked, answer) if asked.field() == field => Some((asked, answer)),
+            Ask::Nothing | Ask::Waiting(_) | Ask::Ended(..) => None,
+        };
+        if let Some((_, Err(error))) = ended {
+            return stand(WriteLine::Refused(refusal(error)), None);
+        }
+        let failed = match (state, ended) {
+            (Some(WriteState::NotConfirmed { requested, .. }), _) => Some(requested),
+            (None, Some((asked, Ok(WriteOutcome::NotConfirmed)))) => Some(asked),
+            (Some(WriteState::Confirmed(_) | WriteState::Pending { .. }) | None, _) => None,
+        };
+        let Some(requested) = failed else {
+            return stand(WriteLine::None, None);
+        };
+        let what = if names == Names::All {
+            say(requested)
+        } else {
+            "the change".to_owned()
+        };
+        let still = shown.as_ref().map_or_else(String::new, |now| {
+            format!(" Still {}.", rows::difference(now, requested))
+        });
+        let text = format!("{name} did not confirm {what}.{still}");
+        stand(WriteLine::NotConfirmed { text }, Some(requested.clone()))
+    }
+
+    /// A setting that is a number: its choices as chips, or its range as a slider.
+    fn number(&self, offer: &Offer, title: String) -> InputRow {
+        let field = offer.field;
+        match &offer.limits {
+            Limits::Choices(all) => {
+                let options = all
+                    .iter()
+                    .filter_map(|v| of_number(field, *v))
+                    .map(|s| {
+                        let label = label(&s);
+                        (s, label)
+                    })
+                    .collect();
+                self.choice(field, title, options)
+            }
+            Limits::Range { min, max, step } => {
+                let step = stride(field, (*min, *max, *step));
+                let places = places((*min, *max), step);
+                let range = Range::new(i32::from(*min), i32::from(*max)).step(i32::from(step));
+                let targets: Vec<_> = places.filter_map(|v| of_number(field, v)).collect();
+                self.slider(field, title, range, targets)
+            }
+            Limits::Fixed | Limits::Dpi { .. } | Limits::Light { .. } => {
+                InputRow::Kit(Row::Value(Value {
+                    title,
+                    sub: self.sub(field),
+                    value: self.shown(field).map(rows::words),
+                }))
+            }
+        }
+    }
+
+    fn choice(&self, field: InputField, title: String, options: Vec<Option_>) -> InputRow {
+        let stand = self.stand(field, Names::Nothing);
+        let known = options
+            .iter()
+            .any(|(value, _)| Some(value) == stand.shown.as_ref());
+        let now = match &stand.shown {
+            Some(value) => rows::words(value),
+            None => format!(
+                "a value Device Center could not read, sent by the {}",
+                self.word
+            ),
+        };
+        let notes = if known {
+            Vec::new()
+        } else {
+            vec![format!("{title}: {now}. No option is selected.")]
+        };
+        InputRow::Kit(Row::Choice(Choice {
+            title,
+            sub: self.sub(field),
+            options: options
+                .into_iter()
+                .map(|(target, label)| {
+                    let on = stand.shown.as_ref() == Some(&target);
+                    Opt {
+                        label,
+                        on,
+                        pending: !on && stand.waits.as_ref() == Some(&target),
+                        target,
+                    }
+                })
+                .collect(),
+            enabled: self.enabled,
+            notes,
+            line: stand.line,
+            retry: stand.retry,
+        }))
+    }
+
+    fn slider(
+        &self,
+        field: InputField,
+        title: String,
+        range: Range,
+        targets: Vec<InputSetting>,
+    ) -> InputRow {
+        let stand = self.stand(field, Names::Waiting);
+        let value = stand.shown.as_ref().and_then(number_of).unwrap_or(0);
+        InputRow::Kit(Row::Slider(Slider {
+            title,
+            sub: self.sub(field),
+            value: i32::from(value),
+            words: stand.shown.as_ref().map_or_else(String::new, rows::words),
+            range,
+            enabled: self.enabled,
+            notes: Vec::new(),
+            targets,
+            line: stand.line,
+            retry: stand.retry,
+        }))
+    }
+
+    fn switch(&self, field: InputField, title: String, to: fn(bool) -> InputSetting) -> InputRow {
+        let stand = self.stand(field, Names::Nothing);
+        let on = stand.shown == Some(to(true));
+        InputRow::Kit(Row::Switch(Switch {
+            title,
+            sub: self.sub(field),
+            on,
+            pending: stand.waits.is_some(),
+            enabled: self.enabled,
+            notes: Vec::new(),
+            target: to(!on),
+            line: stand.line,
+            retry: stand.retry,
+        }))
+    }
+
+    fn dpi(&self, offer: &Offer) -> InputRow {
+        let stand = self.stand(InputField::Dpi, Names::All);
+        let (takes, _) = resolutions(&offer.limits);
+        let now = match stand.shown {
+            Some(InputSetting::Dpi(now)) => now,
+            // `only_shown` has drawn one without a value.
+            _ => Dpi { x: 0, y: 0 },
+        };
+        InputRow::Dpi(DpiRow {
+            now,
+            takes,
+            enabled: self.enabled,
+            line: stand.line,
+            retry: stand.retry,
+        })
+    }
+
+    fn stages(&self, offer: &Offer) -> InputRow {
+        let stand = self.stand(InputField::DpiStages, Names::All);
+        let (takes, most) = resolutions(&offer.limits);
+        let Some(InputSetting::DpiStages(now)) = stand.shown else {
+            return InputRow::Line {
+                line: stand.line,
+                retry: stand.retry,
+            };
+        };
+        let waits = match &stand.waits {
+            Some(InputSetting::DpiStages(to)) if to.stages == now.stages => Some(to.active),
+            _ => None,
+        };
+        InputRow::Stages(StagesRow {
+            now,
+            waits,
+            takes,
+            most,
+            enabled: self.enabled,
+            line: stand.line,
+            retry: stand.retry,
+        })
+    }
+
+    // ---- The lights
+
+    fn lights(&self) -> Vec<InputRow> {
+        let mut zones: Vec<LightZone> = Vec::new();
+        for offer in &self.settings.offers {
+            if let InputField::Light(zone) | InputField::Brightness(zone) = offer.field
+                && !zones.contains(&zone)
+            {
+                zones.push(zone);
+            }
+        }
+        // The order of the parts, whatever the order of the offers.
+        zones.sort_unstable();
+        if zones.is_empty() {
+            return Vec::new();
+        }
+        vec![InputRow::Lights(
+            zones.into_iter().map(|zone| self.zone(zone)).collect(),
+        )]
+    }
+
+    fn zone(&self, zone: LightZone) -> ZoneLights {
+        let light = match self.shown(InputField::Light(zone)) {
+            Some(InputSetting::Light(_, light)) => Some(*light),
+            _ => None,
+        };
+        let brightness = self.shown(InputField::Brightness(zone)).map(rows::words);
+        let mut rows = self.light(zone, light);
+        rows.extend(self.offer(InputField::Brightness(zone)).map(|offer| {
+            self.only_shown(offer, "Brightness")
+                .unwrap_or_else(|| self.number(offer, "Brightness".to_owned()))
+        }));
+        ZoneLights {
+            zone,
+            name: rows::zone_name(zone),
+            effect: light
+                .map(|l| rows::effect_name(l.effect).to_owned())
+                .or(brightness)
+                .unwrap_or_else(|| "Not known".to_owned()),
+            swatch: match light {
+                None => Swatch::Empty,
+                Some(l) => match (l.effect, l.colour) {
+                    (LightEffect::Off | LightEffect::Other | LightEffect::Unknown(_), _) => {
+                        Swatch::Empty
+                    }
+                    (_, Some(colour)) => Swatch::Colour(colour),
+                    (LightEffect::Spectrum | LightEffect::Wave, None) => Swatch::All,
+                    (
+                        LightEffect::Static | LightEffect::Breathing | LightEffect::Reactive,
+                        None,
+                    ) => Swatch::Empty,
+                },
+            },
+            rows,
+        }
+    }
+
+    /// The effect, colour and speed of a light.
+    fn light(&self, zone: LightZone, now: Option<Light>) -> Vec<InputRow> {
+        let field = InputField::Light(zone);
+        let Some(offer) = self.offer(field) else {
+            return Vec::new();
+        };
+        if let Some(row) = self.only_shown(offer, "Effect") {
+            let colour = now.and_then(|l| l.colour).map(|c| {
+                InputRow::Kit(Row::Value(Value {
+                    title: "Colour".to_owned(),
+                    sub: None,
+                    value: Some(rows::colour_name(c)),
+                }))
+            });
+            return std::iter::once(row).chain(colour).collect();
+        }
+        let Limits::Light { effects, speeds } = &offer.limits else {
+            return Vec::new();
+        };
+        let stand = self.stand(field, Names::All);
+        let asked = match &stand.waits {
+            Some(InputSetting::Light(_, light)) => Some(*light),
+            _ => None,
+        };
+        let mut rows = vec![self.effects(zone, now, (effects, *speeds), asked)];
+        if let Some(light) = now {
+            if (uses_colour(light.effect) || light.colour.is_some())
+                && effects.contains(&light.effect)
+            {
+                let unsaid = format!(
+                    "The {} has not said which colour is on, so none is marked.",
+                    self.word
+                );
+                rows.push(InputRow::Colour(ColourRow {
+                    light,
+                    zone,
+                    waits: asked
+                        .and_then(|a| a.colour)
+                        .filter(|c| Some(*c) != light.colour),
+                    sub: light.colour.is_none().then_some(unsaid),
+                    enabled: self.enabled,
+                }));
+            }
+            if *speeds > 0 && uses_speed(light.effect) && effects.contains(&light.effect) {
+                rows.push(self.speed(zone, light, *speeds));
+            }
+        }
+        if stand.line != WriteLine::None {
+            rows.push(InputRow::Line {
+                line: stand.line,
+                retry: stand.retry,
+            });
+        }
+        rows
+    }
+
+    /// The effects a light can have. `asked` is the light a change that waits sets.
+    fn effects(
+        &self,
+        zone: LightZone,
+        now: Option<Light>,
+        (effects, speeds): (&[LightEffect], u8),
+        asked: Option<Light>,
+    ) -> InputRow {
+        let effect = now.map(|l| l.effect);
+        let options = effects.iter().map(|e| Opt {
+            label: rows::effect_name(*e).to_owned(),
+            on: effect == Some(*e),
+            pending: effect != Some(*e) && asked.is_some_and(|a| a.effect == *e),
+            target: InputSetting::Light(zone, with_effect(now, *e, speeds)),
+        });
+        let notes = match effect {
+            Some(e) if effects.contains(&e) => Vec::new(),
+            Some(LightEffect::Other | LightEffect::Unknown(_)) => {
+                vec!["Effect: another effect. No option is selected.".to_owned()]
+            }
+            Some(e) => vec![format!(
+                "Effect: {}. No option is selected.",
+                rows::effect_name(e)
+            )],
+            None => vec![format!(
+                "The {} has an effect Device Center does not know. No option is selected.",
+                self.word
+            )],
+        };
+        InputRow::Kit(Row::Choice(Choice {
+            title: "Effect".to_owned(),
+            sub: None,
+            options: options.collect(),
+            enabled: self.enabled,
+            notes,
+            line: WriteLine::None,
+            retry: None,
+        }))
+    }
+
+    fn speed(&self, zone: LightZone, light: Light, speeds: u8) -> InputRow {
+        let title = "Speed".to_owned();
+        let Some(speed) = light.speed else {
+            return InputRow::Kit(Row::Value(Value {
+                title,
+                sub: Some(read_error_words(&self.name, &ReadError::NotReported)),
+                value: None,
+            }));
+        };
+        let at = |speed| {
+            let light = Light {
+                speed: Some(speed),
+                ..light
+            };
+            InputSetting::Light(zone, light)
+        };
+        InputRow::Kit(Row::Slider(Slider {
+            title,
+            sub: None,
+            value: i32::from(speed),
+            words: format!("{speed} of {speeds}"),
+            range: Range::new(0, i32::from(speeds)),
+            enabled: self.enabled,
+            notes: Vec::new(),
+            targets: (0..=speeds).map(at).collect(),
+            line: WriteLine::None,
+            retry: None,
+        }))
+    }
+}
+
+/// Why a change was refused, as a sentence.
+fn refusal(error: &ApiError) -> String {
+    sentence(&error.to_string())
+}
+
+fn uses_colour(effect: LightEffect) -> bool {
+    match effect {
+        LightEffect::Static | LightEffect::Breathing | LightEffect::Reactive => true,
+        LightEffect::Off
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Other
+        | LightEffect::Unknown(_) => false,
+    }
+}
+
+fn uses_speed(effect: LightEffect) -> bool {
+    match effect {
+        LightEffect::Breathing
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Reactive => true,
+        LightEffect::Off | LightEffect::Static | LightEffect::Other | LightEffect::Unknown(_) => {
+            false
+        }
+    }
+}
+
+/// `now` with another effect: its colour and speed stay where the new effect uses them.
+fn with_effect(now: Option<Light>, effect: LightEffect, speeds: u8) -> Light {
+    let speed = now.and_then(|l| l.speed).unwrap_or(speeds.div_ceil(2));
+    let colour = now.and_then(|l| l.colour).unwrap_or(WHITE);
+    Light {
+        effect,
+        colour: uses_colour(effect).then_some(colour),
+        speed: (speeds > 0 && uses_speed(effect)).then_some(speed.min(speeds)),
+    }
+}
+
+/// The values a resolution takes, and the most stages.
+fn resolutions(limits: &Limits) -> (Resolutions, u8) {
+    match limits {
+        Limits::Dpi {
+            min,
+            max,
+            step,
+            stages,
+        } => (
+            Resolutions {
+                min: *min,
+                max: *max,
+                step: *step,
+            },
+            *stages,
+        ),
+        Limits::Fixed | Limits::Choices(_) | Limits::Range { .. } | Limits::Light { .. } => (
+            Resolutions {
+                min: 0,
+                max: 0,
+                step: 1,
+            },
+            0,
+        ),
+    }
+}
+
+/// The setting `field` with this number; `None` for one that is no number, or out of its type's range.
+fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
+    let small = || u8::try_from(value).ok();
+    match field {
+        InputField::PollingRate => Some(InputSetting::PollingRate(value)),
+        InputField::SleepAfter => Some(InputSetting::SleepAfter(value)),
+        InputField::Sleep(timer) => Some(InputSetting::Sleep(timer, value)),
+        InputField::Debounce => small().map(InputSetting::Debounce),
+        InputField::Profile => small().map(InputSetting::Profile),
+        InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
+        InputField::Dpi
+        | InputField::DpiStages
+        | InputField::Wheel
+        | InputField::WheelAcceleration
+        | InputField::SmartReel
+        | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
+        | InputField::Light(_) => None,
+    }
+}
+
+fn number_of(setting: &InputSetting) -> Option<u16> {
+    match setting {
+        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
+            Some(*v)
+        }
+        InputSetting::Debounce(v) | InputSetting::Profile(v) | InputSetting::Brightness(_, v) => {
+            Some(u16::from(*v))
+        }
+        InputSetting::Dpi(_)
+        | InputSetting::DpiStages(_)
+        | InputSetting::Wheel(_)
+        | InputSetting::WheelAcceleration(_)
+        | InputSetting::SmartReel(_)
+        | InputSetting::ArrowSwap(_)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
+        | InputSetting::Light(..) => None,
+    }
+}
+
+/// The label of an option whose row says the unit.
+fn label(setting: &InputSetting) -> String {
+    match setting {
+        InputSetting::PollingRate(rate) => rate.to_string(),
+        InputSetting::Profile(p) => u16::from(*p).saturating_add(1).to_string(),
+        InputSetting::SleepAfter(s) => rows::time_words(*s),
+        InputSetting::Sleep(_, s) => rows::time_label(*s),
+        InputSetting::WheelAcceleration(on)
+        | InputSetting::SmartReel(on)
+        | InputSetting::ArrowSwap(on) => on_off(*on),
+        InputSetting::Dpi(_)
+        | InputSetting::DpiStages(_)
+        | InputSetting::Debounce(_)
+        | InputSetting::Wheel(_)
+        | InputSetting::Light(..)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
+        | InputSetting::Brightness(..) => rows::words(setting),
+    }
+}
+
+/// The distance between two places of a slider: a multiple of the device's own step, at most [`PLACES`]
+/// places, and whole minutes for a time that is many of them.
+fn stride(field: InputField, (min, max, step): (u16, u16, u16)) -> u16 {
+    let step = step.max(1);
+    let span = max.saturating_sub(min);
+    let minutes = matches!(field, InputField::SleepAfter | InputField::Sleep(_)) && span >= 600;
+    let least = if minutes { 60 } else { step }.max(span.div_ceil(PLACES));
+    step.saturating_mul(least.div_ceil(step))
+}
+
+fn places((min, max): (u16, u16), step: u16) -> impl Iterator<Item = u16> {
+    (min..=max).step_by(usize::from(step.max(1)))
+}

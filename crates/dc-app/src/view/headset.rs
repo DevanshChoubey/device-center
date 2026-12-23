@@ -212,7 +212,7 @@ pub fn battery(s: &HeadsetSnapshot) -> BatteryView {
 }
 
 /// The words of the Batteries page (design/mock/batteries.js `WORD`).
-fn word(level: Word) -> &'static str {
+pub(super) fn word(level: Word) -> &'static str {
     match level {
         Word::Critical => "Critical",
         Word::Low => "Low",
@@ -222,7 +222,7 @@ fn word(level: Word) -> &'static str {
     }
 }
 
-fn word_level(word: Word, old: bool) -> Level {
+pub(super) fn word_level(word: Word, old: bool) -> Level {
     if old {
         return Level::Old;
     }
@@ -750,6 +750,6 @@ pub(super) fn card(s: &HeadsetSnapshot, position: usize, now: &Now) -> Card {
             Standing::NotConnected
         },
         request: None,
-        via: Via::Dongle,
+        via: Via::Usb(Art::Headphones),
     }
 }

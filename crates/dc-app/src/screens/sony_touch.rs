@@ -258,7 +258,7 @@ pub(crate) fn note_line(ui: &mut Ui, text: &str, pal: &Palette) {
 
 /// The line about a write inside the card (`fmsg`): waiting, not confirmed with "Try again", or
 /// refused. Returns what "Try again" sends when it was clicked.
-pub(crate) fn write_line<S: Copy>(
+pub(crate) fn write_line<S: Clone>(
     ui: &mut Ui,
     line: &WriteLine,
     retry: Option<&S>,
@@ -288,5 +288,5 @@ pub(crate) fn write_line<S: Copy>(
     };
     let clicked = status_line_in_card(ui, &status, pal);
     not_a_row(ui);
-    clicked.then(|| retry.copied()).flatten()
+    clicked.then(|| retry.cloned()).flatten()
 }

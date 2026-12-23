@@ -91,6 +91,7 @@ pub mod galaxy_sub;
 pub mod headphones;
 pub mod headset;
 pub mod home;
+pub mod input;
 pub mod kit;
 pub mod microphone;
 pub mod oppo;
@@ -123,6 +124,8 @@ pub enum Intent {
     Write(DeviceId, Setting),
     /// Change a setting of a headset with a USB dongle. The headset confirms it through its reading.
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
+    /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
+    WriteInput(DeviceId, dc_api::input_devices::InputSetting),
     /// Open the Forget dialog for a device (the page's "Forget This Device…" row). The shell
     /// opens it only if the device's snapshot backs a forget, and makes the
     /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.
