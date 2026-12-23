@@ -211,6 +211,10 @@ pub(crate) struct Scripted {
     /// When set, every connect and disconnect call never returns (a blocking OS call still
     /// running, as macOS `openConnection`).
     pub link_hangs: AtomicBool,
+    /// How many of the next opens give a link that is up and delivers nothing.
+    pub silent_opens: AtomicUsize,
+    /// The device's ends of those links, kept so that they stay up.
+    pub silent_links: Mutex<Vec<Link>>,
 }
 
 /// Counts an open as waiting until it is answered or dropped.
@@ -246,6 +250,8 @@ impl Scripted {
             link_calls: Mutex::new(Vec::new()),
             link_error: Mutex::new(None),
             link_hangs: AtomicBool::new(false),
+            silent_opens: AtomicUsize::new(0),
+            silent_links: Mutex::new(Vec::new()),
         }
     }
 
@@ -345,6 +351,19 @@ impl Transport for Scripted {
             let failure = self.open_error.lock().unwrap().clone();
             if let Some(error) = failure {
                 return Err(error);
+            }
+            let silent = self
+                .silent_opens
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok();
+            if silent {
+                let (to_host, rx) = mpsc::channel(64);
+                let (tx, from_host) = mpsc::channel(64);
+                self.silent_links.lock().unwrap().push(Link {
+                    rx: from_host,
+                    tx: to_host,
+                });
+                return Ok(Link { rx, tx });
             }
             self.inner.open(addr, profile).await
         })

@@ -235,6 +235,73 @@ fn earbuds_that_do_not_name_their_model_are_not_sent_to_dcx() {
     }
 }
 
+/// The footnote of earbuds recognised by their name (design/mock/index.html `BY_NAME`, scene
+/// `oppo-byname`; approved 2026-12-23 by the coordinator, under the owner's delegation, G156).
+const BY_NAME: &str = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
+
+// Issue 207's earbuds, whose name is the model's: its page, with values and no control, until they
+// name their model; then the usual page, in the same session.
+#[test]
+fn earbuds_recognised_by_their_name_have_a_read_only_page_until_they_name_the_model() {
+    let mut rig = Rig::new(
+        "oppo_nord4_by_name_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:10");
+    rig.show(Screen::Device);
+    let texts = painted(&rig);
+    assert!(texts.iter().any(|t| t == BY_NAME), "{texts:?}");
+    assert_eq!(texts.iter().filter(|t| *t == "70").count(), 2, "{texts:?}");
+    for text in [
+        "Noise cancelling, auto",
+        "EQ preset",
+        "Balanced",
+        "In-ear detection",
+        "Hearing profile",
+        "Touch Controls",
+        "OPPO, OnePlus, Realme or DIZO earbuds",
+    ] {
+        assert!(rig.has(text), "{text}: {texts:?}");
+    }
+    assert!(!rig.has("Transparency"), "no control");
+    assert!(!rig.has("Find My Buds\u{2026}"));
+    assert!(!rig.has(NOTICE));
+    rig.show(Screen::Sub(SubPage::OppoTouch));
+    assert!(rig.has(BY_NAME) && rig.has("Next track"));
+    // The model came at 14:28:20.
+    rig.at("14:28:22");
+    rig.show(Screen::Device);
+    assert!(!rig.has(BY_NAME));
+    assert!(rig.has("OnePlus Nord Buds 4"));
+    assert_eq!(
+        rig.drawn_mode_status(),
+        line("Noise cancelling, auto \u{b7} confirmed by the device")
+    );
+    assert_eq!(rig.selected("Balanced"), Some(true));
+    assert!(!rig.disabled("Vocal"));
+}
+
+// `oppo-byname` (design/mock/index.html), in both themes.
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_page_by_name_looks_like_the_mock() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let mut rig = Rig::new(
+            "oppo_nord4_by_name_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:10");
+        rig.show(Screen::Device);
+        rig.snapshot(&format!("oppo_byname_{theme}"));
+        to_the_end(&mut rig);
+        rig.snapshot(&format!("oppo_byname_end_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
 /// The footnote of a model no owner has confirmed (design/mock/index.html `pageOppoMore`,
 /// readOnly "unconfirmed", scene `oppo-unconf`; approved by the owner on 2026-12-17, G125).
 fn unconfirmed_note(model: &str, brand: &str) -> String {

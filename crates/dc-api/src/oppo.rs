@@ -25,7 +25,8 @@ pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, 
 pub use dc_protocol::oppo::hosts::{Host, HostState};
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, SPEAKER_NOT_SUPPORTED,
-    Speaker, model_by_label, model_by_product_id, speaker_by_label, unconfirmed_models,
+    Speaker, model_by_full_name, model_by_label, model_by_product_id, speaker_by_label,
+    unconfirmed_models,
 };
 
 use crate::DeviceSnapshot;
@@ -86,6 +87,15 @@ pub struct OppoReadings {
     /// snapshot saved before the id was kept.
     #[serde(default)]
     pub product_id: Option<u32>,
+    /// The product id of the model the earbuds are only *taken for*, because their Bluetooth name is
+    /// that model's full name and they have not said which model they are ([`recognised_by_name`]).
+    /// The readings are then read as that model's, and nothing is changed. `None` once they said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_name: Option<u32>,
+    /// The last link delivered no byte at all and was ended for it, and this one has delivered none
+    /// yet: the earbuds are connected and not responding.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent_link: bool,
     /// What the capabilities read on this link say about the switches that wait for them (game mode,
     /// 3D audio and dual connection, where the model's row leaves it to the link). Empty until they are read, and
     /// again once the link ends: another link's say nothing. Read it with [`switch_refusal`].
@@ -440,6 +450,18 @@ pub fn model(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     model_of(s)
 }
 
+/// The model earbuds are only taken for by their Bluetooth name, while they have not said which they
+/// are ([`OppoReadings::by_name`]). Its page is read only: every change is refused until the earbuds
+/// name their model, and then [`model`] has it and this is `None`.
+#[must_use]
+pub fn recognised_by_name(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
+    let id = s.oppo.as_ref()?.by_name?;
+    if model_of(s).is_some() {
+        return None;
+    }
+    model_by_product_id(id)
+}
+
 /// The speaker a snapshot names, set once the product id has been read: recognised, and nothing of it
 /// is read or changed ([`SPEAKER_NOT_SUPPORTED`]). `None` for every model of the table.
 #[must_use]
@@ -731,6 +753,8 @@ impl OppoReadings {
                 },
             }),
             product_id: model.map(|m| m.product_id),
+            by_name: None,
+            silent_link: false,
             link_switches: Vec::new(),
             find: FindSound::Quiet,
         }
@@ -758,6 +782,8 @@ impl OppoReadings {
             hosts: Reading::Unsupported { reason: no() },
             gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
+            by_name: None,
+            silent_link: false,
             link_switches: Vec::new(),
             find: FindSound::Quiet,
         }
@@ -843,10 +869,14 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
 }
 
 /// Gives the snapshot these readings. The earbuds may go on ringing whatever is read from them, so
-/// what is known of their sound stays.
+/// what is known of their sound stays; so does what is known of the link.
 pub(crate) fn put_readings(s: &mut DeviceSnapshot, readings: OppoReadings) {
-    let find = s.oppo.as_ref().map_or_default(|o| o.find);
-    s.oppo = Some(OppoReadings { find, ..readings });
+    let (find, silent_link) = s.oppo.as_ref().map_or_default(|o| (o.find, o.silent_link));
+    s.oppo = Some(OppoReadings {
+        silent_link,
+        find,
+        ..readings
+    });
 }
 
 /// The Sony-only fields of an OPPO-family device: `Unsupported`, naming the model (or the family

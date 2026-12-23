@@ -256,7 +256,9 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   (5) Change the noise mode on the earbuds themselves: the page follows. (6) If the strip says
   "Noise control: unrecognised value (0x…)", record the value with `dcx status <id>`: the noise
   report's width is not in the source. (7) Disconnect: every row says "Not connected", with
-  "Changes are off while not connected."
+  "Changes are off while not connected." (8) If the page has values and no controls, with "These earbuds are recognised by their
+  name, so changes are off until they say which model they are.": the values must match the OnePlus app; leave the page
+  open for two minutes and record whether it turns into the usual one.
 - **W-21 Other OnePlus and Realme settings** (G105; `pending`, **needs one of the models**: Buds 4,
   Nord Buds 4 Pro, Buds Air 7, Air 7 Pro, Air 8, Wireless 3 or Wireless 5 ANC). As W-20, with
   the model's own rows: Adaptive (Buds 4) confirms and is what the OnePlus app calls it; the
