@@ -3,7 +3,8 @@
 //! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
 //! `dcx pair`, which confirms on a terminal and never pairs without one), feed the desktop widgets
 //! (`dcx waybar`, `dcx widget`), and do what the app's
-//! global shortcuts do (`dcx shortcut`).
+//! global shortcuts do (`dcx shortcut`), and read and change the settings of mice and keyboards on USB
+//! (`dcx input`).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
 //! command or the device it names is wrong (no match, or more than one; `dcx pair` also uses it
@@ -20,6 +21,7 @@ mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
 mod args_huawei;
+mod args_input;
 mod args_jabra;
 mod args_jbl;
 mod args_nothing;
@@ -33,6 +35,7 @@ mod connect;
 mod find;
 mod follow;
 mod headset;
+mod input;
 mod oppo;
 mod pair;
 mod render;
@@ -43,6 +46,7 @@ mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
 mod render_huawei;
+mod render_input;
 mod render_jabra;
 mod render_jbl;
 mod render_nothing;
@@ -181,11 +185,15 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
-            "Only `dcx list`, `dcx status`, `dcx watch` and `dcx batteries` can print JSON.",
+            "Only `dcx list`, `dcx status`, `dcx watch`, `dcx batteries` and `dcx input` can print \
+             JSON.",
         ));
     }
     if let Command::Headset { command } = &cli.command {
         return headset::run(cli, command);
+    }
+    if let Command::Input { command } = &cli.command {
+        return input::run(cli, command);
     }
     if let Command::Batteries { watch, passive } = &cli.command {
         return batteries(cli, *watch, *passive);
@@ -207,8 +215,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         Command::Shortcut { action } => shortcut(&app, cli, action.action()),
-        // Done above, since both work without Bluetooth.
-        Command::Batteries { .. } | Command::Headset { .. } => Ok(0),
+        // Done above, since they work without Bluetooth.
+        Command::Batteries { .. } | Command::Headset { .. } | Command::Input { .. } => Ok(0),
         Command::Waybar { plain } => return widget::waybar(*plain),
         Command::Widget { after } => return widget::widget(after),
         Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
@@ -224,7 +232,8 @@ fn has_json(command: &Command) -> bool {
         Command::List
         | Command::Status { .. }
         | Command::Watch { .. }
-        | Command::Batteries { .. } => true,
+        | Command::Batteries { .. }
+        | Command::Input { .. } => true,
         Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }

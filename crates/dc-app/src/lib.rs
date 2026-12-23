@@ -597,13 +597,13 @@ pub fn run(args: &Args) -> eframe::Result {
     let batteries = system_batteries(args, clock.clone(), &waker);
     let mut core = AppCore::new(boot, clock, tz)
         .with_batteries(batteries)
-        .with_prefs(stored, dir)
+        .with_prefs(stored, dir.clone())
         .with_kept_last(kept)
         .with_bluetooth(bluetooth_settings::Detection::start())
         .with_desktop(hub);
     if !args.is_replay() {
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
-        core.input_devices = InputHub::start(id_key, clock_of_inputs, waker.repaint());
+        core.input_devices = InputHub::start(id_key, dir, clock_of_inputs, waker.repaint());
     }
     let in_tray = args.tray && stored.tray && !args.is_replay();
     let mode = CloseMode::for_this_system();
