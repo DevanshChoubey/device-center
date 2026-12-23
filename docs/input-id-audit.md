@@ -257,3 +257,111 @@ same moment can lose its answer.
 
 `rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
 maker and name. An id that is not there gives the family name.
+
+## SteelSeries
+
+Vendor `1038`. Wireless mice by their own receiver: battery only. Read 2026-12-23; nothing was tried on hardware by
+us. Research: `docs/research/input/steelseries.md`.
+
+Short names: R = flozz/rivalcfg `189ff05f` (WTFPL). G = gort818/aerox3-wireless `aa1020d4` (own captures, no
+licence). M = WilliamWinterDev/mouseforge `049f45a0` (MIT). H = HeyOkay/HaloBattery `ee15d11b` (GPL-3.0). C =
+galdorork/ratcommander-linux `28793474` (GPL-3.0).
+
+### Receivers
+
+| USB id | Model | Interface | Sources |
+| --- | --- | --- | --- |
+| 1838 | Aerox 3 Wireless | 3, usage FFC0:0001 | R (`devices/aerox3_wireless_wireless.py` 21-34), G (`aerox3-wireless.txt` 123-128, 151; real) |
+| 1858 | Aerox 9 Wireless | 3, usage FFC0:0001 | R (`devices/aerox9_wireless_wireless.py` 23-32), M (`docs/PROTOCOL.md` 13, 45: captures of the maker's app; real), H (`docs/protocols.md` 1535) and C (`docs/HARDWARE-RESULTS.md` 52-54) read a level on the mouse |
+
+### Command
+
+Output report 0, 64 bytes: `D2`, zeros. The answer is an input report of 64 bytes.
+
+| Answer | Meaning |
+| --- | --- |
+| `D2 v` | `v` without bit 7 is a step: 1 to 21 is `(v - 1) * 5` percent. 0: no answer. Above 21: no level |
+| `40 FF ..` | the mouse is asleep, off or out of reach. It can come just before the answer |
+| other | another program's traffic: not taken |
+
+A silent question is asked again, three times in all. Bit 7 is "charging" by R. It was not seen through these two
+receivers, so no charging state is reported.
+
+### Never sent
+
+Save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), receiver restart (`41`), firmware version
+(`90`, `D0`). The guard lets through only the one `D2` report.
+
+### Not supported
+
+- **Other ids** (the cables, Aerox 5, the CS2 and WoW editions, Prime, Aerox 3 Gen 2, Rival 3 Wireless Gen 2,
+  Rival 650): one origin. Every other project found that reads them took the command from R; some ran it on a real
+  mouse, which does not add a source.
+- **Rival 3 Wireless (1830):** the only second source says it took its commands from the maker's device description.
+- **Keyboards:** one origin.
+
+## Corsair
+
+Vendor `1B1C`. Wireless mice and keyboards by a receiver that speaks "Bragi": battery only. Read 2026-12-23; nothing
+was tried on hardware by us. Research: `docs/research/input/corsair.md`.
+
+Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). H =
+HeyOkay/HaloBattery `ee15d11b` (GPL-3.0, user reports from real devices). W = itayavra/batterywatch `6defd151`
+(GPL-3.0, captured replies; built on K and O). P = OpenMouse-Project/mouse-protocol `da38edb5` (AGPL-3.0, own
+captures).
+
+### Receivers
+
+All on interface 1, usage FF42:0001, reports of 64 bytes without a number.
+
+| USB id | Sold with | Sources |
+| --- | --- | --- |
+| 1B7F | Dark Core RGB Pro SE | K (`src/daemon/usb.h` 171-172), O (`src/devices/devices.go` 913), H (`docs/protocols.md` 610; real) |
+| 1BA6 | M65 RGB Ultra Wireless and others | K (`usb.h` 188), O (`devices.go` 914), H (`protocols.md` 622; real) |
+| 1B62 | K57 RGB Wireless | K (`usb.h` 51), W (`contents/bin/tests/test_read_hid_devices.py` 360-383; real). O knows the keyboard behind a receiver (`src/devices/slipstream/slipstream.go`, case 7022) |
+
+A receiver can be paired with another device, so it is listed as "Corsair wireless device" and the device's own
+product id names it.
+
+### Commands
+
+`TT 02 PP`, zeros. `TT` 08 is the receiver, 09 the device in its first place. The answer is `SS 02 ST v0 v1`: who
+answers, a status (0 is a value) and the value, low byte first. It does not name the property.
+
+| Sent | Reads | Sources |
+| --- | --- | --- |
+| `09 02 12` | the device's product id | K (`bragi_proto.h` 42), P (`captures/corsair-ironclaw-rgb-wireless/README.md` 24-30; real) |
+| `09 02 0F` | level, tenths of a percent | K (`bragi_proto.h` 43), O (`slipstream.go` 1198-1207), H (610; real) |
+| `08 02 36` | the places in use, one bit each; asked only when the device is silent | K (`bragi_proto.h` 57, `device_bragi.c` 269-275), W (374-383; real) |
+
+The level is taken when two readings are within 1 percent, at most three readings. Under 1 percent and above 100 is
+no level. No charging state: it was not seen through 1B7F, and these receivers were not seen to say "charging".
+
+### Product ids
+
+| Id | Name | Sources |
+| --- | --- | --- |
+| 1B4C | Ironclaw RGB Wireless | K (`usb.h`), O (`devices.go`) |
+| 1B5E | Harpoon RGB Wireless | K, O |
+| 1B6E | K57 RGB Wireless | K, O |
+| 1B7E | Dark Core RGB Pro SE | K, O |
+| 1B80 | Dark Core RGB Pro | K, O |
+| 1BB5 | M65 RGB Ultra Wireless | O, H (622; real) |
+| 2B22 | Scimitar Elite Wireless SE | O, P (`captures/corsair-scimitar-elite-wireless-se`; real) |
+
+### Never sent
+
+Mode switch (`01 03`), any other set (`01 ..`), opening, writing and closing the device's memory (`0D`, `06`, `07`,
+`05`: profiles, lights, pairing keys). No firmware update command is known. The guard lets through only the three
+reads above.
+
+### Not supported
+
+- **Sabre v2 Pro (2B2A).** Two sources agree on its level. Its interface 1 also carries media and system keys
+  (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
+- **Places 2 to 7** of a receiver: no record of a real device in one on these three.
+- **Cables.** Ironclaw RGB Wireless (1B4C) is reported to say 100 percent whatever its charge (H 633). The other
+  cables have one origin or no record from a real device.
+- **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
+  from a real device.
+- **Older "NXP" mice:** the sources disagree on the level.
