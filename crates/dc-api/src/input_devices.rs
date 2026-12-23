@@ -59,6 +59,9 @@ const NO_SETTINGS: ApiError = ApiError::NotSupported {
 ///
 /// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
 ///
+/// A Logitech entry is never paired: the kernel's Logitech devices are not asked at all, so a system entry of
+/// the same name is another device, or another way to it such as Bluetooth.
+///
 /// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
 #[must_use]
@@ -140,6 +143,9 @@ fn only_twin(
     input: &InputSnapshot,
     others: &[Peripheral],
 ) -> Option<usize> {
+    if input.only_ours {
+        return None;
+    }
     let ours = &input.peripheral;
     let plugged = |i: &InputSnapshot| i.state != InputState::Unplugged;
     // One that was unplugged claims nothing while another of its name is there.
@@ -225,6 +231,9 @@ pub struct InputSnapshot {
     pub state: InputState,
     /// Whether this is its cable; its receiver otherwise.
     pub by_cable: bool,
+    /// Whether no entry of the system's can be this one: it is asked only when the system's own driver does
+    /// not see to it ([`beside`]).
+    pub only_ours: bool,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
 }
@@ -601,18 +610,30 @@ impl Shared {
     }
 }
 
+/// What one conversation heard.
+struct Heard {
+    found: Vec<Found>,
+    /// The slots nothing is known of ([`Conversation::unheard`]).
+    unheard: Vec<u8>,
+}
+
+impl Heard {
+    fn of(talk: &dyn Conversation) -> Self {
+        Self {
+            found: talk.found(),
+            unheard: talk.unheard(),
+        }
+    }
+}
+
 /// Has the whole conversation with one interface.
-fn ask(
-    bus: &dyn InputBus,
-    interface: &Interface,
-    stop: &AtomicBool,
-) -> Result<Vec<Found>, HidError> {
+fn ask(bus: &dyn InputBus, interface: &Interface, stop: &AtomicBool) -> Result<Heard, HidError> {
     let mut link = bus.open(interface)?;
     let mut talk = input::ask(interface.model);
     let failed = |talk: &dyn Conversation, error: HidError| match error {
         // One transfer failed: what was read before it stands.
         HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
-            Ok(talk.found())
+            Ok(Heard::of(talk))
         }
         HidError::Os(_)
         | HidError::Unplugged
@@ -642,13 +663,14 @@ fn ask(
             }
         }
     }
-    Ok(talk.found())
+    Ok(Heard::of(&*talk))
 }
 
 fn kind_of(kind: input::Kind) -> Kind {
     match kind {
         input::Kind::Mouse => Kind::Mouse,
         input::Kind::Keyboard => Kind::Keyboard,
+        input::Kind::Other => Kind::Other,
     }
 }
 
@@ -676,6 +698,7 @@ impl Known {
                 },
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
+                only_ours: interface.model.family == input::Family::Logitech,
                 settings: None,
             }
         })
@@ -689,9 +712,12 @@ impl Known {
         }
     }
 
-    /// What was heard takes the place of the stand-in, which may have another slot.
-    fn drop_stand_in(&mut self, found: &[Found]) {
-        if found.iter().all(|f| f.presence == Presence::NoAnswer) {
+    /// What was heard takes the place of the stand-in, which may have another slot. A receiver that says
+    /// that it carries nothing takes it away.
+    fn drop_stand_in(&mut self, heard: &Heard) {
+        let Heard { found, unheard } = heard;
+        let silent = !found.is_empty() || !unheard.is_empty();
+        if silent && found.iter().all(|f| f.presence == Presence::NoAnswer) {
             // Nothing was heard: what it lists now, if it had nothing yet, stands for it too.
             if self.snapshots.is_empty() {
                 self.stand_in = found.first().map(|f| f.slot);
@@ -709,13 +735,13 @@ impl Known {
     /// Takes in what was heard, and says when to ask again.
     fn take_in(
         &mut self,
-        heard: Result<Vec<Found>, HidError>,
+        heard: Result<Heard, HidError>,
         key: &[u8; 32],
         clock: &Clock,
     ) -> Duration {
         let (kind, now) = (self.interface.model.kind, clock.now());
-        let found = match heard {
-            Ok(found) => found,
+        let heard = match heard {
+            Ok(heard) => heard,
             Err(error) => {
                 let (state, wait) = match error {
                     HidError::PermissionDenied => (InputState::NoAccess, RESCAN),
@@ -730,7 +756,13 @@ impl Known {
                 return wait;
             }
         };
-        self.drop_stand_in(&found);
+        self.drop_stand_in(&heard);
+        let Heard { found, unheard } = heard;
+        // A receiver that answered nothing at all is still listed, so that its silence can be seen.
+        if found.is_empty() && !unheard.is_empty() && self.snapshots.is_empty() {
+            self.stand_for(kind, key);
+            self.stand_in = Some(0);
+        }
         // One that a receiver does not name any more is not there; if the receiver gave no usable answer, nothing
         // is known of it. Either way its last level is not current (rule A2).
         let unnamed = if found.iter().any(|f| f.presence == Presence::NoAnswer) {
@@ -738,18 +770,27 @@ impl Known {
         } else {
             InputState::Off
         };
+        let mut away = false;
         for (slot, snapshot) in &mut self.snapshots {
             if found.iter().all(|f| f.slot != *slot) {
-                snapshot.leave(&unnamed, now);
+                // The stand-in is of whichever slot did not answer.
+                if unheard.contains(slot) || (self.stand_in == Some(*slot) && !unheard.is_empty()) {
+                    away = true;
+                    snapshot.leave(&InputState::NoAnswer, now);
+                } else {
+                    snapshot.leave(&unnamed, now);
+                }
             }
         }
-        let mut away = false;
         for device in found {
             let snapshot = self.slot(device.slot, device.kind, key);
-            // The stand-in for the receiver may have been of the other kind.
-            snapshot.peripheral.kind = kind_of(device.kind);
-            if let Some(name) = device.name {
-                snapshot.peripheral.name = Some(name.to_owned());
+            // The stand-in for the receiver may have been of the other kind. A device that did not say keeps
+            // what it said before.
+            if device.kind != input::Kind::Other {
+                snapshot.peripheral.kind = kind_of(device.kind);
+            }
+            if let Some(name) = &device.name {
+                snapshot.peripheral.name = Some(name.as_ref().to_owned());
             }
             match device.presence {
                 Presence::On => snapshot.is_on(&device, now),
