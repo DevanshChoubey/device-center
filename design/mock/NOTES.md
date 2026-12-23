@@ -82,7 +82,7 @@ Home and tray all use them.
 | Device without controls | Sidebar > Field Mic | Says plainly there are no controls for this model and where its battery comes from |
 | Sub pages | Any row in More | Sound (EQ preset, 5 bands, Clear Bass, DSEE), Controls, Battery, Connection, About, Ear detection, Notifications, Health |
 | Add device | Sidebar footer | Nearby devices while scanning, supported or audio-only |
-| Settings | Sidebar footer or tray | Appearance (System / Light / Dark; System follows the desktop and is the default), tray, login, low-battery alerts, privacy (no network, update check off, log hides addresses) |
+| Settings | Sidebar footer or tray | Appearance (System / Light / Dark; System follows the desktop and is the default), tray, login, low-battery alerts, privacy (network only for the update check, log hides addresses) |
 | Confirmations | Find My Buds, Find My Watch, Forget | Device, model, part and effect named before acting (rule A4) |
 
 ## Behaviour the mock demonstrates
@@ -1307,3 +1307,15 @@ is under "Not connected".
 to them. In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
 listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
 mean differs from model to model. The settings are read when the page opens and then once a minute.
+
+## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
+
+- **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row
+  with where the update stands, when GitHub was last asked and the buttons ("Check now", "Update", "Install and restart", on macOS
+  "Open download"). A Flatpak or a distribution's package has one row, "Updates come from your software centre".
+- **Privacy:** the "Check for updates" row is gone; "Network" says "Only to check for updates", "Only when you check for updates" (switch off) or
+  "None · works fully offline" (software centre).
+- **Home:** one quiet row above the groups when there is a newer version, with "Update" or "Install and restart". Nothing otherwise.
+- **First run:** "fully offline" became "No account, no cloud."
+- **Notification:** once per new version, when low-battery alerts are on: "Device Center 0.1.21 is available" / "Open Device Center to update."
+- Scenes: group "Updates" (upd-*).
