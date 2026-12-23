@@ -30,16 +30,16 @@ pub use windows::WindowsHid;
 pub enum HidError {
     /// The system does not let this user open the dongle: the udev rule is not installed, or the
     /// dongle was plugged in before it was.
-    #[error("the system does not let this user open the headset's dongle")]
+    #[error("the system does not let this user open the device")]
     PermissionDenied,
     /// The dongle is no longer there.
-    #[error("the headset's dongle was unplugged")]
+    #[error("the device was unplugged")]
     Unplugged,
     /// What is there now is not the listed interface that was found before.
-    #[error("the headset's dongle is not the one that was found")]
+    #[error("the device is not the one that was found")]
     NotTheListedInterface,
     /// The system reported an error.
-    #[error("the system could not reach the headset's dongle: {0}")]
+    #[error("the system could not reach the device: {0}")]
     Os(String),
     /// There is no way to reach a dongle on this system yet.
     #[error("headsets with a USB dongle are only supported on Linux and Windows for now")]

@@ -95,7 +95,7 @@ const BATT = (() => {
       ${group("Headphones and earbuds", up.filter(d => d.own))}${group("Other devices", up.filter(d => !d.own), wait)}${group("Last known", old)}${group("Not connected", off)}`;
   };
   /* The app's own devices of this state, for the sidebar and the tray. */
-  const ids = () => state().list.flatMap(d => d === cans ? ["xm4"] : d === buds ? ["buds"] : d.id ? [d.id] : []);
+  const ids = () => INP.on() ? ["xm4", "buds", ...INP.ids()] : state().list.flatMap(d => d === cans ? ["xm4"] : d === buds ? ["buds"] : []);
   /* In the tray, between the app's own devices and the foot: the others that are connected, the low ones first, five at most. */
   const tray = () => {
     const st = state(), others = st.list.filter(d => !d.own && isUp(d)).sort((a, b) => b.parts.some(isLow) - a.parts.some(isLow));

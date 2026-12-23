@@ -261,14 +261,10 @@ impl AppCore {
     /// The Batteries page, now.
     pub fn batteries_page(&self) -> BatteriesPage {
         let (at, tz) = self.now();
-        // One without a battery is listed too, and says so.
         let inputs = self.input_devices.each();
-        let silent = inputs.iter().filter(|s| s.peripheral.batteries.is_empty());
-        let mut others = self.others();
-        others.extend(silent.map(|s| s.peripheral.clone()));
         batteries_page(
             &self.devices,
-            &others,
+            &self.others(),
             self.batteries.status(),
             !self.booting() && self.boot_error().is_none(),
             &Now { at, tz },
