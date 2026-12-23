@@ -31,6 +31,7 @@ fn offers() -> Vec<Offer> {
         field,
         limits,
         read_only: None,
+        kept: true,
     };
     let dpi = |stages| Limits::Dpi {
         min: 100,

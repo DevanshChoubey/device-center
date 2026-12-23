@@ -9,16 +9,16 @@
 //! [`HidError::PermissionDenied`], before anything that would make macOS ask for it.
 
 use dc_protocol::headsets::descriptor;
-#[cfg(target_os = "macos")]
-use dc_protocol::input::Frame;
 use dc_protocol::input::{Channel, find};
+#[cfg(target_os = "macos")]
+use dc_protocol::input::{Frame, ReportKind};
 use dc_transport_macos::{HidFailure, HidUse, RawHid};
 #[cfg(target_os = "macos")]
 use dc_transport_macos::{HidLink, hid_device, hid_devices};
 
-use super::listed::has_the_report;
 #[cfg(target_os = "macos")]
-use super::listed::{answer_with_number, takes};
+use super::listed::answer_with_number;
+use super::listed::has_the_report;
 use super::{HidError, Interface};
 #[cfg(target_os = "macos")]
 use super::{InputBus, InputLink};
@@ -68,7 +68,8 @@ fn problem(failure: HidFailure) -> HidError {
 fn purpose(channel: Channel) -> HidUse {
     match channel {
         Channel::Feature(_) => HidUse::Features,
-        Channel::Interrupt { .. } => HidUse::Reports,
+        // Output reports can only be sent to a device that is listened to; what it sends is dropped.
+        Channel::Interrupt { .. } | Channel::Both { .. } => HidUse::Reports,
     }
 }
 
@@ -120,19 +121,20 @@ struct Device {
 impl InputLink for Device {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         let bytes = frame.bytes();
-        if !takes(self.channel, bytes) {
-            return Err(HidError::NotTheListedInterface);
-        }
-        match self.channel {
-            Channel::Feature(_) => self.link.set_feature(bytes),
-            Channel::Interrupt { .. } => self.link.write(bytes),
+        let kind = self.channel.kind_of(bytes);
+        match kind.ok_or(HidError::NotTheListedInterface)? {
+            ReportKind::Feature => self.link.set_feature(bytes),
+            ReportKind::Output => self.link.write(bytes),
         }
         .map_err(problem)
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
         match self.channel {
-            Channel::Feature(length) => self.link.feature(length),
+            Channel::Feature(length)
+            | Channel::Both {
+                feature: length, ..
+            } => self.link.feature(length),
             Channel::Interrupt { reports, limit } => self
                 .link
                 .read(limit)
@@ -249,5 +251,10 @@ mod tests {
             limit: std::time::Duration::ZERO,
         };
         assert_eq!(purpose(interrupt), HidUse::Reports);
+        let both = Channel::Both {
+            feature: 256,
+            output: 64,
+        };
+        assert_eq!(purpose(both), HidUse::Reports);
     }
 }

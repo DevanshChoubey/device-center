@@ -50,6 +50,7 @@ pub fn can(field: InputField, limits: Limits) -> Offer {
         field,
         limits,
         read_only: None,
+        kept: true,
     }
 }
 
@@ -219,6 +220,7 @@ pub fn keyboard() -> InputSnapshot {
         field,
         limits: Limits::Choices(Vec::new()),
         read_only: Some(why.to_owned()),
+        kept: true,
     };
     s.settings = Some(settings(&[
         (

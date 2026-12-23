@@ -360,6 +360,7 @@ impl Has {
             field,
             limits: self.limits(field),
             read_only,
+            kept: true,
         }
     }
 }
@@ -382,5 +383,6 @@ pub(super) fn offer_of_profiles(has: &Result<Vec<u8>, ReadError>) -> Offer {
         field: InputField::Profile,
         limits: Limits::Choices(choices.collect()),
         read_only,
+        kept: true,
     }
 }

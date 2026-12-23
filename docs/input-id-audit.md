@@ -799,11 +799,17 @@ A change is sent once. The value shown is what the device says when asked again.
 
 ## SteelSeries
 
-Vendor `1038`. Batteries of wireless mice and keyboards; the report rate of one mouse, read and changed; the DPI stages
-of two, read only. Read 2026-12-23; nothing was tried on hardware by us. Research, with everything that stays off and
+Vendor `1038`. Batteries of wireless mice and keyboards. Changed and read back: the report rate of the Rival 3 Gen 2, the
+report rate and DPI stages of the Aerox 3 Wireless Gen 2 through its receiver, the brightness of the Apex 3 TKL. Others
+are only read. Read 2026-12-23; nothing was tried on hardware by us. Research, with everything that stays off and
 the test that would settle it: `docs/research/input/steelseries.md`.
 
-Short names, with where each comes from. "GG" is the maker's software and counts as one source, whoever read it.
+**When two sources are two (the coordinator, 2026-12-23).** GG, the maker's software, is one source, whoever read it. A
+real device of the very model that took the command and gave the new value back is a second one, even when its owner
+learned the command from GG: the device's answer is evidence of its own. It needs the exact model and a read-back whose
+value somebody recorded, and we read back too. "It works" without a value from the device does not count.
+
+Short names, with where each comes from.
 
 | Key | Project | Origin |
 | --- | --- | --- |
@@ -816,11 +822,16 @@ Short names, with where each comes from. "GG" is the maker's software and counts
 | S | milescoviello/steelmc `e957348f` (MIT) | the devices' firmware and GG; run on an Aerox 9 Wireless |
 | V | Ven0m0/steelseriesgg-rs `117e08f1`, `src/devices/hid_reports.rs` | report rate command from R, its question from W; both run on a Rival 3 Gen 2 by a contributor, 2026-11-17 |
 | F | MrMati/rival_re `4f5a3e12` | the firmware of the Rival 3 Gen 2, read by hand |
-| H | HeyOkay/HaloBattery `ee15d11b`, C galdorork/ratcommander-linux `28793474`, K kboeckler/mouse-monitor `e05e7639`, Q OpenMouse-Project/mouse-protocol `da38edb5`, D joaoarebalo/Wireless-Device-Battery-Monitor-Fallen `770625bf`, L ViktorPetrov0605/ssmouse `c515a307` | battery commands from R or GG: they add real readings, not a source |
+| B | ovurrsl/webGG `13441a9a`, `docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md` (all rights reserved; facts only) | knows the commands from GG and R; its owner recorded answers of an Aerox 3 Wireless Gen 2 before and after changes, 2026-12-10, firmware 1.1.6. Its page on the Rival Pro is not used: taken from the maker's web app, without a device |
+| L | ViktorPetrov0605/ssmouse `c515a307`, `src/protocol.rs` | GG; answers captured on a Rival 3 Wireless, firmware 1.04 |
+| P | hex-dump/perihub `b8d47ad7`, `crates/perihub-core/src/apex/mod.rs` | its author's own Apex 3 TKL, firmware 3.0.4. Its key map comes from T |
+| T | gorkemgun/apex-3-tkl `2246f1c3`, `apex3_tkl/` | the firmware, and an Apex 3 TKL |
+| E | OpenRGB `a4d6ce27`, `SteelSeriesApex8ZoneController.h` | own captures |
+| H | HeyOkay/HaloBattery `ee15d11b`, C galdorork/ratcommander-linux `28793474`, K kboeckler/mouse-monitor `e05e7639`, Q OpenMouse-Project/mouse-protocol `da38edb5`, D joaoarebalo/Wireless-Device-Battery-Monitor-Fallen `770625bf` | battery commands from R or GG: they add real readings, not a source |
 
 ### Models
 
-All on usage FFC0:0001, interface 3; the Rival Pro on 2. R and W give every mouse of a row the same command and
+All on usage FFC0:0001, interface 3; the Rival Pro on 2, the Apex 3 TKL on 1. R and W give every mouse of a row the same command and
 layout, so what was seen on one holds for the row. The ids are in W 313-337.
 
 | USB ids (receiver, cable) | Model | Battery | Settings | Seen on the device |
@@ -829,10 +840,13 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1852, 1854; 185C, 185E; 1860, 1862 | Aerox 5 Wireless; Destiny 2; Diablo IV | yes | none | K `battery_test.go` 29-32; an owner in S issue 102 |
 | 1858, 185A; 1874, 1876 | Aerox 9 Wireless; WoW | yes | none | M 45, H 1535, C 52-54 |
 | 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
-| 1890, 1892 | Aerox 3 Wireless Gen 2 | yes | DPI stages, read | R issue 276: ccoenen (both ids), demencia89 (1890) |
-| 1830; 1872 | Rival 3 Wireless; Gen 2 | yes | none | W and L (1830) |
+| 1890 | Aerox 3 Wireless Gen 2, receiver | yes | DPI stages and report rate, read and **changed** | B 40-46; R issue 276: demencia89, ccoenen |
+| 1892 | the same, cable | yes | DPI stages and report rate, read | B 40-42 (rate); R issue 276: ccoenen, FoxAmes |
+| 1830 | Rival 3 Wireless | yes | DPI stages, report rate and sleep, read | L 526-545, W |
+| 1872 | Rival 3 Wireless Gen 2 | yes | none | the row above only |
 | 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, read and **changed** | V |
-| 1880 | Rival Pro | yes | DPI stages, read | R pull request 294: alexandru-g, firmware 2.14.2 |
+| 1622 (cable only) | Apex 3 TKL | has none | brightness, read and **changed** | P, T `updater.py` 53, E 81-101 |
+| 1880 | Rival Pro | yes | DPI stages and report rate, read | R pull request 294: alexandru-g, firmware 2.14.2 |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
@@ -850,13 +864,31 @@ the device is asleep, off or out of reach, and can come just before the answer.
 | `BC` | `BC 1` the receiver reaches its device, `BC 0` not. Keyboards are asked this first: O reads no level without it | O 11, S `aerox/src/protocol.rs` 90 and 196 |
 | `AB` | `AB c`, report rate: 1, 2, 3, 4 are 1000, 500, 250, 125 Hz | V 2809-2815 (1 and 4 seen), F `AGENTS.md` 26 and `decomp.c` 3328-3333, W 121-124 |
 | `2B c` | `2B 0`, received. **Confirmed only by `AB` afterwards** | V 2728-2733 (125 and 1000 Hz, counted), F `decomp.c` 3336-3342 (takes 1 to 4), R `rival3_gen2.py` 30-44 |
-| `AD` | `AD n a`, then per stage left-right and forward-back (16 bits, low byte first) and lift | R issue 276 comment 7663164931, W 158-163 |
-| `B4` | `B4 0 n a`, then the same and landing | R pull request 294 ("read back with command or 80"; layout of the write), W 195-202 |
+| `ED`; by cable `AD` | the command, `n a`, then per stage left-right and forward-back (16 bits, low byte first) and lift | B 43 (`ed 04 01 e8 03 ..` before, `ed 05 01 90 01 ..` after the change), W 158-163, R issue 276 comment 7663164931 (`AD`) |
+| `6D n a` and five stages | `6D 0`, received. The lift and the unused stages are sent back as they were read a moment before | B 43-44, R issue 276 comment 7663164931 |
+| `EB`; by cable `AB` | the command, `r c`: rate by radio and by cable. 0 to 5 are 4000, 2000, 1000, 500, 250, 125 Hz; 2 is the highest by cable | B 41 and 45, W 166-168 |
+| `6B r c` | `6B 0`. `c` is `r`, or 2 when `r` is less, the pairs that GG sends: a rate under 1000 Hz also holds for the cable | B 45 (`6b 02 02`, `eb 02 02`, `6b 00 02`, `eb 00 02`), S `devices/families/extras.json` 1676-1715 |
+| `B4`, Rival Pro | `B4 0 n a`, then per stage as above and landing | R pull request 294 ("read back with command or 80"; layout of the write), W 195-202 |
+| `AD`, Rival Pro | `AD 0 n a`, then per level the rate of the sensor and of the radio: 0 to 6 are 8000 to 125 Hz. The radio's is shown | R pull request 294 (codes and layout of the write), W 205-210 |
+| `A0`, Rival 3 Wireless | `n a`, `a` from 1, then five sensor values (16 bits) for 100 to 18000 DPI | L 526-531, W 240; the table: L and R `dpi/truemove_air.py`, equal in all 180 values |
+| `97`, Rival 3 Wireless | 0 to 3: 1000 to 125 Hz | L 532-533, W 242 |
+| `AB`, Rival 3 Wireless | two power savings, seconds until the light dims, seconds until it sleeps (16 bits each) | L 537-545, W 243 |
+| `A3`, Apex 3 TKL: **feature report of 256 bytes** | `A3 l`, brightness 0 to 16, 80 ms later | P 54 and 228-234, T `updater.py` 53 and `device.py` 44-62 |
+| `23 l`, Apex 3 TKL: output report | none | P 154-157, E 81-92 |
+
+The answers of the Rival 3 Wireless have no echo: each counts only when all after its fields is 0 and it came twice in a
+row. After a change 300 ms pass before the question (B 45). Before every change the setting is asked for once more; when
+that fails nothing is sent.
+
+**One command, one kind of report.** The Apex 3 TKL takes both kinds (`Channel::Both`). The guard knows `A3` only as a
+feature report and every other command only as an output report.
 
 A 0 percent without steps is not taken for a level: it is also what an empty answer says.
 
-**The changed report rate is lost when the mouse is unplugged** (V 2731). The command that would save it writes the
-mouse's memory and is not sent.
+**What is lost when it is unplugged or off** (`Offer::kept` is false): the report rate of the Rival 3 Gen 2 (V 2731), the
+brightness of the Apex 3 TKL (E 51-53, P 218), and what is changed on the Aerox 3 Wireless Gen 2 (B 44: written to its
+working memory). For that mouse R's FoxAmes says that DPI set by cable stayed. The command that would save writes the
+device's memory and is not sent.
 
 ### Never sent
 

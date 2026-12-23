@@ -72,6 +72,14 @@ fn to_open(
                 .has_plain_feature(length)
                 .then(|| vec![main.clone()]);
         }
+        Channel::Both { feature, output } => {
+            let caps = &main.caps;
+            let fits = caps.is_the_makers_own()
+                && caps.has_plain_feature(feature)
+                && caps.takes_output(0)
+                && Some(caps.output) == output.checked_add(1);
+            return fits.then(|| vec![main.clone()]);
+        }
         Channel::Interrupt { reports, .. } => reports,
     };
     if !main.caps.is_the_makers_own() {
@@ -104,13 +112,6 @@ fn declares(collection: &HidCollection, reports: &[(u8, usize)]) -> bool {
     longest.and_then(|l| l.checked_add(1)) == Some(collection.caps.output)
 }
 
-/// Whether `bytes`, which start with a number, are one of the listed `reports`.
-fn is_listed(reports: &[(u8, usize)], bytes: &[u8]) -> bool {
-    reports.iter().any(|(number, length)| {
-        bytes.first() == Some(number) && Some(bytes.len()) == length.checked_add(1)
-    })
-}
-
 #[cfg(windows)]
 pub use bus::WindowsInput;
 
@@ -119,11 +120,11 @@ mod bus {
     use std::collections::VecDeque;
     use std::time::Duration;
 
-    use dc_protocol::input::{Channel, Frame, Model, models};
+    use dc_protocol::input::{Channel, Frame, Model, ReportKind, models};
     use dc_transport_windows::hid::{HidCollection, HidFailure, settle};
     use dc_transport_windows::{FeatureLink, ReportLink, hid_collections, next_reports};
 
-    use super::{error, is_listed, listed};
+    use super::{error, listed};
     use crate::input::{HidError, InputBus, InputLink, Interface};
 
     /// The mice and keyboards of a Windows system.
@@ -164,6 +165,13 @@ mod bus {
                     let main = collections.first().ok_or(HidError::Unplugged)?;
                     Open::Feature(FeatureLink::open(main).map_err(error)?)
                 }
+                Channel::Both { .. } => {
+                    let main = collections.first().ok_or(HidError::Unplugged)?;
+                    Open::Both(
+                        FeatureLink::open(main).map_err(error)?,
+                        ReportLink::open(main).map_err(error)?,
+                    )
+                }
                 Channel::Interrupt { limit, .. } => Open::Reports {
                     links: collections
                         .iter()
@@ -189,6 +197,8 @@ mod bus {
 
     enum Open {
         Feature(FeatureLink),
+        /// The same collection twice: for its feature reports, and for its output reports.
+        Both(FeatureLink, ReportLink),
         /// One link for each of the collections, in their order.
         Reports {
             links: Vec<ReportLink>,
@@ -196,6 +206,13 @@ mod bus {
             /// Reports that came together with one that was given out.
             waiting: VecDeque<Vec<u8>>,
         },
+    }
+
+    /// A feature report with its number, 0: the interface numbers no reports.
+    fn numbered(bytes: &[u8]) -> Vec<u8> {
+        let mut report = vec![0];
+        report.extend_from_slice(bytes);
+        report
     }
 
     /// An open interface.
@@ -218,14 +235,17 @@ mod bus {
 
         fn write(&mut self, bytes: &[u8]) -> Result<Result<(), HidFailure>, HidError> {
             match (&mut self.open, self.model.channel) {
-                (Open::Feature(link), Channel::Feature(length)) if bytes.len() == length => {
-                    // Number 0: the interface numbers no reports.
-                    let mut report = vec![0];
-                    report.extend_from_slice(bytes);
-                    Ok(link.set(&report))
-                }
-                (Open::Reports { links, waiting, .. }, Channel::Interrupt { reports, .. })
-                    if is_listed(reports, bytes) =>
+                (Open::Feature(link), channel) => match channel.kind_of(bytes) {
+                    Some(ReportKind::Feature) => Ok(link.set(&numbered(bytes))),
+                    Some(ReportKind::Output) | None => Err(HidError::NotTheListedInterface),
+                },
+                (Open::Both(feature, output), channel) => match channel.kind_of(bytes) {
+                    Some(ReportKind::Feature) => Ok(feature.set(&numbered(bytes))),
+                    Some(ReportKind::Output) => Ok(output.write(bytes)),
+                    None => Err(HidError::NotTheListedInterface),
+                },
+                (Open::Reports { links, waiting, .. }, Channel::Interrupt { .. })
+                    if self.model.channel.kind_of(bytes).is_some() =>
                 {
                     let number = bytes.first().copied().unwrap_or(0);
                     let link = self
@@ -239,9 +259,7 @@ mod bus {
                     let cleared = links.iter().try_for_each(ReportLink::forget_old);
                     Ok(cleared.and_then(|()| link.write(bytes)))
                 }
-                (Open::Feature(_) | Open::Reports { .. }, _) => {
-                    Err(HidError::NotTheListedInterface)
-                }
+                (Open::Reports { .. }, _) => Err(HidError::NotTheListedInterface),
             }
         }
     }
@@ -253,7 +271,7 @@ mod bus {
 
         fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
             let got = match &mut self.open {
-                Open::Feature(link) => link.get(),
+                Open::Feature(link) | Open::Both(link, _) => link.get(),
                 Open::Reports {
                     links,
                     limit,
@@ -427,13 +445,32 @@ mod tests {
     }
 
     #[test]
-    fn only_a_listed_report_is_sent() {
-        let reports = [(0x10, 2), (0x11, 3)];
-        assert!(is_listed(&reports, &[0x10, 0, 0]));
-        assert!(is_listed(&reports, &[0x11, 0, 0, 0]));
-        for bytes in [&[][..], &[0x10, 0], &[0x10, 0, 0, 0], &[0x12, 0, 0]] {
-            assert!(!is_listed(&reports, bytes));
+    fn a_device_with_two_kinds_is_one_collection_of_the_maker_with_both() {
+        let mut model = answering((0xFFC0, 1), &[]);
+        model.channel = Channel::Both {
+            feature: 256,
+            output: 64,
+        };
+        let mut main = taking(collection(2, 1, (0xFFC0, 1)), &[0], 64);
+        main.caps.feature = 257;
+        let open = to_open(&model, &main, std::slice::from_ref(&main));
+        assert_eq!(open, Some(vec![main.clone()]));
+        let wrong: [fn(&mut HidCollection); 5] = [
+            |c| c.caps.feature = 65,
+            |c| c.caps.output = 33,
+            |c| c.caps.output_numbers = vec![4],
+            |c| c.ids.interface = 1,
+            |c| c.caps.usage = 2,
+        ];
+        for (at, change) in wrong.iter().enumerate() {
+            let mut other = main.clone();
+            change(&mut other);
+            assert_eq!(to_open(&model, &other, &[]), None, "{at}");
         }
+        // A keyboard's collection is not opened, whatever reports it takes.
+        model.usage = (1, 6);
+        (main.caps.page, main.caps.usage) = (1, 6);
+        assert_eq!(to_open(&model, &main, &[]), None);
     }
 
     #[test]
