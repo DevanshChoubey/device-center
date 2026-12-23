@@ -5,6 +5,9 @@ settings it reads and changes. Every command has two independent sources, one of
 see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
 device. Facts only: no code was taken from any source.
 
+What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`), its models and its
+sources, is in `docs/research/input/remapping.md`.
+
 ## Rules for an entry
 
 - One line per USB id. Both the cable and the receiver id where a device has both.

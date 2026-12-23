@@ -1,6 +1,6 @@
 //! What is sent to a Razer device, with the sources of each command, and what never is.
 
-use super::settings;
+use super::{buttons, settings};
 use crate::input::guard::{NeverSent, Proof, Purpose, Sent};
 
 macro_rules! openrazer {
@@ -315,6 +315,26 @@ pub static SENT: &[Sent] = &[
         proofs: [
             seen(mouse_control!("PHASE2.md#L18")),
             code(openrazer!("razerchromacommon.c#L481-L521")),
+        ],
+    },
+    Sent {
+        command: buttons::GET,
+        name: "what a button does",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L195-L208")),
+            seen(mouse_control!("PHASE3.md#L42-L68")),
+        ],
+    },
+    Sent {
+        command: buttons::SET,
+        name: "change what a button does",
+        purpose: Purpose::Change {
+            read_back: buttons::GET,
+        },
+        proofs: [
+            seen(mouse_control!("PHASE3.md#L81-L95")),
+            seen(profiler_data!("session2/session2_cmds.txt#L106-L191")),
         ],
     },
     Sent {

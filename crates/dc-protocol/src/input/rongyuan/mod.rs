@@ -7,7 +7,7 @@
 //! the next command goes to, `8F` asks, `F7` says when the answer is there, `FC` fetches it.
 //!
 //! No battery command for a keyboard on its cable has two sources, so by cable it is only asked its model.
-//! Its settings are in [`settings`].
+//! Its settings are in [`settings`], what its keys do in [`keymap`] and [`magnetic`].
 //! Layout and sources: `docs/input-id-audit.md`.
 
 use std::borrow::Cow;
@@ -17,6 +17,8 @@ use super::guard::{Frame, Proof, Purpose, Sent};
 use super::{Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
 
 mod boards;
+pub mod keymap;
+pub mod magnetic;
 mod models;
 mod names;
 mod never;
@@ -233,6 +235,35 @@ pub static SENT: &[Sent] = &[
         openfun60!("docs/PROTOCOL.md#L34"),
         monsgeek!("iot_driver_linux/monsgeek-keyboard/src/lib.rs#L2140-L2162"),
     ),
+    sent(
+        keymap::KEYS,
+        "what the keys do (newer boards)",
+        openfun60!("docs/PROTOCOL.md?plain=1#L35"),
+        sharkfin!("docs/PROTOCOL.md?plain=1#L213-L219"),
+    ),
+    sent(
+        magnetic::TABLE,
+        "how the magnetic keys react (newer boards)",
+        openfun60!("docs/PROTOCOL.md?plain=1#L70-L80"),
+        sharkfin!("docs/PROTOCOL.md?plain=1#L648"),
+    ),
+    Sent {
+        command: keymap::SET as u16,
+        name: "set what one key does (newer boards)",
+        purpose: Purpose::Change {
+            read_back: keymap::KEYS as u16,
+        },
+        proofs: [
+            Proof {
+                url: openfun60!("docs/PROTOCOL.md?plain=1#L35"),
+                real: true,
+            },
+            Proof {
+                url: "https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L159",
+                real: true,
+            },
+        ],
+    },
 ];
 
 /// What the receiver says of one of its two places.

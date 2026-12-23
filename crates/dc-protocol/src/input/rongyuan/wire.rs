@@ -3,7 +3,7 @@
 //! A builder makes only what is inside the limits here. The keyboard checks none of them itself
 //! (monsgeek-akko-linux b9bce32b, `docs/PROTOCOL.md` lines 1344 to 1407).
 
-use super::REPORT;
+use super::{REPORT, keymap};
 
 /// Reads the model id, by cable and through a receiver.
 pub(super) const INFO: u8 = 0x8F;
@@ -65,7 +65,13 @@ fn check(bytes: &[u8]) -> u8 {
 
 /// The report of `command` with its one argument.
 pub(super) fn packet(command: u8, argument: u8) -> Vec<u8> {
-    let start = [command, argument, 0, 0, 0, 0, 0];
+    packet_with(command, [argument, 0, 0, 0])
+}
+
+/// The report of `command` with up to four arguments.
+pub(super) fn packet_with(command: u8, arguments: [u8; 4]) -> Vec<u8> {
+    let [a, b, c, d] = arguments;
+    let start = [command, a, b, c, d, 0, 0];
     let mut report = start.to_vec();
     report.push(check(&start));
     report.resize(REPORT, 0);
@@ -173,6 +179,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         SET_SLEEP => set_sleep(timers(bytes, 8)?),
         SET_LIGHT => set_light(raw_light(bytes)?),
         _ => None,
-    }?;
-    (bytes == built).then_some(u16::from(command))
+    };
+    let ours = built.is_some_and(|b| bytes == b) || keymap::is_ours(bytes);
+    ours.then_some(u16::from(command))
 }

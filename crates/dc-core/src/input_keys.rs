@@ -1,0 +1,295 @@
+//! What each key or button of a mouse or keyboard does, as every layer names it.
+//!
+//! What a device reports is a [`KeyMap`]. What a person may ask for is a [`KeyChange`], and only for a place whose
+//! [`KeyOffer`] has no reason against it.
+
+use serde::{Deserialize, Serialize};
+
+/// The place of a key or button: the number its device gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct KeyPosition(pub u8);
+
+/// A button of a mouse, or a step of its wheel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum MouseButton {
+    /// The main button.
+    Left,
+    /// The second button.
+    Right,
+    /// The wheel, pressed.
+    Middle,
+    /// One page back.
+    Back,
+    /// One page forward.
+    Forward,
+    /// The wheel, one step up.
+    WheelUp,
+    /// The wheel, one step down.
+    WheelDown,
+}
+
+/// A media key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum MediaKey {
+    /// Louder.
+    VolumeUp,
+    /// Quieter.
+    VolumeDown,
+    /// Sound off and on.
+    Mute,
+    /// Play and pause.
+    PlayPause,
+    /// The next track.
+    Next,
+    /// The track before.
+    Previous,
+    /// Stop.
+    Stop,
+}
+
+impl MediaKey {
+    /// Every one of them.
+    pub const ALL: [Self; 7] = [
+        Self::VolumeUp,
+        Self::VolumeDown,
+        Self::Mute,
+        Self::PlayPause,
+        Self::Next,
+        Self::Previous,
+        Self::Stop,
+    ];
+
+    /// Its number on the consumer page (0C) of the USB HID usage tables.
+    #[must_use]
+    pub fn usage(self) -> u16 {
+        match self {
+            Self::VolumeUp => 0xE9,
+            Self::VolumeDown => 0xEA,
+            Self::Mute => 0xE2,
+            Self::PlayPause => 0xCD,
+            Self::Next => 0xB5,
+            Self::Previous => 0xB6,
+            Self::Stop => 0xB7,
+        }
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn from_usage(usage: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.usage() == usage)
+    }
+}
+
+/// A key of a keyboard, with the modifiers held with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "(u8, u8)", into = "(u8, u8)")]
+pub struct KeyStroke {
+    modifiers: u8,
+    usage: u8,
+}
+
+impl KeyStroke {
+    /// `modifiers` has one bit each for the left Ctrl, Shift, Alt and Win, then the right ones. `usage` is the
+    /// number on the keyboard page (07) of the USB HID usage tables, or 0 for modifiers alone.
+    ///
+    /// `None` for nothing at all, and for a number that is not an ordinary key: the power key, and those a
+    /// keyboard reports errors with. A modifier is a bit, not a number.
+    #[must_use]
+    pub fn new(modifiers: u8, usage: u8) -> Option<Self> {
+        let key = matches!(usage, 0x04..=0x65 | 0x68..=0x73) || (usage == 0 && modifiers != 0);
+        key.then_some(Self { modifiers, usage })
+    }
+
+    /// The modifiers.
+    #[must_use]
+    pub fn modifiers(self) -> u8 {
+        self.modifiers
+    }
+
+    /// The key; 0 for modifiers alone.
+    #[must_use]
+    pub fn usage(self) -> u8 {
+        self.usage
+    }
+}
+
+impl TryFrom<(u8, u8)> for KeyStroke {
+    type Error = &'static str;
+
+    fn try_from((modifiers, usage): (u8, u8)) -> Result<Self, Self::Error> {
+        Self::new(modifiers, usage).ok_or("not a key")
+    }
+}
+
+impl From<KeyStroke> for (u8, u8) {
+    fn from(key: KeyStroke) -> Self {
+        (key.modifiers, key.usage)
+    }
+}
+
+/// Something a key does that can be shown and not chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum OtherAction {
+    /// It changes the resolution.
+    Dpi,
+    /// It changes the profile.
+    Profile,
+    /// It changes how the wheel turns.
+    WheelMode,
+    /// While held, the other keys do something else.
+    Layer,
+    /// It repeats a button or key while held.
+    Repeat,
+    /// It plays a macro.
+    Macro,
+    /// It does more than one thing, by how it is pressed.
+    ByPress,
+    /// Something this program does not know.
+    Unknown,
+}
+
+/// What a key or button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyAction {
+    /// It types a key.
+    Key(KeyStroke),
+    /// It is a mouse button.
+    Mouse(MouseButton),
+    /// It is a media key.
+    Media(MediaKey),
+    /// Nothing.
+    Off,
+    /// Something that cannot be chosen here.
+    Other(OtherAction),
+}
+
+/// What a person asks a key or button to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyChange {
+    /// It types a key.
+    Key(KeyStroke),
+    /// It is a mouse button.
+    Mouse(MouseButton),
+    /// It is a media key.
+    Media(MediaKey),
+    /// Nothing.
+    Off,
+    /// What it did when the backup was made.
+    Original,
+}
+
+/// What one place does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyBinding {
+    /// Which one.
+    pub position: KeyPosition,
+    /// What it does.
+    pub action: KeyAction,
+}
+
+/// What every place does, as the device reported it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyMap {
+    /// The profile it belongs to, as the device counts them.
+    pub profile: u8,
+    /// The places, in the order they are shown.
+    pub keys: Vec<KeyBinding>,
+}
+
+impl KeyMap {
+    /// What the place does; `None` when the device has no such place.
+    #[must_use]
+    pub fn action(&self, position: KeyPosition) -> Option<KeyAction> {
+        let key = self.keys.iter().find(|k| k.position == position);
+        key.map(|k| k.action)
+    }
+}
+
+/// A key or button a device has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyOffer {
+    /// Which one.
+    pub position: KeyPosition,
+    /// What it is called.
+    pub name: String,
+    /// Why it cannot be changed here; `None` when it can.
+    pub read_only: Option<String>,
+}
+
+/// How far a magnetic key is pressed, in hundredths of a millimetre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct PressDepth(pub u16);
+
+/// The depths a device has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DepthLimits {
+    /// The least.
+    pub min: PressDepth,
+    /// The most.
+    pub max: PressDepth,
+}
+
+impl DepthLimits {
+    /// Whether `depth` is one of them.
+    #[must_use]
+    pub fn contains(self, depth: PressDepth) -> bool {
+        (self.min..=self.max).contains(&depth)
+    }
+}
+
+/// How one magnetic key reacts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyDepth {
+    /// Which one.
+    pub position: KeyPosition,
+    /// How far it is pressed when it counts as pressed.
+    pub press: PressDepth,
+    /// Whether it also reacts to a change of direction further down.
+    pub rapid: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stroke_is_an_ordinary_key_or_modifiers() {
+        for (modifiers, usage) in [(0, 0x04), (0x01, 0x06), (0x04, 0), (0, 0x65), (0, 0x73)] {
+            let key = KeyStroke::new(modifiers, usage).unwrap();
+            assert_eq!((key.modifiers(), key.usage()), (modifiers, usage));
+            assert_eq!(KeyStroke::try_from(<(u8, u8)>::from(key)), Ok(key));
+        }
+        // Nothing, the error codes, the power key, and a modifier as a key.
+        for (modifiers, usage) in [(0, 0), (0, 1), (1, 3), (0, 0x66), (0, 0x74), (0, 0xE0)] {
+            assert_eq!(KeyStroke::new(modifiers, usage), None);
+            assert!(KeyStroke::try_from((modifiers, usage)).is_err());
+        }
+    }
+
+    #[test]
+    fn media_keys_have_numbers_of_their_own() {
+        for key in MediaKey::ALL {
+            assert_eq!(MediaKey::from_usage(key.usage()), Some(key));
+        }
+        assert_eq!(MediaKey::from_usage(0x30), None);
+    }
+
+    #[test]
+    fn a_depth_has_limits_and_a_place_that_is_not_there_does_nothing_known() {
+        let limits = DepthLimits {
+            min: PressDepth(10),
+            max: PressDepth(340),
+        };
+        assert!(limits.contains(PressDepth(10)) && limits.contains(PressDepth(340)));
+        assert!(!limits.contains(PressDepth(9)) && !limits.contains(PressDepth(341)));
+        let map = KeyMap {
+            profile: 1,
+            keys: vec![KeyBinding {
+                position: KeyPosition(4),
+                action: KeyAction::Off,
+            }],
+        };
+        assert_eq!(map.action(KeyPosition(4)), Some(KeyAction::Off));
+        assert_eq!(map.action(KeyPosition(5)), None);
+    }
+}

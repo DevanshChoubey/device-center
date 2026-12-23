@@ -2,7 +2,8 @@
 //!
 //! Layout, facts only (`docs/input-id-audit.md`): status, transaction id, packets left (2), protocol, length of
 //! the arguments, class, id, 80 arguments, checksum (bytes 2 to 87, exclusive or), 0. An id with its top bit
-//! clear changes the device. The battery questions are here; settings are in `settings` and `lighting`.
+//! clear changes the device. The battery questions are here; settings are in `settings` and `lighting`, what the
+//! buttons do in [`buttons`].
 
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use super::guard::Frame;
 use super::{Conversation, Exchange, Family, Found, Model, Presence};
 use settings::Command;
 
+pub mod buttons;
 pub(super) mod dialog;
 mod has;
 pub mod keyboards;
@@ -81,6 +83,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         .find(|id| bytes == report(transaction, &question(*id)));
     battery
         .or_else(|| settings::command_of(bytes))
+        .or_else(|| buttons::command_of(bytes))
         .filter(|_| transaction != 0)
 }
 
