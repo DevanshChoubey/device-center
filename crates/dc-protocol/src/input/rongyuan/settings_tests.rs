@@ -492,7 +492,7 @@ fn every_effect_a_keyboard_offers_is_sent_and_confirmed() {
             colours,
         } = offer.unwrap().limits.clone()
         else {
-            unreachable!();
+            panic!("the limits of a light are of another kind");
         };
         for effect in effects {
             use LightEffect::{Breathing, Reactive, Static};
