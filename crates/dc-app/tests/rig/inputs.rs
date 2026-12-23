@@ -61,6 +61,7 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
     InputSettings {
         values: values.collect(),
         offers: all.iter().map(|(offer, _)| offer.clone()).collect(),
+        profile_lights: std::collections::BTreeMap::new(),
     }
 }
 

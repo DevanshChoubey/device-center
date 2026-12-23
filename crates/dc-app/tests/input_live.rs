@@ -1,6 +1,11 @@
 //! While somebody looks at the page of a mouse, the service follows what is changed on the mouse itself; not while the
 //! window is minimised or nobody uses it. The service is a fake one that keeps what it was asked.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
 mod rig;
 
 use std::sync::{Arc, Mutex};
@@ -90,30 +95,29 @@ fn a_mouse_is_followed_only_while_somebody_looks_at_its_page() {
     rig.advance_ms(100);
     assert_eq!(service.asked(), opened);
 
-    let mut window = |covered, used, at: Instant| {
-        rig.core_mut().set_window_use(covered, used, at);
+    // Minimised, and back: it is read at once.
+    rig.minimise(true);
+    assert_eq!(service.asked(), closed);
+    rig.advance_ms(100);
+    assert_eq!(service.asked(), []);
+    rig.minimise(false);
+    rig.advance_ms(100);
+    assert_eq!(service.asked(), opened);
+    // Nobody did anything for some minutes, whether or not the window has the focus.
+    let now = Instant::now();
+    let mut used = |at: Instant| {
+        rig.core_mut().set_window_use(false, true, at);
         rig.advance_ms(100);
         service.asked()
     };
-    let now = Instant::now();
-    assert_eq!(window(false, true, now), []);
-    // Minimised, and back: it is read at once.
-    assert_eq!(window(true, false, now), closed);
-    assert_eq!(window(false, false, now), opened);
-    // Nobody did anything for some minutes, whether or not the window has the focus.
-    let before = now.checked_sub(Duration::from_mins(4)).unwrap();
-    assert_eq!(window(false, true, before), closed);
-    assert_eq!(window(false, false, now), []);
-    assert_eq!(window(false, true, now), opened);
-    // Hidden in the tray, and another page.
-    rig.core_mut().set_window_shown(false);
-    rig.advance_ms(100);
-    let hidden = service.asked();
-    rig.core_mut().set_window_shown(true);
-    rig.advance_ms(100);
+    assert_eq!(used(now), []);
+    assert_eq!(
+        used(now.checked_sub(Duration::from_mins(4)).unwrap()),
+        closed
+    );
+    assert_eq!(used(now), opened);
+    // Another page.
     rig.go(Route::Home);
     rig.advance_ms(100);
-    let left = service.asked();
-    // The rig says each frame that its window is shown, so it may see the page again by itself.
-    assert_eq!(left.last(), closed.last(), "{hidden:?} {left:?}");
+    assert_eq!(service.asked(), closed);
 }

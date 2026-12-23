@@ -131,7 +131,9 @@ impl Glance for Look {
         match step {
             Step::Profile | Step::ProfileAgain => {
                 self.used = Used::said(self.has, outcome);
-                self.now.profile = self.used.number();
+                // The mouse counts from 1.
+                let number = self.used.number();
+                self.now.profile = number.and_then(|n| n.checked_sub(wire::FIRST));
             }
             Step::Setting(field) => {
                 let value = outcome.arguments();

@@ -105,7 +105,7 @@ impl Worker {
         }
     }
 
-    /// Another profile was chosen from here: its keys are read again too, when they were read before.
+    /// Another profile was chosen from here, or found: its keys are read again too, when they were read before.
     pub(super) fn profile_was_set(&mut self, id: DeviceId) {
         let has_keys = |k: &Known| k.find(id).is_some_and(|(_, s)| s.keys.is_some());
         let keys = self.known.iter().any(has_keys);

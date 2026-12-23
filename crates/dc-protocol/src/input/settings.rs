@@ -33,7 +33,7 @@ pub trait Dialog: Send {
 /// What a device uses now, of what its own buttons change.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InUse {
-    /// The number of its profile, as the device counts them; `None` when it does not say.
+    /// Its profile, counted from 0 as in [`InputSetting::Profile`]; `None` when it does not say.
     pub profile: Option<u8>,
     /// Settings, such as its resolution.
     pub values: Vec<InputSetting>,
@@ -115,7 +115,7 @@ pub fn change(
         return None;
     }
     match model.family {
-        Family::Razer => razer::dialog::change(model, setting),
+        Family::Razer => razer::dialog::change(model, known, setting),
         Family::RongYuan => rongyuan::settings::change(model, slot, setting),
         Family::Logitech => logitech::dialog::change(model, slot, setting),
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),

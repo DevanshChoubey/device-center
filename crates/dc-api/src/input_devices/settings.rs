@@ -14,7 +14,7 @@ use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
 use super::{
-    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect,
+    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
     NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
 };
 use crate::session::reading::{fail, observe, update};
@@ -244,6 +244,21 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
     ApiError::Refused { reason }
 }
 
+/// The lights of the profiles that `offers` has.
+fn profile_lights(offers: &[Offer], model: &Model) -> BTreeMap<u8, &'static str> {
+    let offer = offers.iter().find(|o| o.field == InputField::Profile);
+    let numbers = match offer.map(|o| &o.limits) {
+        Some(Limits::Choices(all)) => all.as_slice(),
+        Some(Limits::Fixed | Limits::Range { .. } | Limits::Dpi { .. } | Limits::Light { .. })
+        | None => &[],
+    };
+    let light = |n: &u16| {
+        let number = u8::try_from(*n).ok()?;
+        Some((number, dc_protocol::input::profile_light(model, number)?))
+    };
+    numbers.iter().filter_map(light).collect()
+}
+
 impl InputSettings {
     /// The device cannot be asked as of `now`: nothing here is current any more (rule A2).
     pub(super) fn are_old(&mut self, now: Timestamp) {
@@ -253,7 +268,7 @@ impl InputSettings {
     }
 
     /// The device answered: `said` at `now`.
-    fn take_in(old: Option<Self>, said: &Settings, now: Timestamp) -> Self {
+    fn take_in(old: Option<Self>, said: &Settings, model: &Model, now: Timestamp) -> Self {
         let mut before = old.map_or_else(BTreeMap::new, |s| s.values);
         let mut values = BTreeMap::new();
         for offer in &said.offers {
@@ -277,6 +292,7 @@ impl InputSettings {
         Self {
             offers: said.offers.clone(),
             values,
+            profile_lights: profile_lights(&said.offers, model),
         }
     }
 }
@@ -494,7 +510,12 @@ impl Desk<'_> {
                 if let Some(snapshot) = known.snapshots.get_mut(&slot) {
                     let old = snapshot.settings.take();
                     let now = self.clock.now();
-                    snapshot.settings = Some(InputSettings::take_in(old, &heard.settings, now));
+                    snapshot.settings = Some(InputSettings::take_in(
+                        old,
+                        &heard.settings,
+                        known.interface.model,
+                        now,
+                    ));
                 }
                 let read = Read {
                     settings: heard.settings,
@@ -592,14 +613,14 @@ impl Desk<'_> {
             known.offer_is(slot, offer);
         }
         self.settle(known, slot, setting, value.as_ref(), refused);
-        if field == InputField::Profile {
-            // Each profile has keys of its own.
+        if field == InputField::Profile || refused.is_some() {
+            // Each profile has keys of its own, and one that was refused can be for another profile than was shown.
             known.keys_are_old(slot, self.clock.now());
         }
         let fault = heard.usable().err();
         // One that did not answer may still have taken it, and then the others may be different too.
         let there = matches!(fault, None | Some(Fault::Silent));
-        if there && alters_others(field) {
+        if there && (alters_others(field) || refused.is_some()) {
             if self.read(known, slot).is_ok()
                 && let Some(now) = known.read.get(&slot).and_then(|r| r.value(field))
             {

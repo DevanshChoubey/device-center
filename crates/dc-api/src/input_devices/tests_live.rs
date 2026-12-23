@@ -142,9 +142,8 @@ fn another_profile_chosen_on_the_mouse_shows_by_itself() {
     until("the keys of profile 2", || {
         r.back_does() == Some(KeyAction::Off)
     });
-    // The offers belong to the profile too: only the first one is changed here.
-    let offers = r.snapshot().settings.unwrap().offers;
-    assert!(offers.iter().any(|o| o.read_only.is_some()));
+    let second = InputSetting::Profile(1);
+    assert_eq!(r.value(InputField::Profile), Some(second));
     // What was shown first is that nothing is current; never new values beside old ones as current.
     let drawn = r.drawn.lock().unwrap();
     let old = |s: &InputSnapshot| {
@@ -254,4 +253,33 @@ fn a_change_goes_before_what_is_only_looked_at() {
         r.back_does() == Some(KeyAction::Off)
     });
     assert_eq!(r.value(InputField::PollingRate), Some(rate));
+}
+
+#[test]
+fn a_refused_change_has_everything_read_again() {
+    let r = rig();
+    r.service.follow(None);
+    // The wheel was only seen to be kept in profile 1, on the model as it is listed: `dc_protocol::input::razer::has`.
+    r.mouse.press_profile(4);
+    r.mouse.with(|m| m.says.insert((0x0296, 4, 0), vec![4, 1]));
+    let outcome = r.service.set(r.id, InputSetting::SmartReel(false)).wait();
+    if matches!(outcome, Err(ApiError::Refused { .. })) {
+        let faster = Some(InputSetting::WheelAcceleration(true));
+        assert_eq!(r.value(InputField::WheelAcceleration), faster);
+        assert_eq!(r.value(InputField::Dpi), Some(dpi(1600)));
+    } else {
+        panic!("{outcome:?}");
+    }
+}
+
+#[test]
+fn each_profile_has_the_colour_of_its_light() {
+    let r = rig();
+    let lights = r.snapshot().settings.unwrap().profile_lights;
+    let expected = BTreeMap::from([(0, "white"), (1, "red"), (2, "green")]);
+    assert_eq!(lights, expected);
+    let json: serde_json::Value = serde_json::from_str(&json_device(&r.snapshot())).unwrap();
+    let settings = json["device"]["settings"].as_array().unwrap();
+    let profile = settings.iter().find(|s| s["setting"] == "profile").unwrap();
+    assert_eq!(profile["lights"]["2"], "red");
 }

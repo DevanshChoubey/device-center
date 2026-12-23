@@ -66,6 +66,16 @@ const fn word(level: Level) -> &'static str {
     }
 }
 
+/// The light the device shows for the profile `setting` is, as " (red light)".
+fn light_of(s: &InputSnapshot, setting: &InputSetting) -> String {
+    let InputSetting::Profile(number) = setting else {
+        return String::new();
+    };
+    let lights = s.settings.as_ref().map(|all| &all.profile_lights);
+    let colour = lights.and_then(|lights| lights.get(number));
+    colour.map_or_else(String::new, |c| format!(" ({c} light)"))
+}
+
 /// The line of one setting.
 pub(crate) fn setting_line(s: &InputSnapshot, offer: &Offer) -> String {
     let reading = s
@@ -74,7 +84,11 @@ pub(crate) fn setting_line(s: &InputSnapshot, offer: &Offer) -> String {
         .and_then(|all| all.values.get(&offer.field));
     let text = reading.map_or_else(
         || "—".to_owned(),
-        |r| render::reading(r, |w| render::write_state(w, value)),
+        |r| {
+            render::reading(r, |w| {
+                render::write_state(w, |v| value(v) + &light_of(s, v))
+            })
+        },
     );
     render::value_line(&label(offer.field), &text)
 }

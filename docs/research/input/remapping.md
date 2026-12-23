@@ -106,7 +106,8 @@ it cannot check that.
   [NE ledger.toml:2078](https://github.com/worflor/neuron/blob/7adc2dab4a2333fbce7be6df2d57f1f00adbf86b/crates/neuron-core/protocol/ledger.toml#L2078) (Naga V2 Pro). Not taken: `06 01 05 X X Y Y`, the 35K's own thumb button, and
   `0E 01 09/0A 00 14`, the Naga Pro's own tilt: a button that still has it is shown and not changed.
 - **The held layer.** Read and kept, never written. Missing: a second write on a real V3 Pro.
-- **Selecting, creating, deleting, naming profiles** (`05/04`, `05/02`, `05/03`, `05/08`). A name written in part
+- **Selecting a profile** (`05/04`) is a setting since 2026-12-23: `docs/input-id-audit.md`, "Profiles". After it all buttons are read again.
+- **Creating, deleting, naming profiles** (`05/02`, `05/03`, `05/08`). A name written in part
   damaged a profile ([OS USB_PROTOCOL.md:738](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L738)). `05/02`, `05/03`, `05/08` and erasing the macros (`06/0A`) are on
   `NEVER_SENT`.
 - **The maker's app running at the same time** can write the buttons again after us.

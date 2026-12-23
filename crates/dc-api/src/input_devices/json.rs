@@ -75,6 +75,11 @@ fn whole(s: &InputSnapshot) -> Value {
                 }
                 one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
                 one.insert("takes".to_owned(), takes(offer));
+                if offer.field == InputField::Profile && !settings.profile_lights.is_empty() {
+                    let lights = settings.profile_lights.iter();
+                    let lights = lights.map(|(n, colour)| (counted(*n).to_string(), json!(colour)));
+                    one.insert("lights".to_owned(), Value::Object(lights.collect()));
+                }
                 if let Some(why) = &offer.read_only {
                     one.insert("read_only".to_owned(), json!(why));
                 }

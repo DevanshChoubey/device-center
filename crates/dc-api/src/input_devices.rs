@@ -129,6 +129,9 @@ pub struct InputSettings {
     pub offers: Vec<Offer>,
     /// The value of each offer.
     pub values: BTreeMap<InputField, Reading<WriteState<InputSetting>>>,
+    /// The colour of the light the device shows for a profile, such as "red", by the number of
+    /// [`InputSetting::Profile`]. Only the profiles that can be chosen, and only where the colours are known.
+    pub profile_lights: BTreeMap<u8, &'static str>,
 }
 
 enum Order {
@@ -500,7 +503,9 @@ impl Worker {
             }
             Order::Set { id, setting, done } => {
                 let outcome = self.set(id, &setting);
-                if setting.field() == InputField::Profile {
+                // Refused can mean that another profile is in use.
+                let refused = matches!(outcome, Err(ApiError::Refused { .. }));
+                if setting.field() == InputField::Profile || refused {
                     self.profile_was_set(id);
                 }
                 // Before the answer, which may bring the next change at once.

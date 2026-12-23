@@ -1,8 +1,9 @@
 //! The conversations that read and change settings.
 //!
 //! The mouse keeps several profiles. Writing to one it does not use is accepted, and changes nothing one can see.
-//! So the profile is asked first, and nothing is written unless it is the first one. A change is sent once: what
-//! counts is what the mouse says when it is asked again.
+//! So the profile is asked first, and written is only to that one, only where that was seen to work
+//! ([`Has::writes`]), and only when it is still the one whose settings were read before. Afterwards it is asked again.
+//! A change is sent once: what counts is what the mouse says when it is asked again.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -14,8 +15,8 @@ use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Family, Frame, Model};
 
 use super::has;
-use super::offers::{Has, Profiles};
-use super::settings::{self as wire, Command, LIVE, WRITTEN};
+use super::offers::{Has, Profiles, offer_of_profiles};
+use super::settings::{self as wire, Command, FIRST, LIVE};
 use super::{AGAIN, Answer, QUESTIONS, READS, read, report};
 
 /// After this many settings in a row without any answer the others are not asked.
@@ -121,7 +122,7 @@ pub(super) struct Used(Result<u8, ReadError>);
 impl Used {
     pub(super) fn before_asking(has: &Has) -> Self {
         Self(match has.profiles {
-            Profiles::One => Ok(WRITTEN),
+            Profiles::One => Ok(FIRST),
             Profiles::Several | Profiles::Perhaps => Err(ReadError::NotReadYet),
         })
     }
@@ -130,7 +131,7 @@ impl Used {
     pub(super) fn said(has: &Has, outcome: Outcome) -> Self {
         Self(match (outcome, has.profiles) {
             // It has no profiles to choose from.
-            (Outcome::Unsupported, Profiles::Perhaps) => Ok(WRITTEN),
+            (Outcome::Unsupported, Profiles::Perhaps) => Ok(FIRST),
             // Not having the question is not the same as not having the settings.
             (Outcome::Unsupported, Profiles::One | Profiles::Several) => {
                 Err(ReadError::NotReported)
@@ -158,6 +159,8 @@ impl Used {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Question {
     Profile,
+    /// Which profiles it has.
+    Profiles,
     Setting(InputField),
 }
 
@@ -170,6 +173,8 @@ struct Read {
     left: VecDeque<Question>,
     asking: Option<(Question, Turn)>,
     silent: u8,
+    /// The profiles it has.
+    profiles: Result<Vec<u8>, ReadError>,
     /// The settings the mouse says it does not have.
     gone: Vec<InputField>,
     /// The settings it does not tell: a change of one could not be confirmed.
@@ -184,23 +189,61 @@ pub(in crate::input) fn read_all(model: &'static Model) -> Option<Box<dyn Dialog
         Profiles::One => None,
         Profiles::Several | Profiles::Perhaps => Some(Question::Profile),
     };
+    let list = has.choose.map(|_| Question::Profiles);
+    // Its answer is also the value of that setting.
+    let others = has.fields().into_iter().filter(|f| !is_profile(*f));
     Some(Box::new(Read {
         model,
         has,
         used: Used::before_asking(has),
         left: first
             .into_iter()
-            .chain(has.fields().into_iter().map(Question::Setting))
+            .chain(list)
+            .chain(others.map(Question::Setting))
             .collect(),
         asking: None,
         silent: 0,
+        profiles: Err(ReadError::NotReadYet),
         gone: Vec::new(),
         untold: Vec::new(),
         values: Vec::new(),
     }))
 }
 
+fn is_profile(field: InputField) -> bool {
+    field == InputField::Profile
+}
+
 impl Read {
+    /// Takes the answer about the profile in use.
+    fn use_profile(&mut self, used: Used) {
+        if self.has.choose.is_some() {
+            let number = used.0.clone().map(|p| p.saturating_sub(FIRST));
+            self.say(InputField::Profile, number.map(InputSetting::Profile));
+        }
+        self.used = used;
+    }
+
+    fn offer(&self, field: InputField) -> Offer {
+        if is_profile(field) {
+            // A list without the profile it uses is not understood.
+            let whole = |all: &Vec<u8>| self.used.number().is_some_and(|p| all.contains(&p));
+            let all = self.profiles.clone().and_then(|all| {
+                if whole(&all) {
+                    Ok(all)
+                } else {
+                    Err(ReadError::NotReported)
+                }
+            });
+            return offer_of_profiles(&all);
+        }
+        let mut offer = self.has.offer(field, self.used.number());
+        if self.untold.contains(&field) && offer.read_only.is_none() {
+            offer.read_only = Some("It does not say what is set here.".to_owned());
+        }
+        offer
+    }
+
     fn say(&mut self, field: InputField, value: Result<InputSetting, ReadError>) {
         if value == Err(ReadError::FeatureNotOnModel) {
             self.gone.push(field);
@@ -224,6 +267,11 @@ impl Read {
             let question = self.left.pop_front()?;
             let command = match question {
                 Question::Profile => Ok(wire::ask_profile()),
+                Question::Profiles => self
+                    .has
+                    .choose
+                    .map(wire::ask_profiles)
+                    .ok_or(ReadError::FeatureNotOnModel),
                 Question::Setting(field) => self.used.ask(self.has, field),
             };
             let turn = command.and_then(|c| {
@@ -232,7 +280,8 @@ impl Read {
             match (turn, question) {
                 (Ok(turn), _) => self.asking = Some((question, turn)),
                 (Err(error), Question::Setting(field)) => self.say(field, Err(error)),
-                (Err(error), Question::Profile) => self.used = Used(Err(error)),
+                (Err(error), Question::Profile) => self.use_profile(Used(Err(error))),
+                (Err(error), Question::Profiles) => self.profiles = Err(error),
             }
         }
         Some(())
@@ -263,7 +312,10 @@ impl Dialog for Read {
         // Asking on would only keep a sleeping mouse's receiver busy.
         let over = outcome == Outcome::Asleep || self.silent >= SILENCES;
         match question {
-            Question::Profile => self.used = Used::said(self.has, outcome),
+            Question::Profile => self.use_profile(Used::said(self.has, outcome)),
+            Question::Profiles => {
+                self.profiles = outcome.arguments().and_then(|a| wire::profiles(&a));
+            }
             Question::Setting(field) => {
                 if outcome == Outcome::Refused {
                     self.untold.push(field);
@@ -284,17 +336,11 @@ impl Dialog for Read {
             .fields()
             .into_iter()
             .filter(|f| !self.gone.contains(f));
+        let mut values = self.values.clone();
+        values.sort_by_key(|v| v.0);
         Settings {
-            offers: fields
-                .map(|f| {
-                    let mut offer = self.has.offer(f, self.used.number());
-                    if self.untold.contains(&f) && offer.read_only.is_none() {
-                        offer.read_only = Some("It does not say what is set here.".to_owned());
-                    }
-                    offer
-                })
-                .collect(),
-            values: self.values.clone(),
+            offers: fields.map(|f| self.offer(f)).collect(),
+            values,
         }
     }
 }
@@ -304,11 +350,17 @@ impl Dialog for Read {
 enum Step {
     /// Ask which profile the mouse uses.
     Profile,
+    /// Ask which profiles it has.
+    Profiles,
     /// Ask for the stages it has, for the numbers it gives them.
     Table,
     /// Send the change, whose first stage has this number. Some changes are several commands: this is how many
     /// went out before.
     Write(u8, usize),
+    /// Ask for the setting as it is stored in this profile.
+    Stored(u8),
+    /// Ask whether it still uses this profile.
+    Still(u8),
     /// Ask for the setting.
     Check,
 }
@@ -320,6 +372,12 @@ struct Change {
     has: &'static Has,
     setting: InputSetting,
     used: Used,
+    /// The profile whose settings were read before; `None` for a model whose profile is not chosen here.
+    expected: Option<u8>,
+    /// The profiles it has.
+    profiles: Result<Vec<u8>, ReadError>,
+    /// Why nothing was written, or why the mouse did not take it.
+    refused: Option<String>,
     step: Option<Step>,
     turn: Option<Turn>,
     /// Whether the change went out.
@@ -331,13 +389,17 @@ struct Change {
 /// Starts changing `setting` of `model`. `None` when the model has no such offer or does not take the value.
 pub(in crate::input) fn change(
     model: &'static Model,
+    known: &Settings,
     setting: &InputSetting,
 ) -> Option<Box<dyn Dialog>> {
     let has = has::of(model.product)?;
     let field = setting.field();
-    let offered = has.fields().contains(&field) && has.offer(field, Some(WRITTEN)).takes(setting);
+    let offers = |known: &Settings| known.offers.iter().any(|o| o.takes(setting));
+    // Which profiles there are only the mouse knows.
+    let offered = has.fields().contains(&field)
+        && (is_profile(field) && offers(known) || has.offer(field, Some(FIRST)).takes(setting));
     // Also what the limits cannot say, such as an effect without its colour.
-    if !offered || wire::set(has.polling, setting, WRITTEN).is_none() {
+    if !offered || wire::set(has.polling, setting, FIRST, FIRST).is_none() {
         return None;
     }
     let mut dialog = Change {
@@ -345,13 +407,24 @@ pub(in crate::input) fn change(
         has,
         setting: setting.clone(),
         used: Used::before_asking(has),
+        expected: known.values.iter().find_map(|v| {
+            if let Ok(InputSetting::Profile(number)) = v.1 {
+                number.checked_add(FIRST)
+            } else {
+                None
+            }
+        }),
+        profiles: Err(ReadError::NotReadYet),
+        refused: None,
         step: None,
         turn: None,
         written: false,
         checks: 0,
         value: Err(ReadError::NotReadYet),
     };
-    dialog.step = Some(if has.per_profile(field) && has.profiles != Profiles::One {
+    dialog.step = Some(if is_profile(field) {
+        Step::Profiles
+    } else if has.per_profile(field) && has.profiles != Profiles::One {
         Step::Profile
     } else {
         dialog.first_after_profile()
@@ -364,24 +437,97 @@ impl Change {
         self.setting.field()
     }
 
-    fn first_after_profile(&self) -> Step {
-        if self.has.per_profile(self.field()) && self.used.number() != Some(WRITTEN) {
-            Step::Check
-        } else if self.field() == InputField::DpiStages {
+    /// Ends without a change, for this reason. What is set is still asked for.
+    fn refuse(&mut self, why: impl Into<String>) -> Step {
+        self.refused = Some(why.into());
+        Step::Check
+    }
+
+    fn first_after_profile(&mut self) -> Step {
+        let field = self.field();
+        if self.has.per_profile(field) {
+            let Some(used) = self.used.number() else {
+                return Step::Check;
+            };
+            if self.expected.is_some_and(|p| p != used) {
+                return self.refuse(format!(
+                    "It uses its stored profile {used} now. Read its settings again before you change this."
+                ));
+            }
+            if !self.has.writes(field, used) {
+                return Step::Check;
+            }
+            if let InputSetting::DpiStages(stages) = &self.setting
+                && !wire::takes_stages(used, stages.stages.len())
+            {
+                return self.refuse(format!(
+                    "Profile {used} always has {} DPI steps. Only profile 1 can have fewer.",
+                    wire::STAGES_MAX
+                ));
+            }
+        }
+        if field == InputField::DpiStages {
             Step::Table
         } else {
-            Step::Write(WRITTEN, 0)
+            Step::Write(FIRST, 0)
+        }
+    }
+
+    /// What comes after the mouse told its profiles.
+    fn first_after_profiles(&mut self) -> Step {
+        let InputSetting::Profile(number) = self.setting else {
+            return Step::Check;
+        };
+        match &self.profiles {
+            Ok(all) if all.contains(&number.saturating_add(FIRST)) => Step::Write(FIRST, 0),
+            Ok(_) => self.refuse("It does not have this profile any more."),
+            Err(_) => self.refuse("It did not say which profiles it has."),
+        }
+    }
+
+    /// The profile a change of a setting goes to, and whose value counts.
+    fn target(&self) -> u8 {
+        self.used.number().unwrap_or(FIRST)
+    }
+
+    /// What comes after the last command of the change.
+    fn after_writing(&self) -> Step {
+        let (field, target) = (self.field(), self.target());
+        if !self.has.per_profile(field) {
+            Step::Check
+        } else if target != FIRST && self.has.reads_live(field) {
+            // What the mouse does now is asked at the end; this is whether it will be so tomorrow.
+            Step::Stored(target)
+        } else {
+            self.after_stored()
+        }
+    }
+
+    fn after_stored(&self) -> Step {
+        match self.has.profiles {
+            Profiles::One => Step::Check,
+            Profiles::Several | Profiles::Perhaps => Step::Still(self.target()),
         }
     }
 
     fn command(&self, step: Step) -> Result<Command, ReadError> {
+        let ask = |profile| {
+            wire::ask(self.has.polling, self.field(), profile).ok_or(ReadError::FeatureNotOnModel)
+        };
         match step {
-            Step::Profile => Ok(wire::ask_profile()),
-            Step::Table => wire::ask(self.has.polling, self.field(), WRITTEN)
+            Step::Profile | Step::Still(_) => Ok(wire::ask_profile()),
+            Step::Profiles => self
+                .has
+                .choose
+                .map(wire::ask_profiles)
                 .ok_or(ReadError::FeatureNotOnModel),
-            Step::Write(first, sent) => wire::set(self.has.polling, &self.setting, first)
-                .and_then(|all| all.into_iter().nth(sent))
-                .ok_or(ReadError::FeatureNotOnModel),
+            Step::Table => ask(self.target()),
+            Step::Stored(profile) => ask(profile),
+            Step::Write(first, sent) => {
+                wire::set(self.has.polling, &self.setting, self.target(), first)
+                    .and_then(|all| all.into_iter().nth(sent))
+                    .ok_or(ReadError::FeatureNotOnModel)
+            }
             Step::Check => self.used.ask(self.has, self.field()),
         }
     }
@@ -391,13 +537,41 @@ impl Change {
         self.step = None;
     }
 
-    fn checked(&mut self, said: Result<Vec<u8>, ReadError>) {
+    /// What the mouse says of the setting, when it need not be asked once more. It can take a moment to use what it
+    /// stored.
+    fn heard(
+        &mut self,
+        said: Result<Vec<u8>, ReadError>,
+    ) -> Option<Result<InputSetting, ReadError>> {
         self.checks = self.checks.saturating_add(1);
         let value = said.and_then(|a| wire::value(self.has.polling, self.field(), &a));
         let other = value.as_ref().is_ok_and(|v| *v != self.setting);
-        // A mouse can take a moment to use what it stored.
-        if !(self.written && other && self.checks < CHECKS) {
+        (!(self.written && other && self.checks < CHECKS)).then_some(value)
+    }
+
+    fn checked(&mut self, said: Result<Vec<u8>, ReadError>) {
+        if let Some(value) = self.heard(said) {
             self.end(value);
+        }
+    }
+
+    fn stored(&mut self, said: Result<Vec<u8>, ReadError>) {
+        match self.heard(said) {
+            None => {}
+            Some(Ok(value)) if value == self.setting => {
+                self.checks = 0;
+                self.step = Some(self.after_stored());
+            }
+            Some(other) => self.end(other),
+        }
+    }
+
+    /// Whether the mouse still uses the profile that was changed. If not, nobody can say what the change did.
+    fn still(&mut self, profile: u8, outcome: Outcome) {
+        match Used::said(self.has, outcome).0 {
+            Ok(now) if now == profile => self.step = Some(Step::Check),
+            Ok(_) => self.end(Err(ReadError::NotReadYet)),
+            Err(error) => self.end(Err(error)),
         }
     }
 }
@@ -408,7 +582,12 @@ impl Dialog for Change {
             let step = self.step?;
             let sends = match step {
                 Step::Write(..) => 1,
-                Step::Profile | Step::Table | Step::Check => QUESTIONS,
+                Step::Profile
+                | Step::Profiles
+                | Step::Table
+                | Step::Stored(_)
+                | Step::Still(_)
+                | Step::Check => QUESTIONS,
             };
             let turn = self
                 .command(step)
@@ -418,9 +597,14 @@ impl Dialog for Change {
                     self.written |= matches!(step, Step::Write(..));
                     self.turn = Some(turn);
                 }
-                (Err(error), Step::Check) => self.end(Err(error)),
+                (Err(error), Step::Check | Step::Stored(_) | Step::Still(_)) => {
+                    self.end(Err(error));
+                }
                 // Also how a change ends: there is no command after its last.
-                (Err(_), Step::Profile | Step::Table | Step::Write(..)) => {
+                (Err(_), Step::Write(..)) if self.written => {
+                    self.step = Some(self.after_writing());
+                }
+                (Err(_), Step::Profile | Step::Profiles | Step::Table | Step::Write(..)) => {
                     self.step = Some(Step::Check);
                 }
             }
@@ -437,11 +621,19 @@ impl Dialog for Change {
         };
         self.turn = None;
         match step {
-            Step::Profile if outcome == Outcome::Asleep => self.end(Err(ReadError::NoReply)),
+            Step::Profile | Step::Profiles if outcome == Outcome::Asleep => {
+                self.end(Err(ReadError::NoReply));
+            }
             Step::Profile => {
                 self.used = Used::said(self.has, outcome);
                 self.step = Some(self.first_after_profile());
             }
+            Step::Profiles => {
+                self.profiles = outcome.arguments().and_then(|a| wire::profiles(&a));
+                self.step = Some(self.first_after_profiles());
+            }
+            Step::Stored(_) => self.stored(outcome.arguments()),
+            Step::Still(profile) => self.still(profile, outcome),
             Step::Table => {
                 let first = outcome
                     .arguments()
@@ -451,9 +643,13 @@ impl Dialog for Change {
             }
             // Its own answer says only that it came; the next question says whether it counts.
             Step::Write(first, sent) => {
+                if outcome == Outcome::Refused && is_profile(self.setting.field()) {
+                    let why = "It refused: this profile is not set up on it.";
+                    self.refused = Some(why.to_owned());
+                }
                 self.step = Some(match outcome {
-                    // Nothing more is sent to a mouse that is not there.
-                    Outcome::Asleep | Outcome::Silent => Step::Check,
+                    // No more of the change is sent to a mouse that is not there.
+                    Outcome::Asleep | Outcome::Silent => self.after_writing(),
                     Outcome::Said(_) | Outcome::Refused | Outcome::Unsupported => {
                         Step::Write(first, sent.saturating_add(1))
                     }
@@ -465,7 +661,14 @@ impl Dialog for Change {
 
     fn settings(&self) -> Settings {
         let field = self.field();
-        let offer: Offer = self.has.offer(field, self.used.number());
+        let mut offer: Offer = if is_profile(field) {
+            offer_of_profiles(&self.profiles)
+        } else {
+            self.has.offer(field, self.used.number())
+        };
+        if self.refused.is_some() {
+            offer.read_only.clone_from(&self.refused);
+        }
         Settings {
             offers: vec![offer],
             values: vec![(field, self.value.clone())],
