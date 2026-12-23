@@ -14,6 +14,7 @@ pub mod desktop;
 pub mod finds;
 pub mod forgets;
 pub mod headsets;
+pub mod input_devices;
 pub mod link_requests;
 pub mod logging;
 pub mod paint;
@@ -32,6 +33,7 @@ pub mod window;
 pub mod writes;
 
 use crate::headsets::HeadsetHub;
+use crate::input_devices::InputHub;
 use std::ops::{Deref, DerefMut};
 use std::time::Instant;
 
@@ -516,15 +518,15 @@ fn system_batteries(args: &Args, clock: Clock, waker: &Waker) -> SystemBatteries
 /// The key the device manager names devices with, so the headset microphones, the headset codecs
 /// and the default output carry the same ids. Without it (no data directory) there are none: the
 /// Microphone page and the codec say they are not available, a shortcut press finds its target
-/// unclear, and no headset with a dongle is listed. Runs on the threads of the desktop and of the
-/// headsets: it reads the key file.
+/// unclear, and no headset with a dongle, mouse or keyboard on USB is listed. Runs on the threads of the
+/// desktop, of the headsets and of the mice and keyboards: it reads the key file.
 fn id_key() -> Option<[u8; 32]> {
     let key = boot::system_data_dir()
         .and_then(|dir| dc_api::load_or_create_id_key(&dir).map_err(|e| e.to_string()));
     match key {
         Ok(key) => Some(key),
         Err(error) => {
-            tracing::warn!(%error, "the headset microphone, codec, default output and dongles are not available");
+            tracing::warn!(%error, "the headset microphone, codec, default output, dongles and USB mice and keyboards are not available");
             None
         }
     }
@@ -587,6 +589,7 @@ pub fn run(args: &Args) -> eframe::Result {
     let tz = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
     let (hub, mut tray_host, mut keys_host) = system_desktop(args, &waker);
     let clock_of_headsets = clock.clone();
+    let clock_of_inputs = clock.clone();
     let batteries = system_batteries(args, clock.clone(), &waker);
     let mut core = AppCore::new(boot, clock, tz)
         .with_batteries(batteries)
@@ -596,6 +599,7 @@ pub fn run(args: &Args) -> eframe::Result {
         .with_desktop(hub);
     if !args.is_replay() {
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
+        core.input_devices = InputHub::start(id_key, clock_of_inputs, waker.repaint());
     }
     let in_tray = args.tray && stored.tray && !args.is_replay();
     let mode = CloseMode::for_this_system();

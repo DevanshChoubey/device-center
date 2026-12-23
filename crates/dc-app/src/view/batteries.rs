@@ -6,6 +6,7 @@
 //! there, or that nobody can read now, says from when it is and is never drawn as low.
 
 use dc_api::DeviceSnapshot;
+use dc_api::input_devices::NO_ACCESS;
 use dc_api::peripherals::{
     Charge, Kind, Level as Word, Peripheral, PeripheralBattery, Source, SystemStatus,
 };
@@ -383,7 +384,10 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     let charges: Vec<ChargeView> = p
         .batteries
         .iter()
-        .map(|b| other_charge(b.part, &b.reading, several, now))
+        .map(|b| match &b.reading {
+            Reading::Unsupported { reason } if reason == NO_ACCESS => no_access(b.part, several),
+            reading => other_charge(b.part, reading, several, now),
+        })
         .collect();
     let (kind, icon) = kind_of(p.kind);
     let mut bits = vec![kind.to_owned()];
@@ -475,6 +479,14 @@ fn other_charge(
         Charge::Level(word) => Value::Word(word),
     };
     known_charge(part, charge, charging, old, since.as_deref())
+}
+
+/// The system does not let this user open a mouse or keyboard: the line is short, and the tooltip
+/// says what to do about it.
+fn no_access(part: Part, several: bool) -> ChargeView {
+    let mut charge = unknown_charge(part_name(part).filter(|_| several), "could not be read");
+    charge.name = format!("{}: {NO_ACCESS}", battery_of(charge.part));
+    charge
 }
 
 fn freshness<T>(reading: &Reading<T>) -> Option<Freshness> {
