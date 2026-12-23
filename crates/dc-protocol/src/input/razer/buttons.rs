@@ -1,4 +1,4 @@
-//! What the buttons of a Razer mouse do, for the mice in `tables`.
+//! What the buttons of a Razer mouse and the keys of a Razer keyboard do, for those in `tables` and `keyboards`.
 //!
 //! `02/8C` asks for one button and `02/0C` sets it: profile, button, layer, then seven bytes: what it does, how
 //! many bytes follow, and up to five of them. Profile 0 is what the mouse does now and is lost without power; 1 to 5
@@ -8,6 +8,9 @@
 //! Byte 2 of an answer is not the layer that was asked, so an answer cannot be told from one about the other layer.
 //! All buttons of one layer are therefore asked before the other layer: a late answer is then always about another
 //! button, and is not taken.
+//!
+//! A keyboard has the same with `02/8D` and `02/0D`. Before one of its keys is changed, most keys must type what is
+//! printed on them where our table has them.
 //!
 //! Sources, facts only: `docs/research/input/remapping.md`.
 
@@ -23,18 +26,24 @@ use super::settings::{Command, PROFILE};
 use super::{AGAIN, CHECKSUM, CLASS, ID, LENGTH, QUESTIONS, READS, REPORT, STATUS, TRANSACTION};
 use super::{VENDOR, checksum, report};
 use crate::input::guard::Frame;
+use crate::input::keys::printed;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
 };
 use crate::input::{Exchange, Family, Model};
 
-use tables::{Button, MICE, Mouse, Profile};
+use keyboards::KEYBOARDS;
+use tables::{Button, Kind, MICE, Mouse, Profile};
 
 /// What one button does: what, how many bytes follow, and those bytes.
 pub type Block = [u8; 7];
 
 pub(super) const GET: u16 = 0x028C;
 pub(super) const SET: u16 = 0x020C;
+pub(super) const GET_KEY: u16 = 0x028D;
+pub(super) const SET_KEY: u16 = 0x020D;
+
+const MOVED: &str = "this keyboard does not have its keys where they are expected";
 
 /// The transaction id of this mouse.
 const OURS: u8 = 0x1F;
@@ -60,7 +69,16 @@ const STORE: Duration = Duration::from_millis(100);
 fn mouse(model: &Model) -> Option<&'static Mouse> {
     let known = |m: &&Mouse| m.products.contains(&model.product);
     let ours = model.vendor == VENDOR && model.variant == OURS;
-    MICE.iter().find(known).filter(|_| ours)
+    known_ones().find(known).filter(|_| ours)
+}
+
+fn known_ones() -> impl Iterator<Item = &'static Mouse> {
+    MICE.iter().chain(KEYBOARDS)
+}
+
+/// The one whose backups are called `layout`.
+fn of_layout(layout: Layout) -> Option<&'static Mouse> {
+    known_ones().find(|m| m.layout == Some(layout))
 }
 
 /// What the backups of `model` are called; `None` when none of its buttons is changed.
@@ -70,6 +88,64 @@ pub fn layout(model: &Model) -> Option<Layout> {
 }
 
 impl Mouse {
+    /// What asks for a button or key, what sets it, and how many bytes of arguments both announce.
+    fn commands(&self) -> (u16, u16, u8) {
+        match self.kind {
+            Kind::Mouse => (GET, SET, ARGS_LEN),
+            Kind::Keyboard(length) => (GET_KEY, SET_KEY, length),
+        }
+    }
+
+    /// The layers a backup has.
+    fn kept(&self) -> &'static [u8] {
+        match self.kind {
+            Kind::Mouse => BOTH,
+            Kind::Keyboard(_) => ONE,
+        }
+    }
+
+    /// Whether a person can still click, which only a mouse is for.
+    fn can_click(&self, keys: &[RawKey]) -> bool {
+        self.kind != Kind::Mouse || has_left(keys)
+    }
+
+    /// The bytes for `change`; `None` when it has no such function, or for the original.
+    fn encode(&self, change: KeyChange) -> Option<Block> {
+        let clicks = matches!(change, KeyChange::Mouse(_));
+        encode(change).filter(|_| self.kind == Kind::Mouse || !clicks)
+    }
+
+    fn decode(&self, block: Block) -> KeyAction {
+        match self.kind {
+            Kind::Mouse => decode(block),
+            Kind::Keyboard(_) => decode_key(block),
+        }
+    }
+
+    fn can_write(&self, block: Block) -> bool {
+        match self.kind {
+            Kind::Mouse => can_write(block),
+            Kind::Keyboard(_) => can_write_key(block),
+        }
+    }
+
+    /// Whether more than half of the keys of a keyboard still type what is printed on them.
+    fn agrees(&self, keys: &[RawKey]) -> bool {
+        if self.kind == Kind::Mouse {
+            return true;
+        }
+        let known = self
+            .buttons
+            .iter()
+            .filter_map(|b| Some((b.0, printed::usage(b.1)?)));
+        let (same, other): (Vec<_>, Vec<_>) = known.partition(|(position, usage)| {
+            let printed = decode_key([2, 2, 0, *usage, 0, 0, 0]);
+            let key = keys.iter().find(|k| k.position == *position);
+            key.is_some_and(|k| decode_key(k.block) == printed)
+        });
+        same.len() > other.len()
+    }
+
     fn has(&self, position: u8) -> bool {
         self.buttons.iter().any(|b| b.0 == position)
     }
@@ -176,6 +252,27 @@ fn can_write(block: Block) -> bool {
     }
 }
 
+/// What the bytes mean on a keyboard, where a modifier can also be written as a key.
+fn decode_key(block: Block) -> KeyAction {
+    match block {
+        [2, 2, 0, modifier @ 0xE0..=0xE7, 0, 0, 0] => {
+            let bit = 1_u8.checked_shl(u32::from(modifier & 7)).unwrap_or(0);
+            let unknown = KeyAction::Other(OtherAction::Unknown);
+            KeyStroke::new(bit, 0).map_or(unknown, KeyAction::Key)
+        }
+        [0x11, 1, 1, 0, 0, 0, 0] => KeyAction::Other(OtherAction::Layer),
+        _ => decode(block),
+    }
+}
+
+/// Whether these bytes may be written to a keyboard: what a person can choose there.
+fn can_write_key(block: Block) -> bool {
+    match decode_key(block) {
+        KeyAction::Off | KeyAction::Key(_) | KeyAction::Media(_) => true,
+        KeyAction::Mouse(_) | KeyAction::Other(_) => false,
+    }
+}
+
 /// The command with these arguments, all of which it announces.
 fn command(id: u16, arguments: Vec<u8>) -> Command {
     let length = u8::try_from(arguments.len()).unwrap_or(u8::MAX);
@@ -206,6 +303,18 @@ pub(super) fn command_of(bytes: &[u8]) -> Option<u16> {
                 && can_write(*block)
                 && built(args)
         }
+        GET_KEY | SET_KEY => {
+            let length = *bytes.get(LENGTH)?;
+            let built = bytes == report(OURS, &Command::new(id, length, args.to_vec()));
+            let one = |k: &&Mouse| k.kind == Kind::Keyboard(length);
+            let mut ones = KEYBOARDS.iter().filter(one);
+            let allowed = if id == GET_KEY {
+                ones.any(|k| k.has(position)) && *block == [0; 7]
+            } else {
+                ones.any(|k| k.can_change(position)) && can_write_key(*block)
+            };
+            stored(profile) && layer == NORMAL && allowed && built
+        }
         _ => false,
     };
     fits.then_some(id)
@@ -220,7 +329,7 @@ fn has_left(keys: &[RawKey]) -> bool {
 /// Whether these are all the buttons of one stored profile, with a left click.
 pub(in crate::input) fn is_whole(layout: Layout, profile: u8, keys: &[RawKey]) -> bool {
     let have = keys.iter().map(|k| (k.layer, k.position));
-    let Some(mouse) = MICE.iter().find(|m| m.layout == Some(layout)) else {
+    let Some(mouse) = of_layout(layout) else {
         return false;
     };
     let fits = match mouse.profile {
@@ -228,7 +337,7 @@ pub(in crate::input) fn is_whole(layout: Layout, profile: u8, keys: &[RawKey]) -
         Profile::Only => profile == ONLY,
         Profile::Now => false,
     };
-    fits && have.eq(mouse.places(BOTH)) && has_left(keys)
+    fits && have.eq(mouse.places(mouse.kept())) && mouse.can_click(keys)
 }
 
 /// Sets one place in `keys`, which has every place.
@@ -247,21 +356,26 @@ pub(in crate::input) fn differing(asked: &[RawKey], held: &[RawKey]) -> Vec<RawK
 
 /// How to get from `current` to `backup`.
 pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKey]) -> RestorePlan {
-    let mouse = MICE.iter().find(|m| m.layout == Some(layout));
+    let mouse = of_layout(layout);
     let mut wanted = differing(backup, current);
     // A button that gets the left click goes first, so that the others can lose it.
     wanted.sort_by_key(|k| k.block != LEFT || !PRESSED.contains(&k.position));
     let mut plan = RestorePlan {
         writes: Vec::new(),
+        depths: Vec::new(),
         left_out: Vec::new(),
     };
     let mut keys = current.to_vec();
     for key in wanted {
         let mut after = keys.clone();
         put(&mut after, key);
-        let free = mouse.is_some_and(|m| m.can_change(key.position));
-        let allowed = key.layer == NORMAL && free && can_write(key.block);
-        if allowed && has_left(&after) {
+        let allowed = mouse.is_some_and(|m| {
+            key.layer == NORMAL
+                && m.can_change(key.position)
+                && m.can_write(key.block)
+                && m.can_click(&after)
+        });
+        if allowed {
             plan.writes.push(key);
             keys = after;
         } else {
@@ -280,19 +394,20 @@ pub(in crate::input) fn add(positions: &mut Vec<KeyPosition>, position: impl Int
 
 fn reading(mouse: &Mouse, profile: u8, raw: &[RawKey]) -> KeyReading {
     let normal = raw.iter().filter(|k| k.layer == NORMAL);
+    let agrees = mouse.agrees(raw);
     let offer = |b: &Button| KeyOffer {
         position: b.0.into(),
         name: b.1.to_owned(),
-        read_only: b.2.map(str::to_owned),
+        read_only: b.2.or((!agrees).then_some(MOVED)).map(str::to_owned),
     };
     KeyReading {
-        layout: mouse.layout,
+        layout: mouse.layout.filter(|_| agrees),
         map: KeyMap {
             profile,
             keys: normal
                 .map(|k| KeyBinding {
                     position: k.position.into(),
-                    action: decode(k.block),
+                    action: mouse.decode(k.block),
                 })
                 .collect(),
         },
@@ -300,6 +415,7 @@ fn reading(mouse: &Mouse, profile: u8, raw: &[RawKey]) -> KeyReading {
         depths: Vec::new(),
         limits: None,
         raw: raw.to_vec(),
+        raw_depths: Vec::new(),
     }
 }
 
@@ -316,8 +432,8 @@ impl Job {
     /// button.
     fn layers(&self, mouse: &Mouse) -> &'static [u8] {
         match self {
-            Self::Read if mouse.layout.is_some() => BOTH,
-            Self::Restore { .. } => BOTH,
+            Self::Read if mouse.layout.is_some() => mouse.kept(),
+            Self::Restore { .. } => mouse.kept(),
             Self::Read | Self::Change { .. } => ONE,
         }
     }
@@ -427,13 +543,19 @@ impl Buttons {
             return Err(NotChanged::ReadOnly(why));
         }
         let original = backup.block(*position).ok_or(NotChanged::BadBackup)?;
-        if !can_write(original) {
+        if !mouse.can_write(original) {
             return Err(NotChanged::NoWayBack);
         }
+        let block = match change {
+            KeyChange::Original => original,
+            KeyChange::Off | KeyChange::Mouse(_) | KeyChange::Key(_) | KeyChange::Media(_) => {
+                mouse.encode(change).ok_or(NotChanged::NotPossible)?
+            }
+        };
         let new = RawKey {
             layer: NORMAL,
             position: *position,
-            block: encode(change).unwrap_or(original),
+            block,
         };
         Self::new(model, Job::Change { new }, Some(backup)).ok_or(NotChanged::Model)
     }
@@ -445,8 +567,9 @@ impl Buttons {
 
     /// The command of this step and its arguments.
     fn asking(&self) -> Option<(u16, Vec<u8>)> {
+        let (get, set, _) = self.mouse.commands();
         let ask = |profile: u8, (layer, position): (u8, u8)| {
-            (GET, vec![profile, position, layer, 0, 0, 0, 0, 0, 0, 0])
+            (get, vec![profile, position, layer, 0, 0, 0, 0, 0, 0, 0])
         };
         let length = match self.mouse.profile {
             Profile::Asked(length) => length,
@@ -458,7 +581,7 @@ impl Buttons {
             Step::Before(i) | Step::After(i) => self.places().nth(i).map(|p| ask(profile, p)),
             Step::Write(i) => self.writes.get(i).map(|k| {
                 let place = [profile, k.position, k.layer];
-                (SET, place.into_iter().chain(k.block).collect())
+                (set, place.into_iter().chain(k.block).collect())
             }),
             Step::Live(i) => {
                 let key = self.writes.get(i)?;
@@ -589,11 +712,14 @@ impl Buttons {
                 self.writes = differing(&self.asked, &self.raw);
                 let same = |k: &&RawKey| (k.layer, k.position) == (new.layer, new.position);
                 let now = self.raw.iter().find(same);
-                if !self.writes.is_empty() && !now.is_some_and(|k| can_write(k.block)) {
+                if !self.writes.is_empty() && !now.is_some_and(|k| self.mouse.can_write(k.block)) {
                     return self.end(KeyOutcome::Refused(NotChanged::NoWayBack));
                 }
-                if !self.writes.is_empty() && !has_left(&self.asked) {
+                if !self.writes.is_empty() && !self.mouse.can_click(&self.asked) {
                     return self.end(KeyOutcome::Refused(NotChanged::LeftClick));
+                }
+                if !self.writes.is_empty() && !self.mouse.agrees(&self.raw) {
+                    return self.end(KeyOutcome::Refused(NotChanged::OtherPlaces));
                 }
             }
             Job::Restore { backup } => {
@@ -610,10 +736,11 @@ impl Buttons {
         }
     }
 
-    /// The next check of what the mouse does now, or the end. A mouse with one stored profile was not seen to answer
-    /// for it apart.
+    /// The next check of what the mouse does now, or the end. A mouse with one stored profile, and a keyboard, were
+    /// not seen to answer for it apart.
     fn live(&mut self, index: usize) {
-        let apart = matches!(self.mouse.profile, Profile::Asked(_));
+        let apart =
+            matches!(self.mouse.profile, Profile::Asked(_)) && self.mouse.kind == Kind::Mouse;
         if apart && index < self.writes.len() {
             self.go_to(Step::Live(index));
         } else {
@@ -654,7 +781,8 @@ impl Buttons {
         };
         // An answer about a button names its profile and button; the profile's own answer names nothing.
         let same = command == PROFILE
-            || (at(LENGTH) == Some(ARGS_LEN) && args.first_chunk::<2>() == asked.first_chunk());
+            || (at(LENGTH) == Some(self.mouse.commands().2)
+                && args.first_chunk::<2>() == asked.first_chunk());
         match at(STATUS) {
             Some(2) if same && at(CHECKSUM) == Some(checksum(answer)) => Reply::Args(*args),
             Some(4) => Reply::Asleep,
@@ -683,12 +811,17 @@ impl KeyDialog for Buttons {
                 read: true,
             });
         }
-        let bytes = report(self.model.variant, &command(id, args));
+        let (_, set, length) = self.mouse.commands();
+        let command = match self.mouse.kind {
+            Kind::Keyboard(_) if id != PROFILE => Command::new(id, length, args),
+            Kind::Mouse | Kind::Keyboard(_) => command(id, args),
+        };
+        let bytes = report(self.model.variant, &command);
         let Ok(frame) = Frame::new(Family::Razer, bytes) else {
             self.end(self.broken_off(ReadError::FeatureNotOnModel));
             return None;
         };
-        let write = id == SET;
+        let write = id == set;
         self.wrote |= write;
         self.sent = true;
         self.questions = self.questions.saturating_add(1);
@@ -719,6 +852,9 @@ impl KeyDialog for Buttons {
     }
 }
 
+#[cfg(test)]
+mod keyboard_tests;
+mod keyboards;
 mod tables;
 #[cfg(test)]
 mod tests;

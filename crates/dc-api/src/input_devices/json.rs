@@ -5,8 +5,9 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, Light, LightEffect, Limits, Offer,
-    effect_word, field_word, timer_word, wheel_word, zone_word,
+    Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
+    KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word, key_action_word,
+    timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -82,6 +83,9 @@ fn whole(s: &InputSnapshot) -> Value {
             .collect();
         o.insert("settings".to_owned(), Value::Array(list));
     }
+    if let Some(k) = &s.keys {
+        o.insert("keys".to_owned(), keys(k));
+    }
     Value::Object(o)
 }
 
@@ -142,6 +146,59 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::Profile(p) => json!(counted(*p)),
         InputSetting::Light(_, l) => light(*l),
     }
+}
+
+/// What the keys do. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
+fn keys(k: &InputKeys) -> Value {
+    let does = |b: &KeyBinding| {
+        let word = key_action_word(b.action);
+        let does = match b.action {
+            KeyAction::Other(_) => json!({ "other": word }),
+            KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Off => {
+                json!(word)
+            }
+        };
+        json!({ "position": b.position.0, "does": does })
+    };
+    let map = reading(&k.map, |m| {
+        let keys: Vec<Value> = m.keys.iter().map(does).collect();
+        (json!({ "profile": m.profile, "keys": keys }), None)
+    });
+    let places: Vec<Value> = k
+        .offers
+        .iter()
+        .map(|o| {
+            let mut one = json!({ "position": o.position.0, "name": o.name });
+            if let (Some(why), Some(one)) = (&o.read_only, one.as_object_mut()) {
+                one.insert("read_only".to_owned(), json!(why));
+            }
+            one
+        })
+        .collect();
+    let mut all = Map::new();
+    all.insert("map".to_owned(), map);
+    all.insert("places".to_owned(), Value::Array(places));
+    all.insert("has_copy".to_owned(), json!(k.has_backup));
+    if !k.depths.is_empty() {
+        let depths: Vec<Value> = k
+            .depths
+            .iter()
+            .map(|d| json!({ "position": d.position.0, "press": d.press.0, "rapid": d.rapid }))
+            .collect();
+        all.insert("depths".to_owned(), Value::Array(depths));
+    }
+    match &k.change {
+        None => {}
+        Some(KeyWrite::Pending { .. }) => {
+            all.insert("change".to_owned(), json!({ "state": "pending" }));
+        }
+        Some(KeyWrite::NotConfirmed { differing, .. }) => {
+            let differing: Vec<u16> = differing.iter().map(|p| p.0).collect();
+            let change = json!({ "state": "not-confirmed", "differing": differing });
+            all.insert("change".to_owned(), change);
+        }
+    }
+    Value::Object(all)
 }
 
 /// The values an offer takes.

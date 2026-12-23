@@ -175,6 +175,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
     let shape = Shape::of(layout);
     RestorePlan {
         writes,
+        depths: Vec::new(),
         left_out: shape.map_or_else(Vec::new, |s| left.iter().map(|k| s.position(k)).collect()),
     }
 }
@@ -580,6 +581,7 @@ impl Keys {
             depths: Vec::new(),
             limits: None,
             raw: self.raw.clone(),
+            raw_depths: Vec::new(),
         }
     }
 

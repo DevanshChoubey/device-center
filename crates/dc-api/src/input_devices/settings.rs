@@ -127,9 +127,12 @@ impl Heard {
 fn can_have_nothing(family: Family) -> bool {
     match family {
         Family::Logitech => true,
-        Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::Via => {
-            false
-        }
+        Family::Razer
+        | Family::RongYuan
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => false,
     }
 }
 

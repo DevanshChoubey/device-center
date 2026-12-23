@@ -21,6 +21,7 @@ fn backup() -> KeyBackup {
         layout: Layout::BasiliskV3Pro,
         profile: 1,
         keys: [key(0), key(1)].concat(),
+        depths: Vec::new(),
         written: Vec::new(),
     };
     stored.try_into().unwrap()
@@ -52,7 +53,7 @@ fn a_file_that_is_not_a_whole_map_is_refused() {
     let mut clickless = good();
     clickless.keys.iter_mut().for_each(|k| k.block = [0; 7]);
     let mut other = good();
-    other.layout = Layout::Fun60Ultra;
+    other.layout = Layout::Keyboard(2307);
     let mut wider = good();
     wider.layout = Layout::NagaPro;
     for bad in [missing, twice, more, live, far, clickless, other, wider] {

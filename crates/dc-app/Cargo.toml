@@ -51,6 +51,8 @@ log = { version = "0.4", default-features = false }
 dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake", "test-seams"] }
 dc-app = { path = ".", features = ["test-seams"] }
 egui_kittest = { version = "0.36", features = ["eframe"] }
+# The made-up answers of a recorded mouse (tests/input_real.rs).
+serde_json = "1"
 tempfile = "3"
 # Tests drive the manager on a paused current-thread runtime.
 tokio = { version = "1", default-features = false, features = ["sync", "rt", "time", "test-util"] }

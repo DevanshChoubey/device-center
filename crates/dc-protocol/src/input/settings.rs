@@ -45,6 +45,7 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
         Family::Logitech => logitech::dialog::read_all(model, slot),
         Family::SteelSeries => None,
         Family::Corsair => Some(corsair::read_settings()),
+        Family::CorsairNxp => corsair::nxp::read(model),
         Family::Via => Some(Box::new(via::Read::new())),
     }
 }
@@ -66,6 +67,7 @@ pub fn change(
         Family::RongYuan => rongyuan::settings::change(model, slot, setting),
         Family::Logitech => logitech::dialog::change(model, slot, setting),
         Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
+        Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries | Family::Corsair => None,
     }
 }

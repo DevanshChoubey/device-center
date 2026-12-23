@@ -77,7 +77,8 @@ impl Known {
             | Family::RongYuan
             | Family::Logitech
             | Family::SteelSeries
-            | Family::Corsair => false,
+            | Family::Corsair
+            | Family::CorsairNxp => false,
             Family::Via => true,
         };
         // It may come back with other firmware.

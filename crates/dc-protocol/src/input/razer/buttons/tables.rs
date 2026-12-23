@@ -21,7 +21,15 @@ pub(super) enum Profile {
     Now,
 }
 
-/// One model.
+/// What kind of device it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Mouse,
+    /// A keyboard, and how many bytes of arguments its questions and changes announce.
+    Keyboard(u8),
+}
+
+/// One model: a mouse, or a keyboard, which has keys where a mouse has buttons.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Mouse {
     /// Its USB product ids.
@@ -29,6 +37,7 @@ pub(super) struct Mouse {
     /// What its backups are called; `None` when no button of it is changed.
     pub(super) layout: Option<Layout>,
     pub(super) profile: Profile,
+    pub(super) kind: Kind,
     /// Its buttons, in the order they are shown.
     pub(super) buttons: &'static [Button],
 }
@@ -40,13 +49,14 @@ const LATE: Option<&str> =
     Some("the sources do not agree on whether a change to this button works at once");
 const MODEL: Option<&str> = Some("only one source changed the buttons of this mouse");
 
-const YES: Option<&str> = None;
+pub(super) const YES: Option<&str> = None;
 
 pub(super) static MICE: &[Mouse] = &[
     Mouse {
         products: &[0x00AA, 0x00AB],
         layout: Some(Layout::BasiliskV3Pro),
         profile: Profile::Asked(2),
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -67,6 +77,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00CC, 0x00CD],
         layout: Some(Layout::BasiliskV3Pro35k),
         profile: Profile::Asked(1),
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -87,6 +98,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x008F, 0x0090],
         layout: Some(Layout::NagaPro),
         profile: Profile::Asked(1),
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -124,6 +136,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00A7, 0x00A8],
         layout: Some(Layout::NagaV2Pro),
         profile: Profile::Asked(1),
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -161,6 +174,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00E7, 0x00E8],
         layout: Some(Layout::NagaV3Pro),
         profile: Profile::Asked(1),
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -201,6 +215,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00B4],
         layout: Some(Layout::NagaV2HyperSpeed),
         profile: Profile::Only,
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -229,6 +244,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00C0, 0x00C1],
         layout: Some(Layout::ViperV3Pro),
         profile: Profile::Only,
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -244,6 +260,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00A5, 0x00A6],
         layout: None,
         profile: Profile::Only,
+        kind: Kind::Mouse,
         // Its wheel answers with nothing stored, and scrolls.
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -259,6 +276,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00DE, 0x00DF, 0x009F, 0x00C8],
         layout: None,
         profile: Profile::Only,
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -275,6 +293,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00EA],
         layout: None,
         profile: Profile::Now,
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -295,6 +314,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00B9],
         layout: None,
         profile: Profile::Now,
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -312,6 +332,7 @@ pub(super) static MICE: &[Mouse] = &[
         products: &[0x00D3, 0x00D4],
         layout: None,
         profile: Profile::Now,
+        kind: Kind::Mouse,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),

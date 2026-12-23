@@ -39,6 +39,7 @@ pub use dc_core::input_keys::{
     KeyStroke, MediaKey, MouseButton, OtherAction, PressDepth,
 };
 pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
+pub use key_words::{key_action_word, key_change};
 pub use keys::{InputKeys, KeyRequest, KeyWrite};
 pub use list::{beside, for_alerts, once_each, shows_the_same};
 pub use words::{effect_word, field_word, timer_word, wheel_word, zone_word};
@@ -46,6 +47,7 @@ pub use words::{effect_word, field_word, timer_word, wheel_word, zone_word};
 mod access;
 mod backups;
 mod json;
+mod key_words;
 mod keys;
 mod known;
 mod list;

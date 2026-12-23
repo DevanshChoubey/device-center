@@ -1,8 +1,8 @@
-use dc_core::input_keys::{KeyDepth, PressDepth};
+use dc_core::input_keys::KeyDepth;
 use proptest::prelude::*;
 
 use super::*;
-use crate::input::keys::{back_up, change, read, restore};
+use crate::input::keys::{back_up, change, change_depth, plan as plan_of, read, restore};
 use crate::input::{Channel, Kind, Plug};
 use dc_core::Timestamp;
 
@@ -39,29 +39,45 @@ struct Board {
     late: bool,
     /// Changes that are not stored yet.
     waiting: Vec<(u8, [u8; 4])>,
+    waiting_depths: Vec<(u8, [u8; 2])>,
     /// Keeps this instead of what is written.
     stubborn: Option<[u8; 4]>,
     /// Hears nothing after this many reports.
     leaves: Option<usize>,
 }
 
+const FUN60_ULTRA: u32 = 2307;
+
+/// What every key types as long as nobody changed it.
+fn factory(id: u32) -> Vec<u8> {
+    let mut keys = vec![0; 512];
+    let (blocks, _) = keys.as_chunks_mut::<4>();
+    for (place, name) in super::board(id).unwrap().keys() {
+        blocks[usize::from(place)] = printed::usage(name).map_or([10, 1, 0, 0], |u| [0, 0, u, 0]);
+    }
+    keys
+}
+
 impl Board {
     fn new() -> Self {
-        // Every key types A.
-        let keys = [[0, 0, 4, 0]; 128].concat();
+        Self::of(FUN60_ULTRA, 0x0306)
+    }
+
+    fn of(id: u32, firmware: u16) -> Self {
         // derived-upstream: OpenFun60, docs/PROTOCOL.md lines 74 to 80: the factory depth is 200.
         let depths = [200_u16; 128].iter().flat_map(|d| d.to_le_bytes());
         Self {
-            id: FUN60_ULTRA,
-            firmware: 0x0306,
+            id,
+            firmware,
             profile: 0,
-            keys,
+            keys: factory(id),
             depths: depths.collect(),
             modes: vec![0; 128],
             asked: Vec::new(),
             busy: 0,
             late: false,
             waiting: Vec::new(),
+            waiting_depths: Vec::new(),
             stubborn: None,
             leaves: None,
         }
@@ -71,6 +87,24 @@ impl Board {
         self.asked.push(frame[0]);
         if frame[0] == SET {
             self.set(frame);
+            return Vec::new();
+        }
+        if frame[0] == SET_OLD {
+            assert_eq!(frame[1], self.profile);
+            let (keys, _) = self.keys.as_chunks_mut::<4>();
+            let value: [u8; 4] = frame[8..12].try_into().unwrap();
+            keys[usize::from(frame[2])] = self.stubborn.unwrap_or(value);
+            return Vec::new();
+        }
+        if frame[0] == magnetic::SET {
+            assert_eq!((frame[1], frame[2]), (0, 0));
+            self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
+            if frame[4] == 1 {
+                for (place, value) in self.waiting_depths.split_off(0) {
+                    let (depths, _) = self.depths.as_chunks_mut::<2>();
+                    depths[usize::from(place)] = value;
+                }
+            }
             return Vec::new();
         }
         if self.busy > 0 {
@@ -85,7 +119,7 @@ impl Board {
                 answer[1..5].copy_from_slice(&self.id.to_le_bytes());
                 answer[7..9].copy_from_slice(&self.firmware.to_le_bytes());
             }
-            PROFILE => {
+            PROFILE | PROFILE_OLD => {
                 answer.copy_from_slice(frame);
                 answer[1] = self.profile;
             }
@@ -93,6 +127,10 @@ impl Board {
             KEYS => {
                 assert_eq!(frame[1], self.profile);
                 return page(&self.keys, frame[3]);
+            }
+            KEYS_OLD => {
+                assert_eq!(frame[1], self.profile);
+                return page(&self.keys, frame[2]);
             }
             magnetic::TABLE if frame[1] == 0 => return page(&self.depths, frame[3]),
             magnetic::TABLE if frame[1] == 7 => return page(&self.modes, frame[3]),
@@ -175,9 +213,12 @@ fn only_pages_that_exist_pass_the_guard() {
     ] {
         assert!(!passes(magnetic::TABLE, args), "{args:?}");
     }
-    // Setting keys and depths.
-    for command in [0x65, 0x10, 0x13] {
+    // Setting keys and depths. 13 is sent to older boards, for a key that exists in a profile that exists.
+    for command in [0x65, 0x10] {
         assert!(!passes(command, [0, 7, 0, 0]));
+    }
+    for args in [[4, 7, 0, 0], [0, 126, 0, 0], [0, 7, 1, 0], [0, 7, 0, 1]] {
+        assert!(!passes(SET_OLD, args), "{args:?}");
     }
 }
 
@@ -290,9 +331,8 @@ fn every_place_is_named_once() {
 #[test]
 fn other_boards_are_read_and_never_changed() {
     let mut mine = back_up_of(&mut Board::new());
-    for id in [2352, 2387, 2949, 3163] {
-        let mut board = Board::new();
-        board.id = id;
+    for id in [2352, 2387, 2949] {
+        let mut board = Board::of(id, 0x0306);
         let KeyOutcome::Read(reading) = board.run() else {
             panic!("{id} is not read");
         };
@@ -308,9 +348,7 @@ fn other_boards_are_read_and_never_changed() {
 
 #[test]
 fn newer_firmware_counts_halves_and_is_not_rounded() {
-    let mut board = Board::new();
-    board.id = 2949;
-    board.firmware = 0x0505;
+    let mut board = Board::of(2949, 0x0505);
     board.depths[9 * 2] = 201;
     let KeyOutcome::Read(reading) = board.run() else {
         panic!("not read");
@@ -352,10 +390,23 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
     let passes = |report: Vec<u8>| Frame::new(Family::RongYuan, report).is_ok();
     let a = [0, 0, 4, 0];
     assert!(passes(set_key(0, 9, false, a)) && passes(set_key(3, 9, true, a)));
-    // No such profile, no key there, the Fn key, past the end.
-    for (profile, place) in [(4, 9), (0, 0), (0, 10), (0, 65), (0, 126), (0, 0xFF)] {
+    // No such profile, no key there on any keyboard, past the end.
+    for (profile, place) in [(4, 9), (0, 12 * 6 + 18), (0, 126), (0, 0xFF)] {
         assert!(!passes(set_key(profile, place, true, a)));
     }
+    // No key there on this keyboard, and its Fn key: no report for them is made while talking to it.
+    let write = |place| {
+        Write::Key(RawKey {
+            layer: LAYER,
+            position: place,
+            block: block(a),
+        })
+    };
+    assert!(may_send(FUN60_ULTRA, 0x0306, write(9)));
+    for place in [0, 10, 65, 126, 0xFF] {
+        assert!(!may_send(FUN60_ULTRA, 0x0306, write(place)), "{place}");
+    }
+    assert!(!may_send(FUN60_ULTRA, 0x0501, write(9)) && !may_send(2949, 0x0410, write(9)));
     // A macro, Fn, a mouse button, the power key, two modifiers in the wrong place.
     for value in [
         [9, 0, 0, 0],
@@ -401,7 +452,7 @@ fn a_restore_is_used_only_when_all_of_it_arrived() {
         board.keys[place * 4 + 2] = 5;
     }
     let changed = board.keys.clone();
-    let reads = 1 + 2 * 10 + 1;
+    let reads = 1 + 2 * 14 + 1;
     // It goes away during the three writes.
     for leaves in reads..reads + 3 {
         board.leaves = Some(leaves);
@@ -470,6 +521,243 @@ fn another_profile_is_left_alone() {
     let refused = KeyOutcome::Refused(NotChanged::OtherProfile);
     assert_eq!(board.talk(talk), refused);
     assert!(!board.asked.contains(&SET));
+}
+
+/// Every model something was tried on, with a firmware it is changed with.
+fn tried_models() -> Vec<(u32, u16)> {
+    let firmware = |id| (0..0x0600).rev().find(|f| Tried::of(id, *f).is_some());
+    let ids = BOARDS.iter().flat_map(|b| b.ids);
+    ids.filter_map(|id| Some((*id, firmware(*id)?))).collect()
+}
+
+fn depth_of(board: &Board, place: usize) -> u16 {
+    let (depths, _) = board.depths.as_chunks::<2>();
+    u16::from_le_bytes(depths[place])
+}
+
+#[test]
+fn every_model_that_was_tried_is_changed_and_put_back() {
+    let models = tried_models();
+    assert_eq!(models.len(), 21);
+    for (id, firmware) in models {
+        let mut board = Board::of(id, firmware);
+        let before = (board.keys.clone(), board.depths.clone());
+        let mut backup = back_up_of(&mut board);
+        let caps = KeyPosition(3);
+        let esc = KeyChange::Key(KeyStroke::new(0, 0x29).unwrap());
+        let talk = change(&CABLE, &mut backup, caps, esc, at(0));
+        assert_eq!(talk.is_ok(), Tried::keys(id), "{id}");
+        if let Ok(talk) = talk {
+            assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)), "{id}");
+            assert_eq!(board.keys[12..16], [0, 0, 0x29, 0]);
+        }
+        let to = DepthChange::To(PressDepth(150));
+        let talk = change_depth(&CABLE, &mut backup, caps, to, at(5000));
+        assert_eq!(talk.is_ok(), Tried::depths(id).is_some(), "{id}");
+        if let Ok(talk) = talk {
+            assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)), "{id}");
+            let halves = firmware >= 0x0500;
+            assert_eq!(depth_of(&board, 3), if halves { 300 } else { 150 }, "{id}");
+        }
+        let talk = restore(&CABLE, &mut backup, at(9000)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)), "{id}");
+        assert_eq!((board.keys, board.depths), before, "{id}");
+    }
+}
+
+#[test]
+fn a_report_that_is_only_its_command_is_never_sent() {
+    let mut board = Board::of(4211, 0x0501);
+    board.keys[..4].fill(0);
+    let before = board.keys.clone();
+    let mut backup = back_up_of(&mut board);
+    for key in [0, 9] {
+        board.keys[key * 4..key * 4 + 4].copy_from_slice(&[0, 0, 5, 0]);
+    }
+    assert!(Frame::new(Family::RongYuan, set_key(0, 0, false, [0; 4])).is_err());
+    let talk = restore(&CABLE, &mut backup, at(0)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(board.keys, before);
+}
+
+// derived-upstream: kuaner/monsgeek-webdriver 8f396ccf, docs/protocol-notes.md lines 126 to 151 (F12, place 78, as F11
+// on a real M1W), and sherlockholmese/monsgeek-linux ab98cd2c, docs/PROTOCOL.md lines 99 to 105.
+#[test]
+fn a_change_of_an_older_board_is_the_one_of_the_sources() {
+    let report = set_key_old(0, 78, [0, 0, 0x44, 0]);
+    assert_eq!(report[..12], [0x13, 0, 78, 0, 0, 0, 0, 0x9E, 0, 0, 0x44, 0]);
+    assert!(Frame::new(Family::RongYuan, report).is_ok());
+    let page = packet_with(KEYS_OLD, [3, 7, 0, 0]);
+    assert!(Frame::new(Family::RongYuan, page).is_ok());
+    for (a, b) in [(4, 0), (0, 8)] {
+        let page = packet_with(KEYS_OLD, [a, b, 0, 0]);
+        assert!(Frame::new(Family::RongYuan, page).is_err());
+    }
+    for (profile, place, value) in [
+        (4, 78, [0, 0, 4, 0]),
+        (0, 126, [0, 0, 4, 0]),
+        (0, 78, [9, 0, 0, 0]),
+        (0, 0, [0; 4]),
+    ] {
+        let report = set_key_old(profile, place, value);
+        assert!(Frame::new(Family::RongYuan, report).is_err());
+    }
+}
+
+#[test]
+fn an_older_board_that_is_busy_or_changes_its_profile_is_not_read() {
+    for (busy, late) in [(3, false), (0, true)] {
+        let mut board = Board::of(983, 0x0108);
+        board.busy = busy;
+        board.late = late;
+        let outcome = board.run();
+        assert!(matches!(outcome, KeyOutcome::NotRead(_)), "{outcome:?}");
+    }
+    // The profile is asked twice with another answer between: a change in the middle is seen.
+    let mut board = Board::of(983, 0x0108);
+    let mut talk = read(&CABLE, (0, 0)).unwrap();
+    let mut last = Vec::new();
+    while let Some(next) = talk.next() {
+        if board.asked.len() == 4 {
+            board.profile = 2;
+        }
+        last = board.respond(next.frame.unwrap().bytes(), &last);
+        talk.answer(&last);
+    }
+    assert_eq!(talk.outcome(), KeyOutcome::NotRead(ReadError::NotReadYet));
+}
+
+#[test]
+fn a_change_that_would_be_an_empty_report_is_refused() {
+    let mut board = Board::of(983, 0x0108);
+    let mut backup = back_up_of(&mut board);
+    let talk = change(&CABLE, &mut backup, KeyPosition(0), KeyChange::Off, at(0)).unwrap();
+    let refused = KeyOutcome::Refused(NotChanged::NotPossible);
+    assert_eq!(board.talk(talk), refused);
+    assert!(!board.asked.contains(&SET_OLD));
+    board.profile = 1;
+    let mut backup = back_up_of(&mut board);
+    let talk = change(&CABLE, &mut backup, KeyPosition(0), KeyChange::Off, at(0)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+}
+
+#[test]
+fn a_model_is_not_changed_with_a_firmware_nobody_tried() {
+    // The owner's keyboard was tried with 5.01; with 4.xx depths count otherwise.
+    for (id, firmware) in [(4211, 0x0402), (2307, 0x0501), (2785, 0x0501)] {
+        let KeyOutcome::Read(reading) = Board::of(id, firmware).run() else {
+            panic!("{id} is not read");
+        };
+        assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
+        assert_eq!(reading.limits, None);
+        assert!(back_up(&reading).is_none());
+    }
+}
+
+#[test]
+fn a_backup_of_one_model_never_goes_to_another() {
+    let mut backup = back_up_of(&mut Board::of(4211, 0x0501));
+    let mut other = Board::of(3163, 0x0501);
+    let refused = KeyOutcome::Refused(NotChanged::OtherDevice);
+    let talk = restore(&CABLE, &mut backup, at(0)).unwrap();
+    assert_eq!(other.talk(talk), refused);
+    assert_eq!(other.asked, [INFO]);
+}
+
+#[test]
+fn a_keyboard_whose_keys_are_somewhere_else_is_not_changed() {
+    // The map of another board, as if our table were wrong.
+    let mut board = Board::of(4211, 0x0501);
+    let mut backup = back_up_of(&mut board);
+    board.keys.rotate_left(4);
+    let talk = change(&CABLE, &mut backup, KeyPosition(3), KeyChange::Off, at(0)).unwrap();
+    let refused = KeyOutcome::Refused(NotChanged::OtherPlaces);
+    assert_eq!(board.talk(talk), refused);
+    let to = DepthChange::To(PressDepth(150));
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(3), to, at(5000)).unwrap();
+    assert_eq!(board.talk(talk), refused);
+    assert!(!board.asked.contains(&SET) && !board.asked.contains(&magnetic::SET));
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    assert!(back_up(&reading).is_none());
+    assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
+}
+
+// derived-upstream: OpenFun60 2da31a06, docs/PROTOCOL.md line 70, and PlayerintheBUG 1f28144e, ui/PROTOCOLLO.md line
+// 96: 65, table, 0, key, store, 0, 0, check, the value from byte 8; 1.00 mm is 200 there (traffic.rs line 301).
+#[test]
+fn a_depth_is_the_one_of_the_sources() {
+    let report = magnetic::set_depth(11, true, 200).unwrap();
+    assert_eq!(report[..10], [0x65, 0, 0, 11, 1, 0, 0, 0x8E, 200, 0]);
+    assert!(Frame::new(Family::RongYuan, report).is_ok());
+}
+
+#[test]
+fn only_the_depth_of_a_key_that_exists_passes_the_guard() {
+    let passes = |report: Vec<u8>| Frame::new(Family::RongYuan, report).is_ok();
+    for (place, count) in [(0x7F, 200), (126, 200), (90, 200)] {
+        assert!(!passes(magnetic::set_depth(place, true, count).unwrap()));
+    }
+    for count in [0, 9, 681, u16::MAX] {
+        assert_eq!(magnetic::set_depth(9, true, count), None);
+    }
+    // Any other table, all keys at once, or another value behind the first.
+    for (at, value) in [(1, 1), (1, 7), (1, 0xFC), (2, 1), (4, 2), (10, 1)] {
+        let mut report = magnetic::set_depth(9, true, 200).unwrap();
+        report[at] = value;
+        let sum = report[..7].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
+        report[7] = 0xFF - sum;
+        assert!(!passes(report), "{at} {value}");
+    }
+}
+
+#[test]
+fn a_depth_outside_its_limits_or_of_a_key_of_several_steps_is_refused() {
+    let mut board = Board::of(4211, 0x0501);
+    let mut backup = back_up_of(&mut board);
+    let mut ask = |place, depth| {
+        let to = DepthChange::To(PressDepth(depth));
+        change_depth(&CABLE, &mut backup, KeyPosition(place), to, at(0)).err()
+    };
+    assert_eq!(ask(9, 9), Some(NotChanged::Depth));
+    assert_eq!(ask(9, 331), Some(NotChanged::Depth));
+    assert_eq!(ask(65, 100), Some(NotChanged::ReadOnly(FN)));
+    assert_eq!(ask(80, 100), Some(NotChanged::NoSuchKey));
+    board.modes[9] = 2;
+    let to = DepthChange::To(PressDepth(150));
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), to, at(0)).unwrap();
+    let refused = KeyOutcome::Refused(NotChanged::ReadOnly(BY_PRESS));
+    assert_eq!(board.talk(talk), refused);
+    assert!(!board.asked.contains(&magnetic::SET));
+}
+
+#[test]
+fn a_depth_that_does_not_arrive_is_not_called_done() {
+    let mut board = Board::of(4211, 0x0501);
+    let mut backup = back_up_of(&mut board);
+    let to = DepthChange::To(PressDepth(150));
+    board.leaves = Some(1 + 2 * 14 + 1);
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), to, at(0)).unwrap();
+    let outcome = board.talk(talk);
+    assert!(
+        matches!(outcome, KeyOutcome::NotConfirmed(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(depth_of(&board, 9), 200);
+}
+
+#[test]
+fn depths_of_another_unit_are_left_out_of_a_restore() {
+    let backup = back_up_of(&mut Board::of(2744, 0x0306));
+    let mut newer = Board::of(2744, 0x0501);
+    newer.depths[18] = 100;
+    let KeyOutcome::Read(reading) = newer.run() else {
+        panic!("not read");
+    };
+    let plan = plan_of(&backup, &reading).unwrap();
+    assert_eq!((plan.writes.len(), plan.depths.len()), (0, 0));
+    assert_eq!(plan.left_out.len(), 60 + 1);
 }
 
 proptest! {

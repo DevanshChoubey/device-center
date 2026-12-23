@@ -40,5 +40,10 @@ rustix = { version = "1", features = ["net"] }
 [features]
 fake = []
 
+# Its tests run on a keyboard made up in the file. Release packages never build examples.
+[[example]]
+name = "rongyuan_trial"
+test = true
+
 [lints]
 workspace = true
