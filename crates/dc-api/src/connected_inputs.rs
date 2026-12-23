@@ -152,18 +152,21 @@ impl Device {
                         | Family::RongYuan
                         | Family::Logitech
                         | Family::SteelSeries
-                        | Family::Corsair,
+                        | Family::Corsair
+                        | Family::CorsairNxp,
                     )
                     | None => NO_ACCESS,
                 })
             }
             _ if !ours.is_empty() => Control::Ours,
             // Its ids say which model it is.
-            Some(Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair)
-                if self.receiver.is_none() =>
-            {
-                Control::Ours
-            }
+            Some(
+                Family::Razer
+                | Family::RongYuan
+                | Family::SteelSeries
+                | Family::Corsair
+                | Family::CorsairNxp,
+            ) if self.receiver.is_none() => Control::Ours,
             // Only its answer says that it speaks VIA; what a receiver of ours carries may be another model. A
             // Logitech one that is not in our list is left to the kernel.
             Some(
@@ -171,6 +174,7 @@ impl Device {
                 | Family::RongYuan
                 | Family::SteelSeries
                 | Family::Corsair
+                | Family::CorsairNxp
                 | Family::Logitech
                 | Family::Via,
             )
