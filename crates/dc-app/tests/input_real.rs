@@ -58,6 +58,10 @@ impl InputService for Kept {
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<dc_api::WriteOutcome> {
         InputService::set(&*self.0, id, setting)
     }
+
+    fn check(&self, id: DeviceId) -> Answer<dc_api::check::Report> {
+        InputService::check(&*self.0, id)
+    }
 }
 
 /// The app at 14:32 on Home, with the devices of the recording.
@@ -240,4 +244,39 @@ fn a_keyboard_without_a_battery_is_in_the_sidebar_and_on_home() {
         let id = devices.snapshots().first().unwrap().peripheral.id;
         assert_eq!(rig.route(), Route::Device(id));
     }
+}
+
+/// "Check my device" on the page of a real service: the way back is Home first, then the device.
+#[test]
+fn the_page_checks_a_mouse_and_leaves_its_settings_alone() {
+    let (mut rig, devices) = page(&format!("{START}{}", format!("{ASK}silent\n").repeat(6)));
+    // The rows move when the first reading of the settings ends.
+    let id = devices.snapshots().first().unwrap().peripheral.id;
+    let read = |rig: &Rig| rig.core().input_devices.read_ended(id).is_some();
+    for _ in 0..500 {
+        if read(&rig) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        rig.advance_ms(100);
+    }
+    assert!(read(&rig));
+    rig.click("Check my device");
+    assert_eq!(rig.route(), Route::Check(Some(id)));
+    rig.wait_until_shown("Save report");
+    let dc_app::checks::Stage::Done(report) = rig.core().checks.stage() else {
+        panic!("{:?}", rig.core().checks.stage());
+    };
+    assert_eq!(
+        report.first_line, "The device answers, but its settings could not be read.",
+        "{}",
+        report.text
+    );
+    let (home, up) = (
+        rig.rect_of("Back to Home"),
+        rig.rect_of("Back to Razer Basilisk V3 Pro"),
+    );
+    assert!(home.right() < up.left());
+    rig.click("Back to Razer Basilisk V3 Pro");
+    assert!(matches!(rig.route(), Route::Device(_)));
 }

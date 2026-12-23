@@ -332,6 +332,7 @@ struct State {
     read_ends: Option<Result<(), ApiError>>,
     sets: Vec<InputSetting>,
     set_ends: Option<Result<WriteOutcome, ApiError>>,
+    check_ends: Option<Result<dc_api::check::Report, ApiError>>,
 }
 
 /// A service that keeps what it was asked and answers when the test says so.
@@ -357,6 +358,11 @@ impl InputService for Fake {
         self.0.lock().unwrap().sets.push(setting);
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().set_ends.clone())
+    }
+
+    fn check(&self, _id: DeviceId) -> Answer<dc_api::check::Report> {
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().check_ends.clone())
     }
 }
 

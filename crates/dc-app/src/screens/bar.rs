@@ -32,6 +32,8 @@ pub(super) enum Bar {
         name: String,
         title: Option<String>,
     },
+    /// Two back capsules, Home first: "Check my device" is a page of a device or of Settings.
+    Both { to: Route, name: String },
 }
 
 /// The bar of a device page (gap G154).
@@ -49,15 +51,21 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
         // Every page but Home has the way back (the owner, 2026-12-23).
         Route::Batteries | Route::Settings | Route::AddDevice => to_home(None),
         Route::Device(id) => {
-            let name = device(core, id)
-                .map(display_name)
-                .or_else(|| core.headsets.get(id).map(crate::view::headset::name))
-                .or_else(|| {
-                    let input = core.input_devices.get(id);
-                    input.map(|s| crate::view::input::name(s))
-                });
+            let name = core.name_of(id);
             name.map_or(Bar::Empty, |name| to_home(core.scrolled().then_some(name)))
         }
+        // The device may be gone from the list since; the check keeps what it was called.
+        Route::Check(Some(id)) => Bar::Both {
+            to: Route::Device(id),
+            name: core
+                .name_of(id)
+                .or_else(|| core.checks.name().map(str::to_owned))
+                .unwrap_or_else(|| "Device".to_owned()),
+        },
+        Route::Check(None) => Bar::Both {
+            to: Route::Settings,
+            name: super::settings::HEAD.to_owned(),
+        },
         Route::Sub(id, page) => device(core, id).map_or(Bar::Empty, |d| Bar::Back {
             to: Route::Device(id),
             name: display_name(d),
@@ -79,6 +87,14 @@ pub(super) fn main_bar(
     let centre = rect.center().y;
     match bar {
         Bar::Empty => None,
+        Bar::Both { to, name } => {
+            let left = pos2(rect.left(), centre);
+            let (width, home) = back_capsule(ui, left, HOME, back_width(ui, HOME), svgs, pal);
+            let x = rect.left() + width + MAIN_BAR_GAP;
+            let room = (rect.right() - x).max(0.0).min(back_width(ui, name));
+            let (_, up) = back_capsule(ui, pos2(x, centre), name, room, svgs, pal);
+            home.then_some(Route::Home).or(up.then_some(*to))
+        }
         Bar::Back { to, name, title } => {
             let room = (rect.width() - MAIN_BAR_GAP).max(0.0);
             let back_wants = back_width(ui, name);

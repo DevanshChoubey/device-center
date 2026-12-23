@@ -152,5 +152,5 @@ async fn nothing_the_system_says_is_in_the_report() {
     assert_clean(&report);
 
     let started = ApiError::Transport(telling().to_string());
-    assert_clean(&dc_api::check::without_bluetooth(&started));
+    assert_clean(&dc_api::check::without_bluetooth(&started.to_string()));
 }

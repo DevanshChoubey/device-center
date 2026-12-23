@@ -88,9 +88,11 @@ pub fn show(
         tone,
         pal,
     };
-    ui.push_id(("input", id), |ui| draw.settings(ui, &page, svgs))
+    let write = ui
+        .push_id(("input", id), |ui| draw.settings(ui, &page, svgs))
         .inner
-        .map(|setting| Intent::WriteInput(id, setting))
+        .map(|setting| Intent::WriteInput(id, setting));
+    super::check::check_group(ui, id, svgs, pal).or(write)
 }
 
 fn notice(ui: &mut Ui, note: &Banner, svgs: &mut Svgs, pal: &Palette) {

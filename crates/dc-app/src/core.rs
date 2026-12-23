@@ -17,6 +17,7 @@ use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
+use crate::checks::{Checks, Target};
 use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
 use crate::finds::Finds;
@@ -123,6 +124,8 @@ pub struct AppCore {
     pub headsets: HeadsetHub,
     /// The mice and keyboards on USB.
     pub input_devices: InputHub,
+    /// "Check my device": the check of the open page.
+    pub checks: Checks,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
@@ -196,6 +199,7 @@ impl AppCore {
             // The app starts it (`run`); a test gives its own.
             headsets: HeadsetHub::default(),
             input_devices: InputHub::default(),
+            checks: Checks::default(),
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
@@ -388,6 +392,12 @@ impl AppCore {
         let system = self.batteries.others(&self.devices, &[], &[]);
         changed |= self.input_devices.tick(&system);
         let input_due = self.show_input();
+        let booting = self.booting() || self.closing.is_some();
+        changed |= self.checks.tick(
+            self.manager.as_ref(),
+            &self.input_devices,
+            (booting, self.boot_error.as_deref()),
+        );
         let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
@@ -427,6 +437,7 @@ impl AppCore {
             | Route::Home
             | Route::Batteries
             | Route::Sub(..)
+            | Route::Check(_)
             | Route::Settings
             | Route::AddDevice => None,
         };
@@ -705,6 +716,7 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Microphone) => id,
             Route::Sub(_, _)
+            | Route::Check(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -729,6 +741,7 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Connection) => id,
             Route::Sub(_, _)
+            | Route::Check(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -753,6 +766,7 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::SoundCorrection) => id,
             Route::Sub(_, _)
+            | Route::Check(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -1076,6 +1090,9 @@ impl AppCore {
             if self.route == Route::AddDevice {
                 self.add.leave();
             }
+            if matches!(self.route, Route::Check(_)) {
+                self.checks.leave();
+            }
             if route == Route::AddDevice {
                 self.add.enter(self.manager.as_ref());
             }
@@ -1087,6 +1104,40 @@ impl AppCore {
             self.scroll_reset = true;
             self.scrolled = false;
         }
+    }
+
+    /// Opens "Check my device" for a device and checks it at once.
+    pub(crate) fn open_check(&mut self, id: DeviceId) {
+        self.go(Route::Check(Some(id)));
+        self.start_check(Target::Device(id));
+    }
+
+    /// Checks `target`; the page of the check is open.
+    pub(crate) fn start_check(&mut self, target: Target) {
+        let name = match target {
+            Target::Computer => "this computer's Bluetooth".to_owned(),
+            Target::Device(id) => self.name_of(id).unwrap_or_else(|| "the device".to_owned()),
+        };
+        self.checks.ask(target, name);
+        self.scroll_reset = true;
+    }
+
+    /// Saves the report of the check in the Downloads folder.
+    pub(crate) fn save_check(&mut self) {
+        let day = crate::view::time::day(self.clock.now(), &self.tz);
+        self.checks.save(&day);
+    }
+
+    /// What the pages call device `id`.
+    pub(crate) fn name_of(&self, id: DeviceId) -> Option<String> {
+        let device = self.devices.iter().find(|d| d.id == id);
+        device
+            .map(crate::view::device::display_name)
+            .or_else(|| self.headsets.get(id).map(crate::view::headset::name))
+            .or_else(|| {
+                let input = self.input_devices.get(id);
+                input.map(|s| crate::view::input::name(s))
+            })
     }
 
     /// Applies an intent of the Add a device page to its flow, and answers the page it asks for.

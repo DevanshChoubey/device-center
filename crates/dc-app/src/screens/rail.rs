@@ -177,7 +177,7 @@ pub(super) fn footer(ui: &mut Ui, route: Route, svgs: &mut Svgs, pal: &Palette) 
         square(GEAR_BTN_SIZE),
     );
     let added = add_button(ui, add, route == Route::AddDevice, true, svgs, pal);
-    let settings = gear_button(ui, gear, route == Route::Settings, svgs, pal);
+    let settings = gear_button(ui, gear, super::sidebar::in_settings(route), svgs, pal);
     added
         .then_some(Route::AddDevice)
         .or_else(|| settings.then_some(Route::Settings))

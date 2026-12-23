@@ -2,11 +2,12 @@
 //! open at login and low-battery alerts, design/mock/index.html `fGeneral`) and the Privacy group.
 //!
 //! The Privacy rows are facts about this build (no network, no update check, what the log never
-//! holds), so they are drawn as they are, with no chevron: their sub screens are not in the mock.
+//! holds), so they are drawn as they are, with no chevron. The last row opens "Check my device".
 
 use egui::{Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
 
 use super::Intent;
+use super::check::{CheckIntent, check_row};
 use crate::core::AppCore;
 use crate::desktop::{AlertsRow, LoginRow, TrayRow};
 use crate::paint::svg::Svgs;
@@ -82,7 +83,7 @@ pub struct PrivacyRow {
 
 /// The Privacy rows, in the mock's order.
 // derived-doc: design/mock/index.html:757-760, commit 2428585
-pub const PRIVACY_ROWS: [PrivacyRow; 3] = [
+pub const PRIVACY_ROWS: [PrivacyRow; 2] = [
     PrivacyRow {
         title: "Network",
         value: Some("None · works fully offline"),
@@ -92,11 +93,6 @@ pub const PRIVACY_ROWS: [PrivacyRow; 3] = [
         title: "Check for updates",
         value: Some("Off"),
         sub: None,
-    },
-    PrivacyRow {
-        title: "Diagnostics log",
-        value: None,
-        sub: Some("Device addresses and names are never written in full"),
     },
 ];
 
@@ -152,6 +148,8 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
                 pal,
             );
         }
+        // design/mock/check.js: in the place of the "Diagnostics log" row, which opened nothing.
+        intent = check_row(ui, CheckIntent::Choose, svgs, pal).or(intent.take());
     });
     intent
 }

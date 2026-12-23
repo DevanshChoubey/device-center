@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
+use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{self, InputDevices, InputSetting, InputSnapshot, InputState};
 use dc_api::peripherals::Peripheral;
@@ -39,6 +40,8 @@ pub trait InputService: Send {
     fn read(&self, id: DeviceId) -> Answer<()>;
     /// Changes a setting of a device.
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome>;
+    /// Checks which step between this computer and a device fails.
+    fn check(&self, id: DeviceId) -> Answer<Report>;
 }
 
 /// The two services of dc-api together.
@@ -93,6 +96,10 @@ impl InputService for Services {
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
         InputService::set(&self.devices, id, setting)
     }
+
+    fn check(&self, id: DeviceId) -> Answer<Report> {
+        InputService::check(&self.devices, id)
+    }
 }
 
 impl InputService for InputDevices {
@@ -111,6 +118,11 @@ impl InputService for InputDevices {
 
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
         let ticket = InputDevices::set(self, id, setting);
+        Box::new(move || ticket.poll())
+    }
+
+    fn check(&self, id: DeviceId) -> Answer<Report> {
+        let ticket = InputDevices::check(self, id);
         Box::new(move || ticket.poll())
     }
 }
@@ -286,6 +298,12 @@ impl InputHub {
                     .insert(id, (setting, Err(ApiError::NotConnected)));
             }
         }
+    }
+
+    /// Checks a device of this list; `None` when it is not one.
+    pub(crate) fn check(&self, id: DeviceId) -> Option<Answer<Report>> {
+        self.get(id)?;
+        Some(self.service.as_ref()?.check(id))
     }
 
     /// Says whose page is open, so that its settings are read. When they are next due.

@@ -3,6 +3,23 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Not checked on a real device.
+
+### Added
+
+- "Check my device", on every device's page and in Settings: when something does not work, it finds out in about 30 seconds at
+  most which step failed: the Bluetooth permission, the radio, the connection, the service, the channel, the first answer, each
+  question, or the model. The report is plain text to save or copy. It changes nothing on the device, has no names, addresses or
+  serial numbers in it, and the app sends it to nobody. For a mouse or keyboard on USB it also says whether the last change was
+  sent at all.
+- `dcx check <device>` prints the same report.
+
+### Changed
+
+- Settings: the row "Diagnostics log", which opened nothing, is gone.
+
 ## 0.1.20
 
 Checked on a real device: the battery of a Razer Basilisk V3 Pro by its receiver, in the app on Linux. Nothing else in this
