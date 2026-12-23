@@ -8,23 +8,27 @@
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
     reason = "test support: a recording that cannot be used must stop the test"
 )]
 
 mod rig;
 
 use std::fmt::Write as _;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use dc_api::ApiError;
 use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
-    InputDevices, InputField, InputSetting, InputSnapshot, InputState, Limits, Offer,
+    InputDevices, InputField, InputSetting, InputSnapshot, InputState, KeyRequest, Limits, Offer,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::testing::ReplayOptions;
 use dc_app::input_devices::{Answer, InputHub, InputService};
-use dc_app::route::Route;
+use dc_app::route::{InputSub, Route};
 use dc_core::{Clock, DeviceId, ReadError};
 use rig::batteries::at;
 use rig::{Rig, Screen, ThemeMode};
@@ -40,11 +44,15 @@ in 02 1f 00 00 00 02 07 84 00 01 00*78 80 00
 ";
 
 /// The service, kept beside the app so that a test can have it look again.
-struct Kept(Arc<InputDevices>);
+struct Kept {
+    service: Arc<InputDevices>,
+    /// Whether the recording has what its keys do.
+    keys: bool,
+}
 
 impl InputService for Kept {
     fn snapshots(&self) -> Vec<InputSnapshot> {
-        self.0.snapshots()
+        self.service.snapshots()
     }
 
     fn connected(&self, _system: &[Peripheral]) -> Vec<ConnectedInput> {
@@ -52,19 +60,39 @@ impl InputService for Kept {
     }
 
     fn read(&self, id: DeviceId) -> Answer<()> {
-        InputService::read(&*self.0, id)
+        InputService::read(&*self.service, id)
     }
 
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<dc_api::WriteOutcome> {
-        InputService::set(&*self.0, id, setting)
+        InputService::set(&*self.service, id, setting)
+    }
+
+    fn read_keys(&self, id: DeviceId) -> Answer<()> {
+        if !self.keys {
+            let reason = "the recording has no keys";
+            return Box::new(move || Some(Err(ApiError::NotSupported { reason })));
+        }
+        InputService::read_keys(&*self.service, id)
+    }
+
+    fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<dc_api::WriteOutcome> {
+        InputService::set_keys(&*self.service, id, requested)
     }
 }
 
 /// The app at 14:32 on Home, with the devices of the recording.
 fn app(recording: &str) -> (Rig, Arc<InputDevices>) {
+    app_with(recording, None)
+}
+
+/// The same with a folder for the copies of what its keys did.
+fn app_with(recording: &str, copies: Option<&Path>) -> (Rig, Arc<InputDevices>) {
     let clock = Clock::fixed(at("14:32"));
     let devices = InputDevices::replay(recording, [0; 32], clock, Arc::new(|| {})).unwrap();
     devices.listed().wait().unwrap();
+    if let Some(dir) = copies {
+        devices.keep_backups_in(dir);
+    }
     let devices = Arc::new(devices);
     let mut rig = Rig::new(
         "xm4_mock_base_derived.txt",
@@ -72,7 +100,10 @@ fn app(recording: &str) -> (Rig, Arc<InputDevices>) {
         ThemeMode::Dark,
     );
     rig.at("14:32:00");
-    rig.use_inputs(InputHub::on(Kept(Arc::clone(&devices))));
+    rig.use_inputs(InputHub::on(Kept {
+        service: Arc::clone(&devices),
+        keys: copies.is_some(),
+    }));
     rig.advance_ms(100);
     rig.show(Screen::Home);
     (rig, devices)
@@ -95,7 +126,7 @@ fn shown(rig: &Rig) -> Vec<String> {
 /// Lets the app run until it shows `text`. The service answers on a thread of its own.
 fn until(rig: &mut Rig, text: &str) {
     for _ in 0..500 {
-        rig.advance_ms(20);
+        rig.step();
         if shown(rig).iter().any(|t| t == text) {
             return;
         }
@@ -147,13 +178,13 @@ fn a_change_is_shown_once_the_mouse_confirms_it() {
         (rig.selected(AT_500), rig.selected(AT_1000)),
         (Some(true), Some(false))
     );
-    rig.click(AT_1000);
+    rig.click_and_step(AT_1000);
     for _ in 0..500 {
         if rig.selected(AT_1000) == Some(true) {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
-        rig.advance_ms(20);
+        rig.step();
     }
     assert_eq!(
         (rig.selected(AT_500), rig.selected(AT_1000)),
@@ -167,7 +198,7 @@ fn a_change_the_mouse_does_not_keep_is_not_confirmed() {
     let back = says(&polling_rate(None), &InputSetting::PollingRate(500));
     let (mut rig, _) = page(&format!("{START}{}{}", reads(), changes(&back)));
     until(&mut rig, CONFIRMED);
-    rig.click(AT_1000);
+    rig.click_and_step(AT_1000);
     until(
         &mut rig,
         "Razer Basilisk V3 Pro did not confirm the change. Still 500 a second.",
@@ -182,7 +213,7 @@ fn a_change_the_mouse_cannot_take_now_says_why() {
     let back = says(&polling_rate(Some(why)), &InputSetting::PollingRate(500));
     let (mut rig, _) = page(&format!("{START}{}{}", reads(), changes(&back)));
     until(&mut rig, CONFIRMED);
-    rig.click(AT_1000);
+    rig.click_and_step(AT_1000);
     until(&mut rig, why);
     assert!(!rig.has(AT_1000), "it cannot be chosen any more");
     assert!(!shown(&rig).iter().any(|t| t.contains("did not confirm")));
@@ -240,4 +271,90 @@ fn a_keyboard_without_a_battery_is_in_the_sidebar_and_on_home() {
         let id = devices.snapshots().first().unwrap().peripheral.id;
         assert_eq!(rig.route(), Route::Device(id));
     }
+}
+
+// ---- Its keys. The questions and answers are in the layout of docs/research/input/remapping.md (derived-doc); the
+// mouse is synthetic: every button does what it did when it was new, as that file says.
+
+/// One of Razer's reports, as a line of a recording.
+fn report(line: &str, status: u8, command: [u8; 2], length: u8, args: &[u8]) -> String {
+    let mut bytes = vec![0_u8; 90];
+    let head = [status, 0x1F, 0, 0, 0, length, command[0], command[1]];
+    bytes.splice(..8, head);
+    bytes.splice(8..8 + args.len(), args.iter().copied());
+    bytes[88] = bytes[2..88].iter().fold(0, |sum, b| sum ^ b);
+    let mut text = line.to_owned();
+    for byte in bytes {
+        write!(text, " {byte:02x}").unwrap();
+    }
+    text + "\n"
+}
+
+/// A question and its answer.
+fn exchange(command: [u8; 2], length: u8, question: &[u8], answer: &[u8]) -> String {
+    report("out", 0, command, length, question) + &report("in", 2, command, length, answer)
+}
+
+const BUTTONS: [u8; 13] = [1, 2, 3, 4, 5, 0x0F, 0x34, 0x35, 0x60, 9, 0x0A, 0x6A, 0x0E];
+
+fn does(button: u8, back: [u8; 7]) -> [u8; 7] {
+    match button {
+        4 => back,
+        1..=10 => [1, 1, button, 0, 0, 0, 0],
+        _ => [6, 1, 6, 0, 0, 0, 0],
+    }
+}
+
+fn button(profile: u8, button: u8, layer: u8, block: [u8; 7]) -> String {
+    let place = [profile, button, layer];
+    let ask = [&place[..], &[0; 7]].concat();
+    exchange([0x02, 0x8C], 10, &ask, &[&place[..], &block].concat())
+}
+
+/// All buttons in these layers. `back` is what the back button does in the first.
+fn buttons(layers: &[u8], back: [u8; 7]) -> String {
+    let was = [1, 1, 4, 0, 0, 0, 0];
+    let layer = |l: &u8| {
+        let (l, back) = (*l, if *l == 0 { back } else { was });
+        BUTTONS.map(|b| button(1, b, l, does(b, back))).concat()
+    };
+    layers.iter().map(layer).collect()
+}
+
+/// The first copy is kept on disk, the change is written and read back, and only then is it shown.
+#[test]
+fn a_button_is_changed_on_the_real_service() {
+    let start = START.split_once('\n').unwrap().1;
+    let was = [1, 1, 4, 0, 0, 0, 0];
+    let mute = [0x0A, 2, 0, 0xE2, 0, 0, 0];
+    let profile = exchange([0x05, 0x84], 2, &[0, 0], &[1, 0]);
+    let read = format!("{profile}{}{profile}", buttons(&[0, 1], was));
+    let set = [&[1, 4, 0][..], &mute].concat();
+    let change = [
+        format!("{profile}{}{profile}", buttons(&[0], was)),
+        exchange([0x02, 0x0C], 10, &set, &set),
+        buttons(&[0], mute),
+        button(0, 4, 0, mute),
+    ]
+    .concat();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut rig, devices) = app_with(&format!("{start}{read}{read}{change}"), Some(dir.path()));
+    rig.resize(1140.0, 1300.0, 1.0);
+    let id = devices.snapshots().first().unwrap().peripheral.id;
+    rig.go(Route::Input(id, InputSub::Keys));
+    until(&mut rig, "Nothing is changed here");
+    assert!(!dir.path().join("key-backups").exists());
+    rig.click("Back button, in the drawing");
+    rig.click("Media");
+    rig.click_and_step("Back button: Mute");
+    until(&mut rig, "Does now: Mute");
+    assert!(dir.path().join("key-backups").exists());
+    for text in ["The original is Back.", "1 changed", "1 button changed"] {
+        assert!(
+            shown(&rig).iter().any(|t| t == text),
+            "{text}: {:#?}",
+            shown(&rig)
+        );
+    }
+    assert!(!rig.disabled("Put the original back"));
 }

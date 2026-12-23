@@ -126,6 +126,16 @@ pub enum Intent {
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
     /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
     WriteInput(DeviceId, dc_api::input_devices::InputSetting),
+    /// Change what one key or button of a mouse or keyboard does; the original is one of the changes.
+    WriteKey(
+        DeviceId,
+        dc_api::input_devices::KeyPosition,
+        dc_api::input_devices::KeyChange,
+    ),
+    /// Open the dialog that asks before every key gets its original back.
+    AskPutKeysBack(DeviceId),
+    /// Confirm that dialog: one request, for the device it names.
+    PutKeysBack,
     /// Open the Forget dialog for a device (the page's "Forget This Device…" row). The shell
     /// opens it only if the device's snapshot backs a forget, and makes the
     /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.

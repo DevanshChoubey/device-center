@@ -95,11 +95,15 @@ pub enum Icon {
     Earbuds,
     /// `assets/icons/stylus.svg` (design/mock/batteries.js `ICON.stylus`).
     Stylus,
+    /// `assets/icons/putback.svg` (design/mock/inputs.js `ICO.back`).
+    PutBack,
+    /// `assets/icons/depth.svg` (design/mock/inputs.js `ICO.depth`).
+    Depth,
 }
 
 impl Icon {
     /// Every icon, in the mock's order.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 42] = [
         Self::Chev,
         Self::Back,
         Self::Home,
@@ -140,6 +144,8 @@ impl Icon {
         Self::Headset,
         Self::Earbuds,
         Self::Stylus,
+        Self::PutBack,
+        Self::Depth,
     ];
 
     /// The SVG source, with `currentColor` still in it.
@@ -185,6 +191,8 @@ impl Icon {
             Self::Headset => include_str!("../../assets/icons/headset.svg"),
             Self::Earbuds => include_str!("../../assets/icons/earbuds.svg"),
             Self::Stylus => include_str!("../../assets/icons/stylus.svg"),
+            Self::PutBack => include_str!("../../assets/icons/putback.svg"),
+            Self::Depth => include_str!("../../assets/icons/depth.svg"),
         }
     }
 }
@@ -204,17 +212,21 @@ pub enum Art {
     Mouse,
     /// `assets/art/keyboard.svg`.
     Keyboard,
+    /// `assets/art/buttons.svg` (design/mock/inputs.js `mouseArt`): a mouse from above, for the numbers of its
+    /// buttons.
+    Buttons,
 }
 
 impl Art {
     /// Every drawing, in the mock's order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Headphones,
         Self::Earbuds,
         Self::Watch,
         Self::Mic,
         Self::Mouse,
         Self::Keyboard,
+        Self::Buttons,
     ];
 
     /// The SVG source, with `currentColor` and `var(--card)` still in it.
@@ -226,6 +238,7 @@ impl Art {
             Self::Mic => include_str!("../../assets/art/mic.svg"),
             Self::Mouse => include_str!("../../assets/art/mouse.svg"),
             Self::Keyboard => include_str!("../../assets/art/keyboard.svg"),
+            Self::Buttons => include_str!("../../assets/art/buttons.svg"),
         }
     }
 }

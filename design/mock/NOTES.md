@@ -1254,20 +1254,22 @@ the table. The battery they send is shown, with the parts it names. No scene of 
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
-`inputs.js`, 43 scenes in five groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+`inputs.js`, 52 scenes in six groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
 changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
-`read_only` is its value and the reason, without a control. The two pages about keys (what a key does, how deep it must go) have **no types yet**: they are
-drawn first, and are not part of the first build.
+`read_only` is its value and the reason, without a control. On the page about what a key does, names, reasons and actions are those of
+`crates/dc-core/src/input_keys.rs`. How deep a key must go is **only read**: setting it stays on the list of commands that are never sent, because no second source
+confirms it. The page with the slider is approved and is **for later**.
 
 | Page | Scenes |
 |---|---|
 | Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
 | Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
 | Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
-| What a key or button does | `in-keys`, `-letters`, `-wait`, `-failed`, `-reset`, `-unplugged`; `in-buttons`, `-left` |
-| Key depth | `in-depth`, `-all`, `-wait`, `-failed`, `-reset` |
+| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro` |
+| Key depth, only read | `in-depth-read`, `-key`, `-unplugged` |
+| Setting key depth (for later) | `in-depth`, `-all`, `-wait`, `-failed`, `-reset` |
 | Cannot be controlled yet | `in-other`, `in-other-battery` |
 | Home and Batteries | `in-home`, `-attention`, `-asleep`; `in-batteries`, `-asleep` |
 
@@ -1284,9 +1286,13 @@ drawn first, and are not part of the first build.
 - **Asleep or unplugged:** old values stay, off, with "Values from 14:29". **Not read yet, no access, no answer, error:** no settings are drawn, because which ones the
   device has is not known.
 - **Battery by cable:** a keyboard that does not give it says "The battery can't be read by cable." in place of a number.
-- **What a key does:** choose a key in the drawing, then an action from a list. The app does not ask to press a key, because it never reads what is typed. One mouse
-  button must stay the left click. "Put the original back" is for the chosen key, at once; "Put every original back…" asks first, with device, part and effect.
-- **Key depth:** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb. The same two ways back.
+- **What a key does:** choose a key in the drawing, then an action from a list. The app does not ask to press a key, because it never reads what is typed. A key that
+  cannot be changed says why and has no list: of the 13 buttons of a Basilisk V3 Pro seven can be changed, and the left click never. An action that cannot be chosen
+  here (a macro, a DPI step) is named in words, and no action is marked in its place. "The original" is what a key did before the first change made here. "Put the
+  original back" is for the chosen key, at once; "Put every original back…" asks first, with device, part and effect, also when it is tried again.
+- **Key depth:** the page says first that the depths can be seen and not changed yet. Choose a key: its depth, and whether it reacts to a change of direction (rapid
+  trigger). A depth that cannot be shown exactly is a dash.
+- **Setting key depth (for later):** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb.
 - **An effect the device has and the app does not know** is "Another effect": it can be read, never chosen, and no option is marked.
 - **Sleep per connection:** a keyboard with a timer for each step and way of connecting has a group "Sleep" with one row each; one with a single timer has one row.
 - **W A S D and the arrow keys** change places with one switch.
@@ -1295,15 +1301,22 @@ drawn first, and are not part of the first build.
 - **Sidebar, Home, Batteries:** listed with the other devices, with the battery ring, or "Keyboard · by cable" and "Can't be controlled yet". Asleep and unplugged ones
   are under "Not connected". A device without a battery is not on the Batteries page (the coordinator, 2026-12-23; the picture the owner approved had one there). Every row there opens the device's page. "Needs attention" has a low battery and a change that was not confirmed.
 
-**Before the pages about keys can be built:** types for them; a drawing per layout (the one here is a 75% keyboard, and which buttons a mouse has must come from a source);
-the original of each key and depth from a source or read before the first change, or there is no way back to offer; and commands with two sources
-(`docs/research/input/rongyuan-settings.md`, sections 6 and 7, says what is missing).
+**Changed after the approval (2026-12-23), as the coordinator asked:** the buttons and reasons are those a Basilisk V3 Pro really has (13, not 9), with the names of the
+service; the keyboard on the pages about keys is the FUN60 Ultra, whose keys can be changed; "DPI and wheel" is no list to choose from, and a keyboard
+has no list of mouse buttons, because the service takes neither; "Super" is "Left Win" and Fn cannot be chosen; the depths are only shown.
 
 **Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
 is under "Not connected".
 
 **Built (2026-12-23):** the mouse and keyboard pages, their states, "can't be controlled yet", Home, the sidebar and Batteries (`view/input`, `screens/input`,
-`widgets/entry.rs`; snapshots `input_*`), and Home on Batteries, Settings and Add a device. The pages about keys are not built yet, so the page has no row that leads
-to them. In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
+`widgets/entry.rs`; snapshots `input_*`), and Home on Batteries, Settings and Add a device. Then what each key or button does and
+how deep each key must go (`view/input/keys.rs` and `names.rs`, `screens/input/keys.rs` and `depth.rs`; snapshots `input_keys*`, `input_buttons*`,
+`input_depth*`). In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
 listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
 mean differs from model to model. The settings are read when the page opens and then once a minute.
+What the keys do is read once when the page of the device opens, for the rows that lead there, and once a minute on the pages about keys. A row leads there only when the
+device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
+keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order
+of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
+lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
+change made here has the colour.
