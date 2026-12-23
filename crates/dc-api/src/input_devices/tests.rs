@@ -441,3 +441,11 @@ fn a_cable_that_does_not_say_whether_it_charges_warns_of_nothing() {
     assert!(shown[0].has_current_value());
     assert_eq!(for_alerts(&inputs, shown), Vec::new());
 }
+
+// On macOS it would show the system's question.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn there_is_no_permission_to_ask_for_elsewhere() {
+    let answer = ask_for_access(Arc::new(|| {})).wait();
+    assert!(matches!(answer, Err(ApiError::NotSupported { .. })));
+}

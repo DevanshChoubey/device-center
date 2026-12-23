@@ -96,8 +96,8 @@ pub(crate) enum Command {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
-    /// The battery of every wireless device: headphones and earbuds, and on Linux also the mice,
-    /// keyboards, game controllers and headsets the system knows.
+    /// The battery of every wireless device: headphones and earbuds, listed mice and keyboards on USB
+    /// (Linux and macOS), and on Linux also the mice, keyboards, game controllers and headsets the system knows.
     Batteries {
         /// Print a line on every change until Ctrl-C.
         #[arg(long)]

@@ -737,13 +737,16 @@ by cable. It reads the battery only and changes nothing on the device. What you 
 - **Which ones:** only the USB ids in [input-id-audit.md](input-id-audit.md). Today those are wireless
   Razer mice and keyboards, by receiver and by cable, and receivers of MonsGeek, Akko and related keyboards. These
   keyboards have no known way to give their battery by cable. A device that is not listed is not opened.
-- **Linux only** for now. Windows and macOS do not read them this way.
+- **Linux and macOS** for now. Windows does not read them this way. On macOS nothing was tried on a real Mac yet, and
+  most of these devices need a [permission](#on-macos) there that is off by default.
 - **Not tested by us** on a real device, but for the one below. The audit file says, for each id, whether someone else saw it work.
 - This is about USB. A mouse or keyboard paired over Bluetooth is not read this way.
 - Tried by the owner on 2026-12-23 (a test build of 0.1.20, Ubuntu 26.10): the Razer Basilisk V3 Pro by its receiver
   (1532:00AB) shows its battery level on the Batteries page. By its cable it was not tried. No other model was.
 
 ### When access is denied
+
+#### On Linux
 
 Linux lets only the administrator open these devices, unless a udev rule says otherwise. The rule file
 `60-device-center-input.rules` gives the person logged in at the computer access to the listed USB ids, and of
@@ -763,6 +766,32 @@ that interface too.
 
 The rule works for a person logged in at the computer itself, not over SSH. The Flatpak cannot read these
 devices.
+
+#### On macOS
+
+macOS protects every USB interface that is also a mouse, a keyboard or a touchpad. An app needs the **Input
+Monitoring** permission to open one, even only to ask for the battery.
+
+- **Razer mice, and Razer keyboards that are asked on their mouse interface:** they need it. Until you allow it they show
+  "needs permission" and are not opened.
+- **Razer keyboards that are asked on their media key interface, and the receivers of MonsGeek, Akko and related
+  keyboards:** they need no permission, if that interface is neither a mouse nor a keyboard. Device Center looks at
+  this for each device.
+
+Think before you allow it: the permission would let an app read everything you type, on every keyboard. macOS has no
+smaller one. Device Center only sends its battery question and reads the answer; it never receives key presses or mouse
+movements. It does not ask for the permission by itself.
+
+To allow it: System Settings, Privacy & Security, Input Monitoring. Add Device Center with the + button, then quit it
+and open it again. For `dcx`, allow the terminal app that you run it in. After an update of Device Center you may have
+to remove it from that list and add it again, because the app is not signed with an Apple Developer ID.
+
+To check on a Mac, since none of this was tried on one:
+
+- [ ] 1. Start the app with a listed Razer mouse plugged in: macOS asks nothing, and the mouse shows "needs permission".
+- [ ] 2. Allow the permission and open the app again: the battery level is right, and the mouse still moves and clicks.
+- [ ] 3. A listed MonsGeek or Akko receiver shows its battery level without the permission, and typing still works.
+- [ ] 4. Pull the receiver out: it shows "not connected". Plug it in at the same port: it is the same device again.
 
 ## Pairing a device
 

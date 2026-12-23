@@ -6,7 +6,7 @@
 //! there, or that nobody can read now, says from when it is and is never drawn as low.
 
 use dc_api::DeviceSnapshot;
-use dc_api::input_devices::NO_ACCESS;
+use dc_api::input_devices::{NO_ACCESS, NO_ACCESS_SHORT};
 use dc_api::peripherals::{
     Charge, Kind, Level as Word, Peripheral, PeripheralBattery, Source, SystemStatus,
 };
@@ -152,10 +152,11 @@ pub fn batteries_page(
         .into_iter()
         .map(|(_, d)| own_row(d, now))
         .collect();
+    let usb = others.iter().any(|p| p.source == Source::InputDevice);
     let others: Vec<BatteryRow> = others.iter().map(|p| other_row(p, now)).collect();
     let all = || own.iter().chain(&others);
     let looking = status == SystemStatus::NotReadYet;
-    let note = service_note(status);
+    let note = service_note(status, usb);
 
     let of = |rows: Vec<&BatteryRow>, place: Place| -> Vec<BatteryRow> {
         let placed = rows.into_iter().filter(|r| r.place == place);
@@ -207,7 +208,8 @@ pub fn batteries_page(
 }
 
 /// design/mock/batteries.js `SERVICE`.
-fn service_note(status: SystemStatus) -> Option<ServiceNote> {
+/// `usb`: whether mice or keyboards on USB are listed, which this app reads itself.
+fn service_note(status: SystemStatus, usb: bool) -> Option<ServiceNote> {
     let (warn, bold, rest) = match status {
         SystemStatus::NotReadYet | SystemStatus::Listed => return None,
         SystemStatus::WithoutService => (
@@ -227,7 +229,11 @@ fn service_note(status: SystemStatus) -> Option<ServiceNote> {
         ),
         SystemStatus::NotOnThisSystem => (
             false,
-            "Only headphones and earbuds are listed.",
+            if usb {
+                "Only headphones, earbuds and some mice and keyboards on USB are listed."
+            } else {
+                "Only headphones and earbuds are listed."
+            },
             "The batteries of other wireless devices are not available on this system yet, only on \
              Linux.",
         ),
@@ -486,7 +492,7 @@ fn other_charge(
 /// The system does not let this user open a mouse or keyboard: the line is short, and the tooltip
 /// says what to do about it.
 fn no_access(part: Part, several: bool) -> ChargeView {
-    let mut charge = unknown_charge(part_name(part).filter(|_| several), "could not be read");
+    let mut charge = unknown_charge(part_name(part).filter(|_| several), NO_ACCESS_SHORT);
     charge.name = format!("{}: {NO_ACCESS}", battery_of(charge.part));
     charge
 }

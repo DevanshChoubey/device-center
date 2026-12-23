@@ -2,7 +2,10 @@
 //!
 //! [`InputDevices`] runs one background thread that finds the listed ones and asks each for its battery from
 //! time to time. A device is open only while it is asked. Nothing is ever changed, and what is typed or moved
-//! is never read. Linux only for now: elsewhere [`InputDevices::start`] says that it is not supported.
+//! is never read. Linux and macOS for now: elsewhere [`InputDevices::start`] says that it is not supported.
+//!
+//! macOS wants the "Input Monitoring" permission before a program may open anything that is also a mouse or a
+//! keyboard. Such a device is [`InputState::NoAccess`] until it is there. Only [`ask_for_access`] makes macOS ask.
 //!
 //! Which models: `docs/input-id-audit.md`.
 
@@ -41,10 +44,53 @@ const SLICE: Duration = Duration::from_millis(100);
 const REQUESTS: usize = 16;
 
 /// What to do when the system does not let this user open a device.
+#[cfg(target_os = "macos")]
+pub const NO_ACCESS: &str = "macOS needs the Input Monitoring permission before an app may open this device, even \
+                             only to read its battery. The permission would also let an app read what you type. \
+                             Device Center never does that, and it does not ask for the permission by itself. \
+                             If you want to allow it, open System Settings, Privacy & Security, Input Monitoring, \
+                             add Device Center (for dcx: your terminal app), then quit it and open it again";
+
+/// What to do when the system does not let this user open a device.
+#[cfg(not(target_os = "macos"))]
 pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device for its battery. \
                              Unplug it or its receiver and plug it in again. If that does not \
                              help, install the rule file that comes with Device Center, \
                              60-device-center-input.rules. The Flatpak version cannot do this";
+
+/// [`NO_ACCESS`] in a few words, after "battery level".
+pub const NO_ACCESS_SHORT: &str = if cfg!(target_os = "macos") {
+    "needs permission"
+} else {
+    "could not be read"
+};
+
+/// Makes macOS ask the person for the "Input Monitoring" permission. Answered with whether it is there, once they
+/// answered; if they refused it before, macOS asks nothing and the answer is no. macOS may want the program to be
+/// opened again before the permission counts.
+///
+/// Call it only for a click of the person on something that says what the permission allows ([`NO_ACCESS`]). Nothing
+/// else in this crate makes macOS ask.
+///
+/// The answer is [`ApiError::NotSupported`] on every other system.
+#[must_use]
+pub fn ask_for_access(repaint: Repaint) -> Ticket<bool> {
+    let (ticket, done) = Ticket::pending(repaint);
+    // Dropping `done` answers too, when the thread cannot start.
+    let started = std::thread::Builder::new()
+        .name("input-permission".to_owned())
+        .spawn(move || {
+            done.complete(dc_transport::input::ask_for_access().map_err(|_| {
+                ApiError::NotSupported {
+                    reason: "only macOS has a permission for mice and keyboards",
+                }
+            }));
+        });
+    if let Err(error) = started {
+        tracing::warn!(%error, "the permission could not be asked for");
+    }
+    ticket
+}
 
 /// Until the service talks with devices about their settings.
 const NO_SETTINGS: ApiError = ApiError::NotSupported {
@@ -265,7 +311,7 @@ impl std::fmt::Debug for InputDevices {
 
 fn system() -> Result<Box<dyn InputBus>, ApiError> {
     system_input().map_err(|_| ApiError::NotSupported {
-        reason: "the batteries of mice and keyboards on USB are only read on Linux for now",
+        reason: "the batteries of mice and keyboards on USB are only read on Linux and macOS for now",
     })
 }
 
@@ -274,7 +320,7 @@ impl InputDevices {
     /// `repaint` is called on every change.
     ///
     /// # Errors
-    /// [`ApiError::NotSupported`] on Windows and macOS, [`ApiError::Startup`] when the thread cannot start.
+    /// [`ApiError::NotSupported`] on Windows, [`ApiError::Startup`] when the thread cannot start.
     pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
         Self::on(system()?, key, clock, repaint, true)
     }

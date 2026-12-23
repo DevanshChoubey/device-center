@@ -59,9 +59,9 @@ terminal. Controls for a newly paired device are the ones listed under [Status](
 
 ## Mice and keyboards on USB
 
-On Linux, device-center reads the battery (nothing else) of the mice and keyboards listed in
+On Linux and macOS, device-center reads the battery (nothing else) of the mice and keyboards listed in
 [docs/input-id-audit.md](docs/input-id-audit.md), on their own USB receiver or cable: Razer mice and
-keyboards, and the wireless receivers of MonsGeek, Akko and related keyboards. It is not tested by us on real hardware. If Linux denies access, see
+keyboards, and the wireless receivers of MonsGeek, Akko and related keyboards. It is not tested by us on real hardware, and on macOS nobody has tried it yet. If the system denies access, see
 [docs/devices.md](docs/devices.md#when-access-is-denied).
 
 ## Principles

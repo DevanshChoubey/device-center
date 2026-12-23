@@ -599,3 +599,20 @@ fn a_headset_dongle_is_there_once() {
     rig.click(name);
     assert_eq!(rig.route(), Route::Device(id));
 }
+
+// Mice and keyboards on USB are read by this app, also where the system's own list is not.
+#[test]
+fn the_note_does_not_deny_a_usb_mouse_that_is_listed() {
+    let mut mouse = other(9, "Razer Basilisk V3 Pro", Kind::Mouse, pct(40));
+    let bold = |p: &dc_api::peripherals::Peripheral| {
+        let list = [p.clone()];
+        let page = batteries_page(&[], &list, SystemStatus::NotOnThisSystem, true, &now());
+        page.note.unwrap().bold
+    };
+    assert_eq!(bold(&mouse), "Only headphones and earbuds are listed.");
+    mouse.source = dc_api::peripherals::Source::InputDevice;
+    assert_eq!(
+        bold(&mouse),
+        "Only headphones, earbuds and some mice and keyboards on USB are listed."
+    );
+}
