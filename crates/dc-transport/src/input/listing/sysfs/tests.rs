@@ -36,7 +36,8 @@ const RAW: &[u8] = &[
 
 struct Tree {
     dir: tempfile::TempDir,
-    made: usize,
+    /// The numbers the kernel gives.
+    numbers: std::ops::RangeFrom<u32>,
 }
 
 impl Tree {
@@ -45,7 +46,11 @@ impl Tree {
         for class in ["input", "hidraw"] {
             fs::create_dir_all(dir.path().join("class").join(class)).unwrap();
         }
-        Self { dir, made: 0 }
+        Self { dir, numbers: 1.. }
+    }
+
+    fn next(&mut self) -> u32 {
+        self.numbers.next().unwrap()
     }
 
     fn write(&self, file: &str, text: impl AsRef<[u8]>) {
@@ -76,15 +81,15 @@ impl Tree {
 
     /// A HID device below `parent`, with a node; the path to it.
     fn hid(&mut self, parent: &str, id: &str, more: &str, descriptor: &[u8]) -> String {
-        self.made += 1;
-        let path = format!("{parent}/{id}.{:04X}", self.made);
+        let made = self.next();
+        let path = format!("{parent}/{id}.{made:04X}");
         let mut numbers = id.split(':');
         let mut next = || numbers.next().unwrap();
         let (bus, vendor, product) = (next(), next(), next());
         let uevent = format!("DRIVER=x\nHID_ID={bus}:0000{vendor}:0000{product}\n{more}\n");
         self.write(&format!("{path}/uevent"), uevent);
         self.write(&format!("{path}/report_descriptor"), descriptor);
-        let class = format!("class/hidraw/hidraw{}", self.made);
+        let class = format!("class/hidraw/hidraw{made}");
         let class = self.dir.path().join(class);
         fs::create_dir_all(&class).unwrap();
         symlink(
@@ -97,8 +102,7 @@ impl Tree {
 
     /// An input device below `parent`.
     fn input(&mut self, parent: &str, caps: Caps) {
-        self.made += 1;
-        let name = format!("input{}", self.made);
+        let name = format!("input{}", self.next());
         let path = format!("{parent}/input/{name}");
         for (file, value) in ["ev", "key", "rel", "led"].iter().zip(caps) {
             self.write(&format!("{path}/capabilities/{file}"), format!("{value}\n"));

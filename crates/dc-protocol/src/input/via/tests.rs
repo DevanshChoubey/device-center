@@ -9,7 +9,7 @@ use crate::headsets::descriptor::parse;
 use crate::input::settings::{self, Dialog, Settings};
 use crate::input::{ask, guard, recognise as model_of};
 
-/// The descriptor the firmware has (derived-doc: qmk/qmk_firmware 8994cbeb,
+/// The descriptor the firmware has (derived-upstream: `qmk/qmk_firmware` 8994cbeb,
 /// `tmk_core/protocol/usb_descriptor.c` L458-L478).
 const RAW_HID: &[u8] = &[
     0x06, 0x60, 0xFF, 0x09, 0x61, 0xA1, 0x01, 0x09, 0x62, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x95, 0x20,
@@ -265,12 +265,12 @@ proptest! {
     ) {
         let mut dialog = Read::new();
         let mut answers = answers.iter().cycle();
-        let mut exchanges = 0;
-        while dialog.next().is_some() {
-            exchanges += 1;
-            prop_assert!(exchanges < 100);
-            dialog.answer(answers.next().unwrap());
+        for _ in 0..100 {
+            if dialog.next().is_some() {
+                dialog.answer(answers.next().unwrap());
+            }
         }
+        prop_assert_eq!(dialog.next(), None);
         let _ = dialog.settings();
     }
 

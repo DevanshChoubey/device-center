@@ -98,7 +98,7 @@ pub enum InputList {
 /// A device of the system's list, with ids in place of what they are made from.
 #[derive(Clone, PartialEq, Eq)]
 struct Device {
-    device: ConnectedInput,
+    entry: ConnectedInput,
     receiver: Option<DeviceId>,
     family: Option<Family>,
     batteries: Vec<SystemEntryIds>,
@@ -111,7 +111,7 @@ impl Device {
             receiver: listed.receiver.map(|r| plugged_id(key, &r)),
             family: listed.model.map(|m| m.family),
             batteries: batteries.map(|e| system_entry_ids(key, e)).collect(),
-            device: ConnectedInput {
+            entry: ConnectedInput {
                 id: plugged_id(key, &listed.identity),
                 name: listed.name,
                 kind: kind_of(listed.kind),
@@ -129,19 +129,19 @@ impl Device {
             return false;
         }
         match self.receiver {
-            None => input.plugged == self.device.id,
+            None => input.plugged == self.entry.id,
             // The receiver does not tell both lists which is which, so the name does.
             Some(receiver) => {
-                let entry = &input.peripheral;
+                let theirs = &input.peripheral;
                 input.plugged == receiver
-                    && entry.kind == self.device.kind
-                    && one_name(entry.name.as_deref(), self.device.name.as_deref())
+                    && theirs.kind == self.entry.kind
+                    && one_name(theirs.name.as_deref(), self.entry.name.as_deref())
             }
         }
     }
 
     fn joined(&self, inputs: &[InputSnapshot], system: &[Peripheral]) -> ConnectedInput {
-        let mut device = self.device.clone();
+        let mut device = self.entry.clone();
         let ours: Vec<&InputSnapshot> = inputs.iter().filter(|i| self.is(i)).collect();
         device.control = match self.family {
             _ if ours.iter().any(|i| i.state == InputState::NoAccess) => {

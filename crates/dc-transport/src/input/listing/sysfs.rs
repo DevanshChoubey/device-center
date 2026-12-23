@@ -102,6 +102,10 @@ impl Bits {
 }
 
 /// What an input device can do.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, each from its own bits of the kernel"
+)]
 #[derive(Debug, Clone, Copy, Default)]
 struct Can {
     point: bool,
