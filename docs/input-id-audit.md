@@ -238,7 +238,8 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 
 | Ask | Change | Setting | Arguments | Limits sent | Seen on a Basilisk V3 Pro |
 |---|---|---|---|---|---|
-| 05:84 | never | used profile | answer: number 1 to 5 | | S, F, U |
+| 05:84 | 05:04 | profile in use | the answer and the change: number 1 to 5 | one of the list below | S, F; U read it |
+| 05:81 | never | profiles it has | answer: the most there can be, then the number of each | | S, F, H |
 | 04:85 | 04:05 | resolution now | profile, X, Y (2 bytes each, high first), 0, 0 | 100 to the model's highest | H, U, S |
 | 04:86 | 04:06 | DPI stages | profile, active number, count, then per stage: number, X, Y, 0, 0 | 1 to 5 stages | H, U, F |
 | 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
@@ -275,8 +276,41 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 ### Profiles
 
 Resolution, stages, wheel and lights are kept once per profile. A change of a profile the mouse does not use is
-accepted and has no effect (F L130). So 05:84 is asked first, also right before a change. Only profile 1 is written,
-and only when it is the used one. On another profile the settings are shown and cannot be changed.
+accepted and has no effect (F L130). So 05:84 is asked first, also right before a change and after it. Written is only the
+profile in use, only if it is still the one whose settings were read before, and only if it is profile 1 or in this table:
+
+| Setting, in profiles 2 to 5 | Basilisk V3 Pro (00AA, 00AB) | Basilisk V3 (0099) | Basilisk V3 Pro 35K (00CC, 00CD) |
+|---|---|---|---|
+| 05:04, choosing the profile | S L643-L656 (1 and 3), F L132 (5 and 1); both saw the mouse follow | A L144; S names it for this model | Z section 8; C |
+| 04:05 resolution | S `PARITY.md` (profile 5, kept after a reconnect); F `session2_rsp.txt` L25 (profile 3) | A L72, L137; G L80 | Z section 9; C |
+| 04:06 stages | S, the same; H PHASE3 L127-L131 (profile 2); F L26-L27 | A, the same; G L85 | Z, the same; C |
+| 0F:04 brightness | S, the same; F L29 | A, the same; G L236 | Z section 12; C |
+| 0F:02 effect | S L588-L596 (profile 2, seen after choosing it); H, its web app copies it to a new profile and reads it back | A, the same; G L221 | Z section 12; C |
+| 02:14, 02:16 wheel, acceleration | F L28-L30, L45-L47 and more (profiles 3, 4, 5); S `USB_PROFILE_CRUD_SPEC.md` L410-L413 | A, the same; G L54, L60 | **no**: Z says that they are the same for all profiles, C writes them per profile |
+| 02:17 smart reel | H, copied and read back; F (profiles 3, 4, 5); S, the same | A, the same; G L65 | **no**, the same |
+
+A, H, S, Z, C and F are from real mice; G has its layout from captures of a real one. F's replies are of the maker's app.
+
+- **Everything else stays as it was:** in another profile than 1 these settings are shown and cannot be changed, with the way out as
+  the reason. Polling rate and sleep time are not kept per profile on these mice (S, A; Z says otherwise of the polling
+  rate with 00:0E on the 35K, which we do not send there).
+- **Length of 05:04.** S, Z, C and A announce 1 byte, F 2 with a 0 behind the number. The bytes are the same but for the length. 1 is sent:
+  it was seen to work on all three models, and Z says that lengths are strict.
+- **Length of 05:81.** S and A 0, F 2, H 6, C 16, Z 80; each got the list. 6 is sent to the V3 and V3 Pro, 16 to the 35K, where Z says
+  that a short one is refused.
+- **Only profiles of the list are offered.** S got status 3 for the others. A list with a number twice, or without the profile in
+  use, is not understood, and then nothing is offered.
+- **Five stages.** A V3 Pro refused fewer than five in profiles 2 to 5 (S `USB_PROFILE_CRUD_SPEC.md` L218-L228). There only
+  tables of five are sent.
+- **Read back.** A change of resolution, stages or lights in profiles 2 to 5 is asked for twice: as it is stored, and as the mouse does it now.
+  Both must be the new value.
+- **05:04 was on the list of commands that are never sent**, because the owner has a button for it. It moved when the owner asked
+  for it. 05:02, 05:03, 05:08 and 05:0B stay there.
+- **Light under the mouse:** 1 white, 2 red, 3 green, 4 blue, 5 cyan (F L129, G `docs/cmd_profile-en.md`).
+- **Other models that say which profile they use:** a Naga V2 Pro was told to use another one (Bmwascher/razer-naga-companion
+  7e7f69d8, `RazerProtocol.cs`), one source. A Naga V3 Pro refused, because it had only one (S). A Basilisk V3 35K (00CB): S says
+  that the way to choose is not settled. Cobra Pro, Basilisk V4, Naga Pro and Trinity, Mamba Wireless, Phantom Green Edition:
+  nobody. Nothing changes for them.
 
 Profile 0 stands for what the mouse does now (S, H PHASE3, Z). On the Basilisk V3 Pro and the 35K resolution, stages and
 lights are read from there, so a change counts only when it took effect. The scroll wheel is asked from the used profile

@@ -143,6 +143,26 @@ pub static SENT: &[Sent] = &[
         ],
     },
     Sent {
+        command: settings::PROFILES,
+        name: "list of profiles",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L658-L675")),
+            seen(profiler!("basilisk-v3-pro-protocol.md#L133")),
+        ],
+    },
+    Sent {
+        command: settings::SET_PROFILE,
+        name: "use another profile",
+        purpose: Purpose::Change {
+            read_back: settings::PROFILE,
+        },
+        proofs: [
+            seen(opensnek!("USB_PROTOCOL.md#L643-L656")),
+            seen(profiler!("basilisk-v3-pro-protocol.md#L132")),
+        ],
+    },
+    Sent {
         command: settings::DPI,
         name: "resolution",
         purpose: Purpose::Ask,
@@ -415,7 +435,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x0046, "pairing mode", "the device can lose its receiver"),
     never(0x0502, "new profile", "it disturbs what the profile holds"),
     never(0x0503, "delete profile", "it removes what the owner stored"),
-    never(0x0504, "use profile", "the owner chooses it with the button under the mouse"),
     never(0x0508, "profile name", "a partly written one damages the profile"),
     never(0x050B, "profile reset", "it erases what the owner stored"),
     never(0x0603, "delete macro", "it erases what the owner stored"),

@@ -63,7 +63,7 @@ pub fn change(
         return None;
     }
     match model.family {
-        Family::Razer => razer::dialog::change(model, setting),
+        Family::Razer => razer::dialog::change(model, known, setting),
         Family::RongYuan => rongyuan::settings::change(model, slot, setting),
         Family::Logitech => logitech::dialog::change(model, slot, setting),
         Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
