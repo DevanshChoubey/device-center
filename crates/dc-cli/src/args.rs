@@ -18,6 +18,7 @@ use crate::args_soundcore::SoundcoreChange;
 use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::headset::HeadsetCommand;
+use crate::input::InputCommand;
 use crate::oppo::OppoChange;
 use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -43,7 +44,7 @@ pub(crate) struct Cli {
     /// Addresses and names are never logged; raw frames only with `--trace-frames`.
     #[arg(long, global = true, value_enum, value_name = "LEVEL")]
     pub(crate) log: Option<LogLevel>,
-    /// Print JSON (`list`, `status`, `watch` and `batteries` only). The format is in docs/json.md.
+    /// Print JSON (`list`, `status`, `watch`, `batteries` and `input` only). The format is in docs/json.md.
     #[arg(long, global = true)]
     pub(crate) json: bool,
     #[command(subcommand)]
@@ -133,6 +134,12 @@ pub(crate) enum Command {
     Headset {
         #[command(subcommand)]
         command: HeadsetCommand,
+    },
+    /// The settings of mice and keyboards on USB, by their receiver or cable, on Linux: DPI, polling rate, sleep,
+    /// lights and others, as far as the model has them.
+    Input {
+        #[command(subcommand)]
+        command: InputCommand,
     },
     /// Sound correction for the headphones from an AutoEq-style profile, done by this computer
     /// (Linux).

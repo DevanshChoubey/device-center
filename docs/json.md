@@ -11,6 +11,8 @@ go to stderr, and the exit codes are the same as without it.
 `dcx batteries` prints the batteries of every wireless device ([below](#batteries)); with `--watch --json`, the
 same object on one line, now and after every change.
 
+`dcx input` prints mice and keyboards on USB with their settings ([below](#settings-of-mice-and-keyboards)).
+
 `format` changes when something that exists is renamed, removed or changes meaning. New readings, words and
 fields can appear without it, so ignore what you do not know.
 
@@ -103,7 +105,7 @@ printed again.
 ### Mice and keyboards on USB
 
 `source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. Linux only for now.
-Nothing is changed on it. One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
+Asking for the battery changes nothing on it; for its settings see [below](#settings-of-mice-and-keyboards). One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
 as `MonsGeek or Akko keyboard`.
 
 | What it is | `link` | the battery's `reading` |
@@ -206,6 +208,64 @@ lines):
     }
   ],
   "system": { "state": "listed" }
+}
+```
+
+## Settings of mice and keyboards
+
+`dcx input` reads and changes the settings of a mouse or keyboard on USB (`docs/input-id-audit.md`). Linux only for now.
+
+- `dcx input list --json` prints `{"format": 1, "devices": [...]}`, without settings.
+- `dcx input status <device> --json` prints `{"format": 1, "device": {...}}`.
+- `dcx input set <device> <setting> <value> --json` prints `{"format": 1, "outcome": "confirmed", "device": {...}}`.
+  `outcome` is `confirmed` only when the device was asked again and gave exactly the value that was asked for, else
+  `not-confirmed`. When nothing was sent, nothing is printed but the reason on stderr.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Done. For `set`: confirmed |
+| 1 | It failed: the device is asleep or unplugged, may not be opened, gave no answer, has no known settings, or the setting is read only |
+| 2 | The command is wrong: no such device or setting, or a value the device does not take. stderr says which it takes |
+| 3 | The device did not confirm the change |
+
+`status` prints what is known also when it fails with 1. `settings` is then left out.
+
+A device has the fields of an entry of [`dcx batteries`](#batteries), and:
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `on`, `off` (asleep, off or out of reach), `no-answer`, `no-access` (the system does not let this user open it), `unplugged`, `failed` or `not-read-yet` |
+| `by` | `cable` or `receiver` |
+| `settings` | The settings it has, in the order they are shown. Left out by `list`, and when they could not be read |
+
+Each of the `settings` has:
+
+| Field | Meaning |
+| --- | --- |
+| `setting` | Its name, as `dcx input set` takes it |
+| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys` or `sides` |
+| `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
+| `takes` | The values it takes |
+| `read_only` | Why it cannot be changed. Left out when it can |
+
+| `setting` | `value` | `takes` |
+| --- | --- | --- |
+| `dpi` | `x`, `y` | `min`, `max`, `step`, `stages` (1) |
+| `dpi-stages` | `stages`, a list of `x`, `y`, and `active`, the one in use, from 1 | `min`, `max`, `step`, `stages` (the most it can have) |
+| `polling-rate` | Hz | `one_of`, or `min`, `max` and `step` |
+| `sleep-after` | Seconds; 0 is never | the same |
+| `debounce` | Milliseconds | the same |
+| `profile` | Its number, from 1 | the same |
+| `brightness` | Percent | the same |
+| `wheel` | `steps` or `free` | `one_of` |
+| `wheel-acceleration`, `smart-reel` | `true` or `false` | `one_of` |
+| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, and `speeds`, the highest speed (0: it cannot be chosen) |
+
+```json
+{
+  "setting": "polling-rate",
+  "reading": { "state": "read", "at_ms": 1797900030000, "value": 500, "change": { "state": "not-confirmed", "requested": 1000 } },
+  "takes": { "one_of": [125, 500, 1000] }
 }
 ```
 

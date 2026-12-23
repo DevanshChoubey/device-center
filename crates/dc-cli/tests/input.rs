@@ -1,0 +1,280 @@
+//! `dcx input` on recordings, run as a process.
+//!
+//! The settings are made up: the recording's first line says so, its answers about settings are synthetic, and
+//! what is sent stands for the real questions. Only the battery exchange is Razer's (derived-doc,
+//! whisperers26/BatteryInfo a79bf2d).
+#![cfg(feature = "replay")]
+#![allow(
+    clippy::unwrap_used,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use std::fmt::Write as _;
+use std::process::{Command, Output, Stdio};
+
+use dc_api::input_devices::{
+    Colour, Dpi, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
+};
+use dc_core::ReadError;
+
+const NAME: &str = "Razer Basilisk V3 Pro";
+const ASK: &str = "out 00 1f 00 00 00 02 07 80 00*80 85 00\n";
+const ASLEEP: &str = "in 04 1f 00 00 00 02 07 80 00*80 85 00\n";
+const START: &str = "made-up settings
+device 1532 00ab
+out 00 1f 00 00 00 02 07 80 00*80 85 00
+in 02 1f 00 00 00 02 07 80 00 d9 00*78 5c 00
+out 00 1f 00 00 00 02 07 84 00*80 81 00
+in 02 1f 00 00 00 02 07 84 00 01 00*78 80 00
+";
+
+fn dcx(recording: &str, args: &[&str]) -> (i32, String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mouse.txt");
+    std::fs::write(&path, recording).unwrap();
+    let Output {
+        status,
+        stdout,
+        stderr,
+    } = Command::new(env!("CARGO_BIN_EXE_dcx"))
+        .env("XDG_DATA_HOME", dir.path().join("data"))
+        .env("HOME", dir.path())
+        .env("APPDATA", dir.path().join("data"))
+        .env("TZ", "UTC")
+        .arg("--replay")
+        .arg(&path)
+        .arg("input")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    (
+        status.code().unwrap(),
+        String::from_utf8(stdout).unwrap(),
+        String::from_utf8(stderr).unwrap(),
+    )
+}
+
+type Value = (InputField, Result<InputSetting, ReadError>);
+
+fn answer(values: &[Value]) -> String {
+    let offer = |field, limits| Offer {
+        field,
+        limits,
+        read_only: None,
+    };
+    let mut debounce = offer(InputField::Debounce, Limits::Choices(vec![5]));
+    debounce.read_only = Some("its sources disagree".to_owned());
+    let offers = [
+        offer(
+            InputField::Dpi,
+            Limits::Dpi {
+                min: 100,
+                max: 30_000,
+                step: 50,
+                stages: 1,
+            },
+        ),
+        offer(
+            InputField::PollingRate,
+            Limits::Choices(vec![125, 500, 1000]),
+        ),
+        offer(
+            InputField::SleepAfter,
+            Limits::Range {
+                min: 60,
+                max: 900,
+                step: 60,
+            },
+        ),
+        debounce,
+        offer(InputField::Profile, Limits::Choices(vec![0, 1, 2])),
+        offer(
+            InputField::Light(LightZone::Logo),
+            Limits::Light {
+                effects: vec![LightEffect::Off, LightEffect::Static],
+                speeds: 0,
+            },
+        ),
+    ];
+    let mut line = "in".to_owned();
+    for byte in serde_json::to_vec(&(offers, values)).unwrap() {
+        write!(line, " {byte:02x}").unwrap();
+    }
+    line + "\n"
+}
+
+fn is(setting: InputSetting) -> Value {
+    (setting.field(), Ok(setting))
+}
+
+fn reads() -> String {
+    let light = Light {
+        effect: LightEffect::Static,
+        colour: Some(Colour {
+            r: 255,
+            g: 128,
+            b: 0,
+        }),
+        speed: None,
+    };
+    let values = [
+        is(InputSetting::Dpi(Dpi { x: 1600, y: 800 })),
+        is(InputSetting::PollingRate(500)),
+        is(InputSetting::SleepAfter(300)),
+        is(InputSetting::Debounce(5)),
+        (InputField::Profile, Err(ReadError::NoReply)),
+        is(InputSetting::Light(LightZone::Logo, light)),
+    ];
+    format!("{ASK}{}", answer(&values))
+}
+
+fn json(text: &str) -> serde_json::Value {
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn list_asks_for_no_settings() {
+    // The recording has nothing after the battery, so any other question would fail.
+    let (code, out, _) = dcx(START, &["list"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains(NAME) && out.contains("  on  85%, charging  read "),
+        "{out}"
+    );
+    let (code, out, _) = dcx(START, &["list", "--json"]);
+    assert_eq!(code, 0);
+    let device = &json(&out)["devices"][0];
+    assert_eq!(
+        (&device["state"], &device["by"]),
+        (&"on".into(), &"receiver".into())
+    );
+    assert_eq!(device["parts"][0]["reading"]["value"]["percent"], 85);
+    assert!(device.get("settings").is_none());
+}
+
+#[test]
+fn status_shows_every_setting_and_what_it_takes() {
+    let recording = format!("{START}{}", reads());
+    let (code, out, err) = dcx(&recording, &["status", NAME]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    for text in [
+        "1600x800  read ",
+        "100 to 30000, in steps of 50",
+        "500 Hz  read ",
+        "125 Hz, 500 Hz, 1000 Hz",
+        "5 minutes  read ",
+        "1 minute to 15 minutes, in steps of 1 minute",
+        "5 ms  read ",
+        "read only: its sources disagree",
+        "—  the device did not reply",
+        "1, 2, 3",
+        "static, ff8000  read ",
+        "off, static",
+    ] {
+        assert!(out.contains(text), "{text}: {out}");
+    }
+    let (code, out, _) = dcx(&recording, &["status", NAME, "--json"]);
+    assert_eq!(code, 0);
+    let settings = &json(&out)["device"]["settings"];
+    assert_eq!(settings[0]["reading"]["value"]["y"], 800);
+    assert_eq!(settings[4]["reading"]["error"], "no-reply");
+    assert_eq!(settings[5]["zone"], "logo");
+    assert_eq!(settings[5]["reading"]["value"]["colour"], "#ff8000");
+}
+
+#[test]
+fn set_waits_for_the_device() {
+    let set = |says: u16, args: &[&str]| {
+        let back = answer(&[is(InputSetting::PollingRate(says))]);
+        let recording = format!("{START}{}{ASK}{ASK}{back}", reads());
+        dcx(
+            &recording,
+            &[&["set", NAME, "polling-rate", "1000"], args].concat(),
+        )
+    };
+    let (code, out, err) = set(1000, &[]);
+    assert_eq!((code, out.as_str(), err.as_str()), (0, "Confirmed\n", ""));
+    let (code, out, _) = set(500, &[]);
+    assert_eq!(code, 3);
+    assert!(
+        out.starts_with("Not confirmed by the device. Polling rate")
+            && out.contains("500 Hz (change to 1000 Hz not confirmed)"),
+        "{out}"
+    );
+    let (code, out, _) = set(1000, &["--json"]);
+    assert_eq!((code, &json(&out)["outcome"]), (0, &"confirmed".into()));
+    let (code, out, _) = set(500, &["--json"]);
+    assert_eq!((code, &json(&out)["outcome"]), (3, &"not-confirmed".into()));
+}
+
+#[test]
+fn what_the_device_does_not_take_is_answered_with_what_it_takes() {
+    // Nothing is in the recording after the settings, so a change would fail.
+    let recording = format!("{START}{}", reads());
+    for (args, code, says) in [
+        (
+            &["polling-rate", "250"][..],
+            2,
+            "It takes 125 Hz, 500 Hz, 1000 Hz.",
+        ),
+        (
+            &["dpi", "1601"],
+            2,
+            "not a DPI this device takes. It takes 100 to 30000",
+        ),
+        (
+            &["sleep-after", "never"],
+            2,
+            "It takes 1 minute to 15 minutes",
+        ),
+        (&["profile", "4"], 2, "It takes 1, 2, 3."),
+        (&["profile", "0"], 2, "The first profile is 1."),
+        (&["light", "wave"], 2, "It takes off, static."),
+        (
+            &["smart-reel", "on"],
+            2,
+            "This device has:\n  dpi: 100 to 30000",
+        ),
+        (
+            &["brightness", "50"],
+            2,
+            "\n  light --zone logo: off, static",
+        ),
+        (&[], 2, "Give a setting. This device has:\n  dpi: "),
+        (&["debounce", "5"], 1, "Its sources disagree."),
+        (&["dpi", "fast"], 2, "give a number such as 1600"),
+    ] {
+        let (got, out, err) = dcx(&recording, &[&["set", NAME], args].concat());
+        assert_eq!((got, out.as_str()), (code, ""), "{args:?}: {err}");
+        assert!(err.contains(says), "{args:?}: {err}");
+    }
+    let (code, _, err) = dcx(START, &["status", "Other"]);
+    assert_eq!(code, 2);
+    assert!(err.starts_with("No mouse or keyboard matches"), "{err}");
+}
+
+#[test]
+fn a_device_that_cannot_be_asked_says_why() {
+    let asleep = format!("{ASK}{ASLEEP}").repeat(4);
+    let recording = format!("device 1532 00ab\n{asleep}");
+    let (code, out, err) = dcx(&recording, &["status", NAME]);
+    assert_eq!(code, 1);
+    assert!(out.contains("asleep, off or out of reach"), "{out}");
+    assert!(!out.contains('%'), "{out}");
+    assert_eq!(err, "The device is asleep, switched off or unplugged.\n");
+    for args in [
+        &["list"][..],
+        &["status", NAME],
+        &["set", NAME, "dpi", "800"],
+    ] {
+        let (code, _, err) = dcx("device 1532 00ab\ndenied\n", args);
+        assert_eq!(code, 1);
+        assert!(err.contains("60-device-center-input.rules"), "{err}");
+    }
+    let (code, _, err) = dcx("hello\n", &["list"]);
+    assert_eq!(
+        (code, err.as_str()),
+        (2, "This is not a recording of a mouse or keyboard.\n")
+    );
+}

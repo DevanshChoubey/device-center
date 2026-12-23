@@ -1,0 +1,209 @@
+//! Mice and keyboards on USB, as text.
+
+use std::fmt::Write as _;
+
+use dc_api::input_devices::{
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, Light, Limits, Offer, effect_word,
+    wheel_word, zone_word,
+};
+use dc_api::peripherals::{Charge, Level, PeripheralBattery};
+
+use crate::render;
+
+/// One line about a device.
+pub(crate) fn line(s: &InputSnapshot) -> String {
+    format!(
+        "{}  {}  {}  {}",
+        s.peripheral.id.short(),
+        s.peripheral.name.as_deref().unwrap_or("Mouse or keyboard"),
+        state(s),
+        battery(s)
+    )
+}
+
+const fn state(s: &InputSnapshot) -> &'static str {
+    match &s.state {
+        InputState::NotReadYet => "not read yet",
+        InputState::On => "on",
+        InputState::Off => "asleep, off or out of reach",
+        InputState::NoAnswer => "no answer (it may be asleep)",
+        InputState::NoAccess => "no access",
+        InputState::Unplugged => "unplugged",
+        InputState::Failed(_) => "failed",
+    }
+}
+
+fn battery(s: &InputSnapshot) -> String {
+    if s.state == InputState::NoAccess {
+        // The reason is long and is said once, on stderr.
+        return "—".to_owned();
+    }
+    s.battery().map_or_else(String::new, |b| {
+        render::reading(b, |PeripheralBattery { charge, charging }| {
+            let level = match charge {
+                Charge::Percent(p) => format!("{}%", p.get()),
+                Charge::Level(level) => word(*level).to_owned(),
+            };
+            match charging {
+                Some(true) => format!("{level}, charging"),
+                Some(false) | None => level,
+            }
+        })
+    })
+}
+
+const fn word(level: Level) -> &'static str {
+    match level {
+        Level::Critical => "critical",
+        Level::Low => "low",
+        Level::Normal => "normal",
+        Level::High => "high",
+        Level::Full => "full",
+    }
+}
+
+/// The line of one setting.
+pub(crate) fn setting_line(s: &InputSnapshot, offer: &Offer) -> String {
+    let reading = s
+        .settings
+        .as_ref()
+        .and_then(|all| all.values.get(&offer.field));
+    let text = reading.map_or_else(
+        || "—".to_owned(),
+        |r| render::reading(r, |w| render::write_state(w, value)),
+    );
+    render::value_line(&label(offer.field), &text)
+}
+
+fn label(field: InputField) -> String {
+    match field {
+        InputField::Dpi => "DPI".to_owned(),
+        InputField::DpiStages => "DPI stages".to_owned(),
+        InputField::PollingRate => "Polling rate".to_owned(),
+        InputField::SleepAfter => "Sleep after".to_owned(),
+        InputField::Debounce => "Debounce".to_owned(),
+        InputField::Wheel => "Wheel".to_owned(),
+        InputField::WheelAcceleration => "Wheel acceleration".to_owned(),
+        InputField::SmartReel => "Smart reel".to_owned(),
+        InputField::Profile => "Profile".to_owned(),
+        InputField::Light(zone) => format!("Light, {}", zone_word(zone)),
+        InputField::Brightness(zone) => format!("Brightness, {}", zone_word(zone)),
+    }
+}
+
+fn dpi(d: Dpi) -> String {
+    if d.x == d.y {
+        d.x.to_string()
+    } else {
+        format!("{}x{}", d.x, d.y)
+    }
+}
+
+/// A number of a setting, as people say it.
+fn number(field: InputField, v: u16) -> String {
+    match field {
+        InputField::PollingRate => format!("{v} Hz"),
+        InputField::SleepAfter => match (v, v.checked_rem(60)) {
+            (0, _) => "never".to_owned(),
+            (60, _) => "1 minute".to_owned(),
+            (_, Some(0)) => format!("{} minutes", v.checked_div(60).unwrap_or(v)),
+            (_, Some(_) | None) => format!("{v} seconds"),
+        },
+        InputField::Debounce => format!("{v} ms"),
+        InputField::Profile => v.saturating_add(1).to_string(),
+        InputField::Brightness(_) => format!("{v}%"),
+        InputField::Dpi
+        | InputField::DpiStages
+        | InputField::Wheel
+        | InputField::WheelAcceleration
+        | InputField::SmartReel
+        | InputField::Light(_) => v.to_string(),
+    }
+}
+
+fn value(setting: &InputSetting) -> String {
+    let field = setting.field();
+    let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
+    match setting {
+        InputSetting::Dpi(d) => dpi(*d),
+        InputSetting::DpiStages(s) => {
+            let all: Vec<String> = s.stages.iter().copied().map(dpi).collect();
+            let active = u16::from(s.active).saturating_add(1);
+            format!("{}, stage {active} in use", all.join(", "))
+        }
+        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) => number(field, *v),
+        InputSetting::Debounce(v) | InputSetting::Profile(v) | InputSetting::Brightness(_, v) => {
+            number(field, u16::from(*v))
+        }
+        InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
+        InputSetting::WheelAcceleration(on) | InputSetting::SmartReel(on) => on_off(*on),
+        InputSetting::Light(_, l) => light(*l),
+    }
+}
+
+fn light(l: Light) -> String {
+    let mut text = effect_word(l.effect).to_owned();
+    if let Some(c) = l.colour {
+        let _ = write!(text, ", {:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    }
+    if let Some(speed) = l.speed {
+        let _ = write!(text, ", speed {speed}");
+    }
+    text
+}
+
+/// The values an offer takes, or why it takes none.
+pub(crate) fn allowed(offer: &Offer) -> String {
+    if let Some(why) = &offer.read_only {
+        return format!("read only: {why}");
+    }
+    let shown = |v: u16| number(offer.field, v);
+    match &offer.limits {
+        Limits::Fixed if offer.field == InputField::Wheel => "steps or free".to_owned(),
+        Limits::Fixed => "on or off".to_owned(),
+        Limits::Choices(all) => all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join(", "),
+        Limits::Range { min, max, step } => {
+            let steps = steps(offer.field, *step);
+            format!("{} to {}{steps}", shown(*min), shown(*max))
+        }
+        Limits::Dpi {
+            min,
+            max,
+            step,
+            stages,
+        } => {
+            let steps = steps(offer.field, *step);
+            let several = match offer.field {
+                InputField::DpiStages => format!("1 to {stages} stages, each "),
+                InputField::Dpi
+                | InputField::PollingRate
+                | InputField::SleepAfter
+                | InputField::Debounce
+                | InputField::Wheel
+                | InputField::WheelAcceleration
+                | InputField::SmartReel
+                | InputField::Profile
+                | InputField::Light(_)
+                | InputField::Brightness(_) => String::new(),
+            };
+            format!("{several}{min} to {max}{steps}")
+        }
+        Limits::Light { effects, speeds } => {
+            let effects: Vec<&str> = effects.iter().map(|e| effect_word(*e)).collect();
+            let effects = effects.join(", ");
+            match speeds {
+                0 => effects,
+                speeds => format!("{effects}; speed 0 to {speeds}"),
+            }
+        }
+    }
+}
+
+fn steps(field: InputField, step: u16) -> String {
+    match step {
+        1 => String::new(),
+        // A distance between numbers, not a profile's number.
+        step if field == InputField::Profile => format!(", in steps of {step}"),
+        step => format!(", in steps of {}", number(field, step)),
+    }
+}
