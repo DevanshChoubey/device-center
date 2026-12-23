@@ -63,6 +63,11 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         let now = Now { at, tz };
         nav::nav(core.devices(), &now)
             .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
+            .with_inputs(
+                &core.input_devices.each(),
+                |id| core.input_devices.read_ended(id),
+                &now,
+            )
             .with_find_notes(|id| core.find_note(id))
             .with_low(core.batteries_page().low)
     };
@@ -143,6 +148,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         }
         Some(Intent::WriteHeadset(id, setting)) => {
             core.headsets.request(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::WriteInput(id, setting)) => {
+            core.input_devices.request(id, setting);
             ui.ctx().request_repaint();
             None
         }
@@ -264,6 +274,13 @@ fn back_of(route: Route) -> Route {
 fn leave_a_device_that_is_gone(core: &mut AppCore) {
     let id = match *core.route() {
         Route::Device(id) if core.headsets.get(id).is_some() => return,
+        // Its cable was put in or pulled out: the page follows the device to its other way.
+        Route::Device(id) if let Some(now) = core.input_devices.stand_in(id) => {
+            if now != id {
+                core.go(Route::Device(now));
+            }
+            return;
+        }
         Route::Device(id) | Route::Sub(id, _) => id,
         Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => return,
     };
@@ -527,6 +544,9 @@ fn screen(
         // window Home); nothing is drawn rather than a guess.
         Route::Device(id) if let Some(headset) = core.headsets.get(id) => {
             headset::show(ui, core, headset, svgs, pal)
+        }
+        Route::Device(id) if let Some(input) = core.input_devices.get(id) => {
+            super::input::show(ui, core, input, svgs, pal)
         }
         Route::Device(id) => device(core, id).and_then(|d| {
             if is_galaxy(d) {

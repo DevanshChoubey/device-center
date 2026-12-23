@@ -2,6 +2,7 @@
 //! devices (design/mock/index.html:583-602).
 
 use dc_api::headsets::HeadsetSnapshot;
+use dc_api::input_devices::InputSnapshot;
 use dc_api::{DeviceSnapshot, Silence};
 use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
@@ -12,10 +13,12 @@ use super::device::{
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::headset::{self, Ask};
+use super::input::{self, ReadEnd};
 use super::labels::mode_label;
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
 use crate::link_requests::LinkRequest;
+use crate::paint::svg::Art;
 use crate::route::Route;
 use crate::theme::tokens::{OFF_TONE, ToneFamily, device_tone};
 
@@ -115,8 +118,8 @@ pub struct Alert {
 pub enum Via {
     /// Over Bluetooth.
     Bluetooth,
-    /// Over a USB dongle (gap G152): there is nothing to connect.
-    Dongle,
+    /// Over USB, by a dongle, receiver or cable: there is nothing to connect. With its drawing.
+    Usb(Art),
 }
 
 /// One device card.
@@ -158,7 +161,7 @@ impl Card {
     /// "Try again" after a connect that failed, and the Bluetooth settings after a connect this
     /// system refused (`cBtn`, New features, approved 2026-12-05).
     pub fn action(&self) -> Option<CardAction> {
-        if self.via == Via::Dongle || !self.standing.needs_the_user() {
+        if matches!(self.via, Via::Usb(_)) || !self.standing.needs_the_user() {
             return None;
         }
         match self.request {
@@ -304,6 +307,40 @@ impl HomeView {
                 self.not_connected.push(card);
             }
         }
+        self.with_rows(alerts)
+    }
+
+    /// The same page with the mice and keyboards on USB, each after the other devices of its group, and
+    /// counted. `read` says how the last reading of a device's settings ended.
+    #[must_use]
+    pub fn with_inputs<'a>(
+        mut self,
+        inputs: &[&InputSnapshot],
+        read: impl Fn(DeviceId) -> ReadEnd<'a>,
+        now: &Now,
+    ) -> Self {
+        if inputs.is_empty() {
+            return self;
+        }
+        let mut alerts = Vec::new();
+        let first = self
+            .connected
+            .len()
+            .saturating_add(self.not_connected.len());
+        for (position, s) in (first..).zip(inputs) {
+            alerts.extend(input::alerts(s, now));
+            let card = input::card(s, read(s.peripheral.id), position, now);
+            if card.standing.is_up() {
+                self.connected.push(card);
+            } else {
+                self.not_connected.push(card);
+            }
+        }
+        self.with_rows(alerts)
+    }
+
+    /// Puts in the "Needs attention" rows of devices outside Bluetooth, and counts every card again.
+    fn with_rows(mut self, alerts: Vec<Alert>) -> Self {
         // After the Bluetooth devices' rows, before the cases that do not report (the mock's order).
         let cases = |a: &&Alert| a.kind == AlertKind::PartNotReported;
         let last = self.alerts.iter().rev().take_while(cases).count();

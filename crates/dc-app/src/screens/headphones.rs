@@ -152,6 +152,8 @@ pub(super) struct Hero<'a> {
     pub(super) model: &'a str,
     pub(super) fresh: &'a FreshLine,
     pub(super) batteries: &'a [BatteryView],
+    /// A plain line in place of the batteries, for one that cannot be read.
+    pub(super) battery_line: Option<&'a str>,
     /// Which batteries are still being read.
     pub(super) loading: &'a [bool],
     pub(super) art: Art,
@@ -173,6 +175,7 @@ fn hero(
         model: &model_label(device),
         fresh: &fresh_line(&link_view(device), now, false),
         batteries: &battery_views(device),
+        battery_line: None,
         loading: &battery_loading(device, now),
         art: art_of(device),
         tone: hero_tone(core.devices(), device),
@@ -273,6 +276,33 @@ fn hero_text(ui: &mut Ui, hero: &Hero<'_>, svgs: &mut Svgs, pal: &Palette) {
     fresh(ui, hero.fresh, true, pal);
     ui.add_space(HERO_ROW_GAP);
     batteries_with(ui, hero.batteries, hero.loading, svgs, pal);
+    if let Some(line) = hero.battery_line {
+        battery_line(ui, line, svgs, pal);
+    }
+}
+
+/// `.in-battline` (design/mock/inputs.js): the battery's icon and why there is no number.
+fn battery_line(ui: &mut Ui, line: &str, svgs: &mut Svgs, pal: &Palette) {
+    const ICON: f32 = 16.0;
+    const GAP: f32 = 8.0;
+    let width = ui.available_width();
+    let text = galley(
+        ui,
+        line,
+        crate::theme::text::ROW_TITLE,
+        pal.text_2a,
+        width - ICON - GAP,
+    );
+    let height = text.size().y.max(ICON);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, line));
+    let icon = Rect::from_center_size(
+        pos2(rect.left() + ICON / 2.0, rect.center().y),
+        vec2(ICON, ICON),
+    );
+    crate::widgets::paint_icon(ui, svgs, Icon::Battery, pal.text_2a, icon);
+    let at = pos2(icon.right() + GAP, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, pal.text_2a);
 }
 
 /// The hero's background: the tone's 14% over the card, two radial glows and a border

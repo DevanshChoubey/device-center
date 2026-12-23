@@ -77,7 +77,7 @@ pub(super) fn draw(
 
 /// Draws one page of the kit for the device `id`, called `who.0` and in the tone `who.1`. Returns
 /// what a click sets.
-pub(super) fn draw_page<S: Copy>(
+pub(super) fn draw_page<S: Clone>(
     ui: &mut Ui,
     id: DeviceId,
     (name, tone): (String, Color32),
@@ -90,8 +90,21 @@ pub(super) fn draw_page<S: Copy>(
         .inner
 }
 
+/// Draws one row of the kit inside a group, for a page that has rows of its own too. Returns what a
+/// click sets.
+pub(super) fn draw_row<S: Clone>(
+    ui: &mut Ui,
+    (name, tone): (&str, Color32),
+    row: &Row<S>,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<S> {
+    let name = name.to_owned();
+    Draw { name, tone, pal }.row(ui, row, svgs)
+}
+
 impl Draw<'_> {
-    fn page<S: Copy>(&self, ui: &mut Ui, page: &Page<S>, svgs: &mut Svgs) -> Option<S> {
+    fn page<S: Clone>(&self, ui: &mut Ui, page: &Page<S>, svgs: &mut Svgs) -> Option<S> {
         // A line drawn in an earlier frame is not this frame's (test seam).
         #[cfg(feature = "test-seams")]
         {
@@ -139,7 +152,7 @@ impl Draw<'_> {
         }
     }
 
-    fn row<S: Copy>(&self, ui: &mut Ui, r: &Row<S>, svgs: &mut Svgs) -> Option<S> {
+    fn row<S: Clone>(&self, ui: &mut Ui, r: &Row<S>, svgs: &mut Svgs) -> Option<S> {
         match r {
             Row::ModeStrip(m) => self.strip(ui, m, svgs),
             Row::Choice(c) => self.choice(ui, c, svgs),
@@ -162,19 +175,19 @@ impl Draw<'_> {
         }
     }
 
-    fn strip<S: Copy>(&self, ui: &mut Ui, m: &ModeStrip<S>, svgs: &mut Svgs) -> Option<S> {
+    fn strip<S: Clone>(&self, ui: &mut Ui, m: &ModeStrip<S>, svgs: &mut Svgs) -> Option<S> {
         #[cfg(feature = "test-seams")]
         crate::testing::record_mode_status(ui.ctx(), &m.block.status);
         let write = match modes_kit(ui, &m.block, &self.name, self.tone, svgs, self.pal) {
             StripOutcome::Pick(index) => m.write(index),
-            StripOutcome::TryAgain => m.retry,
+            StripOutcome::TryAgain => m.retry.clone(),
             StripOutcome::None => None,
         };
         self.notes(ui, &m.notes);
         write
     }
 
-    fn choice<S: Copy>(&self, ui: &mut Ui, c: &Choice<S>, svgs: &mut Svgs) -> Option<S> {
+    fn choice<S: Clone>(&self, ui: &mut Ui, c: &Choice<S>, svgs: &mut Svgs) -> Option<S> {
         row(ui, svgs, &spec(&c.title, c.sub.as_deref(), None), self.pal);
         let specs: Vec<ChipSpec<'_>> = c
             .options
@@ -197,7 +210,7 @@ impl Draw<'_> {
         write_line(ui, &c.line, c.retry.as_ref(), self.pal).or(write)
     }
 
-    fn switch<S: Copy>(&self, ui: &mut Ui, s: &Switch<S>, svgs: &mut Svgs) -> Option<S> {
+    fn switch<S: Clone>(&self, ui: &mut Ui, s: &Switch<S>, svgs: &mut Svgs) -> Option<S> {
         #[cfg(feature = "test-seams")]
         crate::testing::record_switch(
             ui.ctx(),
@@ -229,7 +242,7 @@ impl Draw<'_> {
     }
 
     /// The write is made when the slider is let go, never mid-drag.
-    fn slider<S: Copy>(&self, ui: &mut Ui, s: &Slider<S>, svgs: &mut Svgs) -> Option<S> {
+    fn slider<S: Clone>(&self, ui: &mut Ui, s: &Slider<S>, svgs: &mut Svgs) -> Option<S> {
         row(
             ui,
             svgs,

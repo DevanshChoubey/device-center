@@ -1,0 +1,422 @@
+//! A mouse or keyboard on USB: its hero, banner, sidebar row and Home card, and its settings
+//! ([`page`]); design/mock/inputs.js, approved by the owner 2026-12-23. No egui.
+//!
+//! It is no Bluetooth device, so nothing here connects, disconnects or forgets it. A control is there
+//! only for what the device offers (`dc_api::input_devices::Offer`).
+
+mod page;
+mod rows;
+#[cfg(test)]
+mod tests;
+
+pub use page::{InputGroup, InputPage, page};
+pub use rows::{
+    COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, ZoneLights, colour_name,
+    dpi_words, hex, stage_words,
+};
+
+use dc_api::input_devices::{InputSetting, InputSnapshot, InputState, NO_ACCESS};
+use dc_api::peripherals::{Charge as Level, Kind, PeripheralBattery};
+use dc_api::{ApiError, WriteOutcome};
+use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
+use egui::Color32;
+
+use super::device::{BatteryView, FreshKind, FreshLine, Level as Tone, level, read_error_note};
+use super::headset::Banner;
+use super::home::{Alert, AlertKind, AlertSub, Card, Standing, Via, tone};
+use super::kit::sentence;
+use super::nav::{NavItem, NavSub, ring};
+use super::time::{Now, at_phrase, day_time};
+use crate::paint::svg::Art;
+use crate::route::Route;
+use crate::theme::tokens::ToneFamily;
+
+/// What a device that Device Center cannot control says for itself, in the sidebar.
+const NOT_YET: &str = "Can't be controlled yet";
+const BY_CABLE: &str = "The battery can't be read by cable.";
+
+/// How the last reading of a device's settings ended, once one did.
+pub type ReadEnd<'a> = Option<&'a Result<(), ApiError>>;
+
+/// What was last asked of a device here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ask<'a> {
+    /// Nothing, or its end no longer matters.
+    Nothing,
+    /// This change was asked for and has no answer yet.
+    Waiting(&'a InputSetting),
+    /// This change ended so.
+    Ended(&'a InputSetting, &'a Result<WriteOutcome, ApiError>),
+}
+
+/// What is known of its battery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Battery {
+    /// A charge, or a dash and why.
+    Shown(BatteryView),
+    /// It cannot be read this way: a plain line in place of a number.
+    Line(String),
+    /// It has none to tell of.
+    None,
+}
+
+/// "mouse" or "keyboard", in a sentence.
+#[must_use]
+pub fn word(s: &InputSnapshot) -> &'static str {
+    match s.peripheral.kind {
+        Kind::Mouse => "mouse",
+        Kind::Keyboard => "keyboard",
+        Kind::Headset
+        | Kind::GameController
+        | Kind::Stylus
+        | Kind::Tablet
+        | Kind::Speaker
+        | Kind::Phone
+        | Kind::Other => "device",
+    }
+}
+
+fn kind_word(s: &InputSnapshot) -> &'static str {
+    match word(s) {
+        "mouse" => "Mouse",
+        "keyboard" => "Keyboard",
+        _ => "Device",
+    }
+}
+
+/// Its drawing.
+#[must_use]
+pub fn art(s: &InputSnapshot) -> Art {
+    if s.peripheral.kind == Kind::Keyboard {
+        Art::Keyboard
+    } else {
+        Art::Mouse
+    }
+}
+
+/// The name it is listed by.
+#[must_use]
+pub fn name(s: &InputSnapshot) -> String {
+    let own = s.peripheral.name.clone();
+    own.unwrap_or_else(|| kind_word(s).to_owned())
+}
+
+/// The line under the name.
+#[must_use]
+pub fn model_line(s: &InputSnapshot) -> String {
+    let by = if s.by_cable { "cable" } else { "receiver" };
+    format!("{} \u{b7} USB {by}", kind_word(s))
+}
+
+/// Whether it is drawn as connected: it answered, or the first question is on its way.
+#[must_use]
+pub fn is_live(s: &InputSnapshot) -> bool {
+    match s.state {
+        InputState::On | InputState::NotReadYet => true,
+        InputState::Off
+        | InputState::NoAnswer
+        | InputState::NoAccess
+        | InputState::Unplugged
+        | InputState::Failed(_) => false,
+    }
+}
+
+/// Whether Device Center knows no settings of it.
+#[must_use]
+pub fn not_controlled(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
+    match &s.settings {
+        Some(settings) => settings.offers.is_empty(),
+        None => matches!(read, Some(Err(ApiError::NotSupported { .. }))),
+    }
+}
+
+/// The tone of the device at `position` in the sidebar.
+#[must_use]
+pub fn tone_at(s: &InputSnapshot, position: usize) -> Color32 {
+    tone(ToneFamily::Positional, position, is_live(s))
+}
+
+fn time_of<T>(reading: &Reading<T>) -> Option<Timestamp> {
+    match reading {
+        Reading::Value { freshness, .. } => Some(match *freshness {
+            Freshness::Live { received_at } => received_at,
+            Freshness::Snapshot { read_at } => read_at,
+            Freshness::Stale { since } => since,
+        }),
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    }
+}
+
+/// When its settings were last read.
+fn settings_read(s: &InputSnapshot) -> Option<Timestamp> {
+    let values = s.settings.iter().flat_map(|s| s.values.values());
+    values.filter_map(time_of).max_by_key(|t| t.as_millis())
+}
+
+/// When anything of it was last read.
+fn last_read(s: &InputSnapshot) -> Option<Timestamp> {
+    [s.battery().and_then(time_of), settings_read(s)]
+        .into_iter()
+        .flatten()
+        .max_by_key(|t| t.as_millis())
+}
+
+/// The freshness line: `short` in the sidebar and on a card. It never says "live": the device is asked
+/// from time to time.
+#[must_use]
+pub fn fresh(s: &InputSnapshot, now: &Now, short: bool) -> FreshLine {
+    let word = match &s.state {
+        InputState::NotReadYet => "Reading\u{2026}",
+        InputState::On => "On",
+        InputState::Off => "Asleep",
+        InputState::NoAnswer => "No answer",
+        InputState::NoAccess => "No access",
+        InputState::Unplugged => "Unplugged",
+        InputState::Failed(_) => "Not readable",
+    };
+    let live = is_live(s);
+    let text = match last_read(s).filter(|_| !short && s.state != InputState::NotReadYet) {
+        Some(at) if live => format!("{word} \u{b7} read {}", day_time(at, now)),
+        Some(at) => format!("{word} \u{b7} last read {}", day_time(at, now)),
+        None => word.to_owned(),
+    };
+    let kind = if live {
+        FreshKind::Plain
+    } else {
+        FreshKind::Off
+    };
+    FreshLine { kind, text }
+}
+
+/// Its battery (rule A1: an unknown level is a dash or a line, never 0%).
+#[must_use]
+pub fn battery(s: &InputSnapshot) -> Battery {
+    let live = is_live(s);
+    let view = |level: Tone, note: Option<&str>| BatteryView {
+        label: "Battery".to_owned(),
+        percent: None,
+        word: None,
+        charging: false,
+        level,
+        note: note.map(str::to_owned),
+    };
+    let unknown = |note: &str| {
+        let level = if live { Tone::Ok } else { Tone::Old };
+        Battery::Shown(view(level, Some(note)))
+    };
+    match s.battery() {
+        None => Battery::None,
+        Some(Reading::Value {
+            value: PeripheralBattery { charge, charging },
+            freshness,
+        }) => {
+            let old = !live || matches!(freshness, Freshness::Stale { .. });
+            // An old value does not claim that it is charging now.
+            let charging = *charging == Some(true) && !old;
+            let note = charging.then_some("charging");
+            let known = match charge {
+                Level::Percent(p) => BatteryView {
+                    percent: Some(p.get()),
+                    ..view(level(p.get(), old), note)
+                },
+                Level::Level(w) => BatteryView {
+                    word: Some(super::headset::word(*w)),
+                    ..view(super::headset::word_level(*w, old), note)
+                },
+            };
+            Battery::Shown(BatteryView { charging, ..known })
+        }
+        Some(Reading::Unsupported { reason }) if reason == NO_ACCESS => unknown("no access"),
+        Some(Reading::Unsupported { .. }) if s.by_cable => Battery::Line(BY_CABLE.to_owned()),
+        Some(Reading::Unsupported { reason }) => Battery::Line(sentence(reason)),
+        Some(Reading::Error(ReadError::NotReadYet)) => unknown("not read yet"),
+        Some(Reading::Error(ReadError::NoReply)) => unknown("no answer"),
+        Some(Reading::Error(ReadError::NotConnected)) => unknown("not connected"),
+        Some(Reading::Error(error)) => unknown(&read_error_note(error)),
+    }
+}
+
+/// Its battery, when there is something to draw as one.
+#[must_use]
+pub fn battery_view(s: &InputSnapshot) -> Option<BatteryView> {
+    match battery(s) {
+        Battery::Shown(view) => Some(view),
+        Battery::Line(_) | Battery::None => None,
+    }
+}
+
+/// The banner of a device that cannot be read; `None` while it is on or being read.
+#[must_use]
+pub fn banner(s: &InputSnapshot, now: &Now) -> Option<Banner> {
+    let it = word(s);
+    let from = last_read(s).map_or_else(String::new, |at| {
+        let what = if s.settings.is_some() {
+            "Values below are"
+        } else {
+            "The battery is"
+        };
+        format!("{what} from {}. ", day_time(at, now))
+    });
+    let (warn, title, text) = match &s.state {
+        InputState::NotReadYet | InputState::On => return None,
+        InputState::Off => {
+            let wake = match it {
+                "mouse" => "Move it or press one of its buttons",
+                "keyboard" => "Press one of its keys",
+                _ => "Switch it on",
+            };
+            (
+                false,
+                format!("The {it} is asleep, off or out of reach."),
+                format!("{from}{wake}; this page fills in when it answers."),
+            )
+        }
+        InputState::Unplugged => {
+            let what = if s.by_cable {
+                format!("The {it}")
+            } else {
+                format!("The receiver of the {it}")
+            };
+            (
+                false,
+                format!("{what} is unplugged."),
+                format!("{from}Plug it in again."),
+            )
+        }
+        InputState::NoAnswer => (
+            true,
+            format!("The {it} does not answer."),
+            format!("{from}It is plugged in. It is asked again every minute."),
+        ),
+        InputState::NoAccess => {
+            let what = if s.by_cable { "it" } else { "its receiver" };
+            (
+                true,
+                format!("Linux does not let Device Center open this {it}."),
+                format!(
+                    "{from}Unplug {what} and plug it in again. If that does not help, install the rule \
+                     file that comes with Device Center, 60-device-center-input.rules. The Flatpak \
+                     version cannot do this."
+                ),
+            )
+        }
+        InputState::Failed(error) => (
+            true,
+            format!("Device Center could not read this {it}."),
+            format!("{from}{} It is tried again every minute.", sentence(error)),
+        ),
+    };
+    Some(Banner { warn, title, text })
+}
+
+// ---- The sidebar and Home
+
+/// Its row in the sidebar: the charge while it is there, else what the freshness line says.
+pub(super) fn nav_item(
+    s: &InputSnapshot,
+    read: ReadEnd<'_>,
+    position: usize,
+    now: &Now,
+) -> NavItem {
+    let (live, battery) = (is_live(s), battery_view(s));
+    let sub = match &battery {
+        _ if !live || s.state == InputState::NotReadYet => NavSub::Seen(fresh(s, now, true).text),
+        Some(BatteryView {
+            percent: Some(percent),
+            ..
+        }) => NavSub::Battery(format!("{percent}%")),
+        Some(BatteryView {
+            word: Some(word), ..
+        }) => NavSub::Battery((*word).to_owned()),
+        Some(_) | None if not_controlled(s, read) => NavSub::Seen(NOT_YET.to_owned()),
+        Some(_) => NavSub::Battery("\u{2014}".to_owned()),
+        None if s.by_cable => NavSub::Seen(format!("{} \u{b7} by cable", kind_word(s))),
+        None => NavSub::Seen(kind_word(s).to_owned()),
+    };
+    NavItem {
+        id: s.peripheral.id,
+        name: name(s),
+        sub,
+        art: art(s),
+        ring: ring(battery.as_slice(), live),
+        charging: battery.is_some_and(|b| b.charging),
+        dim: !live,
+        tone: tone_at(s, position),
+    }
+}
+
+/// Its rows in Home's "Needs attention": a low battery that is current, and each change it did not
+/// confirm while it is on. One that is asleep or unplugged has none.
+pub(super) fn alerts(s: &InputSnapshot, now: &Now) -> Vec<Alert> {
+    let name = name(s);
+    let row = |kind, title: String, sub: String| Alert {
+        kind,
+        title,
+        sub: AlertSub::Text(sub),
+        target: Some(Route::Device(s.peripheral.id)),
+    };
+    let mut rows = Vec::new();
+    if let Some(view) = battery_view(s).filter(|v| v.level == Tone::Low)
+        && let Some(at) = s.battery().and_then(time_of)
+    {
+        let low = match (view.percent, view.word) {
+            (Some(percent), _) => format!("low ({percent}%)"),
+            (None, word) => word.unwrap_or("low").to_lowercase(),
+        };
+        rows.push(row(
+            AlertKind::BatteryLow,
+            format!("{name} battery is {low}"),
+            format!("Read {}", at_phrase(at, now)),
+        ));
+    }
+    if s.state != InputState::On {
+        return rows;
+    }
+    let values = s.settings.iter().flat_map(|s| s.values.values());
+    rows.extend(values.filter_map(|reading| {
+        let Some(WriteState::NotConfirmed { last_confirmed, .. }) = reading.value() else {
+            return None;
+        };
+        Some(row(
+            AlertKind::NotConfirmed,
+            format!("{name} did not confirm a change"),
+            format!(
+                "{}: still {}",
+                rows::title(last_confirmed.field()),
+                rows::words(last_confirmed)
+            ),
+        ))
+    }));
+    rows
+}
+
+/// Its card on Home. There is nothing to connect, so it has no button.
+pub(super) fn card(s: &InputSnapshot, read: ReadEnd<'_>, position: usize, now: &Now) -> Card {
+    let live = is_live(s);
+    let kind = kind_word(s);
+    let mode_line = if live && not_controlled(s, read) {
+        format!("{kind} \u{b7} can't be controlled yet")
+    } else if live && s.by_cable && matches!(battery(s), Battery::Line(_)) {
+        format!("{kind} \u{b7} battery can't be read by cable")
+    } else {
+        kind.to_owned()
+    };
+    Card {
+        id: s.peripheral.id,
+        name: name(s),
+        mode_line,
+        batteries: battery_view(s).filter(|_| live).into_iter().collect(),
+        several_parts: false,
+        fresh: fresh(s, now, true),
+        off: !live,
+        tone: tone_at(s, position),
+        loading: false,
+        standing: if live {
+            Standing::Up
+        } else {
+            Standing::NotConnected
+        },
+        request: None,
+        via: Via::Usb(art(s)),
+    }
+}

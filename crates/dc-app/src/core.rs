@@ -384,11 +384,15 @@ impl AppCore {
         changed |= self.batteries.poll();
         changed |= self.headsets.tick();
         changed |= self.input_devices.tick();
+        let input_due = self.show_input();
         let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = input_due {
+            repaint_after = repaint_after.min(due.max(MIN_IDLE));
         }
         if let Some(retry) = self.desktop.wake_after(Instant::now()) {
             repaint_after = repaint_after.min(retry.max(MIN_IDLE));
@@ -408,6 +412,22 @@ impl AppCore {
             changed: changed | bluetooth_changed | desktop_changed,
             repaint_after: Some(repaint_after),
         }
+    }
+
+    /// Has the settings of the mouse or keyboard read whose page is on screen; when they are due again.
+    fn show_input(&mut self) -> Option<Duration> {
+        let shown = match self.route {
+            Route::Device(id) if self.window == OnScreen::Shown && self.closing.is_none() => {
+                Some(id)
+            }
+            Route::Device(_)
+            | Route::Home
+            | Route::Batteries
+            | Route::Sub(..)
+            | Route::Settings
+            | Route::AddDevice => None,
+        };
+        self.input_devices.show(shown, Instant::now())
     }
 
     /// The desktop's part of a tick: its events, the tray's clicks, the alerts when the devices
@@ -576,7 +596,9 @@ impl AppCore {
                     self.asks.pending.push(WindowAsk::Open);
                 }
                 Click::Battery(id) => {
-                    let page = self.headsets.get(id).map(|_| Route::Device(id));
+                    let known =
+                        self.headsets.get(id).is_some() || self.input_devices.get(id).is_some();
+                    let page = known.then_some(Route::Device(id));
                     self.go(page.unwrap_or(Route::Batteries));
                     self.asks.pending.push(WindowAsk::Open);
                 }

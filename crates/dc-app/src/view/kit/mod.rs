@@ -262,12 +262,12 @@ pub struct ModeStrip<S = Setting> {
     pub retry: Option<S>,
 }
 
-impl<S: Copy> ModeStrip<S> {
+impl<S: Clone> ModeStrip<S> {
     /// The write a click on segment `index` makes. `None` for one that is on or off limits.
     pub fn write(&self, index: usize) -> Option<S> {
         let button = self.block.buttons.get(index)?;
         (button.enabled && !button.on)
-            .then(|| self.targets.get(index).copied())
+            .then(|| self.targets.get(index).cloned())
             .flatten()
     }
 }
@@ -304,11 +304,11 @@ pub struct Choice<S = Setting> {
     pub retry: Option<S>,
 }
 
-impl<S: Copy> Choice<S> {
+impl<S: Clone> Choice<S> {
     /// The write a click on option `index` makes. `None` while off, and for the one that is on.
     pub fn write(&self, index: usize) -> Option<S> {
         let option = self.options.get(index).filter(|o| self.enabled && !o.on)?;
-        Some(option.target)
+        Some(option.target.clone())
     }
 }
 
@@ -335,10 +335,10 @@ pub struct Switch<S = Setting> {
     pub retry: Option<S>,
 }
 
-impl<S: Copy> Switch<S> {
+impl<S: Clone> Switch<S> {
     /// The write a click makes. `None` while it cannot be used.
     pub fn write(&self) -> Option<S> {
-        (self.enabled && !self.pending).then_some(self.target)
+        (self.enabled && !self.pending).then(|| self.target.clone())
     }
 }
 
@@ -367,7 +367,7 @@ pub struct Slider<S = Setting> {
     pub retry: Option<S>,
 }
 
-impl<S: Copy> Slider<S> {
+impl<S: Clone> Slider<S> {
     /// The step nearest the confirmed value, from the lowest.
     pub fn position(&self) -> usize {
         let from_min = self.value.clamp(self.range.min, self.range.max);
@@ -382,7 +382,7 @@ impl<S: Copy> Slider<S> {
     /// already was.
     pub fn write(&self, position: usize) -> Option<S> {
         (self.enabled && position != self.position())
-            .then(|| self.targets.get(position).copied())
+            .then(|| self.targets.get(position).cloned())
             .flatten()
     }
 }

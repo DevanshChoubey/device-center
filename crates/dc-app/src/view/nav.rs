@@ -2,6 +2,7 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::headsets::HeadsetSnapshot;
+use dc_api::input_devices::InputSnapshot;
 use dc_core::DeviceId;
 use egui::Color32;
 
@@ -15,6 +16,7 @@ use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
 use super::headset::{self, Ask};
 use super::home::{alerts, device_standing, is_live_for, mode_line, recognised, tone};
+use super::input::{self, ReadEnd};
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
 
@@ -174,6 +176,33 @@ impl Nav {
                 .saturating_add(headset::alerts(s, ask(s.peripheral.id), now).len());
             let row = headset::nav_item(s, position, now);
             if headset::is_live(s) {
+                self.connected.push(row);
+            } else {
+                self.not_connected.push(row);
+            }
+        }
+        self
+    }
+}
+
+impl Nav {
+    /// The same sidebar with the mice and keyboards on USB, each after the other devices of its group.
+    /// `read` says how the last reading of a device's settings ended.
+    #[must_use]
+    pub fn with_inputs<'a>(
+        mut self,
+        inputs: &[&InputSnapshot],
+        read: impl Fn(DeviceId) -> ReadEnd<'a>,
+        now: &Now,
+    ) -> Self {
+        let first = self
+            .connected
+            .len()
+            .saturating_add(self.not_connected.len());
+        for (position, s) in (first..).zip(inputs) {
+            self.badge = self.badge.saturating_add(input::alerts(s, now).len());
+            let row = input::nav_item(s, read(s.peripheral.id), position, now);
+            if input::is_live(s) {
                 self.connected.push(row);
             } else {
                 self.not_connected.push(row);

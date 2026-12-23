@@ -80,6 +80,11 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     let now = Now { at, tz };
     let view = home(core.devices(), &now)
         .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
+        .with_inputs(
+            &core.input_devices.each(),
+            |id| core.input_devices.read_ended(id),
+            &now,
+        )
         .with_boot_error(core.boot_error().map(str::to_owned))
         .with_link_requests(|id| core.link_request(id))
         .with_find_notes(|id| core.find_note(id));
@@ -368,12 +373,9 @@ fn cards(
             let left = strip.left() + (column + CARDS_GAP) * count(slot);
             let rect = Rect::from_min_size(pos2(left, strip.top()), vec2(column, height));
             let art = devices.iter().find(|d| d.id == card.id).map_or_else(
-                || {
-                    if card.via == Via::Dongle {
-                        Art::Headphones
-                    } else {
-                        art_for(None)
-                    }
+                || match card.via {
+                    Via::Usb(art) => art,
+                    Via::Bluetooth => art_for(None),
                 },
                 art_of,
             );

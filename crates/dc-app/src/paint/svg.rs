@@ -200,11 +200,22 @@ pub enum Art {
     Watch,
     /// `assets/art/mic.svg`.
     Mic,
+    /// `assets/art/mouse.svg` (design/mock/inputs.js `ART_IN`).
+    Mouse,
+    /// `assets/art/keyboard.svg`.
+    Keyboard,
 }
 
 impl Art {
     /// Every drawing, in the mock's order.
-    pub const ALL: [Self; 4] = [Self::Headphones, Self::Earbuds, Self::Watch, Self::Mic];
+    pub const ALL: [Self; 6] = [
+        Self::Headphones,
+        Self::Earbuds,
+        Self::Watch,
+        Self::Mic,
+        Self::Mouse,
+        Self::Keyboard,
+    ];
 
     /// The SVG source, with `currentColor` and `var(--card)` still in it.
     pub const fn source(self) -> &'static str {
@@ -213,6 +224,8 @@ impl Art {
             Self::Earbuds => include_str!("../../assets/art/earbuds.svg"),
             Self::Watch => include_str!("../../assets/art/watch.svg"),
             Self::Mic => include_str!("../../assets/art/mic.svg"),
+            Self::Mouse => include_str!("../../assets/art/mouse.svg"),
+            Self::Keyboard => include_str!("../../assets/art/keyboard.svg"),
         }
     }
 }
@@ -260,7 +273,7 @@ pub fn shadow_margin(style: ArtStyle) -> f32 {
     }
 }
 
-/// The side of the drawing's viewBox, in its own units (all four are 120 by 120).
+/// The side of the drawing's viewBox, in its own units (all are 120 by 120).
 const ART_VIEWBOX: f32 = 120.0;
 /// Largest raster side. A texture past this is a bug in the caller.
 const MAX_RASTER: f32 = 8192.0;

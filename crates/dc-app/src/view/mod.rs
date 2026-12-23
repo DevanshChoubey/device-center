@@ -13,6 +13,7 @@ pub mod galaxy;
 pub mod headphones;
 pub mod headset;
 pub mod home;
+pub mod input;
 pub mod kit;
 pub mod labels;
 pub mod loading;

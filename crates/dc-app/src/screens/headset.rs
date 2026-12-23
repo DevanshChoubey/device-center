@@ -42,6 +42,7 @@ pub fn show(
         model: MODEL_LINE,
         fresh: &headset::fresh(headset, &now, false),
         batteries: &[headset::battery(headset)],
+        battery_line: None,
         loading: &[],
         art: Art::Headphones,
         tone,

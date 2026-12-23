@@ -67,7 +67,7 @@ enum Place {
 /// One device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatteryRow {
-    /// The device's page, which the row opens: the app's own devices, and a headset with a USB dongle.
+    /// The device's page, which the row opens: the app's own devices, a headset with a USB dongle, a mouse or keyboard on USB.
     pub page: Option<DeviceId>,
     /// Its name, or its kind when it gives none.
     pub name: String,
@@ -408,8 +408,8 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     bits.extend(state);
     BatteryRow {
         page: match p.source {
-            Source::HeadsetDongle => Some(p.id),
-            Source::System | Source::InputDevice => None,
+            Source::HeadsetDongle | Source::InputDevice => Some(p.id),
+            Source::System => None,
         },
         name: other_name(p),
         icon,

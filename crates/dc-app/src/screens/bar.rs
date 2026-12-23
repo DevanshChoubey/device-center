@@ -45,12 +45,17 @@ fn to_home(title: Option<String>) -> Bar {
 
 pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
-        Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => Bar::Empty,
+        Route::Home => Bar::Empty,
+        // Every page but Home has the way back (the owner, 2026-12-23).
+        Route::Batteries | Route::Settings | Route::AddDevice => to_home(None),
         Route::Device(id) => match device(core, id) {
             Some(d) => to_home(core.scrolled().then(|| display_name(d))),
-            None => core.headsets.get(id).map_or(Bar::Empty, |headset| {
-                to_home(core.scrolled().then(|| crate::view::headset::name(headset)))
-            }),
+            None => {
+                let headset = core.headsets.get(id).map(crate::view::headset::name);
+                let name =
+                    headset.or_else(|| core.input_devices.get(id).map(crate::view::input::name));
+                name.map_or(Bar::Empty, |name| to_home(core.scrolled().then_some(name)))
+            }
         },
         Route::Sub(id, page) => device(core, id).map_or(Bar::Empty, |d| Bar::Back {
             to: Route::Device(id),
