@@ -261,13 +261,19 @@ impl AppCore {
     /// The Batteries page, now.
     pub fn batteries_page(&self) -> BatteriesPage {
         let (at, tz) = self.now();
+        // One without a battery is listed too, and says so.
+        let inputs = self.input_devices.each();
+        let silent = inputs.iter().filter(|s| s.peripheral.batteries.is_empty());
+        let mut others = self.others();
+        others.extend(silent.map(|s| s.peripheral.clone()));
         batteries_page(
             &self.devices,
-            &self.others(),
+            &others,
             self.batteries.status(),
             !self.booting() && self.boot_error().is_none(),
             &Now { at, tz },
         )
+        .with_inputs(inputs, |id| self.input_devices.page_of(id))
     }
 
     /// "Other devices" in the tray popover, now.
@@ -383,7 +389,8 @@ impl AppCore {
         }
         changed |= self.batteries.poll();
         changed |= self.headsets.tick();
-        changed |= self.input_devices.tick();
+        let system = self.batteries.others(&self.devices, &[], &[]);
+        changed |= self.input_devices.tick(&system);
         let input_due = self.show_input();
         let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
@@ -596,9 +603,10 @@ impl AppCore {
                     self.asks.pending.push(WindowAsk::Open);
                 }
                 Click::Battery(id) => {
-                    let known =
-                        self.headsets.get(id).is_some() || self.input_devices.get(id).is_some();
-                    let page = known.then_some(Route::Device(id));
+                    let headset = self.headsets.get(id).map(|_| id);
+                    let page = headset
+                        .or_else(|| self.input_devices.page_of(id))
+                        .map(Route::Device);
                     self.go(page.unwrap_or(Route::Batteries));
                     self.asks.pending.push(WindowAsk::Open);
                 }

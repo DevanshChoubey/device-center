@@ -2,7 +2,7 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::headsets::HeadsetSnapshot;
-use dc_api::input_devices::InputSnapshot;
+
 use dc_core::DeviceId;
 use egui::Color32;
 
@@ -16,7 +16,7 @@ use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
 use super::headset::{self, Ask};
 use super::home::{alerts, device_standing, is_live_for, mode_line, recognised, tone};
-use super::input::{self, ReadEnd};
+use super::input::{self, ReadEnd, Shown};
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
 
@@ -191,7 +191,7 @@ impl Nav {
     #[must_use]
     pub fn with_inputs<'a>(
         mut self,
-        inputs: &[&InputSnapshot],
+        inputs: &[Shown],
         read: impl Fn(DeviceId) -> ReadEnd<'a>,
         now: &Now,
     ) -> Self {

@@ -6,9 +6,7 @@
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
-    clippy::panic,
-    clippy::too_many_lines,
-    reason = "test support: a scene that cannot be built must stop the test; the table is the mock's"
+    reason = "test support: a scene that cannot be built must stop the test"
 )]
 
 mod rig;
@@ -16,11 +14,12 @@ mod rig;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputDevices, InputField, InputSetting, InputSettings, InputSnapshot,
     InputState, Light, LightEffect, LightZone, Limits, NO_ACCESS, Offer, WheelMode,
 };
-use dc_api::peripherals::{Charge, Kind, PeripheralBattery};
+use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, SystemStatus};
 use dc_api::testing::ReplayOptions;
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::input_devices::{Answer, InputHub, InputService};
@@ -56,7 +55,7 @@ fn can(field: InputField, limits: Limits) -> Offer {
     }
 }
 
-fn settings(all: Vec<(Offer, InputSetting)>) -> InputSettings {
+fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
     let values = all.iter().map(|(offer, value)| {
         assert_eq!(offer.field, value.field());
         (offer.field, read(WriteState::Confirmed(value.clone())))
@@ -142,7 +141,7 @@ fn mouse() -> InputSnapshot {
         )
     };
     let (logo, wheel, strip) = (LightZone::Logo, LightZone::Wheel, LightZone::Strip);
-    s.settings = Some(settings(vec![
+    s.settings = Some(settings(&[
         (
             can(InputField::Dpi, dpi(1)),
             InputSetting::Dpi(Dpi { x: 1600, y: 1600 }),
@@ -219,7 +218,7 @@ fn keyboard() -> InputSnapshot {
         limits: Limits::Choices(Vec::new()),
         read_only: Some(why.to_owned()),
     };
-    s.settings = Some(settings(vec![
+    s.settings = Some(settings(&[
         (
             can(
                 InputField::Light(keys),
@@ -328,6 +327,7 @@ fn unread(mut s: InputSnapshot, state: InputState) -> InputSnapshot {
 #[derive(Default)]
 struct State {
     list: Vec<InputSnapshot>,
+    connected: Vec<ConnectedInput>,
     reads: Vec<DeviceId>,
     read_ends: Option<Result<(), ApiError>>,
     sets: Vec<InputSetting>,
@@ -341,6 +341,10 @@ struct Fake(Arc<Mutex<State>>);
 impl InputService for Fake {
     fn snapshots(&self) -> Vec<InputSnapshot> {
         self.0.lock().unwrap().list.clone()
+    }
+
+    fn connected(&self, _system: &[Peripheral]) -> Vec<ConnectedInput> {
+        self.0.lock().unwrap().connected.clone()
     }
 
     fn read(&self, id: DeviceId) -> Answer<()> {
@@ -899,6 +903,97 @@ fn a_low_battery_and_a_failed_change_need_attention() {
     let asleep = away(charged(mouse(), 9), InputState::Off);
     let rig = home(&Fake::with(vec![asleep]), ThemeMode::Dark);
     assert!(!rig.has("Needs attention"));
+}
+
+fn listed(id: u8, name: &str, kind: Kind, way: Way) -> ConnectedInput {
+    ConnectedInput {
+        id: DeviceId::from_bytes([id; 16]),
+        name: Some(name.to_owned()),
+        kind,
+        way,
+        ids: (0x046D, 0xC098),
+        control: Control::NotYet,
+        shown_as: Vec::new(),
+    }
+}
+
+#[test]
+fn a_device_that_is_only_listed_has_its_name_its_kind_and_no_setting() {
+    let fake = Fake::with(vec![mouse()]);
+    let entry = rig::batteries::other(
+        9,
+        "Travel Keyboard",
+        Kind::Keyboard,
+        rig::batteries::pct(62),
+    );
+    {
+        let mut state = fake.0.lock().unwrap();
+        let mut bluetooth = listed(5, "Travel Keyboard", Kind::Keyboard, Way::Bluetooth);
+        bluetooth.shown_as = vec![entry.id];
+        // One that Device Center reads itself is not shown twice, nor one it is about to read.
+        let mut ours = listed(6, MOUSE, Kind::Mouse, Way::Usb);
+        ours.shown_as = vec![DeviceId::from_bytes([1; 16])];
+        ours.control = Control::Ours;
+        let mut soon = listed(7, "Soon", Kind::Mouse, Way::Usb);
+        soon.control = Control::Ours;
+        let other = listed(4, "Logitech G502 X", Kind::Mouse, Way::Usb);
+        state.connected = vec![other, bluetooth, ours, soon];
+    }
+    let mut rig = home(&fake, ThemeMode::Dark);
+    rig.use_batteries(rig::batteries::system(SystemStatus::Listed, vec![entry]));
+    rig.advance_ms(100);
+    assert!(rig.has("4 connected"));
+    assert!(rig.has("Logitech G502 X, Can't be controlled yet"));
+    assert!(rig.has("Travel Keyboard, 62%"));
+    shows(
+        "home",
+        &rig,
+        &[
+            "Mouse \u{b7} can't be controlled yet",
+            "Keyboard \u{b7} can't be controlled yet",
+        ],
+    );
+
+    rig.click("Batteries");
+    let groups = rig.core().batteries_page().groups;
+    let rows: Vec<_> = groups.iter().flat_map(|g| &g.rows).collect();
+    let row = |name: &str| rows.iter().find(|r| r.name == name).unwrap();
+    assert_eq!(
+        row("Logitech G502 X").sub,
+        "Mouse \u{b7} USB \u{b7} no battery reported"
+    );
+    assert_eq!(row("Logitech G502 X").charges[0].text, "\u{2014}");
+    assert_eq!(
+        row("Travel Keyboard").page,
+        Some(DeviceId::from_bytes([5; 16]))
+    );
+    rig.click("Logitech G502 X");
+    assert_eq!(rig.route(), Route::Device(DeviceId::from_bytes([4; 16])));
+    shows("page", &rig, &["Mouse \u{b7} USB", "Connected"]);
+    assert!(rig.has("This mouse can't be controlled yet."));
+    hides("page", &rig, &["Settings", "0", "Battery"]);
+    assert_eq!(
+        fake.0.lock().unwrap().reads.len(),
+        0,
+        "nothing is asked of it"
+    );
+
+    rig.go(Route::Device(DeviceId::from_bytes([5; 16])));
+    shows("page", &rig, &["Keyboard \u{b7} Bluetooth", "62"]);
+}
+
+#[test]
+fn a_listed_device_that_may_not_be_opened_says_what_to_do() {
+    let fake = Fake::with(Vec::new());
+    let mut keyboard = listed(4, "Den Keyboard", Kind::Keyboard, Way::Usb);
+    let why = "This keyboard may speak VIA, and Linux does not let Device Center ask it. Its \
+               documentation says how to allow it";
+    keyboard.control = Control::NoAccess(why);
+    fake.0.lock().unwrap().connected = vec![keyboard];
+    let mut rig = home(&fake, ThemeMode::Dark);
+    rig.go(Route::Device(DeviceId::from_bytes([4; 16])));
+    assert!(rig.has("This keyboard may speak VIA, and Linux does not let Device Center ask it."));
+    assert!(!rig.has("This keyboard can't be controlled yet."));
 }
 
 // The cable is put in: the page follows the mouse to it.

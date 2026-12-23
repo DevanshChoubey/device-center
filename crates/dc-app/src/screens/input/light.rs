@@ -171,7 +171,7 @@ impl Page<'_> {
         let room = rect.right() - left - 8.0;
         let title = galley(ui, zone.name, ROW_TITLE, pal.text, room);
         let sub = crate::widgets::galley_ellipsized(ui, &zone.effect, ROW_SUB, pal.text_2a, room);
-        let top = rect.center().y - (title.size().y + sub.size().y) / 2.0;
+        let top = rect.center().y - f32::midpoint(title.size().y, sub.size().y);
         let below = top + title.size().y;
         painter.galley(pos2(left, top), title, pal.text);
         painter.galley(pos2(left, below), sub, pal.text_2a);

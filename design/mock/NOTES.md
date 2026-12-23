@@ -1301,3 +1301,9 @@ the original of each key and depth from a source or read before the first change
 
 **Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
 is under "Not connected".
+
+**Built (2026-12-23):** the mouse and keyboard pages, their states, "can't be controlled yet", Home, the sidebar and Batteries (`view/input`, `screens/input`,
+`widgets/entry.rs`; snapshots `input_*`), and Home on Batteries, Settings and Add a device. The pages about keys are not built yet, so the page has no row that leads
+to them. In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
+listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
+mean differs from model to model. The settings are read when the page opens and then once a minute.

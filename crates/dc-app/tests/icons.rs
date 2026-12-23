@@ -33,20 +33,10 @@ fn batteries_mock() -> std::io::Result<String> {
 
 /// The mice and keyboards of the mock, whose drawings (`ART_IN`) are in a file of their own.
 fn inputs_mock() -> std::io::Result<String> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/mock/inputs.js");
-    let script = std::fs::read_to_string(path)?;
-    let frame = script
-        .split_once("const S16 = p => `")
-        .and_then(|(_, rest)| rest.split_once('`'))
-        .and_then(|(frame, _)| frame.split_once("${p}"));
-    let (before, after) = frame.unwrap_or_default();
-    Ok(script
-        .split("S16('")
-        .skip(1)
-        .filter_map(|rest| rest.split_once("')"))
-        .map(|(paths, _)| [before, paths, after, "\n"].concat())
-        .collect::<Vec<_>>()
-        .concat())
+    std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../design/mock/inputs.js"
+    ))
 }
 
 fn without_xmlns(svg: &str) -> String {

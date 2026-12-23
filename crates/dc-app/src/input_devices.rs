@@ -5,16 +5,21 @@
 //! whose page is open are read when it opens, when the device is back, and once a minute. Nothing here
 //! waits: `InputHub::tick` looks at what is there. A change shows as made only when the device's reading
 //! says so (rule A5).
+//!
+//! `dc_api::connected_inputs` lists every mouse and keyboard that is connected, also one that Device Center
+//! cannot control yet. Those are kept beside the others, so that each device is shown once ([`InputHub::each`]).
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
+use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{self, InputDevices, InputSetting, InputSnapshot, InputState};
+use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 
-use crate::view::input::Ask;
+use crate::view::input::{Ask, Shown};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
 const READ_AGAIN: Duration = Duration::from_mins(1);
@@ -26,15 +31,67 @@ pub type Answer<T> = Box<dyn Fn() -> Option<Result<T, ApiError>> + Send>;
 pub trait InputService: Send {
     /// What is known about every device.
     fn snapshots(&self) -> Vec<InputSnapshot>;
+    /// Every mouse and keyboard that is connected, also one that is only listed; none while that is not known.
+    /// `system` is the system's list of batteries.
+    fn connected(&self, system: &[Peripheral]) -> Vec<ConnectedInput>;
     /// Reads the settings of a device.
     fn read(&self, id: DeviceId) -> Answer<()>;
     /// Changes a setting of a device.
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome>;
 }
 
+/// The two services of dc-api together.
+struct Services {
+    devices: InputDevices,
+    /// `None` where this system's list cannot be read.
+    connected: Option<ConnectedInputs>,
+}
+
+impl Services {
+    fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
+        let connected = match ConnectedInputs::start(key, repaint.clone()) {
+            Ok(connected) => Some(connected),
+            Err(ApiError::NotSupported { .. }) => None,
+            Err(error) => {
+                tracing::warn!(%error, "the connected mice and keyboards are not listed");
+                None
+            }
+        };
+        let devices = InputDevices::start(key, clock, repaint)?;
+        Ok(Self { devices, connected })
+    }
+}
+
+impl InputService for Services {
+    fn snapshots(&self) -> Vec<InputSnapshot> {
+        self.devices.snapshots()
+    }
+
+    fn connected(&self, system: &[Peripheral]) -> Vec<ConnectedInput> {
+        let list = self.connected.as_ref();
+        match list.map(|c| c.list(&self.devices.snapshots(), system)) {
+            Some(InputList::Listed(devices)) => devices,
+            // Nothing is known of what is connected; the devices that are read are shown all the same.
+            Some(InputList::NotReadYet | InputList::Failed(_)) | None => Vec::new(),
+        }
+    }
+
+    fn read(&self, id: DeviceId) -> Answer<()> {
+        InputService::read(&self.devices, id)
+    }
+
+    fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        InputService::set(&self.devices, id, setting)
+    }
+}
+
 impl InputService for InputDevices {
     fn snapshots(&self) -> Vec<InputSnapshot> {
         self.snapshots()
+    }
+
+    fn connected(&self, _system: &[Peripheral]) -> Vec<ConnectedInput> {
+        Vec::new()
     }
 
     fn read(&self, id: DeviceId) -> Answer<()> {
@@ -61,9 +118,10 @@ struct Open {
 /// The mice and keyboards of this computer and the changes asked for here.
 #[derive(Default)]
 pub struct InputHub {
-    starting: Option<Receiver<InputDevices>>,
+    starting: Option<Receiver<Services>>,
     service: Option<Box<dyn InputService>>,
     list: Vec<InputSnapshot>,
+    each: Vec<Shown>,
     open: Option<Open>,
     /// How the last reading of each device's settings ended.
     read: BTreeMap<DeviceId, Result<(), ApiError>>,
@@ -85,10 +143,10 @@ impl InputHub {
             .name("dc-input-devices".to_owned())
             .spawn(move || {
                 let Some(key) = key() else { return };
-                match InputDevices::start(key, clock, repaint.clone()) {
-                    Ok(devices) => {
+                match Services::start(key, clock, repaint.clone()) {
+                    Ok(services) => {
                         // The app is gone when this fails; dropping them closes every device.
-                        let _ = tx.send(devices);
+                        let _ = tx.send(services);
                         repaint();
                     }
                     Err(ApiError::NotSupported { .. }) => {}
@@ -120,30 +178,65 @@ impl InputHub {
         &self.list
     }
 
-    /// The devices as of the last tick, each once: by the way that reaches it.
+    /// The devices as of the last tick, each once: by the way that reaches it, then those that are only listed.
     #[must_use]
-    pub fn each(&self) -> Vec<&InputSnapshot> {
-        let once = input_devices::beside(&self.list, Vec::new());
-        once.iter().filter_map(|p| self.get(p.id)).collect()
+    pub fn each(&self) -> &[Shown] {
+        &self.each
     }
 
-    /// The device with this id.
+    /// The device with this id, as it is shown.
     #[must_use]
-    pub fn get(&self, id: DeviceId) -> Option<&InputSnapshot> {
-        self.list.iter().find(|s| s.peripheral.id == id)
+    pub fn get(&self, id: DeviceId) -> Option<&Shown> {
+        self.each.iter().find(|s| s.peripheral.id == id)
     }
 
-    /// The entry that stands for `id` in [`Self::each`]: itself, or the same device by its other way.
+    /// The device whose page belongs to the entry `id` of the list of batteries.
+    #[must_use]
+    pub fn page_of(&self, id: DeviceId) -> Option<DeviceId> {
+        let of = |s: &&Shown| s.peripheral.id == id || s.stands_for.contains(&id);
+        self.each.iter().find(of).map(|s| s.peripheral.id)
+    }
+
+    /// What is shown for `id` now: itself, or the same device by its other way.
     #[must_use]
     pub fn stand_in(&self, id: DeviceId) -> Option<DeviceId> {
-        let wanted = self.get(id)?;
-        let each = self.each();
-        let same = |s: &&&InputSnapshot| {
+        if self.get(id).is_some() {
+            return Some(id);
+        }
+        let wanted = self.list.iter().find(|s| s.peripheral.id == id)?;
+        let same = |s: &&Shown| {
             s.peripheral.name == wanted.peripheral.name && s.by_cable != wanted.by_cable
         };
-        let own = each.iter().find(|s| s.peripheral.id == id);
-        own.or_else(|| each.iter().find(same))
-            .map(|s| s.peripheral.id)
+        self.each.iter().find(same).map(|s| s.peripheral.id)
+    }
+
+    /// Joins the devices that are read with those that are only listed.
+    fn join(
+        list: &[InputSnapshot],
+        connected: Vec<ConnectedInput>,
+        system: &[Peripheral],
+    ) -> Vec<Shown> {
+        let once: Vec<DeviceId> = input_devices::beside(list, Vec::new())
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        // One without a battery has no place in `beside`, and is known by one way only.
+        let shown = |s: &&InputSnapshot| {
+            s.peripheral.batteries.is_empty() || once.contains(&s.peripheral.id)
+        };
+        let mut each: Vec<Shown> = list
+            .iter()
+            .filter(shown)
+            .cloned()
+            .map(Shown::read)
+            .collect();
+        let ours = |id: &DeviceId| list.iter().any(|s| s.peripheral.id == *id);
+        let only_listed = connected
+            .into_iter()
+            .filter(|c| !c.shown_as.iter().any(ours))
+            .filter_map(|c| Shown::listed(c, system));
+        each.extend(only_listed);
+        each
     }
 
     /// How the last reading of its settings ended; `None` before the first.
@@ -185,7 +278,8 @@ impl InputHub {
 
     /// Says whose page is open, so that its settings are read. When they are next due.
     pub(crate) fn show(&mut self, id: Option<DeviceId>, now: Instant) -> Option<Duration> {
-        let device = id.and_then(|id| self.get(id));
+        // One that is only listed has nothing to read.
+        let device = id.and_then(|id| self.get(id)).filter(|s| s.way.is_none());
         let Some((id, on)) = device.map(|s| (s.peripheral.id, s.state == InputState::On)) else {
             self.open = None;
             return None;
@@ -230,7 +324,8 @@ impl InputHub {
     }
 
     /// Takes in what happened since the last call; whether there is anything new to draw.
-    pub(crate) fn tick(&mut self) -> bool {
+    /// `system` is the system's list of batteries.
+    pub(crate) fn tick(&mut self, system: &[Peripheral]) -> bool {
         match self.starting.as_ref().map(Receiver::try_recv) {
             None | Some(Err(TryRecvError::Empty)) => {}
             Some(Ok(service)) => {
@@ -259,8 +354,10 @@ impl InputHub {
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
             let list = service.snapshots();
-            if list != self.list {
+            let each = Self::join(&list, service.connected(system), system);
+            if list != self.list || each != self.each {
                 self.list = list;
+                self.each = each;
                 changed = true;
             }
         }

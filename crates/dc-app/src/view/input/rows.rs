@@ -205,11 +205,11 @@ impl StagesRow {
     /// `list` with one more stage, twice as fast as the last; `None` when the mouse holds no more.
     #[must_use]
     pub fn added(&self, list: &DpiStages) -> Option<DpiStages> {
-        let last = list.stages.last()?;
+        let fastest = list.stages.last()?;
         if list.stages.len() >= usize::from(self.most) {
             return None;
         }
-        let next = self.takes.round(last.x.saturating_mul(2));
+        let next = self.takes.round(fastest.x.saturating_mul(2));
         let mut list = list.clone();
         list.stages.push(Dpi { x: next, y: next });
         Some(list)
@@ -223,13 +223,13 @@ impl StagesRow {
         }
         let mut list = list.clone();
         list.stages.remove(index);
-        let last = u8::try_from(list.stages.len())
+        let end = u8::try_from(list.stages.len())
             .unwrap_or(u8::MAX)
             .saturating_sub(1);
         if usize::from(list.active) > index {
             list.active = list.active.saturating_sub(1);
         }
-        list.active = list.active.min(last);
+        list.active = list.active.min(end);
         Some(list)
     }
 }
@@ -328,7 +328,7 @@ pub(super) fn effect_name(effect: LightEffect) -> &'static str {
         LightEffect::Spectrum => "All colours",
         LightEffect::Wave => "Wave",
         LightEffect::Reactive => "When pressed",
-        LightEffect::Other => "Another effect",
+        LightEffect::Other | LightEffect::Unknown(_) => "Another effect",
     }
 }
 
@@ -362,6 +362,8 @@ pub(super) fn title(field: InputField) -> String {
         InputField::SmartReel => "Smart reel",
         InputField::Profile => "Profile in use",
         InputField::ArrowSwap => "Swap W A S D and the arrow keys",
+        InputField::Layers => "Layers",
+        InputField::LayoutOptions => "Layout",
         InputField::Light(zone) => return format!("{}, effect", zone_name(zone)),
         InputField::Brightness(zone) => return format!("{}, brightness", zone_name(zone)),
     }
@@ -427,6 +429,8 @@ pub(super) fn words(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(on)
         | InputSetting::ArrowSwap(on) => on_off(*on),
         InputSetting::Profile(p) => format!("profile {}", u16::from(*p).saturating_add(1)),
+        InputSetting::Layers(n) => n.to_string(),
+        InputSetting::LayoutOptions(bits) => format!("0x{bits:X}"),
         InputSetting::Light(_, light) => effect_name(light.effect).to_owned(),
         InputSetting::Brightness(_, percent) => format!("{percent}%"),
     }

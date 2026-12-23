@@ -109,7 +109,7 @@ fn a_card_on_home_has_the_drawing_of_its_kind() {
     };
     for (kind, art) in [(Kind::Mouse, Art::Mouse), (Kind::Keyboard, Art::Keyboard)] {
         s.peripheral.kind = kind;
-        let card = super::card(&s, None, 0, &now);
+        let card = super::card(&super::Shown::read(s.clone()), None, 0, &now);
         assert_eq!(card.via, Via::Usb(art));
     }
 }

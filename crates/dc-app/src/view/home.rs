@@ -2,7 +2,7 @@
 //! devices (design/mock/index.html:583-602).
 
 use dc_api::headsets::HeadsetSnapshot;
-use dc_api::input_devices::InputSnapshot;
+
 use dc_api::{DeviceSnapshot, Silence};
 use dc_core::{DeviceId, LinkState, Part, ReadError, Reading, WriteState};
 use egui::Color32;
@@ -13,7 +13,7 @@ use super::device::{
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::headset::{self, Ask};
-use super::input::{self, ReadEnd};
+use super::input::{self, ReadEnd, Shown};
 use super::labels::mode_label;
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
@@ -315,7 +315,7 @@ impl HomeView {
     #[must_use]
     pub fn with_inputs<'a>(
         mut self,
-        inputs: &[&InputSnapshot],
+        inputs: &[Shown],
         read: impl Fn(DeviceId) -> ReadEnd<'a>,
         now: &Now,
     ) -> Self {

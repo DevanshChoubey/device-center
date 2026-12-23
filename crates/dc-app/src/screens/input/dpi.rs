@@ -53,7 +53,7 @@ fn place(takes: Resolutions, value: u16) -> i8 {
 /// The value at a place.
 #[expect(clippy::cast_sign_loss, reason = "clamped to the u16 range first")]
 fn value_at(takes: Resolutions, place: i8) -> u16 {
-    if place >= LAST {
+    if place == LAST {
         return takes.max;
     }
     let (min, max) = (f32::from(takes.min.max(1)), f32::from(takes.max.max(2)));
@@ -210,7 +210,7 @@ impl Page<'_> {
     ) -> Option<InputSetting> {
         let draft: Option<DpiStages> = ui.data(|d| d.get_temp(self.draft()));
         if let Some(draft) = draft {
-            return self.edit(ui, r, draft, svgs);
+            return self.edit(ui, r, &draft, svgs);
         }
         let sub = "The DPI button goes through these. Choose one to use it now.";
         let mut open = false;
@@ -314,7 +314,7 @@ impl Page<'_> {
         &self,
         ui: &mut Ui,
         r: &StagesRow,
-        draft: DpiStages,
+        draft: &DpiStages,
         svgs: &mut Svgs,
     ) -> Option<InputSetting> {
         let mut next = draft.clone();
@@ -322,7 +322,7 @@ impl Page<'_> {
             "The DPI button goes through these. This mouse holds up to {}.",
             r.most
         );
-        let added = r.added(&draft);
+        let added = r.added(draft);
         row_with(
             ui,
             svgs,
@@ -338,22 +338,22 @@ impl Page<'_> {
             },
         );
         for (i, dpi) in draft.stages.iter().enumerate() {
-            let (value, remove) = self.edit_row(ui, r, &draft, (i, *dpi), svgs);
+            let (value, remove) = self.edit_row(ui, r, draft, (i, *dpi), svgs);
             if let Some(value) = value
                 && let Some(stage) = next.stages.get_mut(i)
             {
                 *stage = Dpi { x: value, y: value };
             }
-            if remove && let Some(list) = r.removed(&draft, i) {
+            if remove && let Some(list) = r.removed(draft, i) {
                 next = list;
             }
         }
-        let (cancel, save) = self.foot(ui, r, &draft);
-        let write = if save { r.save(&draft) } else { None };
+        let (cancel, save) = self.foot(ui, r, draft);
+        let write = if save { r.save(draft) } else { None };
         if cancel || write.is_some() {
             ui.data_mut(|d| d.remove::<DpiStages>(self.draft()));
             ui.ctx().request_repaint();
-        } else if next != draft {
+        } else if next != *draft {
             ui.data_mut(|d| d.insert_temp(self.draft(), next));
             ui.ctx().request_repaint();
         }

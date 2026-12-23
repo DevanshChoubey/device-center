@@ -16,6 +16,7 @@ use super::device::{
     BatteryView, Level, LinkView, Scope, batteries, display_name, drawn_since, link_view_for,
 };
 use super::home::{Standing, device_standing, recognised};
+use super::input::{self, Shown};
 use super::time::{Now, ago, day_time};
 use crate::paint::svg::Icon;
 
@@ -67,6 +68,8 @@ enum Place {
 /// One device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatteryRow {
+    /// Its entry in the list it is from.
+    id: DeviceId,
     /// The device's page, which the row opens: the app's own devices, a headset with a USB dongle, a mouse or keyboard on USB.
     pub page: Option<DeviceId>,
     /// Its name, or its kind when it gives none.
@@ -207,6 +210,31 @@ pub fn batteries_page(
     }
 }
 
+impl BatteriesPage {
+    /// The same page with what the app knows of the mice and keyboards: the page each row opens (`page_of`), and
+    /// why one on its cable has no level (design/mock/inputs.js `battery`).
+    #[must_use]
+    pub fn with_inputs(
+        mut self,
+        inputs: &[Shown],
+        page_of: impl Fn(DeviceId) -> Option<DeviceId>,
+    ) -> Self {
+        for row in self.groups.iter_mut().flat_map(|g| &mut g.rows) {
+            row.page = row.page.or_else(|| page_of(row.id));
+            let shown = inputs.iter().find(|s| s.peripheral.id == row.id);
+            if row.is_up()
+                && let Some(s) = shown
+                && s.by_cable
+                && matches!(input::battery(s), input::Battery::Line(_))
+            {
+                let kind = input::kind_word(s);
+                row.sub = format!("{kind} \u{b7} USB \u{b7} battery can't be read by cable");
+            }
+        }
+        self
+    }
+}
+
 /// design/mock/batteries.js `SERVICE`.
 /// `usb`: whether mice or keyboards on USB are listed, which this app reads itself.
 fn service_note(status: SystemStatus, usb: bool) -> Option<ServiceNote> {
@@ -272,6 +300,7 @@ fn own_row(device: &DeviceSnapshot, now: &Now) -> BatteryRow {
         bits.extend(missing(&charges));
     }
     BatteryRow {
+        id: device.id,
         page: Some(device.id),
         name: display_name(device),
         icon,
@@ -393,7 +422,7 @@ pub(crate) fn other_name(p: &Peripheral) -> String {
 
 fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     let several = p.batteries.len() > 1;
-    let charges: Vec<ChargeView> = p
+    let mut charges: Vec<ChargeView> = p
         .batteries
         .iter()
         .map(|b| match &b.reading {
@@ -412,10 +441,16 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     }
     let (state, place) = other_standing(p, &charges, now);
     bits.extend(state);
+    if charges.is_empty() {
+        charges.push(unknown_charge(None, NOT_REPORTED));
+        bits.push("no battery reported".to_owned());
+    }
     BatteryRow {
+        id: p.id,
         page: match p.source {
-            Source::HeadsetDongle | Source::InputDevice => Some(p.id),
-            Source::System => None,
+            Source::HeadsetDongle => Some(p.id),
+            // `BatteriesPage::with_inputs` knows which of them have one.
+            Source::System | Source::InputDevice => None,
         },
         name: other_name(p),
         icon,

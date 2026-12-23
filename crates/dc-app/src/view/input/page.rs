@@ -54,54 +54,17 @@ pub struct InputGroup {
 #[must_use]
 pub fn page(s: &InputSnapshot, read: ReadEnd<'_>, ask: Ask<'_>, now: &Now) -> InputPage {
     let it = word(s);
-    if not_controlled(s, read) {
-        let why = if super::battery_view(s).is_some_and(|b| b.percent.is_some() || b.word.is_some())
-        {
-            "Device Center reads its battery. It"
-        } else {
-            "Device Center"
-        };
-        return InputPage::Notice(Banner {
-            warn: false,
-            title: format!("This {it} can't be controlled yet."),
-            text: format!(
-                "{why} does not know a safe way to change its settings, so none are shown. The {it} \
-                 works as usual."
-            ),
-        });
+    if s.state == InputState::NoAccess && s.settings.as_ref().is_none_or(|s| s.offers.is_empty()) {
+        return InputPage::Nothing;
     }
-    let on = s.state == InputState::On;
+    if not_controlled(s, read) {
+        return not_yet(s);
+    }
     let Some(settings) = &s.settings else {
-        return match (&s.state, read) {
-            (InputState::On, Some(Err(error))) => InputPage::Notice(Banner {
-                warn: true,
-                title: format!("Device Center could not read the settings of this {it}."),
-                text: format!(
-                    "{} It is tried again every minute.",
-                    sentence(&error.to_string())
-                ),
-            }),
-            (InputState::On | InputState::NotReadYet, _) => InputPage::Loading(format!(
-                "Waiting for the {it} to say which settings it has."
-            )),
-            (
-                InputState::Off
-                | InputState::NoAnswer
-                | InputState::NoAccess
-                | InputState::Unplugged
-                | InputState::Failed(_),
-                _,
-            ) => InputPage::Nothing,
-        };
+        return without_settings(s, read);
     };
-    let stale = |r: &Reading<WriteState<InputSetting>>| match r {
-        Reading::Value { freshness, .. } => match freshness {
-            Freshness::Stale { .. } => true,
-            Freshness::Live { .. } | Freshness::Snapshot { .. } => false,
-        },
-        Reading::Unsupported { .. } | Reading::Error(_) => false,
-    };
-    let old = !on || settings.values.values().any(stale);
+    let on = s.state == InputState::On;
+    let old = !on || settings.values.values().any(is_old);
     let pending = |r: &Reading<WriteState<InputSetting>>| {
         matches!(r.value(), Some(WriteState::Pending { .. }))
     };
@@ -114,7 +77,75 @@ pub fn page(s: &InputSnapshot, read: ReadEnd<'_>, ask: Ask<'_>, now: &Now) -> In
         on,
         enabled: !old && !waits,
     };
-    let note = match &s.state {
+    let note = off_note(s);
+    InputPage::Groups {
+        groups: rows.groups(),
+        footnote: match settings_read(s) {
+            Some(at) if old => format!("Values from {}. {note}", day_time(at, now)),
+            Some(_) | None if old => note,
+            Some(_) | None => format!("Every setting shows what the {it} last confirmed."),
+        },
+    }
+}
+
+/// Device Center knows no settings of this model.
+fn not_yet(s: &InputSnapshot) -> InputPage {
+    let it = word(s);
+    let why = if super::battery_view(s).is_some_and(|b| b.percent.is_some() || b.word.is_some()) {
+        "Device Center reads its battery. It"
+    } else {
+        "Device Center"
+    };
+    InputPage::Notice(Banner {
+        warn: false,
+        title: format!("This {it} can't be controlled yet."),
+        text: format!(
+            "{why} does not know a safe way to change its settings, so none are shown. The {it} \
+                 works as usual."
+        ),
+    })
+}
+
+/// The page of one whose settings are not known: they are being read, could not be, or it is away.
+fn without_settings(s: &InputSnapshot, read: ReadEnd<'_>) -> InputPage {
+    let it = word(s);
+    match (&s.state, read) {
+        (InputState::On, Some(Err(error))) => InputPage::Notice(Banner {
+            warn: true,
+            title: format!("Device Center could not read the settings of this {it}."),
+            text: format!(
+                "{} It is tried again every minute.",
+                sentence(&error.to_string())
+            ),
+        }),
+        (InputState::On | InputState::NotReadYet, _) => InputPage::Loading(format!(
+            "Waiting for the {it} to say which settings it has."
+        )),
+        (
+            InputState::Off
+            | InputState::NoAnswer
+            | InputState::NoAccess
+            | InputState::Unplugged
+            | InputState::Failed(_),
+            _,
+        ) => InputPage::Nothing,
+    }
+}
+
+fn is_old(r: &Reading<WriteState<InputSetting>>) -> bool {
+    match r {
+        Reading::Value { freshness, .. } => match freshness {
+            Freshness::Stale { .. } => true,
+            Freshness::Live { .. } | Freshness::Snapshot { .. } => false,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => false,
+    }
+}
+
+/// Why nothing can be changed while its values are old.
+fn off_note(s: &InputSnapshot) -> String {
+    let it = word(s);
+    match &s.state {
         InputState::Unplugged if !s.by_cable => {
             "Changes are off until the receiver is plugged in.".to_owned()
         }
@@ -127,14 +158,6 @@ pub fn page(s: &InputSnapshot, read: ReadEnd<'_>, ask: Ask<'_>, now: &Now) -> In
         | InputState::Off
         | InputState::NoAnswer
         | InputState::Failed(_) => format!("Changes are off until the {it} answers."),
-    };
-    InputPage::Groups {
-        groups: rows.groups(),
-        footnote: match settings_read(s) {
-            Some(at) if old => format!("Values from {}. {note}", day_time(at, now)),
-            Some(_) | None if old => note,
-            Some(_) | None => format!("Every setting shows what the {it} last confirmed."),
-        },
     }
 }
 
@@ -206,7 +229,12 @@ impl Rows<'_> {
             ("DPI", all(&[InputField::Dpi, InputField::DpiStages]), None),
             (
                 keys,
-                all(&[InputField::Debounce, InputField::ArrowSwap]),
+                // Not its layout options: they are bits whose meaning differs from model to model.
+                all(&[
+                    InputField::Debounce,
+                    InputField::ArrowSwap,
+                    InputField::Layers,
+                ]),
                 None,
             ),
             (
@@ -258,7 +286,9 @@ impl Rows<'_> {
                     self.word
                 ));
             }
-            InputField::Dpi
+            InputField::Layers => "How many sets of keys it can switch between",
+            InputField::LayoutOptions
+            | InputField::Dpi
             | InputField::DpiStages
             | InputField::Sleep(_)
             | InputField::Wheel
@@ -299,6 +329,8 @@ impl Rows<'_> {
             | InputField::Debounce
             | InputField::Profile
             | InputField::Light(_)
+            | InputField::Layers
+            | InputField::LayoutOptions
             | InputField::Brightness(_) => self.number(offer, title),
         }]
     }
@@ -338,6 +370,8 @@ impl Rows<'_> {
             | InputField::SmartReel
             | InputField::WheelAcceleration
             | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
             | InputField::Brightness(_) => false,
         };
         let sub = match (&offer.read_only, &value) {
@@ -611,7 +645,9 @@ impl Rows<'_> {
             swatch: match light {
                 None => Swatch::Empty,
                 Some(l) => match (l.effect, l.colour) {
-                    (LightEffect::Off | LightEffect::Other, _) => Swatch::Empty,
+                    (LightEffect::Off | LightEffect::Other | LightEffect::Unknown(_), _) => {
+                        Swatch::Empty
+                    }
                     (_, Some(colour)) => Swatch::Colour(colour),
                     (LightEffect::Spectrum | LightEffect::Wave, None) => Swatch::All,
                     (
@@ -648,36 +684,7 @@ impl Rows<'_> {
             Some(InputSetting::Light(_, light)) => Some(*light),
             _ => None,
         };
-        let effect = now.map(|l| l.effect);
-        let options = effects.iter().map(|e| Opt {
-            label: rows::effect_name(*e).to_owned(),
-            on: effect == Some(*e),
-            pending: effect != Some(*e) && asked.is_some_and(|a| a.effect == *e),
-            target: InputSetting::Light(zone, with_effect(now, *e, *speeds)),
-        });
-        let notes = match effect {
-            Some(e) if effects.contains(&e) => Vec::new(),
-            Some(LightEffect::Other) => {
-                vec!["Effect: another effect. No option is selected.".to_owned()]
-            }
-            Some(e) => vec![format!(
-                "Effect: {}. No option is selected.",
-                rows::effect_name(e)
-            )],
-            None => vec![format!(
-                "The {} has an effect Device Center does not know. No option is selected.",
-                self.word
-            )],
-        };
-        let mut rows = vec![InputRow::Kit(Row::Choice(Choice {
-            title: "Effect".to_owned(),
-            sub: None,
-            options: options.collect(),
-            enabled: self.enabled,
-            notes,
-            line: WriteLine::None,
-            retry: None,
-        }))];
+        let mut rows = vec![self.effects(zone, now, (effects, *speeds), asked)];
         if let Some(light) = now {
             if (uses_colour(light.effect) || light.colour.is_some())
                 && effects.contains(&light.effect)
@@ -707,6 +714,46 @@ impl Rows<'_> {
             });
         }
         rows
+    }
+
+    /// The effects a light can have. `asked` is the light a change that waits sets.
+    fn effects(
+        &self,
+        zone: LightZone,
+        now: Option<Light>,
+        (effects, speeds): (&[LightEffect], u8),
+        asked: Option<Light>,
+    ) -> InputRow {
+        let effect = now.map(|l| l.effect);
+        let options = effects.iter().map(|e| Opt {
+            label: rows::effect_name(*e).to_owned(),
+            on: effect == Some(*e),
+            pending: effect != Some(*e) && asked.is_some_and(|a| a.effect == *e),
+            target: InputSetting::Light(zone, with_effect(now, *e, speeds)),
+        });
+        let notes = match effect {
+            Some(e) if effects.contains(&e) => Vec::new(),
+            Some(LightEffect::Other | LightEffect::Unknown(_)) => {
+                vec!["Effect: another effect. No option is selected.".to_owned()]
+            }
+            Some(e) => vec![format!(
+                "Effect: {}. No option is selected.",
+                rows::effect_name(e)
+            )],
+            None => vec![format!(
+                "The {} has an effect Device Center does not know. No option is selected.",
+                self.word
+            )],
+        };
+        InputRow::Kit(Row::Choice(Choice {
+            title: "Effect".to_owned(),
+            sub: None,
+            options: options.collect(),
+            enabled: self.enabled,
+            notes,
+            line: WriteLine::None,
+            retry: None,
+        }))
     }
 
     fn speed(&self, zone: LightZone, light: Light, speeds: u8) -> InputRow {
@@ -748,7 +795,11 @@ fn refusal(error: &ApiError) -> String {
 fn uses_colour(effect: LightEffect) -> bool {
     match effect {
         LightEffect::Static | LightEffect::Breathing | LightEffect::Reactive => true,
-        LightEffect::Off | LightEffect::Spectrum | LightEffect::Wave | LightEffect::Other => false,
+        LightEffect::Off
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Other
+        | LightEffect::Unknown(_) => false,
     }
 }
 
@@ -758,7 +809,9 @@ fn uses_speed(effect: LightEffect) -> bool {
         | LightEffect::Spectrum
         | LightEffect::Wave
         | LightEffect::Reactive => true,
-        LightEffect::Off | LightEffect::Static | LightEffect::Other => false,
+        LightEffect::Off | LightEffect::Static | LightEffect::Other | LightEffect::Unknown(_) => {
+            false
+        }
     }
 }
 
@@ -816,6 +869,8 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::Light(_) => None,
     }
 }
@@ -834,6 +889,8 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
         | InputSetting::Light(..) => None,
     }
 }
@@ -853,6 +910,8 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
         | InputSetting::Light(..)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
         | InputSetting::Brightness(..) => rows::words(setting),
     }
 }

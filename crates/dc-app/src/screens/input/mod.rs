@@ -7,7 +7,7 @@
 mod dpi;
 mod light;
 
-use dc_api::input_devices::{InputSetting, InputSnapshot};
+use dc_api::input_devices::InputSetting;
 use egui::{Color32, Id, Ui};
 
 use super::Intent;
@@ -19,7 +19,7 @@ use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
-use crate::view::input::{self, Battery, InputPage, InputRow};
+use crate::view::input::{self, Battery, InputPage, InputRow, Shown};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
@@ -41,7 +41,7 @@ struct Page<'a> {
 pub fn show(
     ui: &mut Ui,
     core: &AppCore,
-    device: &InputSnapshot,
+    device: &Shown,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {

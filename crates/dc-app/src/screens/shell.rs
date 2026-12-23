@@ -64,7 +64,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         nav::nav(core.devices(), &now)
             .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
             .with_inputs(
-                &core.input_devices.each(),
+                core.input_devices.each(),
                 |id| core.input_devices.read_ended(id),
                 &now,
             )

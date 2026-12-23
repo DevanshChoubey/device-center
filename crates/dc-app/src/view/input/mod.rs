@@ -15,10 +15,13 @@ pub use rows::{
     dpi_words, hex, stage_words,
 };
 
-use dc_api::input_devices::{InputSetting, InputSnapshot, InputState, NO_ACCESS};
-use dc_api::peripherals::{Charge as Level, Kind, PeripheralBattery};
+use std::collections::BTreeMap;
+
+use dc_api::connected_inputs::{ConnectedInput, Control, Way};
+use dc_api::input_devices::{InputSetting, InputSettings, InputSnapshot, InputState, NO_ACCESS};
+use dc_api::peripherals::{Charge as Level, Kind, Peripheral, PeripheralBattery, Source};
 use dc_api::{ApiError, WriteOutcome};
-use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{DeviceId, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use egui::Color32;
 
 use super::device::{BatteryView, FreshKind, FreshLine, Level as Tone, level, read_error_note};
@@ -60,6 +63,82 @@ pub enum Battery {
     None,
 }
 
+/// A mouse or keyboard as the app shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    snapshot: InputSnapshot,
+    /// How one that is only listed is connected; `None` for one that Device Center reads.
+    pub way: Option<Way>,
+    /// Why one that is only listed may not be opened.
+    pub no_access: Option<&'static str>,
+    /// Its entries in the system's list of batteries.
+    pub stands_for: Vec<DeviceId>,
+}
+
+impl std::ops::Deref for Shown {
+    type Target = InputSnapshot;
+
+    fn deref(&self) -> &InputSnapshot {
+        &self.snapshot
+    }
+}
+
+impl Shown {
+    /// One that Device Center reads.
+    #[must_use]
+    pub fn read(snapshot: InputSnapshot) -> Self {
+        Self {
+            snapshot,
+            way: None,
+            no_access: None,
+            stands_for: Vec::new(),
+        }
+    }
+
+    /// One that is only listed, with the battery the system (`system`) reads. `None` for one that Device Center
+    /// is about to read itself.
+    #[must_use]
+    pub fn listed(c: ConnectedInput, system: &[Peripheral]) -> Option<Self> {
+        let (state, no_access) = match c.control {
+            Control::Ours => return None,
+            Control::NotYet => (InputState::On, None),
+            Control::NoAccess(why) => (InputState::NoAccess, Some(why)),
+        };
+        let own = system.iter().find(|p| c.shown_as.contains(&p.id));
+        let snapshot = InputSnapshot {
+            peripheral: Peripheral {
+                id: c.id,
+                name: c.name,
+                kind: c.kind,
+                source: own.map_or(Source::InputDevice, |p| p.source),
+                // The list names only what is connected now. Since when is not known, and no page says it.
+                link: own.map_or(
+                    LinkState::Connected {
+                        since: Timestamp::from_millis(0),
+                    },
+                    |p| p.link,
+                ),
+                batteries: own.map_or_else(Vec::new, |p| p.batteries.clone()),
+            },
+            plugged: c.id,
+            state,
+            by_cable: false,
+            only_ours: false,
+            // It offers nothing.
+            settings: Some(InputSettings {
+                offers: Vec::new(),
+                values: BTreeMap::new(),
+            }),
+        };
+        Some(Self {
+            snapshot,
+            way: Some(c.way),
+            no_access,
+            stands_for: c.shown_as,
+        })
+    }
+}
+
 /// "mouse" or "keyboard", in a sentence.
 #[must_use]
 pub fn word(s: &InputSnapshot) -> &'static str {
@@ -76,7 +155,7 @@ pub fn word(s: &InputSnapshot) -> &'static str {
     }
 }
 
-fn kind_word(s: &InputSnapshot) -> &'static str {
+pub(super) fn kind_word(s: &InputSnapshot) -> &'static str {
     match word(s) {
         "mouse" => "Mouse",
         "keyboard" => "Keyboard",
@@ -103,9 +182,15 @@ pub fn name(s: &InputSnapshot) -> String {
 
 /// The line under the name.
 #[must_use]
-pub fn model_line(s: &InputSnapshot) -> String {
-    let by = if s.by_cable { "cable" } else { "receiver" };
-    format!("{} \u{b7} USB {by}", kind_word(s))
+pub fn model_line(s: &Shown) -> String {
+    let by = match s.way {
+        // The system does not say whether it is a cable or a receiver.
+        Some(Way::Usb) => "USB",
+        None if s.by_cable => "USB cable",
+        Some(Way::Receiver) | None => "USB receiver",
+        Some(Way::Bluetooth) => "Bluetooth",
+    };
+    format!("{} \u{b7} {by}", kind_word(s))
 }
 
 /// Whether it is drawn as connected: it answered, or the first question is on its way.
@@ -164,8 +249,10 @@ fn last_read(s: &InputSnapshot) -> Option<Timestamp> {
 /// The freshness line: `short` in the sidebar and on a card. It never says "live": the device is asked
 /// from time to time.
 #[must_use]
-pub fn fresh(s: &InputSnapshot, now: &Now, short: bool) -> FreshLine {
+pub fn fresh(s: &Shown, now: &Now, short: bool) -> FreshLine {
     let word = match &s.state {
+        // Whether it is on is not known: a receiver also lists one that is off.
+        InputState::On if s.way.is_some() => "Connected",
         InputState::NotReadYet => "Reading\u{2026}",
         InputState::On => "On",
         InputState::Off => "Asleep",
@@ -247,7 +334,7 @@ pub fn battery_view(s: &InputSnapshot) -> Option<BatteryView> {
 
 /// The banner of a device that cannot be read; `None` while it is on or being read.
 #[must_use]
-pub fn banner(s: &InputSnapshot, now: &Now) -> Option<Banner> {
+pub fn banner(s: &Shown, now: &Now) -> Option<Banner> {
     let it = word(s);
     let from = last_read(s).map_or_else(String::new, |at| {
         let what = if s.settings.is_some() {
@@ -288,6 +375,12 @@ pub fn banner(s: &InputSnapshot, now: &Now) -> Option<Banner> {
             format!("The {it} does not answer."),
             format!("{from}It is plugged in. It is asked again every minute."),
         ),
+        InputState::NoAccess if s.no_access.is_some() || cfg!(not(target_os = "linux")) => {
+            // The service's own words: what to do is not the same everywhere.
+            let why = s.no_access.unwrap_or(NO_ACCESS);
+            let (title, todo) = why.split_once(". ").unwrap_or((why, ""));
+            (true, format!("{title}."), format!("{from}{todo}."))
+        }
         InputState::NoAccess => {
             let what = if s.by_cable { "it" } else { "its receiver" };
             (
@@ -312,12 +405,7 @@ pub fn banner(s: &InputSnapshot, now: &Now) -> Option<Banner> {
 // ---- The sidebar and Home
 
 /// Its row in the sidebar: the charge while it is there, else what the freshness line says.
-pub(super) fn nav_item(
-    s: &InputSnapshot,
-    read: ReadEnd<'_>,
-    position: usize,
-    now: &Now,
-) -> NavItem {
+pub(super) fn nav_item(s: &Shown, read: ReadEnd<'_>, position: usize, now: &Now) -> NavItem {
     let (live, battery) = (is_live(s), battery_view(s));
     let sub = match &battery {
         _ if !live || s.state == InputState::NotReadYet => NavSub::Seen(fresh(s, now, true).text),
@@ -391,7 +479,7 @@ pub(super) fn alerts(s: &InputSnapshot, now: &Now) -> Vec<Alert> {
 }
 
 /// Its card on Home. There is nothing to connect, so it has no button.
-pub(super) fn card(s: &InputSnapshot, read: ReadEnd<'_>, position: usize, now: &Now) -> Card {
+pub(super) fn card(s: &Shown, read: ReadEnd<'_>, position: usize, now: &Now) -> Card {
     let live = is_live(s);
     let kind = kind_word(s);
     let mode_line = if live && not_controlled(s, read) {
