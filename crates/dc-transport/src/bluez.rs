@@ -41,6 +41,7 @@ use bluer::{
     Adapter, AdapterEvent, Address, AddressType, Device, DeviceEvent, DeviceProperty, ErrorKind,
     InternalErrorKind, Session, Uuid,
 };
+use dc_core::steps::{LinkNotes, LinkStep, Permission, RadioHealth, RecordFrom};
 use dc_protocol::model::{GFPS_UUID, Uuid128};
 use futures_util::stream::{FuturesUnordered, SelectAll, StreamExt};
 use tokio::runtime::Handle;
@@ -403,8 +404,10 @@ impl BluezTransport {
         &self,
         address: Address,
         uuid: Uuid,
+        notes: &LinkNotes,
     ) -> Result<(Device, Registration), TransportError> {
         let device = self.connected(address).await?;
+        notes.note(LinkStep::DeviceReady);
         let profile = Arc::clone(&self.profiles)
             .acquire(self.session.clone(), uuid, address)
             .await?;
@@ -570,6 +573,26 @@ impl Transport for BluezTransport {
         addr: BtAddr,
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        self.open_noted(addr, profile, LinkNotes::none())
+    }
+
+    fn health(&self) -> BoxFuture<'_, RadioHealth> {
+        Box::pin(async move {
+            let on = adapters::powered(&self.session).await.map(|_| ());
+            RadioHealth {
+                // BlueZ asks nobody.
+                permission: Permission::NotNeeded,
+                radio: crate::health_of(&on).radio,
+            }
+        })
+    }
+
+    fn open_noted(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+        notes: LinkNotes,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
             let service = match profile {
                 LinkProfile::Rfcomm { service } => service,
@@ -610,10 +633,12 @@ impl Transport for BluezTransport {
             };
             let deadline = open_deadline();
             let uuid = Uuid::from_bytes(service.0);
-            let (device, handle) = timeout_at(deadline, self.prepare(Address(addr.0), uuid))
-                .await
-                .map_err(|_| TransportError::Timeout)??;
-            let opened = connect_and_accept(&device, handle, uuid, deadline).await;
+            let (device, handle) =
+                timeout_at(deadline, self.prepare(Address(addr.0), uuid, &notes))
+                    .await
+                    .map_err(|_| TransportError::Timeout)??;
+            notes.note(LinkStep::Opening);
+            let opened = connect_and_accept(&device, handle, uuid, deadline, &notes).await;
             let (stream, handle) = match opened {
                 Err(TransportError::ProfileBusy)
                     if service == GFPS_UUID && held::by_bluez(&device).await =>
@@ -622,10 +647,16 @@ impl Transport for BluezTransport {
                 }
                 opened => opened?,
             };
+            // BlueZ looks the service up on its own; the open channel tells its number.
+            notes.note(LinkStep::ServiceFound {
+                channel: stream.peer_addr().ok().map(|a| a.channel),
+                from: RecordFrom::NotSaid,
+            });
+            notes.note(LinkStep::Opened);
             let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
             let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
             self.runtime
-                .spawn(supervise(stream, handle, from_host, to_host));
+                .spawn(supervise(stream, handle, from_host, to_host, notes));
             Ok(Link { rx, tx })
         })
     }

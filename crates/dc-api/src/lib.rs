@@ -32,6 +32,7 @@ pub mod bose {
 }
 
 pub mod cambridge;
+pub mod check;
 mod confirm;
 mod console;
 pub mod control;

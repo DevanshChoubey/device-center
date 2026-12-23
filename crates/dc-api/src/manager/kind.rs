@@ -324,7 +324,7 @@ impl Kind {
 
     /// The session a supervisor runs for a device of this kind, or `None` when no session can
     /// run (not recognised, not identified yet, or a model that is sent nothing).
-    pub(super) fn session(self) -> Option<SessionKind> {
+    pub(crate) fn session(self) -> Option<SessionKind> {
         Some(match self {
             Self::NotRecognised
             | Self::NotIdentifiedYet

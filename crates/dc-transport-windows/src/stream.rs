@@ -1,6 +1,8 @@
 //! The pure rules of an RFCOMM link: how a read completion is read, and what is torn down when
 //! one end of the link finishes.
 
+use dc_core::steps::{self, LinkNotes, LinkStep, SystemCall};
+
 /// What one `ReadAsync` completion means for the link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadOutcome {
@@ -73,6 +75,26 @@ impl std::fmt::Display for EndReason {
             Self::HostDroppedRx => write!(f, "host dropped the receiver"),
             Self::HostDroppedTx => write!(f, "host dropped the sender"),
         }
+    }
+}
+
+impl EndReason {
+    /// Tells `notes` how the link ended, with the code of a failed read or write.
+    pub fn tell(self, notes: &LinkNotes) {
+        let end = match self {
+            Self::Eof => steps::LinkEnd::ByDevice,
+            Self::ReadFailed(code) => {
+                notes.failed(SystemCall::Read, code);
+                steps::LinkEnd::ReadFailed
+            }
+            Self::WriteFailed(_, code) => {
+                notes.failed(SystemCall::Write, code);
+                steps::LinkEnd::WriteFailed
+            }
+            Self::ShortWrite { .. } => steps::LinkEnd::WriteFailed,
+            Self::HostDroppedRx | Self::HostDroppedTx => steps::LinkEnd::ByApp,
+        };
+        notes.note(LinkStep::Ended(end));
     }
 }
 

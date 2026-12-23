@@ -23,6 +23,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
+use dc_core::steps::{LinkEnd, RadioHealth};
 use dc_protocol::airpods::models::AIRPODS_UUID;
 use dc_protocol::airpods::scrub::{AirpodsScrubber, mask_sound};
 use dc_protocol::bose::models::{BoseMatch, match_bose};
@@ -66,6 +67,9 @@ use dc_transport::{
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use crate::check::journal::{Journal, Masker, Pen, Reader};
+use crate::check::personal::Personal;
+use crate::check::wire::{Family, plain};
 use crate::device_id::device_id;
 
 /// The fixture header that names the Sony protocol a replayed device speaks.
@@ -270,10 +274,12 @@ pub fn with_unmasked_warning(recording: &str, unmasked: u32) -> String {
 /// Capacity of each direction of a tapped link (as the links it wraps, rule D2).
 const TAP_CAPACITY: usize = 16;
 
-/// A transport whose links pass every chunk to a [`FrameSink`] on the way through.
+/// A transport whose links pass every chunk to a [`FrameSink`], if there is one, on the way through,
+/// and whose [`Journal`] keeps what "Check my device" reports.
 pub(crate) struct Tap {
     inner: Arc<dyn Transport>,
-    sink: FrameSink,
+    sink: Option<FrameSink>,
+    journal: Arc<Journal>,
     id_key: [u8; 32],
     links: Mutex<BTreeMap<DeviceId, u32>>,
     /// Names of every paired device listed so far, for masking.
@@ -298,10 +304,22 @@ pub(crate) struct Tap {
 }
 
 impl Tap {
+    /// A tap for `sink` alone.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn new(inner: Arc<dyn Transport>, sink: FrameSink, id_key: [u8; 32]) -> Self {
+        Self::with(inner, Some(sink), Arc::default(), id_key)
+    }
+
+    pub(crate) fn with(
+        inner: Arc<dyn Transport>,
+        sink: Option<FrameSink>,
+        journal: Arc<Journal>,
+        id_key: [u8; 32],
+    ) -> Self {
         Self {
             inner,
             sink,
+            journal,
             id_key,
             links: Mutex::new(BTreeMap::new()),
             names: Arc::new(Mutex::new(Vec::new())),
@@ -427,6 +445,16 @@ fn listed(family: &Mutex<HashSet<BtAddr>>, addr: BtAddr) -> bool {
 }
 
 impl Tap {
+    /// The names that must not be kept: every paired device's, and this computer's own.
+    fn personal(&self) -> Personal {
+        let names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        Personal::new(
+            names
+                .iter()
+                .map(|n| String::from_utf8_lossy(n).into_owned()),
+        )
+    }
+
     /// What masks the frames of a link to `addr` over `profile`.
     fn scrubber(&self, addr: BtAddr, profile: LinkProfile) -> TapScrubber {
         let rules = ScrubRules {
@@ -589,28 +617,37 @@ impl Transport for Tap {
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            let inner = self.inner.open(addr, profile).await?;
             let device = device_id(&self.id_key, addr);
-            let link = self.next_link(device);
-            let scrub = if self.sink.masked {
-                Some(self.scrubber(addr, profile))
-            } else {
-                match profile {
+            let attempt = Attempt(self.journal.opening(device, profile));
+            let scrubber = self.scrubber(addr, profile);
+            let family = scrubber.family();
+            let opened = self
+                .inner
+                .open_noted(addr, profile, attempt.0.notes())
+                .await;
+            attempt.0.opened(family, opened.as_ref().err());
+            let inner = opened?;
+            let sink = self.sink.clone().map(|sink| SinkTap {
+                scrub: match profile {
+                    _ if sink.masked => Some(scrubber.clone()),
                     // Only AirPods and Beats are reached over L2CAP.
                     LinkProfile::L2cap { .. } => Some(TapScrubber::AirpodsSound),
                     LinkProfile::Rfcomm { .. }
                     | LinkProfile::Gatt { .. }
                     | LinkProfile::GattNamed { .. } => None,
-                }
-            };
-            let tap = LinkTap {
-                sink: self.sink.clone(),
+                },
+                sink,
                 device,
-                link,
+                link: self.next_link(device),
                 opened: Instant::now(),
-                scrub,
+            });
+            let masker = Masks {
+                scrubber,
+                address: addr.0,
+                personal: self.personal(),
             };
-            Ok(tap.wrap(inner))
+            let reader = Reader::new(attempt.0.clone(), family, masker);
+            Ok(LinkTap { sink, reader }.wrap(inner))
         })
     }
 
@@ -628,6 +665,10 @@ impl Transport for Tap {
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         self.inner.events()
+    }
+
+    fn health(&self) -> BoxFuture<'_, RadioHealth> {
+        self.inner.health()
     }
 
     // Scanning and pairing open no control link, so there is nothing to tap; without these the
@@ -686,6 +727,29 @@ enum TapScrubber {
 }
 
 impl TapScrubber {
+    fn family(&self) -> Family {
+        match self {
+            TapScrubber::Sony(s) if s.is_framed() => Family::Sony,
+            TapScrubber::Sony(_) => Family::Unknown,
+            TapScrubber::Galaxy(s) => Family::Galaxy(s.framing()),
+            TapScrubber::Pixel(_) => Family::Pixel,
+            TapScrubber::Nothing(_) => Family::Nothing,
+            TapScrubber::Soundcore(_) => Family::Soundcore,
+            TapScrubber::Bose(_) => Family::Bose,
+            TapScrubber::Gfps(_) => Family::Gfps,
+            TapScrubber::Oppo(_) => Family::Oppo,
+            TapScrubber::Cambridge(_) => Family::Cambridge,
+            TapScrubber::Xiaomi(_) => Family::Xiaomi,
+            TapScrubber::Sennheiser(_) => Family::Sennheiser,
+            TapScrubber::Airpods(_) | TapScrubber::AirpodsSound => Family::Airpods,
+            TapScrubber::Edifier(_) => Family::Edifier,
+            TapScrubber::Vivo(_) => Family::Vivo,
+            TapScrubber::Jbl(_) => Family::Jbl,
+            TapScrubber::Huawei(_) => Family::Huawei,
+            TapScrubber::Jabra(_) => Family::Jabra,
+        }
+    }
+
     fn push(&mut self, bytes: &[u8]) -> Scrubbed {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
@@ -733,8 +797,97 @@ impl TapScrubber {
     }
 }
 
+/// Tells the journal when an open is dropped before it had an answer.
+struct Attempt(Pen);
+
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        self.0.given_up();
+    }
+}
+
+/// A scrubber, held to what a report may not have.
+#[derive(Clone)]
+pub(crate) struct Masks {
+    scrubber: TapScrubber,
+    address: [u8; 6],
+    personal: Personal,
+}
+
+impl Masker for Masks {
+    fn mask(&mut self, bytes: &[u8]) -> Scrubbed {
+        self.scrubber.push(bytes)
+    }
+
+    fn end(&mut self) -> Scrubbed {
+        self.scrubber.finish()
+    }
+
+    fn knows(&self, bytes: &[u8]) -> bool {
+        let mut reversed = self.address;
+        reversed.reverse();
+        let holds = |bytes: &[u8]| {
+            bytes.windows(6).any(|w| w == self.address || w == reversed)
+                || self.personal.in_bytes(bytes)
+        };
+        holds(bytes) || holds(&plain(bytes))
+    }
+}
+
+/// One reader for each family, with a journal of its own, for the tests of what a report may hold.
+#[cfg(test)]
+pub(crate) fn readers(
+    rules: &ScrubRules,
+    mut pen: impl FnMut() -> Pen,
+) -> Vec<(Family, Reader<Masks>)> {
+    let rules = || rules.clone();
+    let names = rules().names.into_iter();
+    let personal = Personal::new(names.map(|n| String::from_utf8(n).unwrap_or_default()));
+    let scrubbers = [
+        TapScrubber::Sony(Scrubber::new(rules())),
+        TapScrubber::Sony(Scrubber::v2(rules())),
+        TapScrubber::Sony(Scrubber::unframed(rules())),
+        TapScrubber::Galaxy(GalaxyScrubber::new(rules(), Framing::Standard)),
+        TapScrubber::Galaxy(GalaxyScrubber::new(rules(), Framing::Legacy)),
+        TapScrubber::Pixel(PixelScrubber::new(rules())),
+        TapScrubber::Nothing(NothingScrubber::new(rules())),
+        TapScrubber::Soundcore(SoundcoreScrubber::new(rules())),
+        TapScrubber::Bose(BoseScrubber::new(rules())),
+        TapScrubber::Gfps(GfpsScrubber::new(rules())),
+        TapScrubber::Oppo(OppoScrubber::new(rules())),
+        TapScrubber::Cambridge(CambridgeScrubber::new()),
+        TapScrubber::Xiaomi(XiaomiScrubber::new()),
+        TapScrubber::Sennheiser(SennheiserScrubber::new()),
+        TapScrubber::Airpods(AirpodsScrubber::new()),
+        TapScrubber::Edifier(EdifierScrubber::new()),
+        TapScrubber::Edifier(EdifierScrubber::serial()),
+        TapScrubber::Vivo(VivoScrubber::new()),
+        TapScrubber::Jbl(JblScrubber::new(rules().address)),
+        TapScrubber::Huawei(HuaweiScrubber::new()),
+        TapScrubber::Jabra(JabraScrubber::new()),
+    ];
+    let reader = |scrubber: TapScrubber| {
+        let family = scrubber.family();
+        let masks = Masks {
+            scrubber,
+            address: rules().address,
+            personal: personal.clone(),
+        };
+        (family, Reader::new(pen(), family, masks))
+    };
+    scrubbers.into_iter().map(reader).collect()
+}
+
+/// Watches one link.
 #[derive(Clone)]
 struct LinkTap {
+    sink: Option<SinkTap>,
+    reader: Reader<Masks>,
+}
+
+/// Passes the chunks of one link to a [`FrameSink`].
+#[derive(Clone)]
+struct SinkTap {
     sink: FrameSink,
     device: DeviceId,
     link: u32,
@@ -743,7 +896,7 @@ struct LinkTap {
     scrub: Option<TapScrubber>,
 }
 
-impl LinkTap {
+impl SinkTap {
     fn record(&mut self, direction: FrameDirection, bytes: &[u8]) {
         let scrubbed = match &mut self.scrub {
             Some(scrubber) => scrubber.push(bytes),
@@ -779,6 +932,24 @@ impl LinkTap {
             unmasked: scrubbed.unmasked,
         });
     }
+}
+
+impl LinkTap {
+    fn record(&mut self, direction: FrameDirection, bytes: &[u8]) {
+        if let Some(sink) = &mut self.sink {
+            sink.record(direction, bytes);
+        }
+        self.reader.read(direction, bytes);
+    }
+
+    /// The link ended in this direction, closed by `end`.
+    fn finish(&mut self, direction: FrameDirection, end: LinkEnd) {
+        if let Some(sink) = &mut self.sink {
+            sink.finish(direction);
+        }
+        self.reader.end(direction);
+        self.reader.pen().ended(end);
+    }
 
     /// Two forwarding tasks. Either side closing closes the other, so the link still closes as
     /// soon as the session drops it (rule D4) or the device drops it.
@@ -791,29 +962,31 @@ impl LinkTap {
         let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(TAP_CAPACITY);
         let mut incoming = self.clone();
         tokio::spawn(async move {
-            loop {
+            let end = loop {
                 tokio::select! {
                     biased;
-                    () = in_tx.closed() => break,
+                    () = in_tx.closed() => break LinkEnd::ByApp,
                     chunk = inner_rx.recv() => {
-                        let Some(bytes) = chunk else { break };
+                        let Some(bytes) = chunk else { break LinkEnd::ByDevice };
                         incoming.record(FrameDirection::FromDevice, &bytes);
                         if in_tx.send(bytes).await.is_err() {
-                            break;
+                            break LinkEnd::ByApp;
                         }
                     }
                 }
-            }
-            incoming.finish(FrameDirection::FromDevice);
+            };
+            incoming.finish(FrameDirection::FromDevice, end);
         });
         tokio::spawn(async move {
+            let mut end = LinkEnd::ByApp;
             while let Some(bytes) = out_rx.recv().await {
                 self.record(FrameDirection::ToDevice, &bytes);
                 if inner_tx.send(bytes).await.is_err() {
+                    end = LinkEnd::ByDevice;
                     break;
                 }
             }
-            self.finish(FrameDirection::ToDevice);
+            self.finish(FrameDirection::ToDevice, end);
         });
         Link {
             rx: in_rx,

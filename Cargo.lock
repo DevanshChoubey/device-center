@@ -1204,6 +1204,7 @@ version = "0.1.20"
 dependencies = [
  "bluer",
  "dbus",
+ "dc-core",
  "dc-protocol",
  "dc-transport-linux",
  "dc-transport-macos",
@@ -1228,6 +1229,7 @@ name = "dc-transport-macos"
 version = "0.1.20"
 dependencies = [
  "block2 0.6.2",
+ "dc-core",
  "objc2 0.6.5",
  "objc2-core-bluetooth",
  "objc2-core-foundation",
@@ -1243,6 +1245,7 @@ dependencies = [
 name = "dc-transport-windows"
 version = "0.1.20"
 dependencies = [
+ "dc-core",
  "proptest",
  "thiserror 2.0.21",
  "tokio",

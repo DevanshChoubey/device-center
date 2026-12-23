@@ -31,6 +31,7 @@ mod args_soundcore;
 mod args_vivo;
 mod args_xiaomi;
 mod batteries;
+mod check;
 mod connect;
 mod find;
 mod follow;
@@ -97,6 +98,8 @@ const USAGE: u8 = 2;
 struct Failure {
     code: u8,
     message: String,
+    /// The system's Bluetooth could not be asked, for this reason (`dcx check` reports it).
+    bluetooth: Option<ApiError>,
 }
 
 impl Failure {
@@ -104,6 +107,14 @@ impl Failure {
         Self {
             code,
             message: message.into(),
+            bluetooth: None,
+        }
+    }
+
+    fn of_bluetooth(message: String, why: &ApiError) -> Self {
+        Self {
+            bluetooth: Some(why.clone()),
+            ..Self::new(1, message)
         }
     }
 }
@@ -202,7 +213,15 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if let Command::Soundfix { command } = &cli.command {
         return soundfix::run(command, replayed(cli));
     }
-    let app = App::start(cli, record)?;
+    let app = match App::start(cli, record) {
+        Err(Failure {
+            bluetooth: Some(why),
+            ..
+        }) if matches!(cli.command, Command::Check { .. }) => {
+            return check::print(&dc_api::check::without_bluetooth(&why));
+        }
+        app => app?,
+    };
     let result = match &cli.command {
         Command::List => list(&app, cli.json),
         Command::Status { device } => status(&app, device, cli.json),
@@ -211,6 +230,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Set { device, change } => set(&app, device, change),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
+        Command::Check { device } => check::check(&app, device),
         Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
@@ -237,6 +257,7 @@ fn has_json(command: &Command) -> bool {
         Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
+        | Command::Check { .. }
         | Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Shortcut { .. }
