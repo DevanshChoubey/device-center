@@ -337,8 +337,10 @@ and `8F` is asked first as always.
   every page, and the profile is asked twice with `8F` between. If the two differ, nothing is read or written.
 - **No "store" flag.** Every write is stored at once. A restore that breaks off leaves some keys changed; the app says how far
   it came, and the backup can be used again. kuaner waits 500 ms after a write; we wait as long as for a stored key.
-- **Profile or layer?** On the M1W only profile 0 was written by kuaner, and sherlockholmese is not sure that the number is the
-  profile in use. If it is not, a change is stored and read back but may not be felt.
+- **Only the profile in use.** sherlockholmese asked a real M1W for a change in profile 3 while 0 was in use: the keyboard
+  changed 0 instead ([VALIDATION.md:161-165](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/VALIDATION.md?plain=1#L161-L165)). So the profile is asked right before the first write, and all keys are read
+  afterwards. A person who changes the profile with keys in that moment can still get one key changed in the other one; the
+  read-back then says that it is not confirmed.
 - SF could not find `13` in every firmware. A keyboard without it drops the write; the read-back shows that.
 - An all-zero write (place 0, profile 0, off) looks like an empty report. It is refused before anything is sent.
 
@@ -372,5 +374,5 @@ connected.
 
 ## Not checked
 
-No hardware was used. Whether a mouse accepts 26 to 60 questions in a row at our pace. How the FUN60 Ultra answers 14 pages in a row at
+No hardware was used. Whether an older RongYuan board minds `8F` between all pages. Whether a mouse accepts 26 to 60 questions in a row at our pace. How the FUN60 Ultra answers 14 pages in a row at
 ours, and whether 0.35 s is always enough after a write. The Basilisk V3 Pro 35K through its own receiver was tried by SK only a little.
