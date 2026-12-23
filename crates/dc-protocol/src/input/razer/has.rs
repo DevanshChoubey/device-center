@@ -9,7 +9,7 @@ use dc_core::input::InputField::{
 use dc_core::input::LightEffect::{self, Off, Spectrum, Static};
 use dc_core::input::LightZone::{self, Keys, Logo, Strip, Wheel as WheelLight};
 
-use super::offers::{Has, Live, Polling, Profiles};
+use super::offers::{Banks, Has, Live, Polling, Profiles};
 
 const DPI: &[InputField] = &[Dpi];
 const RATE: &[InputField] = &[PollingRate];
@@ -61,16 +61,16 @@ static BASILISKS: &[Has] = &[
     Has::new(&[0x0088], 0x1F, 20_000)
         .change(&[Dpi, PollingRate, Brightness(Logo), Brightness(WheelLight)]).read(STAGES),
     // Basilisk V3.
-    Has::new(&[0x0099], 0x1F, 26_000).stages_id(0xFF).profiles(Profiles::Several).live(Live::All)
+    Has::new(&[0x0099], 0x1F, 26_000).stages_id(0xFF).choose(6, Banks::All).live(Live::All)
         .change(WHEEL).lights(LOGO_WHEEL_STRIP).effects(NO_BREATHING),
     // Basilisk V3 35K.
     Has::new(&[0x00CB], 0x1F, 35_000).profiles(Profiles::Several).live(Live::All)
         .change(&[Dpi, DpiStages, PollingRate]).lights(LOGO_WHEEL_STRIP).effects(NO_BREATHING),
     // Basilisk V3 Pro.
-    Has::new(&[0x00AA, 0x00AB], 0x1F, 30_000).profiles(Profiles::Several).live(Live::All)
+    Has::new(&[0x00AA, 0x00AB], 0x1F, 30_000).choose(6, Banks::All).live(Live::All)
         .change(WHEEL_SLEEP).lights(LOGO_WHEEL_STRIP),
     // Basilisk V3 Pro 35K.
-    Has::new(&[0x00CC, 0x00CD], 0x1F, 35_000).profiles(Profiles::Several).live(Live::All)
+    Has::new(&[0x00CC, 0x00CD], 0x1F, 35_000).choose(0x10, Banks::DpiAndLights).live(Live::All)
         .change(WHEEL_SLEEP).lights(LOGO_WHEEL_STRIP),
     // Basilisk V3 Pro 35K Phantom Green Edition.
     Has::new(&[0x00D6, 0x00D7], 0x1F, 35_000).profiles(Profiles::Several).change(DPI_RATE).read(STAGES),

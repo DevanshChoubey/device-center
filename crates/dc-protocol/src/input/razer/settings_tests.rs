@@ -21,7 +21,7 @@ pub(super) fn model(product: u16) -> &'static Model {
 
 /// The commands that set `setting` on a mouse with the classic polling rates.
 fn set_on(setting: &InputSetting, first: u8) -> Option<Vec<Command>> {
-    wire::set(Polling::Classic, setting, first)
+    wire::set(Polling::Classic, setting, 1, first)
 }
 
 /// The same, for a setting that takes one command.
@@ -55,6 +55,8 @@ pub(super) enum Mood {
     Slow,
     /// It refuses a change.
     Stubborn,
+    /// Someone presses its profile button right after a change: it uses profile 1 then.
+    Pressed,
     /// Nothing comes.
     Silent,
 }
@@ -64,6 +66,8 @@ pub(super) struct Mouse {
     mood: Mood,
     /// The profile it uses.
     used: u8,
+    /// The profiles it has.
+    pub(super) has: Vec<u8>,
     /// The arguments of the answer to each question, by command, profile and light.
     pub(super) says: BTreeMap<(u16, u8, u8), Vec<u8>>,
     old: Option<((u16, u8, u8), Vec<u8>)>,
@@ -116,10 +120,25 @@ impl Mouse {
         Self {
             mood,
             used,
+            has: vec![1, 2, 3, 4, 5],
             says,
             old: None,
             got: Vec::new(),
         }
+    }
+
+    fn switch_to(&mut self, profile: u8) {
+        self.used = profile;
+        let of_it: Vec<_> = self.says.iter().filter(|s| s.0.1 == profile).collect();
+        let live: Vec<_> = of_it
+            .into_iter()
+            .map(|((id, _, led), said)| {
+                let mut said = said.clone();
+                said[0] = 0;
+                ((*id, 0, *led), said)
+            })
+            .collect();
+        self.says.extend(live);
     }
 
     fn keep(&mut self, id: u16, a: &[u8]) {
@@ -164,12 +183,27 @@ impl Mouse {
             (Mood::Forgetful, false) => return answer_to(&command, 2, &a),
             _ => {}
         }
+        if id == wire::SET_PROFILE {
+            if !self.has.contains(&a[0]) {
+                return answer_to(&command, 3, &a);
+            }
+            self.switch_to(a[0]);
+            return answer_to(&command, 2, &a);
+        }
         if !ask {
             self.keep(id, &a);
+            if self.mood == Mood::Pressed {
+                self.switch_to(1);
+            }
             return answer_to(&command, 2, &a);
         }
         if id == wire::PROFILE {
             return answer_to(&command, 2, &[self.used]);
+        }
+        if id == wire::PROFILES {
+            let mut all = vec![5];
+            all.extend(&self.has);
+            return answer_to(&command, 2, &all);
         }
         let at = key(id, &a);
         if let Some((_, old)) = self.old.take_if(|o| o.0 == at) {
@@ -180,7 +214,7 @@ impl Mouse {
 }
 
 /// Lets a dialog and the mouse talk until it is over.
-fn talk(mut dialog: Box<dyn Dialog>, mouse: &mut Mouse) -> Settings {
+pub(super) fn talk(mut dialog: Box<dyn Dialog>, mouse: &mut Mouse) -> Settings {
     let mut last = Vec::new();
     for _ in 0..500 {
         let Some(next) = dialog.next() else {
@@ -258,7 +292,7 @@ fn everything_a_basilisk_v3_pro_has_is_read() {
     for product in [0x00AA, V3_PRO] {
         let mut mouse = Mouse::new(Mood::Well, 1);
         let said = read_from(product, &mut mouse);
-        assert_eq!(said.offers.len(), 13);
+        assert_eq!(said.offers.len(), 14);
         assert!(said.offers.iter().all(|o| o.read_only.is_none()));
         let value = |f| said.values.iter().find(|v| v.0 == f).unwrap().1.clone();
         let dpi = Dpi { x: 1600, y: 1600 };
@@ -270,7 +304,7 @@ fn everything_a_basilisk_v3_pro_has_is_read() {
         let zone = LightZone::Strip;
         let bright = InputSetting::Brightness(zone, 33);
         assert_eq!(value(InputField::Brightness(zone)), Ok(bright));
-        assert_eq!(mouse.got.len(), 14, "each question once");
+        assert_eq!(mouse.got.len(), 15, "each question once");
     }
 }
 
@@ -325,15 +359,19 @@ fn nothing_is_written_to_a_profile_the_mouse_does_not_use() {
 }
 
 #[test]
-fn with_another_profile_in_use_its_values_are_read_and_only_shown() {
+fn with_another_profile_in_use_its_values_are_read() {
     let mut mouse = Mouse::new(Mood::Well, 2);
     mouse.says.insert((wire::WHEEL, 2, 0), vec![2, 1]);
     let said = read_from(V3_PRO, &mut mouse);
     let free = Ok(InputSetting::Wheel(WheelMode::Free));
     assert!(said.values.contains(&(InputField::Wheel, free)));
-    for offer in said.offers {
-        let per_profile = has::of(V3_PRO).unwrap().per_profile(offer.field);
-        assert_eq!(offer.read_only.is_some(), per_profile, "{:?}", offer.field);
+    assert!(said.offers.iter().all(|o| o.read_only.is_none()));
+    // The Phantom Green Edition was not seen to keep a change of another profile, so there they are only shown.
+    for offer in read_from(0x00D6, &mut mouse).offers {
+        let per_profile = has::of(0x00D6).unwrap().per_profile(offer.field);
+        let phantom_reads = offer.field == InputField::DpiStages;
+        let locked = per_profile || phantom_reads;
+        assert_eq!(offer.read_only.is_some(), locked, "{:?}", offer.field);
     }
 }
 
@@ -354,7 +392,7 @@ fn a_mouse_that_does_not_say_its_profile_is_not_written_to() {
 fn a_sleeping_mouse_has_no_values_and_is_left_alone() {
     let mut mouse = Mouse::new(Mood::Asleep, 1);
     let said = read_from(V3_PRO, &mut mouse);
-    assert_eq!(said.values.len(), 13);
+    assert_eq!(said.values.len(), 14);
     let none = |v: &(InputField, _)| v.1 == Err(ReadError::NoReply);
     assert!(said.values.iter().all(none));
     assert_eq!(mouse.got, [wire::PROFILE; 2]);
@@ -383,7 +421,7 @@ fn a_mouse_that_falls_asleep_keeps_only_what_it_said() {
     }
     let values = dialog.settings().values;
     assert_eq!(values.iter().filter(|v| v.1.is_ok()).count(), 2);
-    assert_eq!(values.len(), 13);
+    assert_eq!(values.len(), 14);
     assert_eq!(mouse.got.len(), 5);
 }
 
@@ -411,7 +449,7 @@ fn a_setting_the_mouse_does_not_know_is_not_offered() {
         dialog.answer(&said);
     }
     let said = dialog.settings();
-    assert_eq!((said.offers.len(), said.values.len()), (12, 12));
+    assert_eq!((said.offers.len(), said.values.len()), (13, 13));
     assert!(said.offers.iter().all(|o| o.field != InputField::Wheel));
 }
 
@@ -573,7 +611,8 @@ fn a_value_outside_its_limits_never_becomes_a_frame() {
     // Resolution: too low, too high, a profile that is not used, a byte too many.
     refused(0x0405, 7, &[1, 0, 99, 6, 64]);
     refused(0x0405, 7, &[1, 6, 64, 0xC3, 0x51]);
-    refused(0x0405, 7, &[2, 6, 64, 6, 64]);
+    refused(0x0405, 7, &[0, 6, 64, 6, 64]);
+    refused(0x0405, 7, &[6, 6, 64, 6, 64]);
     refused(0x0405, 7, &[1, 6, 64, 6, 64, 1]);
     // Stages: none, six, an active one that is missing, numbers with a hole, a row behind the last.
     refused(0x0406, 0x26, &table(1, 1, 1, &[]));
@@ -636,7 +675,7 @@ fn a_change_the_model_does_not_take_is_not_started() {
         InputSetting::PollingRate(8000),
         InputSetting::SleepAfter(90),
         InputSetting::Debounce(5),
-        InputSetting::Profile(1),
+        InputSetting::Profile(5),
         InputSetting::Brightness(LightZone::Keys, 50),
         InputSetting::Light(zone, light(LightEffect::Static, None)),
         InputSetting::Light(zone, light(LightEffect::Off, Some(RED))),

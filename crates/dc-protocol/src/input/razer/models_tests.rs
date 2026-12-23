@@ -109,7 +109,7 @@ fn a_fast_mouse_gets_its_rate_twice_and_is_asked_with_the_newer_question() {
 fn the_newer_rates_are_the_ones_of_the_makers_app() {
     for (rate, code) in [(8000, 1), (1000, 8)] {
         let setting = InputSetting::PollingRate(rate);
-        let sent = wire::set(Polling::High, &setting, 1).unwrap();
+        let sent = wire::set(Polling::High, &setting, 1, 1).unwrap();
         assert_eq!(sent[1], Command::new(0x0040, 2, vec![1, code]));
     }
 }

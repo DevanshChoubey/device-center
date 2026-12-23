@@ -1,9 +1,10 @@
 //! Which settings each model has, and how it is asked for them. A model that is not in [`super::has`] offers
 //! nothing.
 
+use dc_core::ReadError;
 use dc_core::input::{InputField, LightEffect, LightZone, Limits, Offer};
 
-use super::settings::{self as wire, Command, DPI_MIN, SLEEP_RANGE, STAGES_MAX, WRITTEN};
+use super::settings::{self as wire, Command, DPI_MIN, FIRST, SLEEP_RANGE, STAGES_MAX};
 
 /// Whether a device has several stored profiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +15,17 @@ pub(super) enum Profiles {
     Several,
     /// Nobody wrote down whether it answers that question. One that does not know the command has only one.
     Perhaps,
+}
+
+/// Which settings of the stored profiles 2 to 5 were seen to be kept and used. Those of profile 1 always are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Banks {
+    /// None that we know of.
+    First,
+    /// Resolution, stages and lights.
+    DpiAndLights,
+    /// Those, and how the wheel turns.
+    All,
 }
 
 /// What is read as the device has it now, and not from its stored profile.
@@ -75,6 +87,9 @@ pub(super) struct Has {
     /// The highest resolution; 0 for a keyboard.
     dpi_max: u16,
     pub profiles: Profiles,
+    /// The length of the question for the list of profiles, on a model whose profile can be chosen.
+    pub choose: Option<u8>,
+    banks: Banks,
     pub live: Live,
     pub polling: Polling,
     /// The effects its lights have.
@@ -109,6 +124,8 @@ impl Has {
             },
             dpi_max,
             profiles: Profiles::Perhaps,
+            choose: None,
+            banks: Banks::First,
             live: Live::Nothing,
             polling: Polling::Classic,
             effects: EFFECTS,
@@ -147,6 +164,14 @@ impl Has {
 
     pub(super) const fn profiles(mut self, profiles: Profiles) -> Self {
         self.profiles = profiles;
+        self
+    }
+
+    /// For a model that has several profiles and was seen to change to the one it was told to.
+    pub(super) const fn choose(mut self, length: u8, banks: Banks) -> Self {
+        self.profiles = Profiles::Several;
+        self.choose = Some(length);
+        self.banks = banks;
         self
     }
 
@@ -194,6 +219,7 @@ impl Has {
             .chain(self.read)
             .copied()
             .chain(lights)
+            .chain(self.choose.map(|_| InputField::Profile))
             .collect();
         all.sort_unstable();
         all
@@ -212,6 +238,30 @@ impl Has {
             | InputField::Light(_)
             | InputField::Brightness(_) => true,
             InputField::SleepAfter
+            | InputField::Sleep(_)
+            | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
+            | InputField::Profile => false,
+        }
+    }
+
+    /// Whether a change of `field` is written while the device uses `profile`.
+    pub(super) fn writes(&self, field: InputField, profile: u8) -> bool {
+        if profile == FIRST || !self.per_profile(field) {
+            return true;
+        }
+        match field {
+            InputField::Dpi
+            | InputField::DpiStages
+            | InputField::Light(_)
+            | InputField::Brightness(_) => self.banks != Banks::First,
+            InputField::Wheel | InputField::WheelAcceleration | InputField::SmartReel => {
+                self.banks == Banks::All
+            }
+            InputField::Debounce
+            | InputField::PollingRate
+            | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
             | InputField::Layers
@@ -296,9 +346,12 @@ impl Has {
             None
         } else {
             match profile {
-                Some(WRITTEN) => None,
+                Some(used) if self.writes(field, used) => None,
+                Some(other) if self.choose.is_some() => Some(format!(
+                    "It uses its stored profile {other}. This can only be changed in profile 1: choose that first."
+                )),
                 Some(other) => Some(format!(
-                    "It uses its stored profile {other}. Switch it to profile 1 to change this here."
+                    "It uses its stored profile {other}. Switch it to profile 1 with its own button to change this here."
                 )),
                 None => Some("It did not say which of its profiles it uses.".to_owned()),
             }
@@ -308,5 +361,26 @@ impl Has {
             limits: self.limits(field),
             read_only,
         }
+    }
+}
+
+/// The offer of the profile, on a device that `has` these.
+pub(super) fn offer_of_profiles(has: &Result<Vec<u8>, ReadError>) -> Offer {
+    let (all, read_only) = match has {
+        Ok(all) if all.len() > 1 => (all.as_slice(), None),
+        Ok(all) => (
+            all.as_slice(),
+            Some("It has only this profile. The maker's app can add more.".to_owned()),
+        ),
+        Err(_) => (
+            &[][..],
+            Some("It did not say which profiles it has.".to_owned()),
+        ),
+    };
+    let choices = all.iter().map(|p| p.saturating_sub(FIRST).into());
+    Offer {
+        field: InputField::Profile,
+        limits: Limits::Choices(choices.collect()),
+        read_only,
     }
 }

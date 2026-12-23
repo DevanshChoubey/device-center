@@ -50,6 +50,18 @@ const AGAIN: Duration = Duration::from_millis(10);
 /// How often a question is asked: a receiver whose mouse just woke up answers the second one.
 const QUESTIONS: u8 = 2;
 
+/// The colour of the light under a mouse while it uses the stored profile with this number, from 1. `None` when no two
+/// sources tell it for this model.
+#[must_use]
+pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
+    if model.vendor != VENDOR || !matches!(model.product, 0x0099 | 0x00AA | 0x00AB) {
+        return None;
+    }
+    let place = usize::from(profile.checked_sub(1)?);
+    let colours = ["white", "red", "green", "blue", "cyan"];
+    colours.get(place).copied()
+}
+
 fn checksum(report: &[u8]) -> u8 {
     report
         .iter()
@@ -166,7 +178,7 @@ impl Battery {
             .filter(|_| !has_battery(model))
             .and_then(|has| {
                 let field = *has.fields().first()?;
-                let command = settings::ask(has.polling, field, settings::WRITTEN)?;
+                let command = settings::ask(has.polling, field, settings::FIRST)?;
                 let id = has.id_for(&command);
                 Some((command, id))
             });
@@ -282,6 +294,8 @@ impl Conversation for Battery {
 
 #[cfg(test)]
 mod models_tests;
+#[cfg(test)]
+mod profile_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
