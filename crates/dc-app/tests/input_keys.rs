@@ -175,6 +175,30 @@ fn a_key_is_chosen_in_the_drawing_and_its_action_in_a_list() {
     }
 }
 
+// The two keys beside Enter and Z are not the same in every country: their caps show what they do.
+#[test]
+fn a_keyboard_with_a_tall_enter_has_all_its_keys() {
+    let (mut rig, _) = keys_of(&m1v5_iso());
+    shows("iso", &rig, &["#", "\\", "Choose a key in the drawing."]);
+    let (enter, home) = (rig.rect_of("Enter"), rig.rect_of("Page Up"));
+    assert!(enter.height() > 1.9 * home.height(), "{enter:?} {home:?}");
+    rig.click("Key left of Enter: Hash, beside Enter");
+    shows(
+        "iso",
+        &rig,
+        &["Key left of Enter", "Does now: Hash, beside Enter"],
+    );
+}
+
+#[test]
+fn a_keyboard_whose_places_are_not_known_says_so() {
+    let (mut rig, _) = keys_of(&other_places());
+    let hint = "Choose a key. They are in the order of a list, not as on the keyboard.";
+    shows("order", &rig, &[hint]);
+    rig.click("Caps Lock");
+    shows("order", &rig, &["Does now: Caps Lock"]);
+}
+
 // What a person types is not read here: a key that is pressed chooses and sends nothing.
 #[test]
 fn typing_does_nothing() {
@@ -551,7 +575,9 @@ fn the_pages_match_their_snapshots() {
     };
     let mut unread = fun60();
     unread.keys = None;
-    let scenes: [(&str, InputSnapshot, InputSub, f32); 9] = [
+    let scenes: [(&str, InputSnapshot, InputSub, f32); 11] = [
+        ("input_keys_iso", m1v5_iso(), InputSub::Keys, 930.0),
+        ("input_keys_order", other_places(), InputSub::Keys, 930.0),
         ("input_keys", fun60(), InputSub::Keys, 850.0),
         (
             "input_keys_wait",

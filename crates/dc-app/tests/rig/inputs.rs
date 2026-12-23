@@ -688,6 +688,43 @@ pub fn m1v5() -> InputSnapshot {
     s
 }
 
+/// The M1 V5 TMR ISO, with a tall Enter and its two keys more: all of them can be changed.
+pub fn m1v5_iso() -> InputSnapshot {
+    let mut s = m1v5();
+    s.peripheral.name = Some("MonsGeek M1 V5 TMR ISO".to_owned());
+    let keys = s.keys.as_mut().unwrap();
+    let mut map = keys.map.value().unwrap().clone();
+    // The two keys a flat Enter has not, in place of the one it has.
+    keys.offers.retain(|o| o.name != "\\");
+    map.keys.retain(|b| b.position != KeyPosition(80));
+    for (place, name, usage) in [(75, "Key left of Enter", 0x32), (10, "Key left of Z", 0x64)] {
+        keys.offers.push(offer(place, name, None));
+        let (position, action) = (KeyPosition(place), stroke(0, usage));
+        map.keys.push(KeyBinding { position, action });
+    }
+    for o in keys.offers.iter_mut().filter(|o| o.name != "Fn") {
+        o.read_only = None;
+    }
+    keys.map = read(map);
+    s
+}
+
+/// A keyboard whose places are another maker's: where its keys are is not known here.
+pub fn other_places() -> InputSnapshot {
+    let mut s = m1v5_iso();
+    s.peripheral.name = Some("Razer Huntsman V2".to_owned());
+    let keys = s.keys.as_mut().unwrap();
+    let mut map = keys.map.value().unwrap().clone();
+    for o in &mut keys.offers {
+        o.position.0 += 100;
+    }
+    for b in &mut map.keys {
+        b.position.0 += 100;
+    }
+    keys.map = read(map);
+    s
+}
+
 /// With the last change of its keys as `change`.
 pub fn told(mut s: InputSnapshot, change: KeyWrite) -> InputSnapshot {
     s.keys.as_mut().unwrap().change = Some(change);

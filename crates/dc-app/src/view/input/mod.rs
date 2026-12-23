@@ -16,7 +16,7 @@ pub use keys::{
     KeyCell, KeysPage, KeysView, depth_mark, depth_page, has_depths, has_keys, keys_page,
     keys_title, part, put_back_words,
 };
-pub use names::{Board, Kind as ActionKind};
+pub use names::{Board, Kind as ActionKind, Placed};
 pub use page::{InputGroup, InputPage, page};
 pub use rows::{
     COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, ZoneLights, colour_name,

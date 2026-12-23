@@ -45,7 +45,7 @@ pub enum KeysPage<T> {
 /// How the keys are drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Drawing {
-    /// A keyboard, row by row.
+    /// A keyboard.
     Board(Board),
     /// A list, and the places of some of them in the drawing of a mouse.
     List(Vec<(usize, [f32; 2])>),
@@ -566,19 +566,20 @@ impl Told<'_> {
 }
 
 fn drawing(s: &InputSnapshot, offers: &[KeyOffer]) -> Drawing {
-    let board = (word(s) == "keyboard")
-        .then(|| names::board(offers))
-        .flatten();
-    board.map_or_else(
-        || Drawing::List(names::spots(s.peripheral.name.as_deref(), offers)),
-        Drawing::Board,
-    )
+    if word(s) == "keyboard" {
+        Drawing::Board(names::board(offers))
+    } else {
+        Drawing::List(names::spots(s.peripheral.name.as_deref(), offers))
+    }
 }
 
 /// How to choose a key, and which ones the drawing has not.
 fn hint(drawing: &Drawing, all: usize, part: &str) -> String {
     match drawing {
-        Drawing::Board(_) => format!("Choose a {part} in the drawing."),
+        Drawing::Board(board) if board.as_built => format!("Choose a {part} in the drawing."),
+        Drawing::Board(_) => {
+            format!("Choose a {part}. They are in the order of a list, not as on the keyboard.")
+        }
         Drawing::List(spots) if spots.is_empty() => format!("Choose a {part} in the list."),
         Drawing::List(spots) => {
             let drawn = |i: &usize| spots.iter().any(|(at, _)| at == i);
@@ -639,6 +640,8 @@ pub struct DepthView {
     pub drawing: Drawing,
     /// The one that is chosen.
     pub chosen: Option<ChosenDepth>,
+    /// How to choose one.
+    pub hint: &'static str,
     /// The footnote.
     pub footnote: String,
 }
@@ -664,7 +667,13 @@ pub fn depth_page(
     let cell = |o: &KeyOffer| DepthCell {
         position: o.position,
         name: full_name(o),
-        cap: names::printed(o),
+        cap: names::on_cap(
+            o,
+            keys.map
+                .value()
+                .and_then(|m| m.action(o.position))
+                .filter(|_| names::unprinted(o)),
+        ),
         depth: of(o.position).map_or_else(|| "\u{2014}".to_owned(), |d| number(d.press)),
     };
     let picked = keys.offers.iter().find(|o| Some(o.position) == chosen);
@@ -690,9 +699,18 @@ pub fn depth_page(
             rapid: depth.map(|d| d.rapid),
         }
     };
+    let drawing = drawing(s, &keys.offers);
     KeysPage::Shown(Box::new(DepthView {
         keys: keys.offers.iter().map(cell).collect(),
-        drawing: drawing(s, &keys.offers),
+        hint: match &drawing {
+            Drawing::Board(board) if !board.as_built => {
+                "The number is the depth in millimetres. The keys are in the order of a list, not as on the keyboard."
+            }
+            Drawing::Board(_) | Drawing::List(_) => {
+                "The number is the depth in millimetres. Choose a key for more."
+            }
+        },
+        drawing,
         chosen: picked.or_else(|| keys.offers.first()).map(shown),
         footnote: if is_old(s, &keys.map) {
             from_words(&keys.map, now).trim_end().to_owned()

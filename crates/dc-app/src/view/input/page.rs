@@ -23,6 +23,11 @@ use crate::view::time::{Now, day_time};
 /// The most places a slider has here; the widget counts them in an `i8`.
 const PLACES: u16 = 100;
 
+/// The mice that keep a change of their resolutions only until they are unplugged.
+///
+/// derived-doc: docs/input-id-audit.md, "Corsair", the part about the older mice, 2026-12-23.
+const FORGETS_DPI: [&str; 2] = ["Corsair Ironclaw RGB", "Corsair Nightsword RGB"];
+
 /// The settings part of the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputPage {
@@ -252,7 +257,13 @@ impl Rows<'_> {
         let keys = if keyboard { "Keys" } else { "Buttons" };
         let groups = [
             ("Profile", all(&[InputField::Profile]), None),
-            ("DPI", all(&[InputField::Dpi, InputField::DpiStages]), None),
+            (
+                "DPI",
+                all(&[InputField::Dpi, InputField::DpiStages]),
+                FORGETS_DPI
+                    .contains(&self.name.as_str())
+                    .then_some("A change of the DPI is lost when this mouse is unplugged."),
+            ),
             (
                 keys,
                 // Not its layout options: they are bits whose meaning differs from model to model.

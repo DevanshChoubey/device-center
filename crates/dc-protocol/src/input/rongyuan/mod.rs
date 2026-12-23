@@ -188,9 +188,10 @@ pub static SENT: &[Sent] = &[
         sharkfin!("docs/PROTOCOL.md#L246-L263"),
         keydous!("keydous/protocol.py#L320-L331"),
     ),
+    // Older boards: the sources of `keymap::SET_OLD` below.
     sent(
         wire::GET_OPTIONS,
-        "options (newer boards)",
+        "options (newer boards), what the keys do (older boards)",
         monsgeek!("docs/PROTOCOL.md#L476-L499"),
         sharkfin!("docs/PROTOCOL.md#L527"),
     ),
@@ -229,6 +230,22 @@ pub static SENT: &[Sent] = &[
         keydous!("keydous/protocol.py#L285-L318"),
     ),
     changes(
+        wire::SET_DEBOUNCE,
+        wire::GET_DEBOUNCE,
+        "set the debounce (newer boards)",
+        "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/commit/473586edbd1838d392051f777d6c9dcfd436b470",
+        openfun60!("docs/PROTOCOL.md#L30"),
+    ),
+    // The driver of the first source is built on monsgeek-akko-linux, so that is not a second one. Its commit says that
+    // options were changed, not which; the meaning of byte 5 is from the firmware of a 4211 (its ui/PROTOCOLLO.md).
+    changes(
+        wire::SET_OPTIONS,
+        wire::GET_OPTIONS,
+        "set the options (newer boards)",
+        "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/commit/473586edbd1838d392051f777d6c9dcfd436b470",
+        sharkfin!("app/src-tauri/src/protocol/mod.rs#L125"),
+    ),
+    changes(
         wire::SET_SLEEP,
         wire::GET_SLEEP,
         "set the sleep timers (newer boards)",
@@ -260,6 +277,40 @@ pub static SENT: &[Sent] = &[
             },
             Proof {
                 url: "https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L159",
+                real: true,
+            },
+        ],
+    },
+    Sent {
+        command: keymap::SET_OLD as u16,
+        name: "set what one key does (older boards)",
+        purpose: Purpose::Change {
+            read_back: keymap::KEYS_OLD as u16,
+        },
+        proofs: [
+            Proof {
+                url: "https://github.com/kuaner/monsgeek-webdriver/blob/8f396ccf4410ffdfa643db2c0de7c31e005a0176/docs/protocol-notes.md?plain=1#L126-L151",
+                real: true,
+            },
+            Proof {
+                url: "https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/PROTOCOL.md?plain=1#L99-L105",
+                real: true,
+            },
+        ],
+    },
+    Sent {
+        command: magnetic::SET as u16,
+        name: "set how far one key is pressed (newer boards)",
+        purpose: Purpose::Change {
+            read_back: magnetic::TABLE as u16,
+        },
+        proofs: [
+            Proof {
+                url: openfun60!("docs/PROTOCOL.md?plain=1#L70-L74"),
+                real: true,
+            },
+            Proof {
+                url: "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/ui/PROTOCOLLO.md?plain=1#L95-L104",
                 real: true,
             },
         ],

@@ -1302,7 +1302,7 @@ confirms it. The page with the slider is approved and is **for later**.
   are under "Not connected". A device without a battery is not on the Batteries page (the coordinator, 2026-12-23; the picture the owner approved had one there). Every row there opens the device's page. "Needs attention" has a low battery and a change that was not confirmed.
 
 **Changed after the approval (2026-12-23), as the coordinator asked:** the buttons and reasons are those a Basilisk V3 Pro really has (13, not 9), with the names of the
-service; the keyboard on the pages about keys is the FUN60 Ultra, the only one whose keys can be changed; "DPI and wheel" is no list to choose from, and a keyboard
+service; the keyboard on the pages about keys is the FUN60 Ultra, whose keys can be changed; "DPI and wheel" is no list to choose from, and a keyboard
 has no list of mouse buttons, because the service takes neither; "Super" is "Left Win" and Fn cannot be chosen; the depths are only shown.
 
 **Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
@@ -1315,6 +1315,8 @@ how deep each key must go (`view/input/keys.rs` and `names.rs`, `screens/input/k
 listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
 mean differs from model to model. The settings are read when the page opens and then once a minute.
 What the keys do is read once when the page of the device opens, for the rows that lead there, and once a minute on the pages about keys. A row leads there only when the
-device has said that it has keys the app knows. A keyboard is drawn only when its keys are where every keyboard known here has them, and only the Basilisk V3 Pro has a
-drawing of its buttons; every other device has a list. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
+device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
+keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order
+of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
+lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
 change made here has the colour.

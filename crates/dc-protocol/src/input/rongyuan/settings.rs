@@ -36,9 +36,7 @@ const AFTER: Duration = Duration::from_millis(1500);
 
 const NOT_TRIED: &str = "Nobody has shown yet that this can be changed safely on this model";
 const BY_CABLE: &str = "Connect the keyboard by its cable to change this";
-const DEBOUNCE: &str = "Which values are safe is not known";
 const RATE: &str = "This is the rate stored in the keyboard. Some keyboards do not use it";
-const OPTIONS: &str = "It is stored together with settings that are not fully known";
 
 /// Lights-off times real keyboards of the newer set held (sharkfin 5402ec28, `devices.extra.json`: 3163, 3288 and
 /// 3488).
@@ -84,11 +82,6 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
         (true, Plug::Receiver) => Some(BY_CABLE.to_owned()),
         (true, Plug::Cable) => None,
     };
-    let shown = |field, limits, why: &str| Offer {
-        field,
-        limits,
-        read_only: Some(why.to_owned()),
-    };
     let tried = board.tried;
     let effects = tried.lights.effects.to_vec();
     let lit = !effects.is_empty();
@@ -125,12 +118,27 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
             read_only: can(tried.sleep),
         }));
     }
-    let none = || Limits::Choices(Vec::new());
-    offers.push(shown(InputField::Debounce, none(), DEBOUNCE));
+    offers.push(Offer {
+        field: InputField::Debounce,
+        limits: Limits::Range {
+            min: 0,
+            max: u16::from(wire::DEBOUNCE_MAX),
+            step: 1,
+        },
+        read_only: can(tried.debounce),
+    });
     if board.commands == Commands::New {
-        offers.push(shown(InputField::ArrowSwap, Limits::Fixed, OPTIONS));
+        offers.push(Offer {
+            field: InputField::ArrowSwap,
+            limits: Limits::Fixed,
+            read_only: can(tried.options),
+        });
         if board.rate {
-            offers.push(shown(InputField::PollingRate, none(), RATE));
+            offers.push(Offer {
+                field: InputField::PollingRate,
+                limits: Limits::Choices(Vec::new()),
+                read_only: Some(RATE.to_owned()),
+            });
         }
     }
     offers
@@ -218,7 +226,26 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
             return if new == old {
                 Ok(None)
             } else {
-                wire::set_sleep(new).map(Some).ok_or(())
+                wire::set_sleep(wire::sleep_head(now).ok_or(())?, new)
+                    .map(Some)
+                    .ok_or(())
+            };
+        }
+        InputSetting::Debounce(ms) if board.tried.debounce => {
+            return if now.get(1) == Some(ms) {
+                Ok(None)
+            } else {
+                wire::set_debounce(*ms).map(Some).ok_or(())
+            };
+        }
+        InputSetting::ArrowSwap(on) if board.tried.options => {
+            let old = wire::options(now).ok_or(())?;
+            let [system, layer, slip, steady, _] = old;
+            let new = [system, layer, slip, steady, u8::from(*on)];
+            return if new == old {
+                Ok(None)
+            } else {
+                wire::set_options(new).map(Some).ok_or(())
             };
         }
         InputSetting::Light(LightZone::Keys, wanted) => {

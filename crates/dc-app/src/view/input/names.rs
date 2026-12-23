@@ -295,6 +295,9 @@ pub(super) fn original_line(action: KeyAction) -> String {
 fn short(action: KeyAction) -> String {
     let name = match action {
         KeyAction::Key(key) => match (key.modifiers(), key.usage()) {
+            // What is printed on these two is not the same in every country.
+            (0, 0x32) => "#",
+            (0, 0x64) => "\\",
             (0, usage) => {
                 let name = usage_name(usage);
                 let on_cap = CAPS.iter().find(|c| c.full == name);
@@ -343,7 +346,11 @@ const fn cap(name: &'static str, full: &'static str, print: &'static str, width:
     }
 }
 
-const CAPS: [Cap; 34] = [
+/// The two keys that only a keyboard with a tall Enter has.
+const BESIDE_ENTER: &str = "Key left of Enter";
+const BESIDE_Z: &str = "Key left of Z";
+
+const CAPS: [Cap; 47] = [
     cap("Esc", "Escape", "Esc", 4),
     cap("`", "Backquote", "`", 4),
     cap("-", "Minus", "-", 4),
@@ -378,6 +385,19 @@ const CAPS: [Cap; 34] = [
     cap("Down", "Down", "\u{2193}", 4),
     cap("Right", "Right", "\u{2192}", 4),
     cap("Insert", "Insert", "Ins", 4),
+    cap("Print Screen", "Print Screen", "PrtSc", 4),
+    cap("Scroll Lock", "Scroll Lock", "ScrLk", 4),
+    cap("Num Lock", "Num Lock", "NumLk", 4),
+    cap("Right Win", "Right Win", "Win", 0),
+    cap(BESIDE_ENTER, "Key left of Enter", "", 4),
+    cap(BESIDE_Z, "Key left of Z", "", 4),
+    cap("Num /", "Keypad slash", "Num /", 4),
+    cap("Num *", "Keypad star", "Num *", 4),
+    cap("Num -", "Keypad minus", "Num \u{2212}", 4),
+    cap("Num +", "Keypad plus", "Num +", 4),
+    cap("Num .", "Keypad point", "Num .", 4),
+    cap("Num Enter", "Keypad Enter", "Num \u{21b5}", 4),
+    cap("Num 0", "Keypad 0", "Num 0", 4),
 ];
 
 fn known(offer: &KeyOffer) -> Option<&'static Cap> {
@@ -386,12 +406,21 @@ fn known(offer: &KeyOffer) -> Option<&'static Cap> {
 
 /// The name of a key in words: "Minus", not "-".
 pub(super) fn full_name(offer: &KeyOffer) -> String {
-    known(offer).map_or_else(|| offer.name.clone(), |c| c.full.to_owned())
+    match (known(offer), offer.name.strip_prefix("Num ")) {
+        (Some(cap), _) => cap.full.to_owned(),
+        (None, Some(digit)) => format!("Keypad {digit}"),
+        (None, None) => offer.name.clone(),
+    }
 }
 
 /// What is printed on it.
 pub(super) fn printed(offer: &KeyOffer) -> String {
     known(offer).map_or_else(|| offer.name.clone(), |c| c.print.to_owned())
+}
+
+/// Whether what is printed on it is not known here: it is not the same in every country.
+pub(super) fn unprinted(offer: &KeyOffer) -> bool {
+    offer.name == BESIDE_ENTER || offer.name == BESIDE_Z
 }
 
 /// What its cap shows: what is printed on it, unless it does something else.
@@ -404,56 +433,182 @@ pub(super) fn on_cap(offer: &KeyOffer, action: Option<KeyAction>) -> String {
     }
 }
 
-/// The keys of a drawing by row, each as its index in the offers and its width in quarters of a letter's.
-pub type Board = Vec<Vec<(usize, u8)>>;
+/// A key in a drawing. Widths are in quarters of a letter's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placed {
+    /// Its index in the offers.
+    pub index: usize,
+    /// Where it starts.
+    pub x: u8,
+    /// Its row, from 0.
+    pub row: u8,
+    /// How wide it is.
+    pub width: u8,
+    /// It reaches up into the row above: the Enter of most European keyboards.
+    pub tall: bool,
+}
+
+/// The drawing of a keyboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Board {
+    /// The keys.
+    pub keys: Vec<Placed>,
+    /// How wide it is, in quarters of a letter's width.
+    pub width: u8,
+    /// How many rows it has.
+    pub rows: u8,
+    /// The keys are where they are on the keyboard; otherwise in the order of the list.
+    pub as_built: bool,
+}
 
 /// How many rows the places of a keyboard count: a place is its column times this, and its row.
 const ROWS: u8 = 6;
-/// The width of a letter, in quarters of it.
+/// The width of a letter, of the left Shift with a key between it and Z, and of a tall Enter in its own row and in
+/// the one above.
 const LETTER: u8 = 4;
+const SHORT_SHIFT: u8 = 5;
+const TALL_ENTER: (u8, u8) = (5, 6);
+/// How many keys a row has when their places are not known.
+const IN_A_ROW: u8 = 14;
 
-/// The drawing of a keyboard. `None` when its places are not the grid that every keyboard whose keys are known
-/// here has: five keys whose place on every such keyboard is the same say whether they are.
-pub(super) fn board(offers: &[KeyOffer]) -> Option<Board> {
-    let fits = |(name, place): (&str, u8)| {
-        let mut all = offers.iter();
-        all.any(|o| o.name == name && o.position == KeyPosition(place))
+/// The drawing of a keyboard. When its places are not the grid that the keyboards of the first makers have, the keys
+/// stand one after the other.
+pub(super) fn board(offers: &[KeyOffer]) -> Board {
+    grid(offers).unwrap_or_else(|| in_order(offers))
+}
+
+fn in_order(offers: &[KeyOffer]) -> Board {
+    let rows = offers.chunks(usize::from(IN_A_ROW));
+    let count = u8::try_from(rows.len()).unwrap_or(u8::MAX);
+    let place = |index: usize| {
+        let at = u8::try_from(index).ok()?;
+        Some(Placed {
+            index,
+            x: at.checked_rem(IN_A_ROW)?.checked_mul(LETTER)?,
+            row: at.checked_div(IN_A_ROW)?,
+            width: LETTER,
+            tall: false,
+        })
     };
-    let anchors = [
-        ("Tab", 2),
-        ("Caps Lock", 3),
-        ("Left Shift", 4),
-        ("Left Ctrl", 5),
-        ("Space", 41),
-    ];
-    if !anchors.into_iter().all(fits) {
+    Board {
+        keys: (0..offers.len()).filter_map(place).collect(),
+        width: IN_A_ROW.saturating_mul(LETTER),
+        rows: count,
+        as_built: false,
+    }
+}
+
+/// A key while its row is laid out: its index, name, place and width.
+type Loose<'a> = (usize, &'a str, u8, u8);
+
+fn width(row: &[Loose<'_>]) -> u8 {
+    row.iter().fold(0, |sum, k| sum.saturating_add(k.3))
+}
+
+/// The keys by row, by the places their keyboard gives them. `None` when those are not the grid.
+fn by_row(offers: &[KeyOffer]) -> Option<Vec<Vec<Loose<'_>>>> {
+    let has = |name: &str| offers.iter().any(|o| o.name == name);
+    let at = |name: &str| {
+        let key = offers.iter().find(|o| o.name == name)?;
+        Some(key.position.0)
+    };
+    // These are in the same place on every keyboard with the grid, and Space is in its last row.
+    let fits = at("Tab") == Some(2)
+        && at("Caps Lock") == Some(3)
+        && at("Left Shift") == Some(4)
+        && at("Space").and_then(|p| p.checked_rem(ROWS)) == Some(5);
+    // On some the keys of the right column have places below.
+    let column = ["Delete", "Insert", "Home", "End", "Page Up", "Page Down"];
+    let low = |name: &str| at(name).and_then(|p| p.checked_rem(ROWS)) == Some(5);
+    if !fits || column.into_iter().any(low) {
         return None;
     }
-    let mut rows: Vec<Vec<(usize, u8, u8)>> = vec![Vec::new(); usize::from(ROWS)];
+    let tall = has(BESIDE_ENTER);
+    let mut rows: Vec<Vec<Loose<'_>>> = vec![Vec::new(); usize::from(ROWS)];
     for (index, offer) in offers.iter().enumerate() {
-        let KeyPosition(place) = offer.position;
-        let width = known(offer).map_or(LETTER, |c| c.width);
-        let row = rows.get_mut(usize::from(place.checked_rem(ROWS)?))?;
-        row.push((index, place, width));
+        let (name, KeyPosition(mut place)) = (offer.name.as_str(), offer.position);
+        if name == BESIDE_ENTER {
+            // Its own place is above Enter on some keyboards; it is always right before it.
+            place = at("Enter")?.checked_sub(1)?;
+        }
+        let width = match name {
+            "Left Shift" if has(BESIDE_Z) => SHORT_SHIFT,
+            "Enter" if tall => TALL_ENTER.0,
+            _ => known(offer).map_or(LETTER, |c| c.width),
+        };
+        let row = if name == BESIDE_ENTER {
+            3
+        } else {
+            place.checked_rem(ROWS)?
+        };
+        rows.get_mut(usize::from(row))?
+            .push((index, name, place, width));
     }
-    let width = |row: &[(usize, u8, u8)]| row.iter().fold(0_u8, |sum, k| sum.saturating_add(k.2));
-    // The row of the digits has no key of an unknown width.
-    let whole = rows.get(1).map(|row| width(row))?;
     for row in &mut rows {
-        row.sort_by_key(|k| k.1);
-        let left = whole.checked_sub(width(row))?;
-        let open = u8::try_from(row.iter().filter(|k| k.2 == 0).count()).ok()?;
-        if let Some(each) = left.checked_div(open) {
-            let open = row.iter_mut().filter(|k| k.2 == 0);
-            open.for_each(|k| k.2 = each);
-        }
-        if row.iter().any(|k| k.2 < LETTER) {
-            return None;
+        row.sort_by_key(|k| k.2);
+    }
+    if tall {
+        // The upper part of Enter: room before what stands right of it.
+        let row = rows.get_mut(2)?;
+        let after = row.iter().position(|k| k.1 == "]")?.saturating_add(1);
+        row.insert(after, (usize::MAX, "", 0, TALL_ENTER.1));
+    }
+    Some(rows)
+}
+
+fn grid(offers: &[KeyOffer]) -> Option<Board> {
+    let mut rows = by_row(offers)?;
+    let whole = rows.iter().map(|row| width(row)).max()?;
+    // Keys whose width is not the same everywhere share what their row has left: those right of Space.
+    let last = rows.last_mut()?;
+    let left = whole.checked_sub(width(last))?;
+    let open = u8::try_from(last.iter().filter(|k| k.3 == 0).count()).ok()?;
+    if let Some(each) = left.checked_div(open) {
+        let open = last.iter_mut().filter(|k| k.3 == 0);
+        open.for_each(|k| k.3 = each);
+    }
+    // And the right Shift, up to the arrow that stands over the one down.
+    let start = |row: &[Loose<'_>], name: &str| {
+        let at = row.iter().position(|k| k.1 == name)?;
+        Some(width(row.get(..at)?))
+    };
+    let down = start(rows.get(5)?, "Down");
+    let row = rows.get_mut(4)?;
+    let from = start(row, "Right Shift")?;
+    let to = match (down, row.iter().any(|k| k.1 == "Up")) {
+        (Some(down), true) => down,
+        (_, _) => whole.checked_sub(width(row))?.checked_add(from)?,
+    };
+    let shift = row.iter_mut().find(|k| k.1 == "Right Shift")?;
+    shift.3 = to.checked_sub(from)?;
+    if rows.iter().flatten().any(|k| k.3 < LETTER) || rows.iter().any(|r| width(r) > whole) {
+        return None;
+    }
+    // A small keyboard has no keys above the digits.
+    rows.retain(|row| !row.is_empty());
+    let mut keys = Vec::new();
+    for (row, all) in (0_u8..).zip(&rows) {
+        let mut x = 0_u8;
+        for (index, name, _, width) in all {
+            if *index != usize::MAX {
+                let tall = *name == "Enter" && *width == TALL_ENTER.0;
+                keys.push(Placed {
+                    index: *index,
+                    x,
+                    row,
+                    width: *width,
+                    tall,
+                });
+            }
+            x = x.saturating_add(*width);
         }
     }
-    let row = |row: Vec<(usize, u8, u8)>| row.into_iter().map(|(i, _, w)| (i, w)).collect();
-    let rows = rows.into_iter().filter(|row| !row.is_empty());
-    Some(rows.map(row).collect())
+    Some(Board {
+        keys,
+        width: whole,
+        rows: u8::try_from(rows.len()).ok()?,
+        as_built: true,
+    })
 }
 
 /// Where the buttons of a mouse are in its drawing (`Art::Buttons`, 300 wide and 390 high), by index in the offers; empty for a mouse that has none here.

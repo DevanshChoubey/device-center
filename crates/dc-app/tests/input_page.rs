@@ -3,12 +3,6 @@
 //! derived-doc: the texts and the made-up values are the mock's (design/mock/inputs.js, approved by the owner
 //! 2026-12-23). The service is a fake one that keeps what it was asked. Not tested on hardware.
 
-#![expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "test support: a scene that cannot be built must stop the test"
-)]
-
 mod rig;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
@@ -109,6 +103,16 @@ fn the_page_of_a_keyboard_says_what_can_only_be_read() {
 }
 
 // Rule A5: a change that waits or failed keeps the confirmed value, and one change waits at a time.
+// Two older mice take a change of the DPI and do not store it.
+#[test]
+fn a_mouse_that_forgets_its_dpi_says_so() {
+    let note = "A change of the DPI is lost when this mouse is unplugged.";
+    let mut older = mouse();
+    older.peripheral.name = Some("Corsair Nightsword RGB".to_owned());
+    shows("older", &page(older).0, &[note]);
+    hides("another", &page(mouse()).0, &[note]);
+}
+
 #[test]
 fn a_change_that_waits_or_failed_keeps_the_confirmed_value() {
     let next = stages(&[400, 800, 1600, 3200], 3);

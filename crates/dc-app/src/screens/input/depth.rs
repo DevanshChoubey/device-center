@@ -58,8 +58,7 @@ impl Page<'_> {
         group(ui, pal, |ui| {
             let picked = self.depths(ui, view);
             self.remember(ui, picked);
-            let hint = "The number is the depth in millimetres. Choose a key for more.";
-            self.legend(ui, None, false, hint);
+            self.legend(ui, None, false, view.hint);
         });
         if let Some(chosen) = &view.chosen {
             group_title(ui, &chosen.name, pal);
@@ -85,12 +84,8 @@ impl Page<'_> {
             .collect();
         match &view.drawing {
             Drawing::Board(board) => self.board(ui, board, &cells),
-            // Keys whose places are not known: one after the other, all of the same width.
-            Drawing::List(_) => {
-                let all: Vec<(usize, u8)> = (0..cells.len()).map(|i| (i, 4)).collect();
-                let rows = all.chunks(12).map(<[_]>::to_vec).collect();
-                self.board(ui, &rows, &cells)
-            }
+            // Only a mouse has a list, and no mouse has depths.
+            Drawing::List(_) => None,
         }
     }
 

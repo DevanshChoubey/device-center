@@ -193,7 +193,6 @@ pub(super) fn with_brightness(now: RawLight, percent: u8) -> Option<RawLight> {
 /// seen to work on `board`.
 pub(super) fn with_light(board: Board, now: RawLight, light: Light) -> Option<RawLight> {
     let lights = board.tried.lights;
-    let (fixed, rainbow) = lights.colours?;
     if !lights.effects.contains(&light.effect) {
         return None;
     }
@@ -216,6 +215,12 @@ pub(super) fn with_light(board: Board, now: RawLight, light: Light) -> Option<Ra
         now.kind & 0xF0
     } else {
         0
+    };
+    let (fixed, rainbow) = match (lights.colours, light.colour) {
+        (Some(both), _) => both,
+        // Which byte is one fixed colour is not known: none can be chosen, and the present one stays.
+        (None, Some(_)) => return None,
+        (None, None) => (now.kind & 0x0F, now.kind & 0x0F),
     };
     let (colours, rgb) = match light.colour {
         Some(Colour {

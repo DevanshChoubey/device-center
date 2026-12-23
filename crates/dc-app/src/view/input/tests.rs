@@ -1,12 +1,17 @@
 //! The parts of the rows that need no page.
 
-#![allow(clippy::unwrap_used, reason = "test support")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "test support"
+)]
 
 use dc_api::input_devices::{
     Dpi, DpiStages, KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseButton,
 };
 
-use super::names::{self, Kind};
+use super::names::{self, Board, Kind};
 use super::{Resolutions, StagesRow, stage_words};
 use crate::view::galaxy::WriteLine;
 
@@ -147,50 +152,112 @@ const SMALL: [(u8, &str); 17] = [
     (37, "6"),
 ];
 
-#[test]
-fn a_keyboard_is_drawn_row_by_row_and_the_open_keys_fill_their_row() {
-    let board = names::board(&offers(&SMALL)).unwrap();
-    let row = |names: &[(&str, u8)]| -> Vec<(usize, u8)> {
-        let at = |name: &str| SMALL.iter().position(|(_, n)| *n == name).unwrap();
-        names
-            .iter()
-            .map(|(name, width)| (at(name), *width))
-            .collect()
-    };
-    let digits = [("1", 4), ("2", 4), ("3", 4), ("4", 4), ("5", 4), ("6", 4)];
-    let digits = [&[("Esc", 4)][..], &digits, &[("Backspace", 8)]].concat();
-    assert_eq!(board.first().unwrap(), &row(&digits));
-    // 36 quarters in all: what is left goes to the right Shift, and to the keys right of Space.
-    assert_eq!(
-        board.get(3).unwrap(),
-        &row(&[("Left Shift", 9), ("Right Shift", 27)])
-    );
-    assert_eq!(
-        board.get(4).unwrap(),
-        &row(&[("Left Ctrl", 5), ("Space", 25), ("Right Ctrl", 6)])
-    );
+/// Where a key is in the drawing: its row, where it starts and how wide it is.
+fn seat(board: &Board, all: &[(u8, &str)], name: &str) -> (u8, u8, u8) {
+    let index = all.iter().position(|(_, n)| *n == name).unwrap();
+    let key = board.keys.iter().find(|k| k.index == index).unwrap();
+    (key.row, key.x, key.width)
 }
 
 #[test]
-fn a_keyboard_with_other_places_is_a_list() {
+fn a_keyboard_is_drawn_row_by_row_and_the_open_keys_fill_their_row() {
+    let board = names::board(&offers(&SMALL));
+    assert!(board.as_built);
+    assert_eq!(
+        (board.width, board.rows, board.keys.len()),
+        (36, 5, SMALL.len())
+    );
+    let seat = |name| seat(&board, &SMALL, name);
+    assert_eq!((seat("Esc"), seat("Backspace")), ((0, 0, 4), (0, 28, 8)));
+    // What is left goes to the right Shift, and to the keys right of Space.
+    assert_eq!(
+        (seat("Left Shift"), seat("Right Shift")),
+        ((3, 0, 9), (3, 9, 27))
+    );
+    assert_eq!(
+        (seat("Space"), seat("Right Ctrl")),
+        ((4, 5, 25), (4, 30, 6))
+    );
+}
+
+/// The `MonsGeek` M1 V5 TMR ISO, model 4211, in the order of the service (crates/dc-protocol/src/input/rongyuan/keymap).
+#[rustfmt::skip]
+const ISO: [(u8, &str); 82] = [
+    (0, "Esc"), (6, "F1"), (12, "F2"), (18, "F3"), (24, "F4"), (30, "F5"), (36, "F6"), (42, "F7"), (48, "F8"),
+    (54, "F9"), (60, "F10"), (66, "F11"), (72, "F12"), (1, "`"),
+    (7, "1"), (13, "2"), (19, "3"), (25, "4"), (31, "5"), (37, "6"), (43, "7"), (49, "8"), (55, "9"), (61, "0"),
+    (67, "-"), (73, "="), (79, "Backspace"),
+    (2, "Tab"), (8, "Q"), (14, "W"), (20, "E"), (26, "R"), (32, "T"), (38, "Y"), (44, "U"), (50, "I"), (56, "O"),
+    (62, "P"), (68, "["), (74, "]"),
+    (3, "Caps Lock"), (9, "A"), (15, "S"), (21, "D"), (27, "F"), (33, "G"), (39, "H"), (45, "J"), (51, "K"),
+    (57, "L"), (63, ";"), (69, "'"), (81, "Enter"),
+    (4, "Left Shift"), (16, "Z"), (22, "X"), (28, "C"), (34, "V"), (40, "B"), (46, "N"), (52, "M"), (58, ","),
+    (64, "."), (70, "/"), (76, "Right Shift"),
+    (75, "Key left of Enter"), (10, "Key left of Z"),
+    (5, "Left Ctrl"), (11, "Left Win"), (17, "Left Alt"), (41, "Space"), (59, "Right Alt"), (71, "Right Ctrl"),
+    (78, "Delete"), (85, "Home"), (86, "Page Up"), (87, "Page Down"), (88, "End"),
+    (82, "Up"), (77, "Left"), (83, "Down"), (89, "Right"),
+];
+
+#[test]
+fn a_tall_enter_reaches_into_the_row_above() {
+    let mut all = ISO.to_vec();
+    all.push((65, "Fn"));
+    let board = names::board(&offers(&all));
+    assert!(board.as_built);
+    assert_eq!((board.width, board.rows), (64, 6));
+    let seat = |name| seat(&board, &all, name);
+    assert_eq!(
+        (seat("Left Shift"), seat("Key left of Z"), seat("Z")),
+        ((4, 0, 5), (4, 5, 4), (4, 9, 4))
+    );
+    assert_eq!(
+        (seat("Key left of Enter"), seat("Enter")),
+        ((3, 51, 4), (3, 55, 5))
+    );
+    // The room for its upper part is before the column at the right.
+    assert_eq!((seat("]"), seat("Page Up")), ((2, 50, 4), (2, 60, 4)));
+    assert_eq!(board.keys.iter().filter(|k| k.tall).count(), 1);
+    assert_eq!(seat("Up").1, seat("Down").1);
+    // No two keys overlap.
+    for row in 0..board.rows {
+        let mut row: Vec<_> = board.keys.iter().filter(|k| k.row == row).collect();
+        row.sort_by_key(|k| k.x);
+        for pair in row.windows(2) {
+            let [a, b] = pair else { continue };
+            assert!(a.x + a.width <= b.x, "{a:?} {b:?}");
+        }
+    }
+    // Another keyboard gives the key beside Enter a place in the row above.
+    let at = all.iter().position(|k| k.1 == "Key left of Enter").unwrap();
+    all[at].0 = 80;
+    assert_eq!(names::board(&offers(&all)), board);
+    // The arrow up stands over the one down also when there is no key right of it.
+    let short: Vec<(u8, &str)> = all.iter().copied().filter(|k| k.1 != "End").collect();
+    let board = names::board(&offers(&short));
+    let seat = |name| super::tests::seat(&board, &short, name);
+    assert_eq!(seat("Up").1, seat("Down").1);
+}
+
+#[test]
+fn a_keyboard_with_other_places_has_its_keys_in_order() {
+    let in_order = |all: &[(u8, &str)]| {
+        let board = names::board(&offers(all));
+        assert_eq!(board.keys.len(), all.len());
+        !board.as_built
+    };
     let mut other = SMALL;
     // Caps Lock where another keyboard would have it.
     other[5].0 = 30;
-    assert_eq!(names::board(&offers(&other)), None);
-    assert_eq!(names::board(&offers(&[])), None);
-    // A row with no room for its keys.
-    let mut wide = SMALL.to_vec();
-    wide.extend([
-        (10, "S"),
-        (16, "D"),
-        (22, "F"),
-        (28, "G"),
-        (34, "H"),
-        (40, "J"),
-        (46, "K"),
-    ]);
-    wide.push((52, "L"));
-    assert_eq!(names::board(&offers(&wide)), None);
+    assert!(in_order(&other));
+    assert!(in_order(&[]));
+    // A key of the right column with a place in the last row.
+    let mut low = SMALL.to_vec();
+    low.push((71, "Delete"));
+    assert!(in_order(&low));
+    let board = names::board(&offers(&other));
+    let last = board.keys.last().unwrap();
+    assert_eq!((board.rows, last.row, last.x, last.width), (2, 1, 8, 4));
 }
 
 #[test]

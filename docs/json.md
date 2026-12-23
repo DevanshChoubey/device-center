@@ -237,6 +237,7 @@ battery: `dcx input` lists it, `dcx batteries` does not.
 | --- | --- |
 | `state` | `on`, `off` (asleep, off or out of reach), `no-answer`, `no-access` (the system does not let this user open it), `unplugged`, `failed` or `not-read-yet` |
 | `by` | `cable` or `receiver` |
+| `keys` | [What its keys do](#keys), only in the answers of `keys` and `key` |
 | `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
 
 Each of the `settings` has:
@@ -271,6 +272,40 @@ Each of the `settings` has:
   "setting": "polling-rate",
   "reading": { "state": "read", "at_ms": 1797900030000, "value": 500, "change": { "state": "not-confirmed", "requested": 1000 } },
   "takes": { "one_of": [125, 500, 1000] }
+}
+```
+
+### Keys
+
+- `dcx input keys <device> --json` prints `{"format": 1, "device": {...}}`, with `keys` in place of `settings`.
+- `dcx input key <device> <key> <action> --json` changes one key, and `dcx input keys <device> restore --json` puts all of
+  them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.
+
+Before the first change of a profile, `dcx` and the app keep one copy of what all its keys do, in the folder `key-backups` of the
+app's data folder. `original` and `restore` go back to it. When it cannot be written, nothing is changed.
+
+| Field of `keys` | Meaning |
+| --- | --- |
+| `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
+| `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
+| `has_copy` | Whether there is a copy of this profile to put back |
+| `depths` | For magnetic keys, read only: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
+| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say |
+
+`does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
+`layer`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
+
+- `off`
+- `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`
+- `volume-up`, `volume-down`, `mute`, `play-pause`, `next-track`, `previous-track`, `stop`
+- a key, named after its place on a US keyboard, such as `a`, `f5`, `enter`, `arrow-up` or `keypad-1`; or what is held with it
+  (`ctrl`, `shift`, `alt`, `win`, each also with `right-` before it), as in `ctrl+shift+c`
+
+```json
+{
+  "map": { "state": "read", "at_ms": 1797900030000, "value": { "profile": 1, "keys": [{ "position": 4, "does": "ctrl+c" }] } },
+  "places": [{ "position": 4, "name": "Back button" }],
+  "has_copy": true
 }
 ```
 

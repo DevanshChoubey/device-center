@@ -17,9 +17,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
     no(0x01, "factory reset (newer boards)", "erases the settings"),
     no(0x02, "factory reset (older boards)", "erases the settings"),
     no(0x03, "set report rate", "changes the device"),
-    no(0x06, "set debounce or options", "changes the device"),
     no(0x08, "set side lighting", "changes the device"),
-    no(0x09, "set options", "changes the device"),
     no(0x0B, "set macros", "overwrites stored macros"),
     no(0x0C, "set key colours", "changes the device"),
     no(0x0D, "live light from sound", "not a setting"),
@@ -30,11 +28,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
         0x12,
         "set animation, or sleep time (older boards)",
         "overwrites stored pictures on newer boards",
-    ),
-    no(
-        0x13,
-        "set one key (older boards)",
-        "overwrites what a key types",
     ),
     no(
         0x15,
@@ -65,7 +58,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     no(0x31, "screen firmware transfer", "writes firmware"),
     no(0x2C, "erase the screen memory", "erases stored pictures"),
     no(0x50, "write the model number", "changes what the board is"),
-    no(0x65, "set key actuation", "changes the device"),
     no(0x7A, "pairing control", "can break the pairing"),
     no(
         0x7F,

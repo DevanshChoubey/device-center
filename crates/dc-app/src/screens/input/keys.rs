@@ -188,7 +188,7 @@ impl Page<'_> {
         };
         let deep = cells.iter().any(|c| c.below.is_some());
         let height = if deep { DEEP_KEY_HEIGHT } else { KEY_HEIGHT };
-        let rows = count(board.len());
+        let rows = f32::from(board.rows);
         let inside = rows * height + (rows - 1.0).max(0.0) * gap;
         let whole = inside + 2.0 * pad + 2.0;
         let (area, _) = ui.allocate_exact_size(
@@ -208,24 +208,22 @@ impl Page<'_> {
             StrokeKind::Inside,
         );
         let keys = frame.shrink(pad + 1.0);
-        let sum = |row: &[(usize, u8)]| row.iter().map(|k| f32::from(k.1)).sum::<f32>() / 4.0;
-        let widest = board.iter().map(|row| sum(row)).fold(1.0, f32::max);
+        // The gap after the last key of a row is outside.
+        let quarter = (keys.width() + gap) / f32::from(board.width.max(1));
         let mut picked = None;
-        for (n, row) in board.iter().enumerate() {
-            let top = keys.top() + count(n) * (height + gap);
-            // A row that is shorter than the others ends sooner, and its keys are as wide as theirs.
-            let gaps = count(row.len()) - 1.0 + (widest - sum(row)).round();
-            let unit = (keys.width() - gaps * gap) / widest;
-            let mut x = keys.left();
-            for (index, quarters) in row {
-                let letters = f32::from(*quarters) / 4.0;
-                let rect = Rect::from_min_size(pos2(x, top), vec2(letters * unit, height));
-                x += letters * unit + gap;
-                if let Some(cell) = cells.get(*index)
-                    && self.key(ui, rect, cell, narrow).clicked()
-                {
-                    picked = Some(cell.position);
-                }
+        for key in &board.keys {
+            let Some(cell) = cells.get(key.index) else {
+                continue;
+            };
+            let left = keys.left() + f32::from(key.x) * quarter;
+            let top = keys.top() + f32::from(key.row) * (height + gap);
+            let up = if key.tall { height + gap } else { 0.0 };
+            let rect = Rect::from_min_max(
+                pos2(left, top - up),
+                pos2(left + f32::from(key.width) * quarter - gap, top + height),
+            );
+            if self.key(ui, rect, cell, narrow).clicked() {
+                picked = Some(cell.position);
             }
         }
         picked

@@ -1,0 +1,59 @@
+//! Which keys each Razer keyboard has. Only the normal layer is read and changed.
+//!
+//! The numbers are the positions of the first PC keyboards, the same on each of these. Who read and changed which
+//! keyboard: `docs/research/input/remapping.md`.
+
+use crate::input::keys::Layout;
+
+use super::tables::{Button, Kind, Mouse, Profile, YES};
+
+const FN: Option<&str> = Some("the Fn key always stays the Fn key");
+
+/// The keys that all of them have, and `more`.
+macro_rules! keys {
+    ($($more:tt)*) => {
+        &[
+        (110, "Esc", YES), (112, "F1", YES), (113, "F2", YES), (114, "F3", YES), (115, "F4", YES), (116, "F5", YES),
+        (117, "F6", YES), (118, "F7", YES), (119, "F8", YES), (120, "F9", YES), (121, "F10", YES), (122, "F11", YES),
+        (123, "F12", YES), (1, "`", YES), (2, "1", YES), (3, "2", YES), (4, "3", YES), (5, "4", YES), (6, "5", YES),
+        (7, "6", YES), (8, "7", YES), (9, "8", YES), (10, "9", YES), (11, "0", YES), (12, "-", YES), (13, "=", YES),
+        (15, "Backspace", YES), (16, "Tab", YES), (17, "Q", YES), (18, "W", YES), (19, "E", YES), (20, "R", YES),
+        (21, "T", YES), (22, "Y", YES), (23, "U", YES), (24, "I", YES), (25, "O", YES), (26, "P", YES), (27, "[", YES),
+        (28, "]", YES), (29, "\\", YES), (30, "Caps Lock", YES), (31, "A", YES), (32, "S", YES), (33, "D", YES),
+        (34, "F", YES), (35, "G", YES), (36, "H", YES), (37, "J", YES), (38, "K", YES), (39, "L", YES), (40, ";", YES),
+        (41, "'", YES), (43, "Enter", YES), (44, "Left Shift", YES), (46, "Z", YES), (47, "X", YES), (48, "C", YES),
+        (49, "V", YES), (50, "B", YES), (51, "N", YES), (52, "M", YES), (53, ",", YES), (54, ".", YES), (55, "/", YES),
+        (57, "Right Shift", YES), (58, "Left Ctrl", YES), (60, "Left Alt", YES), (61, "Space", YES),
+        (62, "Right Alt", YES), (64, "Right Ctrl", YES), (75, "Insert", YES), (76, "Delete", YES), (79, "Left", YES),
+        (83, "Up", YES), (84, "Down", YES), (85, "Page Up", YES), (86, "Page Down", YES), (89, "Right", YES),
+            $($more)*
+        ]
+    };
+}
+
+#[rustfmt::skip]
+const HUNTSMAN: &[Button] = keys![
+    (124, "Print Screen", YES), (125, "Scroll Lock", YES), (126, "Pause", YES), (127, "Left Win", YES),
+    (129, "Menu", YES), (59, "Fn", FN), (80, "Home", YES), (81, "End", YES), (90, "Num Lock", YES),
+    (91, "Num 7", YES), (92, "Num 4", YES), (93, "Num 1", YES), (95, "Num /", YES), (96, "Num 8", YES),
+    (97, "Num 5", YES), (98, "Num 2", YES), (99, "Num 0", YES), (100, "Num *", YES), (101, "Num 9", YES),
+    (102, "Num 6", YES), (103, "Num 3", YES), (104, "Num .", YES), (105, "Num -", YES), (106, "Num +", YES),
+    (108, "Num Enter", YES),
+];
+
+pub(super) static KEYBOARDS: &[Mouse] = &[
+    Mouse {
+        products: &[0x026C],
+        layout: Some(Layout::HuntsmanV2),
+        profile: Profile::Asked(1),
+        kind: Kind::Keyboard(10),
+        buttons: HUNTSMAN,
+    },
+    Mouse {
+        products: &[0x02B3],
+        layout: Some(Layout::BlackWidowV4Pro75),
+        profile: Profile::Asked(1),
+        kind: Kind::Keyboard(80),
+        buttons: keys![],
+    },
+];
