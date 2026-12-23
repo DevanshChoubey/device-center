@@ -7,12 +7,16 @@
 //!
 //! Which models, and from which sources: `docs/input-id-audit.md`.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
+pub mod corsair;
 pub mod guard;
+pub mod logitech;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
+pub mod steelseries;
 
 pub use guard::Frame;
 
@@ -23,6 +27,8 @@ pub enum Kind {
     Mouse,
     /// A keyboard.
     Keyboard,
+    /// Something else, or not known: a receiver that may carry either, a presenter.
+    Other,
 }
 
 /// How a device is talked to.
@@ -32,6 +38,12 @@ pub enum Family {
     Razer,
     /// Keyboards and mice on `RongYuan` hardware: `MonsGeek`, Akko and others ([`rongyuan`]).
     RongYuan,
+    /// Logitech's HID++ 2.0 ([`logitech`]).
+    Logitech,
+    /// `SteelSeries` wireless mice ([`steelseries`]).
+    SteelSeries,
+    /// Corsair's Bragi protocol ([`corsair`]).
+    Corsair,
 }
 
 /// How it is plugged in.
@@ -121,7 +133,7 @@ pub struct Found {
     /// What kind of device it is.
     pub kind: Kind,
     /// Its own name, when it said which model it is.
-    pub name: Option<&'static str>,
+    pub name: Option<Cow<'static, str>>,
     /// Whether it is there.
     pub presence: Presence,
     /// Its battery in percent; `None` when it reported none. Never 0 for "not known" (rule A1).
@@ -140,6 +152,12 @@ pub trait Conversation: Send {
 
     /// What was learned.
     fn found(&self) -> Vec<Found>;
+
+    /// The slots that gave no answer or were not asked, and are not in [`Self::found`]: whether a device is
+    /// there is not known.
+    fn unheard(&self) -> Vec<u8> {
+        Vec::new()
+    }
 }
 
 /// Every device and receiver that is known.
@@ -148,6 +166,9 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .iter()
         .chain(razer::keyboards::MODELS)
         .chain(rongyuan::MODELS)
+        .chain(logitech::MODELS)
+        .chain(steelseries::MODELS)
+        .chain(corsair::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -156,12 +177,25 @@ pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
     models().find(|m| (m.vendor, m.product) == (vendor, product))
 }
 
+/// Why the battery of `model` cannot be read this way; `None` when it can.
+#[must_use]
+pub fn no_battery(model: &Model) -> Option<&'static str> {
+    match (model.family, model.plug) {
+        (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
+        (Family::RongYuan, Plug::Receiver)
+        | (Family::Razer | Family::Logitech | Family::SteelSeries | Family::Corsair, _) => None,
+    }
+}
+
 /// Starts asking `model` for its battery.
 #[must_use]
 pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Razer => Box::new(razer::Battery::new(model)),
         Family::RongYuan => Box::new(rongyuan::Battery::new(model)),
+        Family::Logitech => Box::new(logitech::Battery::new(model)),
+        Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
+        Family::Corsair => Box::new(corsair::Battery::new(model)),
     }
 }
 

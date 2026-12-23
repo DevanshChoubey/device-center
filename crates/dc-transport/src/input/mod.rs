@@ -1,7 +1,7 @@
 //! Mice and keyboards on USB: finds the listed ones and exchanges reports with them.
 //!
 //! Only [`Frame`]s are sent, and only to the listed interface of a listed device
-//! (`dc_protocol::input`). Linux only for now.
+//! (`dc_protocol::input`). On Linux and Windows for now.
 
 use std::fmt;
 
@@ -12,10 +12,14 @@ pub use crate::hid::HidError;
 #[cfg(target_os = "linux")]
 mod hidraw;
 mod recorded;
+#[cfg(any(windows, test))]
+pub(crate) mod windows;
 
 #[cfg(target_os = "linux")]
 pub use hidraw::HidrawInput;
 pub use recorded::{RecordedInput, RecordingError};
+#[cfg(windows)]
+pub use windows::WindowsInput;
 
 /// A listed interface that is plugged in.
 #[derive(Clone, PartialEq, Eq)]
@@ -31,11 +35,13 @@ pub struct Interface {
 
 impl fmt::Debug for Interface {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Without the identity (rule D7).
-        f.debug_struct("Interface")
-            .field("model", &self.model.name)
-            .field("node", &self.node)
-            .finish_non_exhaustive()
+        // Without the identity (rule D7). On Windows the node is one, too: its path is made for this very device.
+        let mut out = f.debug_struct("Interface");
+        out.field("model", &self.model.name);
+        if cfg!(not(windows)) {
+            out.field("node", &self.node);
+        }
+        out.finish_non_exhaustive()
     }
 }
 
@@ -72,13 +78,17 @@ pub trait InputLink: Send {
 /// The mice and keyboards of this computer.
 ///
 /// # Errors
-/// [`HidError::NotOnThisPlatform`] on Windows and macOS.
+/// [`HidError::NotOnThisPlatform`] on macOS.
 pub fn system_input() -> Result<Box<dyn InputBus>, HidError> {
     #[cfg(target_os = "linux")]
     {
         Ok(Box::new(HidrawInput::system()))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        Ok(Box::new(WindowsInput))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         Err(HidError::NotOnThisPlatform)
     }

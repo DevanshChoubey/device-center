@@ -1,35 +1,43 @@
-//! Keyboards and mice on `RongYuan` hardware (`MonsGeek`, Akko and others), by their wireless receiver.
+//! Keyboards and mice on `RongYuan` hardware (`MonsGeek`, Akko and others), by their wireless receiver, and
+//! keyboards by their cable.
 //!
 //! Every report is 64 bytes: a command, its argument, zeros, and in byte 7 the value that makes the first eight
 //! bytes add up to FF. A receiver answers `F7` itself, with the levels of its keyboard (slot 0) and its mouse
 //! (slot 1). The model id of the keyboard is asked through the receiver: `F6` picks the keyboard as the one
 //! the next command goes to, `8F` asks, `F7` says when the answer is there, `FC` fetches it.
 //!
-//! None of the sources has a battery command for a keyboard on its cable, so no cable id is listed.
+//! No battery command for a keyboard on its cable has two sources, so by cable it is only asked its model.
+//! Its settings are in [`settings`].
 //! Layout and sources: `docs/input-id-audit.md`.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use super::guard::{Frame, Proof, Purpose, Sent};
-use super::{Conversation, Exchange, Family, Found, Kind, Model, Presence};
+use super::{Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
 
+mod boards;
 mod models;
 mod names;
 mod never;
+mod parse;
+mod seen;
+pub mod settings;
+mod wire;
 
-pub use models::MODELS;
+pub use models::{BOOTLOADERS, MODELS};
 pub use names::name_of;
 pub use never::NEVER_SENT;
+pub use wire::command_of;
+
+use wire::{FETCH, INFO, KEYBOARD, SELECT, STATUS, packet};
 
 /// The length of the report.
 pub const REPORT: usize = 64;
 
-const INFO: u8 = 0x8F;
-const SELECT: u8 = 0xF6;
-const STATUS: u8 = 0xF7;
-const FETCH: u8 = 0xFC;
-/// The argument of [`SELECT`] that means the keyboard.
-const KEYBOARD: u8 = 0x0A;
+/// Why a keyboard on its cable has no battery level here.
+pub const NO_BATTERY_BY_CABLE: &str = "Device Center cannot read the battery of this keyboard while it is \
+                                       on its cable";
 
 /// How often the status is asked for before the receiver is given up.
 const TRIES: u8 = 3;
@@ -52,6 +60,30 @@ macro_rules! monsgeek {
     ($at:literal) => {
         concat!(
             "https://github.com/echtzeit-solutions/monsgeek-akko-linux/blob/b9bce32ba9aaeb8e8c4703946f7c5bc980b3deaa/",
+            $at
+        )
+    };
+}
+macro_rules! openfun60 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/",
+            $at
+        )
+    };
+}
+macro_rules! keydous {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/alkaiyali/keydous-nj81-linux/blob/9853de72eefb011eb94c3391425211ab17c172ac/",
+            $at
+        )
+    };
+}
+macro_rules! byakko {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/STACKSKB/byakko/blob/b5dfb924c3676df01be88721a5012ac04ad65536/",
             $at
         )
     };
@@ -83,6 +115,21 @@ const fn sent(command: u8, name: &'static str, real: &'static str, second: &'sta
     }
 }
 
+/// As [`sent`], for a command that changes what `read_back` then reads.
+const fn changes(
+    command: u8,
+    read_back: u8,
+    name: &'static str,
+    real: &'static str,
+    second: &'static str,
+) -> Sent {
+    let mut change = sent(command, name, real, second);
+    change.purpose = Purpose::Change {
+        read_back: read_back as u16,
+    };
+    change
+}
+
 /// Every command we send.
 pub static SENT: &[Sent] = &[
     sent(
@@ -109,27 +156,84 @@ pub static SENT: &[Sent] = &[
         sharkfin!("docs/PROTOCOL.md#L86-L95"),
         monsgeek!("docs/PROTOCOL.md#L205-L209"),
     ),
+    sent(
+        wire::GET_RATE,
+        "stored report rate (newer boards)",
+        sharkfin!("docs/PROTOCOL.md#L526"),
+        monsgeek!("iot_driver_linux/monsgeek-keyboard/src/lib.rs#L2047-L2065"),
+    ),
+    sent(
+        wire::GET_PROFILE,
+        "active profile (newer boards)",
+        openfun60!("docs/PROTOCOL.md#L27"),
+        sharkfin!("docs/PROTOCOL.md#L414-L422"),
+    ),
+    sent(
+        wire::GET_PROFILE_OLD,
+        "active profile (older boards)",
+        sharkfin!("docs/PROTOCOL.md#L414-L421"),
+        keydous!("keydous/protocol.py#L123-L136"),
+    ),
+    sent(
+        wire::GET_DEBOUNCE,
+        "debounce (newer boards)",
+        openfun60!("docs/PROTOCOL.md#L30"),
+        sharkfin!("docs/PROTOCOL.md#L429-L439"),
+    ),
+    sent(
+        wire::GET_LIGHT,
+        "main light",
+        sharkfin!("docs/PROTOCOL.md#L246-L263"),
+        keydous!("keydous/protocol.py#L320-L331"),
+    ),
+    sent(
+        wire::GET_OPTIONS,
+        "options (newer boards)",
+        monsgeek!("docs/PROTOCOL.md#L476-L499"),
+        sharkfin!("docs/PROTOCOL.md#L527"),
+    ),
+    // Older boards: sharkfin, docs/PROTOCOL.md lines 435 to 439, and byakko, docs/settings-protocol.md line 34.
+    sent(
+        wire::GET_SLEEP,
+        "sleep timers (newer boards), debounce (older boards)",
+        openfun60!("docs/PROTOCOL.md#L34"),
+        sharkfin!("docs/PROTOCOL.md#L435-L450"),
+    ),
+    sent(
+        wire::GET_SLEEP_OLD,
+        "sleep timers (older boards)",
+        byakko!("docs/settings-protocol.md#L33-L39"),
+        sharkfin!("docs/PROTOCOL.md#L443-L464"),
+    ),
+    changes(
+        wire::SET_PROFILE,
+        wire::GET_PROFILE,
+        "switch the profile (newer boards)",
+        openfun60!("docs/PROTOCOL.md#L27"),
+        sharkfin!("docs/PROTOCOL.md#L414-L422"),
+    ),
+    changes(
+        wire::SET_PROFILE_OLD,
+        wire::GET_PROFILE_OLD,
+        "switch the profile (older boards)",
+        sharkfin!("docs/PROTOCOL.md#L414-L421"),
+        keydous!("keydous/protocol.py#L126-L136"),
+    ),
+    changes(
+        wire::SET_LIGHT,
+        wire::GET_LIGHT,
+        "set the main light",
+        sharkfin!("docs/PROTOCOL.md#L105-L111"),
+        keydous!("keydous/protocol.py#L285-L318"),
+    ),
+    changes(
+        wire::SET_SLEEP,
+        wire::GET_SLEEP,
+        "set the sleep timers (newer boards)",
+        openfun60!("docs/PROTOCOL.md#L34"),
+        monsgeek!("iot_driver_linux/monsgeek-keyboard/src/lib.rs#L2140-L2162"),
+    ),
 ];
-
-/// The report of `command` with its one argument.
-fn packet(command: u8, argument: u8) -> Vec<u8> {
-    let check = 0xFF_u8.wrapping_sub(command.wrapping_add(argument));
-    let mut report = vec![command, argument, 0, 0, 0, 0, 0, check];
-    report.resize(REPORT, 0);
-    report
-}
-
-/// The command of `bytes`, when it is exactly a report we build.
-#[must_use]
-pub fn command_of(bytes: &[u8]) -> Option<u16> {
-    let command = *bytes.first()?;
-    let argument = match command {
-        SELECT => KEYBOARD,
-        STATUS | INFO | FETCH => 0,
-        _ => return None,
-    };
-    (bytes == packet(command, argument)).then_some(u16::from(command))
-}
 
 /// What the receiver says of one of its two places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,10 +276,12 @@ fn status(report: &[u8]) -> Option<Status> {
     })
 }
 
-/// The model id in a fetched answer.
+/// The model id in an answer to `8F`. A keyboard that is busy sends the question back, which has no id in it.
 fn model_id(report: &[u8]) -> Option<u32> {
     match report.first_chunk::<5>()? {
-        &[INFO, a, b, c, d] if report.len() == REPORT => Some(u32::from_le_bytes([a, b, c, d])),
+        &[INFO, a, b, c, d] if report.len() == REPORT => {
+            Some(u32::from_le_bytes([a, b, c, d])).filter(|id| *id != 0)
+        }
         _ => None,
     }
 }
@@ -183,17 +289,21 @@ fn model_id(report: &[u8]) -> Option<u32> {
 /// What the family is called when the model is not known.
 fn family_name(model: &Model, kind: Kind) -> &'static str {
     match (model.vendor, model.product, kind) {
+        (0x046A, _, Kind::Keyboard) => "Cherry keyboard",
         (0x38EE, _, Kind::Keyboard) => "MonsGeek or Akko keyboard",
         (0x38EE, _, Kind::Mouse) => "MonsGeek or Akko mouse",
         (0x3151, 0x5038, Kind::Keyboard) => "MonsGeek keyboard",
         (_, _, Kind::Keyboard) => "RongYuan keyboard",
         (_, _, Kind::Mouse) => "RongYuan mouse",
+        (_, _, Kind::Other) => "RongYuan device",
     }
 }
 
 /// Where the conversation stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    /// Asking a keyboard on its cable which model it is.
+    Cable,
     /// Asking for the levels.
     Levels,
     /// Waiting until the receiver takes a command.
@@ -209,7 +319,8 @@ enum Step {
     Done,
 }
 
-/// Asks a receiver for the batteries of its devices, then its keyboard for its model.
+/// Asks a receiver for the batteries of its devices, then its keyboard for its model. A keyboard on its cable is
+/// asked only for its model: it is listed by name, without a level.
 #[derive(Debug)]
 pub struct Battery {
     model: &'static Model,
@@ -226,7 +337,10 @@ impl Battery {
     pub(super) fn new(model: &'static Model) -> Self {
         Self {
             model,
-            step: Step::Levels,
+            step: match model.plug {
+                Plug::Cable => Step::Cable,
+                Plug::Receiver => Step::Levels,
+            },
             asked: 0,
             status: None,
             name: None,
@@ -264,7 +378,8 @@ impl Battery {
             (Step::Answer, Some(s)) if s.waiting => self.go_to(Step::Fetch),
             (Step::Ready | Step::Answer, _) if self.asked >= POLLS => self.go_to(Step::Done),
             (
-                Step::Levels
+                Step::Cable
+                | Step::Levels
                 | Step::Ready
                 | Step::Answer
                 | Step::Select
@@ -282,12 +397,12 @@ impl Battery {
             Kind::Keyboard if state.online && self.name.is_some() => self.name,
             // Its own receiver: what it said of its model before stays, else it has the receiver's name.
             Kind::Keyboard if self.model.kind == Kind::Keyboard => None,
-            Kind::Keyboard | Kind::Mouse => Some(family),
+            Kind::Keyboard | Kind::Mouse | Kind::Other => Some(family),
         };
         Found {
             slot,
             kind,
-            name,
+            name: name.map(Cow::Borrowed),
             presence: if state.online {
                 Presence::On
             } else {
@@ -302,6 +417,7 @@ impl Battery {
 impl Conversation for Battery {
     fn next(&mut self) -> Option<Exchange> {
         let (command, argument, wait, read) = match self.step {
+            Step::Cable => (INFO, 0, self.model.wait, true),
             Step::Levels => (STATUS, 0, self.model.wait, true),
             Step::Ready | Step::Answer => (STATUS, 0, POLL, true),
             Step::Select => (SELECT, KEYBOARD, NEXT, false),
@@ -315,7 +431,7 @@ impl Conversation for Battery {
         match self.step {
             Step::Select => self.go_to(Step::Info),
             Step::Info => self.go_to(Step::Answer),
-            Step::Levels | Step::Ready | Step::Answer | Step::Fetch | Step::Done => {}
+            Step::Cable | Step::Levels | Step::Ready | Step::Answer | Step::Fetch | Step::Done => {}
         }
         Some(Exchange {
             frame: Some(frame),
@@ -326,6 +442,13 @@ impl Conversation for Battery {
 
     fn answer(&mut self, report: &[u8]) {
         match self.step {
+            Step::Cable => {
+                let family = family_name(self.model, Kind::Keyboard);
+                self.name = model_id(report).map(|id| name_of(id).unwrap_or(family));
+                if self.name.is_some() || self.asked >= TRIES {
+                    self.go_to(Step::Done);
+                }
+            }
             Step::Levels | Step::Ready | Step::Answer => self.take_status(report),
             Step::Fetch => {
                 let family = family_name(self.model, Kind::Keyboard);
@@ -338,6 +461,16 @@ impl Conversation for Battery {
     }
 
     fn found(&self) -> Vec<Found> {
+        if let (Plug::Cable, Some(_)) = (self.model.plug, self.name) {
+            return vec![Found {
+                slot: 0,
+                kind: Kind::Keyboard,
+                name: self.name.map(Into::into),
+                presence: Presence::On,
+                percent: None,
+                charging: None,
+            }];
+        }
         let Some(status) = self.status else {
             // Nothing is known of what it carries: only that it gave no answer.
             return vec![Found {
@@ -355,5 +488,7 @@ impl Conversation for Battery {
     }
 }
 
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;
