@@ -14,7 +14,9 @@ use crate::view::time::Now;
 impl AppCore {
     /// Whether a dialog that confirms an action is open.
     pub(super) fn dialog_open(&self) -> bool {
-        self.forget_dialog.is_some() || self.finds.dialog().is_some()
+        self.forget_dialog.is_some()
+            || self.finds.dialog().is_some()
+            || self.input_devices.put_back_dialog().is_some()
     }
 
     fn device(&self, id: DeviceId) -> Option<&DeviceSnapshot> {

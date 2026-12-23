@@ -113,8 +113,10 @@ impl Page<'_> {
             ui.ctx().request_repaint();
         }
         let zone = zones.get(open)?;
-        ui.push_id(("zone", zone.zone), |ui| self.rows(ui, &zone.rows, svgs))
-            .inner
+        ui.push_id(("zone", zone.zone), |ui| {
+            self.rows(ui, &zone.rows, &mut None, svgs)
+        })
+        .inner
     }
 
     /// `.in-zones`: the one that was clicked.

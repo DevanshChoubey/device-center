@@ -5,6 +5,7 @@ use dc_api::input_devices::{
 };
 use dc_core::input::SleepTimer;
 
+use crate::route::InputSub;
 use crate::view::galaxy::WriteLine;
 use crate::view::kit::{Row, on_off};
 
@@ -21,6 +22,15 @@ pub enum InputRow {
     Lights(Vec<ZoneLights>),
     /// The colours of a light.
     Colour(ColourRow),
+    /// A row that opens a page about its keys.
+    Open {
+        /// The title.
+        title: String,
+        /// The line under it.
+        sub: String,
+        /// The page.
+        page: InputSub,
+    },
     /// Only the line about a write of the rows above.
     Line {
         /// The line.

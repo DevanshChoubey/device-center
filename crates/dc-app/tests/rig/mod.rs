@@ -23,6 +23,7 @@
 pub mod add;
 pub mod batteries;
 mod galaxy;
+pub mod inputs;
 pub mod window;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -892,6 +893,14 @@ impl Rig {
         self.harness.state_mut().core_mut().go(route);
         self.harness.step();
         self.harness.ctx.has_requested_repaint()
+    }
+
+    /// Clicks the widget with this label and draws the frames of the click only. For a service that answers on a
+    /// thread of its own: whether its answer comes while frames are drawn is not up to the test.
+    pub fn click_and_step(&mut self, label: &str) {
+        self.harness.get_by_label(label).click();
+        self.harness.step();
+        self.harness.step();
     }
 
     /// Draws one frame.

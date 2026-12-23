@@ -2,8 +2,11 @@
 
 #![allow(clippy::unwrap_used, reason = "test support")]
 
-use dc_api::input_devices::{Dpi, DpiStages};
+use dc_api::input_devices::{
+    Dpi, DpiStages, KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseButton,
+};
 
+use super::names::{self, Kind};
 use super::{Resolutions, StagesRow, stage_words};
 use crate::view::galaxy::WriteLine;
 
@@ -111,5 +114,150 @@ fn a_card_on_home_has_the_drawing_of_its_kind() {
         s.peripheral.kind = kind;
         let card = super::card(&super::Shown::read(s.clone()), None, 0, &now);
         assert_eq!(card.via, Via::Usb(art));
+    }
+}
+
+fn offers(all: &[(u8, &str)]) -> Vec<KeyOffer> {
+    let offer = |(place, name): &(u8, &str)| KeyOffer {
+        position: KeyPosition(*place),
+        name: (*name).to_owned(),
+        read_only: None,
+    };
+    all.iter().map(offer).collect()
+}
+
+/// The rows of a small keyboard whose places are the grid: a column every six.
+const SMALL: [(u8, &str); 17] = [
+    (1, "Esc"),
+    (7, "1"),
+    (79, "Backspace"),
+    (2, "Tab"),
+    (8, "Q"),
+    (3, "Caps Lock"),
+    (9, "A"),
+    (4, "Left Shift"),
+    (76, "Right Shift"),
+    (5, "Left Ctrl"),
+    (77, "Right Ctrl"),
+    (41, "Space"),
+    (13, "2"),
+    (19, "3"),
+    (25, "4"),
+    (31, "5"),
+    (37, "6"),
+];
+
+#[test]
+fn a_keyboard_is_drawn_row_by_row_and_the_open_keys_fill_their_row() {
+    let board = names::board(&offers(&SMALL)).unwrap();
+    let row = |names: &[(&str, u8)]| -> Vec<(usize, u8)> {
+        let at = |name: &str| SMALL.iter().position(|(_, n)| *n == name).unwrap();
+        names
+            .iter()
+            .map(|(name, width)| (at(name), *width))
+            .collect()
+    };
+    let digits = [("1", 4), ("2", 4), ("3", 4), ("4", 4), ("5", 4), ("6", 4)];
+    let digits = [&[("Esc", 4)][..], &digits, &[("Backspace", 8)]].concat();
+    assert_eq!(board.first().unwrap(), &row(&digits));
+    // 36 quarters in all: what is left goes to the right Shift, and to the keys right of Space.
+    assert_eq!(
+        board.get(3).unwrap(),
+        &row(&[("Left Shift", 9), ("Right Shift", 27)])
+    );
+    assert_eq!(
+        board.get(4).unwrap(),
+        &row(&[("Left Ctrl", 5), ("Space", 25), ("Right Ctrl", 6)])
+    );
+}
+
+#[test]
+fn a_keyboard_with_other_places_is_a_list() {
+    let mut other = SMALL;
+    // Caps Lock where another keyboard would have it.
+    other[5].0 = 30;
+    assert_eq!(names::board(&offers(&other)), None);
+    assert_eq!(names::board(&offers(&[])), None);
+    // A row with no room for its keys.
+    let mut wide = SMALL.to_vec();
+    wide.extend([
+        (10, "S"),
+        (16, "D"),
+        (22, "F"),
+        (28, "G"),
+        (34, "H"),
+        (40, "J"),
+        (46, "K"),
+    ]);
+    wide.push((52, "L"));
+    assert_eq!(names::board(&offers(&wide)), None);
+}
+
+#[test]
+fn only_the_mouse_that_was_drawn_has_numbers_in_a_drawing() {
+    let buttons = offers(&[(1, "Left button"), (9, "Wheel up"), (4, "Back button")]);
+    let spots = names::spots(Some("Razer Basilisk V3 Pro"), &buttons);
+    assert_eq!(spots.iter().map(|s| s.0).collect::<Vec<_>>(), [0, 2]);
+    for other in [
+        Some("Razer Naga Pro"),
+        Some("Razer Basilisk V3 Pro 35K"),
+        None,
+    ] {
+        assert_eq!(names::spots(other, &buttons), []);
+    }
+}
+
+#[test]
+fn keys_are_named_as_on_a_us_keyboard() {
+    // derived-doc: the keyboard page of the USB HID usage tables, by the crate `hut` 0.6.0, 2026-12-23.
+    let key = |modifiers, usage| {
+        names::action_name(KeyAction::Key(KeyStroke::new(modifiers, usage).unwrap()))
+    };
+    for (usage, name) in [
+        (0x04, "A"),
+        (0x1D, "Z"),
+        (0x1E, "1"),
+        (0x26, "9"),
+        (0x27, "0"),
+        (0x29, "Escape"),
+        (0x39, "Caps Lock"),
+        (0x3A, "F1"),
+        (0x45, "F12"),
+        (0x4C, "Delete"),
+        (0x52, "Up"),
+        (0x59, "Keypad 1"),
+        (0x61, "Keypad 9"),
+        (0x65, "Menu"),
+        (0x68, "F13"),
+        (0x73, "F24"),
+    ] {
+        assert_eq!(key(0, usage), name);
+    }
+    assert_eq!(key(0x01, 0x06), "Left Ctrl + C");
+    assert_eq!(key(0x22, 0), "Left Shift + Right Shift");
+    // Every key has a name of its own.
+    let all = (0x04..=0x73).filter_map(|u| KeyStroke::new(0, u));
+    let mut names: Vec<String> = all.map(|k| names::action_name(KeyAction::Key(k))).collect();
+    let count = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), count);
+    assert!(!names.iter().any(|n| n.starts_with("Key ")), "{names:?}");
+}
+
+#[test]
+fn each_kind_offers_what_it_says() {
+    let first = |kind: Kind| kind.changes().first().copied();
+    assert_eq!(
+        first(Kind::Mouse),
+        Some(KeyChange::Mouse(MouseButton::Left))
+    );
+    assert_eq!(first(Kind::Media), Some(KeyChange::Media(MediaKey::Mute)));
+    assert_eq!(Kind::Nothing.changes(), [KeyChange::Off]);
+    let counts = [Kind::Special, Kind::Letters, Kind::FKeys].map(|k| k.changes().len());
+    assert_eq!(counts, [22, 36, 24]);
+    // The original is never a chip: only its own button asks for it.
+    for kind in names::OF_A_BUTTON.iter().chain(names::OF_A_KEY) {
+        assert!(!kind.changes().contains(&KeyChange::Original));
     }
 }

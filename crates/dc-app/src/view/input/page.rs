@@ -1,16 +1,18 @@
 //! The settings part of the page of a mouse or keyboard, as plain data.
 
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, Light, LightEffect,
-    LightZone, Limits, Offer, WheelMode,
+    Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite, Light,
+    LightEffect, LightZone, Limits, Offer, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 
+use super::keys::{self, DEPTH_TITLE, keys_title};
 use super::rows::{
     self, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, WHITE, ZoneLights,
 };
 use super::{Ask, ReadEnd, name, not_controlled, settings_read, word};
+use crate::route::InputSub;
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
 use crate::view::kit::{
@@ -50,9 +52,15 @@ pub struct InputGroup {
     pub note: Option<&'static str>,
 }
 
-/// The settings part of the page of `s`. `read` is how the last reading of its settings ended.
+/// The settings part of the page of `s`. `read` and `keys_read` are how the last readings of its settings and of its
+/// keys ended.
 #[must_use]
-pub fn page(s: &InputSnapshot, read: ReadEnd<'_>, ask: Ask<'_>, now: &Now) -> InputPage {
+pub fn page(
+    s: &InputSnapshot,
+    (read, keys_read): (ReadEnd<'_>, ReadEnd<'_>),
+    ask: Ask<'_>,
+    now: &Now,
+) -> InputPage {
     let it = word(s);
     if s.state == InputState::NoAccess && s.settings.as_ref().is_none_or(|s| s.offers.is_empty()) {
         return InputPage::Nothing;
@@ -68,9 +76,13 @@ pub fn page(s: &InputSnapshot, read: ReadEnd<'_>, ask: Ask<'_>, now: &Now) -> In
     let pending = |r: &Reading<WriteState<InputSetting>>| {
         matches!(r.value(), Some(WriteState::Pending { .. }))
     };
-    let waits = matches!(ask, Ask::Waiting(_)) || settings.values.values().any(pending);
+    let key_waits = s.keys.as_ref().and_then(|k| k.change.as_ref());
+    let waits = matches!(ask, Ask::Waiting(_) | Ask::Busy)
+        || matches!(key_waits, Some(KeyWrite::Pending { .. }))
+        || settings.values.values().any(pending);
     let rows = Rows {
         settings,
+        open: open_rows(s, keys_read),
         ask,
         name: name(s),
         word: it,
@@ -86,6 +98,18 @@ pub fn page(s: &InputSnapshot, read: ReadEnd<'_>, ask: Ask<'_>, now: &Now) -> In
             Some(_) | None => format!("Every setting shows what the {it} last confirmed."),
         },
     }
+}
+
+/// The rows that lead to the pages about keys. None before the device said that it has them.
+fn open_rows(s: &InputSnapshot, read: ReadEnd<'_>) -> Vec<InputRow> {
+    let row = |title: &str, sub, page| InputRow::Open {
+        title: title.to_owned(),
+        sub,
+        page,
+    };
+    let keys = keys::keys_sub(s, read).map(|sub| row(keys_title(s), sub, InputSub::Keys));
+    let depths = keys::depths_sub(s).map(|sub| row(DEPTH_TITLE, sub, InputSub::Depth));
+    keys.into_iter().chain(depths).collect()
 }
 
 /// Device Center knows no settings of this model.
@@ -143,7 +167,7 @@ fn is_old(r: &Reading<WriteState<InputSetting>>) -> bool {
 }
 
 /// Why nothing can be changed while its values are old.
-fn off_note(s: &InputSnapshot) -> String {
+pub(super) fn off_note(s: &InputSnapshot) -> String {
     let it = word(s);
     match &s.state {
         InputState::Unplugged if !s.by_cable => {
@@ -183,6 +207,8 @@ enum Names {
 /// What a row needs to know of the whole page.
 struct Rows<'a> {
     settings: &'a InputSettings,
+    /// What leads to the pages about keys.
+    open: Vec<InputRow>,
     ask: Ask<'a>,
     name: String,
     word: &'static str,
@@ -230,11 +256,15 @@ impl Rows<'_> {
             (
                 keys,
                 // Not its layout options: they are bits whose meaning differs from model to model.
-                all(&[
-                    InputField::Debounce,
-                    InputField::ArrowSwap,
-                    InputField::Layers,
-                ]),
+                [
+                    self.open.clone(),
+                    all(&[
+                        InputField::Debounce,
+                        InputField::ArrowSwap,
+                        InputField::Layers,
+                    ]),
+                ]
+                .concat(),
                 None,
             ),
             (
@@ -408,7 +438,7 @@ impl Rows<'_> {
         let waits = match (state, self.ask) {
             (Some(WriteState::Pending { requested, .. }), _) => Some(requested.clone()),
             (_, Ask::Waiting(asked)) if asked.field() == field => Some(asked.clone()),
-            (_, Ask::Nothing | Ask::Waiting(_) | Ask::Ended(..)) => None,
+            (_, Ask::Nothing | Ask::Busy | Ask::Waiting(_) | Ask::Ended(..)) => None,
         };
         let stand = |line, retry: Option<InputSetting>| Stand {
             shown: shown.clone(),
@@ -427,7 +457,7 @@ impl Rows<'_> {
         }
         let ended = match self.ask {
             Ask::Ended(asked, answer) if asked.field() == field => Some((asked, answer)),
-            Ask::Nothing | Ask::Waiting(_) | Ask::Ended(..) => None,
+            Ask::Nothing | Ask::Busy | Ask::Waiting(_) | Ask::Ended(..) => None,
         };
         if let Some((_, Err(error))) = ended {
             return stand(WriteLine::Refused(refusal(error)), None);
@@ -788,7 +818,7 @@ impl Rows<'_> {
 }
 
 /// Why a change was refused, as a sentence.
-fn refusal(error: &ApiError) -> String {
+pub(super) fn refusal(error: &ApiError) -> String {
     sentence(&error.to_string())
 }
 

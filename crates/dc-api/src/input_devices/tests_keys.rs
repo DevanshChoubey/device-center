@@ -415,3 +415,76 @@ fn a_first_copy_never_takes_the_place_of_another() {
     assert_ne!(kept, other);
     assert_eq!(std::fs::read(&r.file).unwrap(), before);
 }
+
+/// A FUN60 Ultra on its cable, as `docs/research/input/remapping.md` describes it. Synthetic: every key types A and
+/// is pressed after 2 mm.
+#[derive(Clone)]
+struct Keyboard(Arc<Mutex<Vec<u8>>>);
+
+impl InputBus for Keyboard {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        Ok(vec![Interface {
+            model: find(0x3151, 0x5030).unwrap(),
+            ids: (0x3151, 0x5030),
+            name: None,
+            identity: b"SYNTHETIC-SERIAL".to_vec(),
+            node: "made-up".to_owned(),
+        }])
+    }
+
+    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Ok(Box::new(Cable(self.clone(), Vec::new())))
+    }
+}
+
+struct Cable(Keyboard, Vec<u8>);
+
+impl InputLink for Cable {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        let frame = frame.bytes();
+        let page = |table: &[u8]| table.chunks(64).nth(frame[3].into()).unwrap().to_vec();
+        let mut keys = self.0.0.lock().unwrap();
+        self.1 = match (frame[0], frame[1]) {
+            // Model 2307, firmware 3.06.
+            (0x8F, _) => [&[0x8F, 3, 9, 0, 0, 0, 0, 6, 3][..], &[0; 55]].concat(),
+            // The first profile.
+            (0x84, _) => [&[0x84, 0][..], &frame[2..]].concat(),
+            (0x8A, _) => page(&keys),
+            (0xE5, 0) => page(&[200, 0].repeat(128)),
+            (0xE5, _) => page(&[0; 128]),
+            (0x0A, _) => {
+                let mut places = keys.chunks_mut(4);
+                let place = places.nth(frame[2].into()).unwrap();
+                place.copy_from_slice(&frame[8..12]);
+                Vec::new()
+            }
+            other => panic!("{other:02X?}"),
+        };
+        Ok(())
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        Ok(self.1.clone())
+    }
+}
+
+// A change of a key reads only the keys. The depths that were read before belong to the same profile and stay.
+#[test]
+fn a_change_of_a_key_keeps_the_depths() {
+    let dir = tempfile::tempdir().unwrap();
+    let keyboard = Keyboard(Arc::new(Mutex::new([0, 0, 4, 0].repeat(128))));
+    let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
+    let service =
+        InputDevices::on(Box::new(keyboard), [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    service.keep_backups_in(dir.path());
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    service.read_keys(id).wait().unwrap();
+    let keys = || service.snapshots().remove(0).keys.unwrap();
+    let depths = keys().depths;
+    assert_eq!(depths.len(), 61);
+    let set = service.set_key(id, KeyPosition(9), KeyChange::Off);
+    assert_eq!(set.wait(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(keys().depths, depths);
+    assert_eq!(keys().changed.len(), 1);
+}

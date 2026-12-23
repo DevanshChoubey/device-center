@@ -1,0 +1,695 @@
+//! Made-up mice and keyboards on USB, and a service that keeps what it was asked (`input_page.rs`, `input_keys.rs`).
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "test support: a scene that cannot be built must stop the test"
+)]
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use dc_api::connected_inputs::ConnectedInput;
+use dc_api::input_devices::{
+    Colour, DepthLimits, Dpi, DpiStages, InputDevices, InputField, InputKeys, InputSetting,
+    InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyDepth, KeyMap, KeyOffer,
+    KeyPosition, KeyRequest, KeyStroke, KeyWrite, Light, LightEffect, LightZone, Limits, MediaKey,
+    MouseButton, NO_ACCESS, Offer, OtherAction, PressDepth, WheelMode,
+};
+use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
+use dc_api::testing::ReplayOptions;
+use dc_api::{ApiError, WriteOutcome};
+use dc_app::input_devices::{Answer, InputHub, InputService};
+use dc_app::route::Route;
+use dc_core::input::SleepTimer;
+use dc_core::{
+    Clock, DeviceId, Freshness, LinkState, Percent, ReadError, Reading, Timestamp, WriteState,
+};
+
+use super::{Rig, Screen, ThemeMode};
+
+pub const MOUSE: &str = "Razer Basilisk V3 Pro";
+pub const KEYBOARD: &str = "MonsGeek M1 V5 HE";
+
+pub fn at(time: &str) -> Timestamp {
+    let t: jiff::Timestamp = format!("2026-11-25T{time}:00Z").parse().unwrap();
+    Timestamp::from_millis(t.as_millisecond())
+}
+
+pub fn read<T>(value: T) -> Reading<T> {
+    let read_at = at("14:32");
+    Reading::Value {
+        value,
+        freshness: Freshness::Snapshot { read_at },
+    }
+}
+
+pub fn can(field: InputField, limits: Limits) -> Offer {
+    Offer {
+        field,
+        limits,
+        read_only: None,
+    }
+}
+
+pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
+    let values = all.iter().map(|(offer, value)| {
+        assert_eq!(offer.field, value.field());
+        (offer.field, read(WriteState::Confirmed(value.clone())))
+    });
+    InputSettings {
+        values: values.collect(),
+        offers: all.iter().map(|(offer, _)| offer.clone()).collect(),
+    }
+}
+
+pub fn device(id: u8, name: &str, kind: Kind, by_cable: bool) -> InputSnapshot {
+    // A device as the service makes it, then given a name and an id of its own.
+    let clock = Clock::fixed(at("14:32"));
+    let real = InputDevices::replay("device 1532 00ab\n", [0; 32], clock, Arc::new(|| {})).unwrap();
+    real.listed().wait().unwrap();
+    let mut s = real.snapshots().remove(0);
+    s.peripheral.id = DeviceId::from_bytes([id; 16]);
+    s.peripheral.name = Some(name.to_owned());
+    s.peripheral.kind = kind;
+    s.peripheral.link = LinkState::Connected { since: at("14:00") };
+    s.state = InputState::On;
+    s.by_cable = by_cable;
+    s
+}
+
+pub fn charged(mut s: InputSnapshot, percent: u8) -> InputSnapshot {
+    s.peripheral.batteries[0].reading = read(PeripheralBattery {
+        charge: Charge::Percent(Percent::new(percent).unwrap()),
+        charging: Some(false),
+    });
+    s
+}
+
+pub const GREEN: Colour = Colour {
+    r: 0x34,
+    g: 0xD0,
+    b: 0x58,
+};
+pub const BLUE: Colour = Colour {
+    r: 0x2F,
+    g: 0x6B,
+    b: 0xFF,
+};
+
+pub fn light(effect: LightEffect, colour: Option<Colour>, speed: Option<u8>) -> Light {
+    Light {
+        effect,
+        colour,
+        speed,
+    }
+}
+
+pub fn stages(list: &[u16], active: u8) -> InputSetting {
+    InputSetting::DpiStages(DpiStages {
+        stages: list.iter().map(|v| Dpi { x: *v, y: *v }).collect(),
+        active,
+    })
+}
+
+pub fn percent_offer(zone: LightZone, step: u16) -> Offer {
+    let limits = Limits::Range {
+        min: 0,
+        max: 100,
+        step,
+    };
+    can(InputField::Brightness(zone), limits)
+}
+
+pub fn mouse() -> InputSnapshot {
+    let mut s = charged(device(1, MOUSE, Kind::Mouse, false), 56);
+    let dpi = |stages| Limits::Dpi {
+        min: 100,
+        max: 30_000,
+        step: 1,
+        stages,
+    };
+    let lights = |zone| {
+        use LightEffect::{Breathing, Off, Reactive, Spectrum, Static};
+        let effects = vec![Off, Static, Breathing, Spectrum, Reactive];
+        can(
+            InputField::Light(zone),
+            Limits::Light { effects, speeds: 4 },
+        )
+    };
+    let (logo, wheel, strip) = (LightZone::Logo, LightZone::Wheel, LightZone::Strip);
+    s.settings = Some(settings(&[
+        (
+            can(InputField::Dpi, dpi(1)),
+            InputSetting::Dpi(Dpi { x: 1600, y: 1600 }),
+        ),
+        (
+            can(InputField::DpiStages, dpi(5)),
+            stages(&[400, 800, 1600, 3200], 2),
+        ),
+        (
+            can(
+                InputField::PollingRate,
+                Limits::Choices(vec![125, 500, 1000]),
+            ),
+            InputSetting::PollingRate(1000),
+        ),
+        (
+            can(
+                InputField::SleepAfter,
+                Limits::Range {
+                    min: 60,
+                    max: 900,
+                    step: 60,
+                },
+            ),
+            InputSetting::SleepAfter(300),
+        ),
+        (
+            can(InputField::Wheel, Limits::Fixed),
+            InputSetting::Wheel(WheelMode::Steps),
+        ),
+        (
+            can(InputField::WheelAcceleration, Limits::Fixed),
+            InputSetting::WheelAcceleration(false),
+        ),
+        (
+            can(InputField::SmartReel, Limits::Fixed),
+            InputSetting::SmartReel(true),
+        ),
+        (
+            lights(logo),
+            InputSetting::Light(logo, light(LightEffect::Static, Some(GREEN), None)),
+        ),
+        (
+            lights(wheel),
+            InputSetting::Light(wheel, light(LightEffect::Spectrum, None, Some(2))),
+        ),
+        (
+            lights(strip),
+            InputSetting::Light(strip, light(LightEffect::Reactive, Some(BLUE), Some(2))),
+        ),
+        (percent_offer(logo, 1), InputSetting::Brightness(logo, 80)),
+        (percent_offer(wheel, 1), InputSetting::Brightness(wheel, 60)),
+        (percent_offer(strip, 1), InputSetting::Brightness(strip, 80)),
+    ]));
+    s
+}
+
+pub fn keyboard() -> InputSnapshot {
+    use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
+    let mut s = device(2, KEYBOARD, Kind::Keyboard, true);
+    s.peripheral.batteries[0].reading = Reading::Unsupported {
+        reason: "not by cable".to_owned(),
+    };
+    let keys = LightZone::Keys;
+    let effects = vec![Static, Breathing, Spectrum, Wave, Reactive];
+    let timer = |timer, times: &[u16], now| {
+        (
+            can(InputField::Sleep(timer), Limits::Choices(times.to_vec())),
+            InputSetting::Sleep(timer, now),
+        )
+    };
+    let shown = |field, why: &str| Offer {
+        field,
+        limits: Limits::Choices(Vec::new()),
+        read_only: Some(why.to_owned()),
+    };
+    s.settings = Some(settings(&[
+        (
+            can(
+                InputField::Light(keys),
+                Limits::Light { effects, speeds: 4 },
+            ),
+            InputSetting::Light(keys, light(Breathing, Some(GREEN), Some(2))),
+        ),
+        (percent_offer(keys, 25), InputSetting::Brightness(keys, 75)),
+        (
+            can(InputField::Profile, Limits::Choices(vec![0, 1, 2, 3])),
+            InputSetting::Profile(0),
+        ),
+        timer(SleepTimer::LightsReceiver, &[120, 180, 600], 120),
+        timer(SleepTimer::DeepReceiver, &[600, 1200, 1680, 1800], 1680),
+        (
+            shown(InputField::Debounce, "which values are safe is not known"),
+            InputSetting::Debounce(5),
+        ),
+        (
+            can(InputField::ArrowSwap, Limits::Fixed),
+            InputSetting::ArrowSwap(false),
+        ),
+        (
+            shown(
+                InputField::PollingRate,
+                "This is the rate stored in the keyboard. Some keyboards do not use it",
+            ),
+            InputSetting::PollingRate(1000),
+        ),
+    ]));
+    s
+}
+
+/// With another reading of one setting.
+pub fn with(
+    mut s: InputSnapshot,
+    field: InputField,
+    r: Reading<WriteState<InputSetting>>,
+) -> InputSnapshot {
+    s.settings.as_mut().unwrap().values.insert(field, r);
+    s
+}
+
+pub fn now_of(s: &InputSnapshot, field: InputField) -> InputSetting {
+    let value = s.settings.as_ref().unwrap().values[&field].value();
+    value.unwrap().shown().clone()
+}
+
+pub fn pending(s: InputSnapshot, requested: InputSetting) -> InputSnapshot {
+    let field = requested.field();
+    let last_confirmed = now_of(&s, field);
+    let since = at("14:32");
+    with(
+        s,
+        field,
+        read(WriteState::Pending {
+            requested,
+            last_confirmed,
+            since,
+        }),
+    )
+}
+
+pub fn failed(s: InputSnapshot, requested: InputSetting) -> InputSnapshot {
+    let field = requested.field();
+    let last_confirmed = now_of(&s, field);
+    with(
+        s,
+        field,
+        read(WriteState::NotConfirmed {
+            requested,
+            last_confirmed,
+        }),
+    )
+}
+
+/// Away since 14:29, with what was read before.
+pub fn away(mut s: InputSnapshot, state: InputState) -> InputSnapshot {
+    let since = at("14:29");
+    s.state = state;
+    s.peripheral = s.peripheral.gone(since);
+    let values = std::mem::take(&mut s.settings.as_mut().unwrap().values);
+    let old = values.into_iter().map(|(f, r)| (f, r.make_stale(since)));
+    s.settings.as_mut().unwrap().values = old.collect::<BTreeMap<_, _>>();
+    if let Some(keys) = &mut s.keys {
+        keys.map = keys.map.clone().make_stale(since);
+    }
+    s
+}
+
+/// Never read, because of `state`.
+pub fn unread(mut s: InputSnapshot, state: InputState) -> InputSnapshot {
+    s.peripheral.link = LinkState::NotConnected { last_seen: None };
+    s.peripheral.batteries[0].reading = match state {
+        InputState::NoAccess => Reading::Unsupported {
+            reason: NO_ACCESS.to_owned(),
+        },
+        InputState::NotReadYet => Reading::Error(ReadError::NotReadYet),
+        InputState::NoAnswer => Reading::Error(ReadError::NoReply),
+        InputState::On | InputState::Off | InputState::Unplugged | InputState::Failed(_) => {
+            Reading::Error(ReadError::NotConnected)
+        }
+    };
+    s.state = state;
+    s.settings = None;
+    s.keys = None;
+    s
+}
+
+#[derive(Default)]
+pub struct State {
+    pub list: Vec<InputSnapshot>,
+    pub connected: Vec<ConnectedInput>,
+    pub reads: Vec<DeviceId>,
+    pub read_ends: Option<Result<(), ApiError>>,
+    pub sets: Vec<InputSetting>,
+    pub set_ends: Option<Result<WriteOutcome, ApiError>>,
+    pub key_reads: usize,
+    pub key_read_ends: Option<Result<(), ApiError>>,
+    pub key_sets: Vec<KeyRequest>,
+}
+
+/// A service that keeps what it was asked and answers when the test says so.
+#[derive(Clone, Default)]
+pub struct Fake(pub Arc<Mutex<State>>);
+
+impl InputService for Fake {
+    fn snapshots(&self) -> Vec<InputSnapshot> {
+        self.0.lock().unwrap().list.clone()
+    }
+
+    fn connected(&self, _system: &[Peripheral]) -> Vec<ConnectedInput> {
+        self.0.lock().unwrap().connected.clone()
+    }
+
+    fn read(&self, id: DeviceId) -> Answer<()> {
+        self.0.lock().unwrap().reads.push(id);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().read_ends.clone())
+    }
+
+    fn set(&self, _id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        self.0.lock().unwrap().sets.push(setting);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().set_ends.clone())
+    }
+
+    fn read_keys(&self, _id: DeviceId) -> Answer<()> {
+        self.0.lock().unwrap().key_reads += 1;
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().key_read_ends.clone())
+    }
+
+    fn set_keys(&self, _id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome> {
+        self.0.lock().unwrap().key_sets.push(requested);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().set_ends.clone())
+    }
+}
+
+impl Fake {
+    pub fn key_sets(&self) -> Vec<KeyRequest> {
+        self.0.lock().unwrap().key_sets.clone()
+    }
+
+    pub fn with(list: Vec<InputSnapshot>) -> Self {
+        let fake = Self::default();
+        fake.0.lock().unwrap().list = list;
+        fake
+    }
+
+    pub fn sets(&self) -> Vec<InputSetting> {
+        self.0.lock().unwrap().sets.clone()
+    }
+}
+
+/// The app at 14:32 on Home with these devices.
+pub fn home(fake: &Fake, theme: ThemeMode) -> Rig {
+    let mut rig = Rig::new("xm4_mock_base_derived.txt", ReplayOptions::default(), theme);
+    rig.at("14:32:00");
+    rig.use_inputs(InputHub::on(fake.clone()));
+    rig.advance_ms(100);
+    rig.show(Screen::Home);
+    rig
+}
+
+/// The app with the page of the first device open, in a window tall enough for all of it.
+pub fn page_in(fake: &Fake, theme: ThemeMode) -> Rig {
+    let mut rig = home(fake, theme);
+    rig.resize(1140.0, 1800.0, 1.0);
+    let id = fake.0.lock().unwrap().list[0].peripheral.id;
+    rig.go(Route::Device(id));
+    rig.advance_ms(100);
+    rig
+}
+
+pub fn page(s: InputSnapshot) -> (Rig, Fake) {
+    let fake = Fake::with(vec![s]);
+    (page_in(&fake, ThemeMode::Dark), fake)
+}
+
+pub fn painted(rig: &Rig) -> Vec<String> {
+    rig.painted_texts().into_iter().map(|t| t.0).collect()
+}
+
+pub fn shows(name: &str, rig: &Rig, texts: &[&str]) {
+    let shown = painted(rig);
+    for text in texts {
+        assert!(
+            shown.iter().any(|t| t == text),
+            "{name}: {text}: {shown:#?}"
+        );
+    }
+}
+
+pub fn hides(name: &str, rig: &Rig, texts: &[&str]) {
+    let shown = painted(rig);
+    for text in texts {
+        assert!(!shown.iter().any(|t| t == text), "{name}: {text}");
+    }
+}
+
+// ---- Keys. The names, places and reasons are those of the service (crates/dc-protocol/src/input/razer/buttons
+// and rongyuan/keymap/boards.rs); what the keys do is made up.
+
+pub fn offer(position: u8, name: &str, read_only: Option<&str>) -> KeyOffer {
+    KeyOffer {
+        position: KeyPosition(position),
+        name: name.to_owned(),
+        read_only: read_only.map(str::to_owned),
+    }
+}
+
+pub fn stroke(modifiers: u8, usage: u8) -> KeyAction {
+    KeyAction::Key(KeyStroke::new(modifiers, usage).unwrap())
+}
+
+/// The keys, what they do, and those that were changed here with what they did before.
+pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> InputKeys {
+    let binding = |position, action| KeyBinding { position, action };
+    let map = KeyMap {
+        profile: 1,
+        keys: all.iter().map(|(o, a)| binding(o.position, *a)).collect(),
+    };
+    InputKeys {
+        offers: all.into_iter().map(|(offer, _)| offer).collect(),
+        map: read(map),
+        depths: Vec::new(),
+        limits: None,
+        has_backup: !changed.is_empty(),
+        changed: changed
+            .iter()
+            .map(|(p, a)| binding(KeyPosition(*p), *a))
+            .collect(),
+        change: None,
+    }
+}
+
+pub const TILT_LEFT: KeyPosition = KeyPosition(0x34);
+
+/// The Basilisk V3 Pro with its wheel's tilt changed to the volume.
+pub fn mouse_with_keys() -> InputSnapshot {
+    const MAIN: Option<&str> = Some("the main buttons and the wheel stay as they are");
+    const UNSETTLED: Option<&str> = Some("the sources do not agree on what this button is");
+    let click = KeyAction::Mouse;
+    let other = KeyAction::Other;
+    let mut s = mouse();
+    s.keys = Some(keys(
+        vec![
+            (offer(0x01, "Left button", MAIN), click(MouseButton::Left)),
+            (offer(0x02, "Right button", MAIN), click(MouseButton::Right)),
+            (offer(0x03, "Wheel click", None), click(MouseButton::Middle)),
+            (offer(0x04, "Back button", None), click(MouseButton::Back)),
+            (
+                offer(0x05, "Forward button", None),
+                click(MouseButton::Forward),
+            ),
+            (offer(0x0F, "Thumb button", None), other(OtherAction::Dpi)),
+            (
+                offer(0x34, "Wheel tilt left", None),
+                KeyAction::Media(MediaKey::VolumeDown),
+            ),
+            (
+                offer(0x35, "Wheel tilt right", None),
+                KeyAction::Media(MediaKey::VolumeUp),
+            ),
+            (offer(0x60, "DPI button", None), other(OtherAction::Dpi)),
+            (offer(0x09, "Wheel up", MAIN), click(MouseButton::WheelUp)),
+            (
+                offer(0x0A, "Wheel down", MAIN),
+                click(MouseButton::WheelDown),
+            ),
+            (
+                offer(0x6A, "Wheel mode button", UNSETTLED),
+                other(OtherAction::WheelMode),
+            ),
+            (
+                offer(0x0E, "Profile button", UNSETTLED),
+                other(OtherAction::Profile),
+            ),
+        ],
+        &[
+            (0x34, other(OtherAction::Repeat)),
+            (0x35, other(OtherAction::Repeat)),
+        ],
+    ));
+    s
+}
+
+/// The places that are the same on every keyboard here, with the number of the key that is printed on them.
+const LETTERS: [(u8, &str, u8); 53] = [
+    (7, "1", 0x1E),
+    (13, "2", 0x1F),
+    (19, "3", 0x20),
+    (25, "4", 0x21),
+    (31, "5", 0x22),
+    (37, "6", 0x23),
+    (43, "7", 0x24),
+    (49, "8", 0x25),
+    (55, "9", 0x26),
+    (61, "0", 0x27),
+    (67, "-", 0x2D),
+    (73, "=", 0x2E),
+    (79, "Backspace", 0x2A),
+    (2, "Tab", 0x2B),
+    (8, "Q", 0x14),
+    (14, "W", 0x1A),
+    (20, "E", 0x08),
+    (26, "R", 0x15),
+    (32, "T", 0x17),
+    (38, "Y", 0x1C),
+    (44, "U", 0x18),
+    (50, "I", 0x0C),
+    (56, "O", 0x12),
+    (62, "P", 0x13),
+    (68, "[", 0x2F),
+    (74, "]", 0x30),
+    (80, "\\", 0x31),
+    (3, "Caps Lock", 0x39),
+    (9, "A", 0x04),
+    (15, "S", 0x16),
+    (21, "D", 0x07),
+    (27, "F", 0x09),
+    (33, "G", 0x0A),
+    (39, "H", 0x0B),
+    (45, "J", 0x0D),
+    (51, "K", 0x0E),
+    (57, "L", 0x0F),
+    (63, ";", 0x33),
+    (69, "'", 0x34),
+    (81, "Enter", 0x28),
+    (4, "Left Shift", 0xE1),
+    (16, "Z", 0x1D),
+    (22, "X", 0x1B),
+    (28, "C", 0x06),
+    (34, "V", 0x19),
+    (40, "B", 0x05),
+    (46, "N", 0x11),
+    (52, "M", 0x10),
+    (58, ",", 0x36),
+    (64, ".", 0x37),
+    (70, "/", 0x38),
+    (76, "Right Shift", 0xE5),
+    (41, "Space", 0x2C),
+];
+
+pub type Place = (u8, &'static str, u8);
+
+/// Every key does what is printed on it.
+pub fn printed(places: &[&[Place]], why: Option<&str>) -> Vec<(KeyOffer, KeyAction)> {
+    let action = |usage: u8| match usage {
+        0 => KeyAction::Other(OtherAction::Layer),
+        0xE0..=0xE7 => stroke(1 << (usage - 0xE0), 0),
+        usage => stroke(0, usage),
+    };
+    let all = places.iter().copied().flatten();
+    all.map(|(place, name, usage)| {
+        let why = if *name == "Fn" {
+            Some("the Fn key always stays the Fn key")
+        } else {
+            why
+        };
+        (offer(*place, name, why), action(*usage))
+    })
+    .collect()
+}
+
+pub const CAPS: KeyPosition = KeyPosition(3);
+
+/// The FUN60 Ultra with two keys changed, and W, A, S and D set to 0.4 mm.
+pub fn fun60() -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.id = DeviceId::from_bytes([6; 16]);
+    s.peripheral.name = Some("MonsGeek FUN60 Ultra".to_owned());
+    let own: &[Place] = &[
+        (5, "Left Ctrl", 0xE0),
+        (17, "Left Win", 0xE3),
+        (23, "Left Alt", 0xE2),
+        (59, "Right Alt", 0xE6),
+        (71, "Menu", 0x65),
+        (77, "Right Ctrl", 0xE4),
+        (65, "Fn", 0),
+    ];
+    let mut all = printed(&[&[(1, "Esc", 0x29)], &LETTERS, own], None);
+    let depths = all.iter().map(|(offer, _)| {
+        let shallow = ["W", "A", "S", "D"].contains(&offer.name.as_str());
+        KeyDepth {
+            position: offer.position,
+            press: PressDepth(if shallow { 40 } else { 200 }),
+            rapid: shallow,
+        }
+    });
+    let depths = depths.collect();
+    let set = |all: &mut Vec<(KeyOffer, KeyAction)>, place: u8, action| {
+        let key = all
+            .iter_mut()
+            .find(|(o, _)| o.position == KeyPosition(place))
+            .unwrap();
+        std::mem::replace(&mut key.1, action)
+    };
+    let caps = set(&mut all, 3, stroke(1, 0));
+    let ctrl = set(&mut all, 77, KeyAction::Media(MediaKey::Mute));
+    let mut keys = keys(all, &[(3, caps), (77, ctrl)]);
+    keys.depths = depths;
+    keys.limits = Some(DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(340),
+    });
+    s.keys = Some(keys);
+    s
+}
+
+/// The M1 V5 TMR, whose keys can only be read.
+pub fn m1v5() -> InputSnapshot {
+    let mut s = keyboard();
+    let own: &[Place] = &[
+        (0, "Esc", 0x29),
+        (6, "F1", 0x3A),
+        (12, "F2", 0x3B),
+        (18, "F3", 0x3C),
+        (24, "F4", 0x3D),
+        (30, "F5", 0x3E),
+        (36, "F6", 0x3F),
+        (42, "F7", 0x40),
+        (48, "F8", 0x41),
+        (54, "F9", 0x42),
+        (60, "F10", 0x43),
+        (66, "F11", 0x44),
+        (72, "F12", 0x45),
+        (1, "`", 0x35),
+        (5, "Left Ctrl", 0xE0),
+        (11, "Left Win", 0xE3),
+        (17, "Left Alt", 0xE2),
+        (59, "Right Alt", 0xE6),
+        (71, "Right Ctrl", 0xE4),
+        (78, "Delete", 0x4C),
+        (85, "Home", 0x4A),
+        (86, "Page Up", 0x4B),
+        (87, "Page Down", 0x4E),
+        (88, "End", 0x4D),
+        (82, "Up", 0x52),
+        (77, "Left", 0x50),
+        (83, "Down", 0x51),
+        (89, "Right", 0x4F),
+        (65, "Fn", 0),
+    ];
+    let why = Some("no second source changed the keys of this keyboard");
+    s.keys = Some(keys(printed(&[own, &LETTERS], why), &[]));
+    s
+}
+
+/// With the last change of its keys as `change`.
+pub fn told(mut s: InputSnapshot, change: KeyWrite) -> InputSnapshot {
+    s.keys.as_mut().unwrap().change = Some(change);
+    s
+}
