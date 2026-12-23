@@ -1,4 +1,5 @@
-//! Logitech mice and keyboards, by HID++ 2.0: their name, kind and battery. Read only.
+//! Logitech mice and keyboards, by HID++ 2.0: their name, kind and battery here, their settings in
+//! [`dialog`].
 //!
 //! Layout, facts only (`docs/input-id-audit.md`): report 0x10 (7 bytes) or 0x11 (20 bytes), device index,
 //! feature index, function (high half) and software id (low half), parameters. A receiver passes a report on to
@@ -11,238 +12,33 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::guard::{Frame, Proof, Purpose, Sent};
-use super::{Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
+use super::guard::Frame;
+use super::{Conversation, Exchange, Found, Kind, Model, Plug, Presence};
 
+pub(super) mod dialog;
 mod models;
 mod never;
+mod wire;
 
 pub use models::MODELS;
 pub use never::NEVER_SENT;
+pub use wire::{SENT, command_of, command_of_feature};
+
+use wire::{
+    BATTERY_STATUS, DEVICE_NAME, DIRECT, Heard, LAST_INDEX, MARK, NAME_BYTES, NAME_PART, ROOT,
+    ROOT_FEATURE, SLOTS, UNIFIED_BATTERY, read, short,
+};
 
 /// Logitech's USB vendor id.
 pub const VENDOR: u16 = 0x046D;
 
-const SHORT: u8 = 0x10;
-const LONG: u8 = 0x11;
-const SHORT_LENGTH: usize = 7;
-const LONG_LENGTH: usize = 20;
-/// Tells our answers from other programs' ones. 0 is what a device says by itself, 1 the Linux kernel; others
-/// are taken by other programs (`docs/input-id-audit.md`).
-const SOFTWARE_ID: u8 = 0x0C;
-/// The device index of a device that is not behind a receiver.
-const DIRECT: u8 = 0xFF;
-/// The slots of a receiver.
-const SLOTS: std::ops::RangeInclusive<u8> = 1..=6;
-/// The index of the root feature, which says where the others are.
-const ROOT: u8 = 0;
-/// No device has more features than this. It keeps every index apart from the receiver's own register
-/// commands (0x80 and up), so no report we build can be one.
-const LAST_INDEX: u8 = 0x3F;
-/// The mark a ping carries, to which the slot is added. An answer must give it back.
-const MARK: u8 = 0x50;
-
-const DEVICE_NAME: u16 = 0x0005;
-const BATTERY_STATUS: u16 = 0x1000;
-const UNIFIED_BATTERY: u16 = 0x1004;
-
-/// The most bytes of a name that are asked for.
-const NAME_BYTES: u8 = 64;
-/// How many bytes of a name one answer holds.
-const NAME_PART: u8 = 16;
 /// How many reports that are not the answer are passed over.
 const READS: u8 = 12;
 
 /// The reports a Logitech interface takes: number, and length without it.
-pub(super) const REPORTS: &[(u8, usize)] = &[(SHORT, 6), (LONG, 19)];
+pub(super) const REPORTS: &[(u8, usize)] = &[(0x10, 6), (0x11, 19)];
 /// The longest wait for an answer.
 pub(super) const LIMIT: Duration = Duration::from_secs(1);
-
-/// The numbers our questions have in [`SENT`]: the feature, plus 0x2000 for each function after the first.
-/// Root: looking a feature up, and the ping.
-const LOOK_UP: u16 = 0x0000;
-const PING: u16 = 0x2000;
-const NAME_LENGTH: u16 = 0x0005;
-const NAME_TEXT: u16 = 0x2005;
-const NAME_KIND: u16 = 0x4005;
-const LEVEL_STATUS: u16 = 0x1000;
-const UNIFIED_CAPABILITIES: u16 = 0x1004;
-const UNIFIED_STATUS: u16 = 0x3004;
-
-macro_rules! solaar {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/docs/devices/",
-            $at
-        )
-    };
-}
-macro_rules! linux {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/torvalds/linux/blob/204d9a62039b78714199e4e77b03d07618af1f3e/drivers/hid/",
-            $at
-        )
-    };
-}
-macro_rules! bolt_uhid {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/SuchAFuriousDeath/bolt-uhid/blob/7d836c6fe77075b4da24717613320b5632630f0a/",
-            $at
-        )
-    };
-}
-
-const fn ask(command: u16, name: &'static str, real: &'static str, code: &'static str) -> Sent {
-    Sent {
-        command,
-        name,
-        purpose: Purpose::Ask,
-        proofs: [
-            Proof {
-                url: real,
-                real: true,
-            },
-            Proof {
-                url: code,
-                real: false,
-            },
-        ],
-    }
-}
-
-/// Every question we send. None changes anything.
-pub static SENT: &[Sent] = &[
-    ask(
-        PING,
-        "ping",
-        solaar!("MX%20Keys%20S%20B378.text#L8"),
-        linux!("hid-logitech-hidpp.c#L982-L1022"),
-    ),
-    ask(
-        LOOK_UP,
-        "index of a feature",
-        solaar!("MX%20Keys%20S%20B378.text#L16-L33"),
-        linux!("hid-logitech-hidpp.c#L960-L980"),
-    ),
-    ask(
-        NAME_LENGTH,
-        "length of the name",
-        solaar!("MX%20Keys%20S%20B378.text#L24-L25"),
-        linux!("hid-logitech-hidpp.c#L1084-L1110"),
-    ),
-    ask(
-        NAME_TEXT,
-        "part of the name",
-        solaar!("MX%20Keys%20S%20B378.text#L24-L25"),
-        linux!("hid-logitech-hidpp.c#L1112-L1138"),
-    ),
-    ask(
-        NAME_KIND,
-        "kind of device",
-        solaar!("MX%20Keys%20S%20B378.text#L26"),
-        bolt_uhid!("src/hidpp/raw.rs#L354-L363"),
-    ),
-    ask(
-        LEVEL_STATUS,
-        "battery level and status",
-        solaar!("MX%20Master%203%20Wireless%20Mouse%204082.txt#L33-L34"),
-        linux!("hid-logitech-hidpp.c#L1266-L1296"),
-    ),
-    ask(
-        UNIFIED_CAPABILITIES,
-        "what the battery can say",
-        bolt_uhid!("README.md#L109-L110"),
-        linux!("hid-logitech-hidpp.c#L1593-L1641"),
-    ),
-    ask(
-        UNIFIED_STATUS,
-        "battery state",
-        solaar!("MX%20Keys%20S%20B378.text#L32-L33"),
-        linux!("hid-logitech-hidpp.c#L1685-L1713"),
-    ),
-];
-
-/// The function of a command, in the high half of a byte, with our software id.
-const fn function(number: u8) -> u8 {
-    (number << 4) | SOFTWARE_ID
-}
-
-/// A short report.
-fn short(device: u8, index: u8, number: u8, params: [u8; 3]) -> Vec<u8> {
-    let [a, b, c] = params;
-    vec![SHORT, device, index, function(number), a, b, c]
-}
-
-/// The number in [`SENT`] of `bytes`, when it is a question as the builder makes it.
-///
-/// A report carries a feature's index, not its id, so for an index other than the root's this is the number of
-/// some question of that shape: the functions and parameters are the ones of [`SENT`], whatever the feature.
-/// The conversation uses only the indices a device gave for the listed features.
-#[must_use]
-pub fn command_of(bytes: &[u8]) -> Option<u16> {
-    let &[SHORT, device, index, byte, a, b, c] = bytes else {
-        return None;
-    };
-    if !(SLOTS.contains(&device) || device == DIRECT) || byte & 0x0F != SOFTWARE_ID {
-        return None;
-    }
-    let number = byte >> 4;
-    if index == ROOT {
-        let looked =
-            [DEVICE_NAME, BATTERY_STATUS, UNIFIED_BATTERY].contains(&u16::from_be_bytes([a, b]));
-        return match number {
-            0 if looked && c == 0 => Some(LOOK_UP),
-            1 if (a, b) == (0, 0) && c == MARK.wrapping_add(device) => Some(PING),
-            _ => None,
-        };
-    }
-    if index > LAST_INDEX || (b, c) != (0, 0) {
-        return None;
-    }
-    match number {
-        0 if a == 0 => Some(LEVEL_STATUS),
-        1 if a < NAME_BYTES && a % NAME_PART == 0 => Some(NAME_TEXT),
-        2 if a == 0 => Some(NAME_KIND),
-        _ => None,
-    }
-}
-
-/// What the report that came is to the question that was asked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Heard<'a> {
-    /// The answer: its parameters.
-    Params(&'a [u8]),
-    /// HID++ 1.0 error: the receiver, or an old device, refuses.
-    Error10(u8),
-    /// HID++ 2.0 error.
-    Error20,
-    /// Something else: an event, or another program's answer.
-    Other,
-}
-
-fn read(report: &[u8], device: u8, index: u8, byte: u8) -> Heard<'_> {
-    let length = match report.first() {
-        Some(&SHORT) => SHORT_LENGTH,
-        Some(&LONG) => LONG_LENGTH,
-        _ => return Heard::Other,
-    };
-    // A device that is not behind a receiver may answer as index 0.
-    let from = report.get(1).copied();
-    let ours = from == Some(device) || (device == DIRECT && from == Some(0));
-    let (Some(rest), true) = (report.get(2..), ours && report.len() == length) else {
-        return Heard::Other;
-    };
-    match *rest {
-        [0x8F, i, f, code, ..] if (i, f) == (index, byte) && length == SHORT_LENGTH => {
-            Heard::Error10(code)
-        }
-        [0xFF, i, f, ..] if (i, f) == (index, byte) => Heard::Error20,
-        [i, f, ..] if (i, f) == (index, byte) => rest.get(2..).map_or(Heard::Other, Heard::Params),
-        _ => Heard::Other,
-    }
-}
 
 /// HID++ 1.0 error codes.
 const INVALID_SUB_ID: u8 = 0x01;
@@ -400,23 +196,29 @@ impl Battery {
         }
     }
 
-    /// The report of a step.
-    fn question(asked: &Asked) -> Vec<u8> {
+    /// The report of a step, and the feature it is to.
+    fn question(asked: &Asked) -> (u16, Vec<u8>) {
         let (device, index) = (asked.device, asked.index);
         let look_up = |feature: u16| {
             let [high, low] = feature.to_be_bytes();
-            short(device, ROOT, 0, [high, low, 0])
+            (ROOT_FEATURE, short(device, ROOT, 0, [high, low, 0]))
         };
+        let ask = |feature, number, params| (feature, short(device, index, number, params));
         let have = u8::try_from(asked.name.len()).unwrap_or(NAME_BYTES);
         match asked.step {
-            Step::Ping => short(device, ROOT, 1, [0, 0, MARK.wrapping_add(device)]),
+            Step::Ping => (
+                ROOT_FEATURE,
+                short(device, ROOT, 1, [0, 0, MARK.wrapping_add(device)]),
+            ),
             Step::FindName => look_up(DEVICE_NAME),
             Step::FindLevel => look_up(BATTERY_STATUS),
             Step::FindUnified => look_up(UNIFIED_BATTERY),
-            Step::NameLength | Step::Level | Step::Capabilities => short(device, index, 0, [0; 3]),
-            Step::NameText => short(device, index, 1, [have, 0, 0]),
-            Step::Unified => short(device, index, 1, [0; 3]),
-            Step::NameKind => short(device, index, 2, [0; 3]),
+            Step::NameLength => ask(DEVICE_NAME, 0, [0; 3]),
+            Step::NameText => ask(DEVICE_NAME, 1, [have, 0, 0]),
+            Step::NameKind => ask(DEVICE_NAME, 2, [0; 3]),
+            Step::Level => ask(BATTERY_STATUS, 0, [0; 3]),
+            Step::Capabilities => ask(UNIFIED_BATTERY, 0, [0; 3]),
+            Step::Unified => ask(UNIFIED_BATTERY, 1, [0; 3]),
         }
     }
 
@@ -573,7 +375,8 @@ impl Conversation for Battery {
                 read: true,
             });
         }
-        let frame = Frame::new(Family::Logitech, Self::question(asked)).ok()?;
+        let (feature, report) = Self::question(asked);
+        let frame = Frame::logitech(feature, report).ok()?;
         self.sent = true;
         Some(Exchange {
             frame: Some(frame),
@@ -591,7 +394,7 @@ impl Conversation for Battery {
             return;
         }
         // What was sent says which answer is waited for.
-        let question = Self::question(asked);
+        let (_, question) = Self::question(asked);
         let (Some(&index), Some(&byte)) = (question.get(2), question.get(3)) else {
             return;
         };
