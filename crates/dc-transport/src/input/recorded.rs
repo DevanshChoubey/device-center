@@ -3,6 +3,7 @@
 //! One item per line; `#` starts a comment:
 //!
 //! - `device <vendor> <product>`: a listed device, in hex. What follows, up to the next one, is about it.
+//! - `via <vendor> <product> <name>`: a keyboard that no list has, recognised by its descriptor.
 //! - `out <bytes>`: the next report we send. Anything else is an error.
 //! - `in <bytes>`: the answer the next read gets.
 //! - `silent`: the next read gets no answer in time.
@@ -14,7 +15,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use dc_protocol::input::{Frame, find};
+use dc_protocol::input::{Frame, find, via};
 use thiserror::Error;
 
 use super::{HidError, InputBus, InputLink, Interface};
@@ -66,17 +67,23 @@ impl RecordedInput {
             if word.is_empty() {
                 continue;
             }
-            if word == "device" {
-                let mut ids = rest.split(' ').map(|id| u16::from_str_radix(id, 16).ok());
-                let (vendor, product) = (ids.next().flatten(), ids.next().flatten());
-                let model = vendor
-                    .zip(product)
-                    .and_then(|(v, p)| find(v, p))
-                    .ok_or(error("not a listed device"))?;
+            if word == "device" || word == "via" {
+                let mut parts = rest.splitn(3, ' ');
+                let mut id = || u16::from_str_radix(parts.next()?, 16).ok();
+                let ids = id().zip(id()).ok_or(error("not two USB ids"))?;
+                let name = parts.next().map(str::to_owned);
+                let (model, name) = if word == "via" {
+                    (&via::MODEL, name)
+                } else {
+                    let listed = find(ids.0, ids.1).ok_or(error("not a listed device"))?;
+                    (listed, None)
+                };
                 let node = format!("recorded{}", devices.len());
                 devices.push(Device {
                     interface: Interface {
                         model,
+                        ids,
+                        name,
                         identity: node.clone().into_bytes(),
                         node,
                     },

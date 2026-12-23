@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::{Family, corsair, logitech, razer, rongyuan, steelseries};
+use super::{Family, corsair, logitech, razer, rongyuan, steelseries, via};
 
 /// One independent source of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +32,8 @@ pub enum Purpose {
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
-    /// Its number in the family's own numbering: Razer, class and id; `RongYuan`, the command byte.
+    /// Its number in the family's own numbering: Razer, class and id; `RongYuan`, the command byte;
+    /// VIA, the command byte and its first argument.
     pub command: u16,
     /// What it asks or changes.
     pub name: &'static str,
@@ -68,7 +69,25 @@ impl Frame {
     /// # Errors
     /// [`Refused`] when it is not exactly a listed one.
     pub fn new(family: Family, bytes: Vec<u8>) -> Result<Self, Refused> {
-        if allowed(family, &bytes) {
+        // A Logitech report to a feature says which one by an index; only [`Self::logitech`] can check it.
+        let by_index = family == Family::Logitech && bytes.get(2) != Some(&0);
+        if !by_index && allowed(family, &bytes) {
+            Ok(Self(bytes))
+        } else {
+            Err(Refused)
+        }
+    }
+
+    /// Checks a Logitech report to `feature` (0 for the root) against what is sent to that feature.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is not one of its listed commands.
+    pub fn logitech(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let listed = |c| {
+            logitech::SENT.iter().any(|s| s.command == c)
+                && !logitech::NEVER_SENT.iter().any(|n| n.command == c)
+        };
+        if logitech::command_of_feature(feature, &bytes).is_some_and(listed) {
             Ok(Self(bytes))
         } else {
             Err(Refused)
@@ -91,6 +110,7 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Logitech => logitech::SENT,
         Family::SteelSeries => steelseries::SENT,
         Family::Corsair => corsair::SENT,
+        Family::Via => via::SENT,
     }
 }
 
@@ -103,6 +123,7 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Logitech => logitech::NEVER_SENT,
         Family::SteelSeries => steelseries::NEVER_SENT,
         Family::Corsair => corsair::NEVER_SENT,
+        Family::Via => via::NEVER_SENT,
     }
 }
 
@@ -115,6 +136,7 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
         Family::Logitech => logitech::command_of(bytes),
         Family::SteelSeries => steelseries::command_of(bytes),
         Family::Corsair => corsair::command_of(bytes),
+        Family::Via => via::command_of(bytes),
     };
     command.is_some_and(|c| {
         sent(family).iter().any(|s| s.command == c)
@@ -126,12 +148,13 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    const FAMILIES: [Family; 5] = [
+    const FAMILIES: [Family; 6] = [
         Family::Razer,
         Family::RongYuan,
         Family::Logitech,
         Family::SteelSeries,
         Family::Corsair,
+        Family::Via,
     ];
 
     #[test]

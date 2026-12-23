@@ -11,12 +11,14 @@ use super::{Conversation, Exchange, Family, Found, Model, Presence};
 use settings::Command;
 
 pub(super) mod dialog;
+mod has;
 pub mod keyboards;
 mod lighting;
 mod lists;
 pub mod mice;
 mod offers;
 mod settings;
+pub mod wired;
 
 pub use lists::{NEVER_SENT, SENT};
 
@@ -100,9 +102,10 @@ enum Answer {
 fn read(bytes: &[u8], transaction: u8, command: &Command) -> Answer {
     let at = |i: usize| bytes.get(i).copied();
     let [class, id] = command.id.to_be_bytes();
-    // A mouse can give the number of its profile and announce no arguments.
-    let length = at(LENGTH) == Some(command.length)
-        || (command.id == settings::PROFILE && at(LENGTH) == Some(0));
+    // An answer can announce fewer arguments than were asked for, and some of two when one was asked for. The
+    // number of the profile can come with none announced.
+    let least = u8::from(command.id != settings::PROFILE);
+    let length = at(LENGTH).is_some_and(|l| (least..=command.length.max(2)).contains(&l));
     let ours = bytes.len() == REPORT
         && at(TRANSACTION) == Some(transaction)
         && length
@@ -131,12 +134,19 @@ fn percent(raw: u8) -> Option<u8> {
     u8::try_from(percent).ok().filter(|_| raw != 0)
 }
 
-/// Asks for the level, then whether it charges.
+/// Whether `model` has a battery that can be asked for.
+#[must_use]
+pub fn has_battery(model: &Model) -> bool {
+    !wired::is(model)
+}
+
+/// Asks for the level, then whether it charges. One without a battery is only asked whether it is there.
 #[derive(Debug)]
 pub struct Battery {
     model: &'static Model,
     /// The question that is being asked; `None` when it is over.
-    asking: Option<u16>,
+    asking: Option<Command>,
+    transaction: u8,
     /// Whether the question went out and only its answer is missing.
     sent: bool,
     questions: u8,
@@ -148,9 +158,20 @@ pub struct Battery {
 
 impl Battery {
     pub(super) fn new(model: &'static Model) -> Self {
+        // Any setting will do to hear whether one without a battery is there.
+        let other = has::of(model.product)
+            .filter(|_| !has_battery(model))
+            .and_then(|has| {
+                let field = *has.fields().first()?;
+                let command = settings::ask(has.polling, field, settings::WRITTEN)?;
+                let id = has.id_for(&command);
+                Some((command, id))
+            });
+        let (asking, transaction) = other.unwrap_or((question(BATTERY), model.variant));
         Self {
             model,
-            asking: Some(BATTERY),
+            asking: Some(asking),
+            transaction,
             sent: false,
             questions: 0,
             reads: 0,
@@ -160,7 +181,7 @@ impl Battery {
         }
     }
 
-    fn go_on(&mut self, next: Option<u16>) {
+    fn go_on(&mut self, next: Option<Command>) {
         self.asking = next;
         self.sent = false;
         self.questions = 0;
@@ -180,7 +201,7 @@ impl Battery {
 
 impl Conversation for Battery {
     fn next(&mut self) -> Option<Exchange> {
-        let command = self.asking?;
+        let command = self.asking.as_ref()?;
         if self.sent {
             return Some(Exchange {
                 frame: None,
@@ -188,11 +209,7 @@ impl Conversation for Battery {
                 read: true,
             });
         }
-        let frame = Frame::new(
-            Family::Razer,
-            report(self.model.variant, &question(command)),
-        )
-        .ok()?;
+        let frame = Frame::new(Family::Razer, report(self.transaction, command)).ok()?;
         self.sent = true;
         self.questions = self.questions.saturating_add(1);
         Some(Exchange {
@@ -203,21 +220,26 @@ impl Conversation for Battery {
     }
 
     fn answer(&mut self, report: &[u8]) {
-        let Some(command) = self.asking else { return };
-        match read(report, self.model.variant, &question(command)) {
+        let Some(command) = self.asking.as_ref() else {
+            return;
+        };
+        let asked = command.id;
+        match read(report, self.transaction, command) {
             Answer::Said(said) => {
                 let value = said.get(1).copied().unwrap_or(0);
                 self.presence = Presence::On;
-                if command == BATTERY {
+                if asked == BATTERY {
                     self.percent = percent(value);
-                    self.go_on(self.model.charging.then_some(CHARGING));
-                } else {
+                    self.go_on(self.model.charging.then(|| question(CHARGING)));
+                } else if asked == CHARGING {
                     // Only 0 and 1 were seen on a device; more is not guessed.
                     self.charging = match value {
                         0 => Some(false),
                         1 => Some(true),
                         _ => None,
                     };
+                    self.go_on(None);
+                } else {
                     self.go_on(None);
                 }
             }
@@ -227,7 +249,13 @@ impl Conversation for Battery {
                 }
                 self.ask_again();
             }
-            Answer::Refused | Answer::Unsupported => self.go_on(None),
+            Answer::Refused | Answer::Unsupported => {
+                if !has_battery(self.model) {
+                    // It is there: it answered.
+                    self.presence = Presence::On;
+                }
+                self.go_on(None);
+            }
             Answer::NotYet => {
                 self.reads = self.reads.saturating_add(1);
                 if self.reads >= READS {
@@ -249,6 +277,8 @@ impl Conversation for Battery {
     }
 }
 
+#[cfg(test)]
+mod models_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

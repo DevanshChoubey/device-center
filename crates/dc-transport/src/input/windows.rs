@@ -42,6 +42,8 @@ fn listed(all: &[HidCollection]) -> Vec<(Interface, Vec<HidCollection>)> {
             let model = find(main.ids.vendor, main.ids.product)?;
             let interface = Interface {
                 model,
+                ids: (main.ids.vendor, main.ids.product),
+                name: None,
                 identity: identity(main),
                 node: main.path.clone(),
             };

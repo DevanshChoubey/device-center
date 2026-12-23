@@ -3,8 +3,10 @@
 
 use proptest::prelude::*;
 
+use super::wire::{LONG_LENGTH, command_of, long};
 use super::*;
-use crate::input::{ask, find, guard};
+use crate::input::Frame;
+use crate::input::{Family, ask, find, guard};
 
 /// A device as the fake answers for it.
 #[derive(Debug, Clone)]
@@ -28,15 +30,15 @@ fn mouse(slot: u8) -> Device {
     }
 }
 
-fn long(device: u8, index: u8, byte: u8, params: &[u8]) -> Vec<u8> {
-    let mut report = vec![LONG, device, index, byte];
+fn answer_of(device: u8, index: u8, byte: u8, params: &[u8]) -> Vec<u8> {
+    let mut report = vec![0x11, device, index, byte];
     report.extend(params.iter().take(16));
     report.resize(LONG_LENGTH, 0);
     report
 }
 
 fn error10(device: u8, index: u8, byte: u8, code: u8) -> Vec<u8> {
-    vec![SHORT, device, 0x8F, index, byte, code, 0]
+    vec![0x10, device, 0x8F, index, byte, code, 0]
 }
 
 /// Feature indices of the fake: name at 3, battery at 8.
@@ -66,7 +68,7 @@ fn reply(devices: &[Device], question: &[u8]) -> Vec<u8> {
         (8, _) => d.battery.unwrap().1.to_vec(),
         _ => panic!("asked what was not looked up"),
     };
-    long(slot, index, byte, &params)
+    answer_of(slot, index, byte, &params)
 }
 
 fn model(product: u16) -> &'static Model {
@@ -299,7 +301,7 @@ fn an_old_device_is_there_without_a_level() {
 fn a_refused_name_still_reads_the_battery() {
     let (found, _, _) = run(0xC548, |q| {
         if q[2] == 3 {
-            vec![long(q[1], 0xFF, q[2], &[q[3], 8])]
+            vec![answer_of(q[1], 0xFF, q[2], &[q[3], 8])]
         } else {
             vec![reply(&[mouse(1)], q)]
         }
@@ -315,7 +317,7 @@ fn a_refused_name_still_reads_the_battery() {
 fn a_refused_battery_is_no_level() {
     let (found, _, _) = run(0xC548, |q| {
         if q[2] == 8 {
-            vec![long(q[1], 0xFF, q[2], &[q[3], 6])]
+            vec![answer_of(q[1], 0xFF, q[2], &[q[3], 6])]
         } else {
             vec![reply(&[mouse(1)], q)]
         }
@@ -328,7 +330,7 @@ fn an_index_no_device_has_is_not_asked() {
     for index in [0x40, 0x80, 0x82, 0xFF] {
         let (_, _, sent) = run(0xC548, |q| {
             if q[2] == ROOT && q[3] >> 4 == 0 {
-                vec![long(q[1], ROOT, q[3], &[index])]
+                vec![answer_of(q[1], ROOT, q[3], &[index])]
             } else {
                 vec![reply(&[mouse(1)], q)]
             }
@@ -374,10 +376,9 @@ fn no_register_and_no_other_function_can_be_built() {
             assert_eq!(command_of(&short(device, sub_id, 0, [0; 3])), None);
         }
     }
-    // Functions 3 and up, and values where a read has none: no setting can be written this way.
+    // Reports no feature has: a value where a read has none, another feature looked up, no such slot.
     for report in [
         short(1, 8, 3, [0; 3]),
-        short(1, 8, 1, [1, 0, 0]),
         short(1, 8, 0, [1, 0, 0]),
         short(1, 8, 1, [0, 1, 0]),
         short(1, ROOT, 0, [0x18, 0x14, 0]),
@@ -385,6 +386,51 @@ fn no_register_and_no_other_function_can_be_built() {
         short(7, 8, 0, [0; 3]),
     ] {
         assert_eq!(command_of(&report), None, "{report:?}");
+    }
+}
+
+#[test]
+fn a_report_to_a_feature_is_checked_for_that_feature() {
+    // The bytes that set the wheel mode are no report to a battery or a name.
+    let wheel = short(1, 8, 1, [2, 0, 0]);
+    assert!(Frame::logitech(0x2110, wheel.clone()).is_ok());
+    // (To the lights they are a read: what zone 2 is.)
+    for feature in [0x0005, 0x1000, 0x1004, 0x8100, 0x2201, 0x8060, 0x1814] {
+        assert!(
+            Frame::logitech(feature, wheel.clone()).is_err(),
+            "{feature:#06x}"
+        );
+    }
+    // Without the feature only the root can be asked.
+    assert!(Frame::new(Family::Logitech, wheel).is_err());
+    for (feature, report) in [
+        // Values outside their limits.
+        (0x2110, short(1, 8, 1, [3, 0, 0])),
+        (0x2110, short(1, 8, 1, [2, 10, 0])),
+        (0x2201, short(1, 8, 3, [0; 3])),
+        (0x2201, short(1, 8, 3, [0, 0xE0, 0x32])),
+        (0x2201, short(1, 8, 3, [1, 3, 0x20])),
+        (0x8060, short(1, 8, 2, [9, 0, 0])),
+        // Onboard profiles: the mode is read, never switched.
+        (0x8100, short(1, 8, 1, [2, 0, 0])),
+        // A light stored on the device, and an effect whose parameters are not built here.
+        (
+            0x8070,
+            long(1, 8, 3, &[0, 1, 9, 9, 9, 0, 0, 0, 0, 0, 0, 0, 1]),
+        ),
+        (
+            0x8070,
+            long(1, 8, 3, &[0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ),
+        (
+            0x8070,
+            long(1, 8, 3, &[0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ),
+    ] {
+        assert!(
+            Frame::logitech(feature, report.clone()).is_err(),
+            "{report:?}"
+        );
     }
 }
 
@@ -414,7 +460,7 @@ proptest! {
             if q[2] == ROOT && q[3] >> 4 == 1 {
                 p[2] = q[6];
             }
-            vec![long(q[1], q[2], q[3], &p)]
+            vec![answer_of(q[1], q[2], q[3], &p)]
         });
         prop_assert!(found.iter().all(|f| f.percent.is_none_or(|v| (1..=100).contains(&v))));
         let clean_names = found.iter().filter_map(|f| f.name.as_ref()).all(|n| {

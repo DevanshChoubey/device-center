@@ -153,3 +153,29 @@ Rival Pro / Sensei Pro (1880): a reader exists ([ferloom/WDBM steelseries.rs 308
 - One wrong DPI write made a Rival 3 Wireless Gen 2 unusable until fixed ([rivalcfg README.rst 82](https://github.com/flozz/rivalcfg/blob/189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/README.rst?plain=1#L82)).
 - A sleeping mouse gives `40 FF` or silence; never show the last value as current (rule A2). Some projects keep it; we must not.
 - GG running at the same time mixes its replies into ours.
+
+## Reading settings back (searched again 2026-12-23)
+
+**Result: no setting is read and none is changed.**
+
+| Source | What it shows | Why it is not enough |
+|---|---|---|
+| [milescoviello/steelmc](https://github.com/milescoviello/steelmc) `aerox/src/device.rs`, `aerox/README.md` 40-64, MIT | Aerox 9 Wireless, firmware 1.2.4: reads for report rate `EB`, DPI `ED`, sleep `E9`, low power `E8`, lights `E3`, `E6`, buttons `EA`; writes read back through the receiver (real) | one origin. Taken from the mouse's firmware |
+| [ovurrsl/webGG](https://github.com/ovurrsl/webGG) | the same kind of reads for Aerox 3 Gen 2 and Aerox 5 | says it was taken from the maker's app: not used |
+
+**Safety:** steelmc says `91` and `D1` look like reads and restore the defaults, saving them to flash
+(`aerox/src/protocol.rs` 86). Both are on our never-sent list. Never probe for a read by trying the "read" bit.
+
+### What a write without confirmation would allow, for the owner
+
+No write below can be read back by two sources. A change would be shown as sent, never as applied, and there is no
+way to put the old value back.
+
+| Model | Writes with two sources, one real | What it would give | Risk |
+|---|---|---|---|
+| Aerox 3 Wireless, `1838` | report rate `6B`, sleep `69`, DPI `6D`, zone colour `61` (table "Settings" above) | set rate, sleep time, DPI stages, three colours (lost at power off) | a DPI write replaces all stages, which cannot be read first. A rate write drops the link for a moment |
+| Aerox 9 Wireless, `1858` | report rate `6B`, sleep `69`, DPI `6D`, colour `61` (rivalcfg `aerox9_wireless_wired.py` 29, 43, 58-76, 94; [mouseforge PROTOCOL.md 23-45](https://github.com/WilliamWinterDev/mouseforge/blob/049f45a0f64b17a6d1291fc07e68bef79462461a/docs/PROTOCOL.md?plain=1#L23-L45), seen in the maker's app's traffic) | the same as the Aerox 3 | the same; mouseforge says a rate write also resets the DPI |
+| Rival 3 Wireless, `1830` | report rate `17`, DPI `20` (second source takes its commands from the maker's device description) | rate, DPI | a wrong DPI write made the newer Rival 3 Wireless unusable until repaired |
+
+The cheapest way to more: a second, independent confirmation of steelmc's reads on an Aerox 9 with firmware 1.2.4
+(a capture of our own would do). That would allow report rate, DPI and sleep to be read and then changed.

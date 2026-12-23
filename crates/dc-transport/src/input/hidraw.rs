@@ -13,9 +13,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, Family, Frame, Model, find};
+use dc_protocol::input::{Channel, Family, Frame, find, recognise};
 use rustix::fs::OFlags;
 
+use super::listed::{answer_with_number, has_the_report, takes};
+use super::listing::{hid_name, uevent};
 use super::{HidError, InputBus, InputLink, Interface};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
@@ -45,20 +47,27 @@ impl HidrawInput {
     fn inspect(&self, node: &str) -> Option<Interface> {
         let class = self.sys.join("class/hidraw").join(node);
         let hid = fs::canonicalize(class.join("device")).ok()?;
-        let (vendor, product) = usb_ids(&fs::read_to_string(hid.join("uevent")).ok()?)?;
-        let model = find(vendor, product)?;
+        let uevent = uevent(&hid)?;
+        let (vendor, product) = usb_ids(&uevent)?;
         let interface = hid.parent()?;
+        let number = u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()?;
+        let descriptor = descriptor::parse(&fs::read(hid.join("report_descriptor")).ok()?)?;
+        // A listed device is only what the list says, whatever its descriptor looks like.
+        let (model, name) = match find(vendor, product) {
+            Some(model) if number == model.interface => (model, None),
+            Some(_) => return None,
+            None => (recognise(&descriptor)?, hid_name(&uevent)),
+        };
         if model.family == Family::Logitech && left_to_the_kernel(&hid, interface.parent()?) {
             return None;
         }
-        let number = u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()?;
-        if number != model.interface
-            || !has_the_report(model, &fs::read(hid.join("report_descriptor")).ok()?)
-        {
+        if !has_the_report(model, &descriptor) {
             return None;
         }
         Some(Interface {
             model,
+            ids: (vendor, product),
+            name,
             identity: identity(vendor, product, interface.parent()?)?,
             node: node.to_owned(),
         })
@@ -81,27 +90,6 @@ fn left_to_the_kernel(hid: &Path, usb: &Path) -> bool {
         names(&interface)
             .iter()
             .any(|device| !names(&interface.join(device).join("power_supply")).is_empty())
-    })
-}
-
-/// From here on a usage page is the maker's own.
-const OWN_PAGES: u16 = 0xFF00;
-/// Whether the descriptor has the listed collection, and the listed reports.
-fn has_the_report(model: &Model, bytes: &[u8]) -> bool {
-    descriptor::parse(bytes).is_some_and(|d| {
-        d.collections
-            .iter()
-            .any(|c| (c.page, c.usage) == model.usage)
-            && match model.channel {
-                Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
-                // An interface that also carries what is typed or moved is not opened for its input reports.
-                Channel::Interrupt { reports, .. } => {
-                    d.collections.iter().all(|c| c.page >= OWN_PAGES)
-                        && reports.iter().all(|(number, len)| {
-                            d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
-                        })
-                }
-            }
     })
 }
 
@@ -175,19 +163,18 @@ const DROPPED: usize = 64;
 impl InputLink for Node {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         let bytes = frame.bytes();
+        if !takes(self.channel, bytes) {
+            return Err(HidError::NotTheListedInterface);
+        }
         match self.channel {
-            Channel::Feature(length) if bytes.len() == length => {
+            Channel::Feature(_) => {
                 // Number 0: the interface numbers no reports.
                 let mut report = vec![0];
                 report.extend_from_slice(bytes);
                 dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
                 Ok(())
             }
-            Channel::Interrupt { reports, .. }
-                if reports.iter().any(|(number, length)| {
-                    bytes.first() == Some(number) && bytes.len() == length.saturating_add(1)
-                }) =>
-            {
+            Channel::Interrupt { .. } => {
                 // What came before the question answers somebody else.
                 for _ in 0..DROPPED {
                     if next_report(&mut self.file, Duration::ZERO)?.is_none() {
@@ -196,7 +183,6 @@ impl InputLink for Node {
                 }
                 write_report(&mut self.file, bytes)
             }
-            Channel::Feature(_) | Channel::Interrupt { .. } => Err(HidError::NotTheListedInterface),
         }
     }
 
@@ -209,16 +195,10 @@ impl InputLink for Node {
                 report.truncate(got);
                 Ok(report.split_off(report.len().min(1)))
             }
-            Channel::Interrupt { reports, limit } => {
-                let Some(mut report) = next_report(&mut self.file, limit)? else {
-                    return Ok(Vec::new());
-                };
-                // The system leaves the number out when there is none.
-                if reports.iter().all(|r| r.0 == 0) {
-                    report.insert(0, 0);
-                }
-                Ok(report)
-            }
+            Channel::Interrupt { reports, limit } => Ok(answer_with_number(
+                reports,
+                next_report(&mut self.file, limit)?,
+            )),
         }
     }
 }

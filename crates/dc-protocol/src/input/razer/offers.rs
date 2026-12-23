@@ -1,217 +1,252 @@
-//! Which settings each model has. A model that is not here offers nothing.
-//!
-//! The sources of every line: `docs/input-id-audit.md`, "Razer settings".
+//! Which settings each model has, and how it is asked for them. A model that is not in [`super::has`] offers
+//! nothing.
 
-use dc_core::input::{InputField, LightZone, Limits, Offer};
+use dc_core::input::{InputField, LightEffect, LightZone, Limits, Offer};
 
-use super::lighting::EFFECTS;
-use super::settings::{DPI_MIN, RATES, SLEEP_RANGE, STAGES_MAX, WRITTEN};
+use super::settings::{self as wire, Command, DPI_MIN, SLEEP_RANGE, STAGES_MAX, WRITTEN};
 
-/// Whether a mouse has several stored profiles.
+/// Whether a device has several stored profiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Profiles {
     /// One: there is nothing to ask.
     One,
     /// Several, and it says which one it uses.
     Several,
+    /// Nobody wrote down whether it answers that question. One that does not know the command has only one.
+    Perhaps,
+}
+
+/// What is read as the device has it now, and not from its stored profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Live {
+    /// Nothing: no source read it on this model.
+    Nothing,
+    /// The effect of its lights.
+    Effect,
+    /// Resolution, stages and lights.
+    All,
+}
+
+/// Which commands its polling rate has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Polling {
+    /// 125, 500 and 1000 Hz.
+    Classic,
+    /// 125 to 8000 Hz.
+    High,
+    /// The rates of the first, kept per profile.
+    PerProfile,
+}
+
+impl Polling {
+    /// The rates in Hz, and the byte that stands for each.
+    pub(super) fn rates(self) -> &'static [(u16, u8)] {
+        match self {
+            Self::Classic | Self::PerProfile => &[(125, 8), (500, 2), (1000, 1)],
+            Self::High => &[
+                (125, 0x40),
+                (250, 0x20),
+                (500, 0x10),
+                (1000, 8),
+                (2000, 4),
+                (4000, 2),
+                (8000, 1),
+            ],
+        }
+    }
+}
+
+/// The transaction ids a model answers. Most have one for everything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Ids {
+    /// For everything that is not named below.
+    pub rest: u8,
+    /// For the DPI stages.
+    pub stages: u8,
+    /// For the lights.
+    pub lights: u8,
 }
 
 /// What a model has.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Has {
-    products: &'static [u16],
+    pub products: &'static [u16],
+    pub ids: Ids,
+    /// The highest resolution; 0 for a keyboard.
     dpi_max: u16,
     pub profiles: Profiles,
-    /// Whether resolution and light are read as the mouse has them now, and not from its stored profile. It is
-    /// the better answer: it also shows a change that was stored and is not used.
-    pub live: bool,
+    pub live: Live,
+    pub polling: Polling,
+    /// The effects its lights have.
+    effects: &'static [LightEffect],
+    /// The lowest brightness, in percent.
+    dimmest: u16,
     /// The settings that can be changed.
     change: &'static [InputField],
-    /// The settings that can only be read: no source changed them on this model and read them back.
+    /// The settings that can only be read: no source changed them on this model.
     read: &'static [InputField],
+    /// The lights whose brightness and effect can both be changed.
+    lights: &'static [LightZone],
 }
 
-const WHEEL_LIGHT: InputField = InputField::Light(LightZone::Wheel);
-const LOGO_LIGHT: InputField = InputField::Light(LightZone::Logo);
-const STRIP_LIGHT: InputField = InputField::Light(LightZone::Strip);
-const WHEEL_BRIGHT: InputField = InputField::Brightness(LightZone::Wheel);
-const LOGO_BRIGHT: InputField = InputField::Brightness(LightZone::Logo);
-const STRIP_BRIGHT: InputField = InputField::Brightness(LightZone::Strip);
-
-/// The Basilisk V3 Pro and its 35K version.
-const BASILISK_V3_PRO: &[InputField] = &[
-    InputField::Dpi,
-    InputField::DpiStages,
-    InputField::PollingRate,
-    InputField::SleepAfter,
-    InputField::Wheel,
-    InputField::SmartReel,
-    InputField::WheelAcceleration,
-    WHEEL_BRIGHT,
-    WHEEL_LIGHT,
-    LOGO_BRIGHT,
-    LOGO_LIGHT,
-    STRIP_BRIGHT,
-    STRIP_LIGHT,
+/// The effects most lights have. Breathing is the one with one colour.
+const EFFECTS: &[LightEffect] = &[
+    LightEffect::Off,
+    LightEffect::Static,
+    LightEffect::Breathing,
+    LightEffect::Spectrum,
 ];
-
-static MODELS: &[Has] = &[
-    // Basilisk V3 Pro.
-    Has {
-        products: &[0x00AA, 0x00AB],
-        dpi_max: 30_000,
-        profiles: Profiles::Several,
-        live: true,
-        change: BASILISK_V3_PRO,
-        read: &[],
-    },
-    // Basilisk V3 Pro 35K.
-    Has {
-        products: &[0x00CC, 0x00CD],
-        dpi_max: 35_000,
-        profiles: Profiles::Several,
-        live: true,
-        change: BASILISK_V3_PRO,
-        read: &[],
-    },
-    // Naga V2 HyperSpeed. It has one profile and no lights.
-    Has {
-        products: &[0x00B4],
-        dpi_max: 30_000,
-        profiles: Profiles::One,
-        live: false,
-        change: &[
-            InputField::Dpi,
-            InputField::DpiStages,
-            InputField::PollingRate,
-            InputField::SleepAfter,
-        ],
-        read: &[],
-    },
-    // Naga V2 Pro, on its receiver.
-    Has {
-        products: &[0x00A8],
-        dpi_max: 30_000,
-        profiles: Profiles::Several,
-        live: false,
-        change: &[
-            InputField::Dpi,
-            InputField::PollingRate,
-            InputField::SleepAfter,
-            LOGO_LIGHT,
-        ],
-        read: &[InputField::DpiStages, LOGO_BRIGHT],
-    },
-    // Naga V3 Pro, on its receiver.
-    Has {
-        products: &[0x00E8],
-        dpi_max: 50_000,
-        profiles: Profiles::Several,
-        live: false,
-        change: &[
-            InputField::Dpi,
-            InputField::PollingRate,
-            InputField::SleepAfter,
-            WHEEL_BRIGHT,
-            WHEEL_LIGHT,
-            LOGO_BRIGHT,
-            LOGO_LIGHT,
-        ],
-        read: &[InputField::DpiStages],
-    },
-    // Naga V3 Pro, on its cable.
-    Has {
-        products: &[0x00E7],
-        dpi_max: 50_000,
-        profiles: Profiles::Several,
-        live: false,
-        change: &[
-            InputField::Dpi,
-            InputField::PollingRate,
-            InputField::SleepAfter,
-            WHEEL_BRIGHT,
-            LOGO_BRIGHT,
-        ],
-        read: &[InputField::DpiStages, WHEEL_LIGHT, LOGO_LIGHT],
-    },
-    // Basilisk V4 HyperSpeed, on its receiver.
-    Has {
-        products: &[0x00EA],
-        dpi_max: 33_000,
-        profiles: Profiles::Several,
-        live: false,
-        change: &[InputField::SleepAfter],
-        read: &[InputField::Dpi, InputField::DpiStages, STRIP_BRIGHT],
-    },
-    // Basilisk V3 X HyperSpeed, and Basilisk Mobile on its cable.
-    Has {
-        products: &[0x00B9, 0x00D3],
-        dpi_max: 18_000,
-        profiles: Profiles::One,
-        live: false,
-        change: &[InputField::PollingRate, InputField::SleepAfter],
-        read: &[],
-    },
-    // Basilisk Mobile, on its receiver.
-    Has {
-        products: &[0x00D4],
-        dpi_max: 18_000,
-        profiles: Profiles::One,
-        live: false,
-        change: &[],
-        read: &[InputField::PollingRate],
-    },
-];
-
-/// What the model with this USB product id has.
-pub(super) fn of(product: u16) -> Option<&'static Has> {
-    MODELS.iter().find(|m| m.products.contains(&product))
-}
-
-/// Whether each profile of the mouse has its own value of `field`.
-pub(super) fn per_profile(field: InputField) -> bool {
-    match field {
-        InputField::Dpi
-        | InputField::DpiStages
-        | InputField::Debounce
-        | InputField::Wheel
-        | InputField::WheelAcceleration
-        | InputField::SmartReel
-        | InputField::Light(_)
-        | InputField::Brightness(_) => true,
-        InputField::PollingRate
-        | InputField::SleepAfter
-        | InputField::Sleep(_)
-        | InputField::Profile
-        | InputField::ArrowSwap => false,
-    }
-}
-
-/// Whether `field` can be read as the mouse has it now, whatever its profile.
-pub(super) fn has_live_value(field: InputField) -> bool {
-    match field {
-        InputField::Dpi
-        | InputField::DpiStages
-        | InputField::Light(_)
-        | InputField::Brightness(_) => true,
-        InputField::Debounce
-        | InputField::Wheel
-        | InputField::WheelAcceleration
-        | InputField::SmartReel
-        | InputField::PollingRate
-        | InputField::SleepAfter
-        | InputField::Sleep(_)
-        | InputField::ArrowSwap
-        | InputField::Profile => false,
-    }
-}
 
 impl Has {
+    /// A model that answers `id`, with resolutions up to `dpi_max`.
+    pub(super) const fn new(products: &'static [u16], id: u8, dpi_max: u16) -> Self {
+        Self {
+            products,
+            ids: Ids {
+                rest: id,
+                stages: id,
+                lights: id,
+            },
+            dpi_max,
+            profiles: Profiles::Perhaps,
+            live: Live::Nothing,
+            polling: Polling::Classic,
+            effects: EFFECTS,
+            dimmest: 0,
+            change: &[],
+            read: &[],
+            lights: &[],
+        }
+    }
+
+    pub(super) const fn change(mut self, fields: &'static [InputField]) -> Self {
+        self.change = fields;
+        self
+    }
+
+    pub(super) const fn read(mut self, fields: &'static [InputField]) -> Self {
+        self.read = fields;
+        self
+    }
+
+    pub(super) const fn lights(mut self, zones: &'static [LightZone]) -> Self {
+        self.lights = zones;
+        self
+    }
+
+    pub(super) const fn effects(mut self, effects: &'static [LightEffect]) -> Self {
+        self.effects = effects;
+        self
+    }
+
+    /// For a light that stays dark after it was at 0.
+    pub(super) const fn never_dark(mut self) -> Self {
+        self.dimmest = 1;
+        self
+    }
+
+    pub(super) const fn profiles(mut self, profiles: Profiles) -> Self {
+        self.profiles = profiles;
+        self
+    }
+
+    pub(super) const fn live(mut self, live: Live) -> Self {
+        self.live = live;
+        self
+    }
+
+    pub(super) const fn polling(mut self, polling: Polling) -> Self {
+        self.polling = polling;
+        self
+    }
+
+    pub(super) const fn stages_id(mut self, id: u8) -> Self {
+        self.ids.stages = id;
+        self
+    }
+
+    pub(super) const fn lights_id(mut self, id: u8) -> Self {
+        self.ids.lights = id;
+        self
+    }
+
+    /// The transaction id for `command`.
+    pub(super) fn id_for(&self, command: &Command) -> u8 {
+        match command.id {
+            wire::STAGES | wire::SET_STAGES => self.ids.stages,
+            wire::BRIGHTNESS | wire::SET_BRIGHTNESS | wire::LIGHT | wire::SET_LIGHT => {
+                self.ids.lights
+            }
+            // An open list: the other commands of the wire.
+            _ => self.ids.rest,
+        }
+    }
+
     /// The settings, in the order they are shown.
     pub(super) fn fields(&self) -> Vec<InputField> {
-        let mut all: Vec<_> = self.change.iter().chain(self.read).copied().collect();
+        let lights = self
+            .lights
+            .iter()
+            .flat_map(|z| [InputField::Light(*z), InputField::Brightness(*z)]);
+        let mut all: Vec<_> = self
+            .change
+            .iter()
+            .chain(self.read)
+            .copied()
+            .chain(lights)
+            .collect();
         all.sort_unstable();
         all
+    }
+
+    /// Whether each profile of the device has its own value of `field`.
+    pub(super) fn per_profile(&self, field: InputField) -> bool {
+        match field {
+            InputField::PollingRate => self.polling == Polling::PerProfile,
+            InputField::Dpi
+            | InputField::DpiStages
+            | InputField::Debounce
+            | InputField::Wheel
+            | InputField::WheelAcceleration
+            | InputField::SmartReel
+            | InputField::Light(_)
+            | InputField::Brightness(_) => true,
+            InputField::SleepAfter
+            | InputField::Sleep(_)
+            | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
+            | InputField::Profile => false,
+        }
+    }
+
+    /// Whether `field` is read as the device has it now, whatever its profile.
+    pub(super) fn reads_live(&self, field: InputField) -> bool {
+        match (self.live, field) {
+            (Live::Effect | Live::All, InputField::Light(_))
+            | (Live::All, InputField::Dpi | InputField::DpiStages | InputField::Brightness(_)) => {
+                true
+            }
+            (Live::Nothing, InputField::Light(_))
+            | (
+                Live::Nothing | Live::Effect,
+                InputField::Dpi | InputField::DpiStages | InputField::Brightness(_),
+            )
+            | (
+                Live::Nothing | Live::Effect | Live::All,
+                InputField::Debounce
+                | InputField::Wheel
+                | InputField::WheelAcceleration
+                | InputField::SmartReel
+                | InputField::PollingRate
+                | InputField::SleepAfter
+                | InputField::Sleep(_)
+                | InputField::ArrowSwap
+                | InputField::Layers
+                | InputField::LayoutOptions
+                | InputField::Profile,
+            ) => false,
+        }
     }
 
     fn limits(&self, field: InputField) -> Limits {
@@ -224,23 +259,27 @@ impl Has {
         match field {
             InputField::Dpi => dpi(1),
             InputField::DpiStages => dpi(STAGES_MAX),
-            InputField::PollingRate => Limits::Choices(RATES.iter().map(|r| r.0).collect()),
+            InputField::PollingRate => {
+                Limits::Choices(self.polling.rates().iter().map(|r| r.0).collect())
+            }
             InputField::SleepAfter => {
                 let (min, max, step) = SLEEP_RANGE;
                 Limits::Range { min, max, step }
             }
             InputField::Brightness(_) => Limits::Range {
-                min: 0,
+                min: self.dimmest,
                 max: 100,
                 step: 1,
             },
             InputField::Light(_) => Limits::Light {
-                effects: EFFECTS.to_vec(),
+                effects: self.effects.to_vec(),
                 speeds: 0,
             },
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
@@ -248,19 +287,19 @@ impl Has {
         }
     }
 
-    /// The offer of `field` while the mouse uses `profile`; `None` when it did not say which.
+    /// The offer of `field` while the device uses `profile`; `None` when it did not say which.
     pub(super) fn offer(&self, field: InputField, profile: Option<u8>) -> Offer {
         let read_only = if self.read.contains(&field) {
             Some("Nobody has shown yet that this model keeps a change of it.".to_owned())
-        } else if !per_profile(field) {
+        } else if !self.per_profile(field) {
             None
         } else {
             match profile {
                 Some(WRITTEN) => None,
                 Some(other) => Some(format!(
-                    "The mouse uses its stored profile {other}. Switch it to profile 1 to change this here."
+                    "It uses its stored profile {other}. Switch it to profile 1 to change this here."
                 )),
-                None => Some("The mouse did not say which of its profiles it uses.".to_owned()),
+                None => Some("It did not say which of its profiles it uses.".to_owned()),
             }
         };
         Offer {

@@ -41,6 +41,8 @@ fn play(product: u16, answers: &[Vec<u8>]) -> (Found, Vec<u8>) {
     (found[0].clone(), asked)
 }
 
+mod settings;
+
 #[test]
 fn the_device_is_named_by_what_it_says_and_not_by_its_receiver() {
     // An M65 behind the receiver that was sold with the Dark Core.
@@ -157,8 +159,8 @@ fn a_pause_comes_before_every_further_question() {
 }
 
 #[test]
-fn only_the_three_reads_pass_the_guard() {
-    for property in [LEVEL, PRODUCT, LINKS] {
+fn only_reads_pass_the_guard() {
+    for property in [LEVEL, PRODUCT, LINKS, 0x01, 0x02, 0x21, 0x22] {
         assert!(Frame::new(Family::Corsair, packet(property)).is_ok());
     }
     let report = |bytes: &[u8]| {
