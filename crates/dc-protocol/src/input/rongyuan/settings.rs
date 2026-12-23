@@ -22,7 +22,7 @@ use super::parse::{self, SPEEDS, TIMERS};
 use super::wire::{self, FETCH, INFO, KEYBOARD, SELECT, STATUS, packet};
 use super::{NEXT, POLL, POLLS, model_id, status};
 use crate::input::guard::Frame;
-use crate::input::settings::{Dialog, Settings};
+use crate::input::settings::{Dialog, Glance, InUse, Settings};
 use crate::input::{Exchange, Family, Kind, Model, Plug};
 
 /// How often a question is asked before it is given up.
@@ -58,12 +58,47 @@ pub(crate) fn change(
     talk(model, slot, Goal::Change(setting.clone()))
 }
 
+/// Asks which profile the keyboard in `slot` of `model` uses now. It is asked for its model first, as always: the
+/// commands differ.
+pub(in crate::input) fn glance(model: &'static Model, slot: u8) -> Option<Box<dyn Glance>> {
+    Some(Box::new(Profile(new_talk(model, slot, Goal::Profile)?)))
+}
+
+/// The conversation of [`glance`].
+struct Profile(Talk);
+
+impl Glance for Profile {
+    fn next(&mut self) -> Option<Exchange> {
+        self.0.next()
+    }
+
+    fn answer(&mut self, report: &[u8]) {
+        self.0.answer(report);
+    }
+
+    fn in_use(&self) -> Option<InUse> {
+        let settings = self.0.settings();
+        let (_, value) = settings.values.into_iter().next()?;
+        match value {
+            Ok(InputSetting::Profile(profile)) => Some(InUse {
+                profile: Some(profile),
+                values: Vec::new(),
+            }),
+            Ok(_) | Err(_) => None,
+        }
+    }
+}
+
 fn talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Box<dyn Dialog>> {
+    Some(Box::new(new_talk(model, slot, goal)?))
+}
+
+fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
     // The second place of a receiver is its mouse.
     if slot != 0 || model.family != Family::RongYuan || model.kind != Kind::Keyboard {
         return None;
     }
-    Some(Box::new(Talk {
+    Some(Talk {
         line: Line::new(model),
         goal,
         stage: Stage::Identify,
@@ -72,7 +107,7 @@ fn talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Box<dyn Dialog>> 
         same: 0,
         checking: false,
         values: Vec::new(),
-    }))
+    })
 }
 
 /// The settings `board` has, by this way of connecting it.
@@ -394,6 +429,8 @@ impl Line {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Goal {
     Read,
+    /// Only which profile is in use.
+    Profile,
     Change(InputSetting),
 }
 
@@ -561,6 +598,11 @@ impl Talk {
                 left.reverse();
                 Stage::Read(left)
             }
+            Goal::Profile => Stage::Read(
+                getter(board.commands, InputField::Profile)
+                    .into_iter()
+                    .collect(),
+            ),
             Goal::Change(setting) => {
                 let takes = offers.iter().any(|o| o.takes(setting));
                 match getter(board.commands, setting.field()).filter(|_| takes) {
@@ -603,6 +645,7 @@ impl Talk {
     fn due(&self, offers: &[Offer]) -> Vec<InputField> {
         match &self.goal {
             Goal::Read => offers.iter().map(|o| o.field).collect(),
+            Goal::Profile => vec![InputField::Profile],
             Goal::Change(setting) => vec![setting.field()],
         }
     }
@@ -626,7 +669,7 @@ impl Dialog for Talk {
                     Goal::Change(setting) => {
                         self.board.and_then(|b| getter(b.commands, setting.field()))
                     }
-                    Goal::Read => None,
+                    Goal::Read | Goal::Profile => None,
                 };
                 self.go_to(command.map_or(Stage::Done, Stage::After));
                 (report, AFTER, false)

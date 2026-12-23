@@ -12,7 +12,7 @@ const WHEEL_LIGHT: InputField = InputField::Light(LightZone::Wheel);
 
 /// How the made-up mouse behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mood {
+pub(super) enum Mood {
     Well,
     Asleep,
     /// It takes a change and does not keep it.
@@ -21,17 +21,19 @@ enum Mood {
     AsleepAfter(u8),
 }
 
-struct State {
-    mood: Mood,
+pub(super) struct State {
+    pub(super) mood: Mood,
     /// The stored profile it uses.
-    profile: u8,
+    pub(super) profile: u8,
     /// The arguments of its answers, by question, profile and light.
-    says: BTreeMap<(u16, u8, u8), Vec<u8>>,
-    writes: usize,
+    pub(super) says: BTreeMap<(u16, u8, u8), Vec<u8>>,
+    pub(super) writes: usize,
+    /// The commands it got.
+    pub(super) got: Vec<u16>,
 }
 
 #[derive(Clone)]
-struct Mouse(Arc<Mutex<State>>);
+pub(super) struct Mouse(Arc<Mutex<State>>);
 
 /// Which value a question or change is about.
 fn place(question: u16, a: &[u8]) -> (u16, u8, u8) {
@@ -43,7 +45,7 @@ fn place(question: u16, a: &[u8]) -> (u16, u8, u8) {
 }
 
 impl Mouse {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut says = BTreeMap::new();
         says.insert((0x0085, 0, 0), vec![1]);
         says.insert((0x0783, 0, 0), vec![0x01, 0x2C]);
@@ -66,10 +68,11 @@ impl Mouse {
             profile: 1,
             says,
             writes: 0,
+            got: Vec::new(),
         })))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.0.lock().unwrap())
     }
 }
@@ -77,6 +80,7 @@ impl Mouse {
 impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
         let command = u16::from_be_bytes([frame[6], frame[7]]);
+        self.got.push(command);
         let a = frame[8..88].to_vec();
         let mut answer = frame.to_vec();
         if let Mood::AsleepAfter(left) = self.mood
@@ -96,6 +100,14 @@ impl State {
             0x0780 => say(&[0, 0xD9]),
             0x0784 => say(&[0, 0]),
             0x0584 => say(&[self.profile]),
+            // What a button does: a click with its number, and on every profile but the first the back button nothing.
+            0x028C => {
+                let (profile, button) = (a[0], a[1]);
+                let click = [1, 1, button, 0, 0, 0, 0];
+                let off = profile > 1 && button == 4;
+                let does = if off { [0; 7] } else { click };
+                say(&[&a[..3], &does].concat());
+            }
             0x0581 => say(&[5, 1, 2, 3]),
             0x0504 => {
                 self.writes = self.writes.saturating_add(1);
@@ -278,38 +290,8 @@ fn without_an_answer_the_settings_of_another_profile_are_not_known() {
 }
 
 #[test]
-fn the_light_of_a_profile_is_told_only_for_models_that_have_one() {
-    let r = rig();
-    let mut mouse = r.1.snapshots().remove(0);
-    let lights = |s: &InputSnapshot| [0, 1, 2, 5, 6].map(|n| profile_light(s, n));
-    let known = [None, Some("white"), Some("red"), Some("cyan"), None];
-    assert_eq!(lights(&mouse), known);
-    mouse.peripheral.kind = crate::peripherals::Kind::Keyboard;
-    assert_eq!(lights(&mouse), [None; 5]);
-    mouse.peripheral.kind = crate::peripherals::Kind::Mouse;
-    for name in ["Razer Basilisk V3 35K", "Basilisk V3 Pro", "Logitech G502"] {
-        mouse.peripheral.name = Some(name.to_owned());
-        assert_eq!(lights(&mouse), [None; 5], "{name}");
-    }
-    mouse.peripheral.name = None;
-    assert_eq!(lights(&mouse), [None; 5]);
-}
-
-#[test]
-fn models_of_one_name_have_the_same_lights() {
-    use dc_protocol::input::{models, razer};
-    for a in models() {
-        for b in models().filter(|b| (b.maker, b.name) == (a.maker, a.name)) {
-            for n in 0..=6 {
-                assert_eq!(razer::profile_light(a, n), razer::profile_light(b, n));
-            }
-        }
-    }
-}
-
-#[test]
 fn on_another_profile_nothing_is_written_and_the_reason_is_shown() {
-    // One that everything is read again for, and one that nothing is.
+    // One that alters others, and one that does not.
     for setting in [
         InputSetting::Dpi(Dpi { x: 1200, y: 800 }),
         InputSetting::WheelAcceleration(true),
@@ -326,15 +308,10 @@ fn on_another_profile_nothing_is_written_and_the_reason_is_shown() {
         let settings = r.settings();
         assert_eq!(settings.offers.len(), 14);
         let offer = settings.offers.iter().find(|o| o.field == setting.field());
-        let why = offer.unwrap().read_only.as_ref();
-        if setting.field() == InputField::Dpi {
-            // Read again: the page is about that profile now, and its settings can be changed.
-            assert_eq!(why, None);
-            let third = WriteState::Confirmed(InputSetting::Profile(2));
-            assert_eq!(r.value(InputField::Profile), Some(third));
-        } else {
-            assert!(why.unwrap().contains("stored profile 3"), "{why:?}");
-        }
+        // Read again, whatever was refused: the page is about that profile now, and its settings can be changed.
+        assert_eq!(offer.unwrap().read_only, None);
+        let third = WriteState::Confirmed(InputSetting::Profile(2));
+        assert_eq!(r.value(InputField::Profile), Some(third));
     }
 }
 

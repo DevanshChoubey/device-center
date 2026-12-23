@@ -118,7 +118,7 @@ const INP = (() => {
   const LIGHTS = { 1: ["white", "ffffff"], 2: ["red", "ff3b30"], 3: ["green", "34d058"], 4: ["blue", "2f6bff"], 5: ["cyan", "32d5e6"] };
   const profileRows = (d, c) => {
     const v = val(d, "profile"), k = `${d.id}.profile`, why = fv("in.oneprofile", ""), all = why ? [+v.now] : X(d).profiles;
-    if (why) return [fr("Profile in use", why, `<span class="row-value">Profile ${v.now} · ${LIGHTS[v.now][0]} light</span>`)];
+    if (why) return [fr("Profile in use", why, `<span class="row-value">Profile ${v.now}${why.startsWith("It did not say") ? "" : ` · ${LIGHTS[v.now][0]} light`}</span>`)];
     return [fr("Profile in use", "Each profile has its own settings, such as DPI and lights. This page shows the one in use."),
       `<div class="f-pick"><span class="chips">${all.map(n => { const on = String(n) === v.now, t = `Profile ${n} · ${LIGHTS[n][0]} light`; return `<button class="chip in-prof ${v.wait === String(n) ? "pending" : ""}" aria-label="Profile in use: ${t}" aria-pressed="${on}" ${on ? "" : `data-fx="${fto(k, v.now, String(n))}"`} ${c.lock ? "disabled" : ""}><i style="background:#${LIGHTS[n][1]}"></i>${t}</button>`; }).join("")}</span></div>`,
       status(d, "profile", t => `profile ${t}`, c)];

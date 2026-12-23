@@ -238,6 +238,21 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
     }
 }
 
+/// The colour of the light `model` shows while it uses `profile`, counted from 0. `None` when it has none, or its colours
+/// are not known from two sources.
+#[must_use]
+pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
+    match model.family {
+        Family::Razer => razer::profile_light(model, profile.checked_add(1)?),
+        Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => None,
+    }
+}
+
 /// Starts asking `model` for its battery.
 #[must_use]
 pub fn ask(model: &'static Model) -> Box<dyn Conversation> {

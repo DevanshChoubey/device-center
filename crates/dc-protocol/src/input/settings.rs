@@ -7,7 +7,7 @@
 use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, Offer};
 
-use super::{Exchange, Family, Model, corsair, logitech, razer, rongyuan, steelseries, via};
+use super::{Exchange, Family, Model, Plug, corsair, logitech, razer, rongyuan, steelseries, via};
 
 /// What a device said of its settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -33,6 +33,64 @@ pub trait Dialog: Send {
     /// keeps only a part of a colour. It is then the value in [`Self::settings`].
     fn taken_as(&self) -> Option<InputSetting> {
         None
+    }
+}
+
+/// What a device uses now, of what its own buttons change.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InUse {
+    /// Its profile, counted from 0 as in [`InputSetting::Profile`]; `None` when it does not say.
+    pub profile: Option<u8>,
+    /// Settings, such as its resolution.
+    pub values: Vec<InputSetting>,
+}
+
+impl InUse {
+    /// The value of `field`, when it is one of [`Self::values`].
+    #[must_use]
+    pub fn value(&self, field: InputField) -> Option<&InputSetting> {
+        self.values.iter().find(|v| v.field() == field)
+    }
+}
+
+/// Asks a device what it uses now. Much shorter than [`read`], so that it can be asked every few seconds.
+pub trait Glance: Send {
+    /// What to do next; `None` when it is over. It ends by itself after a bounded number of exchanges.
+    fn next(&mut self) -> Option<Exchange>;
+
+    /// The answer of the last exchange; empty when none came.
+    fn answer(&mut self, report: &[u8]);
+
+    /// What it uses; `None` when it did not answer, or was not asked everything.
+    fn in_use(&self) -> Option<InUse>;
+}
+
+/// Asks the device in `slot` of `model` what it uses now. `before` is what it used when it was last asked, and
+/// `offers` are its settings, as far as they are known. It sends only what [`read`] sends too.
+///
+/// `None` when no short question of this family says it: a Logitech device has to be asked for the place of each
+/// function first, a `RongYuan` receiver takes many reports for one question, and the others were not seen to change
+/// anything by themselves.
+#[must_use]
+pub fn glance(
+    model: &'static Model,
+    slot: u8,
+    before: &InUse,
+    offers: &[Offer],
+) -> Option<Box<dyn Glance>> {
+    match model.family {
+        Family::Razer => razer::glance::look(model, before),
+        Family::RongYuan => {
+            let has_profile = offers.iter().any(|o| o.field == InputField::Profile);
+            (has_profile && model.plug == Plug::Cable)
+                .then(|| rongyuan::settings::glance(model, slot))
+                .flatten()
+        }
+        Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => None,
     }
 }
 
