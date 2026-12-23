@@ -603,7 +603,12 @@ fn a_headset_dongle_is_there_once() {
 // Mice and keyboards on USB are read by this app, also where the system's own list is not.
 #[test]
 fn the_note_does_not_deny_a_usb_mouse_that_is_listed() {
-    let mut mouse = other(9, "Razer Basilisk V3 Pro", Kind::Mouse, pct(40));
+    let mut mouse = other(
+        9,
+        "Razer Basilisk V3 Pro",
+        dc_api::peripherals::Kind::Mouse,
+        pct(40),
+    );
     let bold = |p: &dc_api::peripherals::Peripheral| {
         let list = [p.clone()];
         let page = batteries_page(&[], &list, SystemStatus::NotOnThisSystem, true, &now());
