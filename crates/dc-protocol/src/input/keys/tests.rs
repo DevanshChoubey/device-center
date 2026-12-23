@@ -53,7 +53,9 @@ fn a_file_that_is_not_a_whole_map_is_refused() {
     clickless.keys.iter_mut().for_each(|k| k.block = [0; 7]);
     let mut other = good();
     other.layout = Layout::Fun60Ultra;
-    for bad in [missing, twice, more, live, far, clickless, other] {
+    let mut wider = good();
+    wider.layout = Layout::NagaPro;
+    for bad in [missing, twice, more, live, far, clickless, other, wider] {
         assert_eq!(KeyBackup::try_from(bad), Err(NotChanged::BadBackup));
     }
 }
@@ -86,7 +88,7 @@ fn a_clock_that_was_set_back_does_not_open_the_limit_or_block_for_ever() {
 
 #[test]
 fn a_model_without_known_keys_is_refused() {
-    let other = find(0x1532, 0x00B9).unwrap();
+    let other = find(0x1532, 0x007D).unwrap();
     let receiver = find(0x3151, 0x5038).unwrap();
     for model in [other, receiver] {
         assert!(read(model).is_none());

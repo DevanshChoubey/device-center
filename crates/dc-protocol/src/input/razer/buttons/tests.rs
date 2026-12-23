@@ -33,9 +33,24 @@ const NORMAL_KEYS: [(u8, Block); 13] = [
     (0x0E, [7, 1, 4, 0, 0, 0, 0]),
 ];
 
+fn v3_pro() -> &'static super::Mouse {
+    super::mouse(mouse()).unwrap()
+}
+
+fn places() -> impl Iterator<Item = (u8, u8)> {
+    v3_pro().places(BOTH)
+}
+
+/// Every mouse that is changed, by one of its ids.
+fn changed() -> impl Iterator<Item = (&'static Model, &'static super::Mouse)> {
+    let of = |m: &'static super::Mouse| (find(0x1532, m.products[0]).unwrap(), m);
+    MICE.iter().filter(|m| m.layout.is_some()).map(of)
+}
+
 /// A mouse that keeps what it is told, built from the behaviour the sources describe. Synthetic.
 #[derive(Clone)]
 struct Mouse {
+    model: &'static Model,
     /// By profile, layer and place; profile 0 is what it does now.
     keys: std::collections::BTreeMap<(u8, u8, u8), Block>,
     profile: u8,
@@ -48,6 +63,7 @@ struct Mouse {
     /// Takes writes and does not answer them.
     silent_writes: bool,
     exchanges: usize,
+    asked_profile: bool,
 }
 
 impl Mouse {
@@ -61,6 +77,7 @@ impl Mouse {
             keys.insert((profile, 1, 0x09), [0x0A, 2, 0, 0xE9, 0, 0, 0]);
         }
         Self {
+            model: mouse(),
             keys,
             profile: 1,
             writes: Vec::new(),
@@ -69,7 +86,29 @@ impl Mouse {
             leaves: None,
             silent_writes: false,
             exchanges: 0,
+            asked_profile: false,
         }
+    }
+
+    /// Another model, with a click, the makers' form of a key, or a DPI function on each button.
+    fn of(model: &'static Model) -> Self {
+        let mut new = Self::new();
+        new.model = model;
+        new.keys.clear();
+        for profile in 0..=5 {
+            for (layer, position) in super::mouse(model).unwrap().places(BOTH) {
+                let block = match position {
+                    1..=5 | 9 | 10 => [1, 1, position, 0, 0, 0, 0],
+                    0x0B => [6, 1, 1, 0, 0, 0, 0],
+                    0x0C => [6, 1, 2, 0, 0, 0, 0],
+                    0x34 | 0x35 => [0x0E, 1, position.wrapping_add(0x34), 0, 0x14, 0, 0],
+                    0x40..=0x55 => [2, 1, 0, position.wrapping_sub(0x22), 0, 0, 0],
+                    _ => [0x0C, 1, 1, 0, 0, 0, 0],
+                };
+                new.keys.insert((profile, layer, position), block);
+            }
+        }
+        new
     }
 
     fn set(&mut self, position: u8, block: Block) {
@@ -87,7 +126,10 @@ impl Mouse {
         let (profile, position, layer) = (frame[8], frame[9], frame[10]);
         let mut answer = frame.to_vec();
         match command {
-            PROFILE => answer[8] = self.profile,
+            PROFILE => {
+                self.asked_profile = true;
+                answer[8] = self.profile;
+            }
             GET => {
                 answer[10] = u8::from(position > 5);
                 answer[11..18].copy_from_slice(&self.keys[&(profile, layer, position)]);
@@ -128,7 +170,7 @@ impl Mouse {
     }
 
     fn read(&mut self) -> KeyReading {
-        let KeyOutcome::Read(reading) = self.run(read(mouse()).unwrap()) else {
+        let KeyOutcome::Read(reading) = self.run(read(self.model).unwrap()) else {
             panic!("not read");
         };
         reading
@@ -250,7 +292,7 @@ fn reads_every_button_and_writes_nothing() {
 
 #[test]
 fn other_mice_are_not_asked() {
-    for product in [0x00CD, 0x00B9, 0x00A8] {
+    for product in [0x007D, 0x00BF, 0x00E6, 0x00B8, 0x00D7] {
         assert!(read(find(0x1532, product).unwrap()).is_none());
     }
     assert!(read(find(0x1532, 0x00AA).unwrap()).is_some());
@@ -294,7 +336,7 @@ fn a_change_that_is_already_there_is_not_written() {
 }
 
 #[test]
-fn a_mouse_that_keeps_another_value_is_told_so() {
+fn a_mouse_that_keeps_another_value_is_not_called_done() {
     let mut mouse = Mouse::new();
     let mut backup = back_up(&mouse.read()).unwrap();
     mouse.stubborn = Some([1, 1, 2, 0, 0, 0, 0]);
@@ -333,7 +375,7 @@ fn a_write_without_an_answer_is_sent_once_and_judged_by_what_is_read() {
 #[test]
 fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
     let whole = Mouse::new();
-    // 28 exchanges read the map and the profile; then the write, the map again, and what the mouse does now.
+    // 15 exchanges read the map and the profile; then the write, the map again, and what the mouse does now.
     for leaves in 0..60 {
         let mut mouse = whole.clone();
         let mut backup = back_up(&mouse.read()).unwrap();
@@ -348,8 +390,8 @@ fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
         let outcome = mouse.run(talk.unwrap());
         match outcome {
             KeyOutcome::NotRead(_) => assert!(mouse.writes.is_empty(), "{leaves}"),
-            KeyOutcome::NotConfirmed(_) => assert!((28..56).contains(&leaves), "{leaves}"),
-            KeyOutcome::Confirmed(_) => assert!(leaves >= 56, "{leaves}"),
+            KeyOutcome::NotConfirmed(_) => assert!((15..30).contains(&leaves), "{leaves}"),
+            KeyOutcome::Confirmed(_) => assert!(leaves >= 30, "{leaves}"),
             KeyOutcome::Read(_) | KeyOutcome::Refused(_) | KeyOutcome::Differs(..) => {
                 panic!("{leaves}")
             }
@@ -493,7 +535,7 @@ fn a_restore_says_what_it_could_not_put_back() {
 
 #[test]
 fn a_late_answer_about_another_button_is_not_taken() {
-    let mut talk = Buttons::read(mouse());
+    let mut talk = Buttons::read(mouse()).unwrap();
     let mut mouse = Mouse::new();
     let profile = talk.next().unwrap().frame.unwrap();
     talk.answer(&mouse.respond(profile.bytes()));
@@ -549,6 +591,89 @@ fn any_keys() -> impl Strategy<Value = Vec<RawKey>> {
     })
 }
 
+#[test]
+fn every_mouse_is_changed_and_put_back_with_its_own_buttons() {
+    for (model, table) in changed() {
+        let mut mouse = Mouse::of(model);
+        let before = mouse.keys.clone();
+        let mut backup = back_up(&mouse.read()).unwrap();
+        for (time, button) in table.buttons.iter().enumerate() {
+            let now = at(i64::try_from(time).unwrap().saturating_mul(2000));
+            let position = KeyPosition(button.0);
+            let key = KeyChange::Key(stroke(0x68));
+            let talk = change(model, &mut backup, position, key, now);
+            if button.2.is_some() {
+                assert!(matches!(talk.err(), Some(NotChanged::ReadOnly(_))));
+                continue;
+            }
+            let outcome = mouse.run(talk.unwrap());
+            assert!(
+                matches!(outcome, KeyOutcome::Confirmed(_)),
+                "{}",
+                model.name
+            );
+        }
+        let talk = restore(model, &mut backup, at(0)).unwrap();
+        assert!(matches!(mouse.run(talk), KeyOutcome::Confirmed(_)));
+        assert_eq!(mouse.keys, before, "{}", model.name);
+        let asks_profile = matches!(table.profile, Profile::Asked(_));
+        assert_eq!(mouse.asked_profile, asks_profile, "{}", model.name);
+    }
+}
+
+#[test]
+fn a_mouse_that_is_only_read_gives_no_backup_and_takes_no_change() {
+    let mut other = back_up(&Mouse::new().read()).unwrap();
+    for table in MICE.iter().filter(|m| m.layout.is_none()) {
+        for product in table.products {
+            let model = find(0x1532, *product).unwrap();
+            let mut mouse = Mouse::of(model);
+            let reading = mouse.read();
+            assert_eq!(reading.map.keys.len(), table.buttons.len());
+            assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
+            assert!(back_up(&reading).is_none());
+            let off = KeyChange::Off;
+            let refused = change(model, &mut other, KeyPosition(4), off, at(0));
+            assert_eq!(refused.err(), Some(NotChanged::Model));
+        }
+    }
+}
+
+#[test]
+fn a_backup_fits_only_its_own_model() {
+    let mut backup = back_up(&Mouse::new().read()).unwrap();
+    for (model, table) in changed() {
+        let off = KeyChange::Off;
+        let made = change(model, &mut backup.clone(), KeyPosition(3), off, at(0));
+        let same = table.layout == Some(Layout::BasiliskV3Pro);
+        assert_eq!(made.err() == Some(NotChanged::OtherDevice), !same);
+        assert_eq!(restore(model, &mut backup, at(0)).is_ok(), same);
+    }
+}
+
+#[test]
+fn the_tables_name_every_button_once_and_every_mouse_is_known() {
+    let mut products: Vec<u16> = Vec::new();
+    for table in MICE {
+        products.extend(table.products);
+        for product in table.products {
+            assert_eq!(find(0x1532, *product).unwrap().variant, OURS);
+        }
+        let mut positions: Vec<u8> = table.buttons.iter().map(|b| b.0).collect();
+        let all = positions.len();
+        positions.sort_unstable();
+        positions.dedup();
+        assert_eq!(positions.len(), all);
+        for main in [1, 2, 9, 10] {
+            assert!(!table.can_change(main));
+        }
+    }
+    let all = products.len();
+    products.sort_unstable();
+    products.dedup();
+    assert_eq!(products.len(), all);
+}
+
 proptest! {
     #[test]
     fn what_is_chosen_is_what_is_read(change in any_change()) {
@@ -576,7 +701,7 @@ proptest! {
         backup in any_keys(),
         current in any_keys(),
     ) {
-        let plan = plan(&backup, &current);
+        let plan = plan(Layout::BasiliskV3Pro, &backup, &current);
         let mut keys = current.clone();
         for write in &plan.writes {
             put(&mut keys, *write);
@@ -595,7 +720,7 @@ proptest! {
         let mut mouse = Mouse::new();
         let before = mouse.keys.clone();
         let mut backup = back_up(&mouse.read()).unwrap();
-        let can: Vec<u8> = BUTTONS.iter().map(|b| b.0).filter(|p| can_change(*p)).collect();
+        let can: Vec<u8> = v3_pro().buttons.iter().filter(|b| b.2.is_none()).map(|b| b.0).collect();
         for (index, (button, new)) in changes.iter().enumerate() {
             let time = at(i64::try_from(index).unwrap().saturating_mul(2000));
             let place = KeyPosition(can[*button]);
@@ -613,7 +738,7 @@ proptest! {
     fn any_answer_is_survived(answers in proptest::collection::vec(
         proptest::collection::vec(any::<u8>(), 0..100), 0..40,
     )) {
-        let mut talk = Buttons::read(mouse());
+        let mut talk = Buttons::read(mouse()).unwrap();
         for answer in answers {
             if talk.next().is_none() { break; }
             talk.answer(&answer);

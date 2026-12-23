@@ -222,7 +222,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let command = u16::from_be_bytes([*bytes.get(CLASS)?, *bytes.get(ID)?]);
     let transaction = *bytes.get(TRANSACTION)?;
     let ours = match command {
-        buttons::GET | buttons::SET => buttons::is_ours(command, bytes),
+        buttons::GET | buttons::SET | buttons::PROFILE => buttons::is_ours(command, bytes),
         _ => transaction != 0 && bytes == question(transaction, command),
     };
     ours.then_some(command)
