@@ -90,7 +90,7 @@ static OLD: &[(u32, bool)] = &[
 ];
 
 /// Models that store a report rate and do not go by it: measured on 2307, a FUN60 Ultra, and the maker's app does
-/// not offer the rate for its class (`OpenFun60` 2da31a06, `docs/PROTOCOL.md` lines 31 and 111 to 123). Showing it
+/// not offer the rate for its class (`OpenFun60` 2da31a06, `docs/PROTOCOL.md` lines 31 and 105 to 126). Showing it
 /// there would show a rate the keyboard does not have.
 const RATE_NOT_USED: [u32; 6] = [2247, 2305, 2306, 2307, 2352, 2387];
 
@@ -98,7 +98,7 @@ const RATE_NOT_USED: [u32; 6] = [2247, 2305, 2306, 2307, 2352, 2387];
 fn tried(id: u32) -> Tried {
     use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
     match id {
-        // MonsGeek FUN60 Ultra. inarisound/OpenFun60 2da31a06, docs/PROTOCOL.md lines 27, 32, 34 and 142.
+        // MonsGeek FUN60 Ultra. inarisound/OpenFun60 2da31a06, docs/PROTOCOL.md lines 27, 32, 34 and 143.
         2307 => Tried {
             profiles: 4,
             sleep: true,

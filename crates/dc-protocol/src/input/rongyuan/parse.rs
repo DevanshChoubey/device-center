@@ -19,9 +19,9 @@ pub(super) const TIMERS: [SleepTimer; 4] = [
     SleepTimer::DeepReceiver,
 ];
 
-/// The most profiles of an older board: the NJ81 has six (keydous-nj81-linux, `keydous/protocol.py` line 126).
+/// The most profiles of an older board: the NJ81 has six (keydous-nj81-linux, `keydous/protocol.py` line 127).
 const PROFILES_OLD: u8 = 6;
-/// The longest debounce a source takes (monsgeek-akko-linux, `monsgeek-keyboard/src/lib.rs` line 2104).
+/// The longest debounce a source takes (monsgeek-akko-linux, `monsgeek-keyboard/src/lib.rs` line 2106).
 const DEBOUNCE_MAX: u8 = 50;
 
 fn invalid(what: &'static str, raw: u8) -> ReadError {

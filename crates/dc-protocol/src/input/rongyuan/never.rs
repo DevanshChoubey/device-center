@@ -1,8 +1,9 @@
 //! Commands next to ours that must never be sent.
 //!
 //! Numbers and meanings: echtzeit-solutions/monsgeek-akko-linux b9bce32b, `docs/PROTOCOL.md`, and
-//! dniminenn/sharkfin 5402ec28, `docs/PROTOCOL.md`; D6 and 50, ravileal/epomaker-linux 792cf516,
-//! `docs/PROTOCOL-MAP.md`. The list holds for both command sets of the family, so a command that is harmless on
+//! dniminenn/sharkfin 5402ec28, `docs/PROTOCOL.md`; D6 and 50 from ravileal/epomaker-linux 792cf516,
+//! `docs/PROTOCOL-MAP.md`; 0F from
+//! `GKihlstadius/hallboard` e44694eb, `hallboard/protocol.py`. The list holds for both command sets of the family, so a command that is harmless on
 //! one and harmful on the other is on it. One source is enough to refuse a command.
 
 use crate::input::guard::NeverSent;
