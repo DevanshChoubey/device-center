@@ -1,0 +1,664 @@
+//! The pages of what each key or button does and how deep each key must go.
+//!
+//! derived-doc: the texts are the mock's (design/mock/inputs.js), the names and reasons the service's. What the keys
+//! do is made up. The service is a fake one that keeps what it was asked. Not tested on hardware.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test support: a scene that cannot be built must stop the test"
+)]
+
+mod rig;
+
+use dc_api::input_devices::{
+    InputSetting, InputSnapshot, InputState, KeyAction, KeyChange, KeyPosition, KeyRequest,
+    KeyStroke, KeyWrite, MediaKey, OtherAction,
+};
+use dc_api::{ApiError, WriteOutcome};
+use dc_app::route::{InputSub, Route};
+use dc_core::DeviceId;
+use rig::inputs::*;
+use rig::{Rig, ThemeMode};
+
+const FUN60: &str = "MonsGeek FUN60 Ultra";
+
+/// The page `sub` of `s`, in a window tall enough for all of it.
+fn open_in(s: &InputSnapshot, sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
+    let fake = Fake::with(vec![s.clone()]);
+    let mut rig = home(&fake, theme);
+    rig.resize(1140.0, 1300.0, 1.0);
+    rig.go(Route::Input(s.peripheral.id, sub));
+    rig.advance_ms(100);
+    (rig, fake)
+}
+
+fn keys_of(s: &InputSnapshot) -> (Rig, Fake) {
+    open_in(s, InputSub::Keys, ThemeMode::Dark)
+}
+
+fn depths_of(s: &InputSnapshot) -> (Rig, Fake) {
+    open_in(s, InputSub::Depth, ThemeMode::Dark)
+}
+
+fn key(usage: u8) -> KeyChange {
+    KeyChange::Key(KeyStroke::new(0, usage).unwrap())
+}
+
+fn ends(fake: &Fake, end: Result<WriteOutcome, ApiError>) {
+    fake.0.lock().unwrap().set_ends = Some(end);
+}
+
+#[test]
+fn the_page_of_the_buttons_lists_what_the_mouse_has() {
+    let (mut rig, fake) = keys_of(&mouse_with_keys());
+    shows(
+        "buttons",
+        &rig,
+        &[
+            "Buttons",
+            "What each button does",
+            "Left click \u{b7} can't be changed",
+            "Wheel tilt left",
+            "Volume down \u{b7} changed",
+            "Changes the DPI",
+            "Switches the wheel mode \u{b7} can't be changed",
+            "13",
+            "2 changed",
+            "Choose a button in the drawing or in the list. 10 to 13 are only in the list.",
+            // A changed one is open at first, with the kind of what it does.
+            "Does now: Volume down",
+            "The original: repeats while held.",
+            "Put every original back\u{2026}",
+            "2 buttons changed",
+        ],
+    );
+    assert_eq!(rig.selected("Wheel tilt left: Volume down"), Some(true));
+    // Its keys were asked for, and its settings were not.
+    let asked = |fake: &Fake| {
+        let state = fake.0.lock().unwrap();
+        (state.key_reads, state.reads.len())
+    };
+    assert_eq!(asked(&fake), (1, 0));
+    // One that stays as it is says why, and has nothing to choose.
+    rig.click("Left button: Left click, can't be changed");
+    shows(
+        "left",
+        &rig,
+        &["It can't be changed here: the main buttons and the wheel stay as they are."],
+    );
+    for name in ["Put the original back", "Special keys", "Left button: Mute"] {
+        assert_eq!(rig.count(name), 0, "{name}");
+    }
+    // A number in the drawing chooses too.
+    rig.click("Forward button, in the drawing");
+    shows("forward", &rig, &["Does now: Forward", "Not changed here."]);
+    assert!(rig.disabled("Put the original back"));
+    assert_eq!(fake.key_sets(), []);
+}
+
+#[test]
+fn an_action_is_asked_once_and_shown_when_the_mouse_says_it() {
+    let (mut rig, fake) = keys_of(&mouse_with_keys());
+    rig.click("Wheel tilt left: Mute");
+    let mute = KeyRequest::One(TILT_LEFT, KeyChange::Media(MediaKey::Mute));
+    assert_eq!(fake.key_sets(), [mute]);
+    let waits = "Waiting for Razer Basilisk V3 Pro to confirm Wheel tilt left as Mute\u{2026}";
+    shows("waits", &rig, &[waits, "Does now: Volume down"]);
+    assert!(rig.disabled("Wheel tilt left: Stop") && rig.disabled("Put the original back"));
+    assert_eq!(rig.selected("Wheel tilt left: Mute"), Some(false));
+    // The settings wait too.
+    let id = mouse().peripheral.id;
+    rig.go(Route::Device(id));
+    assert!(rig.disabled("Polling rate: 500"));
+    rig.go(Route::Input(id, InputSub::Keys));
+    let mut done = mouse_with_keys();
+    let keys = done.keys.as_mut().unwrap();
+    let map = keys.map.value().unwrap().clone();
+    let bindings = map.keys.iter().map(|b| {
+        let mut b = *b;
+        if b.position == TILT_LEFT {
+            b.action = KeyAction::Media(MediaKey::Mute);
+        }
+        b
+    });
+    let keys_now = bindings.collect();
+    keys.map = read(dc_api::input_devices::KeyMap {
+        keys: keys_now,
+        ..map
+    });
+    fake.0.lock().unwrap().list = vec![done];
+    ends(&fake, Ok(WriteOutcome::Confirmed));
+    rig.advance_ms(100);
+    shows("done", &rig, &["Does now: Mute"]);
+    hides("done", &rig, &[waits]);
+    assert_eq!(rig.selected("Wheel tilt left: Mute"), Some(true));
+    // The one that is on asks for nothing.
+    rig.click("Wheel tilt left: Mute");
+    assert_eq!(fake.key_sets().len(), 1);
+}
+
+#[test]
+fn a_key_is_chosen_in_the_drawing_and_its_action_in_a_list() {
+    let (mut rig, fake) = keys_of(&fun60());
+    shows(
+        "keys",
+        &rig,
+        &[
+            "Keys",
+            "Caps Lock",
+            "Does now: Left Ctrl",
+            "The original is Caps Lock.",
+            "Mute",
+        ],
+    );
+    rig.click("G");
+    shows("g", &rig, &["Does now: G", "Not changed here."]);
+    assert_eq!(rig.selected("G: G"), Some(true));
+    rig.click("F keys");
+    rig.click("G: F13");
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::One(KeyPosition(33), key(0x68))]
+    );
+    // A keyboard here has no mouse buttons to choose, and no key is chosen that is not in the list.
+    assert_eq!(rig.count("Mouse"), 0);
+    // Every key of the drawing has a name in words.
+    for name in [
+        "Minus",
+        "Backquote",
+        "Left bracket",
+        "Right Ctrl: Mute, changed",
+        "Space",
+    ] {
+        let there = rig.count(name) == 1;
+        assert_eq!(there, name != "Backquote", "{name}");
+    }
+}
+
+// The two keys beside Enter and Z are not the same in every country: their caps show what they do.
+#[test]
+fn a_keyboard_with_a_tall_enter_has_all_its_keys() {
+    let (mut rig, _) = keys_of(&m1v5_iso());
+    shows("iso", &rig, &["#", "\\", "Choose a key in the drawing."]);
+    let (enter, home) = (rig.rect_of("Enter"), rig.rect_of("Page Up"));
+    assert!(enter.height() > 1.9 * home.height(), "{enter:?} {home:?}");
+    rig.click("Key left of Enter: Hash, beside Enter");
+    shows(
+        "iso",
+        &rig,
+        &["Key left of Enter", "Does now: Hash, beside Enter"],
+    );
+}
+
+#[test]
+fn a_keyboard_whose_places_are_not_known_says_so() {
+    let (mut rig, _) = keys_of(&other_places());
+    let hint = "Choose a key. They are in the order of a list, not as on the keyboard.";
+    shows("order", &rig, &[hint]);
+    rig.click("Caps Lock");
+    shows("order", &rig, &["Does now: Caps Lock"]);
+}
+
+// What a person types is not read here: a key that is pressed chooses and sends nothing.
+#[test]
+fn typing_does_nothing() {
+    let (mut rig, fake) = keys_of(&fun60());
+    rig.press_keys(egui::Modifiers::NONE, egui::Key::A);
+    rig.press_keys(egui::Modifiers::NONE, egui::Key::F5);
+    shows("typed", &rig, &["Does now: Left Ctrl"]);
+    assert_eq!(fake.key_sets(), []);
+}
+
+#[test]
+fn one_original_goes_back_at_once() {
+    let (mut rig, fake) = keys_of(&fun60());
+    rig.click("Put the original back");
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::One(CAPS, KeyChange::Original)]
+    );
+    let waits = "Waiting for MonsGeek FUN60 Ultra to confirm the original of Caps Lock\u{2026}";
+    shows("back", &rig, &[waits]);
+}
+
+#[test]
+fn all_originals_go_back_only_after_a_question() {
+    let (mut rig, fake) = keys_of(&fun60());
+    let row = "Put every original back\u{2026}";
+    rig.click(row);
+    shows(
+        "asked",
+        &rig,
+        &[
+            "Put every original back?",
+            "Device",
+            FUN60,
+            "All keys, in the profile in use",
+            "2 keys put back",
+            "Other profiles, lights, settings",
+        ],
+    );
+    rig.click("Cancel");
+    hides("cancelled", &rig, &["Put every original back?"]);
+    assert_eq!(fake.key_sets(), []);
+    rig.click(row);
+    rig.click("Put back");
+    assert_eq!(fake.key_sets(), [KeyRequest::PutAllBack]);
+    hides("confirmed", &rig, &["Put every original back?"]);
+    shows(
+        "waits",
+        &rig,
+        &["Waiting for MonsGeek FUN60 Ultra to confirm the originals\u{2026}"],
+    );
+}
+
+#[test]
+fn the_question_goes_with_the_keyboard() {
+    let (mut rig, fake) = keys_of(&fun60());
+    rig.click("Put every original back\u{2026}");
+    fake.0.lock().unwrap().list = vec![away(fun60(), InputState::Unplugged)];
+    rig.advance_ms(100);
+    hides("gone", &rig, &["Put every original back?", "Put back"]);
+    assert_eq!(fake.key_sets(), []);
+}
+
+#[test]
+fn a_change_that_was_not_confirmed_says_what_the_key_still_does() {
+    let requested = KeyRequest::One(CAPS, key(0x29));
+    let failed = |requested, differing| KeyWrite::NotConfirmed {
+        requested,
+        differing,
+    };
+    let (mut rig, fake) = keys_of(&told(fun60(), failed(requested, vec![CAPS])));
+    let text = "MonsGeek FUN60 Ultra did not confirm Caps Lock as Escape. Still Left Ctrl.";
+    shows("one", &rig, &[text]);
+    rig.click("Try again");
+    assert_eq!(fake.key_sets(), [requested]);
+
+    // Some keys are not back; trying again asks first, as the first time.
+    let right = KeyPosition(77);
+    let all = failed(KeyRequest::PutAllBack, vec![CAPS, right]);
+    let (mut rig, fake) = keys_of(&told(fun60(), all));
+    let text =
+        "MonsGeek FUN60 Ultra did not confirm the originals. Not back: Caps Lock, Right Ctrl.";
+    shows("all", &rig, &[text]);
+    rig.click("Try again");
+    shows("asks", &rig, &["Put every original back?"]);
+    assert_eq!(fake.key_sets(), []);
+
+    // It could not be asked afterwards: nothing is said of what the key does now.
+    let gone = away(
+        told(fun60(), failed(requested, Vec::new())),
+        InputState::Off,
+    );
+    let (rig, _) = keys_of(&gone);
+    let text =
+        "MonsGeek FUN60 Ultra did not confirm Caps Lock as Escape. What it does now is not known.";
+    shows("gone", &rig, &[text]);
+    assert!(rig.disabled("Try again"));
+}
+
+#[test]
+fn a_change_that_reached_another_key_says_which() {
+    let change = KeyWrite::OtherChanged {
+        requested: KeyRequest::One(KeyPosition(77), key(0x29)),
+        changed: vec![CAPS],
+    };
+    let (rig, _) = keys_of(&told(fun60(), change.clone()));
+    let text = "MonsGeek FUN60 Ultra was asked for Right Ctrl as Escape and changed something else: Caps Lock is now \
+                Left Ctrl. Nothing more was sent, and no more keys are changed here.";
+    shows("keys", &rig, &[text]);
+    hides("again", &rig, &["Try again"]);
+    let rig = home(&Fake::with(vec![told(fun60(), change)]), ThemeMode::Dark);
+    shows("home", &rig, &["A change reached another key"]);
+}
+
+#[test]
+fn a_refused_change_says_why_and_the_keys_are_read_again() {
+    let (mut rig, fake) = keys_of(&fun60());
+    fake.0.lock().unwrap().key_read_ends = Some(Ok(()));
+    rig.advance_ms(100);
+    let reason = "what this key does could not be put back later";
+    ends(&fake, Err(ApiError::Refused { reason }));
+    rig.click("Caps Lock: Tab");
+    rig.advance_ms(100);
+    shows(
+        "refused",
+        &rig,
+        &["What this key does could not be put back later."],
+    );
+    hides("refused", &rig, &["Try again"]);
+    assert_eq!(fake.0.lock().unwrap().key_reads, 2);
+}
+
+#[test]
+fn a_change_of_a_setting_locks_the_keys() {
+    let (mut rig, fake) = keys_of(&mouse_with_keys());
+    let id = mouse().peripheral.id;
+    rig.go(Route::Device(id));
+    rig.resize(1140.0, 1900.0, 1.0);
+    rig.click("Polling rate: 500");
+    assert_eq!(fake.sets(), [InputSetting::PollingRate(500)]);
+    rig.go(Route::Input(id, InputSub::Keys));
+    assert!(rig.disabled("Wheel tilt left: Mute"));
+    rig.click("Wheel tilt left: Mute");
+    assert_eq!(fake.key_sets(), []);
+}
+
+// An action that cannot be chosen here is told, and nothing is marked in its place.
+#[test]
+fn another_action_is_named_and_not_offered() {
+    for (other, text) in [
+        (OtherAction::Macro, "Does now: plays a macro"),
+        (
+            OtherAction::Unknown,
+            "Does now: does something Device Center does not know",
+        ),
+        (
+            OtherAction::ByPress,
+            "Does now: does more than one thing, by how it is pressed",
+        ),
+    ] {
+        let mut s = mouse_with_keys();
+        let place = KeyPosition(5);
+        let keys = s.keys.as_mut().unwrap();
+        let mut map = keys.map.value().unwrap().clone();
+        let forward = map.keys.iter_mut().find(|b| b.position == place).unwrap();
+        forward.action = KeyAction::Other(other);
+        keys.map = read(map);
+        let (mut rig, _) = keys_of(&s);
+        rig.click("Forward button, in the drawing");
+        shows("other", &rig, &[text]);
+        for chip in ["Left click", "Back", "Forward", "Scroll up"] {
+            let chip = format!("Forward button: {chip}");
+            assert_eq!(rig.selected(&chip), Some(false), "{chip}");
+        }
+    }
+}
+
+#[test]
+fn old_keys_are_dated_and_cannot_be_changed() {
+    let (rig, fake) = keys_of(&away(fun60(), InputState::Unplugged));
+    shows(
+        "old",
+        &rig,
+        &[
+            "Does now: Left Ctrl",
+            "Values from 14:29. Changes are off until the keyboard is plugged in.",
+        ],
+    );
+    assert!(rig.has("The keyboard is unplugged."));
+    for name in [
+        "Put the original back",
+        "Caps Lock: Tab",
+        "Put every original back\u{2026}",
+    ] {
+        assert!(rig.all_disabled(name) || rig.count(name) == 0, "{name}");
+    }
+    assert_eq!(fake.0.lock().unwrap().key_reads, 0);
+}
+
+#[test]
+fn without_a_copy_nothing_can_be_put_back() {
+    let mut s = fun60();
+    let keys = s.keys.as_mut().unwrap();
+    (keys.has_backup, keys.changed) = (false, Vec::new());
+    let (mut rig, fake) = keys_of(&s);
+    shows(
+        "none",
+        &rig,
+        &["Nothing is changed here", "Not changed here."],
+    );
+    assert!(rig.disabled("Put the original back"));
+    rig.click("Put every original back\u{2026}");
+    hides("none", &rig, &["Put every original back?"]);
+    assert_eq!(fake.key_sets(), []);
+}
+
+#[test]
+fn a_keyboard_that_is_only_read_has_nothing_to_change() {
+    let (rig, _) = keys_of(&m1v5());
+    shows(
+        "read",
+        &rig,
+        &[
+            "It can't be changed here: no second source changed the keys of this keyboard.",
+            "Each key shows what the keyboard last said.",
+            "PgUp",
+            "F12",
+        ],
+    );
+    let gone = [
+        "Special keys",
+        "Put the original back",
+        "Put every original back\u{2026}",
+    ];
+    hides("read", &rig, &gone);
+}
+
+#[test]
+fn keys_that_are_not_read_are_not_guessed() {
+    let mut s = fun60();
+    s.keys = None;
+    let (mut rig, fake) = keys_of(&s);
+    let waits = "Waiting for the keyboard to say what its keys do. This can take some seconds.";
+    shows("reading", &rig, &["What each key does", waits]);
+    let reason = "the device does not answer";
+    fake.0.lock().unwrap().key_read_ends = Some(Err(ApiError::Refused { reason }));
+    rig.advance_ms(100);
+    assert!(rig.has("Device Center could not read the keys of this keyboard."));
+    assert!(rig.has("The device does not answer. It is tried again every minute."));
+    // The page of the device leads here all the same, and says that they were not read.
+    rig.click("Back to MonsGeek FUN60 Ultra");
+    shows("device", &rig, &["What each key does", "Not read"]);
+    // A model whose keys are not known has no such page.
+    let reason = "not known";
+    let end = Some(Err(ApiError::NotSupported { reason }));
+    let (mut rig, fake) = keys_of(&s);
+    fake.0.lock().unwrap().key_read_ends = end;
+    rig.advance_ms(100);
+    assert_eq!(rig.route(), Route::Device(s.peripheral.id));
+    hides(
+        "none",
+        &rig,
+        &["What each key does", "How deep each key must go"],
+    );
+}
+
+#[test]
+fn the_rows_of_the_device_lead_to_the_pages_and_back() {
+    let s = fun60();
+    let id = s.peripheral.id;
+    let fake = Fake::with(vec![s]);
+    fake.0.lock().unwrap().read_ends = Some(Ok(()));
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    rig.advance_ms(100);
+    shows(
+        "rows",
+        &rig,
+        &["What each key does", "2 changed", "0.4 to 2.0 mm"],
+    );
+    // Read once for these rows, after the settings.
+    assert_eq!(fake.0.lock().unwrap().key_reads, 1);
+    rig.click("How deep each key must go");
+    assert_eq!(rig.route(), Route::Input(id, InputSub::Depth));
+    rig.click("Back to MonsGeek FUN60 Ultra");
+    assert_eq!(rig.route(), Route::Device(id));
+    rig.click("What each key does");
+    assert_eq!(rig.route(), Route::Input(id, InputSub::Keys));
+    rig.click("Back to Home");
+    assert_eq!(rig.route(), Route::Home);
+    // A mouse has no depths.
+    let (mut rig, _) = depths_of(&mouse_with_keys());
+    rig.advance_ms(100);
+    assert_eq!(rig.route(), Route::Device(mouse().peripheral.id));
+}
+
+// The cable is put in: the page follows the mouse to it, as its own page does.
+#[test]
+fn the_page_follows_the_mouse_to_its_cable() {
+    let (mut rig, fake) = keys_of(&mouse_with_keys());
+    let mut cable = mouse_with_keys();
+    cable.peripheral.id = DeviceId::from_bytes([9; 16]);
+    cable.by_cable = true;
+    fake.0.lock().unwrap().list = vec![away(mouse_with_keys(), InputState::Off), cable];
+    rig.advance_ms(100);
+    let there = Route::Input(DeviceId::from_bytes([9; 16]), InputSub::Keys);
+    assert_eq!(rig.route(), there);
+    fake.0.lock().unwrap().list.clear();
+    rig.advance_ms(100);
+    assert_eq!(rig.route(), Route::Home);
+}
+
+#[test]
+fn the_depths_are_shown_and_cannot_be_set() {
+    let (mut rig, fake) = depths_of(&fun60());
+    assert!(rig.has("Key depth can be seen here and not changed yet."));
+    shows(
+        "depth",
+        &rig,
+        &[
+            "Key depth",
+            "How deep each key must go",
+            "0.4",
+            "2.0",
+            "This keyboard takes 0.1 to 3.4 mm.",
+        ],
+    );
+    rig.click("W, 0.4 millimetres");
+    shows("w", &rig, &["0.4 mm", "Rapid trigger", "On"]);
+    rig.click("Enter, 2.0 millimetres");
+    shows("enter", &rig, &["2.0 mm", "Off"]);
+    assert_eq!(rig.sliders(), []);
+    hides(
+        "depth",
+        &rig,
+        &["Put the original back", "Put every original back\u{2026}"],
+    );
+    let state = fake.0.lock().unwrap();
+    assert_eq!((state.key_sets.len(), state.sets.len()), (0, 0));
+}
+
+#[test]
+fn a_depth_that_is_not_known_is_a_dash() {
+    let mut s = fun60();
+    let keys = s.keys.as_mut().unwrap();
+    keys.depths.retain(|d| d.position != CAPS);
+    keys.limits = None;
+    let (mut rig, _) = depths_of(&s);
+    rig.click("Caps Lock, \u{2014} millimetres");
+    shows(
+        "dash",
+        &rig,
+        &[
+            "\u{2014}",
+            "The keyboard gave no depth that can be shown exactly.",
+        ],
+    );
+    hides("dash", &rig, &["Rapid trigger"]);
+    let (rig, _) = depths_of(&away(fun60(), InputState::Unplugged));
+    shows("old", &rig, &["Values from 14:29."]);
+}
+
+#[test]
+fn a_key_that_was_not_confirmed_needs_attention() {
+    let requested = KeyRequest::One(TILT_LEFT, KeyChange::Off);
+    let change = KeyWrite::NotConfirmed {
+        requested,
+        differing: vec![TILT_LEFT],
+    };
+    let fake = Fake::with(vec![told(mouse_with_keys(), change)]);
+    let mut rig = home(&fake, ThemeMode::Dark);
+    shows("home", &rig, &["Wheel tilt left: still Volume down"]);
+    rig.click("Razer Basilisk V3 Pro did not confirm a change");
+    let id = mouse().peripheral.id;
+    assert_eq!(rig.route(), Route::Input(id, InputSub::Keys));
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_pages_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let escape = KeyRequest::One(CAPS, key(0x29));
+    let pending = KeyWrite::Pending {
+        requested: escape,
+        since: at("14:32"),
+    };
+    let failed = KeyWrite::NotConfirmed {
+        requested: escape,
+        differing: vec![CAPS],
+    };
+    let mut unread = fun60();
+    unread.keys = None;
+    let scenes: [(&str, InputSnapshot, InputSub, f32); 11] = [
+        ("input_keys_iso", m1v5_iso(), InputSub::Keys, 930.0),
+        ("input_keys_order", other_places(), InputSub::Keys, 930.0),
+        ("input_keys", fun60(), InputSub::Keys, 850.0),
+        (
+            "input_keys_wait",
+            told(fun60(), pending),
+            InputSub::Keys,
+            890.0,
+        ),
+        (
+            "input_keys_failed",
+            told(fun60(), failed),
+            InputSub::Keys,
+            890.0,
+        ),
+        (
+            "input_keys_unplugged",
+            away(fun60(), InputState::Unplugged),
+            InputSub::Keys,
+            910.0,
+        ),
+        ("input_keys_fixed", m1v5(), InputSub::Keys, 780.0),
+        ("input_keys_reading", unread, InputSub::Keys, 780.0),
+        ("input_buttons", mouse_with_keys(), InputSub::Keys, 1180.0),
+        ("input_depth", fun60(), InputSub::Depth, 780.0),
+        ("input_depth_m1v5", m1v5_deep(), InputSub::Depth, 860.0),
+    ];
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, s, sub, height) in &scenes {
+            let (mut rig, _) = open_in(s, *sub, mode);
+            rig.resize(1140.0, *height, 1.0);
+            rig.snapshot(&format!("{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+        // The page of the keyboard with the rows that lead to them.
+        let mut rig = page_in(&Fake::with(vec![fun60()]), mode);
+        rig.snapshot(&format!("input_keyboard_keys_{theme}"));
+        results.extend(rig.take_snapshot_results());
+        let (mut rig, _) = keys_of_in(mode);
+        rig.click("Put every original back\u{2026}");
+        rig.snapshot(&format!("input_keys_reset_{theme}"));
+        results.extend(rig.take_snapshot_results());
+        for (name, s) in [("keys", fun60()), ("buttons", mouse_with_keys())] {
+            let (mut rig, _) = open_in(&s, InputSub::Keys, mode);
+            rig.resize(760.0, 1250.0, 1.0);
+            rig.snapshot(&format!("input_{name}_narrow_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}
+
+#[cfg(feature = "snapshots")]
+fn keys_of_in(mode: ThemeMode) -> (Rig, Fake) {
+    let (mut rig, fake) = open_in(&fun60(), InputSub::Keys, mode);
+    rig.resize(1140.0, 850.0, 1.0);
+    (rig, fake)
+}
+
+/// The M1 V5 TMR with every key at 2 mm.
+#[cfg(feature = "snapshots")]
+fn m1v5_deep() -> InputSnapshot {
+    let mut s = m1v5();
+    let keys = s.keys.as_mut().unwrap();
+    let depth = |position| dc_api::input_devices::KeyDepth {
+        position,
+        press: dc_api::input_devices::PressDepth(200),
+        rapid: false,
+    };
+    keys.depths = keys.offers.iter().map(|o| depth(o.position)).collect();
+    s
+}

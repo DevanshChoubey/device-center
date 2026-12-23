@@ -4,11 +4,19 @@
 //! It is no Bluetooth device, so nothing here connects, disconnects or forgets it. A control is there
 //! only for what the device offers (`dc_api::input_devices::Offer`).
 
+mod keys;
+mod names;
 mod page;
 mod rows;
 #[cfg(test)]
 mod tests;
 
+pub use keys::{
+    ActionChip, ChosenDepth, ChosenKey, DEPTH_TITLE, DepthCell, DepthView, Drawing, KeyAsk,
+    KeyCell, KeysPage, KeysView, depth_mark, depth_page, has_depths, has_keys, keys_page,
+    keys_title, part, put_back_words,
+};
+pub use names::{Board, Kind as ActionKind, Placed};
 pub use page::{InputGroup, InputPage, page};
 pub use rows::{
     COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, ZoneLights, colour_name,
@@ -33,7 +41,7 @@ use super::kit::sentence;
 use super::nav::{NavItem, NavSub, ring};
 use super::time::{Now, at_phrase, day_time};
 use crate::paint::svg::Art;
-use crate::route::Route;
+use crate::route::{InputSub, Route};
 use crate::theme::tokens::ToneFamily;
 
 /// What a device that Device Center cannot control says for itself, in the sidebar.
@@ -44,15 +52,27 @@ const BY_CABLE: &str = "The battery can't be read by cable.";
 pub type ReadEnd<'a> = Option<&'a Result<(), ApiError>>;
 
 /// What was last asked of a device here.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Ask<'a> {
+#[derive(Debug, PartialEq)]
+pub enum Ask<'a, T = InputSetting> {
     /// Nothing, or its end no longer matters.
     Nothing,
     /// This change was asked for and has no answer yet.
-    Waiting(&'a InputSetting),
+    Waiting(&'a T),
     /// This change ended so.
-    Ended(&'a InputSetting, &'a Result<WriteOutcome, ApiError>),
+    Ended(&'a T, &'a Result<WriteOutcome, ApiError>),
+    /// A change of another kind has no answer yet: of a key while this is about the settings, or the other way
+    /// round. A device takes one at a time.
+    Busy,
 }
+
+// By hand: a derived one would ask it of the change itself.
+impl<T> Clone for Ask<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Ask<'_, T> {}
 
 /// What is known of its battery.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -348,9 +368,20 @@ pub fn battery_view(s: &InputSnapshot) -> Option<BatteryView> {
 /// The banner of a device that cannot be read; `None` while it is on or being read.
 #[must_use]
 pub fn banner(s: &Shown, now: &Now) -> Option<Banner> {
+    banner_over(s, s.settings.is_some(), last_read(s), now)
+}
+
+/// The same on the pages about keys: the values below it are what the keys do.
+#[must_use]
+pub fn keys_banner(s: &Shown, now: &Now) -> Option<Banner> {
+    let read = s.keys.as_ref().and_then(|k| time_of(&k.map));
+    banner_over(s, read.is_some(), read.or(last_read(s)), now)
+}
+
+fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> Option<Banner> {
     let it = word(s);
-    let from = last_read(s).map_or_else(String::new, |at| {
-        let what = if s.settings.is_some() {
+    let from = read.map_or_else(String::new, |at| {
+        let what = if values {
             "Values below are"
         } else {
             "The battery is"
@@ -456,6 +487,7 @@ pub(super) fn alerts(s: &InputSnapshot, now: &Now) -> Vec<Alert> {
         sub: AlertSub::Text(sub),
         target: Some(Route::Device(s.peripheral.id)),
     };
+    let not_confirmed = format!("{name} did not confirm a change");
     let mut rows = Vec::new();
     if let Some(view) = battery_view(s).filter(|v| v.level == Tone::Low)
         && let Some(at) = s.battery().and_then(time_of)
@@ -480,13 +512,17 @@ pub(super) fn alerts(s: &InputSnapshot, now: &Now) -> Vec<Alert> {
         };
         Some(row(
             AlertKind::NotConfirmed,
-            format!("{name} did not confirm a change"),
+            not_confirmed.clone(),
             format!(
                 "{}: still {}",
                 rows::title(last_confirmed.field()),
                 rows::words(last_confirmed)
             ),
         ))
+    }));
+    rows.extend(keys::failed(s).map(|sub| Alert {
+        target: Some(Route::Input(s.peripheral.id, InputSub::Keys)),
+        ..row(AlertKind::NotConfirmed, not_confirmed, sub)
     }));
     rows
 }

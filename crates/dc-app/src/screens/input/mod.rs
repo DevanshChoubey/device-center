@@ -4,10 +4,13 @@
 //! What only the page itself keeps (the light that is open, a list of stages or a colour that is not sent
 //! yet) is in egui's memory, by device; the device is asked about none of it.
 
+mod depth;
 mod dpi;
+mod keys;
 mod light;
 
-use dc_api::input_devices::InputSetting;
+use dc_api::input_devices::{InputSetting, KeyPosition};
+use dc_core::DeviceId;
 use egui::{Color32, Id, Ui};
 
 use super::Intent;
@@ -15,7 +18,8 @@ use super::headphones::{Hero, footnote_of, hero_card};
 use super::kit::draw_row;
 use super::sony_touch::write_line;
 use crate::core::AppCore;
-use crate::paint::svg::Svgs;
+use crate::paint::svg::{Icon, Svgs};
+use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
@@ -23,13 +27,14 @@ use crate::view::input::{self, Battery, InputPage, InputRow, Shown};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
-use crate::widgets::row::{RowLoading, RowSpec, row_loading};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_loading};
 
 /// The widths of the skeleton's values while it is not known which settings there are.
 const SKELETON: [f32; 5] = [70.0, 110.0, 60.0, 130.0, 90.0];
 
 /// What the drawing of a row needs.
 struct Page<'a> {
+    device: DeviceId,
     /// The device, for what the page keeps of it.
     id: Id,
     name: &'a str,
@@ -50,15 +55,8 @@ pub fn show(
     let id = device.peripheral.id;
     let hub = &core.input_devices;
     let name = input::name(device);
-    // Its place in the sidebar, which gives it its tone.
-    let place = hub
-        .each()
-        .iter()
-        .position(|s| s.peripheral.id == id)
-        .unwrap_or(0)
-        .saturating_add(recognised(core.devices()).len())
-        .saturating_add(core.headsets.list().len());
-    let tone = input::tone_at(device, place);
+    let draw = page_of(core, device, &name, pal);
+    let tone = draw.tone;
     let battery = input::battery(device);
     let (shown, line) = match &battery {
         Battery::Shown(view) => (std::slice::from_ref(view), None),
@@ -80,17 +78,81 @@ pub fn show(
     if let Some(note) = input::banner(device, &now) {
         notice(ui, &note, svgs, pal);
     }
-    let read = hub.read_ended(id);
+    let read = (hub.read_ended(id), hub.keys_read_ended(id));
     let page = input::page(device, read, hub.ask(id), &now);
-    let draw = Page {
+    let mut go = None;
+    let write = ui
+        .push_id(("input", id), |ui| draw.settings(ui, &page, &mut go, svgs))
+        .inner;
+    go.map(|page| Intent::Go(Route::Input(id, page)))
+        .or(write.map(|setting| Intent::WriteInput(id, setting)))
+}
+
+/// The tone of the device, by its place in the sidebar, and what else the drawing of its pages needs.
+fn page_of<'a>(core: &AppCore, device: &Shown, name: &'a str, pal: &'a Palette) -> Page<'a> {
+    let id = device.peripheral.id;
+    let place = core
+        .input_devices
+        .each()
+        .iter()
+        .position(|s| s.peripheral.id == id)
+        .unwrap_or(0)
+        .saturating_add(recognised(core.devices()).len())
+        .saturating_add(core.headsets.list().len());
+    Page {
+        device: id,
         id: Id::new(("dc-input", id)),
-        name: &name,
-        tone,
+        name,
+        tone: input::tone_at(device, place),
         pal,
-    };
-    ui.push_id(("input", id), |ui| draw.settings(ui, &page, svgs))
-        .inner
-        .map(|setting| Intent::WriteInput(id, setting))
+    }
+}
+
+/// The key that was chosen in the drawing.
+fn chosen(ui: &Ui, page: &Page<'_>) -> Option<KeyPosition> {
+    ui.data(|d| d.get_temp(page.id.with("key")))
+}
+
+/// Draws the page of what each key or button does. Returns what a click asks for.
+pub fn keys(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &Shown,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
+    let (id, hub) = (device.peripheral.id, &core.input_devices);
+    let name = input::name(device);
+    let draw = page_of(core, device, &name, pal);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(ui, &note, svgs, pal);
+    }
+    let read = hub.keys_read_ended(id);
+    let page = input::keys_page(device, read, hub.ask_keys(id), chosen(ui, &draw), &now);
+    draw.keys(ui, &page, svgs)
+}
+
+/// Draws the page of how deep each key must go. There is nothing to change on it.
+pub fn depth(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &Shown,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
+    let name = input::name(device);
+    let draw = page_of(core, device, &name, pal);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(ui, &note, svgs, pal);
+    }
+    let read = core.input_devices.keys_read_ended(device.peripheral.id);
+    let page = input::depth_page(device, read, chosen(ui, &draw), &now);
+    draw.depth(ui, &page, svgs);
+    None
 }
 
 fn notice(ui: &mut Ui, note: &Banner, svgs: &mut Svgs, pal: &Palette) {
@@ -113,8 +175,27 @@ fn plain<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> Ro
     }
 }
 
+/// A group whose rows are not known yet.
+fn skeleton(ui: &mut Ui, title: &str, note: &str, svgs: &mut Svgs, pal: &Palette) {
+    group_title(ui, title, pal);
+    group(ui, pal, |ui| {
+        for width in SKELETON {
+            let spec = plain("", None, None);
+            row_loading(ui, svgs, &spec, RowLoading::Value(width), pal);
+        }
+    });
+    footnote_of(ui, note, pal);
+}
+
 impl Page<'_> {
-    fn settings(&self, ui: &mut Ui, page: &InputPage, svgs: &mut Svgs) -> Option<InputSetting> {
+    /// `go` is the page a row leads to, once it is clicked.
+    fn settings(
+        &self,
+        ui: &mut Ui,
+        page: &InputPage,
+        go: &mut Option<InputSub>,
+        svgs: &mut Svgs,
+    ) -> Option<InputSetting> {
         #[cfg(feature = "test-seams")]
         crate::testing::clear_drawn_switches(ui.ctx());
         let pal = self.pal;
@@ -125,14 +206,7 @@ impl Page<'_> {
                 None
             }
             InputPage::Loading(note) => {
-                group_title(ui, crate::view::kit::SETTINGS_GROUP, pal);
-                group(ui, pal, |ui| {
-                    for width in SKELETON {
-                        let spec = plain("", None, None);
-                        row_loading(ui, svgs, &spec, RowLoading::Value(width), pal);
-                    }
-                });
-                footnote_of(ui, note, pal);
+                skeleton(ui, crate::view::kit::SETTINGS_GROUP, note, svgs, pal);
                 None
             }
             InputPage::Groups { groups, footnote } => {
@@ -140,7 +214,7 @@ impl Page<'_> {
                 for g in groups {
                     group_title(ui, g.title, pal);
                     group(ui, pal, |ui| {
-                        write = self.rows(ui, &g.rows, svgs).or(write.take());
+                        write = self.rows(ui, &g.rows, go, svgs).or(write.take());
                     });
                     if let Some(note) = g.note {
                         footnote_of(ui, note, pal);
@@ -152,7 +226,13 @@ impl Page<'_> {
         }
     }
 
-    fn rows(&self, ui: &mut Ui, rows: &[InputRow], svgs: &mut Svgs) -> Option<InputSetting> {
+    fn rows(
+        &self,
+        ui: &mut Ui,
+        rows: &[InputRow],
+        go: &mut Option<InputSub>,
+        svgs: &mut Svgs,
+    ) -> Option<InputSetting> {
         let mut write = None;
         for r in rows {
             let asked = match r {
@@ -161,6 +241,21 @@ impl Page<'_> {
                 InputRow::Stages(r) => self.stages(ui, r, svgs),
                 InputRow::Lights(zones) => self.lights(ui, zones, svgs),
                 InputRow::Colour(r) => self.colour(ui, r, svgs),
+                InputRow::Open { title, sub, page } => {
+                    let icon = match page {
+                        InputSub::Keys => Icon::Hand,
+                        InputSub::Depth => Icon::Depth,
+                    };
+                    let spec = RowSpec {
+                        icon: Some((icon, self.tone)),
+                        chevron: true,
+                        ..plain(title, Some(sub), None)
+                    };
+                    if row(ui, svgs, &spec, self.pal).clicked() {
+                        *go = Some(*page);
+                    }
+                    None
+                }
                 InputRow::Line { line, retry } => write_line(ui, line, retry.as_ref(), self.pal),
             };
             write = asked.or(write);

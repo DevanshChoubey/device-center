@@ -22,7 +22,7 @@ use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::Svgs;
-use crate::route::{Route, SubPage};
+use crate::route::{InputSub, Route, SubPage};
 use crate::theme::effect::{FLOAT_SHADOW_DARK, FLOAT_SHADOW_LIGHT, RgbaShadow};
 use crate::theme::frame::{RAIL_COL, RAIL_CONTENT_PAD_X};
 use crate::theme::size::{
@@ -33,8 +33,8 @@ use crate::theme::size::{
 };
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::is_galaxy;
-use crate::view::nav;
 use crate::view::time::Now;
+use crate::view::{input, nav};
 use crate::widgets;
 use crate::widgets::{focus, radius, to_u8};
 use crate::window::{Chrome, is_rail};
@@ -156,6 +156,21 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::WriteKey(id, position, change)) => {
+            core.input_devices.request_key(id, position, change);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::AskPutKeysBack(id)) => {
+            core.input_devices.ask_to_put_back(id);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::PutKeysBack) => {
+            core.input_devices.put_back();
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::OpenForget(id)) => {
             core.open_forget(id);
             ui.ctx().request_repaint();
@@ -262,7 +277,7 @@ struct Frame {
 /// pages and sub pages; the rule keeps every route answerable).
 fn back_of(route: Route) -> Route {
     match route {
-        Route::Sub(id, _) => Route::Device(id),
+        Route::Sub(id, _) | Route::Input(id, _) => Route::Device(id),
         Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
             Route::Home
         }
@@ -281,6 +296,23 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
             }
             return;
         }
+        Route::Input(id, page) => {
+            let now = core.input_devices.stand_in(id);
+            let there = now.filter(|now| {
+                let read = core.input_devices.keys_read_ended(*now);
+                core.input_devices.get(*now).is_some_and(|s| match page {
+                    InputSub::Keys => input::has_keys(s, read),
+                    InputSub::Depth => input::has_depths(s, read),
+                })
+            });
+            match (now, there) {
+                (_, Some(there)) if there == id => {}
+                (_, Some(there)) => core.go(Route::Input(there, page)),
+                (Some(now), None) => core.go(Route::Device(now)),
+                (None, None) => core.go(Route::Home),
+            }
+            return;
+        }
         Route::Device(id) | Route::Sub(id, _) => id,
         Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => return,
     };
@@ -296,7 +328,12 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 fn redirect_a_mismatched_route(core: &mut AppCore) {
     let (id, page) = match *core.route() {
         Route::Sub(id, page) => (id, page),
-        Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
+        Route::Home
+        | Route::Batteries
+        | Route::Device(_)
+        | Route::Input(..)
+        | Route::Settings
+        | Route::AddDevice => {
             return;
         }
     };
@@ -526,6 +563,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Settings => 3,
         Route::AddDevice => 4,
         Route::Batteries => 5,
+        Route::Input(..) => 6,
     }
 }
 
@@ -558,6 +596,10 @@ fn screen(
         Route::Sub(id, page) => {
             device(core, id).and_then(|d| sub_screen(ui, core, d, page, svgs, pal))
         }
+        Route::Input(id, page) => core.input_devices.get(id).and_then(|s| match page {
+            InputSub::Keys => super::input::keys(ui, core, s, svgs, pal),
+            InputSub::Depth => super::input::depth(ui, core, s, svgs, pal),
+        }),
         Route::Settings => settings::show(ui, core, svgs, pal),
         Route::AddDevice => add::show(ui, core, svgs, pal),
     }

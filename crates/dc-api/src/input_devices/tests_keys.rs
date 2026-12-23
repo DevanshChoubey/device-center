@@ -245,6 +245,12 @@ fn the_first_copy_stays_and_one_key_goes_back_to_it() {
     assert_eq!(first[3]["block"], serde_json::json!([1, 1, 4, 0, 0, 0, 0]));
     let keys = r.keys();
     assert!(keys.has_backup && keys.change.is_none());
+    // It says which key is not as in the copy, and what that did.
+    let did = KeyBinding {
+        position: BACK,
+        action: KeyAction::Mouse(MouseButton::Back),
+    };
+    assert_eq!(keys.changed, [did]);
     assert_eq!(keys.map.value().unwrap().action(BACK), Some(KeyAction::Off));
     let mute = KeyChange::Media(MediaKey::Mute);
     assert_eq!(r.set(BACK, mute), Ok(WriteOutcome::Confirmed));
@@ -255,6 +261,7 @@ fn the_first_copy_stays_and_one_key_goes_back_to_it() {
     );
     assert_eq!(r.mouse.does(1, BACK), [1, 1, 4, 0, 0, 0, 0]);
     assert_eq!((r.kept(), r.mouse.writes()), (first, 3));
+    assert!(r.keys().has_backup && r.keys().changed.is_empty());
     // Its serial number is neither in the file nor in its name, and nothing else was left there.
     let text = std::fs::read_to_string(&r.file).unwrap() + r.file.to_str().unwrap();
     assert!(!text.contains("SYNTHETIC"));
@@ -546,4 +553,99 @@ fn a_copy_without_a_date_or_of_another_model_is_handled() {
     std::fs::write(&file, copy.to_string()).unwrap();
     r.service.read_keys(r.id).wait().unwrap();
     assert_eq!(r.keys().older, []);
+}
+
+/// A FUN60 Ultra on its cable, as `docs/research/input/remapping.md` describes it. Synthetic: the letters
+/// and digits type what is printed on them, the others A, and each is pressed after 2 mm.
+#[derive(Clone)]
+struct Keyboard(Arc<Mutex<Vec<u8>>>);
+
+impl InputBus for Keyboard {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        Ok(vec![Interface {
+            model: find(0x3151, 0x5030).unwrap(),
+            ids: (0x3151, 0x5030),
+            name: None,
+            identity: b"SYNTHETIC-SERIAL".to_vec(),
+            node: "made-up".to_owned(),
+        }])
+    }
+
+    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Ok(Box::new(Cable(self.clone(), Vec::new())))
+    }
+}
+
+struct Cable(Keyboard, Vec<u8>);
+
+impl InputLink for Cable {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        let frame = frame.bytes();
+        let page = |table: &[u8]| table.chunks(64).nth(frame[3].into()).unwrap().to_vec();
+        let mut keys = self.0.0.lock().unwrap();
+        self.1 = match (frame[0], frame[1]) {
+            // Model 2307, firmware 3.06.
+            (0x8F, _) => [&[0x8F, 3, 9, 0, 0, 0, 0, 6, 3][..], &[0; 55]].concat(),
+            // The first profile.
+            (0x84, _) => [&[0x84, 0][..], &frame[2..]].concat(),
+            (0x8A, _) => page(&keys),
+            (0xE5, 0) => page(&[200, 0].repeat(128)),
+            (0xE5, _) => page(&[0; 128]),
+            (0x0A, _) => {
+                let mut places = keys.chunks_mut(4);
+                let place = places.nth(frame[2].into()).unwrap();
+                place.copy_from_slice(&frame[8..12]);
+                Vec::new()
+            }
+            other => panic!("{other:02X?}"),
+        };
+        Ok(())
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        Ok(self.1.clone())
+    }
+}
+
+fn letters_in_place() -> Vec<u8> {
+    // From the first place of a row, one every six; the numbers are those of the USB HID usage tables.
+    let digits: Vec<u8> = (0x1E..=0x27).collect();
+    let letters = |row: &str| -> Vec<u8> {
+        let usage = |c: char| (4_u8..).zip('A'..='Z').find(|(_, l)| *l == c).unwrap().0;
+        row.chars().map(usage).collect()
+    };
+    let mut keys = [0, 0, 4, 0].repeat(128);
+    for (first, row) in [
+        (7, digits),
+        (8, letters("QWERTYUIOP")),
+        (9, letters("ASDFGHJKL")),
+        (16, letters("ZXCVBNM")),
+    ] {
+        let places = keys.chunks_mut(4).skip(first).step_by(6);
+        for (key, usage) in places.zip(row) {
+            key[2] = usage;
+        }
+    }
+    keys
+}
+
+// A change of a key reads only the keys. The depths that were read before belong to the same profile and stay.
+#[test]
+fn a_change_of_a_key_keeps_the_depths() {
+    let dir = tempfile::tempdir().unwrap();
+    let keyboard = Keyboard(Arc::new(Mutex::new(letters_in_place())));
+    let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
+    let service =
+        InputDevices::on(Box::new(keyboard), [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    service.keep_backups_in(dir.path());
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    service.read_keys(id).wait().unwrap();
+    let keys = || service.snapshots().remove(0).keys.unwrap();
+    let depths = keys().depths;
+    assert_eq!(depths.len(), 61);
+    let set = service.set_key(id, KeyPosition(9), KeyChange::Off);
+    assert_eq!(set.wait(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(keys().depths, depths);
+    assert_eq!(keys().changed.len(), 1);
 }

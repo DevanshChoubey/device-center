@@ -303,6 +303,11 @@ fn value(block: Block) -> Option<[u8; 4]> {
     }
 }
 
+/// What a key with these bytes does when it does one thing.
+pub(in crate::input) fn action(block: Block) -> KeyAction {
+    value(block).map_or(KeyAction::Other(OtherAction::Unknown), decode)
+}
+
 fn may_write(block: Block) -> bool {
     value(block).is_some_and(can_write)
 }

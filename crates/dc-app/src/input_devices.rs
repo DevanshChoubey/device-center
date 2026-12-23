@@ -15,12 +15,15 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
-use dc_api::input_devices::{self, InputDevices, InputSetting, InputSnapshot, InputState};
+use dc_api::input_devices::{
+    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyChange, KeyPosition,
+    KeyRequest, KeyWrite,
+};
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 
-use crate::view::input::{Ask, Shown};
+use crate::view::input::{Ask, KeyAsk, Shown, put_back_words};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
 const READ_AGAIN: Duration = Duration::from_mins(1);
@@ -39,6 +42,10 @@ pub trait InputService: Send {
     fn read(&self, id: DeviceId) -> Answer<()>;
     /// Changes a setting of a device.
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome>;
+    /// Reads what the keys of a device do.
+    fn read_keys(&self, id: DeviceId) -> Answer<()>;
+    /// Changes what a key does, or puts every key back.
+    fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome>;
 }
 
 /// The two services of dc-api together.
@@ -93,6 +100,14 @@ impl InputService for Services {
     fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
         InputService::set(&self.devices, id, setting)
     }
+
+    fn read_keys(&self, id: DeviceId) -> Answer<()> {
+        InputService::read_keys(&self.devices, id)
+    }
+
+    fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome> {
+        InputService::set_keys(&self.devices, id, requested)
+    }
 }
 
 impl InputService for InputDevices {
@@ -113,16 +128,61 @@ impl InputService for InputDevices {
         let ticket = InputDevices::set(self, id, setting);
         Box::new(move || ticket.poll())
     }
+
+    fn read_keys(&self, id: DeviceId) -> Answer<()> {
+        let ticket = InputDevices::read_keys(self, id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome> {
+        let ticket = match requested {
+            KeyRequest::One(position, change) => self.set_key(id, position, change),
+            KeyRequest::Depth(position, change) => self.set_depth(id, position, change),
+            KeyRequest::PutAllBack => self.restore_keys(id),
+        };
+        Box::new(move || ticket.poll())
+    }
 }
 
-/// The device whose page is open, and the reading of its settings.
+/// What a page shows, and so what is read for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// The page of the device: its settings, and once what its keys do, for the rows that lead there.
+    Settings,
+    /// A page about its keys.
+    Keys,
+}
+
+/// A reading for the open page.
+#[derive(Default)]
+struct Reads {
+    waits: Option<Answer<()>>,
+    /// When it was last asked for.
+    asked: Option<Instant>,
+}
+
+impl Reads {
+    /// How long until it is due; `None` when it is.
+    fn left(&self, now: Instant) -> Option<Duration> {
+        let gone = now.saturating_duration_since(self.asked?);
+        READ_AGAIN.checked_sub(gone).filter(|left| !left.is_zero())
+    }
+}
+
+/// What was asked of a device.
+#[derive(Debug, Clone, PartialEq)]
+enum Change {
+    Setting(InputSetting),
+    Keys(KeyRequest),
+}
+
+/// The device whose page is open, and the readings for it.
 struct Open {
     id: DeviceId,
     /// It answered when it was last looked at.
     on: bool,
-    reading: Option<Answer<()>>,
-    /// When its settings were last asked for.
-    asked: Option<Instant>,
+    settings: Reads,
+    keys: Reads,
 }
 
 /// The mice and keyboards of this computer and the changes asked for here.
@@ -135,8 +195,12 @@ pub struct InputHub {
     open: Option<Open>,
     /// How the last reading of each device's settings ended.
     read: BTreeMap<DeviceId, Result<(), ApiError>>,
-    asked: BTreeMap<DeviceId, (InputSetting, Answer<WriteOutcome>)>,
-    ended: BTreeMap<DeviceId, (InputSetting, Result<WriteOutcome, ApiError>)>,
+    /// The same for what its keys do.
+    keys_read: BTreeMap<DeviceId, Result<(), ApiError>>,
+    asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
+    ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
+    /// The device whose dialog "Put every original back?" is open.
+    putting_back: Option<DeviceId>,
 }
 
 impl InputHub {
@@ -257,41 +321,100 @@ impl InputHub {
         self.read.get(&id)
     }
 
-    /// What was last asked of the device here.
+    /// How the last reading of what its keys do ended; `None` before the first.
     #[must_use]
-    pub fn ask(&self, id: DeviceId) -> Ask<'_> {
-        if let Some((setting, _)) = self.asked.get(&id) {
-            return Ask::Waiting(setting);
-        }
-        self.ended
-            .get(&id)
-            .map_or(Ask::Nothing, |(setting, answer)| {
-                Ask::Ended(setting, answer)
-            })
+    pub fn keys_read_ended(&self, id: DeviceId) -> Option<&Result<(), ApiError>> {
+        self.keys_read.get(&id)
     }
 
-    /// Asks for a change. One at a time: nothing is sent while another waits.
+    /// Which setting was last asked for here.
+    #[must_use]
+    pub fn ask(&self, id: DeviceId) -> Ask<'_> {
+        match (self.asked.get(&id), self.ended.get(&id)) {
+            (Some((Change::Setting(setting), _)), _) => Ask::Waiting(setting),
+            (Some((Change::Keys(_), _)), _) => Ask::Busy,
+            (None, Some((Change::Setting(setting), answer))) => Ask::Ended(setting, answer),
+            (None, Some((Change::Keys(_), _)) | None) => Ask::Nothing,
+        }
+    }
+
+    /// What was last asked of its keys here.
+    #[must_use]
+    pub fn ask_keys(&self, id: DeviceId) -> KeyAsk<'_> {
+        match (self.asked.get(&id), self.ended.get(&id)) {
+            (Some((Change::Keys(requested), _)), _) => Ask::Waiting(requested),
+            (Some((Change::Setting(_), _)), _) => Ask::Busy,
+            (None, Some((Change::Keys(requested), answer))) => Ask::Ended(requested, answer),
+            (None, Some((Change::Setting(_), _)) | None) => Ask::Nothing,
+        }
+    }
+
+    /// Asks for a change of a setting. One at a time: nothing is sent while another waits.
     pub(crate) fn request(&mut self, id: DeviceId, setting: InputSetting) {
+        self.send(id, Change::Setting(setting));
+    }
+
+    /// Asks for a change of one key, at once: its original can be put back at any time.
+    pub(crate) fn request_key(&mut self, id: DeviceId, position: KeyPosition, change: KeyChange) {
+        self.send(id, Change::Keys(KeyRequest::One(position, change)));
+    }
+
+    fn send(&mut self, id: DeviceId, change: Change) {
         if self.asked.contains_key(&id) {
             return;
         }
         match &self.service {
             Some(service) => {
                 self.ended.remove(&id);
-                let answer = service.set(id, setting.clone());
-                self.asked.insert(id, (setting, answer));
+                let answer = match &change {
+                    Change::Setting(setting) => service.set(id, setting.clone()),
+                    Change::Keys(requested) => service.set_keys(id, *requested),
+                };
+                self.asked.insert(id, (change, answer));
             }
             None => {
-                self.ended
-                    .insert(id, (setting, Err(ApiError::NotConnected)));
+                self.ended.insert(id, (change, Err(ApiError::NotConnected)));
             }
         }
     }
 
-    /// Says whose page is open, so that its settings are read. When they are next due.
-    pub(crate) fn show(&mut self, id: Option<DeviceId>, now: Instant) -> Option<Duration> {
+    /// Opens the dialog that asks before every key is put back. Nothing is sent before it is confirmed.
+    pub(crate) fn ask_to_put_back(&mut self, id: DeviceId) {
+        self.putting_back = Some(id);
+    }
+
+    /// The device of the open dialog, as it is now. `None` when it is gone or off, or nothing is to be put back.
+    #[must_use]
+    pub fn put_back_dialog(&self) -> Option<&Shown> {
+        let device = self.get(self.putting_back?)?;
+        let can = device.state == InputState::On && put_back_words(device).is_some();
+        (can && !self.asked.contains_key(&device.peripheral.id)).then_some(device)
+    }
+
+    /// Closes the dialog; nothing is sent.
+    pub(crate) fn keep_changes(&mut self) {
+        self.putting_back = None;
+    }
+
+    /// The dialog was confirmed: every key is put back, once.
+    pub(crate) fn put_back(&mut self) {
+        if let Some(id) = self.put_back_dialog().map(|s| s.peripheral.id) {
+            self.send(id, Change::Keys(KeyRequest::PutAllBack));
+        }
+        self.putting_back = None;
+    }
+
+    /// Says whose page is open, and which one, so that what it shows is read. When that is next due.
+    pub(crate) fn show(
+        &mut self,
+        page: Option<(DeviceId, Part)>,
+        now: Instant,
+    ) -> Option<Duration> {
+        let part = page.map(|(_, part)| part);
         // One that is only listed has nothing to read.
-        let device = id.and_then(|id| self.get(id)).filter(|s| s.way.is_none());
+        let device = page
+            .and_then(|(id, _)| self.get(id))
+            .filter(|s| s.way.is_none());
         let Some((id, on)) = device.map(|s| (s.peripheral.id, s.state == InputState::On)) else {
             self.open = None;
             return None;
@@ -302,23 +425,36 @@ impl InputHub {
             other => other.insert(Open {
                 id,
                 on: false,
-                reading: None,
-                asked: None,
+                settings: Reads::default(),
+                keys: Reads::default(),
             }),
         };
         let back = on && !open.on;
         open.on = on;
-        if !on || open.reading.is_some() || self.asked.contains_key(&id) {
+        if back {
+            (open.settings.asked, open.keys.asked) = (None, None);
+        }
+        if !on || self.asked.contains_key(&id) {
             return None;
         }
-        let since = open.asked.map(|at| now.saturating_duration_since(at));
-        match since.and_then(|gone| READ_AGAIN.checked_sub(gone)) {
-            Some(left) if !back && !left.is_zero() => Some(left),
-            Some(_) | None => {
-                open.asked = Some(now);
-                open.reading = Some(service.read(id));
-                None
-            }
+        // One at a time: a conversation about keys can take some seconds.
+        if open.settings.waits.is_some() || open.keys.waits.is_some() {
+            return None;
+        }
+        let on_keys = part == Some(Part::Keys);
+        let (settings, keys) = (open.settings.left(now), open.keys.left(now));
+        if !on_keys && settings.is_none() {
+            open.settings.asked = Some(now);
+            open.settings.waits = Some(service.read(id));
+            None
+        } else if keys.is_none() && (on_keys || open.keys.asked.is_none()) {
+            open.keys.asked = Some(now);
+            open.keys.waits = Some(service.read_keys(id));
+            None
+        } else if on_keys {
+            keys
+        } else {
+            settings
         }
     }
 
@@ -333,6 +469,11 @@ impl InputHub {
                 .iter()
                 .filter_map(|s| s.settings.as_ref())
                 .any(|s| s.values.values().any(pending))
+            || self
+                .list
+                .iter()
+                .filter_map(|s| s.keys.as_ref())
+                .any(|k| matches!(k.change, Some(KeyWrite::Pending { .. })))
     }
 
     /// Takes in what happened since the last call; whether there is anything new to draw.
@@ -353,15 +494,27 @@ impl InputHub {
             .collect();
         let mut changed = !answered.is_empty();
         for (id, answer) in answered {
-            if let Some((setting, _)) = self.asked.remove(&id) {
-                self.ended.insert(id, (setting, answer));
+            if let Some((change, _)) = self.asked.remove(&id) {
+                // What the keys do now is not known then: they are read again.
+                if matches!(change, Change::Keys(_))
+                    && answer != Ok(WriteOutcome::Confirmed)
+                    && let Some(open) = self.open.as_mut().filter(|o| o.id == id)
+                {
+                    open.keys.asked = None;
+                }
+                self.ended.insert(id, (change, answer));
             }
         }
-        if let Some(open) = &mut self.open
-            && let Some(answer) = open.reading.as_ref().and_then(|answer| answer())
-        {
-            open.reading = None;
-            changed |= self.read.insert(open.id, answer.clone()) != Some(answer);
+        if let Some(open) = &mut self.open {
+            for (reads, ends) in [
+                (&mut open.settings, &mut self.read),
+                (&mut open.keys, &mut self.keys_read),
+            ] {
+                if let Some(answer) = reads.waits.as_ref().and_then(|answer| answer()) {
+                    reads.waits = None;
+                    changed |= ends.insert(open.id, answer.clone()) != Some(answer);
+                }
+            }
         }
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
@@ -380,6 +533,10 @@ impl InputHub {
                 .any(|s| s.peripheral.id == *id && s.state == InputState::On)
         };
         self.ended.retain(|id, _| on(id));
+        if self.putting_back.is_some() && self.put_back_dialog().is_none() {
+            self.putting_back = None;
+            changed = true;
+        }
         changed
     }
 }

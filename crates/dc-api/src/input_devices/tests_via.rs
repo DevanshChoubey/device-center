@@ -155,6 +155,12 @@ fn a_key_in_an_upper_layer_is_changed_after_the_whole_map_was_kept() {
     assert_eq!(keys.offers[11].name, "Layer 3, row 1, column 2: B");
     let does = keys.map.value().unwrap().action(position);
     assert_eq!((does, keys.has_backup), (Some(KeyAction::Off), true));
+    // And what it did before: the same as in the layer below.
+    let before = KeyBinding {
+        position,
+        action: KeyAction::Other(OtherAction::LayerBelow),
+    };
+    assert_eq!(keys.changed, [before]);
     let folder = r.dir.path().join("key-backups");
     let file = folder.join(format!("{}-0.json", r.id));
     let copy: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();

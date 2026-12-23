@@ -1,13 +1,14 @@
 //! The main bar over the content's top edge: the back pill and the page's title
 //! (design/mock/index.html:845-853, and `devBar` on a device page).
 
+use dc_core::DeviceId;
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
 use super::shell::{device, float_panel};
 use crate::core::AppCore;
 use crate::paint::glass::GlassSpec;
 use crate::paint::svg::{Icon, Svgs};
-use crate::route::Route;
+use crate::route::{InputSub, Route};
 use crate::theme::size::{
     BACK_GAP, BACK_HEIGHT, BACK_ICON, BACK_PAD_LEFT, CAPSULE_BORDER_WIDTH, CAPSULE_PAD_X,
     MAIN_BAR_GAP,
@@ -15,6 +16,7 @@ use crate::theme::size::{
 use crate::theme::text::{BACK, MAIN_TITLE};
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
+use crate::view::input;
 use crate::view::labels::sub_title;
 use crate::widgets::{focus, galley, galley_ellipsized, paint_icon, square};
 
@@ -31,6 +33,12 @@ pub(super) enum Bar {
         to: Route,
         name: String,
         title: Option<String>,
+    },
+    /// A page about the keys of a mouse or keyboard: Home and the device, then the title.
+    Input {
+        id: DeviceId,
+        name: String,
+        title: String,
     },
 }
 
@@ -54,10 +62,22 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
                 .or_else(|| core.headsets.get(id).map(crate::view::headset::name))
                 .or_else(|| {
                     let input = core.input_devices.get(id);
-                    input.map(|s| crate::view::input::name(s))
+                    input.map(|s| input::name(s))
                 });
             name.map_or(Bar::Empty, |name| to_home(core.scrolled().then_some(name)))
         }
+        Route::Input(id, page) => core.input_devices.get(id).map_or(Bar::Empty, |s| {
+            let title = match page {
+                InputSub::Depth => "Key depth",
+                InputSub::Keys if input::part(s) == "button" => "Buttons",
+                InputSub::Keys => "Keys",
+            };
+            Bar::Input {
+                id,
+                name: input::name(s),
+                title: title.to_owned(),
+            }
+        }),
         Route::Sub(id, page) => device(core, id).map_or(Bar::Empty, |d| Bar::Back {
             to: Route::Device(id),
             name: display_name(d),
@@ -93,6 +113,24 @@ pub(super) fn main_bar(
                 title_capsule(ui, pos2(x, centre), title, title_max, pal);
             }
             clicked.then_some(*to)
+        }
+        Bar::Input { id, name, title } => {
+            // Home and the title are whole; a long device name takes what they leave.
+            let home = back_width(ui, HOME);
+            let title_max = title_width(ui, title);
+            let room = rect.width() - home - title_max - 2.0 * MAIN_BAR_GAP;
+            let mut x = rect.left();
+            let (width, to_home) = back_capsule(ui, pos2(x, centre), HOME, home, svgs, pal);
+            x += width + MAIN_BAR_GAP;
+            let device_max = back_width(ui, name).min(room.max(BACK_CHROME));
+            let (width, up) = back_capsule(ui, pos2(x, centre), name, device_max, svgs, pal);
+            x += width + MAIN_BAR_GAP;
+            title_capsule(ui, pos2(x, centre), title, title_max, pal);
+            if to_home {
+                Some(Route::Home)
+            } else {
+                up.then_some(Route::Device(*id))
+            }
         }
     }
 }

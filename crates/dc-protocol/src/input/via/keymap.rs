@@ -187,6 +187,20 @@ pub(in crate::input) fn position(layout: Layout, key: &RawKey) -> KeyPosition {
     Shape::of(layout).map_or(key.position.into(), |shape| shape.position(key))
 }
 
+/// What these keys do, in every layer.
+pub(in crate::input) fn changed(layout: Layout, keys: &[RawKey]) -> Vec<KeyBinding> {
+    let version = Shape::of(layout).map_or(0, |s| s.version);
+    let action = |block| {
+        let unknown = KeyAction::Other(OtherAction::Unknown);
+        code(block).map_or(unknown, |c| decode(c, version))
+    };
+    let binding = |k: &RawKey| KeyBinding {
+        position: position(layout, k),
+        action: action(k.block),
+    };
+    keys.iter().map(binding).collect()
+}
+
 /// How to get from `current` to `backup`.
 pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKey]) -> RestorePlan {
     let (writes, left): (Vec<_>, Vec<_>) = differing(backup, current)

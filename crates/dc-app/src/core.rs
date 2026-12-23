@@ -22,7 +22,7 @@ use crate::desktop::menu::{self, Click, Facts};
 use crate::finds::Finds;
 use crate::forgets::Forgets;
 use crate::headsets::HeadsetHub;
-use crate::input_devices::InputHub;
+use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
@@ -419,14 +419,15 @@ impl AppCore {
 
     /// Has the settings of the mouse or keyboard read whose page is on screen; when they are due again.
     fn show_input(&mut self) -> Option<Duration> {
+        let seen = self.window == OnScreen::Shown && self.closing.is_none();
         let shown = match self.route {
-            Route::Device(id) if self.window == OnScreen::Shown && self.closing.is_none() => {
-                Some(id)
-            }
+            Route::Device(id) if seen => Some((id, Part::Settings)),
+            Route::Input(id, _) if seen => Some((id, Part::Keys)),
             Route::Device(_)
             | Route::Home
             | Route::Batteries
             | Route::Sub(..)
+            | Route::Input(..)
             | Route::Settings
             | Route::AddDevice => None,
         };
@@ -705,6 +706,7 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Microphone) => id,
             Route::Sub(_, _)
+            | Route::Input(_, _)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -729,6 +731,7 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Connection) => id,
             Route::Sub(_, _)
+            | Route::Input(_, _)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -753,6 +756,7 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::SoundCorrection) => id,
             Route::Sub(_, _)
+            | Route::Input(_, _)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -1021,6 +1025,7 @@ impl AppCore {
     pub(crate) fn cancel_dialog(&mut self) {
         self.forget_dialog = None;
         self.finds.cancel();
+        self.input_devices.keep_changes();
     }
 
     /// Closes the Forget dialog if the device it is for has left the list. Nothing is sent.

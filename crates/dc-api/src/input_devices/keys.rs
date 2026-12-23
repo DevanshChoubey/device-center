@@ -15,8 +15,8 @@ use dc_transport::input::HidError;
 use super::backups::{Backups, Failure, Kept};
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER};
 use super::{
-    DepthChange, DepthLimits, InputDevices, InputSnapshot, KeyChange, KeyDepth, KeyMap, KeyOffer,
-    KeyPosition, Known, Order, Shared, Worker, exchange,
+    DepthChange, DepthLimits, InputDevices, InputSnapshot, KeyBinding, KeyChange, KeyDepth, KeyMap,
+    KeyOffer, KeyPosition, Known, Order, Shared, Worker, exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -77,6 +77,8 @@ pub struct InputKeys {
     pub older: Vec<OlderCopy>,
     /// Whether there is a copy of this profile to go back to: one is kept before the first change.
     pub has_backup: bool,
+    /// The keys that do something else than in that copy, each with what it did then. Empty without a copy.
+    pub changed: Vec<KeyBinding>,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -260,7 +262,7 @@ impl InputSnapshot {
     fn take_keys(
         &mut self,
         reading: &KeyReading,
-        has_backup: bool,
+        backup: Option<&keys::KeyBackup>,
         older: Vec<OlderCopy>,
         now: Timestamp,
     ) {
@@ -287,7 +289,9 @@ impl InputSnapshot {
             depths,
             limits: reading.limits,
             older,
-            has_backup,
+            has_backup: backup.is_some(),
+            changed: backup
+                .map_or_else(Vec::new, |b| keys::changed(b, reading).unwrap_or_default()),
             change,
         });
     }
@@ -501,12 +505,13 @@ impl Desk<'_> {
         if let Some(snapshot) = known.snapshots.get_mut(&slot) {
             let id = snapshot.peripheral.id;
             let kept = backups.map(|b| b.load(id, profile));
-            let has_backup = matches!(kept, Some(Ok(Some(_))));
-            let older = match (kept, backups) {
+            let older = match (&kept, backups) {
                 (Some(Ok(None)), Some(backups)) => older(reading, backups, id),
                 (_, Some(_) | None) => Vec::new(),
             };
-            snapshot.take_keys(reading, has_backup, older, self.clock.now());
+            let kept = kept.and_then(|k| k.ok().flatten());
+            let backup = kept.as_ref().map(|k| &k.backup);
+            snapshot.take_keys(reading, backup, older, self.clock.now());
         }
         let at = Instant::now();
         known.keys_read.insert(slot, KeysRead { profile, at });

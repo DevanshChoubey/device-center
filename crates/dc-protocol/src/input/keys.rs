@@ -15,7 +15,7 @@
 //! Nothing here does I/O. Which models, and from which sources: `docs/research/input/remapping.md`.
 
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
+    DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -470,6 +470,36 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             return Err(NotChanged::Model);
         }
     })
+}
+
+/// The keys that hold something else than in `backup`, each with what it did then. Only of the normal layer, unless
+/// the others are offered, too. They are compared byte for byte: two functions this program does not know are not taken for the same.
+///
+/// # Errors
+/// [`NotChanged::OtherDevice`] or [`NotChanged::OtherProfile`] when the two are not of the same map.
+pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBinding>, NotChanged> {
+    if Some(backup.layout) != current.layout {
+        return Err(NotChanged::OtherDevice);
+    }
+    if backup.profile != current.map.profile {
+        return Err(NotChanged::OtherProfile);
+    }
+    let changed = buttons::differing(&backup.keys, &current.raw);
+    let did = match family(backup.layout) {
+        Family::Via => return Ok(via::changed(backup.layout, &changed)),
+        Family::Razer => buttons::decode,
+        Family::RongYuan => keymap::action,
+        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+            return Err(NotChanged::Model);
+        }
+    };
+    let normal = changed.iter().filter(|k| k.layer == 0);
+    Ok(normal
+        .map(|k| KeyBinding {
+            position: k.position.into(),
+            action: did(k.block),
+        })
+        .collect())
 }
 
 /// Writes back every place that differs from `backup`, then compares the whole map. It can be run again when it

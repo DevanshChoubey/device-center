@@ -207,7 +207,7 @@ fn encode(change: KeyChange) -> Option<Block> {
 }
 
 /// What the bytes mean.
-fn decode(block: Block) -> KeyAction {
+pub(in crate::input) fn decode(block: Block) -> KeyAction {
     let unknown = KeyAction::Other(OtherAction::Unknown);
     match block {
         [0, 0, 0, 0, 0, 0, 0] => KeyAction::Off,
