@@ -418,6 +418,10 @@ impl eframe::App for Window<'_> {
             .set_window_shown(self.visibility == Visibility::Shown);
         let outcome = self.core.tick();
         self.window_asks(ctx);
+        // A second start: a hidden window takes no focus (Windows, macOS), so it is shown first.
+        if !self.closing && self.visibility != Visibility::Shown && self.front.waiting() {
+            self.bring_up(ctx);
+        }
         if self.close_mode == CloseMode::Hide {
             self.keep_hidden_or_show(ctx);
         }

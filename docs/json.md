@@ -116,7 +116,7 @@ as `MonsGeek or Akko keyboard`.
 
 A device that is plugged in by its cable and whose receiver is plugged in too is listed once, by the one that reaches it.
 
-A device is asked every 5 minutes, or every minute while it is asleep.
+A device is asked every 5 minutes, or every minute while it is asleep or gives no answer.
 
 The system's own list may have the same mouse or keyboard. It does not say which USB device an entry is, so an entry is
 taken for it only when both have the same name and kind (the system may also not know the kind), and there is exactly one of

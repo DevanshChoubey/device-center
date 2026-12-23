@@ -948,6 +948,11 @@ impl Rig {
         self.harness.state_mut().set_close_mode(mode, starts_hidden);
     }
 
+    /// The app is started a second time; the answer comes once this window is in front.
+    pub fn start_again(&mut self) -> tokio::sync::oneshot::Receiver<()> {
+        self.harness.state().start_again()
+    }
+
     /// Whether the window is hidden in the tray.
     pub fn is_hidden(&self) -> bool {
         self.harness.state().is_hidden()

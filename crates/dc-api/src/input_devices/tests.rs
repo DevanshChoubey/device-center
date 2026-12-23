@@ -317,3 +317,127 @@ fn two_mice_of_one_model_are_both_listed() {
     settle(&service);
     assert_eq!(beside(&service.snapshots(), Vec::new()).len(), 2);
 }
+
+/// Another look at what is plugged in, which asks only the devices whose time has come.
+fn look(service: &InputDevices) {
+    service.open_devices(true);
+    settle(service);
+}
+
+fn names(service: &InputDevices) -> Vec<String> {
+    let list = beside(&service.snapshots(), Vec::new());
+    list.into_iter().filter_map(|p| p.name).collect()
+}
+
+#[test]
+fn plugging_in_the_cable_asks_the_receiver_again_at_once() {
+    let receiver =
+        format!("device 1532 00ab\n{LEVEL}{AT_85}{CHARGE}{CHARGING}{LEVEL}{ASLEEP}{LEVEL}{ASLEEP}");
+    let cable = format!("device 1532 00aa\n{LEVEL}{AT_85}{CHARGE}{CHARGING}");
+    let bus = RecordedInput::parse(&format!("{receiver}{cable}")).unwrap();
+    bus.unplug(1);
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(names(&service).len(), 1);
+    bus.plug(1);
+    look(&service);
+    assert_eq!(names(&service).len(), 1, "{:?}", service.snapshots());
+}
+
+#[test]
+fn a_cable_hides_one_receiver_only() {
+    let on = format!("device 1532 00aa\n{LEVEL}{AT_85}{CHARGE}{CHARGING}");
+    let away = format!("device 1532 00ab\n{LEVEL}{ASLEEP}{LEVEL}{ASLEEP}");
+    let list = beside(&seen(&format!("{on}{away}{away}"), true), Vec::new());
+    assert_eq!(list.len(), 2, "the second mouse is another one");
+}
+
+#[test]
+fn a_receiver_moved_to_another_port_is_listed_once() {
+    let here = format!("device 1532 00ab\n{LEVEL}{AT_85}{CHARGE}{CHARGING}");
+    let bus = RecordedInput::parse(&format!("{here}{here}")).unwrap();
+    bus.unplug(1);
+    let service = devices(&bus, true);
+    settle(&service);
+    bus.unplug(0);
+    look(&service);
+    assert_eq!(only(&service).state, InputState::Unplugged);
+    bus.plug(1);
+    look(&service);
+    assert_eq!(only(&service).state, InputState::On);
+}
+
+// The level was read; the error came with the second question.
+#[test]
+fn an_error_after_the_level_does_not_lose_it() {
+    let service = devices(
+        &RecordedInput::parse(&format!("device 1532 00ab\n{LEVEL}{AT_85}{CHARGE}")).unwrap(),
+        true,
+    );
+    settle(&service);
+    let mouse = only(&service);
+    assert_eq!(mouse.state, InputState::On);
+    let value = mouse.battery().unwrap().value().unwrap();
+    assert_eq!(value.charge, Charge::Percent(Percent::new(85).unwrap()));
+    assert_eq!(value.charging, None);
+}
+
+// What a receiver carries is not known until it answers, so nothing is made up for good.
+#[test]
+fn a_receiver_that_answers_late_lists_only_what_it_carries() {
+    let silent = format!("{STATUS}{NOTHING}").repeat(3);
+    let only_a_mouse = "in 00 00 32 01 00 01 02 00*57\n";
+    let bus =
+        RecordedInput::parse(&format!("device 38ee 0002\n{silent}{STATUS}{only_a_mouse}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::NoAnswer);
+    service.refresh();
+    settle(&service);
+    assert_eq!(only(&service).peripheral.kind, Kind::Mouse);
+}
+
+// derived-doc: the frames are those of `dc_protocol::input::rongyuan` (docs/input-id-audit.md); 4212 is
+// MonsGeek M1 V5 TMR.
+#[test]
+fn a_keyboard_that_does_not_say_its_model_again_keeps_its_name() {
+    let there = "in 00 32 00 00 01 01 01 00*57\n";
+    let waiting = "in 01 32 00 00 01 01 01 00*57\n";
+    let ask = "out f6 0a 00*5 ff 00*56\nout 8f 00*6 70 00*56\n";
+    let named = format!(
+        "{STATUS}{there}{ask}{STATUS}{waiting}out fc 00*6 03 00*56\nin 8f 74 10 00 00 00*59\n"
+    );
+    let unnamed = format!(
+        "{STATUS}{there}{ask}{}",
+        format!("{STATUS}{there}").repeat(40)
+    );
+    let bus = RecordedInput::parse(&format!("device 38ee 0002\n{named}{unnamed}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(names(&service), ["MonsGeek M1 V5 TMR"]);
+    service.refresh();
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::On);
+    assert_eq!(names(&service), ["MonsGeek M1 V5 TMR"]);
+}
+
+// While the cable is in, the receiver's entry is not shown; it is the same mouse when it comes back.
+#[test]
+fn what_is_not_shown_is_still_known_to_the_alerts() {
+    let cable = format!("device 1532 00aa\n{LEVEL}{AT_85}{CHARGE}{CHARGING}");
+    let away = format!("device 1532 00ab\n{LEVEL}{ASLEEP}{LEVEL}{ASLEEP}");
+    let inputs = seen(&format!("{cable}{away}"), true);
+    let shown = beside(&inputs, Vec::new());
+    assert_eq!(shown.len(), 1);
+    let ids: Vec<DeviceId> = for_alerts(&inputs, shown).iter().map(|p| p.id).collect();
+    assert!(inputs.iter().all(|i| ids.contains(&i.peripheral.id)));
+}
+
+// 00D3 (Basilisk Mobile by cable) is not asked whether it charges: on its cable a low level is no news.
+#[test]
+fn a_cable_that_does_not_say_whether_it_charges_warns_of_nothing() {
+    let inputs = seen(&format!("device 1532 00d3\n{LEVEL}{AT_85}"), true);
+    let shown = beside(&inputs, Vec::new());
+    assert!(shown[0].has_current_value());
+    assert_eq!(for_alerts(&inputs, shown), Vec::new());
+}

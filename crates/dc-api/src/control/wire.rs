@@ -59,7 +59,7 @@ pub(super) enum Update {
     Device(Box<DeviceSnapshot>),
     /// A device that is no longer paired.
     Gone(DeviceId),
-    /// Every device has been sent once, or the first listing failed.
+    /// Every device has been sent once, or the listing failed. Sent again when that changes.
     Listed(std::result::Result<(), ApiError>),
     Answer(u32, std::result::Result<Reply, ApiError>),
 }

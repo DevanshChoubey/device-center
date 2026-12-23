@@ -256,6 +256,8 @@ impl Connection {
         let mut reader = JoinSet::new();
         let (tx, mut requests) = mpsc::channel(1);
         reader.spawn(read_requests(from, tx));
+        // Before the first answer, so no change after it is missed.
+        let mut listings = self.manager.listings();
         let listed = self.manager.listed().answer();
         tokio::pin!(listed);
         let mut is_listed = false;
@@ -273,6 +275,14 @@ impl Connection {
                     }
                     while changes.try_recv().is_ok() {}
                     self.send_changes().await?;
+                }
+                // Bluetooth went on or off.
+                Ok(()) = listings.changed(), if is_listed => {
+                    let now = listings.borrow_and_update().clone();
+                    if let Some(result) = now {
+                        self.send_changes().await?;
+                        self.send(&Update::Listed(result)).await?;
+                    }
                 }
                 request = requests.recv() => match request {
                     Some(request) => self.begin(request?).await?,

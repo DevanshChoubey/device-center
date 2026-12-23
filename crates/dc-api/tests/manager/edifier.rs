@@ -131,3 +131,16 @@ fn why<T>(reading: &Reading<T>) -> Option<&str> {
         Reading::Value { .. } | Reading::Error(_) => None,
     }
 }
+
+// Bluetooth is switched off while the device has no channel: there is no link whose end would say it.
+#[tokio::test(start_paused = true)]
+async fn no_control_channel_is_not_connected_once_bluetooth_is_off() {
+    let scripted = scripted(TransportError::ServiceNotFound);
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    h.first("no channel", no_channel).await;
+    *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterOff);
+    scripted.inject(TransportEvent::Adapter).await;
+    h.at(60_000).await;
+    let link = h.devices()[0].link;
+    assert!(!matches!(link, LinkState::Connected { .. }), "{link:?}");
+}

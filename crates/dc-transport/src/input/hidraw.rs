@@ -101,7 +101,14 @@ impl InputBus for HidrawInput {
             .write(true)
             .custom_flags(i32::try_from(flags.bits()).unwrap_or(0))
             .open(self.dev.join(&interface.node))
-            .map_err(|e| failure(&e))?;
+            .map_err(|e| {
+                // It is plugged in, and this program cannot see its node: a sandbox, such as a Flatpak's.
+                if e.kind() == io::ErrorKind::NotFound && same(self).is_ok() {
+                    HidError::PermissionDenied
+                } else {
+                    failure(&e)
+                }
+            })?;
         // The number may have gone to another device since: what was opened must be the node that sysfs describes,
         // and that must still be the listed device. Nothing was sent yet.
         let opened = file.metadata().map_err(|e| failure(&e))?.rdev();
@@ -178,6 +185,17 @@ mod tests {
             symlink(&hid, class.join("device")).unwrap();
         }
         dir
+    }
+
+    // A Flatpak shows the system's devices and keeps their nodes away.
+    #[test]
+    fn a_device_without_a_node_is_not_one_that_was_unplugged() {
+        let dir = sysfs(&[(0, MOUSE)]);
+        let bus = HidrawInput::at(dir.path(), dir.path().join("nowhere"));
+        let found = bus.interfaces().unwrap();
+        assert_eq!(bus.open(&found[0]).err(), Some(HidError::PermissionDenied));
+        fs::remove_dir_all(dir.path().join("class/hidraw/hidraw0")).unwrap();
+        assert_eq!(bus.open(&found[0]).err(), Some(HidError::Unplugged));
     }
 
     #[test]

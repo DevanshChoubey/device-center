@@ -217,6 +217,7 @@ pub struct Battery {
     asked: u8,
     /// The last status that could be read.
     status: Option<Status>,
+    /// What the keyboard said it is, the family's name for a model that is not listed; `None` when it did not say.
     name: Option<&'static str>,
 }
 
@@ -277,8 +278,8 @@ impl Battery {
     fn found_in(&self, slot: u8, kind: Kind, state: Slot) -> Found {
         let family = family_name(self.model, kind);
         let name = match kind {
-            Kind::Keyboard if state.online => Some(self.name.unwrap_or(family)),
-            // Its own receiver: what it said of its model before stays.
+            Kind::Keyboard if state.online && self.name.is_some() => self.name,
+            // Its own receiver: what it said of its model before stays, else it has the receiver's name.
             Kind::Keyboard if self.model.kind == Kind::Keyboard => None,
             Kind::Keyboard | Kind::Mouse => Some(family),
         };
@@ -326,7 +327,8 @@ impl Conversation for Battery {
         match self.step {
             Step::Levels | Step::Ready | Step::Answer => self.take_status(report),
             Step::Fetch => {
-                self.name = model_id(report).and_then(name_of);
+                let family = family_name(self.model, Kind::Keyboard);
+                self.name = model_id(report).map(|id| name_of(id).unwrap_or(family));
                 self.go_to(Step::Done);
             }
             // Nothing is read in these.

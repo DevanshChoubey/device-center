@@ -458,6 +458,11 @@ impl DeviceManager {
         self.shared.shutdown_signal()
     }
 
+    /// The latest listing's result, followed as it changes; `None` before the first.
+    pub(crate) fn listings(&self) -> tokio::sync::watch::Receiver<Option<Result<(), ApiError>>> {
+        self.shared.listed.subscribe()
+    }
+
     /// Answered `Ok` once the paired devices have been listed for the first time, or with the
     /// error the first listing failed with (the manager keeps running and lists again on the
     /// next OS event). Lets a command-line tool wait before reading [`DeviceManager::devices`].

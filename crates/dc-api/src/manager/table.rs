@@ -137,13 +137,14 @@ fn radio_unavailable(error: &TransportError) -> bool {
 fn adapter_unavailable(shared: &Arc<Shared>, events_open: bool) {
     let now = shared.clock.now();
     for entry in shared.devices().values_mut() {
+        // Told to a supervisor too: one with no link open has nothing else that ends.
+        entry.os_connected.send_replace(false);
         if entry.supervised {
             continue;
         }
         if events_open {
             entry.clear_refusal(now);
         }
-        entry.os_connected.send_replace(false);
         let kind = entry.kind;
         entry.state.send_if_modified(|s| {
             let last_seen = match s.link {

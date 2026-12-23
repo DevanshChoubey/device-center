@@ -431,7 +431,8 @@ impl AppCore {
         }
         let prefs = self.settings.prefs();
         if devices_changed {
-            let others = self.others();
+            let others =
+                dc_api::input_devices::for_alerts(self.input_devices.list(), self.others());
             self.desktop
                 .check_alerts(&self.devices, &others, &self.tz, prefs.alerts);
             changed |= self.desktop.check_ears(&self.devices, prefs.ear, clock);
@@ -626,6 +627,11 @@ impl AppCore {
     pub fn closed_to_tray(&mut self) {
         // G123 (c): going to the tray leaves the page, so a shown address is hidden again.
         self.shown_address = None;
+        self.cancel_record();
+        // It leaves the Add page as a close does: scanning stops, an unconfirmed pairing is cancelled.
+        if self.route == Route::AddDevice {
+            self.go(Route::Home);
+        }
         if !self.settings.prefs().told_background {
             self.desktop.notify(crate::desktop::notice::still_running());
             self.settings.update(|p| p.told_background = true);
@@ -706,7 +712,7 @@ impl AppCore {
             .iter()
             .find(|d| d.id == id)
             .filter(|d| {
-                crate::view::microphone::has_page(d)
+                crate::view::connection::has_codec(d)
                     && matches!(d.link, LinkState::Connected { .. })
             })
             .map(|d| d.id)
@@ -1048,6 +1054,8 @@ impl AppCore {
                 self.add.enter(self.manager.as_ref());
             }
             self.route = route;
+            // Nobody sees a recording of keys on another page, and it would take the next shortcut pressed.
+            self.cancel_record();
             // G123 (c): the address is hidden again once its page is left.
             self.shown_address = None;
             self.scroll_reset = true;
@@ -1663,6 +1671,31 @@ mod tests {
         assert!(core.add.is_active());
         assert_eq!(core.begin_close(), CloseStep::Close);
         assert!(!core.add.is_active(), "the Add flow was not told to leave");
+    }
+
+    #[test]
+    fn closing_to_the_tray_leaves_the_add_page() {
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        core.go(Route::AddDevice);
+        core.closed_to_tray();
+        assert!(!core.add.is_active(), "it still scans with no window");
+        assert_eq!(*core.route(), Route::Home);
+    }
+
+    // A shortcut pressed later must act, not end a recording nobody sees.
+    #[test]
+    fn leaving_settings_stops_recording_keys() {
+        use dc_api::desktop::shortcuts::Action;
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        core.go(Route::Settings);
+        core.record_keys(Action::Mute);
+        assert_eq!(core.recording_keys(), Some(Action::Mute));
+        core.go(Route::Home);
+        assert_eq!(core.recording_keys(), None);
+        core.go(Route::Settings);
+        core.record_keys(Action::Mute);
+        core.closed_to_tray();
+        assert_eq!(core.recording_keys(), None);
     }
 
     // N1 (round 2): a manager that boots during `begin_close` must not re-enter the Add flow.

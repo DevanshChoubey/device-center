@@ -208,6 +208,12 @@ fn unavailable(error: &DesktopError) -> &'static str {
     }
 }
 
+/// Whether the device has the Connection row and page, which show the codec: a Galaxy or Sony v1 device, and a
+/// Sony v2 one.
+pub fn has_codec(device: &DeviceSnapshot) -> bool {
+    crate::view::microphone::has_page(device) || crate::view::brands::sonyv2::has_page(device)
+}
+
 /// The More row's line (mock `codecSub`).
 pub fn row_sub(device: &DeviceSnapshot, state: CodecState<'_>) -> Cow<'static, str> {
     if !matches!(device.link, LinkState::Connected { .. }) {
