@@ -596,7 +596,7 @@ maker and name. An id that is not there gives the family name.
 
 ## Logitech
 
-HID++ 2.0, read only: name, kind and battery. Code: `crates/dc-protocol/src/input/logitech/`. Sources, all read
+HID++ 2.0: name, kind, battery and settings. Code: `crates/dc-protocol/src/input/logitech/`. Sources, all read
 2026-12-23:
 
 - **S** pwr-Solaar/Solaar e7304c4c: `lib/logitech_receiver/base_usb.py`, `base.py`, `descriptors.py`, `hidpp20.py`,
@@ -613,7 +613,7 @@ Nothing was tried on a device by us. No report descriptor was read.
 USB interface 2 (S `base_usb.py`), collection FF00:0001, output reports 0x10 (6 bytes) and 0x11 (19 bytes). If an
 interface has no such collection or reports, the receiver is not found and nothing is sent.
 
-| Id | Receiver | Ids from | The kernel runs it |
+| Id | Receiver | Ids from | `logitech-djreceiver` |
 |---|---|---|---|
 | 046D:C52B, C532 | Unifying | S, K | yes |
 | 046D:C539, C53A, C53F, C541, C545, C547, C54D | Lightspeed | S, K | yes |
@@ -631,21 +631,27 @@ assumed. No source used here saw these USB ids on a real device.
 046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
 Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
 
-### Linux: what the kernel does is left to it
+### Linux: the kernel's part
 
 The kernel's `hid-logitech-hidpp` already gives the batteries of most of these, and the app lists the system's
-entries. So a Logitech interface is neither opened nor listed when (`dc_transport::input`):
+entries. Decided from `sysfs` at run time, not from a kernel version (`dc_transport::input`):
 
-- the driver `logitech-djreceiver` runs it. That driver has the receiver send what is typed as input reports on
-  the same interface (K `hid-logitech-dj.c`, `logi_dj_raw_event`), and they reach `hidraw` (K `hid-core.c`). So
-  the node must not be read, and the udev rule gives no access to it; or
-- a cabled device already has a `power_supply` entry.
+| Device | Opened by us | Battery from |
+|---|---|---|
+| Unifying receiver run by `logitech-djreceiver` | no, and the udev rule gives no access | the system |
+| Lightspeed receiver run by that driver | yes, for names and settings | the system |
+| Cabled device with a `power_supply` entry | yes, for settings | the system |
+| Bolt, and receivers and devices without those drivers | yes | us |
 
-We then ask only Bolt receivers, receivers and cabled devices without that driver, and nothing twice. It is
-decided from `sysfs` at run time, not from a kernel version. Because such a device is never asked, our entry and a
-system entry of the same name are never merged: it can be the same model over Bluetooth.
+A Unifying receiver is left alone because the driver switches it, and only it, to a mode in which what is typed
+arrives as input reports on the interface we would read (K `hid-logitech-dj.c`, `logi_dj_recv_switch_to_dj_mode`
+for `recvr_type_dj`, and `logi_dj_raw_event`; they reach `hidraw`, K `hid-core.c`). So its devices have **no
+settings on Linux**.
 
-One gap: a device that the kernel's driver lists but reads no battery from is not asked by us either.
+Where the system reads the battery we ask no battery, list only devices that said their name, and show one entry
+with the system's battery (`dc_api::input_devices::beside`, by name and kind; if that does not match, both are
+listed). Where we read it, our entry is never merged with a system entry of the same name: it can be the same
+model over Bluetooth. A device the kernel handles but reads no battery from shows none.
 
 ### Commands
 
@@ -667,10 +673,42 @@ The dumps are decoded output, not captured bytes: they show that the device has 
 A level of 0 or above 100 is not known, never shown as 0%. 1000 is tried before 1004, as K does. 1004 charging
 values 2 and 4 say nothing (the sources disagree). A device with levels only shows no level.
 
-**Limit of the guard.** A report carries a feature's index, not its id. The guard therefore checks the shape: only
-functions 0 to 2 with the parameters above, an index of at most 0x3F (so no receiver register command can be
-built), and at the root only the three listed features. That an index belongs to a listed feature is up to the
-conversation, which uses only what the device answered to the lookup.
+**Limit of the guard.** A report carries a feature's index, not its id. So a report to a feature is checked against
+the commands of the feature named beside it (`Frame::logitech`), with their functions and values, and an index of
+at most 0x3F (so no receiver register command can be built). At the root only the listed features are looked up.
+That an index belongs to the named feature is up to the conversation, which uses only what the device answered to
+the lookup.
+
+### Settings
+
+| Setting | Feature | Read | Write | Real device | Code source |
+|---|---|---|---|---|---|
+| Whether onboard profiles are on | 8100 | f2 | never | S dump G502 LS | R |
+| Resolution | 2201 | f1 list, f2 | f3 | S dump G502 LS | R |
+| Report rate | 8060 | f0 list, f1 | f2 | S dump G502 LS | R |
+| Wheel: steps or free | 2110; 2111 | f0; f1 | f1; f2 | S dumps MX Master 3S, MX Anywhere 3 | logiops |
+| Light effect | 8070 | f0, f1, f2, f14 | f3 | S dumps G733, G502 LS | R |
+
+**logiops**: PixlOne/logiops d3a6685e, `src/logid/backend/hidpp20/features/SmartShift.cpp`, GPL-3.0, read
+2026-12-23. The dumps are decoded text: they show the value the device gave, and that S set it.
+
+What a device offers is built from what it says:
+
+- **Resolution:** the sensor's list (first sensor). An uneven list can only be read.
+- **Report rate:** the rates of its mask, 1 to 8 ms.
+- **Onboard profiles on** (or not known): resolution and rate are read only. They are never switched or written.
+- **Wheel:** only the mode byte is written; the other two are 0, "leave as it is". It is the same meaning as
+  `WheelMode`. The speed at which a fast turn frees the wheel is left alone.
+- **Lights:** the main zone and the logo; effects off, static, breathing, spectrum. **S** sends an effect's index
+  in the zone, **R** its id, so an effect is offered only where the two are equal. A light can be changed only on a
+  device without onboard profiles (R writes them into the profile otherwise). The last byte is 0: not stored (S;
+  R writes 1, to flash). Period: the one the device names, else 5 s. No speed is chosen.
+
+**Power cycle.** None of these is known to be kept. S sets resolution, rate and wheel again when a device comes
+back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
+after the device was switched off.
+
+A change is sent once. The value shown is what the device says when asked again.
 
 ### Left out
 
@@ -683,7 +721,12 @@ conversation, which uses only what the device answered to the lookup.
 | Bluetooth devices | Another path; the system lists their batteries |
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
-| Every setting, register write and pairing | Read only; on `NEVER_SENT` |
+| 0x2202 (extended resolution), 0x8061 (extended rate) | One source (S) |
+| 0x8040 brightness, 0x1982 keyboard backlight, 0x1990 | One source (S) |
+| 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
+| 0x2121 fine wheel | Not the meaning of `WheelMode`; the kernel sets it |
+| SmartReel on or off (the "never free" value) | One source (S) |
+| Firmware, reset, change host, key changes, pairing, register writes | Never; on `NEVER_SENT` |
 
 ## SteelSeries
 

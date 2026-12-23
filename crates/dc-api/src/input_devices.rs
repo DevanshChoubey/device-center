@@ -107,6 +107,9 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
 
+/// Said of a battery the system reads.
+pub const SYSTEM_BATTERY: &str = "the system's own list has this battery";
+
 /// Until the service talks with devices about their settings.
 const NO_SETTINGS: ApiError = ApiError::NotSupported {
     reason: "the settings of mice and keyboards are not in this version yet",
@@ -120,8 +123,9 @@ const NO_SETTINGS: ApiError = ApiError::NotSupported {
 ///
 /// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
 ///
-/// A Logitech entry is never paired: the kernel's Logitech devices are not asked at all, so a system entry of
-/// the same name is another device, or another way to it such as Bluetooth.
+/// A Logitech entry whose battery is asked here is never paired: the kernel does not read it, so a system entry of
+/// the same name is another device, or another way to it such as Bluetooth. One whose battery the kernel reads is
+/// listed once, with the system's battery.
 ///
 /// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
@@ -133,6 +137,11 @@ pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peri
     let inputs = once_each(&inputs);
     let mut ours = Vec::new();
     for input in &inputs {
+        if input.battery_from_system {
+            let twin = only_twin(&inputs, input, &others).map(|at| others.remove(at));
+            ours.push(with_system_battery(input, twin));
+            continue;
+        }
         match only_twin(&inputs, input, &others) {
             Some(at) if others.get(at).is_some_and(|o| system_knows_more(input, o)) => continue,
             Some(at) => {
@@ -145,6 +154,24 @@ pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peri
     others.extend(ours);
     others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
     others
+}
+
+/// Ours, with what the system says of its battery. One that is off or gone shows none.
+fn with_system_battery(input: &InputSnapshot, system: Option<Peripheral>) -> Peripheral {
+    let mut shown = input.peripheral.clone();
+    let there = match input.state {
+        InputState::Off | InputState::Unplugged => false,
+        InputState::NotReadYet
+        | InputState::On
+        | InputState::NoAnswer
+        | InputState::NoAccess
+        | InputState::Failed(_) => true,
+    };
+    if let Some(system) = system.filter(|_| there) {
+        shown.link = system.link;
+        shown.batteries = system.batteries;
+    }
+    shown
 }
 
 /// The list `shown` ([`beside`]) for the low-battery warnings.
@@ -303,6 +330,8 @@ pub struct InputSnapshot {
     /// Whether no entry of the system's can be this one: it is asked only when the system's own driver does
     /// not see to it ([`beside`]).
     pub only_ours: bool,
+    /// Whether the system reads this battery: it is not asked here, and [`beside`] puts the system's in.
+    pub battery_from_system: bool,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
 }
@@ -521,6 +550,8 @@ struct Known {
     withdrawn: Vec<DeviceId>,
     /// Its cable or receiver came or went a moment ago, so what it says may change once more.
     settling: bool,
+    /// A driver of the system reads the batteries here.
+    system_battery: bool,
 }
 
 struct Worker {
@@ -603,6 +634,7 @@ impl Worker {
                     stand_in: None,
                     withdrawn: Vec::new(),
                     settling: false,
+                    system_battery: false,
                 });
             }
         }
@@ -642,7 +674,8 @@ impl Worker {
                 known.not_opened(&self.key, &self.clock);
                 known.next = None;
             } else if all || known.next.is_none_or(|next| next <= now) {
-                let heard = ask(&*self.bus, &known.interface, &self.shared.stop);
+                known.system_battery = self.bus.system_has_battery(&known.interface);
+                let heard = ask(&*self.bus, known, &self.shared.stop);
                 let wait = known.take_in(heard, &self.key, &self.clock);
                 let settling = std::mem::take(&mut known.settling);
                 let wait = if settling { wait.min(RESCAN) } else { wait };
@@ -693,9 +726,14 @@ impl Heard {
 }
 
 /// Has the whole conversation with one interface.
-fn ask(bus: &dyn InputBus, interface: &Interface, stop: &AtomicBool) -> Result<Heard, HidError> {
-    let mut link = bus.open(interface)?;
-    let mut talk = input::ask(interface.model);
+fn ask(bus: &dyn InputBus, known: &Known, stop: &AtomicBool) -> Result<Heard, HidError> {
+    let mut link = bus.open(&known.interface)?;
+    let model = known.interface.model;
+    let mut talk = if known.system_battery {
+        input::ask_without_battery(model)
+    } else {
+        input::ask(model)
+    };
     let failed = |talk: &dyn Conversation, error: HidError| match error {
         // One transfer failed: what was read before it stands.
         HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
@@ -773,7 +811,9 @@ impl Known {
                 },
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
-                only_ours: interface.model.family == input::Family::Logitech,
+                only_ours: interface.model.family == input::Family::Logitech
+                    && !self.system_battery,
+                battery_from_system: self.system_battery,
                 settings: None,
             }
         })
@@ -815,7 +855,8 @@ impl Known {
 
     /// Lists the interface itself while nothing was heard of what it carries.
     fn stand_for(&mut self, kind: input::Kind, key: &[u8; 32]) {
-        if self.snapshots.is_empty() {
+        // Where the system reads the batteries, only a device that said its name is listed beside them.
+        if self.snapshots.is_empty() && !self.system_battery {
             self.slot(0, kind, key);
             self.stand_in = Some(0);
         }
@@ -898,6 +939,10 @@ impl Known {
             }
         }
         for device in found {
+            let unknown = !self.snapshots.contains_key(&device.slot);
+            if self.system_battery && unknown && device.name.is_none() {
+                continue;
+            }
             let snapshot = self.slot(device.slot, device.kind, key);
             // The stand-in for the receiver may have been of the other kind. A device that did not say keeps
             // what it said before.
@@ -964,6 +1009,12 @@ impl InputSnapshot {
         self.state = InputState::On;
         if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
             self.peripheral.link = LinkState::Connected { since: now };
+        }
+        if self.battery_from_system {
+            self.set_battery(Reading::Unsupported {
+                reason: SYSTEM_BATTERY.to_owned(),
+            });
+            return;
         }
         self.set_battery(match device.percent {
             None => no_battery.map_or(Reading::Error(ReadError::NotReported), |reason| {
