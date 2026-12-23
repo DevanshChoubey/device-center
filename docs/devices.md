@@ -740,6 +740,8 @@ by cable. It reads the battery only and changes nothing on the device. What you 
 - **Linux only** for now. Windows and macOS do not read them this way.
 - **Not tested by us** on a real device. The audit file says, for each id, whether someone else saw it work.
 - This is about USB. A mouse or keyboard paired over Bluetooth is not read this way.
+- Tried by the owner on 2026-12-23 (a test build of 0.1.20, Ubuntu 26.10): the Razer Basilisk V3 Pro by its receiver
+  (1532:00AB) shows its battery level on the Batteries page. By its cable it was not tried. No other model was.
 
 ### When access is denied
 
