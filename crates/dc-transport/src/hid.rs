@@ -2,8 +2,8 @@
 //!
 //! A [`HidBus`] lists only the dongles in `dc_protocol::headsets::models`, and only their one listed
 //! interface. A [`HidLink`] writes nothing but a [`Frame`], which only the headset guard can make
-//! (rule H1). On Linux the bus is `Hidraw`; there is none on Windows and macOS yet. Tests replay
-//! [`RecordedHid`].
+//! (rule H1). On Linux the bus is `Hidraw`, on Windows `WindowsHid`; there is
+//! none on macOS yet. Tests replay [`RecordedHid`].
 
 use std::fmt;
 use std::time::Duration;
@@ -16,10 +16,14 @@ use thiserror::Error;
 #[cfg(target_os = "linux")]
 pub(crate) mod hidraw;
 mod recorded;
+#[cfg(any(windows, test))]
+mod windows;
 
 #[cfg(target_os = "linux")]
 pub use hidraw::Hidraw;
 pub use recorded::{RecordedHid, RecordingError};
+#[cfg(windows)]
+pub use windows::WindowsHid;
 
 /// Why a dongle could not be listed, opened or used.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -38,7 +42,7 @@ pub enum HidError {
     #[error("the system could not reach the headset's dongle: {0}")]
     Os(String),
     /// There is no way to reach a dongle on this system yet.
-    #[error("headsets with a USB dongle are only supported on Linux for now")]
+    #[error("headsets with a USB dongle are only supported on Linux and Windows for now")]
     NotOnThisPlatform,
 }
 
@@ -60,11 +64,13 @@ pub struct Dongle {
 
 impl fmt::Debug for Dongle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Without the identity (rule D7).
-        f.debug_struct("Dongle")
-            .field("model", &self.model.name)
-            .field("node", &self.node)
-            .finish_non_exhaustive()
+        // Without the identity (rule D7). On Windows the node is one, too: its path is made for this very dongle.
+        let mut out = f.debug_struct("Dongle");
+        out.field("model", &self.model.name);
+        if cfg!(not(windows)) {
+            out.field("node", &self.node);
+        }
+        out.finish_non_exhaustive()
     }
 }
 
@@ -127,13 +133,17 @@ pub trait HidLink: Send {
 /// The dongles of this computer.
 ///
 /// # Errors
-/// [`HidError::NotOnThisPlatform`] on Windows and macOS.
+/// [`HidError::NotOnThisPlatform`] on macOS.
 pub fn system_hid() -> Result<Box<dyn HidBus>, HidError> {
     #[cfg(target_os = "linux")]
     {
         Ok(Box::new(Hidraw::system()))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        Ok(Box::new(WindowsHid))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         Err(HidError::NotOnThisPlatform)
     }

@@ -294,13 +294,13 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite Active 75t, Elite 7 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; case battery, firmware, noise control and equalizer shown in the app (G146) and `dcx`, none changed |
 | Headphones/Earbuds | Jabra | the other 29 models ([jabra-id-audit.md](jabra-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
-| Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 Gen 2 | 🟡 | — | — | | | not tested on hardware by us; Linux only; battery, balance, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X, Arctis 7+ | 🟡 | — | — | | | not tested on hardware by us; Linux only; battery and balance ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | Logitech | G733, G933 | 🟡 | — | — | | | not tested on hardware by us; Linux only; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | Logitech | G935, G535, PRO X Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only; battery in words and sidetone ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | Corsair | Void Elite Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only; battery ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | HyperX | Cloud II Wireless (HP) | 🟡 | — | — | | | not tested on hardware by us; Linux only; battery and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | HyperX | Cloud III S Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only; battery and sidetone on or off ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 Gen 2 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, balance, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X, Arctis 7+ | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and balance ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | Logitech | G733, G933 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | Logitech | G935, G535, PRO X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words and sidetone ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | Corsair | Void Elite Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | HyperX | Cloud II Wireless (HP) | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | HyperX | Cloud III S Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only (Windows: its usage page is not one of the maker's own, so it is not opened); battery and sidetone on or off ([headset-id-audit.md](headset-id-audit.md)) |
 | Headphones | JBL | Live 770NC | 🟡 | — | — | | | not tested on hardware by us; noise control, equalizer preset, spatial sound and low-volume equalizer in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise control in the app (G143) and `dcx`, but its settings may not appear on Linux, because the earbuds may refuse the system's connection; then, and on Windows and macOS, read over Fast Pair only |
@@ -737,13 +737,21 @@ by cable. It reads the battery only and changes nothing on the device. What you 
 - **Which ones:** only the USB ids in [input-id-audit.md](input-id-audit.md). Today those are wireless
   Razer mice and keyboards, by receiver and by cable, and receivers of MonsGeek, Akko and related keyboards. These
   keyboards have no known way to give their battery by cable. A device that is not listed is not opened.
-- **Linux only** for now. Windows and macOS do not read them this way.
+- **Linux and Windows** for now. macOS does not read them this way. **Windows is not tested**: nobody has run it
+  with a real device yet.
 - **Not tested by us** on a real device, but for the one below. The audit file says, for each id, whether someone else saw it work.
 - This is about USB. A mouse or keyboard paired over Bluetooth is not read this way.
 - Tried by the owner on 2026-12-23 (a test build of 0.1.20, Ubuntu 26.10): the Razer Basilisk V3 Pro by its receiver
   (1532:00AB) shows its battery level on the Batteries page. By its cable it was not tried. No other model was.
 
-### When access is denied
+### On Windows
+
+Nothing has to be installed. Windows keeps mice and keyboards for itself; Device Center opens them without the right to
+read or write, which leaves only the settings reports the battery is asked by. If Windows still says no, another
+program, such as the maker's own, may keep the device for itself: close it, then plug the device or its receiver in
+again. A device that Windows does not let Device Center look at at all is not listed.
+
+### When access is denied on Linux
 
 Linux lets only the administrator open these devices, unless a udev rule says otherwise. The rule file
 `60-device-center-input.rules` gives the person logged in at the computer access to the listed USB ids, and of

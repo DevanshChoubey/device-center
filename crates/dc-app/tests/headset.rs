@@ -478,8 +478,19 @@ fn every_scene_says_what_the_mock_says() {
 // The banners of the scenes, sentence by sentence.
 #[test]
 fn a_headset_that_cannot_be_read_says_why_and_what_to_do() {
-    let rule =
-        "install the rule file that comes with Device Center, 60-device-center-headsets.rules.";
+    let (denied, rule) = if cfg!(windows) {
+        (
+            "Windows does not let Device Center open this headset's dongle. Unplug the dongle and \
+             plug it in again.",
+            "close the maker's own program: it may keep the dongle for itself.",
+        )
+    } else {
+        (
+            "Linux does not let Device Center open this headset's dongle. Unplug the dongle and \
+             plug it in again.",
+            "install the rule file that comes with Device Center, 60-device-center-headsets.rules.",
+        )
+    };
     for (name, sentences) in [
         (
             "headset-off",
@@ -517,14 +528,7 @@ fn a_headset_that_cannot_be_read_says_why_and_what_to_do() {
                 "Plug it in again.",
             ],
         ),
-        (
-            "headset-noaccess",
-            [
-                "Linux does not let Device Center open this headset's dongle. Unplug the dongle and \
-                 plug it in again.",
-                rule,
-            ],
-        ),
+        ("headset-noaccess", [denied, rule]),
         (
             "headset-noaccess-battery",
             [rule, "The battery above is Linux's own reading."],

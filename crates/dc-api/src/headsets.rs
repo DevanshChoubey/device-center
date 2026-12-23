@@ -3,7 +3,7 @@
 //!
 //! [`Headsets`] runs one background thread that finds the dongles, reads each headset from time to
 //! time and makes the changes asked for. A dongle is open only while it is being read or changed. A
-//! change counts only when the headset's own answer says so (rule A5). Linux only for now:
+//! change counts only when the headset's own answer says so (rule A5). On Linux and Windows for now:
 //! elsewhere [`Headsets::start`] says that it is not supported.
 //!
 //! Which models, and what each can do: `docs/headset-id-audit.md`.
@@ -27,6 +27,12 @@ mod session;
 pub use service::Headsets;
 
 /// What to do when the system does not let this user open a dongle.
+#[cfg(windows)]
+pub const NO_ACCESS: &str = "Windows does not let Device Center open this headset's dongle. Unplug \
+                             the dongle and plug it in again. If that does not help, close the \
+                             maker's own program: it may keep the dongle for itself";
+/// What to do when the system does not let this user open a dongle.
+#[cfg(not(windows))]
 pub const NO_ACCESS: &str = "Linux does not let Device Center open this headset's dongle. Unplug \
                              the dongle and plug it in again. If that does not help, install the \
                              rule file that comes with Device Center, \
