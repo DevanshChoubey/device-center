@@ -534,7 +534,7 @@ For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` i
 | 05, a change | not sent | profile | F (real), K (real) |
 | 06, a change | debounce | not sent | D (real), O (real) |
 | 07, a change | main light | the same | F (real), K (real) |
-| 09, a change | options | not sent: it overwrites the keys there | D (real), M (real) |
+| 09, a change | options | not sent: it overwrites the keys there | D (real), F (firmware) |
 | 11, a change | sleep timers | not sent | O (real), M |
 
 The status reply, without the report number: answer waiting, keyboard %, mouse %, keyboard offline, mouse
@@ -565,12 +565,12 @@ same moment can lose its answer.
 **Which command set.** One byte means different things in the two sets: 01 and 02 reset one of them, 11 is sleep in one and
 debounce in the other. A model is asked its settings only when its set is certain:
 
-- 127 models of the new set and 34 of the old: F names the set, and the chip in the maker's board name in M says the same
+- 130 models of the new set and 34 of the old: F names the set, and the chip in the maker's board name in M says the same
   (`rongyuan/boards.rs`).
-- 49 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
+- 55 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
   ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
 
-47 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+44 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
 The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
 
 **What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
@@ -584,6 +584,12 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 | 983 MonsGeek M1W | 4 | - | - | - | kaskabayev/monsgeek-m1w-switch 5921bc42, `README.md` |
 | 1778 Akko MOD007B ISO HE | - | - | yes | - | Diddlik/hallforge 96198ba4, `docs/` |
 | 1168 Attack Shark K86 | - | static, breathing, wave, colour | yes | - | mehmetnadir/keyboard-studio 0c940d7f, `.claude/docs/feature-parity.md` |
+| 3451 Attack Shark X85 PRO | - | five effects, speed, colour | yes | yes | rouri404/dorsal 237f5c9, `docs/protocol.md` |
+| 2865 YUNZII RT75 PRO | 4 | five effects, speed, colour | yes | yes | umarhamzy/rt75-studio 657f7dc, `CLAUDE.md` |
+| 3518 EPOMAKER HE75 V2 | - | five effects, speed, colour | yes | - | masternazz/he75-toolkit a057e15, `README.md` |
+| 1882 YUNZII B75 PRO | - | four effects, speed, colour | yes | - | hotross/yunzii-led 7c7c060, `README.md` |
+| 3461 Attack Shark X820 Ultra | 2 | - | yes | - | kaiizu/openkey 251ddea, `docs/PROTOCOL.md` |
+| 3804 Womier SK75 TMR | 4 | - | - | - | SqrtMz/sk75-tmr-driver 14d92c2, `PROTOCOL.md` |
 | 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
 | 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
 | 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
@@ -593,9 +599,11 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 A dash is read only. F without a line is `devices.extra.json`, `_evidence` of that id. F changed the X86 through its receiver; we
 do it by cable only. Every other model is read only. 1478 VGN A75 is left out because its light did not come back.
 
-Debounce (0 to 10) can be changed on 2307, 4211 and 4212, the swap of W A S D and the arrows on 2949 (M), 4211 and 4212.
+Debounce (0 to 10) can be changed on 2307, 3451, 4211 and 4212, the swap of W A S D and the arrows on 2949 (M), 4211 and 4212.
 
 **4211 and 4212.** D switched profiles and light effects on a real 4211, and changed debounce and options and read them back.
+Its commit does not say which option; what each byte means it read in the firmware. Its transport is adapted from M, so the two are one
+source for a command; F is the second one for 09.
 It did not try the sleep timers: it read in the firmware of the 4211 what the command does, and O changed them on a 2307, which has the
 same module in the maker's app (F, `led-flags.vendor.json`). 4212 is the same entry as 4211 in F and M but for the key layout and one
 letter of the board name; nobody we know of changed one. No colour can be chosen: D says 7 is one fixed colour, F says 8.
@@ -604,7 +612,7 @@ letter of the board name; nobody we know of changed one. No colour can be chosen
   plugged in (TheReaperJay/monsgeek-linux-firmware-driver b75d3406, `.planning/PROJECT.md` line 39).
 - **Profiles.** No command says how many there are. For 4211 F lists two; D read four from the keyboard and from its memory.
 - **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
-  someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86 alone. A light that was switched off with a key can still report its effect.
+  someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86, the K86 and the B75 PRO. A light that was switched off with a key can still report its effect.
 - **Sleep, old set.** It is set with 12, which overwrites stored pictures on the new set. 12 stays refused for all.
 - **Debounce.** M takes up to 50; D, F and G end at 10, and so do we.
 - **Report rate.** The FUN60 Ultra stores it and does not use it (O), so it is not shown for it and its sisters. Elsewhere it is

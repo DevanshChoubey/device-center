@@ -6,7 +6,9 @@
 //! the same. 4010 has another chip name; its owner's answers to sharkfin show the newer set
 //! (`devices.extra.json`). So do those of a 3013 (`GhadiSaab/akko-air01-linux` e70559dc, `docs/PROTOCOL.md` lines 1 to
 //! 12), and those of a 983 the older one (`kaskabayev/monsgeek-m1w-switch` 5921bc42, `README.md` lines 16 and 45 to
-//! 56). Both lists come from the maker, so the dialog also has the keyboard prove its set
+//! 56), and those of a 2730 (`Prog-Vinsu/k86-screen-config` 2df93f4, `README.md` line 56), a 3451
+//! (`rouri404/dorsal` 237f5c9, `docs/protocol.md`) and a 3461 (`kaiizu/openkey` 251ddea, `docs/PROTOCOL.md`) the newer
+//! one. Both lists come from the maker, so the dialog also has the keyboard prove its set
 //! before it uses it.
 
 use dc_core::input::LightEffect;
@@ -75,23 +77,23 @@ static NEW: &[(u32, bool)] = &[
     (2381, false), (2387, true), (2453, true), (2464, false), (2472, false), (2536, true),
     (2552, false), (2581, true), (2585, true), (2600, false), (2601, true), (2619, true),
     (2633, true), (2648, false), (2650, true), (2660, true), (2679, true), (2721, true),
-    (2743, true), (2755, false), (2769, true), (2782, false), (2785, true), (2792, true),
-    (2793, true), (2798, true), (2811, true), (2819, true), (2833, true), (2839, true),
-    (2844, false), (2845, true), (2852, true), (2871, true), (2874, true), (2881, true),
-    (2885, true), (2901, true), (2902, false), (2903, true), (2924, false), (2935, true),
-    (2938, true), (2942, false), (2949, true), (2968, true), (2978, true), (2982, false),
-    (3013, true), (3052, false), (3086, false), (3091, true), (3099, false), (3105, true),
-    (3113, false), (3123, false), (3162, true), (3163, true), (3187, false), (3200, false),
-    (3221, true), (3269, true), (3270, false), (3273, true), (3275, true), (3299, true),
-    (3300, true), (3321, false), (3322, false), (3334, false), (3341, true), (3357, true),
-    (3359, true), (3378, false), (3401, true), (3402, false), (3424, true), (3429, false),
-    (3460, true), (3463, false), (3640, true), (3643, true), (3650, false), (3722, true),
-    (3773, true), (3779, true), (3782, true), (3785, true), (3791, true), (3800, true),
-    (3813, true), (3815, true), (3820, false), (3827, true), (3842, true), (3853, true),
-    (3869, true), (3900, true), (3906, true), (3951, false), (3956, true), (3964, true),
-    (4010, true), (4031, true), (4049, false), (4060, false), (4088, false), (4158, true),
-    (4176, true), (4177, true), (4208, true), (4211, true), (4212, true), (4341, false),
-    (4372, false),
+    (2730, true), (2743, true), (2755, false), (2769, true), (2782, false), (2785, true),
+    (2792, true), (2793, true), (2798, true), (2811, true), (2819, true), (2833, true),
+    (2839, true), (2844, false), (2845, true), (2852, true), (2871, true), (2874, true),
+    (2881, true), (2885, true), (2901, true), (2902, false), (2903, true), (2924, false),
+    (2935, true), (2938, true), (2942, false), (2949, true), (2968, true), (2978, true),
+    (2982, false), (3013, true), (3052, false), (3086, false), (3091, true), (3099, false),
+    (3105, true), (3113, false), (3123, false), (3162, true), (3163, true), (3187, false),
+    (3200, false), (3221, true), (3269, true), (3270, false), (3273, true), (3275, true),
+    (3299, true), (3300, true), (3321, false), (3322, false), (3334, false), (3341, true),
+    (3357, true), (3359, true), (3378, false), (3401, true), (3402, false), (3424, true),
+    (3429, false), (3451, true), (3460, true), (3461, true), (3463, false), (3640, true),
+    (3643, true), (3650, false), (3722, true), (3773, true), (3779, true), (3782, true),
+    (3785, true), (3791, true), (3800, true), (3813, true), (3815, true), (3820, false),
+    (3827, true), (3842, true), (3853, true), (3869, true), (3900, true), (3906, true),
+    (3951, false), (3956, true), (3964, true), (4010, true), (4031, true), (4049, false),
+    (4060, false), (4088, false), (4158, true), (4176, true), (4177, true), (4208, true),
+    (4211, true), (4212, true), (4341, false), (4372, false),
 ];
 
 /// The same for the older set.
@@ -112,8 +114,8 @@ const RATE_NOT_USED: [u32; 7] = [2247, 2305, 2306, 2307, 2352, 2387, 2505];
 
 /// `MonsGeek` M1 V5 TMR with cable id 38EE:0040: 4211 (ISO) and 4212 (ANSI).
 ///
-/// The owner of a 4211 with firmware 5.01 switched its profiles and light effects and changed debounce and options,
-/// each read back (`PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` 1f28144e: `WEBDRIVER-PLAN.md` lines 293 to 314,
+/// The owner of a 4211 with firmware 5.01 switched its profiles and light effects, and changed debounce and options,
+/// read back. Which option is not told; what each byte of them means was read in the firmware of the 4211 (`PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` 1f28144e: `WEBDRIVER-PLAN.md` lines 293 to 314,
 /// `ui/PROTOCOLLO.md`, commit 473586e). The sleep timers were not tried on it: that source read in the firmware of
 /// 4211 what the command does, and `OpenFun60` changed them on a 2307, which has the same module in the maker's app
 /// (sharkfin, `led-flags.vendor.json`: 5b054c21 for all three).
@@ -122,24 +124,15 @@ const RATE_NOT_USED: [u32; 7] = [2247, 2305, 2306, 2307, 2352, 2387, 2505];
 /// of the board name.
 const M1_V5: [u32; 2] = [4211, 4212];
 
-/// What was tried on a real keyboard, by model id. Where no other source is named: sharkfin 5402ec28,
-/// `devices.extra.json`, `_evidence` of that id.
-fn tried(id: u32) -> Tried {
+/// What is known of the light of a model, and from whom. Sources as in [`tried`].
+fn lights(id: u32) -> Lights {
     use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
-    let profiles = match id {
-        // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
-        // 983: monsgeek-m1w-switch 5921bc42, README.md line 52. 3013: akko-air01-linux e70559dc, docs/PROTOCOL.md line
-        // 23. 3123: TarikTopalovic/attackshark-r85he-linux 0a57d208, README.md line 66.
-        655 | 983 | 3013 | 3123 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768 | 1798 | 1819
-        | 1855 | 2307 | 2379 | 2505 | 3163 | 3489 | 4010 | 4211 | 4212 | 4258 => 4,
-        _ => 0,
-    };
     let seen = |colours, effects| Lights {
         colours,
         effects,
         ..Lights::default()
     };
-    let lights = match id {
+    match id {
         // MonsGeek FUN60 Ultra. OpenFun60 2da31a06, docs/PROTOCOL.md lines 32 and 143.
         2307 => Lights {
             colours: TURNED,
@@ -154,18 +147,36 @@ fn tried(id: u32) -> Tried {
             brightness: true,
             speeds: Some((4, 0)),
         },
+        // Attack Shark X85 PRO. rouri404/dorsal 237f5c9, docs/protocol.md lines 45, 55 to 57 and 143. EPOMAKER HE75 V2.
+        // masternazz/he75-toolkit a057e15, README.md lines 8 and 38, light.ps1 line 4. YUNZII RT75 PRO. rt75-studio
+        // 657f7dc, CLAUDE.md lines 120 to 123.
         // Attack Shark R85HE. attackshark-r85he-linux 0a57d208, README.md line 68: effects, brightness, speed and
         // colour, by the maker's own app.
-        3123 => Lights {
+        2865 | 3123 | 3451 | 3518 => Lights {
             colours: USUAL,
             effects: &[Static, Breathing, Spectrum, Wave, Reactive],
             brightness: true,
             speeds: Some((4, 0)),
         },
+        // Attack Shark X820 Ultra. kaiizu/openkey 251ddea, docs/PROTOCOL.md lines 148 to 155 and 371: the brightness.
+        3461 => Lights {
+            brightness: true,
+            ..seen(USUAL, &[])
+        },
+        // YUNZII B75 PRO. hotross/yunzii-led 7c7c060, README.md lines 15, 37 to 41 and 95 to 102. All colours are 6
+        // there.
+        1882 => Lights {
+            colours: Some((7, 6)),
+            effects: &[Static, Breathing, Wave, Reactive],
+            brightness: true,
+            speeds: Some((5, 1)),
+        },
         // Attack Shark K86. mehmetnadir/keyboard-studio 0c940d7f, .claude/docs/feature-parity.md line 10 and
         // Sources/KeyboardKit/RoyuanProtocol.swift line 63.
+        // The speed: PedrocaODev/ashk86 54b38cc, docs/protocol-js.md line 65.
         1168 => Lights {
             brightness: true,
+            speeds: Some((5, 1)),
             ..seen(USUAL, &[Static, Breathing, Wave])
         },
         // Akko Air01. akko-air01-linux e70559dc, docs/PROTOCOL.md lines 41 to 71; its owner saw the fixed colour.
@@ -200,16 +211,34 @@ fn tried(id: u32) -> Tried {
             ..Lights::default()
         },
         _ => Lights::default(),
+    }
+}
+
+/// What was tried on a real keyboard, by model id. Where no other source is named: sharkfin 5402ec28,
+/// `devices.extra.json`, `_evidence` of that id.
+fn tried(id: u32) -> Tried {
+    let profiles = match id {
+        // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
+        // 983: monsgeek-m1w-switch 5921bc42, README.md line 52. 3013: akko-air01-linux e70559dc, docs/PROTOCOL.md line
+        // 23. 3123: TarikTopalovic/attackshark-r85he-linux 0a57d208, README.md line 66.
+        // 2865: umarhamzy/rt75-studio 657f7dc, CLAUDE.md lines 106 to 113. 3804: SqrtMz/sk75-tmr-driver 14d92c2,
+        // PROTOCOL.md lines 449 to 454.
+        655 | 2865 | 3804 | 983 | 3013 | 3123 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768
+        | 1798 | 1819 | 1855 | 2307 | 2379 | 2505 | 3163 | 3489 | 4010 | 4211 | 4212 | 4258 => 4,
+        // kaiizu/openkey 251ddea, docs/PROTOCOL.md line 376.
+        3461 => 2,
+        _ => 0,
     };
     Tried {
         profiles,
-        // OpenFun60, line 34; and `M1_V5`.
-        sleep: id == 2307 || M1_V5.contains(&id),
-        // OpenFun60, line 30; and `M1_V5`.
-        debounce: id == 2307 || M1_V5.contains(&id),
+        // OpenFun60, line 34; rt75-studio 657f7dc, CLAUDE.md line 113; dorsal 237f5c9, docs/protocol.md lines 55 to 57;
+        // and `M1_V5`.
+        sleep: matches!(id, 2307 | 2865 | 3451) || M1_V5.contains(&id),
+        // OpenFun60, line 30; dorsal, the same lines; and `M1_V5`.
+        debounce: matches!(id, 2307 | 3451) || M1_V5.contains(&id),
         // 2949: monsgeek-akko-linux b9bce32b, docs/PROTOCOL.md lines 490 to 497.
         options: id == 2949 || M1_V5.contains(&id),
-        lights,
+        lights: lights(id),
     }
 }
 
@@ -264,7 +293,7 @@ mod tests {
             0,
             969,
             2408,
-            2730,
+            2804,
             2739,
             3263,
             3582,

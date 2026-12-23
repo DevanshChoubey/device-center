@@ -2,7 +2,11 @@
 //! one of the two command sets does.
 //!
 //! dniminenn/sharkfin 5402ec28, `app/src-tauri/data/devices.extra.json` (`_evidence` of each id); 3417,
-//! ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md` line 3; 1778, `Diddlik/hallforge` 96198ba4, `docs/hardware-compatibility.md`. The ids that two lists of the maker name are in
+//! ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md` line 3; 1778, `Diddlik/hallforge` 96198ba4, `docs/hardware-compatibility.md`; 1882, `hotross/yunzii-led`
+//! 7c7c060, `README.md`; 2255, `jazz-crab/ak680-max` f83986d, `PROVISIONING.md` line 76; 2865, `umarhamzy/rt75-studio`
+//! 657f7dc, `CLAUDE.md`; 2895, `Ccalibur/rt85-manager` 47107a4, `AGENTS.md` lines 294 to 296; 3518,
+//! `masternazz/he75-toolkit` a057e15, `README.md` line 11; 3804, `SqrtMz/sk75-tmr-driver` 14d92c2, `PROTOCOL.md` line
+//! 127. The ids that two lists of the maker name are in
 //! [`super::names`] and [`super::boards`].
 
 use super::boards::Commands::{self, New, Old};
@@ -42,22 +46,28 @@ pub(super) static SEEN: &[(u32, Commands, bool, &str)] = &[
     (1798, Old, true, "Akko MU01"),
     (1819, Old, true, "Gamakay TK75-PRO"),
     (1855, Old, true, "Luminkey60 Pro"),
+    (1882, Old, true, "YUNZII B75 PRO"),
     (1951, Old, true, "ROYUAN Sky100Pro"),
     (2045, Old, true, "Typhoon Ultimate TKL"),
     (2254, Old, true, "Akko 5098B"),
+    (2255, New, false, "AJAZZ AK680 MAX"),
     (2303, New, false, "AJAZZ ALUX68 PLUS"),
     (2379, Old, true, "Atas A75"),
     (2399, Old, true, "Menel Nia87"),
     (2403, New, false, "AJAZZ ALUX68 MAX"),
     (2505, New, false, "MonsGeek FUN60 PRO UK"),
     (2570, Old, true, "Fire Phoenix BK-11"),
+    (2865, New, true, "YUNZII RT75 PRO"),
+    (2895, New, true, "EPOMAKER RT85"),
     (3098, New, true, "Cherry MX8.2 TMR DE"),
     (3288, New, true, "VGN Neon75 Extreme"),
     (3391, New, true, "VGN Neon75 Extreme"),
     (3417, New, false, "EPOMAKER HE65 V2"),
     (3488, New, true, "Siukie ACH105W"),
     (3489, New, true, "Siukie PL87W"),
+    (3518, New, true, "EPOMAKER HE75 V2"),
     (3599, New, true, "Hator SKYFALL 80 PRO"),
+    (3804, New, true, "Womier SK75 TMR"),
     (4258, New, true, "Nyfter HE 82K"),
 ];
 

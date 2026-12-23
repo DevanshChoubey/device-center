@@ -235,12 +235,14 @@ pub static SENT: &[Sent] = &[
         "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/commit/473586edbd1838d392051f777d6c9dcfd436b470",
         openfun60!("docs/PROTOCOL.md#L30"),
     ),
+    // The driver of the first source is built on monsgeek-akko-linux, so that is not a second one. Its commit says that
+    // options were changed, not which; the meaning of byte 5 is from the firmware of a 4211 (its ui/PROTOCOLLO.md).
     changes(
         wire::SET_OPTIONS,
         wire::GET_OPTIONS,
         "set the options (newer boards)",
         "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/commit/473586edbd1838d392051f777d6c9dcfd436b470",
-        monsgeek!("docs/PROTOCOL.md#L476-L499"),
+        sharkfin!("app/src-tauri/src/protocol/mod.rs#L125"),
     ),
     changes(
         wire::SET_SLEEP,
