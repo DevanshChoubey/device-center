@@ -869,7 +869,8 @@ tried on hardware by us.
 
 Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). P =
 OpenMouse-Project/mouse-protocol `da38edb5` (AGPL-3.0): its command bytes come from K, so it is not counted as a
-second source for them; it is the record of a real device.
+second source for them; it is the record of a real device. Z = z64me/harpoon-rgb-mouse `927c914` (`src/harpoon.c`
+118-163), a separate tool that writes `07 13 02`, `07 13 Dn` and `07 13 05` to a Harpoon RGB with no mode switch.
 
 | USB id | Model | Firmware read | Interface | Sources |
 | --- | --- | --- | --- | --- |
@@ -911,6 +912,7 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 | Lights | every source takes them over first (`07 05 02`, or software mode) | none: a mode switch is not sent |
 | M65 RGB Elite, Glaive and other NXP mice | the firmware version and reply format of a real one, over feature reports on interface 1 | send `0E 01 00` and `0E 13 02 00` as feature reports and post both answers with the DPI the mouse was set to |
 | Scimitar RGB | on firmware 3.04 it answers on the interface that carries the pointer, which is not opened | none |
+| Harpoon RGB (1B3C, wired) | the writes are shown (Z), and its answers come on the pointer's interface, so nothing can be read back | none while that interface is not opened |
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
 | Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 

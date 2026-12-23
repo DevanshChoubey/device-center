@@ -184,3 +184,7 @@ Derived from one another, and counted once: OpenMouse's NXP commands come from c
 Owner reports read in ckb-next issues 346, 347, 558, 575, 716, 909 added no receiver whose battery level was seen.
 [Issue 347](https://github.com/ckb-next/ckb-next/issues/347#issuecomment-460018029) says DPI selection works on an
 M65 RGB Elite (`1B5A`) under ckb-next; nothing shows how that mouse answers our reads, so it is not added.
+
+The wider search also read GitHub code and issues and GitLab. Codeberg refused this machine and lore.kernel.org is
+not reachable from it, so neither was searched. GitLab's projects for Corsair mice and keyboards that came up were
+mostly copies of OpenRGB, which sets lights only.
