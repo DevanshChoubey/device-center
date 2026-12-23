@@ -11,10 +11,11 @@ use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, Frame, Model, find};
+use dc_protocol::headsets::descriptor::{self, Descriptor};
+use dc_protocol::input::{Channel, Frame, Model, find, recognise};
 use rustix::fs::OFlags;
 
+use super::listing::{hid_name, uevent};
 use super::{HidError, InputBus, InputLink, Interface};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
@@ -44,17 +45,24 @@ impl HidrawInput {
     fn inspect(&self, node: &str) -> Option<Interface> {
         let class = self.sys.join("class/hidraw").join(node);
         let hid = fs::canonicalize(class.join("device")).ok()?;
-        let (vendor, product) = usb_ids(&fs::read_to_string(hid.join("uevent")).ok()?)?;
-        let model = find(vendor, product)?;
+        let uevent = uevent(&hid)?;
+        let (vendor, product) = usb_ids(&uevent)?;
         let interface = hid.parent()?;
         let number = u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()?;
-        if number != model.interface
-            || !has_the_report(model, &fs::read(hid.join("report_descriptor")).ok()?)
-        {
+        let descriptor = descriptor::parse(&fs::read(hid.join("report_descriptor")).ok()?)?;
+        // A listed device is only what the list says, whatever its descriptor looks like.
+        let (model, name) = match find(vendor, product) {
+            Some(model) if number == model.interface => (model, None),
+            Some(_) => return None,
+            None => (recognise(&descriptor)?, hid_name(&uevent)),
+        };
+        if !has_the_report(model, &descriptor) {
             return None;
         }
         Some(Interface {
             model,
+            ids: (vendor, product),
+            name,
             identity: identity(vendor, product, interface.parent()?)?,
             node: node.to_owned(),
         })
@@ -64,22 +72,20 @@ impl HidrawInput {
 /// From here on a usage page is the maker's own.
 const OWN_PAGES: u16 = 0xFF00;
 /// Whether the descriptor has the listed collection, and the listed reports.
-fn has_the_report(model: &Model, bytes: &[u8]) -> bool {
-    descriptor::parse(bytes).is_some_and(|d| {
-        d.collections
-            .iter()
-            .any(|c| (c.page, c.usage) == model.usage)
-            && match model.channel {
-                Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
-                // An interface that also carries what is typed or moved is not opened for its input reports.
-                Channel::Interrupt { reports, .. } => {
-                    d.collections.iter().all(|c| c.page >= OWN_PAGES)
-                        && reports.iter().all(|(number, len)| {
-                            d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
-                        })
-                }
+fn has_the_report(model: &Model, d: &Descriptor) -> bool {
+    d.collections
+        .iter()
+        .any(|c| (c.page, c.usage) == model.usage)
+        && match model.channel {
+            Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
+            // An interface that also carries what is typed or moved is not opened for its input reports.
+            Channel::Interrupt { reports, .. } => {
+                d.collections.iter().all(|c| c.page >= OWN_PAGES)
+                    && reports.iter().all(|(number, len)| {
+                        d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
+                    })
             }
-    })
+        }
 }
 
 impl InputBus for HidrawInput {
