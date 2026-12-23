@@ -1,4 +1,4 @@
-/* Mice and keyboards (PROPOSED 2026-12-23, not approved). Loaded before the main script of index.html, which calls it only while a
+/* Mice and keyboards (approved 2026-12-23 by the owner). Loaded before the main script of index.html, which calls it only while a
    scene of this file is open, so every approved scene is as before. Values are made up. The settings, their values and their limits are those
    of crates/dc-core/src/input.rs: a control is drawn only for an Offer, and one that is only read says why. What each key or button does
    and how deep a key must go have no types there yet; those two pages are a proposal for them too.
@@ -6,9 +6,9 @@
    keeps (the zone, the key that is chosen), which no device is asked about. "in.state": "reading" | "asleep" | "unplugged" | "noaccess" |
    "noanswer" | "failed", for the device of the scene. */
 const INP = (() => {
-  const EF = { off: "Off", static: "One colour", breathing: "Breathing", spectrum: "All colours", wave: "Wave", reactive: "When pressed" };
+  const EF = { off: "Off", static: "One colour", breathing: "Breathing", spectrum: "All colours", wave: "Wave", reactive: "When pressed", other: "Another effect" };
   const ZONE = { whole: "Whole device", logo: "Logo", wheel: "Wheel", strip: "Strip", keys: "Keys", sides: "Sides" };
-  const USES = { off: [], static: ["colour"], breathing: ["colour", "speed"], spectrum: ["speed"], wave: ["speed"], reactive: ["colour", "speed"] };
+  const USES = { off: [], static: ["colour"], breathing: ["colour", "speed"], spectrum: ["speed"], wave: ["speed"], reactive: ["colour", "speed"], other: [] };
   const SWATCH = [["ff3b30", "Red"], ["ff9500", "Orange"], ["ffd60a", "Yellow"], ["34d058", "Green"], ["32d5e6", "Cyan"], ["2f6bff", "Blue"], ["a855f7", "Purple"], ["ff4fa3", "Pink"], ["ffffff", "White"]];
   const minutes = s => +s === 0 ? "Never" : +s < 60 ? `${s} seconds` : +s === 60 ? "1 minute" : `${s / 60} minutes`;
   const DEVICES = {
@@ -18,7 +18,7 @@ const INP = (() => {
       vals: { dpi: "1600", stages: "400,800,1600,3200@2", poll: "1000", sleep: "300", wheel: "steps", reel: "on", accel: "off", "bri.logo": "80", "bri.wheel": "60", "bri.strip": "80", map: "tiltl=Volume down~tiltr=Volume up" } },
     inkeys: { name: "MonsGeek M1 V5 HE", kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.",
       zones: { keys: ["breathing", "ff9500", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4,
-      vals: { profile: "0", sleep: "600", debounce: "5", poll: "1000", "bri.keys": "75", map: "caps=Left Ctrl~f12=Mute", depth: "w=0.4,a=0.4,s=0.4,d=0.4" } },
+      vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "caps=Left Ctrl~f12=Mute", depth: "w=0.4,a=0.4,s=0.4,d=0.4" } },
     inkeysbatt: { name: "Razer BlackWidow V4 Tenkeyless HyperSpeed", kind: "keyboard", by: "receiver", tone: "#8f6be8", pct: 72,
       zones: { keys: ["wave", "", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4, vals: { sleep: "600", "bri.keys": "60" } },
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
@@ -140,13 +140,14 @@ const INP = (() => {
       return `<button class="in-zone" aria-pressed="${q === z}" ${q === z ? "" : `data-fx="${ui("zone", q)}"`}><i style="background:${dot}"></i><span>${ZONE[q]}<small>${EF[o.e]}</small></span></button>`; }).join("")}</div>` : "";
     const ro = x.lightRO || fv("in.ro", "") === "light" && "Only one source says how to change it on this model.";
     if (ro) return [tabs, fr("Effect", ro, `<span class="row-value">${EF[l.e]}</span>`), fr("Brightness", ro, `<span class="row-value">${val(d, "bri." + z).now}%</span>`)];
+    const odd = l.e === "other" ? `<div class="status-line">Effect: another effect. No option is selected.</div>` : "";
     const own = fv("in.colour", ""), unknown = l.colour === "none";
     const colour = !uses.includes("colour") ? "" : `<div class="row noicon side"><span class="row-main"><span class="row-title">Colour</span>${unknown ? `<span class="row-sub">The ${word(d)} has not said which colour is on, so none is marked.</span>` : ""}</span><span class="row-value">${unknown ? "—" : colourName(l.colour)}</span></div>
       <div class="in-colours" role="group" aria-label="Colour">${SWATCH.map(([h, n]) => `<button class="in-sw ${w.colour === h && w.colour !== l.colour ? "pending" : ""}" style="--sw:#${h}" aria-label="${n}" title="${n}" aria-pressed="${h === l.colour}" ${c.lock ? "disabled" : h === l.colour ? "" : `data-fx="${fto(k, v.now, enc({ colour: h }))}"`}></button>`).join("")}
         <button class="btn small" aria-expanded="${!!own}" ${c.lock ? "disabled" : ""} data-fx="${own ? "in.colour:::" : ui("colour", unknown ? "ffffff" : l.colour)}">Other colour…</button></div>
       ${own ? `<div class="in-own"><span class="in-own-sw" style="background:#${own}" role="img" aria-label="The colour you are choosing"></span><div>${["Red", "Green", "Blue"].map((n, i) => { const p = own.match(/../g), dec = parseInt(p[i], 16); return `<label class="in-rgb"><span>${n}</span><input type="range" min="0" max="255" value="${dec}" aria-label="${n}" data-inhex="${i}"><b>${dec}</b></label>`; }).join("")}</div><div class="in-own-end"><span class="in-num" role="textbox" tabindex="0" aria-label="Colour as a code">#${own}</span><button class="btn small primary" data-insave="${k}:${v.now}:${enc({ colour: own })}">Use it</button></div></div>` : ""}`;
     const speed = uses.includes("speed") && x.speeds ? fr("Speed", "", `<span class="row-value">${l.speed} of ${x.speeds}</span>`) + `<div class="slider-row"><input type="range" min="0" max="${x.speeds}" value="${l.speed}" aria-label="Speed" aria-valuetext="${l.speed} of ${x.speeds}" data-inslide="${k}:${v.now}:${l.e}/${l.colour}/@" ${c.lock ? "disabled" : ""}></div>` : "";
-    return [tabs, `<div class="row noicon side"><span class="row-main"><span class="row-title">Effect</span></span></div><div class="f-pick"><span class="chips">${x.effects.map(e => `<button class="chip ${w.e === e && e !== l.e ? "pending" : ""}" aria-label="Effect: ${EF[e]}" aria-pressed="${e === l.e}" ${e === l.e ? "" : `data-fx="${fto(k, v.now, enc({ e, colour: l.colour || "34d058" }))}"`} ${c.lock ? "disabled" : ""}>${EF[e]}</button>`).join("")}</span></div>`,
+    return [tabs, `<div class="row noicon side"><span class="row-main"><span class="row-title">Effect</span></span></div><div class="f-pick"><span class="chips">${x.effects.map(e => `<button class="chip ${w.e === e && e !== l.e ? "pending" : ""}" aria-label="Effect: ${EF[e]}" aria-pressed="${e === l.e}" ${e === l.e ? "" : `data-fx="${fto(k, v.now, enc({ e, colour: l.colour || "34d058" }))}"`} ${c.lock ? "disabled" : ""}>${EF[e]}</button>`).join("")}</span></div>`, odd,
       colour, speed, status(d, key, say, c), ...kitRow(d, { type: "slider", key: "bri." + z, title: "Brightness", value: X(d).vals["bri." + z], min: 0, max: 100, words: b => b + "%" }, c)];
   };
 
@@ -256,6 +257,9 @@ const INP = (() => {
     const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: [["125", "125"], ["500", "500"], ["1000", "1000"]], words: v => `${v} a second`, ...o });
     const sleep = kr(w === "mouse" ? { type: "slider", key: "sleep", title: "Sleep when not used", sub: "Saves the battery. A touch wakes it.", value: x.vals.sleep, min: 60, max: 900, step: 60, words: minutes }
       : { type: "choice", key: "sleep", title: "Sleep when not used", sub: "Minutes until it sleeps. A key wakes it.", value: x.vals.sleep, options: ["0", "60", "120", "300", "600", "1800"].map(s => [s, s === "0" ? "Never" : String(s / 60)]), words: minutes });
+    /* One timer for each step and way of connecting (InputField::Sleep). */
+    const timers = [["lr", "Lights go off, with the receiver", ["120", "180", "600"]], ["lb", "Lights go off, by Bluetooth", ["120", "180", "600"]], ["dr", "Sleeps, with the receiver", ["600", "1200", "1680", "1800"]], ["db", "Sleeps, by Bluetooth", ["600", "1200", "1680", "1800"]]]
+      .flatMap(([k, title, all]) => kr({ type: "choice", key: "sleep." + k, title, value: x.vals["sleep." + k], options: all.map(t => [t, String(t / 60)]), words: minutes }));
     const nMap = Object.keys(parse(val(d, "map").now, "~")).length, foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : `Every setting shows what the ${w} last confirmed.`;
     const more = (go, icon, title, sub) => row({ icon, color: d.tone, title, sub, link: true, go: "sub:" + go });
     const light = fgrp("Lighting", lightRows(d, c));
@@ -269,8 +273,9 @@ const INP = (() => {
     const dep = Object.keys(parse(val(d, "depth").now, ",")).length;
     return out(`${fgrp("Profile", kr({ type: "choice", key: "profile", title: "Profile in use", sub: "The keyboard keeps its keys and lights per profile. This page shows the one in use.", value: x.vals.profile, options: [["0", "1"], ["1", "2"], ["2", "3"], ["3", "4"]], words: p => `profile ${+p + 1}` }))}
       ${fgrp("Keys", [more("in-map", I.hand, "What each key does", nMap ? `${nMap} changed` : "Nothing is changed"), more("in-depth", ICO.depth, "How deep a key must go", dep ? `${dep} changed` : "Nothing is changed"),
-        ...kr({ type: "slider", key: "debounce", title: "Debounce", sub: "How long a key must be quiet before it counts again. Too short, and one press can type twice.", value: x.vals.debounce, min: 0, max: 30, words: v => `${v} ms` })])}
-      ${light}${fgrp("Connection and power", [...sleep, ...poll({ readOnly: "The keyboard stores this value but is not known to follow it, so it can't be changed here." })])}<p class="footnote">${foot}</p>`);
+        ...kr({ type: "slider", key: "debounce", title: "Debounce", sub: "How long a key must be quiet before it counts again. Too short, and one press can type twice.", value: x.vals.debounce, min: 0, max: 30, words: v => `${v} ms` }),
+        ...kr({ type: "switch", key: "swap", title: "Swap W A S D and the arrow keys", sub: "Each does what the other did", value: x.vals.swap })])}
+      ${light}${fgrp("Sleep", timers, "In minutes without use.")}${fgrp("Connection", [...poll({ readOnly: "The keyboard stores this value but is not known to follow it, so it can't be changed here." })])}<p class="footnote">${foot}</p>`);
   };
   const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub === "in-depth" ? "Key depth" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
   const sub = d => S.sub === "in-depth" ? depthPage(d) : keysPage(d);
@@ -292,23 +297,23 @@ const INP = (() => {
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
   const M = "inmouse", KB = "inkeys", mp = { sub: "in-map" }, dp = { sub: "in-depth" };
   const scenes = {
-    "Mice and keyboards: mouse (proposed)": {
+    "Mice and keyboards: mouse": {
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
       "in-mouse-stages": ["Stages: add, change, remove", sc(M, { "in.edit": "400,800,1600,3200,6400@2" })], "in-mouse-axes": ["Two DPI values", sc(M, { [M + ".dpi"]: "1600x800" })],
       "in-mouse-wait": ["Waiting for the mouse to confirm", sc(M, { [M + ".stages"]: "400,800,1600,3200@2>400,800,1600,3200@3" })], "in-mouse-failed": ["Did not confirm", sc(M, { [M + ".stages"]: "400,800,1600,3200@2!400,800,1600,3200@3" })],
       "in-mouse-poll-wait": ["Polling rate waiting", sc(M, { [M + ".poll"]: "1000>500" })], "in-mouse-poll-failed": ["Polling rate not confirmed", sc(M, { [M + ".poll"]: "1000!500" })],
       "in-mouse-reading": ["Waiting for the first answer", sc(M, { "in.state": "reading" })], "in-mouse-asleep": ["Asleep", sc(M, { "in.state": "asleep" })], "in-mouse-unplugged": ["Receiver unplugged", sc(M, { "in.state": "unplugged" })], "in-mouse-noaccess": ["No permission", sc(M, { "in.state": "noaccess" })],
       "in-mouse-noanswer": ["No answer", sc(M, { "in.state": "noanswer" })], "in-mouse-error": ["The system reports an error", sc(M, { "in.state": "failed" })], "in-mouse-readonly": ["Some settings cannot be changed here", sc(M, { "in.ro": "light" })] },
-    "Mice and keyboards: keyboard (proposed)": {
+    "Mice and keyboards: keyboard": {
       "in-keyboard": ["By cable, battery not readable", sc(KB)], "in-keyboard-battery": ["By receiver, with a battery", sc("inkeysbatt")], "in-keyboard-wait": ["Profile waiting", sc(KB, { [KB + ".profile"]: "0>1" })], "in-keyboard-failed": ["Light not confirmed", sc(KB, { [KB + ".light.keys"]: "breathing/ff9500/2!wave/ff9500/2" })],
-      "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },
-    "Mice and keyboards: what a key does (proposed)": {
+      "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },
+    "Mice and keyboards: what a key does": {
       "in-keys": ["Keys", sc(KB, {}, mp)], "in-keys-letters": ["Keys: letters", sc(KB, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(KB, { [KB + ".map"]: "caps=Left Ctrl~f12=Mute>caps=Escape~f12=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(KB, { [KB + ".map"]: "caps=Left Ctrl~f12=Mute!f12=Mute" }, mp)],
       "in-keys-reset": ["Put every original back", sc(KB, {}, { ...mp, dialog: "in-map" })], "in-keys-unplugged": ["Keys: unplugged", sc(KB, { "in.state": "unplugged" }, mp)], "in-buttons": ["Mouse buttons", sc(M, {}, mp)], "in-buttons-left": ["The only left click", sc(M, { "in.key": "left" }, mp)] },
-    "Mice and keyboards: key depth (proposed)": {
+    "Mice and keyboards: key depth": {
       "in-depth": ["W A S D", sc(KB, {}, dp)], "in-depth-all": ["All keys, different depths", sc(KB, { "in.sel": "all" }, dp)], "in-depth-wait": ["Waiting", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.8,s=0.8,d=0.8" }, dp)], "in-depth-failed": ["Not confirmed", sc(KB, { [KB + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.8,s=0.8,d=0.8" }, dp)],
       "in-depth-reset": ["Put every original back", sc(KB, {}, { ...dp, dialog: "in-depth" })] },
-    "Mice and keyboards: where they are (proposed)": {
+    "Mice and keyboards: where they are": {
       "in-other": ["Cannot be controlled yet", sc("inother")], "in-other-battery": ["Cannot be controlled yet, battery read", sc("inotherbatt")], "in-home": ["Home", sc(null, {}, { view: "home" })],
       "in-home-attention": ["Home: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home" })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],
       "in-batteries": ["Batteries", sc(null, {}, { view: "batteries" })], "in-batteries-asleep": ["Batteries: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "batteries" })] }

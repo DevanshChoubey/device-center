@@ -467,7 +467,7 @@ input[type=range]:disabled { opacity: .4; }
 .bt-more { border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 600; padding: 4px 10px 4px 37px; cursor: pointer; }
 @container grp (max-width: 560px) { .bt-vs .mb-bar { display: none; } .bt-vs { gap: 10px; } }
 
-/* ---------- Mice and keyboards (proposed 2026-12-23): inputs.js ---------- */
+/* ---------- Mice and keyboards: inputs.js ---------- */
 .in-draw, .in-depth { --in-body: color-mix(in srgb, var(--tone) 8%, var(--card)); }
 [data-theme="dark"] .in-draw, [data-theme="dark"] .in-depth { --in-body: rgba(255,255,255,.06); }
 .in-battline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2a); margin-top: 8px; } .in-battline svg { width: 16px; height: 16px; flex-shrink: 0; }
@@ -744,7 +744,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="brands/headsets.js"></script>
 <!-- Batteries (gap G151): the page and tray list of every wireless device. -->
 <script src="batteries.js"></script>
-<!-- Mice and keyboards (proposed 2026-12-23). -->
+<!-- Mice and keyboards. -->
 <script src="inputs.js"></script>
 <script>
 /* =================================================================================
@@ -1268,6 +1268,8 @@ function render() {
   if (key) { const el = document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`); if (el) el.focus(); }
 }
 // A device page: "‹ Home" (every device page, asked for by the owner 2026-12-22, gap G154), and the device's name once scrolled.
+/* Batteries, Settings and Add a device have the capsule too (the owner, 2026-12-23). */
+const homeBar = () => `<button class="back" data-go="home">${I.back}Home</button>`;
 function devBar(d) {
   return `<button class="back" data-go="home">${I.back}Home</button>` + (S.scrolled ? `<span class="main-title">${d.name}</span>` : "");
 }
@@ -1284,9 +1286,9 @@ function renderInner() {
   document.getElementById("page").classList.toggle("home", S.view === "home");
   const bar = document.getElementById("mainbar"), page = document.getElementById("page");
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
-  else if (S.view === "batteries") { bar.innerHTML = INP.on() ? `<button class="back" data-go="home">${I.back}Home</button>` : ""; page.innerHTML = BATT.page(); }
-  else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }
-  else if (S.view === "settings") { bar.innerHTML = ""; page.innerHTML = pageSettings(); }
+  else if (S.view === "batteries") { bar.innerHTML = homeBar(); page.innerHTML = BATT.page(); }
+  else if (S.view === "add") { bar.innerHTML = homeBar(); page.innerHTML = pageAdd(); }
+  else if (S.view === "settings") { bar.innerHTML = homeBar(); page.innerHTML = pageSettings(); }
   else {
     if (S.dev === "gbp" && !gbpListed()) { S.view = "home"; return render(); }
     const d = view(S.dev);
