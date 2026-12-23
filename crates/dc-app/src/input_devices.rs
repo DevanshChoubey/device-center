@@ -224,12 +224,21 @@ impl InputHub {
         let shown = |s: &&InputSnapshot| {
             s.peripheral.batteries.is_empty() || once.contains(&s.peripheral.id)
         };
-        let mut each: Vec<Shown> = list
-            .iter()
-            .filter(shown)
-            .cloned()
-            .map(Shown::read)
-            .collect();
+        // Where the system reads the battery, `beside` has it.
+        let with_system = input_devices::beside(list, system.to_vec());
+        let read = |s: &InputSnapshot| {
+            let id = s.peripheral.id;
+            let theirs = with_system
+                .iter()
+                .find(|p| p.id == id)
+                .filter(|_| s.battery_from_system);
+            let shown = Shown::read(s.clone());
+            match theirs {
+                Some(p) => shown.with_batteries(&p.batteries),
+                None => shown,
+            }
+        };
+        let mut each: Vec<Shown> = list.iter().filter(shown).map(read).collect();
         let ours = |id: &DeviceId| list.iter().any(|s| s.peripheral.id == *id);
         let only_listed = connected
             .into_iter()

@@ -21,7 +21,9 @@ use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{InputSetting, InputSettings, InputSnapshot, InputState, NO_ACCESS};
 use dc_api::peripherals::{Charge as Level, Kind, Peripheral, PeripheralBattery, Source};
 use dc_api::{ApiError, WriteOutcome};
-use dc_core::{DeviceId, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{
+    DeviceId, Freshness, LinkState, PartReading, ReadError, Reading, Timestamp, WriteState,
+};
 use egui::Color32;
 
 use super::device::{BatteryView, FreshKind, FreshLine, Level as Tone, level, read_error_note};
@@ -95,6 +97,13 @@ impl Shown {
         }
     }
 
+    /// The same with `batteries`, which the system reads.
+    #[must_use]
+    pub fn with_batteries(mut self, batteries: &[PartReading<PeripheralBattery>]) -> Self {
+        self.snapshot.peripheral.batteries = batteries.to_vec();
+        self
+    }
+
     /// One that is only listed, with the battery the system (`system`) reads. `None` for one that Device Center
     /// is about to read itself.
     #[must_use]
@@ -124,6 +133,7 @@ impl Shown {
             state,
             by_cable: false,
             only_ours: false,
+            battery_from_system: own.is_some(),
             // It offers nothing.
             settings: Some(InputSettings {
                 offers: Vec::new(),
@@ -314,7 +324,9 @@ pub fn battery(s: &InputSnapshot) -> Battery {
             Battery::Shown(BatteryView { charging, ..known })
         }
         Some(Reading::Unsupported { reason }) if reason == NO_ACCESS => unknown("no access"),
-        Some(Reading::Unsupported { .. }) if s.by_cable => Battery::Line(BY_CABLE.to_owned()),
+        Some(Reading::Unsupported { .. }) if s.by_cable && !s.battery_from_system => {
+            Battery::Line(BY_CABLE.to_owned())
+        }
         Some(Reading::Unsupported { reason }) => Battery::Line(sentence(reason)),
         Some(Reading::Error(ReadError::NotReadYet)) => unknown("not read yet"),
         Some(Reading::Error(ReadError::NoReply)) => unknown("no answer"),

@@ -996,6 +996,27 @@ fn a_listed_device_that_may_not_be_opened_says_what_to_do() {
     assert!(!rig.has("This keyboard can't be controlled yet."));
 }
 
+// Where the kernel reads the battery, its level is the one that is shown.
+#[test]
+fn a_battery_the_system_reads_is_shown_as_the_mouses() {
+    let mut s = mouse();
+    s.battery_from_system = true;
+    s.peripheral.batteries[0].reading = Reading::Unsupported {
+        reason: "the system reads it".to_owned(),
+    };
+    let fake = Fake::with(vec![s]);
+    let mut rig = home(&fake, ThemeMode::Dark);
+    let entry = rig::batteries::other(9, MOUSE, Kind::Mouse, rig::batteries::pct(41));
+    rig.use_batteries(rig::batteries::system(SystemStatus::Listed, vec![entry]));
+    rig.advance_ms(100);
+    assert!(rig.has("Razer Basilisk V3 Pro, 41%"));
+    rig.click("Batteries");
+    assert_eq!(rig.count(MOUSE), 1, "listed once");
+    rig.click(MOUSE);
+    assert_eq!(rig.route(), Route::Device(DeviceId::from_bytes([1; 16])));
+    shows("page", &rig, &["41", "DPI now"]);
+}
+
 // The cable is put in: the page follows the mouse to it.
 #[test]
 fn the_page_follows_a_mouse_from_its_receiver_to_its_cable() {
