@@ -13,10 +13,11 @@ use dc_api::input_devices::{InputSetting, KeyPosition};
 use dc_core::DeviceId;
 use egui::{Color32, Id, Ui};
 
-use super::Intent;
-use super::headphones::{Hero, footnote_of, hero_card};
+use super::headphones::footnote_of;
+use super::hero::{Hero, hero_card};
 use super::kit::draw_row;
 use super::sony_touch::write_line;
+use super::{Intent, columns};
 use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::{InputSub, Route};
@@ -74,10 +75,13 @@ pub fn show(
         tone,
         off: !input::is_live(device),
     };
-    hero_card(ui, &hero, svgs, pal);
+    columns::begin(ui, columns::Sheet::Device);
+    let mut above = columns::top(ui);
+    hero_card(&mut above, &hero, svgs, pal);
     if let Some(note) = input::banner(device, &now) {
-        notice(ui, &note, svgs, pal);
+        notice(&mut above, &note, svgs, pal);
     }
+    drop(above);
     let read = (hub.read_ended(id), hub.keys_read_ended(id));
     let page = input::page(device, read, hub.ask(id), &now);
     let mut go = None;
@@ -126,11 +130,12 @@ pub fn keys(
     let (id, hub) = (device.peripheral.id, &core.input_devices);
     let name = input::name(device);
     let draw = page_of(core, device, &name, pal);
-    if let Some(note) = input::keys_banner(device, &now) {
-        notice(ui, &note, svgs, pal);
-    }
     let read = hub.keys_read_ended(id);
     let page = input::keys_page(device, read, hub.ask_keys(id), chosen(ui, &draw), &now);
+    begin_drawing(ui, &page);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(&mut columns::top(ui), &note, svgs, pal);
+    }
     draw.keys(ui, &page, svgs)
 }
 
@@ -146,13 +151,24 @@ pub fn depth(
     let now = Now { at, tz };
     let name = input::name(device);
     let draw = page_of(core, device, &name, pal);
-    if let Some(note) = input::keys_banner(device, &now) {
-        notice(ui, &note, svgs, pal);
-    }
     let read = core.input_devices.keys_read_ended(device.peripheral.id);
     let page = input::depth_page(device, read, chosen(ui, &draw), &now);
+    begin_drawing(ui, &page);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(&mut columns::top(ui), &note, svgs, pal);
+    }
     draw.depth(ui, &page, svgs);
     None
+}
+
+/// A page that is only a line of text keeps the width of one column.
+fn begin_drawing<T>(ui: &Ui, page: &input::KeysPage<T>) {
+    match page {
+        input::KeysPage::Loading { .. } | input::KeysPage::Shown(_) => {
+            columns::begin(ui, columns::Sheet::Drawing);
+        }
+        input::KeysPage::Nothing | input::KeysPage::Notice(_) => {}
+    }
 }
 
 fn notice(ui: &mut Ui, note: &Banner, svgs: &mut Svgs, pal: &Palette) {
@@ -177,6 +193,7 @@ fn plain<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> Ro
 
 /// A group whose rows are not known yet.
 fn skeleton(ui: &mut Ui, title: &str, note: &str, svgs: &mut Svgs, pal: &Palette) {
+    let ui = &mut *columns::at(ui, title);
     group_title(ui, title, pal);
     group(ui, pal, |ui| {
         for width in SKELETON {
@@ -202,7 +219,7 @@ impl Page<'_> {
         match page {
             InputPage::Nothing => None,
             InputPage::Notice(note) => {
-                notice(ui, note, svgs, pal);
+                notice(&mut columns::top(ui), note, svgs, pal);
                 None
             }
             InputPage::Loading(note) => {
@@ -212,6 +229,7 @@ impl Page<'_> {
             InputPage::Groups { groups, footnote } => {
                 let mut write = None;
                 for g in groups {
+                    let ui = &mut *columns::at(ui, g.title);
                     group_title(ui, g.title, pal);
                     group(ui, pal, |ui| {
                         write = self.rows(ui, &g.rows, go, svgs).or(write.take());
@@ -220,7 +238,7 @@ impl Page<'_> {
                         footnote_of(ui, note, pal);
                     }
                 }
-                footnote_of(ui, footnote, pal);
+                footnote_of(&mut columns::stay(ui), footnote, pal);
                 write
             }
         }

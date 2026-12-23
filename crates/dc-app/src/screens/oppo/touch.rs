@@ -8,9 +8,9 @@ use egui::{Color32, Ui};
 use super::{DASH, spec};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
-use crate::screens::Intent;
 use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::{note_line, pick, write_line};
+use crate::screens::{Intent, columns};
 use crate::theme::tokens::Palette;
 use crate::view::headphones::hero_tone;
 use crate::view::oppo::touch::{Body, GestureRow, SKELETON, page};
@@ -31,6 +31,7 @@ pub fn show(
     let tone = hero_tone(core.devices(), device);
     let mut write = None;
     for side in &model.sides {
+        let ui = &mut *columns::next(ui);
         group_title(ui, side.title, pal);
         group(ui, pal, |ui| {
             for r in &side.rows {
@@ -41,7 +42,7 @@ pub fn show(
         });
     }
     if let Some(note) = &model.note {
-        footnote_of(ui, note, pal);
+        footnote_of(&mut columns::stay(ui), note, pal);
     }
     write.map(|w| Intent::Write(device.id, w))
 }

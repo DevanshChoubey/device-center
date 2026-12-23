@@ -19,6 +19,7 @@ use crate::paint::gradient::Radial;
 use crate::paint::skeleton::paint_block;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::Route;
+use crate::screens::columns;
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH};
 use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
@@ -32,7 +33,7 @@ use crate::widgets::battery::{mini_batteries_loading, mini_batteries_of};
 use crate::widgets::button::{BtnKind, btn, btn_sized};
 use crate::widgets::empty_state::centred;
 use crate::widgets::fresh::fresh;
-use crate::widgets::group::{group, group_title};
+use crate::widgets::group::{group_of, group_title};
 use crate::widgets::row::{RowSpec, row};
 use crate::widgets::{count, galley, radius};
 
@@ -43,7 +44,7 @@ const HEAD_PAD_X: f32 = 4.0;
 /// `.home-head p margin`, top (design/mock/index.html:280).
 pub(super) const HEAD_SUB_MARGIN_TOP: f32 = 4.0;
 /// `.cards gap` (design/mock/index.html:281).
-const CARDS_GAP: f32 = 12.0;
+pub(super) const CARDS_GAP: f32 = 12.0;
 /// `.card padding` (design/mock/index.html:283).
 const CARD_PAD: f32 = 18.0;
 /// `.card gap` (design/mock/index.html:283).
@@ -315,7 +316,15 @@ fn alert_icon(kind: AlertKind, pal: &Palette) -> (Icon, Color32) {
 /// The Needs attention group's rows. An alert with a target is a link row.
 fn alerts(ui: &mut Ui, alerts: &[Alert], svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let mut intent = None;
-    group(ui, pal, |ui| {
+    // As wide as two cards: all there is, unless the window is wide.
+    let width = ui.available_width();
+    let across = columns::cards_across(width);
+    let two = if across > 2 {
+        2.0 * card_width(width, across) + CARDS_GAP
+    } else {
+        width
+    };
+    group_of(ui, two, pal, |ui| {
         for (index, alert) in alerts.iter().enumerate() {
             let spec = RowSpec {
                 icon: Some(alert_icon(alert.kind, pal)),
@@ -342,7 +351,13 @@ fn height_key(ui: &Ui, id: DeviceId) -> egui::Id {
     ui.id().with(("dc-card-main-height", id))
 }
 
-/// The cards of one group: two columns of equal width, a row as tall as its tallest card
+/// The width of each of `across` cards in a row of `width`.
+fn card_width(width: f32, across: u8) -> f32 {
+    let n = f32::from(across);
+    ((width - CARDS_GAP * (n - 1.0)) / n).max(0.0)
+}
+
+/// The cards of one group: two columns of equal width (more in a wide window), a row as tall as its tallest card
 /// (design/mock/index.html:281, a grid whose items stretch).
 fn cards(
     ui: &mut Ui,
@@ -353,9 +368,10 @@ fn cards(
     pal: &Palette,
 ) -> Option<Intent> {
     let width = ui.available_width();
-    let column = ((width - CARDS_GAP) / 2.0).max(0.0);
+    let across = columns::cards_across(width);
+    let column = card_width(width, across);
     let mut intent = None;
-    for (index, pair) in cards.chunks(2).enumerate() {
+    for (index, pair) in cards.chunks(usize::from(across)).enumerate() {
         if index > 0 {
             ui.add_space(CARDS_GAP);
         }

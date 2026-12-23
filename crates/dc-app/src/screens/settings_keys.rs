@@ -5,6 +5,7 @@
 use dc_api::desktop::shortcuts::{Action, Key, Keys, Mods};
 use egui::Ui;
 
+use super::columns;
 use super::headphones::footnote_of;
 use super::{Intent, KeysIntent};
 use crate::desktop::shortcuts::{KeysView, OwnRow, Refusal};
@@ -63,6 +64,7 @@ pub fn refused_line(keys: Keys, why: Refusal) -> String {
 /// Draws the group. While a row records, the keys pressed in the window are read here.
 pub fn show(ui: &mut Ui, view: &KeysView, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let mut intent = None;
+    let ui = &mut *columns::at(ui, SHORTCUTS);
     group_title(ui, SHORTCUTS, pal);
     // Each kind of view under its own id: a row keeps its measured height by id, so a row of
     // one kind never opens at the height of another kind's row.

@@ -11,6 +11,7 @@ use crate::core::AppCore;
 use crate::desktop::{AlertsRow, LoginRow, TrayRow};
 use crate::paint::svg::Svgs;
 use crate::prefs::Appearance;
+use crate::screens::columns;
 use crate::theme::text::HOME_TITLE;
 use crate::theme::tokens::Palette;
 use crate::widgets::galley;
@@ -108,6 +109,36 @@ const HEAD_PAD_SIDE: f32 = 4.0;
 /// Draws the screen into the page's column (see [`super`]). It shows no state of a device; it
 /// reads the theme choice from `core` and returns it again when another one is clicked.
 pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    columns::begin(ui, columns::Sheet::Groups(3));
+    heading(&mut columns::top(ui), pal);
+    let mut intent = general(ui, core, svgs, pal);
+    if let Some(keys) = super::settings_keys::show(ui, &core.keys_view(), svgs, pal) {
+        intent = Some(keys);
+    }
+    let ui = &mut *columns::at(ui, PRIVACY);
+    group_title(ui, PRIVACY, pal);
+    group(ui, pal, |ui| {
+        for r in PRIVACY_ROWS {
+            row(
+                ui,
+                svgs,
+                &RowSpec {
+                    icon: None,
+                    title: r.title,
+                    sub: r.sub,
+                    value: r.value,
+                    chevron: false,
+                    danger: false,
+                },
+                pal,
+            );
+        }
+    });
+    intent
+}
+
+/// The page's heading.
+fn heading(ui: &mut Ui, pal: &Palette) {
     ui.add_space(HEAD_PAD_TOP);
     let available = ui.available_width();
     let head = galley(
@@ -130,30 +161,6 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         node.set_label(HEAD);
     });
     ui.painter().galley(rect.min, head, pal.text);
-
-    let mut intent = general(ui, core, svgs, pal);
-    if let Some(keys) = super::settings_keys::show(ui, &core.keys_view(), svgs, pal) {
-        intent = Some(keys);
-    }
-    group_title(ui, PRIVACY, pal);
-    group(ui, pal, |ui| {
-        for r in PRIVACY_ROWS {
-            row(
-                ui,
-                svgs,
-                &RowSpec {
-                    icon: None,
-                    title: r.title,
-                    sub: r.sub,
-                    value: r.value,
-                    chevron: false,
-                    danger: false,
-                },
-                pal,
-            );
-        }
-    });
-    intent
 }
 
 /// The General group: Appearance, a title and its line at the left and the System / Light / Dark
@@ -163,6 +170,7 @@ fn general(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
     let now = core.appearance();
     let mut picked = None;
     let mut intent = None;
+    let ui = &mut *columns::at(ui, GENERAL);
     group_title(ui, GENERAL, pal);
     group(ui, pal, |ui| {
         let spec = RowSpec {

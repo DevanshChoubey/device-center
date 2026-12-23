@@ -9,6 +9,7 @@ use egui::{
 use super::keys::Cell;
 use super::{Page, notice, plain, skeleton};
 use crate::paint::svg::Svgs;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::ROW_PAD_X;
@@ -53,18 +54,21 @@ impl Page<'_> {
             title: "Key depth can be seen here and not changed yet.".to_owned(),
             text: "Device Center does not know a safe way to set it.".to_owned(),
         };
-        notice(ui, &only_read, svgs, pal);
-        group_title(ui, DEPTH_TITLE, pal);
-        group(ui, pal, |ui| {
+        notice(&mut columns::top(ui), &only_read, svgs, pal);
+        let mut part = columns::next(ui);
+        group_title(&mut part, DEPTH_TITLE, pal);
+        group(&mut part, pal, |ui| {
             let picked = self.depths(ui, view);
             self.remember(ui, picked);
             self.legend(ui, None, false, view.hint);
         });
+        drop(part);
         if let Some(chosen) = &view.chosen {
+            let ui = &mut *columns::next(ui);
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| self.chosen_depth(ui, chosen, svgs));
         }
-        footnote_of(ui, &view.footnote, pal);
+        footnote_of(&mut columns::stay(ui), &view.footnote, pal);
     }
 
     fn depths(&self, ui: &mut Ui, view: &DepthView) -> Option<KeyPosition> {

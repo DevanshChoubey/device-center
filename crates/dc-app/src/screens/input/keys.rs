@@ -13,10 +13,12 @@ use egui::{
 use super::{Page, notice, plain, skeleton};
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs};
 use crate::screens::Intent;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::{pick_specs, write_line};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::DISABLED_OPACITY;
+use crate::theme::size::CONTENT_MAX;
 use crate::theme::size::{BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, ROW_PAD_X};
 use crate::theme::text::{BTN_SMALL, ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
@@ -52,6 +54,8 @@ const KEY_DEPTH: TextSpec = TextSpec {
 const PAIR_GAP: f32 = 18.0;
 const MOUSE: egui::Vec2 = vec2(300.0, 390.0);
 const MOUSE_HEIGHT: f32 = 400.0;
+/// The width at which the keys of a wide drawing would have the size of one in one column.
+const ONE_COLUMN_BOARD: f32 = 667.0;
 /// `.in-dot`: the radius of a number in the drawing, in its units.
 const DOT: f32 = 12.0;
 /// `.in-list button`: its sides, the space over and under its text, and between two.
@@ -79,6 +83,15 @@ const LEGEND_MARK: f32 = 12.0;
 const BACK_ICON: f32 = 14.0;
 /// The space before a group without a title.
 const UNTITLED: f32 = 31.0;
+
+/// How much larger the keys of a drawing are that is wider than one column (`.w-draw .in-key`).
+fn board_scale(width: f32) -> f32 {
+    if width > CONTENT_MAX {
+        width / ONE_COLUMN_BOARD
+    } else {
+        1.0
+    }
+}
 
 /// One key in a drawing.
 pub(super) struct Cell<'a> {
@@ -126,8 +139,9 @@ impl Page<'_> {
     fn shown(&self, ui: &mut Ui, view: &KeysView, svgs: &mut Svgs) -> Option<Intent> {
         let pal = self.pal;
         let chosen = view.chosen.as_ref().map(|c| c.position);
-        group_title(ui, view.title, pal);
-        group(ui, pal, |ui| {
+        let mut part = columns::next(ui);
+        group_title(&mut part, view.title, pal);
+        group(&mut part, pal, |ui| {
             let picked = match &view.drawing {
                 Drawing::Board(board) => {
                     let cells: Vec<Cell<'_>> =
@@ -139,14 +153,17 @@ impl Page<'_> {
             self.remember(ui, picked);
             self.legend(ui, view.count.as_deref(), view.changed() > 0, &view.hint);
         });
+        drop(part);
         let mut asked = None;
         if let Some(chosen) = &view.chosen {
+            let ui = &mut *columns::next(ui);
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
                 asked = self.chosen(ui, view, chosen, svgs);
             });
         }
         if let Some((can, sub)) = &view.back_all {
+            let ui = &mut *columns::stay(ui);
             ui.add_space(UNTITLED);
             group(ui, pal, |ui| {
                 let spec = RowSpec {
@@ -158,7 +175,7 @@ impl Page<'_> {
                 }
             });
         }
-        footnote_of(ui, &view.footnote, pal);
+        footnote_of(&mut columns::stay(ui), &view.footnote, pal);
         asked
     }
 
@@ -187,7 +204,8 @@ impl Page<'_> {
             (BOARD_PAD, BOARD_GAP)
         };
         let deep = cells.iter().any(|c| c.below.is_some());
-        let height = if deep { DEEP_KEY_HEIGHT } else { KEY_HEIGHT };
+        let scale = board_scale(width);
+        let height = if deep { DEEP_KEY_HEIGHT } else { KEY_HEIGHT } * scale;
         let rows = f32::from(board.rows);
         let inside = rows * height + (rows - 1.0).max(0.0) * gap;
         let whole = inside + 2.0 * pad + 2.0;
@@ -222,7 +240,7 @@ impl Page<'_> {
                 pos2(left, top - up),
                 pos2(left + f32::from(key.width) * quarter - gap, top + height),
             );
-            if self.key(ui, rect, cell, narrow).clicked() {
+            if self.key(ui, rect, cell, (narrow, scale)).clicked() {
                 picked = Some(cell.position);
             }
         }
@@ -230,7 +248,7 @@ impl Page<'_> {
     }
 
     /// `.in-key`.
-    fn key(&self, ui: &Ui, rect: Rect, cell: &Cell<'_>, narrow: bool) -> Response {
+    fn key(&self, ui: &Ui, rect: Rect, cell: &Cell<'_>, (narrow, scale): (bool, f32)) -> Response {
         let pal = self.pal;
         let response = self.part(ui, rect, cell, KEY_RADIUS);
         let plain = if pal.is_dark() {
@@ -272,7 +290,11 @@ impl Page<'_> {
             outline(painter, rect, KEY_RADIUS, self.tone);
         }
         let shrink = |spec: TextSpec| TextSpec {
-            size: if narrow { spec.size - 1.0 } else { spec.size },
+            size: if narrow {
+                spec.size - 1.0
+            } else {
+                spec.size * scale
+            },
             ..spec
         };
         let room = rect.width() - 2.0;

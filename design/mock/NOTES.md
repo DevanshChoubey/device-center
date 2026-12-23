@@ -1339,7 +1339,11 @@ no setting. `wide.js` lays a drawn page out again; "Window size" in the panel an
   window at least 760 tall; in a lower one it scrolls along. Across the top it has its batteries at the right, over the second column.
 - **Which column a group is in** comes from its title (`PLACE` in `wide.js`), never from its height or its values. A group is in the column of the one before it or in the next,
   so the order of reading and of the Tab key is that of one column: the first column from top to bottom, then the next.
-- **Keys, buttons and key depth:** the drawing takes the width (up to 1180) and its keys grow with it; the chosen key and its list stand beside it (480 to 640).
+- **Keys, buttons and key depth:** the drawing takes the width (up to 1180) and its keys grow with it; the chosen key and its list stand beside it (520 to 640).
 - **Home:** "Needs attention" is as wide as two cards.
-- **Batteries** always has two columns: headphones and earbuds, then all else. Its groups come and go with the devices, and nothing moves sideways then.
+- **Batteries** always has two columns: headphones and earbuds, then all else. Its groups come and go with the devices, and nothing moves
+  sideways then: while the only headphones are not connected, the first column stays free if there are other devices.
 - **Text and dialogs keep their width:** Add a device, a page with one group (About), first run and every dialog.
+
+**Built (2026-12-23):** one module for all pages, `screens/columns.rs`; the hero in `screens/hero.rs`; tests in `tests/wide.rs`, pictures `wide_*`. A page's part of a
+device that has no controls yet, or whose settings are not read, follows the same rule. A page about keys that is only a line of text keeps the width of one column.

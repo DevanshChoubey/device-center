@@ -7,27 +7,21 @@
 
 use dc_api::{DeviceSnapshot, NcAsmSetting, Setting};
 use dc_core::{Reading, WriteState};
-use egui::{
-    Color32, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, WidgetType,
-    pos2, vec2,
-};
+use egui::{Color32, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
-use super::{Intent, bluetooth_error, note_banner};
+use super::hero::{Hero, hero_card};
+use super::{Intent, bluetooth_error, columns, note_banner};
 use crate::core::AppCore;
 use crate::link_requests::LinkRequest;
-use crate::paint::gradient::Radial;
 use crate::paint::spinner::spinner;
-use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
+use crate::paint::svg::{Icon, Svgs};
 use crate::route::{Route, SubPage};
-use crate::theme::color::{Mix, mix};
-use crate::theme::size::{
-    GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS, STATUS_LINE_GAP, STATUS_LINE_SPIN,
-};
-use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME, STATUS_LINE};
+use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, STATUS_LINE_GAP, STATUS_LINE_SPIN};
+use crate::theme::text::{FOOTNOTE, STATUS_LINE};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    BatteryView, FreshLine, Scope, art_of, batteries as battery_views, can_write, display_name,
-    fresh_line, link_view, model_label, settings_notice,
+    Scope, art_of, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    model_label, settings_notice,
 };
 use crate::view::headphones::{
     DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, about_more_rows, footnote as footnote_text,
@@ -40,35 +34,13 @@ use crate::view::loading::{
 };
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
-use crate::widgets::battery::batteries_with;
 use crate::widgets::button::{BtnKind, btn};
-use crate::widgets::fresh::fresh;
+use crate::widgets::galley;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::slider::RangeOutcome;
-use crate::widgets::{faded, galley, half_leading_lift, radius};
 
-/// `.hero margin-top` (design/mock/index.html:208).
-const HERO_MARGIN_TOP: f32 = 4.0;
-/// `.hero` padding: top, sides, bottom (:208).
-const HERO_PAD: (f32, f32, f32) = (30.0, 32.0, 28.0);
-/// `.hero` border (:210).
-const HERO_BORDER: f32 = 1.0;
-/// The grid's column gap between the art and the text (:209).
-const HERO_COLUMN_GAP: f32 = 30.0;
-/// The grid's row gap (:209).
-const HERO_ROW_GAP: f32 = 10.0;
-/// `.hero-model margin-top` (:222).
-const HERO_MODEL_MARGIN_TOP: f32 = -4.0;
-/// `.hero.off .hero-art opacity` (:220).
-const HERO_ART_OFF_OPACITY: f32 = 0.55;
-/// `.hero-art` drop shadow `0 18px 30px` at 28% (:217).
-const HERO_ART_SHADOW: (f32, f32, f32) = (18.0, 30.0, 0.28);
-/// The dark art's card, mixed with the tone: `#0c0e16` (:217).
-const HERO_ART_DARK_CARD: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x16);
-/// The light art's ink, mixed with the tone: `#10121a` (:218).
-const HERO_ART_LIGHT_INK: Color32 = Color32::from_rgb(0x10, 0x12, 0x1a);
 /// `.footnote` margin: top, sides (design/mock/index.html `.footnote`).
 const FOOTNOTE_MARGIN: (f32, f32) = (9.0, 16.0);
 
@@ -102,17 +74,20 @@ pub fn show(
     ui.push_id(("headphones", device.id), |ui| {
         let (at, tz) = core.now();
         let now = Now { at, tz };
-        hero(ui, core, device, &now, svgs, pal);
+        columns::begin(ui, columns::Sheet::Device);
+        let mut above = columns::top(ui);
+        hero(&mut above, core, device, &now, svgs, pal);
         // The Connecting page's own banner (design/mock/index.html:760, commit c447411), else
         // the link's.
         let note = connecting_banner(device)
             .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
-        let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
-        bluetooth_error(ui, core, svgs, pal);
+        let open = note.and_then(|n| note_banner(&mut above, core, device.id, &n, svgs, pal));
+        bluetooth_error(&mut above, core, svgs, pal);
         // An OPPO-family model whose settings the approved page draws: those settings, More and
         // Forget, in place of the notice (design/mock/index.html `pageOppo`, G105).
         if crate::view::oppo::has_page(device) {
-            let stop = super::oppo::find::banner(ui, core, device, svgs, pal);
+            let stop = super::oppo::find::banner(&mut above, core, device, svgs, pal);
+            drop(above);
             let write = super::oppo::show(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
@@ -120,21 +95,25 @@ pub fn show(
         }
         // A brand whose settings the page kit draws (`view::brands`).
         if crate::view::brands::has_page(device) {
+            drop(above);
             let write = super::kit::show(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             return open.or(write).or(go).or(forget);
         }
         if let Some(notice) = settings_notice(device) {
-            banner(ui, BannerKind::Info, notice, "", svgs, pal);
+            banner(&mut above, BannerKind::Info, notice, "", svgs, pal);
+            drop(above);
             let go = super::soundfix::more_group(ui, core, device, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
-            footnote(ui, device, pal);
+            footnote(&mut columns::stay(ui), device, pal);
             return open.or(go).or(forget);
         }
+        drop(above);
         let intent = listening(ui, core, device, &now, svgs, pal);
         let go = more(ui, core, device, &now, svgs, pal);
         let forget = forget(ui, core, device, svgs, pal);
+        let ui = &mut *columns::stay(ui);
         if connecting_first_read(device) {
             footnote_of(ui, CONNECTING_FOOTNOTE, pal);
         } else {
@@ -143,23 +122,6 @@ pub fn show(
         open.or(intent).or(go).or(forget)
     })
     .inner
-}
-
-/// What the hero shows.
-pub(super) struct Hero<'a> {
-    pub(super) name: &'a str,
-    /// The line under the name.
-    pub(super) model: &'a str,
-    pub(super) fresh: &'a FreshLine,
-    pub(super) batteries: &'a [BatteryView],
-    /// A plain line in place of the batteries, for one that cannot be read.
-    pub(super) battery_line: Option<&'a str>,
-    /// Which batteries are still being read.
-    pub(super) loading: &'a [bool],
-    pub(super) art: Art,
-    pub(super) tone: Color32,
-    /// Its values are not current: the art is dim.
-    pub(super) off: bool,
 }
 
 fn hero(
@@ -184,164 +146,6 @@ fn hero(
     hero_card(ui, &hero, svgs, pal);
 }
 
-/// The hero: the art, the name, the model, the freshness capsule and the batteries on a card
-/// tinted with the device's tone (:210-235).
-pub(super) fn hero_card(ui: &mut Ui, hero: &Hero<'_>, svgs: &mut Svgs, pal: &Palette) {
-    ui.add_space(HERO_MARGIN_TOP);
-    let (off, tone) = (hero.off, hero.tone);
-    let outer_min = ui.cursor().min;
-    let width = ui.available_width();
-    let (pad_top, pad_x, pad_bottom) = HERO_PAD;
-    let inset = HERO_BORDER + pad_x;
-    let content_left = outer_min.x + inset;
-    let content_top = outer_min.y + HERO_BORDER + pad_top;
-    let text_left = content_left + HERO_ART_SIZE + HERO_COLUMN_GAP;
-    let text_width = (width - 2.0 * inset - HERO_ART_SIZE - HERO_COLUMN_GAP).max(0.0);
-    let backdrop = ui.painter().add(Shape::Noop);
-
-    let mut text = ui.new_child(
-        UiBuilder::new()
-            .max_rect(Rect::from_min_size(
-                pos2(text_left, content_top),
-                vec2(text_width, f32::INFINITY),
-            ))
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    hero_text(&mut text, hero, svgs, pal);
-    let text_height = text.min_rect().height();
-
-    let content_height = text_height.max(HERO_ART_SIZE);
-    let hero_rect = Rect::from_min_max(
-        outer_min,
-        pos2(
-            outer_min.x + width,
-            content_top + content_height + pad_bottom + HERO_BORDER,
-        ),
-    );
-    ui.allocate_rect(hero_rect, Sense::hover());
-    ui.painter()
-        .set(backdrop, backdrop_shape(hero_rect, tone, pal));
-
-    let art_rect = Rect::from_min_size(
-        pos2(
-            content_left,
-            content_top + (content_height - HERO_ART_SIZE) / 2.0,
-        ),
-        vec2(HERO_ART_SIZE, HERO_ART_SIZE),
-    );
-    let (ink, card) = if pal.is_dark() {
-        (
-            Color32::WHITE,
-            mix(tone, 55, Mix::Color(HERO_ART_DARK_CARD)),
-        )
-    } else {
-        (
-            mix(tone, 30, Mix::Color(HERO_ART_LIGHT_INK)),
-            Color32::WHITE,
-        )
-    };
-    let style = ArtStyle::Stage {
-        drop_shadow: HERO_ART_SHADOW,
-    };
-    let texture = svgs.art(ui.ctx(), hero.art, style, ink, card, HERO_ART_SIZE);
-    let tint = if off {
-        faded(Color32::WHITE, HERO_ART_OFF_OPACITY)
-    } else {
-        Color32::WHITE
-    };
-    // `overflow: hidden`: the shadow stops at the hero's edge.
-    ui.painter().with_clip_rect(hero_rect).image(
-        texture.id(),
-        art_rect.expand(shadow_margin(style)),
-        Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-        tint,
-    );
-}
-
-/// The text column of the hero: the name, the model, the freshness capsule and the batteries.
-fn hero_text(ui: &mut Ui, hero: &Hero<'_>, svgs: &mut Svgs, pal: &Palette) {
-    let text_width = ui.available_width();
-    let name = galley(&*ui, hero.name, HERO_NAME, pal.text, text_width);
-    let (name_rect, name_response) = ui.allocate_exact_size(name.size(), Sense::hover());
-    name_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, name.text()));
-    let lift = half_leading_lift(&*ui, hero.name, HERO_NAME, &name);
-    ui.painter()
-        .galley(name_rect.min - vec2(0.0, lift), name, pal.text);
-    ui.add_space(HERO_ROW_GAP + HERO_MODEL_MARGIN_TOP);
-    let model = galley(&*ui, hero.model, HERO_MODEL, pal.text_2a, text_width);
-    let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
-    model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
-    ui.painter().galley(model_rect.min, model, pal.text_2a);
-    ui.add_space(HERO_ROW_GAP);
-    fresh(ui, hero.fresh, true, pal);
-    ui.add_space(HERO_ROW_GAP);
-    batteries_with(ui, hero.batteries, hero.loading, svgs, pal);
-    if let Some(line) = hero.battery_line {
-        battery_line(ui, line, svgs, pal);
-    }
-}
-
-/// `.in-battline` (design/mock/inputs.js): the battery's icon and why there is no number.
-fn battery_line(ui: &mut Ui, line: &str, svgs: &mut Svgs, pal: &Palette) {
-    const ICON: f32 = 16.0;
-    const GAP: f32 = 8.0;
-    let width = ui.available_width();
-    let text = galley(
-        ui,
-        line,
-        crate::theme::text::ROW_TITLE,
-        pal.text_2a,
-        width - ICON - GAP,
-    );
-    let height = text.size().y.max(ICON);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, line));
-    let icon = Rect::from_center_size(
-        pos2(rect.left() + ICON / 2.0, rect.center().y),
-        vec2(ICON, ICON),
-    );
-    crate::widgets::paint_icon(ui, svgs, Icon::Battery, pal.text_2a, icon);
-    let at = pos2(icon.right() + GAP, rect.center().y - text.size().y / 2.0);
-    ui.painter().galley(at, text, pal.text_2a);
-}
-
-/// The hero's background: the tone's 14% over the card, two radial glows and a border
-/// (design/mock/index.html:210-214).
-fn backdrop_shape(rect: Rect, tone: Color32, pal: &Palette) -> Shape {
-    let clear = Color32::TRANSPARENT;
-    let inner = rect.shrink(HERO_BORDER);
-    let inner_radius = HERO_BORDER_RADIUS - HERO_BORDER;
-    let top_left = Radial {
-        w_pct: 90.0,
-        h_pct: 120.0,
-        at_x_pct: 0.0,
-        at_y_pct: 0.0,
-        stops: vec![(0.0, mix(tone, 70, Mix::Transparent)), (0.62, clear)],
-    };
-    let bottom_right = Radial {
-        w_pct: 70.0,
-        h_pct: 90.0,
-        at_x_pct: 100.0,
-        at_y_pct: 100.0,
-        stops: vec![(0.0, mix(tone, 35, Mix::Transparent)), (0.70, clear)],
-    };
-    Shape::Vec(vec![
-        Shape::rect_filled(
-            rect,
-            radius(HERO_BORDER_RADIUS),
-            mix(tone, 14, Mix::Color(pal.card)),
-        ),
-        bottom_right.shape(inner, inner_radius),
-        top_left.shape(inner, inner_radius),
-        Shape::rect_stroke(
-            rect,
-            radius(HERO_BORDER_RADIUS),
-            Stroke::new(HERO_BORDER, mix(tone, 35, Mix::Color(pal.line))),
-            StrokeKind::Inside,
-        ),
-    ])
-}
-
 /// "Listening mode": the segments, the status line and, in Ambient, the level and voice rows.
 /// Returns the write a click asks for.
 fn listening(
@@ -352,6 +156,7 @@ fn listening(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
+    let ui = &mut *columns::at(ui, "Listening mode");
     // A line drawn in an earlier frame is not this frame's (test seam).
     #[cfg(feature = "test-seams")]
     crate::testing::clear_mode_status(ui.ctx());
@@ -463,6 +268,7 @@ fn more(
     } else {
         more_rows(device)
     };
+    let ui = &mut *columns::at(ui, "More");
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
@@ -554,6 +360,7 @@ fn forget(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
+    let ui = &mut *columns::at(ui, FORGET_TITLE);
     ui.add_space(GROUP_TITLE_MARGIN_TOP);
     let pending = core.forget_pending(device.id);
     let note = if pending {

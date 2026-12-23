@@ -51,7 +51,7 @@ const WIDE = (() => {
     page.classList.add("w-page");
     const draw = page.querySelector(".in-draw");
     if (draw) {                                              // the drawing takes the width, what belongs to it stands beside it
-      const side = clampW(Math.round(w * .36), 480, 640), wide = Math.min(w - GAP - side, 1180);
+      const side = clampW(Math.round(w * .36), 520, 640), wide = Math.min(w - GAP - side, 1180);
       page.classList.add("w-draw"); page.style.width = wide + GAP + side + "px";
       return sheet(page, [wide, side], [parts[0], parts.slice(1).flat()]);
     }

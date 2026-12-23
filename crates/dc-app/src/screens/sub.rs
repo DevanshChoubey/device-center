@@ -15,6 +15,7 @@ use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
+use crate::screens::columns;
 use crate::theme::size::{
     EQ_BAND_GAP, EQ_BAND_SLIDER_HEIGHT, EQ_FREQ_LINE_HEIGHT, EQ_GAP, EQ_HEIGHT, EQ_PAD_BOTTOM,
     EQ_PAD_TOP, EQ_PAD_X, EQ_VALUE_LINE_HEIGHT, RANGE_MARGIN, RANGE_THUMB, SLIDER_ROW_GAP,
@@ -62,6 +63,31 @@ struct Page<'a> {
     pal: &'a Palette,
 }
 
+/// How many groups `page` has at most, for its columns. It is the model's, not the values'.
+fn groups_of(device: &DeviceSnapshot, page: SubPage) -> usize {
+    fn has<T>(reading: &Reading<T>) -> usize {
+        match reading {
+            Reading::Value { .. } | Reading::Error(_) => 1,
+            Reading::Unsupported { .. } => 0,
+        }
+    }
+    match page {
+        SubPage::Sound => has(&device.equalizer).saturating_add(has(&device.dsee)),
+        SubPage::Controls | SubPage::Connection => 3,
+        SubPage::Microphone
+        | SubPage::SoundCorrection
+        | SubPage::SonyTouch
+        | SubPage::OppoTouch => 2,
+        SubPage::Battery
+        | SubPage::About
+        | SubPage::GalaxyNoise
+        | SubPage::GalaxySound
+        | SubPage::GalaxyAmbient
+        | SubPage::GalaxyControls
+        | SubPage::GalaxyEar => 1,
+    }
+}
+
 /// Draws the screen into the page's column (see [`super`]).
 pub fn show(
     ui: &mut Ui,
@@ -76,12 +102,16 @@ pub fn show(
         crate::testing::clear_drawn_switches(ui.ctx());
         let (at, tz) = core.now();
         let now = Now { at, tz };
+        columns::begin(ui, columns::Sheet::Groups(groups_of(device, page)));
+        let mut above = columns::top(ui);
         // The link banner first (:850), drawn from the same view data as the device page's.
         let open = link_banner(device, &now, Scope::Sub(page), core.link_request(device.id))
-            .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
-        bluetooth_error(ui, core, svgs, pal);
+            .and_then(|n| note_banner(&mut above, core, device.id, &n, svgs, pal));
+        bluetooth_error(&mut above, core, svgs, pal);
         // Earbuds that may be ringing can be stopped from each of the device's pages (G142).
-        let open = open.or(super::oppo::find::banner(ui, core, device, svgs, pal));
+        let open = open.or(super::oppo::find::banner(
+            &mut above, core, device, svgs, pal,
+        ));
         // A device whose settings the app has no screens for has no sub page: it says so and
         // draws no control (a Sony model's pages would show values that are not its own).
         // An OPPO-family one has two pages of its own: Touch Controls and About (design/mock/
@@ -104,7 +134,7 @@ pub fn show(
             | SubPage::Connection => false,
         };
         if !drawn && let Some(notice) = settings_notice(device) {
-            banner(ui, BannerKind::Info, notice, "", svgs, pal);
+            banner(&mut above, BannerKind::Info, notice, "", svgs, pal);
             return open;
         }
         // G8: on a live link whose values are from an earlier one, the device page's capsule says
@@ -117,12 +147,12 @@ pub fn show(
         match link {
             LinkView::Earlier { .. } => {
                 let text = fresh_line(&link, &now, false);
-                banner(ui, BannerKind::Warn, "", &text.text, svgs, pal);
+                banner(&mut above, BannerKind::Warn, "", &text.text, svgs, pal);
             }
             LinkView::Live { .. } | LinkView::Snapshot { .. } => {
                 if let Some(since) = stale_since(page, device) {
                     let text = format!("Values from {}", day_time(since, &now));
-                    banner(ui, BannerKind::Warn, "", &text, svgs, pal);
+                    banner(&mut above, BannerKind::Warn, "", &text, svgs, pal);
                 }
             }
             LinkView::Lost { .. }
@@ -133,6 +163,7 @@ pub fn show(
             | LinkView::NoValues
             | LinkView::Connecting { .. } => {}
         }
+        drop(above);
         let page_ctx = Page { core, device, pal };
         let intent = match page {
             SubPage::Sound => sound(ui, &page_ctx, svgs),
@@ -169,6 +200,7 @@ fn sound(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
     match &device.equalizer {
         Reading::Value { value, .. } => {
             let usable = can_write(device, &device.equalizer);
+            let ui = &mut *columns::next(ui);
             group_title(ui, "Equalizer", pal);
             group(ui, pal, |ui| {
                 intent = equalizer(ui, page, value, usable, svgs);
@@ -186,6 +218,7 @@ fn sound(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
     let dsee = match &device.dsee {
         Reading::Value { value, .. } => {
             let usable = can_write(device, &device.dsee);
+            let ui = &mut *columns::next(ui);
             group_title(ui, "Enhancements", pal);
             let mut clicked = false;
             group(ui, pal, |ui| {
@@ -427,6 +460,7 @@ fn touch_panel(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> 
     match &device.speak_to_chat {
         Reading::Value { value, .. } => {
             let usable = can_write(device, &device.speak_to_chat);
+            let ui = &mut *columns::next(ui);
             group_title(ui, "Touch panel", pal);
             let mut clicked = false;
             group(ui, pal, |ui| {
@@ -477,6 +511,7 @@ fn wearing(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
             line,
             retry,
         } => {
+            let ui = &mut *columns::next(ui);
             group_title(ui, "Wearing", pal);
             let mut clicked = false;
             let mut again = false;
@@ -679,6 +714,7 @@ fn unreadable(
     message: &str,
     pal: &Palette,
 ) {
+    let ui = &mut *columns::next(ui);
     group_title(ui, group_name, pal);
     group(ui, pal, |ui| {
         row(

@@ -8,6 +8,7 @@ use egui::{Ui, WidgetInfo, WidgetType};
 
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::text::ROW_VALUE;
 use crate::theme::tokens::Palette;
@@ -44,6 +45,7 @@ pub(super) fn devices(
     svgs: &mut Svgs,
     pal: &Palette,
 ) {
+    let ui = &mut *columns::next(ui);
     group_title(ui, GROUP, pal);
     group(ui, pal, |ui| match page {
         DevicesGroup::NotOnModel(line) => {
@@ -88,6 +90,7 @@ pub(super) fn address(
         AddressRow::Shown(address) => (SHOWN_SUB, address.text(), HIDE),
     };
     let mut clicked = false;
+    let ui = &mut *columns::next(ui);
     group_title(ui, ADDRESS_GROUP, pal);
     group(ui, pal, |ui| {
         row_with(ui, svgs, &spec(ADDRESS, Some(sub), None), pal, |ui| {
