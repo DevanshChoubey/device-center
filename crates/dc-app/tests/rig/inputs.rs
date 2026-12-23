@@ -209,6 +209,7 @@ pub fn mouse_on(profile: u8) -> InputSnapshot {
     let all = s.settings.as_mut().unwrap();
     let offer = can(InputField::Profile, Limits::Choices(vec![0, 1, 2]));
     all.offers.insert(0, offer);
+    all.profile_lights = [(0, "white"), (1, "red"), (2, "green")].into();
     let used = WriteState::Confirmed(InputSetting::Profile(profile - 1));
     all.values.insert(InputField::Profile, read(used));
     if profile == 1 {
@@ -231,12 +232,15 @@ pub fn mouse_on_unread_profile() -> InputSnapshot {
     s
 }
 
-/// Its profile can only be read, for this reason.
-pub fn mouse_with_one_profile(why: &str) -> InputSnapshot {
+/// Its profile can only be read, for this reason. `known` are the profiles it named, counted from 0.
+pub fn mouse_with_one_profile(why: &str, known: &[u16]) -> InputSnapshot {
     let mut s = mouse_on(1);
-    let offers = &mut s.settings.as_mut().unwrap().offers;
-    offers[0].limits = Limits::Choices(vec![0]);
-    offers[0].read_only = Some(why.to_owned());
+    let all = s.settings.as_mut().unwrap();
+    all.offers[0].limits = Limits::Choices(known.to_vec());
+    all.offers[0].read_only = Some(why.to_owned());
+    // Only the lights of the profiles it named.
+    all.profile_lights
+        .retain(|n, _| known.contains(&u16::from(*n)));
     s
 }
 

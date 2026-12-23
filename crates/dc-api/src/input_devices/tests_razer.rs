@@ -290,36 +290,6 @@ fn without_an_answer_the_settings_of_another_profile_are_not_known() {
 }
 
 #[test]
-fn the_light_of_a_profile_is_told_only_for_models_that_have_one() {
-    let r = rig();
-    let mut mouse = r.1.snapshots().remove(0);
-    let lights = |s: &InputSnapshot| [0, 1, 2, 5, 6].map(|n| profile_light(s, n));
-    let known = [None, Some("white"), Some("red"), Some("cyan"), None];
-    assert_eq!(lights(&mouse), known);
-    mouse.peripheral.kind = crate::peripherals::Kind::Keyboard;
-    assert_eq!(lights(&mouse), [None; 5]);
-    mouse.peripheral.kind = crate::peripherals::Kind::Mouse;
-    for name in ["Razer Basilisk V3 35K", "Basilisk V3 Pro", "Logitech G502"] {
-        mouse.peripheral.name = Some(name.to_owned());
-        assert_eq!(lights(&mouse), [None; 5], "{name}");
-    }
-    mouse.peripheral.name = None;
-    assert_eq!(lights(&mouse), [None; 5]);
-}
-
-#[test]
-fn models_of_one_name_have_the_same_lights() {
-    use dc_protocol::input::{models, razer};
-    for a in models() {
-        for b in models().filter(|b| (b.maker, b.name) == (a.maker, a.name)) {
-            for n in 0..=6 {
-                assert_eq!(razer::profile_light(a, n), razer::profile_light(b, n));
-            }
-        }
-    }
-}
-
-#[test]
 fn on_another_profile_nothing_is_written_and_the_reason_is_shown() {
     // One that alters others, and one that does not.
     for setting in [

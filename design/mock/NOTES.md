@@ -1343,7 +1343,7 @@ how deep each key must go (`view/input/keys.rs` and `names.rs`, `screens/input/k
 `input_depth*`). In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
 listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
 mean differs from model to model. The settings are read when the page opens and then once a minute.
-The profiles of a mouse too (snapshots `input_profile*`): after another one is chosen, and after a change was refused, the settings are read again at once.
+The profiles of a mouse too (snapshots `input_profile*`): when its settings could not be read with the profile that was chosen, they are asked for again at once.
 What the keys do is read once when the page of the device opens, for the rows that lead there, after the settings, and once a minute on the pages about keys. Until then the row says "Reading…"; a change goes before the rest of that reading. A row leads there only when the
 device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
 keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order

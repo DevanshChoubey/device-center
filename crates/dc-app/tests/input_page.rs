@@ -149,6 +149,17 @@ fn a_profile_has_the_colour_of_its_light_and_is_chosen_at_once() {
     rig.advance_ms(100);
     assert_eq!(rig.selected(red), Some(true));
     shows("second", &rig, &["1200", "\u{2713} Stage 2"]);
+    // The service had read everything with it.
+    assert_eq!(fake.0.lock().unwrap().reads.len(), reads);
+    // When that failed, the settings are asked for at once.
+    fake.0.lock().unwrap().set_ends = None;
+    rig.click("Profile in use: Profile 3 \u{b7} green light");
+    let mut state = fake.0.lock().unwrap();
+    state.set_ends = Some(Ok(WriteOutcome::Confirmed));
+    state.list = vec![mouse_on_unread_profile()];
+    drop(state);
+    rig.advance_ms(100);
+    rig.advance_ms(100);
     assert_eq!(fake.0.lock().unwrap().reads.len(), reads + 1);
 }
 
@@ -192,16 +203,15 @@ fn a_profile_whose_settings_are_not_read_shows_none() {
 
 #[test]
 fn without_a_choice_of_profiles_there_is_the_reason() {
-    for why in [
+    let one: (_, &[u16], _) = (
         "It has only this profile. The maker's app can add more.",
-        "It did not say which profiles it has.",
-    ] {
-        let (rig, _) = page(mouse_with_one_profile(why));
-        shows(
-            why,
-            &rig,
-            &["Profile in use", why, "Profile 1 \u{b7} white light"],
-        );
+        &[0],
+        "Profile 1 \u{b7} white light",
+    );
+    let unsaid: (_, &[u16], _) = ("It did not say which profiles it has.", &[], "Profile 1");
+    for (why, known, value) in [one, unsaid] {
+        let (rig, _) = page(mouse_with_one_profile(why, known));
+        shows(why, &rig, &["Profile in use", why, value]);
         hides(why, &rig, &[BUTTON]);
     }
 }
@@ -209,7 +219,7 @@ fn without_a_choice_of_profiles_there_is_the_reason() {
 #[test]
 fn a_mouse_whose_lights_are_not_known_has_only_the_numbers() {
     let mut s = mouse_on(2);
-    s.peripheral.name = Some("Razer Basilisk V3 35K".to_owned());
+    s.settings.as_mut().unwrap().profile_lights.clear();
     let (rig, _) = page(s);
     assert_eq!(rig.selected("Profile in use: Profile 2"), Some(true));
     shows("numbers", &rig, &[BUTTON]);
@@ -844,7 +854,10 @@ fn the_pages_match_their_snapshots() {
         ("input_profile_reading", mouse_on_unread_profile(), 780.0),
         (
             "input_profile_one",
-            mouse_with_one_profile("It has only this profile. The maker's app can add more."),
+            mouse_with_one_profile(
+                "It has only this profile. The maker's app can add more.",
+                &[0],
+            ),
             780.0,
         ),
         ("input_mouse", mouse(), 1640.0),

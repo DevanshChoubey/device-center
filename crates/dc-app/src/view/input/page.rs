@@ -2,7 +2,7 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite,
-    Light, LightEffect, LightZone, Limits, Offer, WheelMode, profile_light,
+    Light, LightEffect, LightZone, Limits, Offer, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -111,7 +111,6 @@ pub fn page(
         settings,
         open: open_rows(s, keys_read),
         ask,
-        device: s,
         name: name(s),
         word: it,
         on,
@@ -140,7 +139,7 @@ pub fn page(
 }
 
 /// The profile in use, counted from 1, when it is all that is known: the others are to be read.
-fn unread_profile(settings: &InputSettings) -> Option<u16> {
+pub(super) fn unread_profile(settings: &InputSettings) -> Option<u16> {
     let all = &settings.values;
     let mut others = all.iter().filter(|(f, _)| **f != InputField::Profile);
     let unread = |(_, r): (_, &Reading<_>)| matches!(r, Reading::Error(ReadError::NotReadYet));
@@ -148,6 +147,14 @@ fn unread_profile(settings: &InputSettings) -> Option<u16> {
         return None;
     }
     profile_in_use(settings)
+}
+
+/// Whether nothing but the profile is known of its settings, since that was chosen.
+#[must_use]
+pub fn profile_is_unread(s: &InputSnapshot) -> bool {
+    s.settings
+        .as_ref()
+        .is_some_and(|s| unread_profile(s).is_some())
 }
 
 /// The profile in use, counted from 1.
@@ -275,7 +282,6 @@ enum Names {
 
 /// What a row needs to know of the whole page.
 struct Rows<'a> {
-    device: &'a InputSnapshot,
     settings: &'a InputSettings,
     /// What leads to the pages about keys.
     open: Vec<InputRow>,
@@ -383,8 +389,9 @@ impl Rows<'_> {
 
     /// The profile `number` of a mouse, counted from 1, with its light.
     fn profile_label(&self, number: u16) -> (String, Option<Colour>) {
-        let light = u8::try_from(number).ok();
-        let light = light.and_then(|n| profile_light(self.device, n));
+        // Counted from 0 there.
+        let index = u8::try_from(number.saturating_sub(1)).ok();
+        let light = index.and_then(|n| self.settings.profile_lights.get(&n).copied());
         (
             rows::profile_label(number, light),
             light.and_then(rows::named),
