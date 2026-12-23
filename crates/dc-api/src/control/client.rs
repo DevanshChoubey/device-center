@@ -19,6 +19,7 @@ use super::pipe;
 #[cfg(unix)]
 use super::place;
 use super::wire::{self, Call, Hello, Reply, Request, Update};
+use crate::check::Report;
 use crate::ticket::Completer;
 use crate::{
     ApiError, DeviceSnapshot, LinkChange, Repaint, SYSTEM_START_TIMEOUT, Setting, Ticket,
@@ -212,7 +213,7 @@ impl Client {
     pub fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
         self.call(Call::Set(*id, setting), |reply| match reply {
             Reply::Write(outcome) => Some(*outcome),
-            Reply::Link(_) | Reply::Done | Reply::Last(_) => None,
+            Reply::Link(_) | Reply::Report(_) | Reply::Done | Reply::Last(_) => None,
         })
     }
 
@@ -226,6 +227,14 @@ impl Client {
         self.call(Call::Disconnect(*id), link)
     }
 
+    /// As [`DeviceManager::check`](crate::DeviceManager::check), on the app's own link.
+    pub fn check(&self, id: &DeviceId) -> Ticket<Report> {
+        self.call(Call::Check(*id), |reply| match reply {
+            Reply::Report(report) => Some((**report).clone()),
+            Reply::Write(_) | Reply::Link(_) | Reply::Done | Reply::Last(_) => None,
+        })
+    }
+
     /// Brings the app's window to the front, and fails if it is not there after about 2 s.
     pub fn show(&self) -> Ticket<()> {
         self.call(Call::Show, done)
@@ -236,7 +245,7 @@ impl Client {
     pub fn last_connected(&self) -> Ticket<Option<DeviceId>> {
         self.call(Call::LastConnected, |reply| match reply {
             Reply::Last(last) => Some(*last),
-            Reply::Write(_) | Reply::Link(_) | Reply::Done => None,
+            Reply::Write(_) | Reply::Link(_) | Reply::Report(_) | Reply::Done => None,
         })
     }
 
@@ -263,7 +272,7 @@ impl Client {
 fn link(reply: &Reply) -> Option<LinkChange> {
     match reply {
         Reply::Link(change) => Some(*change),
-        Reply::Write(_) | Reply::Done | Reply::Last(_) => None,
+        Reply::Write(_) | Reply::Report(_) | Reply::Done | Reply::Last(_) => None,
     }
 }
 

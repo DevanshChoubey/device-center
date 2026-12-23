@@ -849,6 +849,26 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Has the app save its reports where these checks say.
+    pub fn use_checks(&mut self, checks: dc_app::checks::Checks) {
+        self.harness.state_mut().core_mut().checks = checks;
+    }
+
+    /// Clicks the widget with this label and draws one frame at a time; what the app asked the
+    /// system to do on the way, such as to copy a text.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn click_and_copy(&mut self, label: &str) -> Vec<egui::OutputCommand> {
+        self.harness.get_by_label(label).click();
+        let mut asked = Vec::new();
+        for _ in 0..8 {
+            self.harness.step();
+            asked.extend(self.harness.output().platform_output.commands.clone());
+        }
+        asked
+    }
+
     /// Puts `batteries` in place of the system's list of wireless devices and draws until idle.
     pub fn use_batteries(&mut self, batteries: dc_api::peripherals::SystemBatteries) {
         self.harness.state_mut().core_mut().use_batteries(batteries);
@@ -1635,6 +1655,10 @@ impl Rig {
         }
         let core = self.harness.state().core();
         if core.headsets.waiting() || core.input_devices.waiting() {
+            return true;
+        }
+        // "Check my device" turns while its check runs.
+        if core.checks.stage() == dc_app::checks::Stage::Running {
             return true;
         }
         // The Microphone page's "Waiting for the sound system to confirm…" turns while a change

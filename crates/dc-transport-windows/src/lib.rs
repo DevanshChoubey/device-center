@@ -32,4 +32,5 @@ mod sys;
 #[cfg(windows)]
 pub use sys::{
     FeatureLink, ReportLink, WinBluetooth, attach_parent_console, hid_collections, next_reports,
+    system_version,
 };

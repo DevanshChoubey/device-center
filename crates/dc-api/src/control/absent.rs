@@ -56,6 +56,10 @@ impl Client {
         match self.0 {}
     }
 
+    pub fn check(&self, _id: &DeviceId) -> Ticket<crate::check::Report> {
+        match self.0 {}
+    }
+
     pub fn show(&self) -> Ticket<()> {
         match self.0 {}
     }

@@ -9,6 +9,7 @@ use dc_api::{DeviceSnapshot, NcAsmSetting, Setting};
 use dc_core::{Reading, WriteState};
 use egui::{Color32, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
+use super::check::{CheckIntent, check_row};
 use super::hero::{Hero, hero_card};
 use super::{Intent, bluetooth_error, columns, note_banner};
 use crate::core::AppCore;
@@ -352,7 +353,7 @@ fn more(
 /// unpair needs no link, and the listing says the device is paired (G7). It is off while a
 /// forget is outstanding or was answered Ok and the device has not left the list yet, and it
 /// shows why a refused one was refused, until the link changes or the user asks again (G38).
-/// Above it are find my earbuds, on a device this app rings (G142), and Disconnect.
+/// Above it are find my earbuds, on a device this app rings (G142), "Check my device", and Disconnect.
 fn forget(
     ui: &mut Ui,
     core: &AppCore,
@@ -373,8 +374,10 @@ fn forget(
     let mut clicked = false;
     let mut disconnect = None;
     let mut find = None;
+    let mut check = None;
     group(ui, pal, |ui| {
         find = super::oppo::find::row(ui, core, device, svgs, pal);
+        check = check_row(ui, CheckIntent::Open(device.id), svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
@@ -386,7 +389,8 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    find.or(disconnect)
+    find.or(check)
+        .or(disconnect)
         .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }
 

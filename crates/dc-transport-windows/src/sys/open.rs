@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use dc_core::steps::{LinkNotes, LinkStep, RecordFrom, SystemCall, SystemCode};
 use tokio::runtime::Handle;
 use windows::Devices::Bluetooth::Rfcomm::{RfcommDeviceServicesResult, RfcommServiceId};
 use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothConnectionStatus, BluetoothDevice};
@@ -57,13 +58,26 @@ pub(super) async fn open_rfcomm(
     handle: &Handle,
     addr: [u8; 6],
     service: [u8; 16],
+    notes: LinkNotes,
 ) -> Result<RawLink, WinError> {
-    timeout(handle, OPEN_TIMEOUT, connect(handle, addr, service))
+    let connecting = connect(handle, addr, service, notes);
+    timeout(handle, OPEN_TIMEOUT, connecting)
         .await
         .map_err(|_| WinError::Timeout)?
 }
 
-async fn connect(handle: &Handle, addr: [u8; 6], service: [u8; 16]) -> Result<RawLink, WinError> {
+/// As `win_error`; the failed call is told with Windows' own code, which [`WinError`] groups.
+fn told(e: &windows::core::Error, call: SystemCall, notes: &LinkNotes) -> WinError {
+    notes.failed(call, code(e));
+    win_error(e)
+}
+
+async fn connect(
+    handle: &Handle,
+    addr: [u8; 6],
+    service: [u8; 16],
+    notes: LinkNotes,
+) -> Result<RawLink, WinError> {
     let device = match awaited!(BluetoothDevice::FromBluetoothAddressAsync(addr_to_u64(
         addr
     ))) {
@@ -75,23 +89,42 @@ async fn connect(handle: &Handle, addr: [u8; 6], service: [u8; 16]) -> Result<Ra
     {
         return Err(WinError::NotConnected);
     }
+    notes.note(LinkStep::DeviceReady);
     let id = RfcommServiceId::FromUuid(GUID::from_u128(guid_u128(service)))
         .map_err(|e| win_error(&e))?;
     // Cached records first, then the device; a stale cached record gets one fresh retry
     // (`lookup.rs`).
     let mut lookup = FIRST;
     let socket = loop {
-        let next = match find_target(&device, &id, lookup).await {
-            Ok(Some((host, name))) => match connect_socket(&host, &name).await {
-                Ok(socket) => break socket,
-                Err(error) => after_failure(lookup, error),
-            },
+        let from = match lookup {
+            Lookup::Cached => RecordFrom::Cache,
+            Lookup::Fresh => {
+                notes.note(LinkStep::AskingDevice);
+                RecordFrom::Device
+            }
+        };
+        let next = match find_target(&device, &id, lookup, &notes).await {
+            Ok(Some((host, name))) => {
+                // Windows gives a name to connect to, not the channel's number.
+                let channel = None;
+                notes.note(LinkStep::ServiceFound { channel, from });
+                notes.note(LinkStep::Opening);
+                match connect_socket(&host, &name, &notes).await {
+                    Ok(socket) => break socket,
+                    Err(error) => after_failure(lookup, error),
+                }
+            }
             Ok(None) => after_lookup(lookup, false),
             Err(error) => after_failure(lookup, error),
         };
         match next {
             Next::LookUp(again) => lookup = again,
-            Next::Fail(error) => return Err(error),
+            Next::Fail(error) => {
+                if error == WinError::ServiceNotFound {
+                    notes.note(LinkStep::ServiceMissing);
+                }
+                return Err(error);
+            }
             // Neither rule answers `Connect` for a lookup that found nothing or a failure.
             Next::Connect => return Err(WinError::ServiceNotFound),
         }
@@ -109,7 +142,15 @@ async fn connect(handle: &Handle, addr: [u8; 6], service: [u8; 16]) -> Result<Ra
         socket: Mutex::new(socket),
         writer: data_writer,
     });
-    let (link, _supervisor) = start(handle, io);
+    let (link, supervisor) = start(handle, io);
+    notes.note(LinkStep::Opened);
+    handle.spawn(async move {
+        if let Ok(closed) = supervisor.await
+            && let Some(reason) = closed.reason
+        {
+            reason.tell(&notes);
+        }
+    });
     tracing::debug!("rfcomm link open");
     Ok(link)
 }
@@ -119,14 +160,20 @@ async fn find_target(
     device: &BluetoothDevice,
     id: &RfcommServiceId,
     lookup: Lookup,
+    notes: &LinkNotes,
 ) -> Result<Option<(HostName, HSTRING)>, WinError> {
     let mode = match lookup {
         Lookup::Cached => BluetoothCacheMode::Cached,
         Lookup::Fresh => BluetoothCacheMode::Uncached,
     };
     let result = awaited!(device.GetRfcommServicesForIdWithCacheModeAsync(id, mode))
-        .map_err(|e| win_error(&e))?;
-    if let Some(e) = from_bluetooth_error(result.Error().map_err(|e| win_error(&e))?.0) {
+        .map_err(|e| told(&e, SystemCall::AskDevice, notes))?;
+    let status = result.Error().map_err(|e| win_error(&e))?.0;
+    if let Some(e) = from_bluetooth_error(status) {
+        notes.note(LinkStep::Status {
+            call: SystemCall::AskDevice,
+            code: SystemCode::Number(i64::from(status)),
+        });
         return Err(e);
     }
     match connection_target(&result) {
@@ -137,7 +184,11 @@ async fn find_target(
 }
 
 /// A socket connected to `host` and `name`, closed again if the connect fails.
-async fn connect_socket(host: &HostName, name: &HSTRING) -> Result<SocketGuard, WinError> {
+async fn connect_socket(
+    host: &HostName,
+    name: &HSTRING,
+    notes: &LinkNotes,
+) -> Result<SocketGuard, WinError> {
     let socket = SocketGuard::new(StreamSocket::new().map_err(|e| win_error(&e))?);
     let sock = socket.handle().ok_or(WinError::NotConnected)?;
     // `pending` until hardware step W-6: the two-argument ConnectAsync is used, so the protection
@@ -145,7 +196,7 @@ async fn connect_socket(host: &HostName, name: &HSTRING) -> Result<SocketGuard, 
     // (https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.connectasync,
     // read 2026-12-01) does not say which level this overload uses. W-6 records the negotiated
     // RfcommDeviceService.ProtectionLevel against MaxProtectionLevel on the XM4.
-    awaited!(sock.ConnectAsync(host, name)).map_err(|e| win_error(&e))?;
+    awaited!(sock.ConnectAsync(host, name)).map_err(|e| told(&e, SystemCall::Open, notes))?;
     Ok(socket)
 }
 

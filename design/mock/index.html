@@ -430,6 +430,12 @@ input[type=range]:disabled { opacity: .4; }
 .status-line .btn { flex: none; white-space: nowrap; }
 .group .status-line { padding-bottom: 14px; }
 .spin-s { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; flex-shrink: 0; }
+.chk-head { margin-bottom: 14px; }
+.chk-lead { margin: 6px 6px 12px; color: var(--text-2a); }
+.chk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+.chk-note { margin: 10px 6px 0; font-size: 12.5px; color: var(--text-2a); }
+.chk-note.err { color: var(--red-text); }
+.chk-text { padding: 14px 16px; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .empty { text-align: center; padding: 54px 28px 50px; }
 .empty .ico { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--fill); color: var(--text-2a); }
 .empty .ico svg { width: 26px; height: 26px; }
@@ -768,6 +774,8 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="batteries.js"></script>
 <!-- Mice and keyboards. -->
 <script src="inputs.js"></script>
+<!-- Check my device: the row and its page (CHK below). -->
+<script src="check.js"></script>
 <!-- Wide windows: the groups of a page in columns. -->
 <script src="wide.js"></script>
 <script>
@@ -1236,7 +1244,7 @@ function pageSettings() {
     </div>${fSettings()}${fUpdates()}
     <div class="group-title">Privacy</div><div class="group">
       ${row({ title: "Network", value: updState() === "managed" ? "None · works fully offline" : fv("upd.auto", "on") === "on" ? "Only to check for updates" : "Only when you check for updates" })}
-      ${row({ title: "Diagnostics log", sub: "Device addresses and names are never written in full", link: true })}
+      ${CHK.settings(row({ title: "Diagnostics log", sub: "Device addresses and names are never written in full", link: true }))}
     </div>`;
 }
 
@@ -1345,6 +1353,7 @@ function renderInner() {
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
   else if (S.view === "batteries") { bar.innerHTML = homeBar(); page.innerHTML = BATT.page(); }
   else if (S.view === "add") { bar.innerHTML = homeBar(); page.innerHTML = pageAdd(); }
+  else if (CHK.open()) { const d = S.view === "device" ? view(S.dev) : null; bar.innerHTML = CHK.bar(d); page.innerHTML = CHK.page(d ? d.name : "Trail Buds"); }
   else if (S.view === "settings") { bar.innerHTML = homeBar(); page.innerHTML = pageSettings(); }
   else {
     if (S.dev === "gbp" && !gbpListed()) { S.view = "home"; return render(); }
@@ -1810,8 +1819,8 @@ function fBanner(d) {
   return "";
 }
 function discRow(d) {
-  if (!FX() || !linkUp(d)) return "";
-  return fr("Disconnect", "Stops using it on this computer. It stays paired.", d.cx === "disconnecting" ? fbusy("Disconnecting…") : fbtn("Disconnect", fdx(d.id), "", `Disconnect ${d.name} from this computer`));
+  if (!FX() || !linkUp(d)) return CHK.row();
+  return CHK.row() + fr("Disconnect", "Stops using it on this computer. It stays paired.", d.cx === "disconnecting" ? fbusy("Disconnecting…") : fbtn("Disconnect", fdx(d.id), "", `Disconnect ${d.name} from this computer`));
 }
 
 /* ---------- 2. Microphone: the sound system confirms ---------- */
@@ -2721,7 +2730,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes);
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes);
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
@@ -2782,6 +2791,7 @@ document.addEventListener("click", e => {
     if (GSW.includes(k)) return gwrite(k, k === "custom" ? { ...D.gbp.custom, on: !D.gbp.custom.on } : !D.gbp[k]);
     t.classList.toggle("on"); return;
   }
+  else if (t.dataset.act === "check") { CHK.start(); document.getElementById("content").scrollTop = 0; }
   else if (t.dataset.act) { S.dialog = { kind: t.dataset.act, dev: S.dev }; }
   else if (t.dataset.close) { S.dialog = null; }
   render();

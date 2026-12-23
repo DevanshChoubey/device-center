@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+dc-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
@@ -40,6 +41,7 @@ windows = { version = "0.62.2", features = [
   "Networking",
   "Networking_Sockets",
   "Storage_Streams",
+  "System_Profile",
 ] }
 windows-future = "0.3.2"
 windows-collections = "0.3.2"

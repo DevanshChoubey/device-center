@@ -431,8 +431,13 @@ fn home_has_more_cards_in_a_row() {
 #[test]
 fn a_page_of_text_keeps_its_width() {
     let mut rig = sony(ThemeMode::Dark);
-    for page in [Screen::Sub(SubPage::About), Screen::Sub(SubPage::Battery)] {
-        rig.show(page);
+    let id = rig.device().id;
+    for page in [
+        Route::Sub(id, SubPage::About),
+        Route::Sub(id, SubPage::Battery),
+        Route::Check(None),
+    ] {
+        rig.go(page);
         for window in [TWO, ULTRA] {
             size(&mut rig, window);
             let boxes = page_boxes(&rig);

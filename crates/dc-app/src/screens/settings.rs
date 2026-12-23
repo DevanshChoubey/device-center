@@ -2,11 +2,13 @@
 //! open at login and low-battery alerts, design/mock/index.html `fGeneral`) and the Privacy group.
 //!
 //! The Privacy rows are facts about this build (what the network is used for, what the log never
-//! holds), so they are drawn as they are, with no chevron: their sub screens are not in the mock.
+//! holds), so they are drawn as they are, with no chevron. The last row
+//! opens "Check my device".
 
 use egui::{Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
 
 use super::Intent;
+use super::check::{CheckIntent, check_row};
 use crate::core::AppCore;
 use crate::desktop::{AlertsRow, LoginRow, TrayRow};
 use crate::paint::svg::Svgs;
@@ -88,18 +90,11 @@ pub struct PrivacyRow {
 /// updater; [`crate::view::updates::network`] says what it is otherwise.
 // derived-doc: design/mock/index.html `pageSettings` (approved 2026-12-23 by the coordinator, under
 // the owner's delegation)
-pub const PRIVACY_ROWS: [PrivacyRow; 2] = [
-    PrivacyRow {
-        title: "Network",
-        value: Some("None · works fully offline"),
-        sub: None,
-    },
-    PrivacyRow {
-        title: "Diagnostics log",
-        value: None,
-        sub: Some("Device addresses and names are never written in full"),
-    },
-];
+pub const PRIVACY_ROWS: [PrivacyRow; 1] = [PrivacyRow {
+    title: "Network",
+    value: Some("None · works fully offline"),
+    sub: None,
+}];
 
 /// `.home-head`: padding 26 px 4 px 0, then the h1.
 // derived-doc: design/mock/index.html:278-279, commit 2428585
@@ -122,23 +117,18 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     group_title(ui, PRIVACY, pal);
     let network = view::network(core.updates.status(), core.automatic_updates());
     group(ui, pal, |ui| {
-        let [mut first, log] = PRIVACY_ROWS;
-        first.value = Some(network);
-        for r in [first, log] {
-            row(
-                ui,
-                svgs,
-                &RowSpec {
-                    icon: None,
-                    title: r.title,
-                    sub: r.sub,
-                    value: r.value,
-                    chevron: false,
-                    danger: false,
-                },
-                pal,
-            );
-        }
+        let [first] = PRIVACY_ROWS;
+        let spec = RowSpec {
+            icon: None,
+            title: first.title,
+            sub: first.sub,
+            value: Some(network),
+            chevron: false,
+            danger: false,
+        };
+        row(ui, svgs, &spec, pal);
+        // design/mock/check.js: in the place of the "Diagnostics log" row, which opened nothing.
+        intent = check_row(ui, CheckIntent::Choose, svgs, pal).or(intent.take());
     });
     intent
 }

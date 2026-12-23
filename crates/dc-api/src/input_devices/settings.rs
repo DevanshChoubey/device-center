@@ -13,6 +13,7 @@ use dc_protocol::input::settings::{self, Dialog, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
+use super::check::{ChangeNote, changes_something};
 use super::{
     InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect,
     NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
@@ -85,6 +86,8 @@ struct Heard {
     taken_as: Option<InputSetting>,
     /// Something was sent, or may have been: from here on the device may have taken a change.
     sent: bool,
+    /// How many reports that change something were given to the system.
+    changes: usize,
     error: Option<HidError>,
     stopped: bool,
 }
@@ -372,6 +375,19 @@ impl Worker {
         id: DeviceId,
         setting: &InputSetting,
     ) -> Result<WriteOutcome, ApiError> {
+        let mut note = ChangeNote::of(setting);
+        let outcome = self.set_noted(id, setting, &mut note);
+        note.ended(&outcome);
+        self.changes.insert(id, note);
+        outcome
+    }
+
+    fn set_noted(
+        &mut self,
+        id: DeviceId,
+        setting: &InputSetting,
+        note: &mut ChangeNote,
+    ) -> Result<WriteOutcome, ApiError> {
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         // What it cannot take by what is known already is not worth waking it for.
@@ -383,7 +399,7 @@ impl Worker {
         if !known.read.get(&slot).is_some_and(fresh) {
             desk.read(known, slot)?;
         }
-        desk.change(known, slot, setting)
+        desk.change(known, slot, setting, note)
     }
 }
 
@@ -415,6 +431,7 @@ impl Desk<'_> {
     /// Has one conversation about settings.
     fn talk(&self, interface: &Interface, mut dialog: Box<dyn Dialog>) -> Heard {
         let mut sent = false;
+        let mut changes = 0usize;
         let mut error = None;
         match self.bus.open(interface) {
             Err(e) => error = Some(e),
@@ -424,6 +441,7 @@ impl Desk<'_> {
                 {
                     // Also when sending fails: nobody knows how far it came.
                     sent |= next.frame.is_some();
+                    changes = changes.saturating_add(usize::from(changes_something(&next)));
                     match exchange(&mut *link, &next, self.stop()) {
                         Ok(Some(report)) => dialog.answer(&report),
                         Ok(None) => {}
@@ -439,6 +457,7 @@ impl Desk<'_> {
             settings: dialog.settings(),
             taken_as: dialog.taken_as(),
             sent,
+            changes,
             error,
             stopped: self.stopping(),
         }
@@ -543,6 +562,7 @@ impl Desk<'_> {
         known: &mut Known,
         slot: u8,
         setting: &InputSetting,
+        note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
         let (model, field) = (known.interface.model, setting.field());
         let Some(read) = known.read.get(&slot) else {
@@ -563,9 +583,11 @@ impl Desk<'_> {
         }
         self.shared.publish(known);
         let heard = self.talk(&known.interface, dialog);
+        note.sent = Some(heard.changes);
         // From here on, what was asked for is what the device made of it.
         let setting = heard.taken_as.as_ref().unwrap_or(setting);
         let mut value = heard.value(field);
+        note.said(value.as_ref());
         // The answer has the offer of this setting only, and it can say why nothing was written.
         let offer = heard.settings.offers.iter().find(|o| o.field == field);
         let refused = offer
@@ -588,6 +610,7 @@ impl Desk<'_> {
             {
                 self.settle(known, slot, setting, Some(&now), refused);
                 value = Some(now);
+                note.said(value.as_ref());
             }
         } else if let Some(fault) = fault {
             let error = self.give_up(known, slot, fault);

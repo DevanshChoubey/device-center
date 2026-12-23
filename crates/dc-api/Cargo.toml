@@ -35,11 +35,11 @@ dc-desktop = { path = "../dc-desktop", optional = true }
 # network (rule D6).
 [target.'cfg(unix)'.dependencies]
 tokio = { workspace = true, features = ["io-util", "net"] }
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["process", "system"] }
 
 # `passive`: waits for the app's socket (inotify) without a timer.
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["process", "fs", "event"] }
+rustix = { version = "1", features = ["process", "system", "fs", "event"] }
 
 [target.'cfg(windows)'.dependencies]
 tokio = { workspace = true, features = ["io-util", "net"] }

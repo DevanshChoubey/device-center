@@ -37,7 +37,7 @@ const WIDE = (() => {
   const lay = page => {
     page.classList.remove("w-page", "w-draw"); page.style.removeProperty("width"); page.style.removeProperty("--w-cards");
     const w = document.getElementById("content").clientWidth - 56;
-    if (w < TWO || S.view === "add") return;
+    if (w < TWO || S.view === "add" || CHK.open()) return;   // text pages keep their width
     const { top, parts } = cut(page), hero = page.querySelector(":scope > .hero");
     if (S.view === "home") {
       const n = clampW(Math.floor((w + 12) / 392), 2, 6), whole = Math.min(w, n * 440 + (n - 1) * 12);

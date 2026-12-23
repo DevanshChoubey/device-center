@@ -13,10 +13,11 @@ use egui::{
 };
 
 use super::bar::{Bar, bar_of, main_bar};
+use super::check::CheckIntent;
 use super::columns::{self, Room};
 use super::sidebar::sidebar;
 use super::{
-    FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, chrome, confirm, galaxy,
+    FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
     galaxy_sub, headphones, headset, home, settings, sub,
 };
 use crate::core::AppCore;
@@ -120,6 +121,24 @@ fn apply_find(ui: &Ui, core: &mut AppCore, find: FindIntent) -> Option<Route> {
         FindIntent::Confirm => core.confirm_find(),
         FindIntent::Stop(id) => core.stop_find(id),
     };
+    ui.ctx().request_repaint();
+    None
+}
+
+/// Applies a step of "Check my device".
+fn apply_check(ui: &Ui, core: &mut AppCore, step: CheckIntent) -> Option<Route> {
+    match step {
+        CheckIntent::Open(id) => core.open_check(id),
+        CheckIntent::Choose => return Some(Route::Check(None)),
+        CheckIntent::Start(target) => core.start_check(target),
+        CheckIntent::Again => core.checks.again(),
+        CheckIntent::Copy => {
+            if let Some(text) = core.checks.copy() {
+                ui.ctx().copy_text(text);
+            }
+        }
+        CheckIntent::Save => core.save_check(),
+    }
     ui.ctx().request_repaint();
     None
 }
@@ -258,6 +277,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Check(step)) => apply_check(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
         Some(Intent::Disconnect(id)) => apply_link(ui, core, id, false),
@@ -287,7 +307,8 @@ struct Frame {
 /// pages and sub pages; the rule keeps every route answerable).
 fn back_of(route: Route) -> Route {
     match route {
-        Route::Sub(id, _) | Route::Input(id, _) => Route::Device(id),
+        Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
+        Route::Check(None) => Route::Settings,
         Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
             Route::Home
         }
@@ -324,7 +345,10 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
             return;
         }
         Route::Device(id) | Route::Sub(id, _) => id,
-        Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => return,
+        // The report about a device that is gone is still the person's.
+        Route::Check(_) | Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => {
+            return;
+        }
     };
     if device(core, id).is_none() {
         core.go(Route::Home);
@@ -342,10 +366,9 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | Route::Batteries
         | Route::Device(_)
         | Route::Input(..)
+        | Route::Check(_)
         | Route::Settings
-        | Route::AddDevice => {
-            return;
-        }
+        | Route::AddDevice => return,
     };
     let Some(device) = device(core, id) else {
         return;
@@ -583,6 +606,7 @@ fn route_kind(route: Route) -> u8 {
         Route::AddDevice => 4,
         Route::Batteries => 5,
         Route::Input(..) => 6,
+        Route::Check(_) => 7,
     }
 }
 
@@ -620,6 +644,7 @@ fn screen(
             InputSub::Depth => super::input::depth(ui, core, s, svgs, pal),
         }),
         Route::Settings => settings::show(ui, core, svgs, pal),
+        Route::Check(_) => check::show(ui, core, svgs, pal),
         Route::AddDevice => add::show(ui, core, svgs, pal),
     }
 }

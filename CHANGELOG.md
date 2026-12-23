@@ -16,10 +16,17 @@ Nothing in this section was checked on a real device by us.
   and installed after one click: the setup `.exe` on Windows, the `.deb` on Linux; on macOS the disk image is opened.
   Until then the app only tells and opens the release page. Flatpak and distribution packages never ask.
 - `dcx update check`, with `--json`. `dcx` never checks by itself.
+- "Check my device", on every device's page and in Settings: when something does not work, it finds out in about 30 seconds at
+  most which step failed: the Bluetooth permission, the radio, the connection, the service, the channel, the first answer, each
+  question, or the model. The report is plain text to save or copy. It changes nothing on the device, has no names, addresses or
+  serial numbers in it, and the app sends it to nobody. For a mouse or keyboard on USB it also says whether the last change was
+  sent at all.
+- `dcx check <device>` prints the same report.
 
 ### Changed
 
 - The app is no longer "no network at all": the update check is its one use of the network.
+- Settings: the row "Diagnostics log", which opened nothing, is gone.
 
 ### Fixed
 

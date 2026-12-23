@@ -161,7 +161,7 @@ fn nav_list(ui: &mut Ui, nav: &Nav, route: Route, svgs: &mut Svgs, pal: &Palette
                         for item in items {
                             let active = matches!(
                                 route,
-                                Route::Device(id) | Route::Sub(id, _) if id == item.id
+                                Route::Device(id) | Route::Sub(id, _) | Route::Check(Some(id)) if id == item.id
                             );
                             if nav_item(ui, svgs, item, active, pal).clicked() {
                                 went = Some(Route::Device(item.id));
@@ -308,6 +308,11 @@ fn page_row(ui: &mut Ui, row: PageRow, active: bool, svgs: &mut Svgs, pal: &Pale
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// Whether the gear is lit: Settings, and the check opened there.
+pub(super) fn in_settings(route: Route) -> bool {
+    matches!(route, Route::Settings | Route::Check(None))
+}
+
 /// `.sidebar-foot`: the Add device and Settings buttons.
 fn footer(ui: &mut Ui, route: Route, svgs: &mut Svgs, pal: &Palette) -> Option<Route> {
     let (rect, _) = ui.allocate_exact_size(
@@ -321,7 +326,7 @@ fn footer(ui: &mut Ui, route: Route, svgs: &mut Svgs, pal: &Palette) -> Option<R
     );
     let add = Rect::from_min_max(row.min, pos2(gear.left() - FOOT_GAP, row.bottom()));
     let added = add_button(ui, add, route == Route::AddDevice, false, svgs, pal);
-    let settings = gear_button(ui, gear, route == Route::Settings, svgs, pal);
+    let settings = gear_button(ui, gear, in_settings(route), svgs, pal);
     added
         .then_some(Route::AddDevice)
         .or_else(|| settings.then_some(Route::Settings))

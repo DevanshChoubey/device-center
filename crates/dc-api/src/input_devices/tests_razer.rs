@@ -298,6 +298,51 @@ fn a_light_with_a_wrong_part_is_refused_with_the_reason_and_not_sent() {
 }
 
 #[test]
+fn a_check_says_that_a_change_was_sent_and_what_was_read_back() {
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    assert_eq!(
+        r.set(InputSetting::PollingRate(500)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    let writes = r.0.with(|m| m.writes);
+    let report = r.1.check(r.2).wait().unwrap();
+    assert!(report.well, "{}", report.text);
+    assert_eq!(r.0.with(|m| m.writes), writes, "a check changes nothing");
+    assert!(
+        report
+            .text
+            .contains("Sent to the device: yes, 1 message that changes it")
+    );
+    assert!(
+        report
+            .text
+            .contains("The device said afterwards: polling rate 500 Hz")
+    );
+    assert!(report.text.contains("It ended: confirmed by the device"));
+
+    r.0.with(|m| m.mood = Mood::Forgetful);
+    assert_eq!(
+        r.set(InputSetting::PollingRate(125)),
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    let report = r.1.check(r.2).wait().unwrap();
+    assert!(!report.well);
+    assert!(
+        report
+            .first_line
+            .contains("was sent, but the device did not say that it took it")
+    );
+    assert!(
+        report
+            .text
+            .contains("The device said afterwards: polling rate 500 Hz"),
+        "{}",
+        report.text
+    );
+}
+
+#[test]
 fn one_that_forgets_or_sleeps_is_told() {
     let r = rig();
     r.1.read_settings(r.2).wait().unwrap();

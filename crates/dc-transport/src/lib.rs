@@ -43,7 +43,7 @@ pub use fake_radio::*;
 pub use fixture::{Dir, Fixture, FixtureError, FixtureLine, parse, render};
 pub use link::{
     BoxFuture, BtAddr, Link, LinkProfile, PERMISSION_DENIED, PairedDevice, Transport,
-    TransportError, TransportEvent, claims_address, named_after,
+    TransportError, TransportEvent, claims_address, health_of, named_after,
 };
 pub use listing::{Listing, Unread};
 pub use radio::{
@@ -52,4 +52,4 @@ pub use radio::{
     ScanSession,
 };
 pub use recorded::RecordedTransport;
-pub use system::{run_with_main_loop, system_backend, system_transport};
+pub use system::{run_with_main_loop, system_backend, system_transport, system_version};

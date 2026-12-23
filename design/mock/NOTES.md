@@ -1354,6 +1354,38 @@ change made here has the colour.
 - **Notification:** once per new version, when low-battery alerts are on: "Device Center 0.1.21 is available" / "Open Device Center to update."
 - Scenes: group "Updates" (upd-*).
 
+## Check my device (approved 2026-12-23 by the coordinator, under the owner's delegation)
+
+When something does not work for a person far away, one press has to say which step failed. The person needs no terminal; what they get is
+plain text they can send to somebody.
+
+**Where** (`check.js`; `CHK` in `index.html`): the row "Check my device" above Disconnect on every device page, also on one without settings
+or that never connected, and on the page of a mouse or keyboard; and in Settings, Privacy, in the place of "Diagnostics log", a row that
+opened nothing.
+
+| What | Scenes |
+|---|---|
+| The row | `check-page`, `check-page-lost`, `check-settings` |
+| From Settings: which device | `check-choose`, `check-choose-none`, `check-computer` |
+| Running, all well, a step failed | `check-running`, `check-well`, `check-failed` |
+| Saved, copied, not saved | `check-saved`, `check-copied`, `check-notsaved` |
+
+**Behaviour.**
+
+- On a device page the check starts at once: it changes nothing, so nothing is asked first. It takes at most about 30 seconds and runs on the
+  app's own connection. Leaving the page ends it and drops the report.
+- The banner is the report's first line: what failed, in words, or that all is well. Then "Save report", "Copy report", "Check again".
+- **Save** writes a new file into the Downloads folder, `device-center-check-<day>.txt`, and never over another one. If that fails the page
+  says so and points to Copy. The app sends the report to nobody.
+- The report is shown whole, so the person can read what they are about to send. It has no names, addresses or serial numbers.
+- From Settings the person chooses the device first, from every device the system lists, or checks this computer's Bluetooth alone when the
+  device is not listed.
+- "‹ Home" is at the top left, and "‹ {device}" or "‹ Settings" beside it.
+- A headset with a USB dongle has no row yet: there is no check for one.
+
+**Built (2026-12-23):** all of it (`checks.rs`, `screens/check.rs`; snapshots `check_*`; the reports: `dc-api/src/check`). `dcx check <device>`
+prints the same report.
+
 ## Wide windows (proposed 2026-12-23, not approved yet)
 
 The owner, on an ultrawide screen: "why doesn't it automatically scale the middle view on my ultrawide?" Every page now uses a wide window by itself; there is
@@ -1376,7 +1408,7 @@ no setting. `wide.js` lays a drawn page out again; "Window size" in the panel an
 - **Home:** "Needs attention" is as wide as two cards.
 - **Batteries** always has two columns: headphones and earbuds, then all else. Its groups come and go with the devices, and nothing moves
   sideways then: while the only headphones are not connected, the first column stays free if there are other devices.
-- **Text and dialogs keep their width:** Add a device, a page with one group (About), first run and every dialog.
+- **Text and dialogs keep their width:** Add a device, Check my device, a page with one group (About), first run and every dialog.
 
 **Built (2026-12-23):** one module for all pages, `screens/columns.rs`; the hero in `screens/hero.rs`; tests in `tests/wide.rs`, pictures `wide_*`. A page's part of a
 device that has no controls yet, or whose settings are not read, follows the same rule. A page about keys that is only a line of text keeps the width of one column.

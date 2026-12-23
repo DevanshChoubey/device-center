@@ -1,0 +1,357 @@
+//! Every message number of every family, filled with names, addresses and serial numbers: none of
+//! it is kept for a report, whatever the masker of the family makes of it.
+
+// clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
+#![allow(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    reason = "test helpers outside #[test] functions"
+)]
+
+use std::sync::Arc;
+
+use dc_core::DeviceId;
+use dc_protocol::galaxy::frame::Framing;
+use dc_protocol::model::OPPO_UUID;
+use dc_protocol::sony::scrub::ScrubRules;
+use dc_transport::LinkProfile;
+
+use super::journal::{Content, Journal, Masker, Pen, Reader};
+use super::wire::{Family, plain};
+use crate::frames::{FrameDirection, readers};
+
+const ADDRESS: [u8; 6] = [0x02, 0x00, 0x00, 0x5A, 0xC3, 0x1D];
+/// The device's own name, and that of another device paired with this computer.
+const KNOWN: [&str; 2] = ["Mias Nord", "Zoë's Höhrer"];
+/// What this computer has never heard of: a phone's name, in several scripts, its address, a serial
+/// number, a song.
+const UNKNOWN: [&str; 6] = [
+    "Mias Telefon",
+    "Мой телефон",
+    "ミアの電話",
+    "7C:11:22:AA:BB:CC",
+    "RFCT10ABCDEF",
+    "Für Elise",
+];
+
+fn secrets() -> Vec<Vec<u8>> {
+    let mut reversed = ADDRESS;
+    reversed.reverse();
+    let mut out = vec![ADDRESS.to_vec(), reversed.to_vec()];
+    out.extend(KNOWN.iter().chain(&UNKNOWN).map(|s| s.as_bytes().to_vec()));
+    let wide = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    out.push(wide("Mias Telefon"));
+    out
+}
+
+fn rules() -> ScrubRules {
+    ScrubRules {
+        address: ADDRESS,
+        names: KNOWN.iter().map(|n| n.as_bytes().to_vec()).collect(),
+    }
+}
+
+fn pen(journal: &Arc<Journal>, n: u8) -> Pen {
+    let profile = LinkProfile::Rfcomm { service: OPPO_UUID };
+    journal.opening(DeviceId::from_bytes([n; 16]), profile)
+}
+
+fn sum(bytes: &[u8]) -> u8 {
+    bytes.iter().fold(0, |a, b| a.wrapping_add(*b))
+}
+
+fn crc_modbus(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0xFFFF, |crc, b| {
+        (0..8).fold(crc ^ u16::from(*b), |c, _| {
+            if c & 1 == 0 {
+                c >> 1
+            } else {
+                (c >> 1) ^ 0xA001
+            }
+        })
+    })
+}
+
+/// The frame of `family` with the number `n` around `payload`, built by hand from the layouts named
+/// in each family's `frame.rs`. `None` for a number the family has no room for.
+fn frame(family: Family, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    let [high, low] = n.to_be_bytes();
+    let len = u8::try_from(payload.len()).unwrap();
+    let small = n <= 0xFF;
+    let with = |head: &[u8]| [head, payload].concat();
+    Some(match family {
+        Family::Sony => {
+            // the high byte says which table, the low one the number; the sub-number leads
+            let kind = *[0x0C, 0x0E].get(usize::from(high))?;
+            let mut body = vec![kind, 0, 0, 0, 0, len + 1, low];
+            body.extend_from_slice(payload);
+            body.push(sum(&body));
+            let mut out = vec![0x3E];
+            for b in body {
+                match b {
+                    0x3C..=0x3E => out.extend([0x3D, b & 0xEF]),
+                    _ => out.push(b),
+                }
+            }
+            out.push(0x3C);
+            out
+        }
+        Family::Galaxy(framing) => {
+            let frame = dc_protocol::galaxy::frame::Frame {
+                id: u8::try_from(n).ok()?,
+                payload: payload.to_vec(),
+            };
+            dc_protocol::galaxy::frame::encode(framing, &frame).ok()?
+        }
+        Family::Nothing => {
+            let mut out = with(&[0x55, 0x60, 0x01, low, high, len, 0, 1]);
+            out.extend(crc_modbus(&out).to_le_bytes());
+            out
+        }
+        Family::Soundcore => {
+            let start: [u8; 5] = if to_device {
+                [0x08, 0xEE, 0, 0, 0]
+            } else {
+                [0x09, 0xFF, 0, 0, 1]
+            };
+            let mut out = with(&[&start[..], &[high, low, len + 10, 0]].concat());
+            out.push(sum(&out));
+            out
+        }
+        Family::Bose => with(&[high, low, 3, len]),
+        Family::Gfps => with(&[high, low, 0, len]),
+        Family::Oppo => with(&[0xAA, len + 7, 0, 0, low, high, 1, len, 0]),
+        Family::Cambridge => with(&[0xFF, 3, 0, len, 0x0B, 0x9E, high, low]),
+        Family::Sennheiser => with(&[0xFF, 3, 0, len, 0x04, 0x95, high, low]),
+        Family::Vivo => with(&[0xFF, 3, 0, len, 0x00, 0x1B, high, low]),
+        Family::Xiaomi => {
+            let kind = *[0x04, 0x07, 0xC0, 0xC4, 0xC7].get(usize::from(high))?;
+            let status: &[u8] = if kind & 0x80 == 0 { &[0] } else { &[] };
+            let counted = len + 1 + status.len() as u8;
+            let head = [0xFE, 0xDC, 0xBA, kind, low, 0, counted];
+            let mut out = with(&[&head[..], status, &[1]].concat());
+            out.push(0xEF);
+            out
+        }
+        Family::Airpods => with(&[4, 0, 4, 0, u8::try_from(n).ok()?, 0]),
+        Family::Edifier => {
+            let start = if to_device { 0xAA } else { 0xBB };
+            let mut out = vec![start, 0xEC, u8::try_from(n).ok()?, 0, len];
+            out.extend(plain(payload));
+            out.push(sum(&out));
+            out
+        }
+        Family::Jbl if small => with(&[0xAA, low, len]),
+        Family::Huawei => {
+            let mut out = with(&[0x5A, 0, len + 3, 0, high, low]);
+            out.extend(dc_protocol::huawei::frame::crc(&out).to_be_bytes());
+            out
+        }
+        Family::Jabra => {
+            let kind = *[0x00, 0x40, 0x80, 0xC0].get(usize::from(high))?;
+            let ends: [u8; 2] = if to_device { [4, 9] } else { [9, 4] };
+            let size = len.checked_add(5).filter(|s| *s < 0x40)?;
+            with(&[&ends[..], &[1, kind | size, low]].concat())
+        }
+        Family::Pixel | Family::Jbl | Family::Unknown => return None,
+    })
+}
+
+/// The numbers worth trying: all of a family with one byte, and of the others those with a high
+/// byte somebody uses.
+fn numbers() -> impl Iterator<Item = u16> {
+    let high = (0x00..=0x1F).chain(0x40..=0x46).chain(0x70..=0x71);
+    let high = high
+        .chain(0x80..=0x8F)
+        .chain(0xC0..=0xC1)
+        .chain(0xE0..=0xE1);
+    high.chain(0xF0..=0xF1)
+        .chain([0xFF])
+        .flat_map(|h: u16| (0..=0xFF).map(move |l| h << 8 | l))
+}
+
+/// What is kept of `chunk`, read as a device's.
+fn kept<S: Masker>(
+    journal: &Arc<Journal>,
+    n: u8,
+    reader: &mut Reader<S>,
+    direction: FrameDirection,
+    chunk: &[u8],
+) -> Vec<Content> {
+    reader.read(direction, chunk);
+    let log = journal.take_lines(DeviceId::from_bytes([n; 16]));
+    log.into_iter().map(|line| line.content).collect()
+}
+
+fn assert_clean(family: Family, what: &str, content: &[Content], secrets: &[Vec<u8>]) {
+    for content in content {
+        let Content::Shown { bytes, .. } = content else {
+            continue;
+        };
+        let turned = plain(bytes);
+        for secret in secrets {
+            let hit = [bytes, &turned]
+                .iter()
+                .any(|b| b.windows(secret.len()).any(|w| w == secret));
+            assert!(
+                !hit,
+                "{family:?}, {what}: {:?} in {bytes:02x?}",
+                String::from_utf8_lossy(secret)
+            );
+        }
+    }
+}
+
+/// The payloads for one secret: alone, and behind what the head of a list looks like.
+fn payloads(secret: &[u8]) -> Vec<Vec<u8>> {
+    let len = secret.len() as u8;
+    [
+        &[][..],
+        &[0x00, 0x01],
+        &[0x06, 0x01, 0x00, len],
+        &[0x01, 0x01, len],
+    ]
+    .iter()
+    .map(|head| [*head, secret, &[0]].concat())
+    .collect()
+}
+
+#[test]
+fn no_message_of_any_family_brings_a_name_an_address_or_a_serial_number() {
+    let journal = Arc::<Journal>::default();
+    let mut n = 0u8;
+    let readers = readers(&rules(), || {
+        n += 1;
+        pen(&journal, n)
+    });
+    let secrets = secrets();
+    // Each family on a thread of its own: there are some hundred thousand messages.
+    std::thread::scope(|scope| {
+        for (i, (family, mut reader)) in readers.into_iter().enumerate() {
+            let (journal, secrets) = (&journal, &secrets);
+            scope.spawn(move || {
+                let id = u8::try_from(i + 1).unwrap();
+                let mut whole = 0u32;
+                for number in numbers() {
+                    // One secret and one head for each number, in turn; the numbers a family
+                    // reads itself meet them all in the next test.
+                    let secret = &secrets[usize::from(number) % secrets.len()];
+                    let payloads = payloads(secret);
+                    let payload = &payloads[usize::from(number / 7) % payloads.len()];
+                    // What the app sends is its own; a part of it is enough.
+                    let both = [FrameDirection::FromDevice, FrameDirection::ToDevice];
+                    let directions = if number % 8 == 0 { 2 } else { 1 };
+                    for direction in both.into_iter().take(directions) {
+                        let to_device = direction == FrameDirection::ToDevice;
+                        let Some(frame) = frame(family, to_device, number, payload) else {
+                            continue;
+                        };
+                        let content = kept(journal, id, &mut reader, direction, &frame);
+                        whole += u32::from(!matches!(content[..], [Content::Unread(_)]));
+                        assert_clean(family, &format!("{number:04X}"), &content, secrets);
+                    }
+                }
+                // The frames above are frames to the family's own decoder, or this shows nothing.
+                let unread = matches!(family, Family::Pixel | Family::Unknown);
+                assert!(unread || whole > 200, "{family:?}: {whole} whole messages");
+            });
+        }
+    });
+}
+
+/// The numbers whose payload some masker lets through, or takes apart as a list.
+fn read_numbers(family: Family) -> Vec<u16> {
+    match family {
+        Family::Sony => (0..=0x01FF).collect(),
+        Family::Galaxy(_) | Family::Airpods | Family::Edifier | Family::Jbl => (0..=0xFF).collect(),
+        Family::Nothing => numbers().filter(|n| n >> 12 >= 4).collect(),
+        Family::Soundcore => (0x0000..=0x12FF).collect(),
+        Family::Bose => (0..=0x07FF).chain(0x1F00..=0x1FFF).collect(),
+        Family::Gfps => (0..=0x08FF).collect(),
+        Family::Oppo => (0x8100..=0x8135)
+            .chain(0x8200..=0x8205)
+            .chain(0x0200..=0x0205)
+            .collect(),
+        Family::Xiaomi => (0..=0x04FF).collect(),
+        Family::Huawei => (0x0100..=0x01FF)
+            .chain(0x2B00..=0x2BFF)
+            .chain([0x0C01])
+            .collect(),
+        Family::Jabra => (0..=0x03FF).collect(),
+        Family::Cambridge | Family::Sennheiser => numbers().filter(|n| *n < 0x2000).collect(),
+        Family::Vivo => numbers().filter(|n| *n >= 0x8000).collect(),
+        Family::Pixel | Family::Unknown => Vec::new(),
+    }
+}
+
+#[test]
+fn the_messages_a_family_reads_meet_every_secret() {
+    let journal = Arc::<Journal>::default();
+    let mut n = 0u8;
+    let readers = readers(&rules(), || {
+        n += 1;
+        pen(&journal, n)
+    });
+    let secrets = secrets();
+    std::thread::scope(|scope| {
+        for (i, (family, mut reader)) in readers.into_iter().enumerate() {
+            let (journal, secrets) = (&journal, &secrets);
+            scope.spawn(move || {
+                let id = u8::try_from(i + 1).unwrap();
+                for number in read_numbers(family) {
+                    for payload in secrets.iter().flat_map(|s| payloads(s)) {
+                        let Some(frame) = frame(family, false, number, &payload) else {
+                            continue;
+                        };
+                        let from = FrameDirection::FromDevice;
+                        let content = kept(journal, id, &mut reader, from, &frame);
+                        assert_clean(family, &format!("{number:04X}"), &content, secrets);
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn stray_and_cut_bytes_are_only_counted() {
+    let journal = Arc::<Journal>::default();
+    let mut n = 0u8;
+    let readers = readers(&rules(), || {
+        n += 1;
+        pen(&journal, n)
+    });
+    for (i, (family, mut reader)) in readers.into_iter().enumerate() {
+        let id = u8::try_from(i + 1).unwrap();
+        for secret in secrets() {
+            // Loose text; a whole message with loose text on both sides; the end of one.
+            let number = if family == Family::Oppo {
+                0x8106
+            } else {
+                0x0011
+            };
+            let whole = frame(family, false, number, &[0, 1, 1, 0x50]).unwrap_or_default();
+            let cut = whole.get(whole.len() / 2..).unwrap_or_default();
+            for chunk in [
+                secret.clone(),
+                [&secret[..], &whole, &secret].concat(),
+                [cut, &secret[..], cut].concat(),
+            ] {
+                let content = kept(
+                    &journal,
+                    id,
+                    &mut reader,
+                    FrameDirection::FromDevice,
+                    &chunk,
+                );
+                assert_clean(family, "loose bytes", &content, &secrets());
+            }
+        }
+        reader.end(FrameDirection::FromDevice);
+        let rest = journal.take_lines(DeviceId::from_bytes([id; 16]));
+        assert!(rest.iter().all(|l| matches!(l.content, Content::Unread(_))));
+    }
+    let _ = Framing::Standard;
+}
