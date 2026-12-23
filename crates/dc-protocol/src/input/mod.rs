@@ -10,11 +10,13 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
+pub mod corsair;
 pub mod guard;
 pub mod logitech;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
+pub mod steelseries;
 
 pub use guard::Frame;
 
@@ -38,6 +40,10 @@ pub enum Family {
     RongYuan,
     /// Logitech's HID++ 2.0 ([`logitech`]).
     Logitech,
+    /// `SteelSeries` wireless mice ([`steelseries`]).
+    SteelSeries,
+    /// Corsair's Bragi protocol ([`corsair`]).
+    Corsair,
 }
 
 /// How it is plugged in.
@@ -161,6 +167,8 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(razer::keyboards::MODELS)
         .chain(rongyuan::MODELS)
         .chain(logitech::MODELS)
+        .chain(steelseries::MODELS)
+        .chain(corsair::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -176,6 +184,8 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Razer => Box::new(razer::Battery::new(model)),
         Family::RongYuan => Box::new(rongyuan::Battery::new(model)),
         Family::Logitech => Box::new(logitech::Battery::new(model)),
+        Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
+        Family::Corsair => Box::new(corsair::Battery::new(model)),
     }
 }
 

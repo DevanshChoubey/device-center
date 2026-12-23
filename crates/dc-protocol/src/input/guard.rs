@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::{Family, logitech, razer, rongyuan};
+use super::{Family, corsair, logitech, razer, rongyuan, steelseries};
 
 /// One independent source of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +89,8 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Razer => razer::SENT,
         Family::RongYuan => rongyuan::SENT,
         Family::Logitech => logitech::SENT,
+        Family::SteelSeries => steelseries::SENT,
+        Family::Corsair => corsair::SENT,
     }
 }
 
@@ -99,6 +101,8 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Razer => razer::NEVER_SENT,
         Family::RongYuan => rongyuan::NEVER_SENT,
         Family::Logitech => logitech::NEVER_SENT,
+        Family::SteelSeries => steelseries::NEVER_SENT,
+        Family::Corsair => corsair::NEVER_SENT,
     }
 }
 
@@ -109,6 +113,8 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
         Family::Razer => razer::command_of(bytes),
         Family::RongYuan => rongyuan::command_of(bytes),
         Family::Logitech => logitech::command_of(bytes),
+        Family::SteelSeries => steelseries::command_of(bytes),
+        Family::Corsair => corsair::command_of(bytes),
     };
     command.is_some_and(|c| {
         sent(family).iter().any(|s| s.command == c)
@@ -120,7 +126,13 @@ pub fn allowed(family: Family, bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    const FAMILIES: [Family; 3] = [Family::Razer, Family::RongYuan, Family::Logitech];
+    const FAMILIES: [Family; 5] = [
+        Family::Razer,
+        Family::RongYuan,
+        Family::Logitech,
+        Family::SteelSeries,
+        Family::Corsair,
+    ];
 
     #[test]
     fn every_command_has_two_sources_and_one_of_a_real_device() {
