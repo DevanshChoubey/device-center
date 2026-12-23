@@ -244,3 +244,7 @@ reports, stays not recognised even when another service of it names its brand. N
 - On macOS one author did not find the `deca-fade` service among the records the system keeps for a QuietComfort Ultra
   Headphones (2nd Gen) (NightMachinery/bosectl `f6d9966`, `docs/protocol.org`). We need it to recognise a Bose, so
   such a device may not be recognised there. That is one source, so recognition is not loosened.
+- QC35 and QC35 II: which of the two noise cancelling strengths (`ANR`) is the stronger. We name 1 High and 3 Low, as
+  every published table does; those may share one origin. ncr/omarchy-headphones `a342576` (`PROTOCOL.md`,
+  `docs/captures/bose-qc35.txt` section D) says the reverse: the owner of one QC35 heard 3 as the quietest, in two rounds
+  with the values not named. No such report for the QC35 II. Not changed: it needs an owner of each to compare the two.
