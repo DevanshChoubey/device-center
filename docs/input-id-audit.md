@@ -260,7 +260,7 @@ maker and name. An id that is not there gives the family name.
 
 ## SteelSeries
 
-Vendor `1038`. Wireless mice by their own receiver: battery only. Read 2026-12-23; nothing was tried on hardware by
+Vendor `1038`. Wireless mice by their own receiver: battery only, no setting is read or changed. Read 2026-12-23; nothing was tried on hardware by
 us. Research: `docs/research/input/steelseries.md`.
 
 Short names: R = flozz/rivalcfg `189ff05f` (WTFPL). G = gort818/aerox3-wireless `aa1020d4` (own captures, no
@@ -289,7 +289,8 @@ receivers, so no charging state is reported.
 
 ### Never sent
 
-Save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), receiver restart (`41`), firmware version
+Restore defaults (`91`, `D1`: they look like reads, and are said to wipe the settings and write the memory),
+save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), receiver restart (`41`), firmware version
 (`90`, `D0`). The guard lets through only the one `D2` report.
 
 ### Not supported
@@ -299,10 +300,13 @@ Save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), recei
   mouse, which does not add a source.
 - **Rival 3 Wireless (1830):** the only second source says it took its commands from the maker's device description.
 - **Keyboards:** one origin.
+- **Settings and lights:** no setting of these mice can be asked for by two independent sources, so no value is
+  shown and nothing is changed. What a write without confirmation would allow is in
+  `docs/research/input/steelseries.md`.
 
 ## Corsair
 
-Vendor `1B1C`. Wireless mice and keyboards by a receiver that speaks "Bragi": battery only. Read 2026-12-23; nothing
+Vendor `1B1C`. Wireless mice and keyboards by a receiver that speaks "Bragi": battery and settings, read only. Read 2026-12-23; nothing
 was tried on hardware by us. Research: `docs/research/input/corsair.md`.
 
 Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). H =
@@ -337,6 +341,25 @@ answers, a status (0 is a value) and the value, low byte first. It does not name
 The level is taken when two readings are within 1 percent, at most three readings. Under 1 percent and above 100 is
 no level. No charging state: it was not seen through 1B7F, and these receivers were not seen to say "charging".
 
+### Settings, all read only
+
+Asked as `09 02 PP`, each until two answers agree, at most three times. A status other than 0 means the device
+does not have it, and it is not shown. M = `captures/corsair-scimitar-elite-wireless-se/sweeps.txt` of P; I =
+`captures/corsair-ironclaw-rgb-wireless/README.md` of P.
+
+| `PP` | Setting | Values | Sources |
+| --- | --- | --- | --- |
+| `01` | report rate | codes 1 to 6 are 125 to 4000 Hz; 7 is refused, the sources disagree | K (`bragi_proto.h` 17), O (`slipstreamV2.go` 133-139), M 27 (real) |
+| `02` | brightness | 0 to 1000, shown in percent | K (`bragi_proto.h` 18, `led_bragi.c` 108-111), O (`k65plusWU.go` 134), M 30 (real) |
+| `21`, `22` | resolution | DPI, 100 to 36000 believed | K (`bragi_proto.h` 27-28), O (`m65rgbultraWU.go` 165-168), I 13-30 (real) |
+
+**Why nothing is changed:** every write a source shows is made in software mode, in which the device no longer
+behaves as set on board and its buttons can stop working. On the one mouse where it was tried, hardware mode
+refused a write with status 3 (I 29-30). The mode is never switched.
+
+Not read: DPI stages and light effects are stored in the device's memory, which is opened only in software mode.
+The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have no setting here to show them.
+
 ### Product ids
 
 | Id | Name | Sources |
@@ -352,7 +375,7 @@ no level. No charging state: it was not seen through 1B7F, and these receivers w
 ### Never sent
 
 Mode switch (`01 03`), any other set (`01 ..`), opening, writing and closing the device's memory (`0D`, `06`, `07`,
-`05`: profiles, lights, pairing keys). No firmware update command is known. The guard lets through only the three
+`05`: profiles, lights, pairing keys). No firmware update command is known. The guard lets through only the
 reads above.
 
 ### Not supported
