@@ -28,6 +28,7 @@ const fn receiver(
         usage: (0xFFFF, 0x0002),
         feature_len: REPORT,
         variant: 0,
+        charging: false,
         wait: Duration::from_millis(20),
     }
 }

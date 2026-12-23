@@ -243,7 +243,7 @@ impl Conversation for Battery {
                 self.presence = Presence::On;
                 if command == BATTERY {
                     self.percent = percent(value);
-                    self.go_on(Some(CHARGING));
+                    self.go_on(self.model.charging.then_some(CHARGING));
                 } else {
                     // Only 0 and 1 were seen on a device; more is not guessed.
                     self.charging = match value {

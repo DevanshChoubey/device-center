@@ -116,3 +116,13 @@ fn a_command_that_changes_the_mouse_is_refused() {
     argument[CHECKSUM] = checksum(&argument);
     assert!(Frame::new(Family::Razer, argument).is_err());
 }
+
+#[test]
+fn a_mouse_that_cannot_say_whether_it_charges_is_not_asked() {
+    let mut battery = Battery::new(find(0x1532, 0x00B9).unwrap());
+    assert!(battery.next().is_some());
+    battery.answer(&answer(2, BATTERY, 255));
+    assert_eq!(battery.next(), None);
+    let found = battery.found().remove(0);
+    assert_eq!((found.percent, found.charging), (Some(100), None));
+}

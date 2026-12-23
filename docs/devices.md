@@ -734,8 +734,9 @@ Liberty 4 and the Life Q30 / Q30, do items
 Device Center reads the battery of some mice and keyboards that are on USB, by their own wireless receiver or
 by cable. It reads the battery only and changes nothing on the device. What you type or move is never read.
 
-- **Which ones:** only the USB ids in [input-id-audit.md](input-id-audit.md). Today that is one mouse, the
-  Razer Basilisk V3 Pro (cable and receiver), and no keyboard. A device that is not listed is not opened.
+- **Which ones:** only the USB ids in [input-id-audit.md](input-id-audit.md). Today those are wireless
+  Razer mice and keyboards, by receiver and by cable, and receivers of MonsGeek, Akko and related keyboards. These
+  keyboards have no known way to give their battery by cable. A device that is not listed is not opened.
 - **Linux only** for now. Windows and macOS do not read them this way.
 - **Not tested by us** on a real device. The audit file says, for each id, whether someone else saw it work.
 - This is about USB. A mouse or keyboard paired over Bluetooth is not read this way.

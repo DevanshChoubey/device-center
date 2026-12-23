@@ -42,6 +42,7 @@ const fn keyboard(
         usage,
         feature_len: REPORT,
         variant: transaction,
+        charging: true,
         wait: Duration::from_millis(wait_ms),
     }
 }

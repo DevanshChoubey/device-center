@@ -68,6 +68,8 @@ pub struct Model {
     pub feature_len: usize,
     /// What its family needs to know about it: Razer, the transaction id.
     pub variant: u8,
+    /// Whether it can say if it charges. If not, it is not asked.
+    pub charging: bool,
     /// How long it needs before its answer can be read.
     pub wait: Duration,
 }
