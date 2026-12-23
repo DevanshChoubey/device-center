@@ -1,0 +1,240 @@
+//! The words for what a key or button does, the same in `dcx` and in its JSON, and back.
+//!
+//! A key is named after what a US keyboard has there: the device sends its place, and the computer's own keyboard
+//! layout decides what is typed. The numbers are those of the keyboard page (07) of the USB HID usage tables, checked
+//! one by one against `hid_keyboard` in the Linux kernel, `drivers/hid/hid-input.c`, v6.12 (facts only).
+
+use super::{KeyAction, KeyChange, KeyStroke, MediaKey, MouseButton, OtherAction};
+
+/// The modifiers, from the lowest bit.
+const MODIFIERS: [&str; 8] = [
+    "ctrl",
+    "shift",
+    "alt",
+    "win",
+    "right-ctrl",
+    "right-shift",
+    "right-alt",
+    "right-win",
+];
+
+/// The keys from [`FIRST`] on, without a gap.
+#[rustfmt::skip]
+const KEYS: &[&str] = &[
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v",
+    "w", "x", "y", "z", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "enter", "esc", "backspace", "tab",
+    "space", "minus", "equals", "left-bracket", "right-bracket", "backslash", "non-us-hash", "semicolon", "quote",
+    "backquote", "comma", "period", "slash", "caps-lock", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9",
+    "f10", "f11", "f12", "print-screen", "scroll-lock", "pause", "insert", "home", "page-up", "delete", "end",
+    "page-down", "arrow-right", "arrow-left", "arrow-down", "arrow-up", "num-lock", "keypad-slash", "keypad-star",
+    "keypad-minus", "keypad-plus", "keypad-enter", "keypad-1", "keypad-2", "keypad-3", "keypad-4", "keypad-5",
+    "keypad-6", "keypad-7", "keypad-8", "keypad-9", "keypad-0", "keypad-period", "non-us-backslash", "menu",
+];
+const FIRST: u8 = 0x04;
+/// F13 to F24 are apart from the others.
+#[rustfmt::skip]
+const MORE: &[&str] = &[
+    "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24",
+];
+const F13: u8 = 0x68;
+
+const BUTTONS: [MouseButton; 7] = [
+    MouseButton::Left,
+    MouseButton::Right,
+    MouseButton::Middle,
+    MouseButton::Back,
+    MouseButton::Forward,
+    MouseButton::WheelUp,
+    MouseButton::WheelDown,
+];
+
+const fn button_word(button: MouseButton) -> &'static str {
+    match button {
+        MouseButton::Left => "mouse-left",
+        MouseButton::Right => "mouse-right",
+        MouseButton::Middle => "mouse-middle",
+        MouseButton::Back => "mouse-back",
+        MouseButton::Forward => "mouse-forward",
+        MouseButton::WheelUp => "wheel-up",
+        MouseButton::WheelDown => "wheel-down",
+    }
+}
+
+const fn media_word(key: MediaKey) -> &'static str {
+    match key {
+        MediaKey::VolumeUp => "volume-up",
+        MediaKey::VolumeDown => "volume-down",
+        MediaKey::Mute => "mute",
+        MediaKey::PlayPause => "play-pause",
+        MediaKey::Next => "next-track",
+        MediaKey::Previous => "previous-track",
+        MediaKey::Stop => "stop",
+    }
+}
+
+const fn other_word(other: OtherAction) -> &'static str {
+    match other {
+        OtherAction::Dpi => "dpi",
+        OtherAction::Profile => "profile",
+        OtherAction::WheelMode => "wheel-mode",
+        OtherAction::Layer => "layer",
+        OtherAction::Repeat => "repeat",
+        OtherAction::Macro => "macro",
+        OtherAction::ByPress => "by-press",
+        OtherAction::Unknown => "unknown",
+    }
+}
+
+fn key_word(usage: u8) -> Option<&'static str> {
+    let at = |first: u8, words: &'static [&'static str]| {
+        let index = usage.checked_sub(first)?;
+        words.get(usize::from(index)).copied()
+    };
+    at(F13, MORE).or_else(|| at(FIRST, KEYS))
+}
+
+fn usage_of(word: &str) -> Option<u8> {
+    let at = |first: u8, words: &[&str]| {
+        let index = words.iter().position(|w| *w == word)?;
+        first.checked_add(u8::try_from(index).ok()?)
+    };
+    at(FIRST, KEYS).or_else(|| at(F13, MORE))
+}
+
+fn stroke_word(key: KeyStroke) -> String {
+    let held = MODIFIERS
+        .iter()
+        .enumerate()
+        .filter(|(bit, _)| {
+            key.modifiers()
+                .checked_shr(u32::try_from(*bit).unwrap_or(8))
+                .unwrap_or(0)
+                & 1
+                == 1
+        })
+        .map(|(_, word)| (*word).to_owned());
+    // A stroke has no usage without a word but 0, for modifiers alone.
+    let pressed = (key.usage() != 0).then(|| {
+        key_word(key.usage()).map_or_else(|| format!("key-{}", key.usage()), str::to_owned)
+    });
+    held.chain(pressed).collect::<Vec<_>>().join("+")
+}
+
+fn stroke_of(text: &str) -> Option<KeyStroke> {
+    let (mut modifiers, mut usage) = (0_u8, 0_u8);
+    for part in text.split('+') {
+        if let Some(bit) = MODIFIERS.iter().position(|m| *m == part) {
+            let bit = 1_u8.checked_shl(u32::try_from(bit).ok()?)?;
+            // Twice the same is a slip.
+            if modifiers & bit != 0 {
+                return None;
+            }
+            modifiers |= bit;
+        } else if usage == 0 {
+            usage = usage_of(part)?;
+        } else {
+            return None;
+        }
+    }
+    KeyStroke::new(modifiers, usage)
+}
+
+/// The word for what a key does. [`key_change`] reads it back, but for [`KeyAction::Other`], which cannot be chosen.
+#[must_use]
+pub fn key_action_word(action: KeyAction) -> String {
+    match action {
+        KeyAction::Key(key) => stroke_word(key),
+        KeyAction::Mouse(button) => button_word(button).to_owned(),
+        KeyAction::Media(key) => media_word(key).to_owned(),
+        KeyAction::Off => "off".to_owned(),
+        KeyAction::Other(other) => other_word(other).to_owned(),
+    }
+}
+
+/// What `text` asks a key to do: `off`, `original`, a mouse button, a media key, or a key with the modifiers held
+/// with it, such as `ctrl+shift+c`. `None` when it is none of these.
+#[must_use]
+pub fn key_change(text: &str) -> Option<KeyChange> {
+    let text = text.to_ascii_lowercase();
+    match text.as_str() {
+        "off" => return Some(KeyChange::Off),
+        "original" => return Some(KeyChange::Original),
+        _ => {}
+    }
+    let button = BUTTONS.into_iter().find(|b| button_word(*b) == text);
+    let media = MediaKey::ALL.into_iter().find(|k| media_word(*k) == text);
+    button
+        .map(KeyChange::Mouse)
+        .or(media.map(KeyChange::Media))
+        .or_else(|| stroke_of(&text).map(KeyChange::Key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_word_is_read_back() {
+        for modifiers in 0..=u8::MAX {
+            for usage in 0..=u8::MAX {
+                let Some(key) = KeyStroke::new(modifiers, usage) else {
+                    continue;
+                };
+                let word = key_action_word(KeyAction::Key(key));
+                assert_eq!(key_change(&word), Some(KeyChange::Key(key)), "{word}");
+            }
+        }
+        for button in BUTTONS {
+            let word = key_action_word(KeyAction::Mouse(button));
+            assert_eq!(key_change(&word), Some(KeyChange::Mouse(button)));
+        }
+        for key in MediaKey::ALL {
+            let word = key_action_word(KeyAction::Media(key));
+            assert_eq!(key_change(&word), Some(KeyChange::Media(key)));
+        }
+        assert_eq!(key_change("off"), Some(KeyChange::Off));
+    }
+
+    // derived-upstream: torvalds/linux v6.12, drivers/hid/hid-input.c lines 27 to 44 (`hid_keyboard`), with the key codes
+    // of include/uapi/linux/input-event-codes.h.
+    #[test]
+    fn keys_have_their_numbers_of_the_usage_tables() {
+        for (word, usage) in [
+            ("a", 0x04),
+            ("z", 0x1D),
+            ("1", 0x1E),
+            ("0", 0x27),
+            ("enter", 0x28),
+            ("backquote", 0x35),
+            ("caps-lock", 0x39),
+            ("f12", 0x45),
+            ("delete", 0x4C),
+            ("arrow-up", 0x52),
+            ("keypad-1", 0x59),
+            ("menu", 0x65),
+            ("f13", 0x68),
+            ("f24", 0x73),
+        ] {
+            assert_eq!(usage_of(word), Some(usage), "{word}");
+        }
+        let copy = KeyStroke::new(0b0001, 0x06).unwrap();
+        assert_eq!(key_change("Ctrl+C"), Some(KeyChange::Key(copy)));
+    }
+
+    #[test]
+    fn what_is_no_key_is_refused() {
+        for wrong in [
+            "",
+            "+",
+            "ctrl+",
+            "a+b",
+            "ctrl+ctrl+a",
+            "power",
+            "macro",
+            "dpi",
+            "key-5",
+        ] {
+            assert_eq!(key_change(wrong), None, "{wrong}");
+        }
+    }
+}
