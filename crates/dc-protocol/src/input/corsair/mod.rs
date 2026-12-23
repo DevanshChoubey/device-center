@@ -1,4 +1,4 @@
-//! Corsair wireless mice and keyboards, by their receiver: the battery, read only.
+//! Corsair wireless mice and keyboards, by their receiver: the battery and settings, read only.
 //!
 //! Corsair's "Bragi" protocol: output report 0 of 64 bytes, `TT 02 PP`, where `02` reads property `PP` of
 //! target `TT` (`08` the receiver, `09` the device in its first place). The answer is `SS 02 ST value`: who
@@ -14,11 +14,14 @@
 use std::time::Duration;
 
 use super::guard::{Frame, Proof, Purpose, Sent};
+use super::settings::Dialog;
 use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
 
+mod dialog;
 mod never;
 mod products;
 
+pub use dialog::Read;
 pub use never::NEVER_SENT;
 pub use products::product;
 
@@ -97,6 +100,22 @@ macro_rules! ckb {
     };
 }
 
+/// Reads of a Scimitar Elite Wireless SE through its receiver.
+macro_rules! sweeps {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/corsair-scimitar-elite-wireless-se/sweeps.txt?plain=1",
+            $at
+        )
+    };
+}
+/// An Ironclaw RGB Wireless: its resolutions read on the cable and written through a receiver.
+macro_rules! ironclaw {
+    () => {
+        "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/corsair-ironclaw-rgb-wireless/README.md?plain=1#L13-L30"
+    };
+}
+
 const fn sent(property: u8, name: &'static str, real: &'static str, second: &'static str) -> Sent {
     Sent {
         command: number(property),
@@ -140,7 +159,37 @@ pub static SENT: &[Sent] = &[
         "https://github.com/itayavra/batterywatch/blob/6defd151/contents/bin/tests/test_read_hid_devices.py#L374-L383",
         ckb!("src/daemon/bragi_proto.h#L57"),
     ),
+    sent(
+        dialog::POLLING,
+        "report rate",
+        sweeps!("#L27"),
+        ckb!("src/daemon/bragi_proto.h#L17"),
+    ),
+    sent(
+        dialog::BRIGHTNESS,
+        "brightness",
+        sweeps!("#L30"),
+        ckb!("src/daemon/bragi_proto.h#L18"),
+    ),
+    sent(
+        dialog::DPI_X,
+        "resolution, left and right",
+        ironclaw!(),
+        ckb!("src/daemon/bragi_proto.h#L27"),
+    ),
+    sent(
+        dialog::DPI_Y,
+        "resolution, forward and back",
+        ironclaw!(),
+        ckb!("src/daemon/bragi_proto.h#L28"),
+    ),
 ];
+
+/// Asks the device in a receiver's first place for its settings.
+#[must_use]
+pub fn read_settings() -> Box<dyn Dialog> {
+    Box::new(Read::new())
+}
 
 /// The report that reads `property`, with its number in front.
 fn packet(property: u8) -> Vec<u8> {
@@ -154,7 +203,7 @@ fn packet(property: u8) -> Vec<u8> {
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let property = *bytes.get(3)?;
-    if ![LEVEL, PRODUCT, LINKS].contains(&property) {
+    if !SENT.iter().any(|s| s.command == number(property)) {
         return None;
     }
     (bytes == packet(property)).then_some(number(property))
