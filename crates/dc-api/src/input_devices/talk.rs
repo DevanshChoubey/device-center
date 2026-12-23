@@ -1,0 +1,60 @@
+//! The conversations with an open device.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use dc_protocol::input::{self, Conversation, Exchange, Found, Presence};
+use dc_transport::input::{HidError, InputBus, InputLink, Interface};
+
+use super::SLICE;
+
+/// Has the whole conversation with one interface.
+pub(super) fn ask(
+    bus: &dyn InputBus,
+    interface: &Interface,
+    stop: &AtomicBool,
+) -> Result<Vec<Found>, HidError> {
+    let mut link = bus.open(interface)?;
+    let mut talk = input::ask(interface.model);
+    let failed = |talk: &dyn Conversation, error: HidError| match error {
+        // One transfer failed: what was read before it stands.
+        HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
+            Ok(talk.found())
+        }
+        HidError::Os(_)
+        | HidError::Unplugged
+        | HidError::PermissionDenied
+        | HidError::NotTheListedInterface
+        | HidError::NotOnThisPlatform => Err(error),
+    };
+    while !stop.load(Ordering::Relaxed)
+        && let Some(next) = talk.next()
+    {
+        match exchange(&mut *link, &next, stop) {
+            Ok(Some(report)) => talk.answer(&report),
+            Ok(None) => {}
+            Err(error) => return failed(&*talk, error),
+        }
+    }
+    Ok(talk.found())
+}
+
+/// Does one exchange; its answer, when one is read and the service is not stopping.
+pub(super) fn exchange(
+    link: &mut dyn InputLink,
+    next: &Exchange,
+    stop: &AtomicBool,
+) -> Result<Option<Vec<u8>>, HidError> {
+    if let Some(frame) = &next.frame {
+        link.send(frame)?;
+    }
+    let mut left = next.wait;
+    while !left.is_zero() && !stop.load(Ordering::Relaxed) {
+        let slice = left.min(SLICE);
+        std::thread::sleep(slice);
+        left = left.saturating_sub(slice);
+    }
+    if next.read && !stop.load(Ordering::Relaxed) {
+        return link.fetch().map(Some);
+    }
+    Ok(None)
+}

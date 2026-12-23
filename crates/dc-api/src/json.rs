@@ -164,7 +164,7 @@ fn beside_app<T: Json>(s: &DeviceSnapshot, r: &Reading<T>, app: bool) -> Value {
     }
 }
 
-fn peripheral_batteries(p: &Peripheral) -> Value {
+pub(crate) fn peripheral_batteries(p: &Peripheral) -> Value {
     let mut o = Map::new();
     o.insert("id".to_owned(), json!(p.id.to_string()));
     if let Some(name) = &p.name {
@@ -663,7 +663,7 @@ impl<T: Json> Json for Vec<T> {
 }
 
 /// The last value the device confirmed, and the change that is not.
-fn written<T>(w: &WriteState<T>, show: impl Fn(&T) -> Value) -> (Value, Option<Value>) {
+pub(crate) fn written<T>(w: &WriteState<T>, show: impl Fn(&T) -> Value) -> (Value, Option<Value>) {
     let (state, requested, last_confirmed) = match w {
         WriteState::Confirmed(v) => return (show(v), None),
         WriteState::Pending {
@@ -697,7 +697,7 @@ fn error(e: &ReadError) -> Value {
     json!({ "state": "error", "error": code, "message": e.to_string() })
 }
 
-fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> (Value, Option<Value>)) -> Value {
+pub(crate) fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> (Value, Option<Value>)) -> Value {
     match r {
         Reading::Value { value, freshness } => {
             let (state, at) = match freshness {

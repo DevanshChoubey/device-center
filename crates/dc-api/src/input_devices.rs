@@ -1,15 +1,16 @@
 //! Mice and keyboards on USB, by their receiver or cable: their batteries.
 //!
 //! [`InputDevices`] runs one background thread that finds the listed ones and asks each for its battery from
-//! time to time. A device is open only while it is asked. Nothing is ever changed, and what is typed or moved
-//! is never read. Linux only for now: elsewhere [`InputDevices::start`] says that it is not supported.
+//! time to time. Its settings are read only when somebody asks for them ([`InputDevices::read_settings`]), and
+//! changed one at a time ([`InputDevices::set`]). A device is open only while it is asked. What is typed or
+//! moved is never read. Linux only for now: elsewhere [`InputDevices::start`] says that it is not supported.
 //!
 //! Which models: `docs/input-id-audit.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
     WriteState,
 };
-use dc_protocol::input::{self, Conversation, Found, Model, Plug, Presence};
+use dc_protocol::input::{self, Found, Model, Plug, Presence};
 use dc_transport::input::{HidError, InputBus, Interface, system_input};
 
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -28,6 +29,21 @@ pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
     WheelMode,
 };
+pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
+pub use list::{beside, for_alerts, shows_the_same};
+pub use settings::NO_ACCESS_SETTINGS;
+pub use words::{effect_word, field_word, wheel_word, zone_word};
+
+mod json;
+mod list;
+#[cfg(any(test, feature = "testing"))]
+mod made_up;
+mod settings;
+mod talk;
+mod words;
+
+use settings::{Dialogs, Read};
+use talk::{ask, exchange};
 
 /// How often the list of devices is read. That asks no device anything (rule D9).
 const RESCAN: Duration = Duration::from_secs(5);
@@ -45,157 +61,6 @@ pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device fo
                              Unplug it or its receiver and plug it in again. If that does not \
                              help, install the rule file that comes with Device Center, \
                              60-device-center-input.rules. The Flatpak version cannot do this";
-
-/// Until the service talks with devices about their settings.
-const NO_SETTINGS: ApiError = ApiError::NotSupported {
-    reason: "the settings of mice and keyboards are not in this version yet",
-};
-
-/// The mice and keyboards and the other devices (`others`), each device once.
-///
-/// The system's list does not say which USB device an entry is, so an entry is taken for one of ours only
-/// by its kind and name, and only when there is exactly one of each. Otherwise both are listed: one device
-/// twice is better than another device left out.
-///
-/// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
-///
-/// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
-/// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
-#[must_use]
-pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peripheral> {
-    let inputs = once_each(inputs);
-    let mut ours = Vec::new();
-    for input in &inputs {
-        match only_twin(&inputs, input, &others) {
-            Some(at) if others.get(at).is_some_and(|o| system_knows_more(input, o)) => continue,
-            Some(at) => {
-                others.remove(at);
-            }
-            None => {}
-        }
-        ours.push(input.peripheral.clone());
-    }
-    others.extend(ours);
-    others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
-    others
-}
-
-/// The list `shown` ([`beside`]) for the low-battery warnings.
-#[must_use]
-pub fn for_alerts(inputs: &[InputSnapshot], mut shown: Vec<Peripheral>) -> Vec<Peripheral> {
-    // One that is not shown while its cable is in must not be a new device, warned about again, when it is back.
-    let hidden: Vec<Peripheral> = inputs
-        .iter()
-        .map(|i| &i.peripheral)
-        .filter(|p| !p.has_current_value() && shown.iter().all(|s| s.id != p.id))
-        .cloned()
-        .collect();
-    shown.extend(hidden);
-    // On its cable it most likely charges, even when it cannot say so.
-    let silent_cable = |i: &InputSnapshot| {
-        i.by_cable
-            && i.battery()
-                .and_then(Reading::value)
-                .is_some_and(|b| b.charging.is_none())
-    };
-    shown.retain(|p| {
-        !inputs
-            .iter()
-            .any(|i| i.peripheral.id == p.id && silent_cable(i))
-    });
-    shown
-}
-
-/// Without those that another entry says more of ([`other_way`]). An entry stands for one other at most: a
-/// second mouse of the same model is not hidden.
-fn once_each(inputs: &[InputSnapshot]) -> Vec<InputSnapshot> {
-    let mut stands: Vec<DeviceId> = Vec::new();
-    let mut shown = Vec::new();
-    for input in inputs {
-        let other = inputs
-            .iter()
-            .find(|o| !stands.contains(&o.peripheral.id) && other_way(input, o));
-        match other {
-            Some(other) => stands.push(other.peripheral.id),
-            None => shown.push(input.clone()),
-        }
-    }
-    shown
-}
-
-/// Whether `other` is the same model by its other way, cable or receiver, and says more than `input`: a mouse that
-/// charges on its cable is away for its receiver, and a cable that was pulled out leaves the receiver.
-fn other_way(input: &InputSnapshot, other: &InputSnapshot) -> bool {
-    let gone = |i: &InputSnapshot| i.state == InputState::Unplugged;
-    input.by_cable != other.by_cable
-        && same_device(&input.peripheral, &other.peripheral)
-        && ((input.state != InputState::On && other.state == InputState::On)
-            || (gone(input) && !gone(other))
-            || (gone(input) && gone(other) && input.by_cable))
-}
-
-/// Where in `others` the system's entry for `input` is, when that is certain enough ([`beside`]).
-fn only_twin(
-    inputs: &[InputSnapshot],
-    input: &InputSnapshot,
-    others: &[Peripheral],
-) -> Option<usize> {
-    let ours = &input.peripheral;
-    let plugged = |i: &InputSnapshot| i.state != InputState::Unplugged;
-    // One that was unplugged claims nothing while another of its name is there.
-    let rivals = inputs.iter().filter(|i| {
-        i.peripheral.id != ours.id
-            && same_device(&i.peripheral, ours)
-            && (plugged(i) || !plugged(input))
-    });
-    if rivals.count() > 0 {
-        return None;
-    }
-    let mut twins = others
-        .iter()
-        .enumerate()
-        .filter(|(_, o)| o.source == Source::System && same_device(o, ours));
-    match (twins.next(), twins.next()) {
-        (Some((at, _)), None) => Some(at),
-        (Some(_) | None, _) => None,
-    }
-}
-
-/// Whether two entries have one name and can be of one kind.
-fn same_device(a: &Peripheral, b: &Peripheral) -> bool {
-    // The kernel joins the maker and the product of a USB device, which often starts with the maker again.
-    let words = |name: &str| {
-        let mut words: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
-        words.dedup();
-        words
-    };
-    let kind = a.kind == b.kind || a.kind == Kind::Other || b.kind == Kind::Other;
-    kind && matches!((&a.name, &b.name), (Some(a), Some(b)) if words(a) == words(b))
-}
-
-fn system_knows_more(input: &InputSnapshot, system: &Peripheral) -> bool {
-    let may_ask = match input.state {
-        InputState::Off => false,
-        InputState::NotReadYet
-        | InputState::On
-        | InputState::NoAnswer
-        | InputState::NoAccess
-        | InputState::Unplugged
-        | InputState::Failed(_) => true,
-    };
-    may_ask && !input.peripheral.has_current_value() && system.has_current_value()
-}
-
-/// Whether two lists show the same, but for when a value that did not change was read.
-#[must_use]
-pub fn shows_the_same(a: &[InputSnapshot], b: &[InputSnapshot]) -> bool {
-    let undated = |list: &[InputSnapshot]| -> Vec<(InputState, Peripheral)> {
-        list.iter()
-            .map(|i| (i.state.clone(), i.peripheral.clone().undated()))
-            .collect()
-    };
-    undated(a) == undated(b)
-}
 
 /// Where a device stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,10 +107,21 @@ enum Order {
     Listed(Completer<()>),
     Refresh,
     Open(bool),
+    ReadSettings {
+        id: DeviceId,
+        done: Completer<()>,
+    },
+    Set {
+        id: DeviceId,
+        setting: InputSetting,
+        done: Completer<WriteOutcome>,
+    },
 }
 
 struct Shared {
     snapshots: Mutex<BTreeMap<DeviceId, InputSnapshot>>,
+    /// The devices with a change that is not answered yet.
+    changing: Mutex<BTreeSet<DeviceId>>,
     stop: AtomicBool,
     repaint: Repaint,
 }
@@ -289,6 +165,8 @@ impl InputDevices {
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::input::RecordedInput` (tests and `--replay`).
+    /// When its first line is `made-up settings`, the settings are the ones the recording itself describes
+    /// (`made_up.rs`), not what a real device was asked.
     ///
     /// # Errors
     /// [`ApiError::InvalidValue`] when it is not a recording, and as [`Self::start`].
@@ -299,7 +177,8 @@ impl InputDevices {
         clock: Clock,
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
-        Self::on(recorded(recording)?, key, clock, repaint, true)
+        let (dialogs, recording) = made_up::dialogs_for(recording);
+        Self::with(recorded(recording)?, key, clock, repaint, true, dialogs)
     }
 
     /// As [`Self::start_passive`], on a recording.
@@ -313,7 +192,8 @@ impl InputDevices {
         clock: Clock,
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
-        Self::on(recorded(recording)?, key, clock, repaint, false)
+        let (dialogs, recording) = made_up::dialogs_for(recording);
+        Self::with(recorded(recording)?, key, clock, repaint, false, dialogs)
     }
 
     fn on(
@@ -323,8 +203,20 @@ impl InputDevices {
         repaint: Repaint,
         open: bool,
     ) -> Result<Self, ApiError> {
+        Self::with(bus, key, clock, repaint, open, Dialogs::REAL)
+    }
+
+    fn with(
+        bus: Box<dyn InputBus>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+        open: bool,
+        dialogs: Dialogs,
+    ) -> Result<Self, ApiError> {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
+            changing: Mutex::default(),
             stop: AtomicBool::new(false),
             repaint,
         });
@@ -336,6 +228,7 @@ impl InputDevices {
             shared: Arc::clone(&shared),
             known: Vec::new(),
             open,
+            dialogs,
         };
         let thread = std::thread::Builder::new()
             .name("input-devices".to_owned())
@@ -380,15 +273,27 @@ impl InputDevices {
     }
 
     /// Reads the settings of a device, as when its page is opened. They are then in its snapshot.
+    ///
+    /// The answer is an error when the device could not be asked; what was read before is then stale.
+    /// [`ApiError::NotSupported`]: no settings of this model are known.
     #[must_use]
-    pub fn read_settings(&self, _id: DeviceId) -> Ticket<()> {
-        Ticket::ready(Err(NO_SETTINGS))
+    pub fn read_settings(&self, id: DeviceId) -> Ticket<()> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::ReadSettings { id, done });
+        ticket
     }
 
-    /// Changes a setting. Answered once the device has confirmed it, or has not.
+    /// Changes a setting. Answered once the device has confirmed it, or has not. Until then its reading is
+    /// pending, with the last value the device confirmed. One change at a time: another one for the same device
+    /// is answered with [`ApiError::WritePending`], and nothing is sent.
     #[must_use]
-    pub fn set(&self, _id: DeviceId, _setting: InputSetting) -> Ticket<WriteOutcome> {
-        Ticket::ready(Err(NO_SETTINGS))
+    pub fn set(&self, id: DeviceId, setting: InputSetting) -> Ticket<WriteOutcome> {
+        if !self.shared.changing().insert(id) {
+            return Ticket::ready(Err(ApiError::WritePending));
+        }
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::Set { id, setting, done });
+        ticket
     }
 
     /// Asks every device again now.
@@ -402,9 +307,18 @@ impl InputDevices {
     }
 
     fn order(&self, order: Order) {
-        if let Some(orders) = &self.orders {
+        let Some(orders) = &self.orders else { return };
+        let Err(TrySendError::Full(order)) = orders.try_send(order) else {
+            return;
+        };
+        match order {
             // A full queue has a look at every device in it already.
-            let _ = orders.try_send(order);
+            Order::Listed(_) | Order::Refresh | Order::Open(_) => {}
+            Order::ReadSettings { done, .. } => done.complete(Err(ApiError::TooManyRequests)),
+            Order::Set { id, done, .. } => {
+                self.shared.changing().remove(&id);
+                done.complete(Err(ApiError::TooManyRequests));
+            }
         }
     }
 }
@@ -443,6 +357,8 @@ struct Known {
     withdrawn: Vec<DeviceId>,
     /// Its cable or receiver came or went a moment ago, so what it says may change once more.
     settling: bool,
+    /// What its devices last said of their settings, by slot.
+    read: BTreeMap<u8, Read>,
 }
 
 struct Worker {
@@ -452,6 +368,7 @@ struct Worker {
     shared: Arc<Shared>,
     known: Vec<Known>,
     open: bool,
+    dialogs: Dialogs,
 }
 
 impl Worker {
@@ -479,6 +396,13 @@ impl Worker {
                             self.ask_due(true);
                         }
                         break;
+                    }
+                    Ok(Order::ReadSettings { id, done }) => done.complete(self.read_settings(id)),
+                    Ok(Order::Set { id, setting, done }) => {
+                        let outcome = self.set(id, &setting);
+                        // Before the answer, which may bring the next change at once.
+                        self.shared.changing().remove(&id);
+                        done.complete(outcome);
                     }
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => return,
@@ -510,6 +434,7 @@ impl Worker {
             if let Some(known) = self.known.iter_mut().find(same) {
                 if !known.plugged || known.interface != interface {
                     changed.push(interface.model);
+                    known.settings_are_old(self.clock.now());
                     known.interface = interface;
                     known.plugged = true;
                     known.next = None;
@@ -525,6 +450,7 @@ impl Worker {
                     stand_in: None,
                     withdrawn: Vec::new(),
                     settling: false,
+                    read: BTreeMap::new(),
                 });
             }
         }
@@ -552,7 +478,7 @@ impl Worker {
             let entries = std::mem::take(&mut old.snapshots);
             old.withdrawn
                 .extend(entries.into_values().map(|s| s.peripheral.id));
-            self.shared.publish(&old);
+            self.shared.publish(&mut old);
         }
     }
 
@@ -567,28 +493,27 @@ impl Worker {
                 known.not_opened(&self.key, &self.clock);
                 known.next = None;
             } else if all || known.next.is_none_or(|next| next <= now) {
-                let heard = ask(&*self.bus, &known.interface, &self.shared.stop);
-                let wait = known.take_in(heard, &self.key, &self.clock);
-                let settling = std::mem::take(&mut known.settling);
-                let wait = if settling { wait.min(RESCAN) } else { wait };
-                known.next = Instant::now().checked_add(wait);
+                known.ask_battery(&*self.bus, &self.key, &self.clock, &self.shared.stop);
             }
             self.shared.publish(known);
-            known.withdrawn.clear();
         }
     }
 }
 
 impl Shared {
+    fn changing(&self) -> MutexGuard<'_, BTreeSet<DeviceId>> {
+        self.changing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Publishes what is known about an interface, and wakes the front end if that is news.
-    fn publish(&self, known: &Known) {
+    fn publish(&self, known: &mut Known) {
         let mut all = self
             .snapshots
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut news = false;
-        for id in &known.withdrawn {
-            news |= all.remove(id).is_some();
+        for id in known.withdrawn.drain(..) {
+            news |= all.remove(&id).is_some();
         }
         for snapshot in known.snapshots.values() {
             let old = all.insert(snapshot.peripheral.id, snapshot.clone());
@@ -601,50 +526,6 @@ impl Shared {
     }
 }
 
-/// Has the whole conversation with one interface.
-fn ask(
-    bus: &dyn InputBus,
-    interface: &Interface,
-    stop: &AtomicBool,
-) -> Result<Vec<Found>, HidError> {
-    let mut link = bus.open(interface)?;
-    let mut talk = input::ask(interface.model);
-    let failed = |talk: &dyn Conversation, error: HidError| match error {
-        // One transfer failed: what was read before it stands.
-        HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
-            Ok(talk.found())
-        }
-        HidError::Os(_)
-        | HidError::Unplugged
-        | HidError::PermissionDenied
-        | HidError::NotTheListedInterface
-        | HidError::NotOnThisPlatform => Err(error),
-    };
-    while let Some(next) = talk.next() {
-        if let Some(frame) = &next.frame
-            && let Err(error) = link.send(frame)
-        {
-            return failed(&*talk, error);
-        }
-        let mut left = next.wait;
-        while !left.is_zero() && !stop.load(Ordering::Relaxed) {
-            let slice = left.min(SLICE);
-            std::thread::sleep(slice);
-            left = left.saturating_sub(slice);
-        }
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        if next.read {
-            match link.fetch() {
-                Ok(report) => talk.answer(&report),
-                Err(error) => return failed(&*talk, error),
-            }
-        }
-    }
-    Ok(talk.found())
-}
-
 fn kind_of(kind: input::Kind) -> Kind {
     match kind {
         input::Kind::Mouse => Kind::Mouse,
@@ -653,6 +534,28 @@ fn kind_of(kind: input::Kind) -> Kind {
 }
 
 impl Known {
+    /// Asks for the batteries now, and says when to ask again.
+    fn ask_battery(
+        &mut self,
+        bus: &dyn InputBus,
+        key: &[u8; 32],
+        clock: &Clock,
+        stop: &AtomicBool,
+    ) {
+        let heard = ask(bus, &self.interface, stop);
+        let wait = self.take_in(heard, key, clock);
+        let settling = std::mem::take(&mut self.settling);
+        let wait = if settling { wait.min(RESCAN) } else { wait };
+        self.next = Instant::now().checked_add(wait);
+        let snapshots = &self.snapshots;
+        let on = |slot: &u8| {
+            snapshots
+                .get(slot)
+                .is_some_and(|s| s.state == InputState::On)
+        };
+        self.read.retain(|slot, _| on(slot));
+    }
+
     /// The snapshot of `slot`, made on first use.
     fn slot(&mut self, slot: u8, kind: input::Kind, key: &[u8; 32]) -> &mut InputSnapshot {
         let interface = &self.interface;
@@ -744,11 +647,17 @@ impl Known {
             }
         }
         let mut away = false;
+        let mut renamed = Vec::new();
         for device in found {
             let snapshot = self.slot(device.slot, device.kind, key);
             // The stand-in for the receiver may have been of the other kind.
             snapshot.peripheral.kind = kind_of(device.kind);
             if let Some(name) = device.name {
+                if snapshot.peripheral.name.as_deref() != Some(name) {
+                    // Another model than the one whose settings were read.
+                    snapshot.settings = None;
+                    renamed.push(device.slot);
+                }
                 snapshot.peripheral.name = Some(name.to_owned());
             }
             match device.presence {
@@ -763,6 +672,7 @@ impl Known {
                 }
             }
         }
+        self.read.retain(|slot, _| !renamed.contains(slot));
         if away { POLL_OFF } else { POLL }
     }
 
@@ -776,6 +686,7 @@ impl Known {
     fn not_opened(&mut self, key: &[u8; 32], clock: &Clock) {
         let kind = self.interface.model.kind;
         self.stand_for(kind, key);
+        self.settings_are_old(clock.now());
         for snapshot in self.snapshots.values_mut() {
             snapshot.state = InputState::NotReadYet;
             if !matches!(snapshot.peripheral.link, LinkState::Connected { .. }) {
@@ -827,6 +738,9 @@ impl InputSnapshot {
     /// It cannot be read as of `now`: what it said before is not current any more (rule A2).
     fn leave(&mut self, state: &InputState, now: dc_core::Timestamp) {
         self.state = state.clone();
+        if let Some(settings) = &mut self.settings {
+            settings.are_old(now);
+        }
         if *state == InputState::NoAccess {
             // It is plugged in, and why it is not read matters more than what it said before.
             if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
@@ -858,3 +772,5 @@ impl InputSnapshot {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_settings;
