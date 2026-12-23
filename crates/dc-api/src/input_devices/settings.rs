@@ -21,7 +21,7 @@ use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
 
 /// How long what a device said of its settings may be used for a change. Its own buttons change them too.
-const FRESH: Duration = Duration::from_secs(10);
+pub(super) const FRESH: Duration = Duration::from_secs(10);
 
 /// What to do when the system does not let this user open a device to read or change its settings.
 pub const NO_ACCESS_SETTINGS: &str = "Linux does not let Device Center open this device. Unplug it \
@@ -31,7 +31,7 @@ pub const NO_ACCESS_SETTINGS: &str = "Linux does not let Device Center open this
                                       this";
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
-const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
+pub(super) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
                              settings are not known yet";
@@ -71,7 +71,7 @@ pub(super) struct Read {
 }
 
 /// Why a conversation about settings gave nothing.
-enum Fault {
+pub(super) enum Fault {
     /// The device said, or its receiver did, that it is asleep or out of reach.
     Away,
     /// Nothing usable came.
@@ -156,7 +156,7 @@ fn name_of(field: InputField) -> Text {
 }
 
 /// An offer's reason, for an error.
-fn reason(why: &str) -> Text {
+pub(super) fn reason(why: &str) -> Text {
     static REASONS: Constants<str> = Constants::new();
     REASONS.keep(why.into()).unwrap_or(READ_ONLY)
 }
@@ -243,6 +243,16 @@ impl InputSettings {
 }
 
 impl InputSnapshot {
+    /// What it said of its settings and keys is not current as of `now`.
+    pub(super) fn said_is_old(&mut self, now: Timestamp) {
+        if let Some(settings) = &mut self.settings {
+            settings.are_old(now);
+        }
+        if let Some(keys) = &mut self.keys {
+            keys.are_old(now);
+        }
+    }
+
     fn reading(&mut self, field: InputField) -> Option<&mut Reading<WriteState<InputSetting>>> {
         self.settings.as_mut()?.values.get_mut(&field)
     }
@@ -252,12 +262,9 @@ impl Known {
     /// It was, or may have been, away: what it said of its settings is not current any more.
     pub(super) fn settings_are_old(&mut self, now: Timestamp) {
         self.read.clear();
-        for settings in self
-            .snapshots
-            .values_mut()
-            .filter_map(|s| s.settings.as_mut())
-        {
-            settings.are_old(now);
+        self.keys_read.clear();
+        for snapshot in self.snapshots.values_mut() {
+            snapshot.said_is_old(now);
         }
     }
 
@@ -273,7 +280,7 @@ impl Known {
         }
     }
 
-    fn find(&self, id: DeviceId) -> Option<(u8, &InputSnapshot)> {
+    pub(super) fn find(&self, id: DeviceId) -> Option<(u8, &InputSnapshot)> {
         let mut all = self.snapshots.iter();
         all.find(|(_, s)| s.peripheral.id == id)
             .map(|(slot, s)| (*slot, s))
@@ -281,17 +288,17 @@ impl Known {
 }
 
 /// What the talk with one device needs.
-struct Desk<'a> {
-    bus: &'a dyn InputBus,
+pub(super) struct Desk<'a> {
+    pub(super) bus: &'a dyn InputBus,
     key: &'a [u8; 32],
-    clock: &'a Clock,
-    shared: &'a Shared,
+    pub(super) clock: &'a Clock,
+    pub(super) shared: &'a Shared,
     dialogs: Dialogs,
 }
 
 impl Worker {
     /// The one device `id` names, when it may be opened, and what is needed to talk with it.
-    fn at(&mut self, id: DeviceId) -> Result<(Desk<'_>, &mut Known), ApiError> {
+    pub(super) fn at(&mut self, id: DeviceId) -> Result<(Desk<'_>, &mut Known), ApiError> {
         let gone = |k: &&mut Known| k.find(id).is_some() && !k.plugged;
         if self.known.iter_mut().find(gone).is_some() {
             // It may be back since the last look.
@@ -347,12 +354,16 @@ impl Worker {
 }
 
 impl Desk<'_> {
-    fn stop(&self) -> &AtomicBool {
+    pub(super) fn stop(&self) -> &AtomicBool {
         &self.shared.stop
     }
 
+    pub(super) fn stopping(&self) -> bool {
+        self.stop().load(Ordering::Relaxed)
+    }
+
     /// The slot of `id`, once the device is known to be on. One that was not is asked for its battery first.
-    fn awake(&self, known: &mut Known, id: DeviceId) -> Result<u8, ApiError> {
+    pub(super) fn awake(&self, known: &mut Known, id: DeviceId) -> Result<u8, ApiError> {
         if known
             .find(id)
             .is_none_or(|(_, s)| s.state != InputState::On)
@@ -369,13 +380,12 @@ impl Desk<'_> {
 
     /// Has one conversation about settings.
     fn talk(&self, interface: &Interface, mut dialog: Box<dyn Dialog>) -> Heard {
-        let stopping = || self.stop().load(Ordering::Relaxed);
         let mut sent = false;
         let mut error = None;
         match self.bus.open(interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
-                while !stopping()
+                while !self.stopping()
                     && let Some(next) = dialog.next()
                 {
                     // Also when sending fails: nobody knows how far it came.
@@ -395,7 +405,7 @@ impl Desk<'_> {
             settings: dialog.settings(),
             sent,
             error,
-            stopped: stopping(),
+            stopped: self.stopping(),
         }
     }
 
@@ -438,7 +448,7 @@ impl Desk<'_> {
     }
 
     /// The device could not be asked: what it said before is not current any more.
-    fn give_up(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
+    pub(super) fn give_up(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
         let now = self.clock.now();
         known.read.remove(&slot);
         match fault {
@@ -508,6 +518,10 @@ impl Desk<'_> {
             known.offer_is(slot, offer);
         }
         self.settle(known, slot, setting, value.as_ref(), refused);
+        if field == InputField::Profile {
+            // Each profile has keys of its own.
+            known.keys_are_old(slot, self.clock.now());
+        }
         let fault = heard.usable().err();
         // One that did not answer may still have taken it, and then the others may be different too.
         let there = matches!(fault, None | Some(Fault::Silent));

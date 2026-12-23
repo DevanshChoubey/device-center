@@ -1,11 +1,13 @@
 //! The conversations with an open device.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
+use dc_core::Clock;
 use dc_protocol::input::{self, Conversation, Exchange, Found, Presence};
 use dc_transport::input::{HidError, InputBus, InputLink, Interface};
 
-use super::SLICE;
+use super::{InputState, Known, RESCAN, SLICE};
 
 /// Has the whole conversation with one interface.
 pub(super) fn ask(
@@ -57,4 +59,29 @@ pub(super) fn exchange(
         return link.fetch().map(Some);
     }
     Ok(None)
+}
+
+impl Known {
+    /// Asks for the batteries now, and says when to ask again.
+    pub(super) fn ask_battery(
+        &mut self,
+        bus: &dyn InputBus,
+        key: &[u8; 32],
+        clock: &Clock,
+        stop: &AtomicBool,
+    ) {
+        let heard = ask(bus, &self.interface, stop);
+        let wait = self.take_in(heard, key, clock);
+        let settling = std::mem::take(&mut self.settling);
+        let wait = if settling { wait.min(RESCAN) } else { wait };
+        self.next = Instant::now().checked_add(wait);
+        let snapshots = &self.snapshots;
+        let on = |slot: &u8| {
+            snapshots
+                .get(slot)
+                .is_some_and(|s| s.state == InputState::On)
+        };
+        self.read.retain(|slot, _| on(slot));
+        self.keys_read.retain(|slot, _| on(slot));
+    }
 }

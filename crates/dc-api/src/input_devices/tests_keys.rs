@@ -1,0 +1,405 @@
+//! Keys, with the real conversation for a Basilisk V3 Pro and a made-up mouse that keeps what it is told. The mouse
+//! is synthetic, built from the behaviour `docs/research/input/remapping.md` describes; its layouts are that
+//! file's. These tests are about the copies on disk and what the service says.
+
+use std::path::{Path, PathBuf};
+
+use dc_core::Timestamp;
+use dc_protocol::input::{Frame, find};
+use dc_transport::input::InputLink;
+
+use super::*;
+
+const BACK: KeyPosition = KeyPosition(4);
+const FORWARD: KeyPosition = KeyPosition(5);
+
+type Block = [u8; 7];
+
+/// The mouse, its receiver, and what happened.
+#[derive(Default)]
+struct State {
+    /// By profile, layer and button; profile 0 is what it does now.
+    keys: BTreeMap<(u8, u8, u8), Block>,
+    profile: u8,
+    writes: Vec<Vec<u8>>,
+    asleep: bool,
+    /// It takes a change and does not keep it.
+    forgetful: bool,
+    /// Nothing comes back once it was written to.
+    silent_after_a_write: bool,
+    unplugged_by_a_write: bool,
+    /// Where the copy must be before anything is written.
+    copy: PathBuf,
+}
+
+#[derive(Clone, Default)]
+struct Mouse(Arc<Mutex<State>>);
+
+impl Mouse {
+    fn new(profile: u8) -> Self {
+        let mouse = Self::default();
+        mouse.with(|m| {
+            m.profile = profile;
+            for profile in 0..=5 {
+                for layer in 0..=1 {
+                    for button in [1, 2, 3, 4, 5, 9, 10] {
+                        let click = [1, 1, button, 0, 0, 0, 0];
+                        m.keys.insert((profile, layer, button), click);
+                    }
+                    for button in [0x0F, 0x34, 0x35, 0x60, 0x6A, 0x0E] {
+                        let dpi = [6, 1, 6, 0, 0, 0, 0];
+                        m.keys.insert((profile, layer, button), dpi);
+                    }
+                }
+            }
+        });
+        mouse
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        f(&mut self.0.lock().unwrap())
+    }
+
+    fn does(&self, profile: u8, key: KeyPosition) -> Block {
+        self.with(|m| m.keys[&(profile, 0, key.0)])
+    }
+
+    fn writes(&self) -> usize {
+        self.with(|m| m.writes.len())
+    }
+}
+
+impl State {
+    fn respond(&mut self, frame: &[u8]) -> Result<Vec<u8>, HidError> {
+        let mut answer = frame.to_vec();
+        let at = (frame[8], frame[10], frame[9]);
+        answer[0] = if self.asleep { 4 } else { 2 };
+        match u16::from_be_bytes([frame[6], frame[7]]) {
+            0x0780 => answer[9] = 0xD9,
+            0x0784 => {}
+            0x0584 => answer[8] = self.profile,
+            0x028C => {
+                if self.silent_after_a_write && !self.writes.is_empty() {
+                    return Ok(Vec::new());
+                }
+                answer[11..18].copy_from_slice(&self.keys[&at]);
+            }
+            0x020C => {
+                let copy = std::fs::read_to_string(&self.copy).unwrap();
+                assert!(
+                    !copy.contains("\"written\":[]"),
+                    "the change is noted first"
+                );
+                self.writes.push(frame.to_vec());
+                if self.unplugged_by_a_write {
+                    return Err(HidError::Unplugged);
+                }
+                if !self.forgetful {
+                    let block = frame[11..18].try_into().unwrap();
+                    self.keys.insert(at, block);
+                    self.keys.insert((0, at.1, at.2), block);
+                }
+            }
+            other => panic!("{other:04X}"),
+        }
+        answer[88] = answer[2..88].iter().fold(0, |sum, b| sum ^ b);
+        Ok(answer)
+    }
+}
+
+impl InputBus for Mouse {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        Ok(vec![Interface {
+            model: find(0x1532, 0x00AB).unwrap(),
+            identity: b"SYNTHETIC-SERIAL".to_vec(),
+            node: "made-up".to_owned(),
+        }])
+    }
+
+    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Ok(Box::new(Link(self.clone(), Vec::new())))
+    }
+}
+
+struct Link(Mouse, Vec<u8>);
+
+impl InputLink for Link {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        self.1 = self.0.with(|m| m.respond(frame.bytes()))?;
+        Ok(())
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        Ok(self.1.clone())
+    }
+}
+
+struct Rig {
+    mouse: Mouse,
+    service: InputDevices,
+    clock: Clock,
+    id: DeviceId,
+    file: PathBuf,
+}
+
+fn rig_in(dir: &Path, mouse: &Mouse) -> Rig {
+    let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
+    let bus = Box::new(mouse.clone());
+    let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
+    service.keep_backups_in(dir);
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    let file = dir
+        .join("key-backups")
+        .join(format!("{id}-{}.json", mouse.with(|m| m.profile)));
+    mouse.with(|m| m.copy.clone_from(&file));
+    Rig {
+        mouse: mouse.clone(),
+        service,
+        clock,
+        id,
+        file,
+    }
+}
+
+impl Rig {
+    fn keys(&self) -> InputKeys {
+        self.service.snapshots().remove(0).keys.unwrap()
+    }
+
+    fn set(&self, key: KeyPosition, change: KeyChange) -> Result<WriteOutcome, ApiError> {
+        // The memory of the mouse rests between two changes.
+        self.clock.advance(2_000);
+        self.service.set_key(self.id, key, change).wait()
+    }
+
+    fn put_all_back(&self) -> Result<WriteOutcome, ApiError> {
+        self.clock.advance(2_000);
+        self.service.restore_keys(self.id).wait()
+    }
+
+    /// The keys in the copy on disk.
+    fn kept(&self) -> serde_json::Value {
+        let text = std::fs::read(&self.file).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&text).unwrap()["keys"].clone()
+    }
+
+    fn is_stale(&self) -> bool {
+        matches!(
+            self.keys().map,
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+        )
+    }
+}
+
+fn says(result: &Result<WriteOutcome, ApiError>, text: &str) -> bool {
+    result.as_ref().is_err_and(|e| e.to_string().contains(text))
+}
+
+#[test]
+fn reading_the_keys_keeps_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    assert_eq!(r.service.snapshots()[0].keys, None);
+    assert_eq!(r.service.read_keys(r.id).wait(), Ok(()));
+    let keys = r.keys();
+    assert_eq!((keys.offers.len(), keys.has_backup), (13, false));
+    let map = keys.map.value().unwrap();
+    assert_eq!(map.profile, 1);
+    assert_eq!(map.action(BACK), Some(KeyAction::Mouse(MouseButton::Back)));
+    assert!(!r.file.exists());
+    let nothing = r.put_all_back();
+    assert!(says(&nothing, "nothing to put back"), "{nothing:?}");
+    assert!(says(
+        &r.set(BACK, KeyChange::Original),
+        "nothing to put back"
+    ));
+    assert_eq!(r.mouse.writes(), 0);
+}
+
+#[test]
+fn the_first_copy_stays_and_one_key_goes_back_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    // The mouse itself checks that the copy is there before it is written to.
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    let first = r.kept();
+    assert_eq!(first.as_array().unwrap().len(), 26);
+    assert_eq!(first[3]["block"], serde_json::json!([1, 1, 4, 0, 0, 0, 0]));
+    let keys = r.keys();
+    assert!(keys.has_backup && keys.change.is_none());
+    assert_eq!(keys.map.value().unwrap().action(BACK), Some(KeyAction::Off));
+    let mute = KeyChange::Media(MediaKey::Mute);
+    assert_eq!(r.set(BACK, mute), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.kept(), first);
+    assert_eq!(
+        r.set(BACK, KeyChange::Original),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert_eq!(r.mouse.does(1, BACK), [1, 1, 4, 0, 0, 0, 0]);
+    assert_eq!((r.kept(), r.mouse.writes()), (first, 3));
+    // Its serial number is neither in the file nor in its name, and nothing else was left there.
+    let text = std::fs::read_to_string(&r.file).unwrap() + r.file.to_str().unwrap();
+    assert!(!text.contains("SYNTHETIC"));
+    assert_eq!(
+        std::fs::read_dir(r.file.parent().unwrap()).unwrap().count(),
+        1
+    );
+}
+
+#[test]
+fn all_keys_go_back_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(1);
+    let r = rig_in(dir.path(), &mouse);
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.set(FORWARD, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    // Too soon after the change before, also for another run of the program.
+    let again = |r: &Rig| r.service.set_key(r.id, BACK, KeyChange::Off).wait();
+    assert!(says(&again(&r), "too often"), "{:?}", again(&r));
+    drop(r);
+    let r = rig_in(dir.path(), &mouse);
+    r.clock.advance(4_000);
+    assert!(says(&again(&r), "too often"));
+    assert_eq!(r.put_all_back(), Ok(WriteOutcome::Confirmed));
+    for key in [BACK, FORWARD] {
+        assert_eq!(mouse.does(1, key), [1, 1, key.0, 0, 0, 0, 0]);
+    }
+    assert_eq!(mouse.writes(), 4);
+}
+
+#[test]
+fn each_profile_has_a_copy_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(1);
+    let r = rig_in(dir.path(), &mouse);
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    // Its button switches it: the change is for the profile that was shown, so nothing is written.
+    mouse.with(|m| m.profile = 2);
+    let result = r.set(FORWARD, KeyChange::Off);
+    assert!(says(&result, "another profile"), "{result:?}");
+    assert!(r.is_stale());
+    assert_eq!(mouse.writes(), 1);
+    let second = r.file.with_file_name(format!("{}-2.json", r.id));
+    mouse.with(|m| m.copy.clone_from(&second));
+    assert_eq!(r.set(FORWARD, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    assert!(r.file.exists() && second.exists());
+    assert_eq!(r.keys().map.value().unwrap().profile, 2);
+    assert_eq!(mouse.does(1, FORWARD), [1, 1, 5, 0, 0, 0, 0]);
+}
+
+#[test]
+fn without_a_copy_nothing_is_written() {
+    // A file that is no copy is left as it is.
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    std::fs::create_dir_all(r.file.parent().unwrap()).unwrap();
+    std::fs::write(&r.file, "{\"layout\":").unwrap();
+    for result in [r.set(BACK, KeyChange::Off), r.put_all_back()] {
+        assert!(says(&result, "cannot be read"), "{result:?}");
+    }
+    assert_eq!(std::fs::read_to_string(&r.file).unwrap(), "{\"layout\":");
+    assert_eq!(r.mouse.writes(), 0);
+
+    // The folder cannot be made.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("key-backups"), "a file").unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    assert!(says(&r.set(BACK, KeyChange::Off), "nothing was changed"));
+    assert_eq!(r.mouse.writes(), 0);
+
+    // Nobody said where.
+    *r.service.shared.backups.lock().unwrap() = None;
+    assert!(says(&r.set(BACK, KeyChange::Off), "no place to keep"));
+    assert_eq!(r.service.read_keys(r.id).wait(), Ok(()));
+}
+
+#[test]
+fn a_key_that_does_not_change_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    r.mouse.with(|m| m.forgetful = true);
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::NotConfirmed));
+    let told = Some(KeyWrite::NotConfirmed {
+        requested: KeyRequest::One(BACK, KeyChange::Off),
+        differing: vec![BACK],
+    });
+    let keys = r.keys();
+    assert_eq!(keys.change, told);
+    let does = keys.map.value().unwrap().action(BACK);
+    assert_eq!(does, Some(KeyAction::Mouse(MouseButton::Back)));
+    // Another look that shows the same does not hide it, and nothing is sent again.
+    r.service.read_keys(r.id).wait().unwrap();
+    assert_eq!((r.keys().change, r.mouse.writes()), (told, 1));
+}
+
+#[test]
+fn a_mouse_that_goes_away_during_a_change_leaves_no_current_keys() {
+    let set: [fn(&mut State); 2] = [
+        |m| m.silent_after_a_write = true,
+        |m| m.unplugged_by_a_write = true,
+    ];
+    for set in set {
+        let dir = tempfile::tempdir().unwrap();
+        let r = rig_in(dir.path(), &Mouse::new(1));
+        r.mouse.with(set);
+        assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::NotConfirmed));
+        assert!(r.is_stale());
+        assert!(matches!(
+            r.keys().change,
+            Some(KeyWrite::NotConfirmed { differing, .. }) if differing.is_empty()
+        ));
+        assert_eq!(r.mouse.writes(), 1, "it is not sent again");
+    }
+}
+
+#[test]
+fn a_key_that_stays_as_it_is_and_a_sleeping_mouse_are_not_written_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    r.service.read_keys(r.id).wait().unwrap();
+    let main = r.set(KeyPosition(1), KeyChange::Off);
+    assert!(says(&main, "stay as they are"), "{main:?}");
+    assert_eq!(
+        r.set(KeyPosition(77), KeyChange::Off),
+        Err(ApiError::InvalidValue { what: "key" })
+    );
+    r.mouse.with(|m| m.asleep = true);
+    r.service.refresh();
+    r.service.listed().wait().unwrap();
+    assert!(r.is_stale());
+    assert_eq!(r.set(BACK, KeyChange::Off), Err(ApiError::NotConnected));
+    assert!(!r.file.exists());
+    assert_eq!(r.mouse.writes(), 0);
+}
+
+#[test]
+fn a_change_of_a_key_waits_for_a_change_of_a_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    r.service.shared.changing().insert(r.id);
+    assert_eq!(r.set(BACK, KeyChange::Off), Err(ApiError::WritePending));
+    assert_eq!(r.put_all_back(), Err(ApiError::WritePending));
+}
+
+#[test]
+fn a_first_copy_never_takes_the_place_of_another() {
+    use dc_protocol::input::keys::KeyBackup;
+
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    let mut other: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&r.file).unwrap()).unwrap();
+    other["keys"][3]["block"] = serde_json::json!([0, 0, 0, 0, 0, 0, 0]);
+    let other: KeyBackup = serde_json::from_value(other).unwrap();
+    // As when another program made the first copy a moment before.
+    let backups = Backups::in_data_dir(dir.path());
+    let before = std::fs::read(&r.file).unwrap();
+    let kept = backups.keep_first(r.id, other.clone()).unwrap();
+    assert_ne!(kept, other);
+    assert_eq!(std::fs::read(&r.file).unwrap(), before);
+}

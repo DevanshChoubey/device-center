@@ -29,12 +29,19 @@ pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
     WheelMode,
 };
+pub use dc_core::input_keys::{
+    DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
+    KeyStroke, MediaKey, MouseButton, OtherAction, PressDepth,
+};
 pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
+pub use keys::{InputKeys, KeyRequest, KeyWrite};
 pub use list::{beside, for_alerts, shows_the_same};
 pub use settings::NO_ACCESS_SETTINGS;
 pub use words::{effect_word, field_word, wheel_word, zone_word};
 
+mod backups;
 mod json;
+mod keys;
 mod list;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
@@ -42,8 +49,10 @@ mod settings;
 mod talk;
 mod words;
 
+use backups::Backups;
+use keys::KeysRead;
 use settings::{Dialogs, Read};
-use talk::{ask, exchange};
+use talk::exchange;
 
 /// How often the list of devices is read. That asks no device anything (rule D9).
 const RESCAN: Duration = Duration::from_secs(5);
@@ -92,6 +101,9 @@ pub struct InputSnapshot {
     pub by_cable: bool,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
+    /// What its keys and buttons do; `None` until [`InputDevices::read_keys`] was answered, and for a model whose
+    /// keys are not known.
+    pub keys: Option<InputKeys>,
 }
 
 /// The settings of a mouse or keyboard.
@@ -116,12 +128,23 @@ enum Order {
         setting: InputSetting,
         done: Completer<WriteOutcome>,
     },
+    ReadKeys {
+        id: DeviceId,
+        done: Completer<()>,
+    },
+    ChangeKeys {
+        id: DeviceId,
+        requested: KeyRequest,
+        done: Completer<WriteOutcome>,
+    },
 }
 
 struct Shared {
     snapshots: Mutex<BTreeMap<DeviceId, InputSnapshot>>,
     /// The devices with a change that is not answered yet.
     changing: Mutex<BTreeSet<DeviceId>>,
+    /// Where copies of key maps are kept; `None` until somebody says it.
+    backups: Mutex<Option<Backups>>,
     stop: AtomicBool,
     repaint: Repaint,
 }
@@ -217,6 +240,7 @@ impl InputDevices {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
             changing: Mutex::default(),
+            backups: Mutex::default(),
             stop: AtomicBool::new(false),
             repaint,
         });
@@ -314,8 +338,10 @@ impl InputDevices {
         match order {
             // A full queue has a look at every device in it already.
             Order::Listed(_) | Order::Refresh | Order::Open(_) => {}
-            Order::ReadSettings { done, .. } => done.complete(Err(ApiError::TooManyRequests)),
-            Order::Set { id, done, .. } => {
+            Order::ReadSettings { done, .. } | Order::ReadKeys { done, .. } => {
+                done.complete(Err(ApiError::TooManyRequests));
+            }
+            Order::Set { id, done, .. } | Order::ChangeKeys { id, done, .. } => {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
             }
@@ -359,6 +385,8 @@ struct Known {
     settling: bool,
     /// What its devices last said of their settings, by slot.
     read: BTreeMap<u8, Read>,
+    /// The same of their keys.
+    keys_read: BTreeMap<u8, KeysRead>,
 }
 
 struct Worker {
@@ -401,6 +429,16 @@ impl Worker {
                     Ok(Order::Set { id, setting, done }) => {
                         let outcome = self.set(id, &setting);
                         // Before the answer, which may bring the next change at once.
+                        self.shared.changing().remove(&id);
+                        done.complete(outcome);
+                    }
+                    Ok(Order::ReadKeys { id, done }) => done.complete(self.read_keys(id)),
+                    Ok(Order::ChangeKeys {
+                        id,
+                        requested,
+                        done,
+                    }) => {
+                        let outcome = self.change_keys(id, requested);
                         self.shared.changing().remove(&id);
                         done.complete(outcome);
                     }
@@ -451,6 +489,7 @@ impl Worker {
                     withdrawn: Vec::new(),
                     settling: false,
                     read: BTreeMap::new(),
+                    keys_read: BTreeMap::new(),
                 });
             }
         }
@@ -534,28 +573,6 @@ fn kind_of(kind: input::Kind) -> Kind {
 }
 
 impl Known {
-    /// Asks for the batteries now, and says when to ask again.
-    fn ask_battery(
-        &mut self,
-        bus: &dyn InputBus,
-        key: &[u8; 32],
-        clock: &Clock,
-        stop: &AtomicBool,
-    ) {
-        let heard = ask(bus, &self.interface, stop);
-        let wait = self.take_in(heard, key, clock);
-        let settling = std::mem::take(&mut self.settling);
-        let wait = if settling { wait.min(RESCAN) } else { wait };
-        self.next = Instant::now().checked_add(wait);
-        let snapshots = &self.snapshots;
-        let on = |slot: &u8| {
-            snapshots
-                .get(slot)
-                .is_some_and(|s| s.state == InputState::On)
-        };
-        self.read.retain(|slot, _| on(slot));
-    }
-
     /// The snapshot of `slot`, made on first use.
     fn slot(&mut self, slot: u8, kind: input::Kind, key: &[u8; 32]) -> &mut InputSnapshot {
         let interface = &self.interface;
@@ -580,6 +597,7 @@ impl Known {
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
                 settings: None,
+                keys: None,
             }
         })
     }
@@ -656,6 +674,7 @@ impl Known {
                 if snapshot.peripheral.name.as_deref() != Some(name) {
                     // Another model than the one whose settings were read.
                     snapshot.settings = None;
+                    snapshot.keys = None;
                     renamed.push(device.slot);
                 }
                 snapshot.peripheral.name = Some(name.to_owned());
@@ -673,6 +692,7 @@ impl Known {
             }
         }
         self.read.retain(|slot, _| !renamed.contains(slot));
+        self.keys_read.retain(|slot, _| !renamed.contains(slot));
         if away { POLL_OFF } else { POLL }
     }
 
@@ -738,9 +758,7 @@ impl InputSnapshot {
     /// It cannot be read as of `now`: what it said before is not current any more (rule A2).
     fn leave(&mut self, state: &InputState, now: dc_core::Timestamp) {
         self.state = state.clone();
-        if let Some(settings) = &mut self.settings {
-            settings.are_old(now);
-        }
+        self.said_is_old(now);
         if *state == InputState::NoAccess {
             // It is plugged in, and why it is not read matters more than what it said before.
             if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
@@ -772,5 +790,7 @@ impl InputSnapshot {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_keys;
 #[cfg(test)]
 mod tests_settings;
