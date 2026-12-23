@@ -25,6 +25,7 @@ const FUN60: &str = "MonsGeek FUN60 Ultra";
 /// The page `sub` of `s`, in a window tall enough for all of it.
 fn open_in(s: &InputSnapshot, sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
     let fake = Fake::with(vec![s.clone()]);
+    fake.0.lock().unwrap().key_read_ends = None;
     let mut rig = home(&fake, theme);
     rig.resize(1140.0, 1300.0, 1.0);
     rig.go(Route::Input(s.peripheral.id, sub));
@@ -477,6 +478,45 @@ fn the_rows_of_the_device_lead_to_the_pages_and_back() {
     let (mut rig, _) = depths_of(&mouse_with_keys());
     rig.advance_ms(100);
     assert_eq!(rig.route(), Route::Device(mouse().peripheral.id));
+}
+
+// The settings come first; what the keys do is read after them, and the page says so meanwhile.
+#[test]
+fn the_page_of_the_device_says_that_its_keys_are_being_read() {
+    let mut s = fun60();
+    let keys = s.keys.take();
+    let fake = Fake::with(vec![s.clone()]);
+    fake.0.lock().unwrap().key_read_ends = None;
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    let reads = |fake: &Fake| fake.0.lock().unwrap().key_reads;
+    assert_eq!(reads(&fake), 0, "the settings are read first");
+    fake.0.lock().unwrap().read_ends = Some(Ok(()));
+    rig.advance_ms(100);
+    assert_eq!(reads(&fake), 1);
+    // Not at once: a device without known keys answers before that, and nothing moves on its page.
+    hides("at once", &rig, &["Reading\u{2026}"]);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rig.advance_ms(100);
+    shows(
+        "reading",
+        &rig,
+        &["What each key does", "Reading\u{2026}", "Lighting"],
+    );
+    // A change goes before the rest of it, which is asked again afterwards.
+    rig.click("Profile in use: 2");
+    fake.0.lock().unwrap().key_read_ends = Some(Err(ApiError::WritePending));
+    rig.advance_ms(100);
+    assert_eq!((fake.sets().len(), reads(&fake)), (1, 1));
+    fake.0.lock().unwrap().key_read_ends = None;
+    ends(&fake, Ok(WriteOutcome::Confirmed));
+    rig.advance_ms(100);
+    assert_eq!(reads(&fake), 2);
+    s.keys = keys;
+    fake.0.lock().unwrap().list = vec![s];
+    fake.0.lock().unwrap().key_read_ends = Some(Ok(()));
+    rig.advance_ms(100);
+    shows("read", &rig, &["2 changed"]);
+    hides("read", &rig, &["Reading\u{2026}"]);
 }
 
 // The cable is put in: the page follows the mouse to it, as its own page does.

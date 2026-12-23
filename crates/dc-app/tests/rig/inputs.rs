@@ -400,7 +400,14 @@ impl Fake {
 
     pub fn with(list: Vec<InputSnapshot>) -> Self {
         let fake = Self::default();
-        fake.0.lock().unwrap().list = list;
+        let mut state = fake.0.lock().unwrap();
+        // Its keys are not known, unless the scene has some.
+        let known = |s: &InputSnapshot| s.keys.is_some();
+        let reason = "not known";
+        state.key_read_ends =
+            (!list.iter().any(known)).then_some(Err(ApiError::NotSupported { reason }));
+        state.list = list;
+        drop(state);
         fake
     }
 

@@ -24,7 +24,7 @@ use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
-use crate::view::input::{self, Battery, InputPage, InputRow, Opened, Shown};
+use crate::view::input::{self, Battery, InputPage, InputRow, KeysRead, Opened, Shown};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
@@ -79,7 +79,12 @@ pub fn show(
     if let Some(note) = input::banner(device, &now) {
         notice(ui, &note, svgs, pal);
     }
-    let read = (hub.read_ended(id), hub.keys_read_ended(id));
+    let keys_read = if hub.reads_keys(id) {
+        KeysRead::Reading
+    } else {
+        KeysRead::Ended(hub.keys_read_ended(id))
+    };
+    let read = (hub.read_ended(id), keys_read);
     let page = input::page(device, read, hub.ask(id), &now);
     let mut go = None;
     let write = ui

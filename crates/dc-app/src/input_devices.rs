@@ -27,6 +27,8 @@ use crate::view::input::{Ask, KeyAsks, Shown, put_back};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
 const READ_AGAIN: Duration = Duration::from_mins(1);
+/// How long the keys are read before the page says so.
+const A_MOMENT: Duration = Duration::from_millis(200);
 
 /// The answer to a request, once there is one. It is asked every frame and never waits.
 pub type Answer<T> = Box<dyn Fn() -> Option<Result<T, ApiError>> + Send>;
@@ -340,6 +342,18 @@ impl InputHub {
         self.keys_read.get(&id)
     }
 
+    /// Whether what its keys do is being read for the first time, and has been for a moment. A device whose keys are
+    /// not known says so at once: a row for it would come and go, and move what the person is about to click.
+    #[must_use]
+    pub fn reads_keys(&self, id: DeviceId) -> bool {
+        let open = self.open.as_ref().filter(|o| o.id == id);
+        let reads = open.map(|o| &o.keys).filter(|k| k.waits.is_some());
+        let long = reads
+            .and_then(|k| k.asked)
+            .is_some_and(|at| at.elapsed() >= A_MOMENT);
+        long && !self.keys_read.contains_key(&id)
+    }
+
     /// Which setting was last asked for here.
     #[must_use]
     pub fn ask(&self, id: DeviceId) -> Ask<'_> {
@@ -468,8 +482,13 @@ impl InputHub {
             return None;
         }
         // One at a time: a conversation about keys can take some seconds.
-        if open.settings.waits.is_some() || open.keys.waits.is_some() {
+        if open.settings.waits.is_some() {
             return None;
+        }
+        if open.keys.waits.is_some() {
+            // Draw again when the page is to say that they are being read.
+            let gone = open.keys.asked.map(|at| now.saturating_duration_since(at));
+            return gone.and_then(|gone| A_MOMENT.checked_sub(gone));
         }
         let on_keys = part == Some(Part::Keys);
         let (settings, keys) = (open.settings.left(now), open.keys.left(now));
@@ -480,7 +499,7 @@ impl InputHub {
         } else if keys.is_none() && (on_keys || open.keys.asked.is_none()) {
             open.keys.asked = Some(now);
             open.keys.waits = Some(service.read_keys(id));
-            None
+            Some(A_MOMENT)
         } else if on_keys {
             keys
         } else {
@@ -542,6 +561,11 @@ impl InputHub {
             ] {
                 if let Some(answer) = reads.waits.as_ref().and_then(|answer| answer()) {
                     reads.waits = None;
+                    if answer == Err(ApiError::WritePending) {
+                        // A change went first. It is asked again after that.
+                        reads.asked = None;
+                        continue;
+                    }
                     changed |= ends.insert(open.id, answer.clone()) != Some(answer);
                 }
             }

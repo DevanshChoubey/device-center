@@ -98,7 +98,8 @@ impl InputDevices {
 
     /// Reads what the keys and buttons of a device do. It is then in its snapshot.
     ///
-    /// Answered as [`Self::read_settings`]. A mouse can take some seconds.
+    /// Answered as [`Self::read_settings`]. A mouse can take some seconds. A change of the device that is asked for
+    /// meanwhile goes first: this is then answered with [`ApiError::WritePending`], and is to be asked again.
     #[must_use]
     pub fn read_keys(&self, id: DeviceId) -> Ticket<()> {
         let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
@@ -301,7 +302,9 @@ impl Worker {
         let backups = self.shared.backups();
         let (desk, known) = self.at(id)?;
         let slot = desk.awake(known, id)?;
-        desk.read_keys(known, slot, backups.as_ref()).map(|_| ())
+        // A change that is asked for meanwhile does not wait for the rest of the questions.
+        let read = desk.read_keys(known, slot, backups.as_ref(), Some(id));
+        read.map(|_| ())
     }
 
     pub(super) fn choose_key_copy(
@@ -412,6 +415,8 @@ struct Heard {
     outcome: KeyOutcome,
     error: Option<HidError>,
     stopped: bool,
+    /// It was a reading, and ended for a change that is asked for.
+    gave_way: bool,
 }
 
 impl Heard {
@@ -426,14 +431,25 @@ impl Heard {
 }
 
 impl Desk<'_> {
-    fn talk_keys(&self, known: &Known, mut dialog: Box<dyn KeyDialog>) -> Heard {
+    /// `gives_way` ends it between two questions once a change of that device is asked for: only for a reading.
+    fn talk_keys(
+        &self,
+        known: &Known,
+        mut dialog: Box<dyn KeyDialog>,
+        gives_way: Option<DeviceId>,
+    ) -> Heard {
         let mut error = None;
+        let mut gave_way = false;
         match self.bus.open(&known.interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
                 while !self.stopping()
                     && let Some(next) = dialog.next()
                 {
+                    if gives_way.is_some_and(|id| self.shared.changing().contains(&id)) {
+                        gave_way = true;
+                        break;
+                    }
                     match exchange(&mut *link, &next, self.stop()) {
                         Ok(Some(report)) => dialog.answer(&report),
                         Ok(None) => {}
@@ -449,6 +465,7 @@ impl Desk<'_> {
             outcome: dialog.outcome(),
             error,
             stopped: self.stopping(),
+            gave_way,
         }
     }
 
@@ -458,13 +475,18 @@ impl Desk<'_> {
         known: &mut Known,
         slot: u8,
         backups: Option<&Backups>,
+        gives_way: Option<DeviceId>,
     ) -> Result<KeyReading, ApiError> {
         // The conversation is with the device of the interface itself, not with others of its receiver.
         let dialog = (slot == 0)
             .then_some(known.interface.model)
             .and_then(keys::read);
         let dialog = dialog.ok_or(ApiError::NotSupported { reason: NO_KEYS })?;
-        let heard = self.talk_keys(known, dialog);
+        let heard = self.talk_keys(known, dialog, gives_way);
+        if heard.gave_way {
+            // What was read before stands.
+            return Err(ApiError::WritePending);
+        }
         let result = match &heard.outcome {
             KeyOutcome::Read(reading)
             | KeyOutcome::Confirmed(reading)
@@ -538,7 +560,7 @@ impl Desk<'_> {
                 return Err(known.no_copy(slot));
             }
         }
-        let reading = self.read_keys(known, slot, Some(backups))?;
+        let reading = self.read_keys(known, slot, Some(backups), None)?;
         let profile = reading.map.profile;
         if let Some(backup) = backups.load(id, profile).map_err(not_kept)? {
             return Ok(backup);
@@ -576,7 +598,7 @@ impl Desk<'_> {
         choice: KeyCopyChoice,
         backups: &Backups,
     ) -> Result<(), ApiError> {
-        let reading = self.read_keys(known, slot, Some(backups))?;
+        let reading = self.read_keys(known, slot, Some(backups), None)?;
         let profile = reading.map.profile;
         if backups.load(id, profile).map_err(not_kept)?.is_some() {
             return Err(refused(HAS_COPY));
@@ -612,7 +634,7 @@ impl Desk<'_> {
             KeyRequest::One(..) | KeyRequest::Depth(..) => true,
         };
         if known.keys(slot).is_none() {
-            self.read_keys(known, slot, Some(backups))?;
+            self.read_keys(known, slot, Some(backups), None)?;
         }
         if let Some(keys) = known.keys(slot) {
             keys.possible(requested)?;
@@ -638,7 +660,7 @@ impl Desk<'_> {
             });
         }
         self.shared.publish(known);
-        let heard = self.talk_keys(known, dialog);
+        let heard = self.talk_keys(known, dialog, None);
         let result = self.changed(known, slot, requested, &heard, backups);
         self.shared.publish(known);
         result

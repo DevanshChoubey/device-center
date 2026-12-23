@@ -35,6 +35,8 @@ struct State {
     profile: u8,
     writes: Vec<Vec<u8>>,
     mood: Mood,
+    /// Is told of each question about a key.
+    on_question: Option<Box<dyn FnMut() + Send>>,
     /// Where the copy must be before anything is written.
     copy: PathBuf,
     /// What tells this mouse from others: its port is in it.
@@ -89,6 +91,9 @@ impl State {
             0x0784 => {}
             0x0584 => answer[8] = self.profile,
             0x028C => {
+                if let Some(tell) = &mut self.on_question {
+                    tell();
+                }
                 if self.mood == Mood::SilentAfterAWrite && !self.writes.is_empty() {
                     return Ok(Vec::new());
                 }
@@ -391,6 +396,34 @@ fn a_key_that_stays_as_it_is_and_a_sleeping_mouse_are_not_written_to() {
     assert_eq!(r.set(BACK, KeyChange::Off), Err(ApiError::NotConnected));
     assert!(!r.file.exists());
     assert_eq!(r.mouse.writes(), 0);
+}
+
+#[test]
+fn a_reading_of_the_keys_gives_way_to_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    r.service.read_keys(r.id).wait().unwrap();
+    let (shared, id) = (Arc::clone(&r.service.shared), r.id);
+    let asked = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&asked);
+    r.mouse.with(|m| {
+        m.on_question = Some(Box::new(move || {
+            let mut count = count.lock().unwrap();
+            *count += 1;
+            // Someone changes a setting while the third button is asked.
+            if *count == 3 {
+                shared.changing().insert(id);
+            }
+        }));
+    });
+    let read = r.service.read_keys(r.id).wait();
+    assert_eq!(read, Err(ApiError::WritePending));
+    assert_eq!(*asked.lock().unwrap(), 3, "nothing more was asked");
+    assert!(!r.is_stale(), "what was read before stands");
+    // A change itself reads all it needs.
+    r.service.shared.changing().remove(&r.id);
+    assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.service.read_keys(r.id).wait(), Ok(()));
 }
 
 #[test]

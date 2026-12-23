@@ -46,6 +46,15 @@ pub enum InputPage {
     },
 }
 
+/// How the reading of what the keys do stands.
+#[derive(Debug, Clone, Copy)]
+pub enum KeysRead<'a> {
+    /// The first one is on its way.
+    Reading,
+    /// How the last one ended, once one did.
+    Ended(ReadEnd<'a>),
+}
+
 /// One titled card of rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputGroup {
@@ -62,7 +71,7 @@ pub struct InputGroup {
 #[must_use]
 pub fn page(
     s: &InputSnapshot,
-    (read, keys_read): (ReadEnd<'_>, ReadEnd<'_>),
+    (read, keys_read): (ReadEnd<'_>, KeysRead<'_>),
     ask: Ask<'_>,
     now: &Now,
 ) -> InputPage {
@@ -105,14 +114,23 @@ pub fn page(
     }
 }
 
-/// The rows that lead to the pages about keys. None before the device said that it has them.
-fn open_rows(s: &InputSnapshot, read: ReadEnd<'_>) -> Vec<InputRow> {
+/// The rows that lead to the pages about keys.
+fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let row = |title: &str, sub, page| InputRow::Open {
         title: title.to_owned(),
         sub,
         page,
     };
-    let keys = keys::keys_sub(s, read).map(|sub| row(keys_title(s), sub, InputSub::Keys));
+    let sub = match read {
+        KeysRead::Reading => s.keys.is_none().then(|| "Reading\u{2026}".to_owned()),
+        KeysRead::Ended(_) => None,
+    };
+    let end = match read {
+        KeysRead::Reading => None,
+        KeysRead::Ended(end) => end,
+    };
+    let sub = sub.or_else(|| keys::keys_sub(s, end));
+    let keys = sub.map(|sub| row(keys_title(s), sub, InputSub::Keys));
     let depths = keys::depths_sub(s).map(|sub| row(DEPTH_TITLE, sub, InputSub::Depth));
     keys.into_iter().chain(depths).collect()
 }
