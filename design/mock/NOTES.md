@@ -1254,7 +1254,7 @@ the table. The battery they send is shown, with the parts it names. No scene of 
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
-`inputs.js`, 59 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+`inputs.js`, 65 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
 changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
@@ -1265,6 +1265,7 @@ shown. The page that sets several keys at once is approved and is **for later**.
 | Page | Scenes |
 |---|---|
 | Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
+| Its profiles | `in-mouse-profile`, `-wait`, `-failed`, `-reading`, `-one`, `-stages` |
 | Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
 | Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
 | What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro` |
@@ -1294,8 +1295,12 @@ shown. The page that sets several keys at once is approved and is **for later**.
 - **Key depth:** choose a key, then move the slider; it asks once, where it is let go. "Put every original back…" is one for what the keys do and how deep they go.
   Whether a key reacts to a change of direction (rapid trigger) is only shown. Where depths are only read, the page says so and has no slider.
 - **Which ones are the original?** When a copy of the keys is there under another name (another USB port, or another keyboard of the model) and differs, nothing can be
-  changed before one is chosen. No button is the first choice, and no copy is deleted. (Approved 2026-12-23 by the coordinator.)
+  changed before one is chosen. No button is the first choice, and no copy is deleted.
 - **Layers:** a keyboard with several shows one at a time.
+- **Profiles of a mouse:** the first group. Each profile has the colour of the light under the mouse, in words and as a dot, where the sources tell it for the model;
+  otherwise only its number. Choosing asks nothing first and waits for the mouse. Then the page shows the values of that profile, and "Reading…" while they are not
+  read, never those of the profile before. With one profile, or when the mouse did not say, there is the reason and no choice. Profiles 2 to 5 always have five DPI
+  stages: in their list a value can be changed, and none added or removed.
 - **Depth of several keys (for later):** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb.
 - **An effect the device has and the app does not know** is "Another effect": it can be read, never chosen, and no option is marked.
 - **Sleep per connection:** a keyboard with a timer for each step and way of connecting has a group "Sleep" with one row each; one with a single timer has one row.
@@ -1308,6 +1313,9 @@ shown. The page that sets several keys at once is approved and is **for later**.
 **Changed after the approval (2026-12-23), as the coordinator asked:** the buttons and reasons are those a Basilisk V3 Pro really has (13, not 9), with the names of the
 service; the keyboard on the pages about keys is the FUN60 Ultra, whose keys can be changed; "DPI and wheel" is no list to choose from, and a keyboard
 has no list of mouse buttons, because the service takes neither; "Super" is "Left Win" and Fn cannot be chosen; a depth is set for one key at a time.
+
+**Approved 2026-12-23 by the coordinator, under the owner's delegation, as the coordinator says:** the slider for the depth of one key, the choice between older copies,
+and the layers. The profiles of a mouse were asked for by the coordinator and are not approved yet.
 
 **Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
 is under "Not connected".
