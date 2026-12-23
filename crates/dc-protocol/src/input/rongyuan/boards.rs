@@ -124,28 +124,15 @@ const RATE_NOT_USED: [u32; 7] = [2247, 2305, 2306, 2307, 2352, 2387, 2505];
 /// of the board name.
 const M1_V5: [u32; 2] = [4211, 4212];
 
-/// What was tried on a real keyboard, by model id. Where no other source is named: sharkfin 5402ec28,
-/// `devices.extra.json`, `_evidence` of that id.
-fn tried(id: u32) -> Tried {
+/// What is known of the light of a model, and from whom. Sources as in [`tried`].
+fn lights(id: u32) -> Lights {
     use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
-    let profiles = match id {
-        // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
-        // 983: monsgeek-m1w-switch 5921bc42, README.md line 52. 3013: akko-air01-linux e70559dc, docs/PROTOCOL.md line
-        // 23. 3123: TarikTopalovic/attackshark-r85he-linux 0a57d208, README.md line 66.
-        // 2865: umarhamzy/rt75-studio 657f7dc, CLAUDE.md lines 106 to 113. 3804: SqrtMz/sk75-tmr-driver 14d92c2,
-        // PROTOCOL.md lines 449 to 454.
-        655 | 2865 | 3804 | 983 | 3013 | 3123 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768
-        | 1798 | 1819 | 1855 | 2307 | 2379 | 2505 | 3163 | 3489 | 4010 | 4211 | 4212 | 4258 => 4,
-        // kaiizu/openkey 251ddea, docs/PROTOCOL.md line 376.
-        3461 => 2,
-        _ => 0,
-    };
     let seen = |colours, effects| Lights {
         colours,
         effects,
         ..Lights::default()
     };
-    let lights = match id {
+    match id {
         // MonsGeek FUN60 Ultra. OpenFun60 2da31a06, docs/PROTOCOL.md lines 32 and 143.
         2307 => Lights {
             colours: TURNED,
@@ -163,7 +150,9 @@ fn tried(id: u32) -> Tried {
         // Attack Shark X85 PRO. rouri404/dorsal 237f5c9, docs/protocol.md lines 45, 55 to 57 and 143. EPOMAKER HE75 V2.
         // masternazz/he75-toolkit a057e15, README.md lines 8 and 38, light.ps1 line 4. YUNZII RT75 PRO. rt75-studio
         // 657f7dc, CLAUDE.md lines 120 to 123.
-        2865 | 3451 | 3518 => Lights {
+        // Attack Shark R85HE. attackshark-r85he-linux 0a57d208, README.md line 68: effects, brightness, speed and
+        // colour, by the maker's own app.
+        2865 | 3123 | 3451 | 3518 => Lights {
             colours: USUAL,
             effects: &[Static, Breathing, Spectrum, Wave, Reactive],
             brightness: true,
@@ -181,14 +170,6 @@ fn tried(id: u32) -> Tried {
             effects: &[Static, Breathing, Wave, Reactive],
             brightness: true,
             speeds: Some((5, 1)),
-        },
-        // Attack Shark R85HE. attackshark-r85he-linux 0a57d208, README.md line 68: effects, brightness, speed and
-        // colour, by the maker's own app.
-        3123 => Lights {
-            colours: USUAL,
-            effects: &[Static, Breathing, Spectrum, Wave, Reactive],
-            brightness: true,
-            speeds: Some((4, 0)),
         },
         // Attack Shark K86. mehmetnadir/keyboard-studio 0c940d7f, .claude/docs/feature-parity.md line 10 and
         // Sources/KeyboardKit/RoyuanProtocol.swift line 63.
@@ -230,6 +211,23 @@ fn tried(id: u32) -> Tried {
             ..Lights::default()
         },
         _ => Lights::default(),
+    }
+}
+
+/// What was tried on a real keyboard, by model id. Where no other source is named: sharkfin 5402ec28,
+/// `devices.extra.json`, `_evidence` of that id.
+fn tried(id: u32) -> Tried {
+    let profiles = match id {
+        // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
+        // 983: monsgeek-m1w-switch 5921bc42, README.md line 52. 3013: akko-air01-linux e70559dc, docs/PROTOCOL.md line
+        // 23. 3123: TarikTopalovic/attackshark-r85he-linux 0a57d208, README.md line 66.
+        // 2865: umarhamzy/rt75-studio 657f7dc, CLAUDE.md lines 106 to 113. 3804: SqrtMz/sk75-tmr-driver 14d92c2,
+        // PROTOCOL.md lines 449 to 454.
+        655 | 2865 | 3804 | 983 | 3013 | 3123 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768
+        | 1798 | 1819 | 1855 | 2307 | 2379 | 2505 | 3163 | 3489 | 4010 | 4211 | 4212 | 4258 => 4,
+        // kaiizu/openkey 251ddea, docs/PROTOCOL.md line 376.
+        3461 => 2,
+        _ => 0,
     };
     Tried {
         profiles,
@@ -240,7 +238,7 @@ fn tried(id: u32) -> Tried {
         debounce: matches!(id, 2307 | 3451) || M1_V5.contains(&id),
         // 2949: monsgeek-akko-linux b9bce32b, docs/PROTOCOL.md lines 490 to 497.
         options: id == 2949 || M1_V5.contains(&id),
-        lights,
+        lights: lights(id),
     }
 }
 
