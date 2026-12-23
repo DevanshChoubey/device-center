@@ -188,9 +188,10 @@ pub static SENT: &[Sent] = &[
         sharkfin!("docs/PROTOCOL.md#L246-L263"),
         keydous!("keydous/protocol.py#L320-L331"),
     ),
+    // Older boards: the sources of `keymap::SET_OLD` below.
     sent(
         wire::GET_OPTIONS,
-        "options (newer boards)",
+        "options (newer boards), what the keys do (older boards)",
         monsgeek!("docs/PROTOCOL.md#L476-L499"),
         sharkfin!("docs/PROTOCOL.md#L527"),
     ),
@@ -276,6 +277,23 @@ pub static SENT: &[Sent] = &[
             },
             Proof {
                 url: "https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L159",
+                real: true,
+            },
+        ],
+    },
+    Sent {
+        command: keymap::SET_OLD as u16,
+        name: "set what one key does (older boards)",
+        purpose: Purpose::Change {
+            read_back: keymap::KEYS_OLD as u16,
+        },
+        proofs: [
+            Proof {
+                url: "https://github.com/kuaner/monsgeek-webdriver/blob/8f396ccf4410ffdfa643db2c0de7c31e005a0176/docs/protocol-notes.md?plain=1#L126-L151",
+                real: true,
+            },
+            Proof {
+                url: "https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/PROTOCOL.md?plain=1#L99-L105",
                 real: true,
             },
         ],

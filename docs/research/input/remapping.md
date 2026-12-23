@@ -23,7 +23,9 @@ words. Nothing was sent to a device by us.
 | Akko Air01 3013 (3151:5002) and 4010 (38EE:0005) | keys; they are not magnetic | every key but Fn |
 | MonsGeek FUN60 PRO 2304 (3.xx, 4.xx), EPOMAKER HE75 V2 3518 (5.xx) | keys, press depth | press depth |
 | MonsGeek FUN60 Ultra 2352 and 2387, M1 V5 TMR 2949 | keys, press depth | no: nobody changed one |
-| Everything else, and every Razer keyboard | no | no |
+| Razer Huntsman V2 (026C) | 104 keys | every key but Fn |
+| Razer BlackWidow V4 Pro 75% (02B3), on its cable | 79 keys | those 79; Fn and left Win have no known number |
+| Everything else | no | no |
 
 On every mouse the two main buttons and the wheel's steps are never written. Only the normal layer is written.
 
@@ -31,7 +33,7 @@ On every mouse the two main buttons and the wheel's steps are never written. Onl
 change, and one of them did so on a real mouse and read it back. **The rule for reading.** The command has two sources, and
 someone read that very model.
 
-**The rule for a key or a depth.** Two projects that do not depend on each other send that command and read it back on real
+**The rule for a key or a depth** of a keyboard. Two projects that do not depend on each other send that command and read it back on real
 keyboards, one of them on that very model, and two lists have every key of the model in the same place.
 
 Keyboards are reached only on their cable, and only when its id is in our list of models.
@@ -150,7 +152,31 @@ did on that model.
 | Basilisk V4 Pro, Cobra Pro, Cobra HyperSpeed, Orochi V2, Basilisk Ultimate, Viper Ultimate, Mambas, Lanceheads and others in our list | nothing that names their buttons over USB | everything |
 | Wired Basilisk V3 (0099) | QD, real: captures of its commands | a second source that tried it on this mouse; the V3 Pro sources do not count for it |
 | Cable of the Viper Mini SE, Pro Click V2 Vertical, Basilisk V4 HyperSpeed | their receiver only (the last cable is not in our list) | a reading by cable |
-| Razer keyboards | `02/8D` and `02/0D` on one BlackWidow V4 Pro 75%, by [uncoil](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253-L255) | a second source: uncoil is the only one, and only for that keyboard (02B3). Nothing for the other keyboards in our list |
+| BlackWidow V4 Pro (028D) | [tsuba STATUS.md:24-26](https://github.com/Jenari-Dev/tsuba/blob/9f3e38a44157f0a454bd6e8225c6905daef580d8/docs/STATUS.md?plain=1#L13-L26): keys changed on a real one, the same commands | the model is not in our list: its interface and settings need their own evidence there |
+| Huntsman V3 Pro and other analog keyboards | [OpenMouse razer-support.md](https://github.com/OpenMouse-Project/keyboard-protocol/blob/93160d9/docs/razer-support.md?plain=1): another command, `02/12`, which also carries the depth; "no Razer keyboard has been exercised" | someone who changed a key or depth in storage and read it back |
+| Every other Razer keyboard | nothing that names the model | a reading and a change on one |
+
+## Razer keyboards
+
+Sources. **RP** [xp3z41x/OpenRazerProfiler](https://github.com/xp3z41x/OpenRazerProfiler/blob/d7ac6710d7df47a797f02c4b48ebe02619ad6394/docs/PROTOCOLO.md): a Huntsman V2, 1532:026C, firmware 1.00, each command marked with how it was
+checked. **UN** [justinthevoid/uncoil](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L243-L304): a BlackWidow V4 Pro 75%, 1532:02B3. **TS** Jenari-Dev/tsuba: a BlackWidow V4 Pro, 1532:028D.
+They do not name each other.
+
+| Command | What | Sources |
+|---|---|---|
+| `02/8D` | what a key does: profile, key, layer | [RP line 70](https://github.com/xp3z41x/OpenRazerProfiler/blob/d7ac6710d7df47a797f02c4b48ebe02619ad6394/docs/PROTOCOLO.md?plain=1#L70), [UN line 253](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253), TS |
+| `02/0D` | set it: profile, key, layer, function, length, 5 bytes | the same; written and read back by all three |
+| `05/84` | stored profile in use | RP line 62: seen to follow a change. UN: 1, on a keyboard with one profile |
+
+- The functions are those of the mice. New: Fn is `11 01`; a modifier can be a mask (`02 02 01 00`) or a key (`02 02 00 E0`), and
+  both work (RP). We write the mask and keep the other form when it is in the backup.
+- **How many bytes are announced:** 10 for the Huntsman V2 (RP), 80 for the BlackWidow (UN). Each gets what was tried on it.
+- **Where the keys are.** The numbers are those of the first PC keyboards. RP read all 104 from the keyboard's own map; UN's list
+  of the maker's names has the same number for each, and all 79 of the BlackWidow are among them. Compared by a script.
+- **Weaker point.** UN wrote to the BlackWidow in its Fn layer and only read the normal one, which we write. The report differs in
+  that one byte, and RP and TS wrote the normal layer of theirs.
+- As on the other keyboards: Fn is never written, the keyboard's own map must agree with our table, no macro and no mouse button.
+  Only the normal layer of the stored profile in use is read, kept and changed.
 
 ## MonsGeek, Akko and other RongYuan keyboards
 
@@ -278,9 +304,56 @@ A key takes one modifier at most here, and no mouse button.
 | 2845 M2 V5 HE | HJ has one line that it works; the kind of trial is not told |
 | 3951 Akko 5075 V5 HE-B, 4088 FUN87 HE (38EE:0001) | the cable id in our list, and a second table that agrees. MA's for 3951 is a fallback and differs |
 | 2811, 3091 FUN68 HE; 2306, 2600, 2785, 2304 FUN60 Max and Pro | 3091: MA's table is a fallback and differs. The others: a tester who tried the keys |
-| 1674 MG75S HE, 5075B Plus, 3098B, 5108B Plus and other older boards | another command set (`89`, `13`). SF changed keys on an Attack Shark X86 and an Akko 3098B; MonsGeek and Akko places with a second source are missing. Some firmware drops single writes |
+| 1674 MG75S HE, 5075B Plus, 5108B Plus and other older boards | someone who changed a key on one, and its places from a second source |
+| 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | a trial of one key alone. Their firmware drops `13`; a whole layer would have to be written |
+| 1074, 1768 (older) | the places come only from pictures |
+| 2379 (older) | 82 of its 84 keys matched; which are the other two |
+| 1215 M7W (older) | a trial by cable; it was changed over Bluetooth and by a web page, and the pause it needs is not settled |
 | Any keyboard by its receiver | the sources differ on how to pick the keyboard and read the status |
 | Other ids (about 1,400 in SF's list) | places tried on a real one. Lists made from the maker's data are one source |
+
+## Older RongYuan keyboards
+
+They have other commands (SF calls the set yc500). `89` and `13` mean something else on the newer ones, so the model decides,
+and `8F` is asked first as always.
+
+| Command | What | Sources |
+|---|---|---|
+| `85` | profile in use | [SF PROTOCOL.md:421](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L421) |
+| `89` profile page | 8 pages of 16 keys, 4 bytes a key | [kuaner protocol-notes.md:126-151](https://github.com/kuaner/monsgeek-webdriver/blob/8f396ccf4410ffdfa643db2c0de7c31e005a0176/docs/protocol-notes.md?plain=1#L126-L151), [sherlockholmese PROTOCOL.md:99-105](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/PROTOCOL.md?plain=1#L99-L105), [SF PROTOCOL.md:181](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L181) |
+| `13` profile key, value at byte 8 | set one key; stored at once | the same three; written and read back on real ones |
+
+| Model | Who changed a key and read it back | Places from |
+|---|---|---|
+| 983 MonsGeek M1W | kuaner (F12 and a combination, put back) and sherlockholmese, each on a real one by cable, 1.04 and 1.08 | both |
+| 742 EPOMAKER TH80 | SF [devices.extra.json](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/app/src-tauri/data/devices.extra.json), `_evidence`: an owner's Caps Lock to Esc, read back, felt, undone | SF: the keyboard's own map; two owners |
+| 655 Keydous NJ80 AP500 | the same, Caps Lock to Esc | SF: the keyboard's own map; the owner agreed with the picture |
+| 1819 Gamakay TK75-PRO | the same, Caps Lock to Esc | the same |
+| 1798 Akko MU01, European | the same, right Ctrl to Menu | the same |
+
+- **Weaker point.** The last four have one source each that names the model; the second source for the commands is the M1W. The
+  keyboard itself shows that it has this set: `89` gives a map that agrees with our table. On a newer one it gives options.
+- **No mark in an answer.** The page has none, and the answer about profile 0 is the same as the question. So `8F` is asked before
+  every page, and the profile is asked twice with `8F` between. If the two differ, nothing is read or written.
+- **No "store" flag.** Every write is stored at once. A restore that breaks off leaves some keys changed; the app says how far
+  it came, and the backup can be used again. kuaner waits 500 ms after a write; we wait as long as for a stored key.
+- **Only the profile in use.** sherlockholmese asked a real M1W for a change in profile 3 while 0 was in use: the keyboard
+  changed 0 instead ([VALIDATION.md:161-165](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/VALIDATION.md?plain=1#L161-L165)). So the profile is asked right before the first write, and all keys are read
+  afterwards. A person who changes the profile with keys in that moment can still get one key changed in the other one; the
+  read-back then says that it is not confirmed.
+- SF could not find `13` in every firmware. A keyboard without it drops the write; the read-back shows that.
+- An all-zero write (place 0, profile 0, off) looks like an empty report. It is refused before anything is sent.
+
+## Logitech keyboards
+
+**Nothing is changed.** Two ways exist:
+
+| Way | Keyboards | What is missing |
+|---|---|---|
+| Feature `1C00`, keys remapped in the keyboard | Craft, K600 TV, K780, K850 | [Solaar](https://github.com/pwr-Solaar/Solaar) is the only source we found. The keyboards connect by a Unifying receiver, which we do not open, or by Bluetooth |
+| Feature `8100`, profiles in the memory of G keyboards | G keyboards | Only the G keys are in it, not the others. We found no one who wrote a keyboard's profile and read it back; it is written as a whole sector of flash |
+
+Keys that only send an event to the computer (`1B04`) need a program that runs and types for them. That is not a stored change.
 
 ## The smallest trial, for the owner's 38EE:0040
 
@@ -301,5 +374,5 @@ connected.
 
 ## Not checked
 
-No hardware was used. Whether a mouse accepts 26 to 60 questions in a row at our pace. How the FUN60 Ultra answers 14 pages in a row at
+No hardware was used. Whether an older RongYuan board minds `8F` between all pages. Whether a mouse accepts 26 to 60 questions in a row at our pace. How the FUN60 Ultra answers 14 pages in a row at
 ours, and whether 0.35 s is always enough after a write. The Basilisk V3 Pro 35K through its own receiver was tried by SK only a little.
