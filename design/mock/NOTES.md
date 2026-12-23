@@ -1293,7 +1293,7 @@ drawn first, and are not part of the first build.
 - **Way back:** "‹ Home" is at the top left of every page but Home, now on Batteries, Settings and Add a device too (G154 left them out). On the pages about keys,
   "‹ {device}" stands beside it.
 - **Sidebar, Home, Batteries:** listed with the other devices, with the battery ring, or "Keyboard · by cable" and "Can't be controlled yet". Asleep and unplugged ones
-  are under "Not connected". Every row on the Batteries page opens the device's page. "Needs attention" has a low battery and a change that was not confirmed.
+  are under "Not connected". A device without a battery is not on the Batteries page (the coordinator, 2026-12-23; the picture the owner approved had one there). Every row there opens the device's page. "Needs attention" has a low battery and a change that was not confirmed.
 
 **Before the pages about keys can be built:** types for them; a drawing per layout (the one here is a 75% keyboard, and which buttons a mouse has must come from a source);
 the original of each key and depth from a source or read before the first change, or there is no way back to offer; and commands with two sources
