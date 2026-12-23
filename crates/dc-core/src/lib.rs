@@ -8,6 +8,7 @@ mod battery;
 pub mod constants;
 mod device;
 pub mod input;
+pub mod input_keys;
 mod link;
 pub mod peripheral;
 mod reading;
