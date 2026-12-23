@@ -508,7 +508,6 @@ fn without_a_key_it_only_tells_and_never_installs() {
         world.system.0.lock().unwrap().ran,
         Vec::<Vec<String>>::new()
     );
-    assert!(dc_update::PUBLIC_KEY.is_none(), "no key is committed yet");
     // The button opens the release page.
     engine.open_page();
     let started = world.system.0.lock().unwrap().started.clone();

@@ -87,7 +87,9 @@ fi
 cat <<NOTES
 - Check every download with \`SHA256SUMS\` (\`sha256sum --check --ignore-missing SHA256SUMS\`). The
   checksum shows the file matches this release, not who built it; to be sure what you run, build
-  it from source.
+  it from source. Where \`SHA256SUMS.minisig\` is attached, it is the project's signature of that
+  list, which the app checks before it installs an update
+  ([updates](https://github.com/${repo}/blob/${tag}/docs/updates.md)).
 
 ### Source
 

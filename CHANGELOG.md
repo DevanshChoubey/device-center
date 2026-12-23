@@ -3,6 +3,24 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Not checked on a real device or against GitHub itself.
+
+### Added
+
+- Device Center looks for a new version by itself: after it starts and then once a day it asks GitHub for the latest
+  release. Nothing about you or your devices is sent. It is on by default and can be turned off in Settings. A new
+  version is shown on Home and in Settings, with one notification.
+- Once the releases are signed with the project's key (`docs/updates.md`), a newer version is downloaded and checked,
+  and installed after one click: the setup `.exe` on Windows, the `.deb` on Linux; on macOS the disk image is opened.
+  Until then the app only tells and opens the release page. Flatpak and distribution packages never ask.
+- `dcx update check`, with `--json`. `dcx` never checks by itself.
+
+### Changed
+
+- The app is no longer "no network at all": the update check is its one use of the network.
+
 ## 0.1.20
 
 Checked on a real device: the battery of a Razer Basilisk V3 Pro by its receiver, in the app on Linux. Nothing else in this
