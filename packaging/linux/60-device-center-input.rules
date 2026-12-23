@@ -1,0 +1,22 @@
+# Device Center: access to mice and keyboards on USB, to read their batteries, for whoever sits at
+# the computer.
+#
+# MADE FILE, do not edit. The ids come from crates/dc-protocol/src/input/. To write it again:
+#   UPDATE_UDEV_RULES=1 cargo test -p dc-protocol --test input_udev_rules
+#
+# Only these USB ids, each listed in docs/input-id-audit.md, and of each only the one USB interface
+# that is asked for the battery. "uaccess" gives access to the person logged in at the computer and
+# to nobody else. The number in the file name must stay below 73, where systemd acts on the tag.
+#
+# Two steps, because udev matches all ATTRS of one rule on one parent device: the interface number is
+# on the USB interface, the ids are on the USB device above it. The first rules note the number.
+#
+# Install by hand: copy to /etc/udev/rules.d/, run `sudo udevadm control --reload`, then unplug the
+# device or its receiver and plug it in again.
+
+# The interface number.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="00", ENV{DEVICE_CENTER_USB_INTERFACE}="00"
+
+# Razer
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="00aa", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="00ab", TAG+="uaccess"

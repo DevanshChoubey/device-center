@@ -57,6 +57,13 @@ cargo run -p dc-cli -- pair a1b2c3d4         # short id from `dcx scan`, or the 
 `dcx pair` prints the same facts as the app and asks `[y/N]` before it pairs anything; it needs a
 terminal. Controls for a newly paired device are the ones listed under [Status](#status).
 
+## Mice and keyboards on USB
+
+On Linux, device-center reads the battery (nothing else) of the mice and keyboards listed in
+[docs/input-id-audit.md](docs/input-id-audit.md), on their own USB receiver or cable. The list is short: today one
+mouse and no keyboard. It is not tested by us on real hardware. If Linux denies access, see
+[docs/devices.md](docs/devices.md#when-access-is-denied).
+
 ## Principles
 
 - Shows only what the device actually reported, with how fresh it is. Unknown is shown as

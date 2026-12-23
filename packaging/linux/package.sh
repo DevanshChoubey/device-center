@@ -9,7 +9,7 @@
 #   <out-dir>    where device-center_<version>_<arch>.deb is written
 #
 # Installs /usr/bin/device-center and /usr/bin/dcx, the .desktop file, the icon (hicolor PNGs and
-# SVG), the udev rules for headset dongles, and the licences, SOURCE and third-party licence texts under /usr/share/doc/device-center.
+# SVG), the udev rules for headset dongles and for mice and keyboards, and the licences, SOURCE and third-party licence texts under /usr/share/doc/device-center.
 # Needs dpkg-deb and objdump (both on Ubuntu runners). Nothing is downloaded.
 set -euo pipefail
 
@@ -44,7 +44,7 @@ trap 'rm -rf "$work"' EXIT
 deb_root="$work/deb"
 doc="$deb_root/usr/share/doc/device-center"
 icons="$deb_root/usr/share/icons/hicolor"
-rules=60-device-center-headsets.rules
+rules=(60-device-center-headsets.rules 60-device-center-input.rules)
 mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/lib/udev/rules.d" "$deb_root/usr/bin" "$deb_root/usr/share/applications" \
   "$icons/scalable/apps" "$doc"
 cp "$stage/device-center" "$stage/dcx" "$deb_root/usr/bin/"
@@ -54,9 +54,11 @@ for size in 16 24 32 48 64 128 256 512; do
   cp "$root/packaging/icon/png/device-center-${size}.png" "$icons/${size}x${size}/apps/device-center.png"
 done
 cp "$root/packaging/icon/device-center.svg" "$icons/scalable/apps/device-center.svg"
-# Access to the listed headset dongles. udev reads new rules by itself; a dongle that is plugged in
-# already gets them when it is plugged in again, which the app and dcx say.
-cp "$here/$rules" "$deb_root/usr/lib/udev/rules.d/$rules"
+# Access to the listed headset dongles, mice and keyboards. udev reads new rules by itself; a device
+# that is plugged in already gets them when it is plugged in again, which the app and dcx say.
+for rule in "${rules[@]}"; do
+  cp "$here/$rule" "$deb_root/usr/lib/udev/rules.d/$rule"
+done
 cp "$stage/LICENSING.md" "$doc/copyright"
 cp -R "$stage/licenses" "$doc/licenses"
 for f in LICENSE LICENSING.md NOTICE README.md CHANGELOG.md SOURCE THIRD-PARTY-LICENSES.md; do
@@ -79,7 +81,7 @@ for want in ./usr/bin/device-center ./usr/bin/dcx ./usr/share/applications/devic
   ./usr/share/icons/hicolor/256x256/apps/device-center.png \
   ./usr/share/icons/hicolor/scalable/apps/device-center.svg \
   ./usr/share/doc/device-center/copyright ./usr/share/doc/device-center/SOURCE \
-  "./usr/lib/udev/rules.d/$rules" ./usr/share/doc/device-center/THIRD-PARTY-LICENSES.md; do
+  "${rules[@]/#/./usr/lib/udev/rules.d/}" ./usr/share/doc/device-center/THIRD-PARTY-LICENSES.md; do
   if ! printf '%s\n' "$contents" | grep -E " ${want}\$" > /dev/null; then
     echo "package: the .deb is missing $want" >&2
     exit 1

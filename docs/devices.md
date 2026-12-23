@@ -729,6 +729,38 @@ Then `dcx status`: do the values match the vendor's app? On the Space A40, the P
 Liberty 4 and the Life Q30 / Q30, do items
 5 to 7 for the settings listed in the notes.
 
+## Mice and keyboards on USB
+
+Device Center reads the battery of some mice and keyboards that are on USB, by their own wireless receiver or
+by cable. It reads the battery only and changes nothing on the device. What you type or move is never read.
+
+- **Which ones:** only the USB ids in [input-id-audit.md](input-id-audit.md). Today that is one mouse, the
+  Razer Basilisk V3 Pro (cable and receiver), and no keyboard. A device that is not listed is not opened.
+- **Linux only** for now. Windows and macOS do not read them this way.
+- **Not tested by us** on a real device. The audit file says, for each id, whether someone else saw it work.
+- This is about USB. A mouse or keyboard paired over Bluetooth is not read this way.
+
+### When access is denied
+
+Linux lets only the administrator open these devices, unless a udev rule says otherwise. The rule file
+`60-device-center-input.rules` gives the person logged in at the computer access to the listed USB ids, and of
+each only to the one USB interface that is asked for the battery. Other programs of that person can then open
+that interface too.
+
+1. Unplug the device or its receiver and plug it in again. The `.deb` installs the rule file for you.
+2. If that does not help, or you use the `.tar.gz`, install the rule file from the unpacked folder (in the
+   source code it is in `packaging/linux/`):
+
+   ```bash
+   sudo cp 60-device-center-input.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   ```
+
+   Then plug the device or its receiver in again.
+
+The rule works for a person logged in at the computer itself, not over SSH. The Flatpak cannot read these
+devices.
+
 ## Pairing a device
 
 Linux only. The Windows and macOS transports do not scan or pair, so there the Add device page says
