@@ -18,7 +18,7 @@ use crate::oppo::{
 impl Session {
     /// Asks for every reading the model has, one request at a time.
     pub(super) async fn read_all(&mut self) -> Result<(), Stop> {
-        let Some(model) = self.model else {
+        let Some(model) = self.model.or(self.by_name) else {
             return Ok(());
         };
         let mut reads = vec![Request::Battery];

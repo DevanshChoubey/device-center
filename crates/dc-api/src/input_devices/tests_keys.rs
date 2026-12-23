@@ -73,7 +73,7 @@ impl Mouse {
     }
 
     fn does(&self, profile: u8, key: KeyPosition) -> Block {
-        self.with(|m| m.keys[&(profile, 0, key.0)])
+        self.with(|m| m.keys[&(profile, 0, u8::try_from(key.0).unwrap())])
     }
 
     fn writes(&self) -> usize {
@@ -292,7 +292,8 @@ fn all_keys_go_back_after_a_restart() {
     assert!(says(&again(&r), "too often"));
     assert_eq!(r.put_all_back(), Ok(WriteOutcome::Confirmed));
     for key in [BACK, FORWARD] {
-        assert_eq!(mouse.does(1, key), [1, 1, key.0, 0, 0, 0, 0]);
+        let click = u8::try_from(key.0).unwrap();
+        assert_eq!(mouse.does(1, key), [1, 1, click, 0, 0, 0, 0]);
     }
     assert_eq!(mouse.writes(), 4);
 }

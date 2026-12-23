@@ -1252,6 +1252,23 @@ until it knows the model." while they are being asked or are not connected. New 
 once the first read is over, and "Device Center does not know this model yet, so it shows no controls" for a product id that is not in
 the table. The battery they send is shown, with the parts it names. No scene of its own.
 
+## OPPO-family earbuds recognised by their name (approved 2026-12-23 by the coordinator, under the owner's delegation, gap G156)
+
+Some earbuds never say which model they are (issue 207). When they are on the family's service and their Bluetooth name is, letter for
+letter, the full name of one model, they have that model's page, **read only**: the values-only page of `oppo-unconf`, for each setting a
+value or a dash, no control, no "Find My Buds…". New copy, one sentence, in an info banner right under the hero
+(changed from a footnote on 2026-12-23 by the coordinator, under the owner's delegation, so that it is seen) and as the footnote of Touch Controls: "These earbuds are recognised by their
+name, so changes are off until they say which model they are."
+- A value is what the earbuds reported. Everything else is a dash with the approved line "{name} did not report this setting."
+- The line under the name stays "OPPO, OnePlus, Realme or DIZO earbuds": the earbuds have named no model.
+- Once they do, the page is the model's usual one, without a restart.
+- Renamed earbuds, and a name two models share, are not guessed: G155's line stays.
+- Earbuds that are connected and send nothing at all have the approved "Not responding…" banner until a byte comes; the link is
+  opened again meanwhile.
+
+Scenes: `oppo-byname`, `oppo-byname-none`, `oppo-byname-touch`. Pictures: `review/oppo-byname*.png`. The mock's sidebar and back button keep its
+device's name, Trail Buds; in the app the name is the same everywhere.
+
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
 `inputs.js`, 65 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene

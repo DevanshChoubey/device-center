@@ -73,24 +73,36 @@ fn only_the_one_collection_is_recognised() {
     assert_eq!(model_of(&both), None);
 }
 
+fn allowed(bytes: &[u8]) -> bool {
+    guard::allowed(Family::Via, &message(bytes))
+}
+
 #[test]
-fn only_the_listed_questions_become_a_frame() {
-    let mut allowed = Vec::new();
+fn only_the_listed_messages_become_a_frame() {
+    let mut allowed_ones = Vec::new();
     for command in 0..=u8::MAX {
         for argument in 0..=u8::MAX {
             for value in 0..6 {
-                let bytes = message(&[command, argument, value]);
-                if guard::allowed(Family::Via, &bytes) {
-                    allowed.push([command, argument, value]);
+                // Keys and the map have tests of their own.
+                if !matches!(command, 4 | 5 | 0x12) && allowed(&[command, argument, value]) {
+                    allowed_ones.push([command, argument, value]);
                 }
             }
         }
     }
     assert_eq!(
-        allowed,
+        allowed_ones,
         [
             [0x01, 0, 0],
             [0x02, 0x02, 0],
+            [0x07, 0x01, 1],
+            [0x07, 0x01, 2],
+            [0x07, 0x03, 1],
+            [0x07, 0x03, 2],
+            [0x07, 0x03, 3],
+            [0x07, 0x03, 4],
+            [0x08, 0x01, 1],
+            [0x08, 0x01, 2],
             [0x08, 0x03, 1],
             [0x08, 0x03, 2],
             [0x08, 0x03, 3],
@@ -99,13 +111,103 @@ fn only_the_listed_questions_become_a_frame() {
             [0x08, 0x81, 0],
             [0x08, 0x82, 0],
             [0x08, 0x83, 0],
+            [0x09, 0x01, 0],
+            [0x09, 0x03, 0],
             [0x11, 0, 0],
+            [0xFE, 0, 0],
+            [0xFE, 1, 0],
+            [0xFE, 2, 0],
+            [0xFE, 2, 1],
+            [0xFE, 2, 2],
+            [0xFE, 2, 3],
+            [0xFE, 2, 4],
+            [0xFE, 2, 5],
         ]
     );
     let mut longer = message(&[1]);
     longer[32] = 1;
     assert!(!guard::allowed(Family::Via, &longer));
     assert!(!guard::allowed(Family::Via, &message(&[1])[1..]));
+}
+
+#[test]
+fn a_change_has_only_its_own_bytes() {
+    assert!(allowed(&[7, 3, 1, 200]) && allowed(&[7, 3, 4, 10, 20]));
+    for more in [
+        [7, 3, 1, 200, 1, 0],
+        [7, 3, 4, 10, 20, 1],
+        [9, 3, 0, 1, 0, 0],
+    ] {
+        assert!(!allowed(&more), "{more:?}");
+    }
+    assert!(allowed(&[5, 31, 31, 31, 0, 4]) && allowed(&[4, 31, 31, 31]));
+    for wrong in [
+        [5, 32, 0, 0, 0, 4, 0],
+        [5, 0, 32, 0, 0, 4, 0],
+        [5, 0, 0, 0, 0, 4, 1],
+    ] {
+        assert!(!allowed(&wrong), "{wrong:?}");
+    }
+    assert!(allowed(&[0x12, 0, 28, 28]) && allowed(&[0x12, 0xFF, 0xFE, 2]));
+    for wrong in [
+        [0x12, 0, 0, 0],
+        [0x12, 0, 0, 30],
+        [0x12, 0, 1, 28],
+        [0x12, 0, 0, 3],
+    ] {
+        assert!(!allowed(&wrong), "{wrong:?}");
+    }
+}
+
+#[test]
+fn what_erases_or_unlocks_is_never_a_frame() {
+    // Which keys are held, layout options and indication, the resets of the map, the memory and the macros, the
+    // bootloader, the macros, the whole map, the knobs, the firmware update of one maker. Those of Vial are below.
+    let never: [&[u8]; 13] = [
+        &[2, 3],
+        &[3, 2],
+        &[3, 5],
+        &[6],
+        &[0x0A],
+        &[0x0B],
+        &[0x0E],
+        &[0x0F],
+        &[0x10],
+        &[0x13],
+        &[0x15],
+        &[0xAA],
+        &[0xAB],
+    ];
+    for start in never {
+        for next in 0..=u8::MAX {
+            assert!(!allowed(start) && !allowed(&[start, &[next]].concat()));
+            assert!(!allowed(&[start, &[0, next, 4, 0]].concat()));
+        }
+    }
+    // Vial: its knobs, its lock, its settings.
+    for command in 3..=u8::MAX {
+        for next in 0..=u8::MAX {
+            assert!(!allowed(&[0xFE, command, next]));
+        }
+    }
+    // A key that starts the firmware update or erases the memory when it is pressed.
+    for code in [[0x7C, 0], [0x7C, 3], [0x5C, 0], [0x5C, 0xDF]] {
+        assert!(!allowed(&[5, 0, 0, 0, code[0], code[1]]));
+    }
+    // Lights that no second source shows, or that do not keep a change.
+    for start in [
+        [7, 0],
+        [7, 2],
+        [7, 4],
+        [7, 5],
+        [7, 0x80],
+        [7, 0x83],
+        [9, 0],
+        [9, 2],
+    ] {
+        assert!((0..=u8::MAX).all(|v| !allowed(&[start[0], start[1], v, 1])));
+        assert!(!allowed(&start));
+    }
 }
 
 #[test]
@@ -179,8 +281,15 @@ fn a_new_keyboard_tells_its_light_layers_and_layout() {
     assert_eq!(settings.offers.len(), expected.len());
     for (offer, setting) in settings.offers.iter().zip(expected) {
         assert_eq!(offer.field, setting.field());
-        assert!(offer.read_only.is_some());
-        assert!(settings::change(&MODEL, 0, &settings, &setting).is_none());
+        // The light can be changed since 2026-12-23; the others are only read.
+        let changes = matches!(
+            offer.field,
+            InputField::Light(_) | InputField::Brightness(_)
+        );
+        assert_eq!(offer.read_only.is_none(), changes);
+        if !changes {
+            assert!(settings::change(&MODEL, 0, &settings, &setting).is_none());
+        }
         assert_eq!(value(&settings, offer.field), Some(Ok(setting)));
     }
 }
@@ -202,6 +311,9 @@ fn an_older_one_is_asked_in_its_own_form_and_may_have_its_light_off() {
     });
     assert_eq!(asked[3..], [[8, 0x80], [8, 0x81], [8, 0x82], [8, 0x83]]);
     let zone = LightZone::Whole;
+    let off = InputSetting::Brightness(zone, 0);
+    assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
+    assert!(settings::change(&MODEL, 0, &settings, &off).is_none());
     let brightness = value(&settings, InputField::Brightness(zone));
     assert_eq!(brightness, Some(Ok(InputSetting::Brightness(zone, 1))));
     let Some(Ok(InputSetting::Light(_, light))) = value(&settings, InputField::Light(zone)) else {
@@ -235,13 +347,37 @@ fn what_is_refused_or_not_answered_has_no_value() {
         2 => None,
         _ => Some(refused(sent)),
     });
-    // The version, the layers, the layout twice, and the light once.
-    assert_eq!(asked.len(), 5);
+    // The version, the layers, the layout twice, and each of the two lights once.
+    assert_eq!(asked.len(), 6);
     let layers = value(&settings, InputField::Layers);
     assert_eq!(layers, Some(Err(ReadError::NotReported)));
     let layout = value(&settings, InputField::LayoutOptions);
     assert_eq!(layout, Some(Err(ReadError::NoReply)));
     assert_eq!(settings.offers.len(), 2);
+}
+
+#[test]
+fn a_keyboard_with_a_backlight_only_tells_that_one() {
+    let (settings, asked) = talk(|sent| {
+        Some(match sent {
+            [1, ..] => message(&[1, 0, 12]),
+            [8, 1, 1, ..] => message(&[8, 1, 1, 255]),
+            [8, 1, 2, ..] => message(&[8, 1, 2, 1]),
+            _ => refused(sent),
+        })
+    });
+    assert_eq!(asked[3..], [vec![8, 3, 1], vec![8, 1, 1], vec![8, 1, 2]]);
+    let zone = LightZone::Keys;
+    let light = Light {
+        effect: LightEffect::Breathing,
+        colour: None,
+        speed: None,
+    };
+    let light =
+        value(&settings, InputField::Light(zone)) == Some(Ok(InputSetting::Light(zone, light)));
+    assert!(light);
+    let brightness = value(&settings, InputField::Brightness(zone));
+    assert_eq!(brightness, Some(Ok(InputSetting::Brightness(zone, 100))));
 }
 
 #[test]

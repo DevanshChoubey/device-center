@@ -255,7 +255,8 @@ pub(super) fn action_name(action: KeyAction) -> String {
             OtherAction::Dpi => "Changes the DPI",
             OtherAction::Profile => "Changes the profile",
             OtherAction::WheelMode => "Switches the wheel mode",
-            OtherAction::Layer => "Makes other keys do something else while held",
+            OtherAction::Layer => "Makes other keys do something else",
+            OtherAction::LayerBelow => "Does the same as in the layer below",
             OtherAction::Repeat => "Repeats while held",
             OtherAction::Macro => "Plays a macro",
             OtherAction::ByPress => "Does more than one thing, by how it is pressed",
@@ -496,7 +497,7 @@ pub struct Board {
 }
 
 /// How many rows the places of a keyboard count: a place is its column times this, and its row.
-const ROWS: u8 = 6;
+const ROWS: u16 = 6;
 /// The width of a letter, of the left Shift with a key between it and Z, and of a tall Enter in its own row and in
 /// the one above.
 const LETTER: u8 = 4;
@@ -533,7 +534,7 @@ fn in_order(offers: &[&KeyOffer]) -> Board {
 }
 
 /// A key while its row is laid out: its index, name, place and width.
-type Loose<'a> = (usize, &'a str, u8, u8);
+type Loose<'a> = (usize, &'a str, u16, u8);
 
 fn width(row: &[Loose<'_>]) -> u8 {
     row.iter().fold(0, |sum, k| sum.saturating_add(k.3))
