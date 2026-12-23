@@ -2,7 +2,7 @@
 //! one of the two command sets does.
 //!
 //! dniminenn/sharkfin 5402ec28, `app/src-tauri/data/devices.extra.json` (`_evidence` of each id); 3417,
-//! ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md` line 3. The ids that two lists of the maker name are in
+//! ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md` line 3; 1778, `Diddlik/hallforge` 96198ba4, `docs/hardware-compatibility.md`. The ids that two lists of the maker name are in
 //! [`super::names`] and [`super::boards`].
 
 use super::boards::Commands::{self, New, Old};
@@ -38,6 +38,7 @@ pub(super) static SEEN: &[(u32, Commands, bool, &str)] = &[
     (1721, Old, true, "Machenike K600-B82"),
     (1748, Old, false, "EPOMAKER Cypher 81"),
     (1768, Old, true, "KiiBoom KiiBoom81 V3"),
+    (1778, Old, true, "Akko MOD007B ISO HE"),
     (1798, Old, true, "Akko MU01"),
     (1819, Old, true, "Gamakay TK75-PRO"),
     (1855, Old, true, "Luminkey60 Pro"),
