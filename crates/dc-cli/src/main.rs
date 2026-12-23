@@ -258,12 +258,30 @@ fn dongles(
     Some(batteries::Dongles::new(headsets, !passive))
 }
 
+/// The mice and keyboards on USB for `dcx batteries`, as [`dongles`].
+fn inputs(
+    key: [u8; 32],
+    passive: bool,
+    wake: &std::sync::Arc<app::Wake>,
+) -> Option<batteries::Inputs> {
+    use dc_api::input_devices::InputDevices;
+    let woken = std::sync::Arc::clone(wake);
+    let repaint: dc_api::Repaint = std::sync::Arc::new(move || woken.notify());
+    let start = if passive {
+        InputDevices::start_passive
+    } else {
+        InputDevices::start
+    };
+    let devices = start(key, dc_core::Clock::system(), repaint).ok()?;
+    Some(batteries::Inputs::new(devices, !passive))
+}
+
 /// `dcx batteries`: our devices and this system's, never this system's beside replayed ones.
 fn batteries(cli: &Cli, watch: bool, passive: bool) -> Result<u8, Failure> {
     let wake = std::sync::Arc::new(app::Wake::default());
     let replayed = replayed(cli);
-    let (system, headsets) = if replayed {
-        (dc_api::peripherals::SystemBatteries::none(), None)
+    let (system, headsets, inputs) = if replayed {
+        (dc_api::peripherals::SystemBatteries::none(), None, None)
     } else {
         let key = dc_api::load_or_create_id_key(&app::data_dir()?)
             .map_err(|e| Failure::new(1, e.to_string()))?;
@@ -273,7 +291,8 @@ fn batteries(cli: &Cli, watch: bool, passive: bool) -> Result<u8, Failure> {
             dc_core::Clock::system(),
             std::sync::Arc::new(move || woken.notify()),
         );
-        (system, dongles(key, passive, &wake))
+        let usb = inputs(key, passive, &wake);
+        (system, dongles(key, passive, &wake), usb)
     };
     let sources = batteries::Sources {
         own: if passive {
@@ -283,6 +302,7 @@ fn batteries(cli: &Cli, watch: bool, passive: bool) -> Result<u8, Failure> {
         },
         system,
         headsets,
+        inputs,
         replayed,
         wake,
     };
