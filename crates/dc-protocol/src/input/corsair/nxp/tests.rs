@@ -1,0 +1,259 @@
+//! Answers are those captured from an Ironclaw RGB (`OpenMouse` mouse-protocol da38edb5,
+//! `captures/corsair-ironclaw-rgb/README.md` 15-23) where a comment says so; the rest is synthetic.
+
+use std::collections::BTreeMap;
+
+use dc_core::ReadError;
+use dc_core::input::{Dpi, DpiStages, InputSetting};
+use proptest::prelude::*;
+
+use super::*;
+use crate::input::settings::{Dialog, Settings, change, read};
+
+/// A mouse that keeps what is written to it.
+struct Mouse {
+    product: u16,
+    firmware: u16,
+    mask: u8,
+    current: u8,
+    stages: BTreeMap<u8, Stage>,
+    /// Whether writes do nothing.
+    deaf: bool,
+    written: Vec<Vec<u8>>,
+    last: Vec<u8>,
+}
+
+impl Mouse {
+    /// The captured state: stage 0 and stage 1 at 1600, stages 0 and 1 on, stage 1 in use.
+    fn ironclaw() -> Self {
+        let stage = |colour| Stage {
+            x: 1600,
+            y: 1600,
+            colour,
+        };
+        Self {
+            product: 0x1B5D,
+            firmware: 0x0324,
+            mask: 0x03,
+            current: 1,
+            stages: BTreeMap::from([(0, stage([0xFF, 0xFF, 0])), (1, stage([0, 0xBF, 0xFF]))]),
+            deaf: false,
+            written: Vec::new(),
+            last: vec![0; REPORT],
+        }
+    }
+
+    fn take(&mut self, report: &[u8]) {
+        assert!(command_of(report).is_some(), "{report:?}");
+        if report[0] == SET {
+            self.written.push(report[..12].to_vec());
+            if self.deaf {
+                return;
+            }
+            match report[2] {
+                CURRENT => self.current = report[4],
+                MASK => self.mask = report[4],
+                part => {
+                    let value =
+                        |at: usize| u16::from_le_bytes(*report[at..].first_chunk().unwrap());
+                    let stage = Stage {
+                        x: value(5),
+                        y: value(7),
+                        colour: [report[9], report[10], report[11]],
+                    };
+                    self.stages.insert(part ^ STAGE, stage);
+                }
+            }
+            return;
+        }
+        let mut answer = report[..4].to_vec();
+        match (report[1], report[2]) {
+            (IDENT, _) => {
+                let [fl, fh] = self.firmware.to_le_bytes();
+                let [pl, ph] = self.product.to_le_bytes();
+                answer.extend([1, 1, 0, 1, fl, fh, 5, 3, 0x1C, 0x1B, pl, ph, 1]);
+            }
+            (_, MASK) => answer.push(self.mask),
+            (_, part) => {
+                let stage = if part == CURRENT {
+                    answer.push(self.current);
+                    self.stages.get(&self.current)
+                } else {
+                    answer.push(0);
+                    self.stages.get(&(part ^ STAGE))
+                };
+                if let Some(s) = stage {
+                    answer.extend(s.x.to_be_bytes());
+                    answer.extend(s.y.to_be_bytes());
+                    answer.extend(s.colour);
+                }
+            }
+        }
+        answer.resize(REPORT, 0);
+        self.last = answer;
+    }
+
+    fn play(&mut self, mut dialog: Box<dyn Dialog>) -> Settings {
+        let mut exchanges = 0_usize;
+        while let Some(next) = dialog.next() {
+            exchanges = exchanges.saturating_add(1);
+            assert!(exchanges < 200, "it never ends");
+            if let Some(frame) = next.frame {
+                self.take(frame.bytes());
+            }
+            if next.read {
+                dialog.answer(&self.last);
+            }
+        }
+        dialog.settings()
+    }
+}
+
+fn stages(values: &[u16], active: u8) -> InputSetting {
+    InputSetting::DpiStages(DpiStages {
+        stages: values.iter().map(|&v| Dpi { x: v, y: v }).collect(),
+        active,
+    })
+}
+
+#[test]
+fn the_captured_mouse_is_read() {
+    let said = Mouse::ironclaw().play(read(&MODELS[0], 0).unwrap());
+    assert_eq!(said.values[0].1, Ok(stages(&[1600], 0)));
+    assert_eq!(said.values[1].1, Ok(InputSetting::PollingRate(1000)));
+    assert!(said.offers[0].read_only.is_none());
+    assert!(said.offers[1].read_only.is_some());
+}
+
+#[test]
+fn a_change_is_written_and_then_read_back() {
+    let mut mouse = Mouse::ironclaw();
+    let before = mouse.play(read(&MODELS[0], 0).unwrap());
+    let wanted = stages(&[400, 800, 3200], 2);
+    let after = mouse.play(change(&MODELS[0], 0, &before, &wanted).unwrap());
+    assert_eq!(after.values, [(wanted.field(), Ok(wanted))]);
+    assert_eq!((mouse.mask, mouse.current), (0x0F, 3));
+    // The held stage is left as it was; new stages get the first stage's colour.
+    assert_eq!(mouse.stages[&0].x, 1600);
+    assert_eq!(mouse.stages[&3].colour, [0, 0xBF, 0xFF]);
+    // Low byte first.
+    assert_eq!(
+        mouse.written[1],
+        [
+            0x07, 0x13, 0xD1, 0, 0, 0x90, 0x01, 0x90, 0x01, 0, 0xBF, 0xFF
+        ]
+    );
+}
+
+#[test]
+fn a_mouse_that_does_not_keep_it_says_the_old_value() {
+    let mut mouse = Mouse::ironclaw();
+    let before = mouse.play(read(&MODELS[0], 0).unwrap());
+    mouse.deaf = true;
+    let after = mouse.play(change(&MODELS[0], 0, &before, &stages(&[800], 0)).unwrap());
+    assert_eq!(after.values[0].1, Ok(stages(&[1600], 0)));
+}
+
+#[test]
+fn silence_after_a_write_is_not_a_value() {
+    let mut mouse = Mouse::ironclaw();
+    let before = mouse.play(read(&MODELS[0], 0).unwrap());
+    let mut dialog = change(&MODELS[0], 0, &before, &stages(&[800], 0)).unwrap();
+    let mut wrote = false;
+    while let Some(next) = dialog.next() {
+        if let Some(frame) = next.frame {
+            wrote |= frame.bytes()[0] == SET;
+            mouse.take(frame.bytes());
+        }
+        if next.read {
+            dialog.answer(if wrote { &[] } else { &mouse.last });
+        }
+    }
+    assert_eq!(dialog.settings().values[0].1, Err(ReadError::NoReply));
+}
+
+#[test]
+fn another_firmware_is_not_decoded_and_nothing_is_written() {
+    let mut mouse = Mouse::ironclaw();
+    let before = mouse.play(read(&MODELS[0], 0).unwrap());
+    mouse.firmware = 0x0400;
+    let said = mouse.play(read(&MODELS[0], 0).unwrap());
+    assert_eq!(said.offers.len(), 1, "the report rate only");
+    let after = mouse.play(change(&MODELS[0], 0, &before, &stages(&[800], 0)).unwrap());
+    assert_eq!(after.values, []);
+    assert_eq!(mouse.written, Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn the_nightsword_keeps_its_number_of_stages() {
+    let model = &MODELS[1];
+    let mut mouse = Mouse::ironclaw();
+    (mouse.product, mouse.firmware) = (0x1B5C, 0x0341);
+    let before = mouse.play(read(model, 0).unwrap());
+    assert!(change(model, 0, &before, &stages(&[400, 800], 0)).is_none());
+    let after = mouse.play(change(model, 0, &before, &stages(&[800], 0)).unwrap());
+    assert_eq!(after.values[0].1, Ok(stages(&[800], 0)));
+    assert!(mouse.written.iter().all(|w| w[2] != MASK));
+}
+
+#[test]
+fn values_outside_the_limits_send_nothing() {
+    let mut mouse = Mouse::ironclaw();
+    let before = mouse.play(read(&MODELS[0], 0).unwrap());
+    for wrong in [
+        stages(&[199], 0),
+        stages(&[18_001], 0),
+        stages(&[], 0),
+        stages(&[800], 1),
+        stages(&[800; 4], 0),
+    ] {
+        assert!(
+            change(&MODELS[0], 0, &before, &wrong).is_none(),
+            "{wrong:?}"
+        );
+    }
+}
+
+#[test]
+fn the_guard_takes_only_what_is_built() {
+    let frame = |start: &[u8]| Frame::new(Family::CorsairNxp, packet(start));
+    let refused: [&[u8]; 14] = [
+        &[0x07, 0x02, 0xAA],                         // bootloader
+        &[0x07, 0x02],                               // reset
+        &[0x07, 0x04, 0x02],                         // software mode
+        &[0x07, 0x05, 0x02, 0, 1],                   // software lights
+        &[0x07, 0x0C],                               // firmware
+        &[0x07, 0x0A, 0, 0, 1],                      // report rate
+        &[0x07, 0x13, 0xD1, 1],                      // a stored profile
+        &[0x07, 0x13, 0x02, 1, 1],                   // a stored profile
+        &[0x07, 0x13, 0x02, 0, 6],                   // no such stage
+        &[0x07, 0x13, 0x05, 0, 1],                   // only the held stage
+        &[0x07, 0x13, 0xD0, 0, 0, 0x20, 3, 0x20, 3], // the held stage
+        &[0x07, 0x13, 0xD1, 0, 0, 99, 0, 99, 0],     // too slow
+        &[0x07, 0x13, 0xD1, 0, 1, 0x20, 3, 0x20, 3], // a wrong flag
+        &[0x0E, 0x13, 0xD6],                         // no such stage
+    ];
+    for start in refused {
+        assert!(frame(start).is_err(), "{start:?}");
+    }
+    assert!(frame(&[0x07, 0x13, 0x02, 0, 1]).is_ok());
+}
+
+proptest! {
+    #[test]
+    fn any_answers_end(
+        answers in proptest::collection::vec(proptest::collection::vec(any::<u8>(), 0..70), 0..60),
+    ) {
+        let mut dialog = read(&MODELS[0], 0).unwrap();
+        let mut answers = answers.iter();
+        let mut exchanges = 0_usize;
+        while let Some(next) = dialog.next() {
+            exchanges = exchanges.saturating_add(1);
+            prop_assert!(exchanges < 200);
+            if next.read {
+                dialog.answer(answers.next().map_or(&[], Vec::as_slice));
+            }
+        }
+        prop_assert!(dialog.settings().offers.iter().all(|o| o.read_only.is_some()));
+    }
+}

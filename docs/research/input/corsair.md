@@ -173,3 +173,14 @@ A second source was found for the K57 RGB Wireless receiver `1B62`: captured rep
 
 **Wired devices without a battery** were not added: the app lists a device by its battery, and needs a way to
 show one that has none first.
+
+## Writes without a mode switch: older wired mice (2026-12-23)
+
+The "NXP" mice take resolution writes to the settings in use, and answer reads of them. Evidence and commands are in
+`docs/input-id-audit.md`, "Corsair wired mice without a battery".
+
+Derived from one another, and counted once: OpenMouse's NXP commands come from ckb-next. OpenLinkHub is separate.
+
+Owner reports read in ckb-next issues 346, 347, 558, 575, 716, 909 added no receiver whose battery level was seen.
+[Issue 347](https://github.com/ckb-next/ckb-next/issues/347#issuecomment-460018029) says DPI selection works on an
+M65 RGB Elite (`1B5A`) under ckb-next; nothing shows how that mouse answers our reads, so it is not added.

@@ -48,6 +48,8 @@ pub enum Family {
     SteelSeries,
     /// Corsair's Bragi protocol ([`corsair`]).
     Corsair,
+    /// Corsair's older wired mice ([`corsair::nxp`]).
+    CorsairNxp,
     /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
     Via,
 }
@@ -176,6 +178,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(logitech::MODELS)
         .chain(steelseries::MODELS)
         .chain(corsair::MODELS)
+        .chain(corsair::nxp::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -191,7 +194,12 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
         (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
         (Family::RongYuan, Plug::Receiver)
         | (
-            Family::Razer | Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via,
+            Family::Razer
+            | Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair
+            | Family::CorsairNxp
+            | Family::Via,
             _,
         ) => None,
     }
@@ -202,7 +210,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
 pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
-        Family::Via => false,
+        Family::Via | Family::CorsairNxp => false,
         Family::RongYuan | Family::Logitech | Family::SteelSeries | Family::Corsair => true,
     }
 }
@@ -220,9 +228,12 @@ pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
 pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Logitech => Box::new(logitech::Battery::without_battery(model)),
-        Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::Via => {
-            ask(model)
-        }
+        Family::Razer
+        | Family::RongYuan
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => ask(model),
     }
 }
 
@@ -235,6 +246,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Logitech => Box::new(logitech::Battery::new(model)),
         Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
         Family::Corsair => Box::new(corsair::Battery::new(model)),
+        Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
         Family::Via => Box::new(via::Battery::new()),
     }
 }
