@@ -300,7 +300,9 @@ fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light,
     let now = current(has, field).and_then(light_of);
     let same = now.filter(|n| n.effect == given.effect);
     let one_colour = given.effect == LightEffect::Static;
-    let from = if one_colour { now } else { same };
+    // Both are one colour, so it stays when only the effect changes.
+    let keeps = one_colour || given.effect == LightEffect::Breathing;
+    let from = if keeps { now } else { same };
     let light = Light {
         effect: given.effect,
         colour: given.colour.or(from.and_then(|n| n.colour)),

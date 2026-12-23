@@ -14,8 +14,8 @@ use dc_protocol::input::settings::{self, Dialog, Settings};
 use dc_transport::input::{HidError, InputBus, Interface};
 
 use super::{
-    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, Offer, Shared,
-    Worker, exchange,
+    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Offer,
+    Shared, Worker, exchange,
 };
 use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
@@ -32,6 +32,14 @@ pub const NO_ACCESS_SETTINGS: &str = "Linux does not let Device Center open this
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
 const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
+/// It answered, or did not, and named no settings.
+const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
+                             settings are not known yet";
+/// The dialog takes less than the limits of an offer can say.
+pub(super) const NO_COLOUR: &str = "this device needs a colour for this light effect";
+pub(super) const A_COLOUR: &str = "this device takes no colour for this light effect";
+pub(super) const A_SPEED: &str = "this device takes no speed for this light effect";
+pub(super) const NOT_NOW: &str = "this device cannot be asked for this change";
 const FAILED: &str = "the system reported an error while the device was asked; try again";
 /// When the offer's own reason cannot be passed on.
 const READ_ONLY: &str = "this setting can only be read";
@@ -176,6 +184,27 @@ fn allowed(offers: &[Offer], setting: &InputSetting, model: &Model) -> Result<()
     Ok(())
 }
 
+/// Why there is no conversation for a change that its offer takes. Nothing was sent.
+pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
+    let reason = match setting {
+        InputSetting::Light(_, light) if light.speed.is_some() => A_SPEED,
+        InputSetting::Light(_, light) if light.colour.is_some() => A_COLOUR,
+        InputSetting::Light(_, light) if light.effect != LightEffect::Off => NO_COLOUR,
+        InputSetting::Light(..)
+        | InputSetting::Dpi(_)
+        | InputSetting::DpiStages(_)
+        | InputSetting::PollingRate(_)
+        | InputSetting::SleepAfter(_)
+        | InputSetting::Debounce(_)
+        | InputSetting::Wheel(_)
+        | InputSetting::WheelAcceleration(_)
+        | InputSetting::SmartReel(_)
+        | InputSetting::Profile(_)
+        | InputSetting::Brightness(..) => NOT_NOW,
+    };
+    ApiError::Refused { reason }
+}
+
 impl InputSettings {
     /// The device cannot be asked as of `now`: nothing here is current any more (rule A2).
     pub(super) fn are_old(&mut self, now: Timestamp) {
@@ -229,6 +258,18 @@ impl Known {
             .filter_map(|s| s.settings.as_mut())
         {
             settings.are_old(now);
+        }
+    }
+
+    /// The device said this about one setting; the others stay as they are.
+    fn offer_is(&mut self, slot: u8, new: &Offer) {
+        let shown = self.snapshots.get_mut(&slot);
+        let shown = shown.and_then(|s| s.settings.as_mut());
+        let read = self.read.get_mut(&slot).map(|r| &mut r.settings.offers);
+        for offers in shown.map(|s| &mut s.offers).into_iter().chain(read) {
+            if let Some(offer) = offers.iter_mut().find(|o| o.field == new.field) {
+                offer.clone_from(new);
+            }
         }
     }
 
@@ -380,7 +421,17 @@ impl Desk<'_> {
                 known.read.insert(slot, read);
                 Ok(())
             }
-            Err(fault) => Err(self.give_up(known, slot, fault)),
+            Err(fault) => {
+                let nameless = matches!(fault, Fault::Silent) && heard.settings.offers.is_empty();
+                let error = self.give_up(known, slot, fault);
+                Err(if nameless {
+                    ApiError::Refused {
+                        reason: NOTHING_NAMED,
+                    }
+                } else {
+                    error
+                })
+            }
         };
         self.shared.publish(known);
         result
@@ -436,10 +487,7 @@ impl Desk<'_> {
         };
         allowed(&read.settings.offers, setting, model)?;
         let Some(dialog) = (self.dialogs.change)(model, slot, &read.settings, setting) else {
-            // The offer takes it, so what is missing is something the change must be built on.
-            return Err(ApiError::StateUnknown {
-                feature: name_of(field),
-            });
+            return Err(not_taken(setting));
         };
         if let Some(reading) = known
             .snapshots
@@ -451,7 +499,15 @@ impl Desk<'_> {
         self.shared.publish(known);
         let heard = self.talk(&known.interface, dialog);
         let mut value = heard.value(field);
-        self.settle(known, slot, setting, value.as_ref());
+        // The answer has the offer of this setting only, and it can say why nothing was written.
+        let offer = heard.settings.offers.iter().find(|o| o.field == field);
+        let refused = offer
+            .filter(|_| value.as_ref() != Some(setting))
+            .and_then(|o| o.read_only.as_deref().map(reason));
+        if let Some(offer) = offer {
+            known.offer_is(slot, offer);
+        }
+        self.settle(known, slot, setting, value.as_ref(), refused);
         let fault = heard.usable().err();
         // One that did not answer may still have taken it, and then the others may be different too.
         let there = matches!(fault, None | Some(Fault::Silent));
@@ -459,7 +515,7 @@ impl Desk<'_> {
             if self.read(known, slot).is_ok()
                 && let Some(now) = known.read.get(&slot).and_then(|r| r.value(field))
             {
-                self.settle(known, slot, setting, Some(&now));
+                self.settle(known, slot, setting, Some(&now), refused);
                 value = Some(now);
             }
         } else if let Some(fault) = fault {
@@ -470,6 +526,9 @@ impl Desk<'_> {
             }
         }
         self.shared.publish(known);
+        if let Some(reason) = refused {
+            return Err(ApiError::Refused { reason });
+        }
         Ok(if value.as_ref() == Some(setting) {
             WriteOutcome::Confirmed
         } else {
@@ -477,13 +536,15 @@ impl Desk<'_> {
         })
     }
 
-    /// The change to `setting` has ended, and the device said that it has `value`, or did not say.
+    /// The change to `setting` has ended, and the device said that it has `value`, or did not say. `refused`: it
+    /// was not written, for this reason.
     fn settle(
         &self,
         known: &mut Known,
         slot: u8,
         setting: &InputSetting,
         value: Option<&InputSetting>,
+        refused: Option<Text>,
     ) {
         let field = setting.field();
         if let Some(reading) = known
@@ -495,7 +556,10 @@ impl Desk<'_> {
                 let read_at = self.clock.now();
                 observe(reading, value.clone(), Freshness::Snapshot { read_at });
             }
-            fail(reading, setting.clone());
+            match refused {
+                Some(_) => not_requested(reading),
+                None => fail(reading, setting.clone()),
+            }
         }
         // The next change is built on what the device said, or it is asked again.
         match (known.read.get_mut(&slot), value) {
@@ -536,6 +600,17 @@ fn request(
                 last_confirmed: value.shown().clone(),
                 since: now,
             },
+            freshness,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => old,
+    });
+}
+
+/// The change was not sent after all: only what the device said counts.
+fn not_requested(reading: &mut Reading<WriteState<InputSetting>>) {
+    update(reading, |old| match old {
+        Reading::Value { value, freshness } => Reading::Value {
+            value: WriteState::Confirmed(value.shown().clone()),
             freshness,
         },
         Reading::Unsupported { .. } | Reading::Error(_) => old,

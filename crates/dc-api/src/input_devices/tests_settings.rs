@@ -603,3 +603,95 @@ fn json_has_the_words_and_what_a_setting_takes() {
     assert_eq!(settings[2]["takes"]["one_of"][0], 1);
     assert_eq!(settings[3]["read_only"], "its sources disagree");
 }
+
+/// What a device answers about one change, when it says why it did not take it.
+fn refuses(value: InputSetting, why: &str) -> String {
+    let mut offer = offers().remove(1);
+    assert_eq!(offer.field, value.field());
+    offer.read_only = Some(why.to_owned());
+    let mut line = format!("{ASK}{ASK}in");
+    for byte in serde_json::to_vec(&(vec![offer], vec![is(value)])).unwrap() {
+        write!(line, " {byte:02x}").unwrap();
+    }
+    line + "\n"
+}
+
+// As a Razer mouse that was switched to its second stored profile: nothing is written then
+// (`dc_protocol::input::razer::dialog`).
+#[test]
+fn a_change_the_device_cannot_take_now_says_why_and_keeps_the_other_offers() {
+    let why = "The mouse uses its stored profile 2.";
+    let r = rig(&(reads(800, 500, 0) + &refuses(InputSetting::PollingRate(500), why)));
+    r.read().unwrap();
+    let refused = Err(ApiError::Refused { reason: why });
+    assert_eq!(r.set(InputSetting::PollingRate(1000)), refused);
+    let settings = r.mouse().settings.unwrap();
+    assert_eq!(settings.offers.len(), offers().len());
+    assert_eq!(settings.offers[1].read_only.as_deref(), Some(why));
+    // Nothing was sent, so nothing is waiting to be confirmed.
+    assert_eq!(
+        r.reading(InputField::PollingRate).value(),
+        Some(&WriteState::Confirmed(InputSetting::PollingRate(500)))
+    );
+    // From here on it is known without asking.
+    assert_eq!(r.set(InputSetting::PollingRate(1000)), refused);
+    assert!(r.bus.finished());
+}
+
+// What the limits cannot say, the dialog does: it then gives no conversation.
+#[test]
+fn a_light_the_device_does_not_take_says_what_is_wrong() {
+    let light = |effect, colour, speed| {
+        InputSetting::Light(
+            LightZone::Logo,
+            Light {
+                effect,
+                colour,
+                speed,
+            },
+        )
+    };
+    let red = Some(Colour { r: 255, g: 0, b: 0 });
+    for (setting, reason) in [
+        (
+            light(LightEffect::Breathing, None, None),
+            settings::NO_COLOUR,
+        ),
+        (light(LightEffect::Off, red, None), settings::A_COLOUR),
+        (light(LightEffect::Off, None, Some(0)), settings::A_SPEED),
+        (InputSetting::PollingRate(500), settings::NOT_NOW),
+    ] {
+        assert_eq!(
+            settings::not_taken(&setting),
+            ApiError::Refused { reason },
+            "{setting:?}"
+        );
+    }
+    let dialogs = Dialogs {
+        change: |_, _, _, _| None,
+        fresh: Duration::from_mins(5),
+        ..made_up::DIALOGS
+    };
+    let steps = format!("device 1532 00ab\n{}{}{ASK}", battery(), reads(800, 500, 0));
+    let bus = RecordedInput::parse(&steps).unwrap();
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let repaint: Repaint = Arc::new(|| {});
+    let service = InputDevices::with(
+        Box::new(bus.clone()),
+        [7; 32],
+        clock,
+        repaint,
+        true,
+        dialogs,
+    )
+    .unwrap();
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    assert_eq!(
+        service.set(id, InputSetting::PollingRate(1000)).wait(),
+        Err(ApiError::Refused {
+            reason: settings::NOT_NOW
+        })
+    );
+    assert!(!bus.finished(), "nothing was sent");
+}
