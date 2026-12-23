@@ -737,3 +737,17 @@ mod snapshots {
         });
     }
 }
+
+#[test]
+fn a_second_start_shows_the_window_hidden_in_the_tray() {
+    let mut rig = Rig::state("home.dark");
+    drop(rig.mock_desktop());
+    rig.set_close_mode(dc_app::CloseMode::Hide, false);
+    rig.close_window();
+    assert!(rig.is_hidden());
+    let _answer = rig.start_again();
+    let commands = rig.step_commands();
+    assert!(shows(&commands), "{commands:?}");
+    assert!(commands.contains(&egui::ViewportCommand::Focus));
+    assert!(!rig.is_hidden());
+}

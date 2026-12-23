@@ -10,6 +10,7 @@
 
 mod rig;
 
+use dc_api::desktop::service::{CodecCommand, Command};
 use dc_api::testing::ReplayOptions;
 use dc_app::route::{Route, SubPage};
 use dc_core::Reading;
@@ -261,5 +262,22 @@ mod snapshots {
     #[test]
     fn sonyv2_readonly() {
         pair("sonyv2_readonly", XM4C, |_| {});
+    }
+}
+
+// The row and the page of a v2 device show the codec, so the sound system is read for it, as for a
+// v1 device (tests/connection.rs).
+#[test]
+fn a_v2_device_reads_its_codec() {
+    for screen in [Screen::Device, Screen::Sub(SubPage::Connection)] {
+        let mut rig = xm5();
+        let remote = rig.use_desktop(Vec::new(), true);
+        rig.show(screen);
+        assert!(
+            remote
+                .commands()
+                .contains(&Command::Codec(CodecCommand::Read)),
+            "{screen:?}"
+        );
     }
 }

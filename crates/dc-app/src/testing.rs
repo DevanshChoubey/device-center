@@ -50,6 +50,13 @@ impl DcApp {
         self.fitted = fitted;
     }
 
+    /// A second start of the app, waiting for this window; the answer comes once it is in front.
+    pub fn start_again(&self) -> tokio::sync::oneshot::Receiver<()> {
+        let (shown, answer) = tokio::sync::oneshot::channel();
+        self.front.show(std::sync::Arc::new(|| {}))(shown);
+        answer
+    }
+
     /// Closes to the tray as `mode` says, and starts hidden when `starts_hidden`, as Windows and
     /// macOS do; the tests run it on any system.
     pub fn set_close_mode(&mut self, mode: crate::CloseMode, starts_hidden: bool) {
