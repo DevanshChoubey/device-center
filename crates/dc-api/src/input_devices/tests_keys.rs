@@ -15,6 +15,18 @@ const FORWARD: KeyPosition = KeyPosition(5);
 
 type Block = [u8; 7];
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Mood {
+    #[default]
+    Well,
+    Asleep,
+    /// It takes a change and does not keep it.
+    Forgetful,
+    /// Nothing comes back once it was written to.
+    SilentAfterAWrite,
+    UnpluggedByAWrite,
+}
+
 /// The mouse, its receiver, and what happened.
 #[derive(Default)]
 struct State {
@@ -22,12 +34,7 @@ struct State {
     keys: BTreeMap<(u8, u8, u8), Block>,
     profile: u8,
     writes: Vec<Vec<u8>>,
-    asleep: bool,
-    /// It takes a change and does not keep it.
-    forgetful: bool,
-    /// Nothing comes back once it was written to.
-    silent_after_a_write: bool,
-    unplugged_by_a_write: bool,
+    mood: Mood,
     /// Where the copy must be before anything is written.
     copy: PathBuf,
 }
@@ -73,13 +80,13 @@ impl State {
     fn respond(&mut self, frame: &[u8]) -> Result<Vec<u8>, HidError> {
         let mut answer = frame.to_vec();
         let at = (frame[8], frame[10], frame[9]);
-        answer[0] = if self.asleep { 4 } else { 2 };
+        answer[0] = if self.mood == Mood::Asleep { 4 } else { 2 };
         match u16::from_be_bytes([frame[6], frame[7]]) {
             0x0780 => answer[9] = 0xD9,
             0x0784 => {}
             0x0584 => answer[8] = self.profile,
             0x028C => {
-                if self.silent_after_a_write && !self.writes.is_empty() {
+                if self.mood == Mood::SilentAfterAWrite && !self.writes.is_empty() {
                     return Ok(Vec::new());
                 }
                 answer[11..18].copy_from_slice(&self.keys[&at]);
@@ -91,10 +98,10 @@ impl State {
                     "the change is noted first"
                 );
                 self.writes.push(frame.to_vec());
-                if self.unplugged_by_a_write {
+                if self.mood == Mood::UnpluggedByAWrite {
                     return Err(HidError::Unplugged);
                 }
-                if !self.forgetful {
+                if self.mood != Mood::Forgetful {
                     let block = frame[11..18].try_into().unwrap();
                     self.keys.insert(at, block);
                     self.keys.insert((0, at.1, at.2), block);
@@ -321,7 +328,7 @@ fn without_a_copy_nothing_is_written() {
 fn a_key_that_does_not_change_is_named() {
     let dir = tempfile::tempdir().unwrap();
     let r = rig_in(dir.path(), &Mouse::new(1));
-    r.mouse.with(|m| m.forgetful = true);
+    r.mouse.with(|m| m.mood = Mood::Forgetful);
     assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::NotConfirmed));
     let told = Some(KeyWrite::NotConfirmed {
         requested: KeyRequest::One(BACK, KeyChange::Off),
@@ -338,14 +345,10 @@ fn a_key_that_does_not_change_is_named() {
 
 #[test]
 fn a_mouse_that_goes_away_during_a_change_leaves_no_current_keys() {
-    let set: [fn(&mut State); 2] = [
-        |m| m.silent_after_a_write = true,
-        |m| m.unplugged_by_a_write = true,
-    ];
-    for set in set {
+    for mood in [Mood::SilentAfterAWrite, Mood::UnpluggedByAWrite] {
         let dir = tempfile::tempdir().unwrap();
         let r = rig_in(dir.path(), &Mouse::new(1));
-        r.mouse.with(set);
+        r.mouse.with(|m| m.mood = mood);
         assert_eq!(r.set(BACK, KeyChange::Off), Ok(WriteOutcome::NotConfirmed));
         assert!(r.is_stale());
         assert!(matches!(
@@ -367,7 +370,7 @@ fn a_key_that_stays_as_it_is_and_a_sleeping_mouse_are_not_written_to() {
         r.set(KeyPosition(77), KeyChange::Off),
         Err(ApiError::InvalidValue { what: "key" })
     );
-    r.mouse.with(|m| m.asleep = true);
+    r.mouse.with(|m| m.mood = Mood::Asleep);
     r.service.refresh();
     r.service.listed().wait().unwrap();
     assert!(r.is_stale());
