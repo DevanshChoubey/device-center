@@ -211,6 +211,20 @@ lines):
 }
 ```
 
+## Updates
+
+`dcx update check --json` asks GitHub once and prints one line:
+
+```json
+{"format": 1, "current": "0.1.20", "managed": false, "latest": "0.1.21", "newer": true,
+ "page": "https://github.com/DevanshChoubey/device-center/releases/tag/v0.1.21"}
+```
+
+`current` is this `dcx`. `latest` is the newest published release, or `null` when GitHub's answer is a draft or a
+pre-release. `newer` is whether `latest` is higher than `current`, and `page` is its release page then, else
+`null`. `managed` is `true` where something else updates the program (Flatpak, a distribution's package):
+nothing is asked then. A check that fails prints nothing on stdout and exits 1.
+
 ## Settings of mice and keyboards
 
 `dcx input` reads and changes the settings of a mouse or keyboard on USB (`docs/input-id-audit.md`). On Linux, Windows and macOS.

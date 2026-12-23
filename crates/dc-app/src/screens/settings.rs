@@ -1,7 +1,7 @@
 //! The app's settings (Task 19): the head, the General group (Appearance, and feature 2's tray,
 //! open at login and low-battery alerts, design/mock/index.html `fGeneral`) and the Privacy group.
 //!
-//! The Privacy rows are facts about this build (no network, no update check, what the log never
+//! The Privacy rows are facts about this build (what the network is used for, what the log never
 //! holds), so they are drawn as they are, with no chevron: their sub screens are not in the mock.
 
 use egui::{Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
@@ -13,6 +13,9 @@ use crate::paint::svg::Svgs;
 use crate::prefs::Appearance;
 use crate::theme::text::HOME_TITLE;
 use crate::theme::tokens::Palette;
+use crate::view::time::Now;
+use crate::view::updates::{self as view, Section};
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::galley;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
@@ -80,17 +83,14 @@ pub struct PrivacyRow {
     pub sub: Option<&'static str>,
 }
 
-/// The Privacy rows, in the mock's order.
-// derived-doc: design/mock/index.html:757-760, commit 2428585
-pub const PRIVACY_ROWS: [PrivacyRow; 3] = [
+/// The Privacy rows, in the mock's order. The value of "Network" is the one of a run with no
+/// updater; [`crate::view::updates::network`] says what it is otherwise.
+// derived-doc: design/mock/index.html `pageSettings` (approved 2026-12-23 by the coordinator, under
+// the owner's delegation)
+pub const PRIVACY_ROWS: [PrivacyRow; 2] = [
     PrivacyRow {
         title: "Network",
         value: Some("None · works fully offline"),
-        sub: None,
-    },
-    PrivacyRow {
-        title: "Check for updates",
-        value: Some("Off"),
         sub: None,
     },
     PrivacyRow {
@@ -135,9 +135,15 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     if let Some(keys) = super::settings_keys::show(ui, &core.keys_view(), svgs, pal) {
         intent = Some(keys);
     }
+    if let Some(update) = updates(ui, core, svgs, pal) {
+        intent = Some(update);
+    }
     group_title(ui, PRIVACY, pal);
+    let network = view::network(core.updates.status(), core.automatic_updates());
     group(ui, pal, |ui| {
-        for r in PRIVACY_ROWS {
+        let [mut first, log] = PRIVACY_ROWS;
+        first.value = Some(network);
+        for r in [first, log] {
             row(
                 ui,
                 svgs,
@@ -154,6 +160,50 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         }
     });
     intent
+}
+
+/// The "Updates" group (`fUpdates`): none when this run has no updater.
+fn updates(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let status = core.updates.status()?;
+    let (at, tz) = core.now();
+    let section = view::section(status, &Now { at, tz });
+    let automatic = core.automatic_updates();
+    let mut intent = None;
+    group_title(ui, view::GROUP, pal);
+    group(ui, pal, |ui| match &section {
+        Section::SoftwareCentre => {
+            let spec = plain(view::SOFTWARE_CENTRE, None);
+            row(ui, svgs, &spec, pal);
+        }
+        Section::Check(state) => {
+            let words = (view::SWITCH, view::SWITCH_SUB);
+            if switch_row(ui, svgs, words, (automatic, false), pal) {
+                intent = Some(Intent::SetUpdates(!automatic));
+            }
+            let spec = plain(&state.title, state.sub.as_deref());
+            row_with(ui, svgs, &spec, pal, |ui| {
+                // The row lays out from the right.
+                for button in state.buttons.iter().rev() {
+                    if btn(ui, button.label, BtnKind::Plain, true, true, pal).clicked() {
+                        intent = Some(Intent::Update(button.command));
+                    }
+                }
+            });
+        }
+    });
+    intent
+}
+
+/// A row with no icon, value or chevron.
+fn plain<'a>(title: &'a str, sub: Option<&'a str>) -> RowSpec<'a> {
+    RowSpec {
+        icon: None,
+        title,
+        sub,
+        value: None,
+        chevron: false,
+        danger: false,
+    }
 }
 
 /// The General group: Appearance, a title and its line at the left and the System / Light / Dark

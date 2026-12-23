@@ -59,6 +59,7 @@ mod render_xiaomi;
 mod select;
 mod shortcut;
 mod soundfix;
+mod update;
 mod widget;
 
 use std::fmt::Write as _;
@@ -79,7 +80,7 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{Layer as _, fmt};
 
-use crate::args::{Change, Cli, Command, LogLevel};
+use crate::args::{Change, Cli, Command, LogLevel, UpdateCommand};
 
 /// How long `status` and `set` wait for a device's readings to settle. Init can take 35 s when
 /// the device does not answer (two requests asked three times, 5 s each, then 5 s for the rest).
@@ -185,9 +186,16 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
-            "Only `dcx list`, `dcx status`, `dcx watch`, `dcx batteries` and `dcx input` can print \
-             JSON.",
+            "Only `dcx list`, `dcx status`, `dcx watch`, `dcx batteries`, `dcx input` and `dcx \
+             update check` can print JSON.",
         ));
+    }
+    // The network only: no device manager, no Bluetooth.
+    if let Command::Update {
+        command: UpdateCommand::Check,
+    } = &cli.command
+    {
+        return update::check(cli.json, replayed(cli));
     }
     if let Command::Headset { command } = &cli.command {
         return headset::run(cli, command);
@@ -216,7 +224,10 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Pair { device } => pair::pair(&app, device),
         Command::Shortcut { action } => shortcut(&app, cli, action.action()),
         // Done above, since they work without Bluetooth.
-        Command::Batteries { .. } | Command::Headset { .. } | Command::Input { .. } => Ok(0),
+        Command::Batteries { .. }
+        | Command::Headset { .. }
+        | Command::Input { .. }
+        | Command::Update { .. } => Ok(0),
         Command::Waybar { plain } => return widget::waybar(*plain),
         Command::Widget { after } => return widget::widget(after),
         Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
@@ -233,7 +244,8 @@ fn has_json(command: &Command) -> bool {
         | Command::Status { .. }
         | Command::Watch { .. }
         | Command::Batteries { .. }
-        | Command::Input { .. } => true,
+        | Command::Input { .. }
+        | Command::Update { .. } => true,
         Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }

@@ -26,6 +26,7 @@ pub mod soundfix;
 pub mod sub;
 pub mod time;
 pub mod tray;
+pub mod updates;
 
 #[cfg(test)]
 pub(crate) mod fixtures {

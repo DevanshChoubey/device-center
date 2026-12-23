@@ -13,9 +13,12 @@ name = "device-center"
 path = "src/main.rs"
 
 [features]
-default = ["replay"]
+default = ["replay", "update"]
 # `--replay <FIXTURE>...`: run on recorded device sessions instead of Bluetooth.
 replay = ["dc-api/testing"]
+# Checking for new versions, the only use of the network. On in the releases; a packager
+# builds without it (`docs/updates.md`).
+update = ["dc-api/update"]
 # Test seams (`DcApp::from_core`, `Source::Built`) for the kittest rig. Not default: normal builds
 # do not carry them. The crate enables it for its own tests through a dev-dependency on itself.
 test-seams = ["replay", "dc-api/test-seams"]
@@ -48,7 +51,7 @@ log = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
-dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake", "test-seams"] }
+dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake", "update-fake", "test-seams"] }
 dc-app = { path = ".", features = ["test-seams"] }
 egui_kittest = { version = "0.36", features = ["eframe"] }
 # The made-up answers of a recorded mouse (tests/input_real.rs).

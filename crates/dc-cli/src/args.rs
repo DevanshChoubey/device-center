@@ -44,7 +44,7 @@ pub(crate) struct Cli {
     /// Addresses and names are never logged; raw frames only with `--trace-frames`.
     #[arg(long, global = true, value_enum, value_name = "LEVEL")]
     pub(crate) log: Option<LogLevel>,
-    /// Print JSON (`list`, `status`, `watch`, `batteries` and `input` only). The format is in docs/json.md.
+    /// Print JSON (`list`, `status`, `watch`, `batteries`, `input` and `update check` only). The format is in docs/json.md.
     #[arg(long, global = true)]
     pub(crate) json: bool,
     #[command(subcommand)]
@@ -149,6 +149,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: SoundfixCommand,
     },
+    /// Ask whether there is a newer version of Device Center. `dcx` never checks by itself.
+    Update {
+        #[command(subcommand)]
+        command: UpdateCommand,
+    },
     /// Like watch, and write every frame in both directions to a fixture file.
     Record {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
@@ -169,6 +174,14 @@ pub(crate) enum Command {
         #[arg(long, value_name = "REV")]
         after: String,
     },
+}
+
+/// What to do about new versions.
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub(crate) enum UpdateCommand {
+    /// Ask GitHub once for the newest release and say whether it is newer. Nothing about you or
+    /// your devices is sent.
+    Check,
 }
 
 /// One of the app's global shortcuts.

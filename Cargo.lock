@@ -1153,6 +1153,7 @@ dependencies = [
  "dc-desktop-windows",
  "dc-protocol",
  "dc-transport",
+ "dc-update",
  "getrandom 0.4.3",
  "proptest",
  "rustix 1.1.6",

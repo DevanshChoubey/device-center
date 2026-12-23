@@ -13,7 +13,8 @@ use rig::Rig;
 #[test]
 fn settings_dark_copy() {
     // derived-doc: design/mock/index.html:751, :757-760, commit 2428585 (h1 "Settings"; the Privacy
-    // group), and `fGeneral` (the General rows, approved by the owner 2026-12-05).
+    // group; the "Check for updates" row left it for the Updates group, `pageSettings`, approved
+    // 2026-12-23 by the coordinator, under the owner's delegation), and `fGeneral` (the General rows, approved by the owner 2026-12-05).
     // Painted values and subs are not in the accessibility tree: the consts below and the
     // snapshots cover them; row titles are checked by label.
     let rig = Rig::state("settings.dark");
@@ -28,7 +29,6 @@ fn settings_dark_copy() {
         rows,
         vec![
             ("Network", Some("None · works fully offline"), None),
-            ("Check for updates", Some("Off"), None),
             (
                 "Diagnostics log",
                 None,
