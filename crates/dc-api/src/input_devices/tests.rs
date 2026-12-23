@@ -228,3 +228,60 @@ fn json_names_the_source_and_says_when_only_the_app_can_read() {
     assert!(text.contains(r#""source":"input-device""#), "{text}");
     assert!(text.contains(r#""error":"app-not-running""#), "{text}");
 }
+
+/// The status question of a `RongYuan` receiver, and answers with its keyboard away.
+const STATUS: &str = "out f7 00*6 08 00*56\n";
+const MOUSE_AT_50: &str = "in 00 00 32 01 00 01 03 00*57\n";
+const NO_MOUSE: &str = "in 00 00 00 01 01 01 01 00*57\n";
+const NOTHING: &str = "in 00*64\n";
+
+fn mouse_of(devices: &InputDevices) -> InputSnapshot {
+    let is_mouse = |s: &InputSnapshot| s.peripheral.kind == Kind::Mouse;
+    devices.snapshots().into_iter().find(is_mouse).unwrap()
+}
+
+#[test]
+fn a_device_its_receiver_no_longer_names_keeps_no_current_level() {
+    let silent = format!("{STATUS}{NOTHING}").repeat(3);
+    for (then, state) in [
+        (format!("{STATUS}{NO_MOUSE}"), InputState::Off),
+        (silent, InputState::NoAnswer),
+    ] {
+        let recording = format!("device 38ee 0002\n{STATUS}{MOUSE_AT_50}{then}");
+        let bus = RecordedInput::parse(&recording).unwrap();
+        let service = devices(&bus, true);
+        settle(&service);
+        assert!(mouse_of(&service).peripheral.has_current_value());
+        service.refresh();
+        settle(&service);
+        assert!(bus.finished());
+        let mouse = mouse_of(&service);
+        assert_eq!(mouse.state, state);
+        assert!(!mouse.peripheral.has_current_value());
+    }
+}
+
+// A receiver that was not asked yet is listed once, under what it is. What it carries takes that place,
+// whatever slot it has: a mouse receiver's mouse is its second. The last status byte says which it carries:
+// 2 a mouse, 3 a keyboard too (`dc_protocol::input::rongyuan`).
+#[test]
+fn what_a_receiver_carries_takes_the_place_of_what_stood_for_it() {
+    let only_a_mouse = "in 00 00 32 01 00 01 02 00*57\n";
+    for (answer, kinds) in [
+        (only_a_mouse, vec![Kind::Mouse]),
+        (MOUSE_AT_50, vec![Kind::Keyboard, Kind::Mouse]),
+    ] {
+        let recording = format!("device 3151 402d\n{STATUS}{answer}");
+        let bus = RecordedInput::parse(&recording).unwrap();
+        let service = devices(&bus, false);
+        settle(&service);
+        assert_eq!(only(&service).peripheral.kind, Kind::Mouse);
+        service.open_devices(true);
+        settle(&service);
+        assert!(bus.finished());
+        let mut listed: Vec<Kind> = service.peripherals().iter().map(|p| p.kind).collect();
+        listed.sort_by_key(|k| *k != Kind::Keyboard);
+        assert_eq!(listed, kinds);
+        assert!(mouse_of(&service).peripheral.has_current_value());
+    }
+}

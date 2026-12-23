@@ -39,9 +39,10 @@ done
 
 stage x86_64-unknown-linux-gnu "$tmp/lin"
 [ -f "$tmp/lin/device-center" ] && [ -f "$tmp/lin/dcx" ] || fail "linux stage lacks binaries"
-rules=60-device-center-headsets.rules
-[ -f "$tmp/lin/$rules" ] || fail "linux stage lacks $rules"
-[ ! -e "$tmp/win/$rules" ] && [ ! -e "$tmp/mac/$rules" ] || fail "$rules is for Linux only"
+for rules in 60-device-center-headsets.rules 60-device-center-input.rules; do
+  [ -f "$tmp/lin/$rules" ] || fail "linux stage lacks $rules"
+  [ ! -e "$tmp/win/$rules" ] && [ ! -e "$tmp/mac/$rules" ] || fail "$rules is for Linux only"
+done
 grep -q libdbus-sys "$tmp/lin/SOURCE" || fail "linux SOURCE lacks libdbus-sys"
 
 echo "stage-release: ok"

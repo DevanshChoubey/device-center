@@ -103,7 +103,8 @@ printed again.
 ### Mice and keyboards on USB
 
 `source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. Linux only for now.
-Nothing is changed on it.
+Nothing is changed on it. One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
+as `MonsGeek or Akko keyboard`.
 
 | What it is | `link` | the battery's `reading` |
 | --- | --- | --- |

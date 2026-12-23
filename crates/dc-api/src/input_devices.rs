@@ -344,6 +344,10 @@ struct Known {
     plugged: bool,
     next: Option<Instant>,
     snapshots: BTreeMap<u8, InputSnapshot>,
+    /// The slot of the entry that stands for an interface that was never heard from.
+    stand_in: Option<u8>,
+    /// Entries that are not listed any more.
+    withdrawn: Vec<DeviceId>,
 }
 
 struct Worker {
@@ -418,6 +422,8 @@ impl Worker {
                     plugged: true,
                     next: None,
                     snapshots: BTreeMap::new(),
+                    stand_in: None,
+                    withdrawn: Vec::new(),
                 });
             }
         }
@@ -439,6 +445,7 @@ impl Worker {
                 known.next = Instant::now().checked_add(wait);
             }
             self.shared.publish(known);
+            known.withdrawn.clear();
         }
     }
 }
@@ -451,6 +458,9 @@ impl Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut news = false;
+        for id in &known.withdrawn {
+            news |= all.remove(id).is_some();
+        }
         for snapshot in known.snapshots.values() {
             let old = all.insert(snapshot.peripheral.id, snapshot.clone());
             news |= old.as_ref() != Some(snapshot);
@@ -524,6 +534,27 @@ impl Known {
         })
     }
 
+    /// Lists the interface itself while nothing was heard of what it carries.
+    fn stand_for(&mut self, kind: input::Kind, key: &[u8; 32]) {
+        if self.snapshots.is_empty() {
+            self.slot(0, kind, key);
+            self.stand_in = Some(0);
+        }
+    }
+
+    /// What was heard takes the place of the stand-in, which may have another slot.
+    fn drop_stand_in(&mut self, found: &[Found]) {
+        if found.is_empty() {
+            return;
+        }
+        if let Some(slot) = self.stand_in.take()
+            && found.iter().all(|f| f.slot != slot)
+        {
+            let dropped = self.snapshots.remove(&slot);
+            self.withdrawn.extend(dropped.map(|s| s.peripheral.id));
+        }
+    }
+
     /// Takes in what was heard, and says when to ask again.
     fn take_in(
         &mut self,
@@ -542,16 +573,29 @@ impl Known {
                     | HidError::NotOnThisPlatform
                     | HidError::Os(_) => (InputState::Failed(error.to_string()), POLL),
                 };
-                if self.snapshots.is_empty() {
-                    self.slot(0, kind, key);
-                }
+                self.stand_for(kind, key);
                 self.leave(&state, clock);
                 return wait;
             }
         };
+        self.drop_stand_in(&found);
+        // One that a receiver does not name any more is not there; if the receiver gave no usable answer, nothing
+        // is known of it. Either way its last level is not current (rule A2).
+        let unnamed = if found.iter().any(|f| f.presence == Presence::NoAnswer) {
+            InputState::NoAnswer
+        } else {
+            InputState::Off
+        };
+        for (slot, snapshot) in &mut self.snapshots {
+            if found.iter().all(|f| f.slot != *slot) {
+                snapshot.leave(&unnamed, now);
+            }
+        }
         let mut asleep = false;
         for device in found {
             let snapshot = self.slot(device.slot, device.kind, key);
+            // The stand-in for the receiver may have been of the other kind.
+            snapshot.peripheral.kind = kind_of(device.kind);
             if let Some(name) = device.name {
                 snapshot.peripheral.name = Some(name.to_owned());
             }
@@ -576,9 +620,7 @@ impl Known {
     /// It is plugged in and must not be opened: nothing is known of its battery.
     fn not_opened(&mut self, key: &[u8; 32], clock: &Clock) {
         let kind = self.interface.model.kind;
-        if self.snapshots.is_empty() {
-            self.slot(0, kind, key);
-        }
+        self.stand_for(kind, key);
         for snapshot in self.snapshots.values_mut() {
             snapshot.state = InputState::NotReadYet;
             if !matches!(snapshot.peripheral.link, LinkState::Connected { .. }) {
