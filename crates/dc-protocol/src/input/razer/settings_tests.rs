@@ -638,7 +638,7 @@ fn a_change_the_model_does_not_take_is_not_started() {
 #[test]
 fn only_models_with_evidence_offer_something() {
     let with: Vec<u16> = models()
-        .filter(|m| read_settings(m, 0).is_some())
+        .filter(|m| m.family == Family::Razer && read_settings(m, 0).is_some())
         .map(|m| m.product)
         .collect();
     let expected = [

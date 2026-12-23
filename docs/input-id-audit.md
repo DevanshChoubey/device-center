@@ -1,9 +1,9 @@
 # USB ids and commands of mice and keyboards
 
-Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and the Razer
-mice whose settings it reads and changes ("Razer settings"). Every command has two independent sources, one of them
-from a real device; they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`). Facts
-only: no code was taken from any source.
+Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and those whose
+settings it reads and changes. Every command has two independent sources, one of them from a real device; they are
+stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
+device. Facts only: no code was taken from any source.
 
 ## Rules for an entry
 
@@ -313,7 +313,12 @@ Sources, all read 2026-12-23: **F** dniminenn/sharkfin 5402ec28, `docs/PROTOCOL.
 `data/devices.json`; **M** echtzeit-solutions/monsgeek-akko-linux b9bce32b, `docs/PROTOCOL.md`,
 `data/devices.json` (no licence: facts only); **W** krisgfx9/Wireless-Device-Battery-Monitor c745b8f8,
 `src/drivers/rongyuan.cpp`; **T** qu1ncky/BatteryTray 6df64dd7, `src/providers/rongyuan.rs`; **X**
-youmikk/X-Battery 7eec9f8e, `src/backends/readonly_table.rs`.
+youmikk/X-Battery 7eec9f8e, `src/backends/readonly_table.rs`; **O** inarisound/OpenFun60 2da31a06,
+`docs/PROTOCOL.md`; **K** alkaiyali/keydous-nj81-linux 9853de72, `keydous/protocol.py`, `README.md`; **Y**
+STACKSKB/byakko b5dfb924, `docs/settings-protocol.md`; **G** GKihlstadius/hallboard e44694eb, `hallboard/`; **V**
+PlayerintheBUG/monsgeek-m1v5-recovery 53ee67e5, `docs/08-usb-protocol.md`; **R** Lightning-13/monsgeek-rgb
+b3f76925, `docs/protocol.md`. All of them worked from the maker's own software; "real" below means that the source
+also tried it on a keyboard.
 
 Interface 2, usage FFFF:0002, 64-byte feature report without number (F, M, W). Byte 7 of a request is FF minus
 the sum of bytes 0 to 6 (F, M).
@@ -326,8 +331,40 @@ the sum of bytes 0 to 6 (F, M).
 | 3151:4011 | RongYuan keyboard | T, W, X | F |
 | 3151:402D | RongYuan mouse | T, W | T, W (Attack Shark R3, AJ179 Pro) |
 | 3151:5038 | MonsGeek keyboard | T, W, M | W |
+| 3151:502B | RongYuan keyboard | T, W, M, O | O (MonsGeek FUN60 Ultra) |
+| 3151:5007 | RongYuan mouse | T, W | W (AJAZZ AJ159 APEX on its dock) |
 
 W and T took their lists from the makers' web drivers, so they are one origin for an id they alone give.
+
+### Cables
+
+Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/devices.json`). Many models share one id.
+
+| Id | Real device |
+|---|---|
+| 38EE:0005 | F, `devices.extra.json`: Akko Air01, model 4010 |
+| 38EE:0040 | V, lines 14 to 21 and 210: MonsGeek M1 V5 TMR ISO, model 4211, firmware 5.01 |
+| 3151:4010 | K, `README.md` line 132: Keydous NJ81 |
+| 3151:4015 | F: Akko 5075B Plus, model 1042 |
+| 3151:4018 | F: Kwumsy K3, model 1074 |
+| 3151:5029 | F: Akko MOD68, model 3163 |
+| 3151:502D | F: MonsGeek FUN60 PRO UK, model 2505 |
+| 3151:502F | R, lines 15 to 21: MonsGeek FUN60 Pro; F: model 4258 |
+| 3151:5030 | O: FUN60 Ultra, model 2307; M: M1 V5 HE; G: Gamakay TK75 V5 |
+| 3151:5041 | F: Siukie ACH105W and PL87W, models 3488 and 3489 |
+| 3151:5054 | F: VGN Neon75 Extreme, models 3288 and 3391 |
+| 046A:012D | F: Cherry MX8.2 TMR, model 3098 |
+
+**38EE:0040.** Both lists give it to MonsGeek M1 V5 TMR (4212) and M1 V5 TMR ISO (4211), FUN60 PRO ISO (4372), Akko 5098 V5
+HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
+The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). Nobody we know of changed a setting on a keyboard with this id,
+so everything on it is read only.
+
+Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
+
+Not listed: 38EE:0001, 0003, 0009, 000A, 0016 and 0046 and the other 3151 ids (only the maker's lists have them);
+3151:4002 and 4003, and 05AC:024F (some of these keyboards answer on the interface that carries the typing, F); 379A:1806
+(a keyboard on its cable for F, a receiver for W).
 
 ### Commands
 
@@ -337,6 +374,23 @@ W and T took their lists from the makers' web drivers, so they are one origin fo
 | F6 0A | send the next command to the keyboard | F (real), W |
 | 8F | model id, a u32 little-endian after the echoed 8F | F (real), M |
 | FC | fetch the answer | F (real), M |
+
+For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` in the sources):
+
+| Command | New | Old | Sources |
+|---|---|---|---|
+| 83 | stored report rate, byte 2 | not sent | F (real), M |
+| 84 | active profile, byte 1 | not sent | O (real), F (real) |
+| 85 | not sent | active profile, byte 1 | F (real), K (real) |
+| 86 | debounce, byte 1 | not sent | O (real), F (real) |
+| 87 | main light, bytes 1 to 7 | the same | F (real), K (real) |
+| 89 | options; byte 5 swaps W A S D and the arrows | not sent | M (real), F (real) |
+| 91 | sleep timers, from byte 8 | debounce, byte 2 | O (real), F (real) |
+| 92 | not sent | sleep timers, from byte 1 | Y (real), F (real) |
+| 04, a change | profile | not sent | O (real), F (real) |
+| 05, a change | not sent | profile | F (real), K (real) |
+| 07, a change | main light | the same | F (real), K (real) |
+| 11, a change | sleep timers | not sent | O (real), M |
 
 The status reply, without the report number: answer waiting, keyboard %, mouse %, keyboard offline, mouse
 offline, receiver ready, paired (1 keyboard, 2 mouse, 3 both). The meaning of the last byte is from F and X. A
@@ -349,21 +403,61 @@ same moment can lose its answer.
 
 ### Not supported
 
-- **A keyboard on its cable, 38EE:0040 included.** M and F (`data/devices.json`) give 38EE:0040 as the USB id
-  of a keyboard itself (MonsGeek M1 V5 TMR, Akko MOD007 PC HE and others), and no source lists it as a receiver.
-  F says a keyboard has no battery command of its own. M names a command 83 for it, but its own command table
-  and F give 83 as the report rate. So nothing is sent to a cable id.
+- **The battery of a keyboard on its cable.** F says there is no such command. O reads the level with 82 on a FUN60
+  Ultra (new set); K reads it with 83 on an NJ81 (old set), where it says 0 while the cable charges it. That is one source for each
+  set, so neither is sent. The keyboard is listed by name, without a level.
 - **Charging.** M reads byte 3 of the status as "charging"; F, W and T read it as "keyboard offline", and W saw
   it on a 3151:5038. We read it as offline and report no charging.
 - **Mouse model names.** Only W lists mouse ids, so a mouse is named by its family and is not asked.
-- **Other receivers** that T lists (other 3151 products and other vendors): no source used here says which of
-  them belong to a keyboard or a mouse.
+- **Other receivers** that T and W list (other 3151 products and other vendors): no source used here saw one work and says
+  whether it belongs to a keyboard or a mouse.
+- **Settings of mice.** No source used here describes them.
 - **3151:5026** (Attack Shark X82 Pro HE): T reports a level 20 to 30 points too high while its cable charges
   it, and nothing in the reply says that the cable is in.
 
+### Settings
+
+**Which command set.** One byte means different things in the two sets: 01 and 02 reset one of them, 11 is sleep in one and
+debounce in the other. A model is asked its settings only when its set is certain:
+
+- 126 models of the new set and 33 of the old: F names the set, and the chip in the maker's board name in M says the same
+  (`rongyuan/boards.rs`).
+- 48 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
+  ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
+
+49 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
+
+**What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
+
+| Model | Profile | Main light | Brightness | Sleep timers | Source |
+|---|---|---|---|---|---|
+| 2307 MonsGeek FUN60 Ultra | 4 | five effects, speed, colour | yes | yes | O |
+| 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
+| 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
+| 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
+| 3163 Akko MOD68, 2505 MonsGeek FUN60 PRO UK, 742 EPOMAKER TH80, 762 FEKER IK75 PRO, 840 OUSAID DK67 V2, 1265 EPOMAKER RT100, 1768 KiiBoom81 V3, 1819 Gamakay TK75-PRO, 1855 Luminkey60 Pro, 3489 Siukie PL87W, 4258 Nyfter HE 82K | 4 | - | - | - | F |
+| 2403 AJAZZ ALUX68 MAX | - | - | yes | - | F |
+
+A dash is read only. F without a line is `devices.extra.json`, `_evidence` of that id. F changed the X86 through its receiver; we
+do it by cable only. Every other model is read only. 1478 VGN A75 is left out because its light did not come back.
+
+- **Profiles.** No command says how many there are, and the sources differ for the same model (4211 and 4212: F two, M four).
+- **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
+  someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86 alone. A light that was switched off with a key can still report its effect.
+- **Sleep, old set.** It is set with 12, which overwrites stored pictures on the new set. 12 stays refused for all.
+- **Debounce.** The sources differ on the range (1 to 10, or 0 to 50). Read only.
+- **Report rate.** The FUN60 Ultra stores it and does not use it (O), so it is not shown for it and its sisters. Elsewhere it is
+  shown as the stored rate. The old set has no agreed command.
+- **Options.** Only the swap of W A S D and the arrows is shown. On the old set the sources differ on byte 1. Read only.
+- **Memory wear.** One change writes once, is never repeated by itself, and is left out when the value is there already.
+  0.5 seconds before and 1.5 seconds after it nothing is sent.
+- **Busy.** A keyboard that is saving sends the question back (O, line 18), which looks like 0. It counts only when it came twice
+  with a good answer to 8F after each.
+
 ### Model names
 
-`rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
+`rongyuan/seen.rs`: ids a real keyboard gave itself. `rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
 maker and name. An id that is not there gives the family name.
 
 ## Logitech

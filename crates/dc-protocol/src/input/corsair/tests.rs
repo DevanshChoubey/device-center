@@ -45,7 +45,10 @@ fn play(product: u16, answers: &[Vec<u8>]) -> (Found, Vec<u8>) {
 fn the_device_is_named_by_what_it_says_and_not_by_its_receiver() {
     // An M65 behind the receiver that was sold with the Dark Core.
     let (found, asked) = play(0x1B7F, &[value(0x1BB5), value(550), value(550)]);
-    assert_eq!(found.name, Some("Corsair M65 RGB Ultra Wireless"));
+    assert_eq!(
+        found.name.as_deref(),
+        Some("Corsair M65 RGB Ultra Wireless")
+    );
     assert_eq!((found.presence, found.percent), (Presence::On, Some(55)));
     assert_eq!(found.charging, None);
     assert_eq!(asked, [PRODUCT, LEVEL, LEVEL]);
@@ -53,7 +56,7 @@ fn the_device_is_named_by_what_it_says_and_not_by_its_receiver() {
     let (found, _) = play(0x1BA6, &[value(0x1B6E), value(550), value(550)]);
     assert_eq!(found.kind, Kind::Keyboard);
     let (found, _) = play(0x1BA6, &[value(0x9999), value(550), value(550)]);
-    assert_eq!(found.name, Some("Corsair wireless device"));
+    assert_eq!(found.name.as_deref(), Some("Corsair wireless device"));
 }
 
 #[test]
@@ -62,7 +65,7 @@ fn captured_answers_are_read() {
     // contents/bin/tests/test_read_hid_devices.py#L379. The product id is synthetic.
     let level = input(&[0x01, 0x02, 0x00, 0xE8, 0x03]);
     let (found, _) = play(0x1B62, &[value(0x1B6E), level.clone(), level]);
-    assert_eq!(found.name, Some("Corsair K57 RGB Wireless"));
+    assert_eq!(found.name.as_deref(), Some("Corsair K57 RGB Wireless"));
     assert_eq!(found.percent, Some(100));
 }
 

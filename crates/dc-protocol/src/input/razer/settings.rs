@@ -112,7 +112,10 @@ pub(super) fn ask(field: InputField, profile: u8) -> Option<Command> {
             let led = lighting::led(zone)?;
             Some(Command::new(LIGHT, 0x0C, vec![profile, led]))
         }
-        InputField::Debounce | InputField::Profile => None,
+        InputField::Debounce
+        | InputField::Sleep(_)
+        | InputField::ArrowSwap
+        | InputField::Profile => None,
     }
 }
 
@@ -145,7 +148,10 @@ pub(super) fn set(setting: &InputSetting, first: u8) -> Option<Command> {
         InputSetting::SmartReel(value) => on(SET_SMART_REEL, u8::from(*value)),
         InputSetting::Brightness(zone, percent) => lighting::set_brightness(*zone, *percent),
         InputSetting::Light(zone, light) => lighting::set_light(*zone, *light),
-        InputSetting::Debounce(_) | InputSetting::Profile(_) => None,
+        InputSetting::Debounce(_)
+        | InputSetting::Sleep(..)
+        | InputSetting::ArrowSwap(_)
+        | InputSetting::Profile(_) => None,
     }?;
     within(&command).then_some(command)
 }
@@ -344,6 +350,9 @@ pub(super) fn value(field: InputField, answer: &[u8]) -> Result<InputSetting, Re
         InputField::Light(zone) => {
             lighting::light(answer).map(|light| InputSetting::Light(zone, light))
         }
-        InputField::Debounce | InputField::Profile => Err(ReadError::FeatureNotOnModel),
+        InputField::Debounce
+        | InputField::Sleep(_)
+        | InputField::ArrowSwap
+        | InputField::Profile => Err(ReadError::FeatureNotOnModel),
     }
 }

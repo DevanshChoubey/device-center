@@ -554,3 +554,24 @@ fn a_logitech_receivers_entry_never_hides_the_systems() {
     let system = list.iter().find(|p| p.source == Source::System);
     assert!(system.is_some_and(Peripheral::has_current_value));
 }
+
+// The request is the model id question of `dc_protocol::input::rongyuan`; the answer is synthetic: id 4211.
+#[test]
+fn a_keyboard_that_cannot_say_its_level_by_cable_is_listed_and_says_so() {
+    let bus =
+        RecordedInput::parse("device 38ee 0040\nout 8f 00*6 70 00*56\nin 8f 73 10 00 00 00*59\n")
+            .unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    let keyboard = only(&service);
+    assert_eq!(
+        keyboard.peripheral.name.as_deref(),
+        Some("MonsGeek M1 V5 TMR ISO")
+    );
+    assert_eq!(keyboard.state, InputState::On);
+    assert!(matches!(
+        keyboard.battery(),
+        Some(Reading::Unsupported { reason }) if reason.contains("on its cable")
+    ));
+}

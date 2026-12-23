@@ -344,7 +344,7 @@ impl Conversation for Battery {
             slot: 0,
             kind: listed.map_or(self.model.kind, |(_, kind)| kind),
             // A device that is away did not say which it is: the name it had stays.
-            name: on.then(|| listed.map_or(UNKNOWN, |(name, _)| name)),
+            name: on.then(|| listed.map_or(UNKNOWN, |(name, _)| name).into()),
             presence: self.presence,
             percent: self.percent,
             charging: None,
