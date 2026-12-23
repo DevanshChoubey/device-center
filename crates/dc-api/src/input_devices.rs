@@ -48,6 +48,7 @@ const REQUESTS: usize = 16;
 pub const NO_ACCESS: &str = "Windows does not let Device Center ask this device for its battery. \
                              Unplug it or its receiver and plug it in again. If that does not \
                              help, close the maker's own program: it may keep the device for itself";
+/// What to do when the system does not let this user open a device.
 #[cfg(target_os = "macos")]
 pub const NO_ACCESS: &str = "macOS needs the Input Monitoring permission before an app may open this device, even \
                              only to read its battery. The permission would also let an app read what you type. \
