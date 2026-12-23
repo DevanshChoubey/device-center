@@ -19,6 +19,9 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="00", ENV{DEVIC
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="02", ENV{DEVICE_CENTER_USB_INTERFACE}="02"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="03", ENV{DEVICE_CENTER_USB_INTERFACE}="03"
 
+# Cherry
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="046a", ATTRS{idProduct}=="012d", TAG+="uaccess"
+
 # MonsGeek
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5038", TAG+="uaccess"
 
@@ -122,8 +125,13 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4010", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4011", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4015", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4018", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="402d", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5007", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5029", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="502b", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="502d", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="502f", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5030", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5041", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5054", TAG+="uaccess"

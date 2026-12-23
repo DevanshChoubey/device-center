@@ -17,11 +17,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     no(0x01, "factory reset (newer boards)", "erases the settings"),
     no(0x02, "factory reset (older boards)", "erases the settings"),
     no(0x03, "set report rate", "changes the device"),
-    no(
-        0x05,
-        "lights off, or set profile (older boards)",
-        "changes the device",
-    ),
     no(0x06, "set debounce or options", "changes the device"),
     no(0x08, "set side lighting", "changes the device"),
     no(0x09, "set options", "changes the device"),

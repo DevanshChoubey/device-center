@@ -20,6 +20,7 @@ mod models;
 mod names;
 mod never;
 mod parse;
+mod seen;
 pub mod settings;
 mod wire;
 
@@ -211,6 +212,13 @@ pub static SENT: &[Sent] = &[
         sharkfin!("docs/PROTOCOL.md#L414-L422"),
     ),
     changes(
+        wire::SET_PROFILE_OLD,
+        wire::GET_PROFILE_OLD,
+        "switch the profile (older boards)",
+        sharkfin!("docs/PROTOCOL.md#L414-L421"),
+        keydous!("keydous/protocol.py#L126-L136"),
+    ),
+    changes(
         wire::SET_LIGHT,
         wire::GET_LIGHT,
         "set the main light",
@@ -280,6 +288,7 @@ fn model_id(report: &[u8]) -> Option<u32> {
 /// What the family is called when the model is not known.
 fn family_name(model: &Model, kind: Kind) -> &'static str {
     match (model.vendor, model.product, kind) {
+        (0x046A, _, Kind::Keyboard) => "Cherry keyboard",
         (0x38EE, _, Kind::Keyboard) => "MonsGeek or Akko keyboard",
         (0x38EE, _, Kind::Mouse) => "MonsGeek or Akko mouse",
         (0x3151, 0x5038, Kind::Keyboard) => "MonsGeek keyboard",

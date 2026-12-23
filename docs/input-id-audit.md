@@ -223,6 +223,8 @@ the sum of bytes 0 to 6 (F, M).
 | 3151:4011 | RongYuan keyboard | T, W, X | F |
 | 3151:402D | RongYuan mouse | T, W | T, W (Attack Shark R3, AJ179 Pro) |
 | 3151:5038 | MonsGeek keyboard | T, W, M | W |
+| 3151:502B | RongYuan keyboard | T, W, M, O | O (MonsGeek FUN60 Ultra) |
+| 3151:5007 | RongYuan mouse | T, W | W (AJAZZ AJ159 APEX on its dock) |
 
 W and T took their lists from the makers' web drivers, so they are one origin for an id they alone give.
 
@@ -236,10 +238,14 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 | 38EE:0040 | V, lines 14 to 21 and 210: MonsGeek M1 V5 TMR ISO, model 4211, firmware 5.01 |
 | 3151:4010 | K, `README.md` line 132: Keydous NJ81 |
 | 3151:4015 | F: Akko 5075B Plus, model 1042 |
+| 3151:4018 | F: Kwumsy K3, model 1074 |
 | 3151:5029 | F: Akko MOD68, model 3163 |
 | 3151:502D | F: MonsGeek FUN60 PRO UK, model 2505 |
 | 3151:502F | R, lines 15 to 21: MonsGeek FUN60 Pro; F: model 4258 |
 | 3151:5030 | O: FUN60 Ultra, model 2307; M: M1 V5 HE; G: Gamakay TK75 V5 |
+| 3151:5041 | F: Siukie ACH105W and PL87W, models 3488 and 3489 |
+| 3151:5054 | F: VGN Neon75 Extreme, models 3288 and 3391 |
+| 046A:012D | F: Cherry MX8.2 TMR, model 3098 |
 
 **38EE:0040.** Both lists give it to MonsGeek M1 V5 TMR (4212) and M1 V5 TMR ISO (4211), FUN60 PRO ISO (4372), Akko 5098 V5
 HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
@@ -249,7 +255,8 @@ so everything on it is read only.
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 
 Not listed: 38EE:0001, 0003, 0009, 000A, 0016 and 0046 and the other 3151 ids (only the maker's lists have them);
-3151:4002 and 4003 (some of these keyboards answer on the interface that carries the typing, F).
+3151:4002 and 4003, and 05AC:024F (some of these keyboards answer on the interface that carries the typing, F); 379A:1806
+(a keyboard on its cable for F, a receiver for W).
 
 ### Commands
 
@@ -273,6 +280,7 @@ For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` i
 | 91 | sleep timers, from byte 8 | debounce, byte 2 | O (real), F (real) |
 | 92 | not sent | sleep timers, from byte 1 | Y (real), F (real) |
 | 04, a change | profile | not sent | O (real), F (real) |
+| 05, a change | not sent | profile | F (real), K (real) |
 | 07, a change | main light | the same | F (real), K (real) |
 | 11, a change | sleep timers | not sent | O (real), M |
 
@@ -293,33 +301,42 @@ same moment can lose its answer.
 - **Charging.** M reads byte 3 of the status as "charging"; F, W and T read it as "keyboard offline", and W saw
   it on a 3151:5038. We read it as offline and report no charging.
 - **Mouse model names.** Only W lists mouse ids, so a mouse is named by its family and is not asked.
-- **Other receivers** that T lists (other 3151 products and other vendors): no source used here says which of
-  them belong to a keyboard or a mouse.
+- **Other receivers** that T and W list (other 3151 products and other vendors): no source used here saw one work and says
+  whether it belongs to a keyboard or a mouse.
+- **Settings of mice.** No source used here describes them.
 - **3151:5026** (Attack Shark X82 Pro HE): T reports a level 20 to 30 points too high while its cable charges
   it, and nothing in the reply says that the cable is in.
 
 ### Settings
 
 **Which command set.** One byte means different things in the two sets: 01 and 02 reset one of them, 11 is sleep in one and
-debounce in the other. A model is asked its settings only when F names its set and the chip in the maker's board name in M
-says the same (`rongyuan/boards.rs`). 49 of the named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip;
-they keep their name and get no settings. The keyboard then has to prove its set: 89 must come back as options on a new
-one, and 92 must hold timers on an old one.
+debounce in the other. A model is asked its settings only when its set is certain:
+
+- 126 models of the new set and 33 of the old: F names the set, and the chip in the maker's board name in M says the same
+  (`rongyuan/boards.rs`).
+- 48 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
+  ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
+
+49 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
 
 **What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
 
-| Model | Profile | Main light and brightness | Sleep timers | Source |
-|---|---|---|---|---|
-| 2307 MonsGeek FUN60 Ultra | 4 | yes | yes | O |
-| 3163 Akko MOD68 | 4 | read only | read only | F, `devices.extra.json` |
-| 4010 Akko Air01 | 4 | read only | read only | F, `devices.extra.json` |
-| 1967 Attack Shark X86 | read only | yes | read only | F, lines 105 to 111 |
+| Model | Profile | Main light | Brightness | Sleep timers | Source |
+|---|---|---|---|---|---|
+| 2307 MonsGeek FUN60 Ultra | 4 | five effects, speed, colour | yes | yes | O |
+| 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
+| 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
+| 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
+| 3163 Akko MOD68, 2505 MonsGeek FUN60 PRO UK, 742 EPOMAKER TH80, 762 FEKER IK75 PRO, 840 OUSAID DK67 V2, 1265 EPOMAKER RT100, 1768 KiiBoom81 V3, 1819 Gamakay TK75-PRO, 1855 Luminkey60 Pro, 3489 Siukie PL87W, 4258 Nyfter HE 82K | 4 | - | - | - | F |
+| 2403 AJAZZ ALUX68 MAX | - | - | yes | - | F |
 
-F changed the X86 through its receiver; we do it by cable only.
+A dash is read only. F without a line is `devices.extra.json`, `_evidence` of that id. F changed the X86 through its receiver; we
+do it by cable only. Every other model is read only. 1478 VGN A75 is left out because its light did not come back.
 
 - **Profiles.** No command says how many there are, and the sources differ for the same model (4211 and 4212: F two, M four).
-- **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for the boards in
-  the table. A light that was switched off with a key can still report its effect.
+- **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
+  someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86 alone. A light that was switched off with a key can still report its effect.
 - **Sleep, old set.** It is set with 12, which overwrites stored pictures on the new set. 12 stays refused for all.
 - **Debounce.** The sources differ on the range (1 to 10, or 0 to 50). Read only.
 - **Report rate.** The FUN60 Ultra stores it and does not use it (O), so it is not shown for it and its sisters. Elsewhere it is
@@ -332,5 +349,5 @@ F changed the X86 through its receiver; we do it by cable only.
 
 ### Model names
 
-`rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
+`rongyuan/seen.rs`: ids a real keyboard gave itself. `rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
 maker and name. An id that is not there gives the family name.

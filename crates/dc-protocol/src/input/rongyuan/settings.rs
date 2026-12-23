@@ -90,15 +90,13 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
         read_only: Some(why.to_owned()),
     };
     let tried = board.tried;
-    let effects = tried.lights.map_or_else(Vec::new, |l| l.effects.to_vec());
+    let effects = tried.lights.effects.to_vec();
     let lit = !effects.is_empty();
+    let speeds = tried.lights.speeds.map_or(0, |_| SPEEDS);
     let mut offers = vec![
         Offer {
             field: InputField::Light(LightZone::Keys),
-            limits: Limits::Light {
-                speeds: if lit { SPEEDS } else { 0 },
-                effects,
-            },
+            limits: Limits::Light { speeds, effects },
             read_only: can(lit),
         },
         Offer {
@@ -108,7 +106,7 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
                 max: 100,
                 step: 25,
             },
-            read_only: can(lit),
+            read_only: can(tried.lights.brightness),
         },
         Offer {
             field: InputField::Profile,
@@ -199,7 +197,12 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
             return if now.get(1) == Some(p) {
                 Ok(None)
             } else {
-                wire::set_profile(*p).map(Some).ok_or(())
+                match board.commands {
+                    Commands::New => wire::set_profile_new(*p),
+                    Commands::Old => wire::set_profile_old(*p),
+                }
+                .map(Some)
+                .ok_or(())
             };
         }
         InputSetting::Sleep(timer, seconds) if board.tried.sleep => {
@@ -220,7 +223,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
             let old = light()?;
             (old, parse::with_light(board, old, *wanted).ok_or(())?)
         }
-        InputSetting::Brightness(LightZone::Keys, percent) if board.tried.lights.is_some() => {
+        InputSetting::Brightness(LightZone::Keys, percent) if board.tried.lights.brightness => {
             let old = light()?;
             (old, parse::with_brightness(old, *percent).ok_or(())?)
         }

@@ -521,7 +521,11 @@ fn a_model_nobody_tried_is_read_only_and_says_why() {
         })
         .map(|b| b.id)
         .collect();
-    assert_eq!(changeable, [ULTRA, 3163, 4010, X86]);
+    let tried = [
+        ULTRA, 3163, 4010, X86, 655, 742, 762, 840, 909, 1074, 1265, 1768, 1798, 1819, 1855, 2379,
+        2399, 2403, 2505, 3489, 4258,
+    ];
+    assert_eq!(changeable, tried);
     let settings = Fake::new(0x38EE, 0x0040, 4212).read();
     assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
     let rate = value(&settings, InputField::PollingRate);
@@ -532,8 +536,8 @@ fn a_model_nobody_tried_is_read_only_and_says_why() {
 fn the_commands_of_other_parts_are_not_sent() {
     // Keys, macros, magnetic switches and their readers; the older set's changes; the report rate.
     for command in [
-        0x01, 0x02, 0x03, 0x05, 0x06, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x10, 0x12, 0x13, 0x15, 0x16,
-        0x65, 0x7F, 0x8A, 0x8B, 0x90, 0xAC, 0xE5,
+        0x01, 0x02, 0x03, 0x06, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x10, 0x12, 0x13, 0x15, 0x16, 0x65,
+        0x7F, 0x8A, 0x8B, 0x90, 0xAC, 0xE5,
     ] {
         assert_eq!(command_of(&packet(command, 0)), None, "{command:02X}");
     }
@@ -615,7 +619,7 @@ proptest! {
     ) {
         for id in [ULTRA, X86] {
             let board = board(id).unwrap();
-            let effects = board.tried.lights.unwrap().effects;
+            let effects = board.tried.lights.effects;
             let effect = *effects.iter().cycle().nth(effect).unwrap();
             let still = effect == LightEffect::Static;
             let colour = (!rainbow).then_some(Colour { r, g, b });
@@ -631,6 +635,22 @@ proptest! {
             prop_assert_eq!(&read[1].1, &Ok(InputSetting::Brightness(KEYS, 75)));
         }
     }
+}
+
+// Akko MU01, of the older set: its profile has another command, and its light takes a fixed colour or all of them.
+#[test]
+fn an_older_keyboard_is_changed_with_its_own_commands() {
+    let mut fake = Fake::x86(0x4015);
+    fake.id = 1798;
+    let third = InputSetting::Profile(3);
+    assert_eq!(fake.change(&third).unwrap().values[0].1, Ok(third));
+    assert_eq!(fake.writes(), [&packet(wire::SET_PROFILE_OLD, 3)]);
+    for colour in [Some(RED), None] {
+        let still = light(LightEffect::Static, colour, None);
+        assert_eq!(fake.change(&still).unwrap().values[0].1, Ok(still));
+    }
+    assert!(fake.change(&light(LightEffect::Wave, None, None)).is_none());
+    assert!(fake.change(&InputSetting::Brightness(KEYS, 25)).is_none());
 }
 
 #[test]

@@ -35,6 +35,8 @@ pub(super) const GET_SLEEP_OLD: u8 = 0x92;
 
 /// Switches the profile (newer boards).
 pub(super) const SET_PROFILE: u8 = 0x04;
+/// The same (older boards). On a newer one it switches the lights.
+pub(super) const SET_PROFILE_OLD: u8 = 0x05;
 /// Sets the main light.
 pub(super) const SET_LIGHT: u8 = 0x07;
 /// Sets the sleep timers (newer boards).
@@ -70,9 +72,20 @@ pub(super) fn packet(command: u8, argument: u8) -> Vec<u8> {
     report
 }
 
-/// Switches to `profile`; `None` when no keyboard has it.
-pub(super) fn set_profile(profile: u8) -> Option<Vec<u8>> {
-    (profile < PROFILES).then(|| packet(SET_PROFILE, profile))
+/// Switches to `profile` with `command`, the one of the board's set; `None` when it is not one of the four that were
+/// seen on boards of both.
+fn set_profile(command: u8, profile: u8) -> Option<Vec<u8>> {
+    (profile < PROFILES).then(|| packet(command, profile))
+}
+
+/// As [`set_profile`], for a board of the newer set.
+pub(super) fn set_profile_new(profile: u8) -> Option<Vec<u8>> {
+    set_profile(SET_PROFILE, profile)
+}
+
+/// As [`set_profile`], for a board of the older set.
+pub(super) fn set_profile_old(profile: u8) -> Option<Vec<u8>> {
+    set_profile(SET_PROFILE_OLD, profile)
 }
 
 /// Sets all four timers, in the order of the report.
@@ -155,7 +168,8 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         SELECT => Some(packet(command, KEYBOARD)),
         STATUS | FETCH | INFO | GET_RATE | GET_PROFILE | GET_PROFILE_OLD | GET_DEBOUNCE
         | GET_LIGHT | GET_OPTIONS | GET_SLEEP | GET_SLEEP_OLD => Some(packet(command, 0)),
-        SET_PROFILE => set_profile(*bytes.get(1)?),
+        SET_PROFILE => set_profile_new(*bytes.get(1)?),
+        SET_PROFILE_OLD => set_profile_old(*bytes.get(1)?),
         SET_SLEEP => set_sleep(timers(bytes, 8)?),
         SET_LIGHT => set_light(raw_light(bytes)?),
         _ => None,

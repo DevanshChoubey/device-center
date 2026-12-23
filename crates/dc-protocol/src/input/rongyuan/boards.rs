@@ -1,13 +1,15 @@
 //! Which command set a model has, and what of it may be changed.
 //!
 //! One byte means different things in the two sets, so a model whose set is not certain is asked nothing beyond
-//! its id. Certain means: dniminenn/sharkfin 5402ec28, `app/src-tauri/data/devices.json` (`family`), and the chip
+//! its id. Certain means that the keyboard itself showed it ([`super::seen`]), or that two lists agree: dniminenn/sharkfin 5402ec28, `app/src-tauri/data/devices.json` (`family`), and the chip
 //! in the maker's name of the board in echtzeit-solutions/monsgeek-akko-linux b9bce32b, `data/devices.json`, say
 //! the same. 4010 has another chip name; its owner's answers to sharkfin show the newer set
 //! (`devices.extra.json`). Both lists come from the maker, so the dialog also has the keyboard prove its set
 //! before it uses it.
 
 use dc_core::input::LightEffect;
+
+use super::seen::seen;
 
 /// One of the two command sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,16 +20,23 @@ pub(super) enum Commands {
     Old,
 }
 
-/// How a board writes its light, where someone saw it on that board.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What is known of the light of a board, where someone saw it on that board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Lights {
-    /// The low half of byte 4 for one fixed colour. It differs from board to board.
-    pub(super) fixed: u8,
-    /// The same for all colours in turn.
-    pub(super) rainbow: u8,
-    /// The effects that may be set; none when the light is only read.
+    /// The low half of byte 4 for one fixed colour, and for all colours in turn. They differ from board to board.
+    pub(super) colours: Option<(u8, u8)>,
+    /// The effects that may be set.
     pub(super) effects: &'static [LightEffect],
+    /// Whether the brightness may be set.
+    pub(super) brightness: bool,
+    /// The bytes for the slowest and the fastest speed.
+    pub(super) speeds: Option<(u8, u8)>,
 }
+
+/// 7 is fixed and 8 all colours, as on most boards.
+const USUAL: Option<(u8, u8)> = Some((7, 8));
+/// The other way round, as on most of Akko and `MonsGeek`.
+const TURNED: Option<(u8, u8)> = Some((8, 7));
 
 /// What someone changed on a real keyboard with this model id, and read back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -37,7 +46,7 @@ pub(super) struct Tried {
     /// Whether the sleep timers were changed.
     pub(super) sleep: bool,
     /// What is known of its light.
-    pub(super) lights: Option<Lights>,
+    pub(super) lights: Lights,
 }
 
 /// A model we may ask for its settings.
@@ -92,50 +101,60 @@ static OLD: &[(u32, bool)] = &[
 /// Models that store a report rate and do not go by it: measured on 2307, a FUN60 Ultra, and the maker's app does
 /// not offer the rate for its class (`OpenFun60` 2da31a06, `docs/PROTOCOL.md` lines 31 and 105 to 126). Showing it
 /// there would show a rate the keyboard does not have.
-const RATE_NOT_USED: [u32; 6] = [2247, 2305, 2306, 2307, 2352, 2387];
+const RATE_NOT_USED: [u32; 7] = [2247, 2305, 2306, 2307, 2352, 2387, 2505];
 
-/// What was tried on a real keyboard, by model id.
+/// What was tried on a real keyboard, by model id. Where no other source is named: sharkfin 5402ec28,
+/// `devices.extra.json`, `_evidence` of that id.
 fn tried(id: u32) -> Tried {
     use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
-    match id {
-        // MonsGeek FUN60 Ultra. inarisound/OpenFun60 2da31a06, docs/PROTOCOL.md lines 27, 32, 34 and 143.
-        2307 => Tried {
-            profiles: 4,
-            sleep: true,
-            lights: Some(Lights {
-                fixed: 8,
-                rainbow: 7,
-                effects: &[Static, Breathing, Spectrum, Wave, Reactive],
-            }),
+    let profiles = match id {
+        // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
+        655 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768 | 1798 | 1819 | 1855 | 2307 | 2379
+        | 2505 | 3163 | 3489 | 4010 | 4258 => 4,
+        _ => 0,
+    };
+    let seen = |colours, effects| Lights {
+        colours,
+        effects,
+        ..Lights::default()
+    };
+    let lights = match id {
+        // MonsGeek FUN60 Ultra. OpenFun60 2da31a06, docs/PROTOCOL.md lines 32 and 143.
+        2307 => Lights {
+            colours: TURNED,
+            effects: &[Static, Breathing, Spectrum, Wave, Reactive],
+            brightness: true,
+            speeds: Some((4, 0)),
         },
-        // Akko MOD68. sharkfin 5402ec28, devices.extra.json: four profiles switched.
-        3163 => Tried {
-            profiles: 4,
-            ..Tried::default()
+        // Attack Shark X86. sharkfin 5402ec28, docs/PROTOCOL.md lines 105 to 111 and 253 to 259: written, read back and
+        // restored. The effects are those byakko and keydous-nj81-linux also set on keyboards of the older set.
+        1967 => Lights {
+            colours: USUAL,
+            effects: &[Static, Breathing, Wave],
+            brightness: true,
+            speeds: Some((5, 1)),
         },
-        // Akko Air01. The same file: four profiles switched, 7 seen as rainbow. Which other light values were
-        // sent is not told, so its light is only read.
-        4010 => Tried {
-            profiles: 4,
-            sleep: false,
-            lights: Some(Lights {
-                fixed: 8,
-                rainbow: 7,
-                effects: &[],
-            }),
+        // Menel Nia87. byakko b5dfb924, docs/lighting-protocol.md and Research/configuration-fault-verification.md
+        // lines 306 to 334. It and sharkfin differ on the scale of the speed.
+        2399 => seen(USUAL, &[Static, Wave]),
+        // A fixed colour and all colours were set and seen.
+        655 | 909 | 1074 | 1798 | 2379 => seen(USUAL, &[Static]),
+        4010 => seen(TURNED, &[Static]),
+        // Which one is all colours was seen; what else was sent is not told.
+        742 | 762 | 840 | 1265 | 1768 | 3489 => seen(USUAL, &[]),
+        1042 | 2505 => seen(TURNED, &[]),
+        // The brightness was set, read back and restored.
+        2403 => Lights {
+            brightness: true,
+            ..Lights::default()
         },
-        // Attack Shark X86. sharkfin 5402ec28, docs/PROTOCOL.md lines 105 to 111: the light written, read back and
-        // restored. The effects are those STACKSKB/byakko and alkaiyali/keydous-nj81-linux also set on
-        // keyboards of the older set. How many profiles were switched is not told.
-        1967 => Tried {
-            lights: Some(Lights {
-                fixed: 7,
-                rainbow: 8,
-                effects: &[Static, Breathing, Wave],
-            }),
-            ..Tried::default()
-        },
-        _ => Tried::default(),
+        _ => Lights::default(),
+    };
+    Tried {
+        profiles,
+        // OpenFun60, line 34.
+        sleep: id == 2307,
+        lights,
     }
 }
 
@@ -147,7 +166,8 @@ pub(super) fn board(id: u32) -> Option<Board> {
     };
     let (commands, wireless) = find(NEW)
         .map(|w| (Commands::New, w))
-        .or_else(|| find(OLD).map(|w| (Commands::Old, w)))?;
+        .or_else(|| find(OLD).map(|w| (Commands::Old, w)))
+        .or_else(|| seen(id).map(|(commands, wireless, _)| (commands, wireless)))?;
     Some(Board {
         id,
         commands,
@@ -159,12 +179,15 @@ pub(super) fn board(id: u32) -> Option<Board> {
 
 #[cfg(test)]
 pub(super) fn all() -> impl Iterator<Item = Board> {
-    NEW.iter().chain(OLD).filter_map(|(id, _)| board(*id))
+    let listed = NEW.iter().chain(OLD).map(|(id, _)| *id);
+    let seen = super::seen::SEEN.iter().map(|row| row.0);
+    listed.chain(seen).filter_map(board)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::names::NAMES;
+    use super::super::names::{NAMES, name_of};
+    use super::super::seen::SEEN;
     use super::*;
 
     #[test]
@@ -173,7 +196,10 @@ mod tests {
             assert!(list.windows(2).all(|w| w[0].0 < w[1].0));
         }
         assert!(OLD.iter().all(|(id, _)| NEW.iter().all(|n| n.0 != *id)));
-        assert!(all().all(|b| NAMES.iter().any(|n| n.0 == b.id)));
+        assert!(SEEN.windows(2).all(|w| w[0].0 < w[1].0));
+        let twice = |id: u32| NAMES.iter().any(|n| n.0 == id);
+        assert!(SEEN.iter().all(|row| !twice(row.0)));
+        assert!(all().all(|b| name_of(b.id).is_some()));
     }
 
     // The two sources name another command set for these, or one of them none.

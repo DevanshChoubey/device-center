@@ -116,23 +116,23 @@ fn timers(report: &[u8], from: usize) -> Vec<Read> {
 /// The highest speed we show, on both sets.
 pub(super) const SPEEDS: u8 = 4;
 
-/// The byte for the slowest speed and the one for the fastest.
-fn speeds(commands: Commands) -> (u8, u8) {
-    match commands {
-        Commands::New => (4, 0),
-        Commands::Old => (5, 1),
+/// The byte for the slowest speed and the one for the fastest. For the older set the sources differ.
+fn speeds(board: Board) -> Option<(u8, u8)> {
+    match board.commands {
+        Commands::New => Some((4, 0)),
+        Commands::Old => board.tried.lights.speeds,
     }
 }
 
 /// Our speed for the byte `raw`; `None` when it is out of range.
-fn speed_of(commands: Commands, raw: u8) -> Option<u8> {
-    let (slowest, fastest) = speeds(commands);
+fn speed_of(board: Board, raw: u8) -> Option<u8> {
+    let (slowest, fastest) = speeds(board)?;
     slowest.checked_sub(raw).filter(|_| raw >= fastest)
 }
 
 /// The byte for our `speed`.
-fn speed_byte(commands: Commands, speed: u8) -> Option<u8> {
-    let (slowest, _) = speeds(commands);
+fn speed_byte(board: Board, speed: u8) -> Option<u8> {
+    let (slowest, _) = board.tried.lights.speeds?;
     slowest.checked_sub(speed).filter(|_| speed <= SPEEDS)
 }
 
@@ -149,8 +149,8 @@ fn effect(raw: u8) -> LightEffect {
 }
 
 /// The colour, when the board is known to mean one fixed colour.
-fn colour(lights: Option<Lights>, raw: RawLight) -> Option<Colour> {
-    let fixed = lights?.fixed == raw.kind & 0x0F;
+fn colour(lights: Lights, raw: RawLight) -> Option<Colour> {
+    let fixed = lights.colours?.0 == raw.kind & 0x0F;
     let [r, g, b] = if raw.rgb == WHITE { [0xFF; 3] } else { raw.rgb };
     fixed.then_some(Colour { r, g, b })
 }
@@ -163,7 +163,7 @@ fn light(board: Board, raw: Option<RawLight>) -> Vec<Read> {
         let light = Light {
             effect,
             colour: colour(board.tried.lights, raw).filter(|_| effect != LightEffect::Off),
-            speed: speed_of(board.commands, raw.speed).filter(|_| !still),
+            speed: speed_of(board, raw.speed).filter(|_| !still),
         };
         InputSetting::Light(zone, light)
     });
@@ -192,7 +192,8 @@ pub(super) fn with_brightness(now: RawLight, percent: u8) -> Option<RawLight> {
 /// `now` with the effect, colour and speed of `light`; the brightness stays. `None` when it is not one that was
 /// seen to work on `board`.
 pub(super) fn with_light(board: Board, now: RawLight, light: Light) -> Option<RawLight> {
-    let lights = board.tried.lights?;
+    let lights = board.tried.lights;
+    let (fixed, rainbow) = lights.colours?;
     if !lights.effects.contains(&light.effect) {
         return None;
     }
@@ -205,9 +206,9 @@ pub(super) fn with_light(board: Board, now: RawLight, light: Light) -> Option<Ra
         LightEffect::Off | LightEffect::Other => return None,
     };
     let speed = match light.speed {
-        Some(speed) => speed_byte(board.commands, speed)?,
+        Some(speed) => speed_byte(board, speed)?,
         // It was not asked to change; one that is out of range gives way to the middle.
-        None if speed_of(board.commands, now.speed).is_some() => now.speed,
+        None if (1..=4).contains(&now.speed) || speed_of(board, now.speed).is_some() => now.speed,
         None => 2,
     };
     // A direction belongs to its effect.
@@ -221,10 +222,10 @@ pub(super) fn with_light(board: Board, now: RawLight, light: Light) -> Option<Ra
             r: 0xFF,
             g: 0xFF,
             b: 0xFF,
-        }) => (lights.fixed, WHITE),
-        Some(c) => (lights.fixed, [c.r, c.g, c.b]),
-        None if now.rgb == [0xFF; 3] => (lights.rainbow, WHITE),
-        None => (lights.rainbow, now.rgb),
+        }) => (fixed, WHITE),
+        Some(c) => (fixed, [c.r, c.g, c.b]),
+        None if now.rgb == [0xFF; 3] => (rainbow, WHITE),
+        None => (rainbow, now.rgb),
     };
     Some(RawLight {
         effect,

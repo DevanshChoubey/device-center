@@ -80,14 +80,22 @@ pub static MODELS: &[Model] = &[
     receiver(0x3151, 0x402D, "RongYuan", "mouse", Kind::Mouse),
     // Real device: Wireless-Device-Battery-Monitor (a MonsGeek keyboard).
     receiver(0x3151, 0x5038, "MonsGeek", "keyboard", Kind::Keyboard),
+    // Real device: OpenFun60 (the FUN60 Ultra); BatteryTray and monsgeek-akko-linux list it too.
+    receiver(0x3151, 0x502B, "RongYuan", "keyboard", Kind::Keyboard),
+    // Real device: Wireless-Device-Battery-Monitor (an AJAZZ AJ159 APEX on its dock); BatteryTray lists it too.
+    receiver(0x3151, 0x5007, "RongYuan", "mouse", Kind::Mouse),
     // Cables: each seen on a real keyboard, and in the maker's list as M has it. Who saw it, and which keyboard:
     // docs/input-id-audit.md.
     cable(0x38EE, 0x0005, "MonsGeek or Akko"),
     cable(0x38EE, 0x0040, "MonsGeek or Akko"),
     cable(0x3151, 0x4010, "RongYuan"),
     cable(0x3151, 0x4015, "RongYuan"),
+    cable(0x3151, 0x4018, "RongYuan"),
     cable(0x3151, 0x5029, "RongYuan"),
     cable(0x3151, 0x502D, "RongYuan"),
     cable(0x3151, 0x502F, "RongYuan"),
     cable(0x3151, 0x5030, "RongYuan"),
+    cable(0x3151, 0x5041, "RongYuan"),
+    cable(0x3151, 0x5054, "RongYuan"),
+    cable(0x046A, 0x012D, "Cherry"),
 ];
