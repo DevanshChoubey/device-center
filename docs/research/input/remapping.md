@@ -23,7 +23,9 @@ words. Nothing was sent to a device by us.
 | Akko Air01 3013 (3151:5002) and 4010 (38EE:0005) | keys; they are not magnetic | every key but Fn |
 | MonsGeek FUN60 PRO 2304 (3.xx, 4.xx), EPOMAKER HE75 V2 3518 (5.xx) | keys, press depth | press depth |
 | MonsGeek FUN60 Ultra 2352 and 2387, M1 V5 TMR 2949 | keys, press depth | no: nobody changed one |
-| Everything else, and every Razer keyboard | no | no |
+| Razer Huntsman V2 (026C) | 104 keys | every key but Fn |
+| Razer BlackWidow V4 Pro 75% (02B3), on its cable | 79 keys | those 79; Fn and left Win have no known number |
+| Everything else | no | no |
 
 On every mouse the two main buttons and the wheel's steps are never written. Only the normal layer is written.
 
@@ -31,7 +33,7 @@ On every mouse the two main buttons and the wheel's steps are never written. Onl
 change, and one of them did so on a real mouse and read it back. **The rule for reading.** The command has two sources, and
 someone read that very model.
 
-**The rule for a key or a depth.** Two projects that do not depend on each other send that command and read it back on real
+**The rule for a key or a depth** of a keyboard. Two projects that do not depend on each other send that command and read it back on real
 keyboards, one of them on that very model, and two lists have every key of the model in the same place.
 
 Keyboards are reached only on their cable, and only when its id is in our list of models.
@@ -150,7 +152,31 @@ did on that model.
 | Basilisk V4 Pro, Cobra Pro, Cobra HyperSpeed, Orochi V2, Basilisk Ultimate, Viper Ultimate, Mambas, Lanceheads and others in our list | nothing that names their buttons over USB | everything |
 | Wired Basilisk V3 (0099) | QD, real: captures of its commands | a second source that tried it on this mouse; the V3 Pro sources do not count for it |
 | Cable of the Viper Mini SE, Pro Click V2 Vertical, Basilisk V4 HyperSpeed | their receiver only (the last cable is not in our list) | a reading by cable |
-| Razer keyboards | `02/8D` and `02/0D` on one BlackWidow V4 Pro 75%, by [uncoil](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253-L255) | a second source: uncoil is the only one, and only for that keyboard (02B3). Nothing for the other keyboards in our list |
+| BlackWidow V4 Pro (028D) | [tsuba STATUS.md:24-26](https://github.com/Jenari-Dev/tsuba/blob/9f3e38a44157f0a454bd6e8225c6905daef580d8/docs/STATUS.md?plain=1#L13-L26): keys changed on a real one, the same commands | the model is not in our list: its interface and settings need their own evidence there |
+| Huntsman V3 Pro and other analog keyboards | [OpenMouse razer-support.md](https://github.com/OpenMouse-Project/keyboard-protocol/blob/93160d9/docs/razer-support.md?plain=1): another command, `02/12`, which also carries the depth; "no Razer keyboard has been exercised" | someone who changed a key or depth in storage and read it back |
+| Every other Razer keyboard | nothing that names the model | a reading and a change on one |
+
+## Razer keyboards
+
+Sources. **RP** [xp3z41x/OpenRazerProfiler](https://github.com/xp3z41x/OpenRazerProfiler/blob/d7ac6710d7df47a797f02c4b48ebe02619ad6394/docs/PROTOCOLO.md): a Huntsman V2, 1532:026C, firmware 1.00, each command marked with how it was
+checked. **UN** [justinthevoid/uncoil](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L243-L304): a BlackWidow V4 Pro 75%, 1532:02B3. **TS** Jenari-Dev/tsuba: a BlackWidow V4 Pro, 1532:028D.
+They do not name each other.
+
+| Command | What | Sources |
+|---|---|---|
+| `02/8D` | what a key does: profile, key, layer | [RP line 70](https://github.com/xp3z41x/OpenRazerProfiler/blob/d7ac6710d7df47a797f02c4b48ebe02619ad6394/docs/PROTOCOLO.md?plain=1#L70), [UN line 253](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253), TS |
+| `02/0D` | set it: profile, key, layer, function, length, 5 bytes | the same; written and read back by all three |
+| `05/84` | stored profile in use | RP line 62: seen to follow a change. UN: 1, on a keyboard with one profile |
+
+- The functions are those of the mice. New: Fn is `11 01`; a modifier can be a mask (`02 02 01 00`) or a key (`02 02 00 E0`), and
+  both work (RP). We write the mask and keep the other form when it is in the backup.
+- **How many bytes are announced:** 10 for the Huntsman V2 (RP), 80 for the BlackWidow (UN). Each gets what was tried on it.
+- **Where the keys are.** The numbers are those of the first PC keyboards. RP read all 104 from the keyboard's own map; UN's list
+  of the maker's names has the same number for each, and all 79 of the BlackWidow are among them. Compared by a script.
+- **Weaker point.** UN wrote to the BlackWidow in its Fn layer and only read the normal one, which we write. The report differs in
+  that one byte, and RP and TS wrote the normal layer of theirs.
+- As on the other keyboards: Fn is never written, the keyboard's own map must agree with our table, no macro and no mouse button.
+  Only the normal layer of the stored profile in use is read, kept and changed.
 
 ## MonsGeek, Akko and other RongYuan keyboards
 

@@ -53,7 +53,7 @@ fn factory(id: u32) -> Vec<u8> {
     let mut keys = vec![0; 512];
     let (blocks, _) = keys.as_chunks_mut::<4>();
     for (place, name) in super::board(id).unwrap().keys() {
-        blocks[usize::from(place)] = printed(name).map_or([10, 1, 0, 0], |u| [0, 0, u, 0]);
+        blocks[usize::from(place)] = printed::usage(name).map_or([10, 1, 0, 0], |u| [0, 0, u, 0]);
     }
     keys
 }

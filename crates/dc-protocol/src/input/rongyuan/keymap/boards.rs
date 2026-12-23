@@ -245,32 +245,3 @@ pub(super) static BOARDS: &[Board] = &[
         ],
     },
 ];
-
-/// The number of what is printed on a key, in the USB HID usage tables: what it types as long as nobody changed it.
-pub(super) fn printed(name: &str) -> Option<u8> {
-    let one = match name.as_bytes() {
-        [letter @ b'A'..=b'Z'] => letter.checked_sub(b'A')?.checked_add(0x04),
-        [digit @ b'1'..=b'9'] => digit.checked_sub(b'1')?.checked_add(0x1E),
-        [b'F', digits @ ..] => {
-            let number: u8 = std::str::from_utf8(digits).ok()?.parse().ok()?;
-            number.checked_add(0x39)
-        }
-        _ => None,
-    };
-    one.or_else(|| other_printed(name))
-}
-
-#[rustfmt::skip]
-fn other_printed(name: &str) -> Option<u8> {
-    Some(match name {
-        "0" => 0x27, "Enter" => 0x28, "Esc" => 0x29, "Backspace" => 0x2A, "Tab" => 0x2B, "Space" => 0x2C,
-        "-" => 0x2D, "=" => 0x2E, "[" => 0x2F, "]" => 0x30, "\\" => 0x31, "Key left of Enter" => 0x32,
-        ";" => 0x33, "'" => 0x34, "`" => 0x35, "," => 0x36, "." => 0x37, "/" => 0x38, "Caps Lock" => 0x39,
-        "Print Screen" => 0x46, "Insert" => 0x49, "Home" => 0x4A, "Page Up" => 0x4B, "Delete" => 0x4C,
-        "End" => 0x4D, "Page Down" => 0x4E, "Right" => 0x4F, "Left" => 0x50, "Down" => 0x51, "Up" => 0x52,
-        "Key left of Z" => 0x64, "Menu" => 0x65,
-        "Left Ctrl" => 0xE0, "Left Shift" => 0xE1, "Left Alt" => 0xE2, "Left Win" => 0xE3,
-        "Right Ctrl" => 0xE4, "Right Shift" => 0xE5, "Right Alt" => 0xE6, "Right Win" => 0xE7,
-        _ => return None,
-    })
-}

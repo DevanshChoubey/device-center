@@ -49,6 +49,10 @@ pub enum Layout {
     NagaV2HyperSpeed,
     /// Razer Viper V3 Pro.
     ViperV3Pro,
+    /// Razer Huntsman V2.
+    HuntsmanV2,
+    /// Razer `BlackWidow` V4 Pro 75%.
+    BlackWidowV4Pro75,
     /// A `RongYuan` keyboard, by the model id it gives itself.
     Keyboard(u32),
 }
@@ -62,7 +66,9 @@ fn family(layout: Layout) -> Family {
         | Layout::NagaV2Pro
         | Layout::NagaV3Pro
         | Layout::NagaV2HyperSpeed
-        | Layout::ViperV3Pro => Family::Razer,
+        | Layout::ViperV3Pro
+        | Layout::HuntsmanV2
+        | Layout::BlackWidowV4Pro75 => Family::Razer,
         Layout::Keyboard(_) => Family::RongYuan,
     }
 }
@@ -455,5 +461,6 @@ pub fn restore(
     Ok(dialog)
 }
 
+pub(in crate::input) mod printed;
 #[cfg(test)]
 mod tests;

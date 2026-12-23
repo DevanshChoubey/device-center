@@ -27,6 +27,7 @@ use dc_core::input_keys::{
 use super::wire::{GET_PROFILE as PROFILE, INFO, packet, packet_with};
 use super::{REPORT, magnetic, model_id};
 use crate::input::guard::Frame;
+use crate::input::keys::printed;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawDepth, RawKey, RestorePlan,
 };
@@ -35,7 +36,7 @@ use crate::input::{Exchange, Family, Model};
 
 mod boards;
 
-use boards::{BOARDS, Board, Place, Tried, printed};
+use boards::{BOARDS, Board, Place, Tried};
 
 pub(super) const KEYS: u8 = 0x8A;
 pub(super) const SET: u8 = 0x0A;
@@ -91,7 +92,7 @@ impl Board {
         };
         let known = self
             .keys()
-            .filter_map(|(place, name)| Some((place, printed(name)?)));
+            .filter_map(|(place, name)| Some((place, printed::usage(name)?)));
         let (same, other): (Vec<_>, Vec<_>) = known.partition(|(p, u)| types(*p, *u));
         same.len() > other.len()
     }
@@ -107,7 +108,9 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::NagaV2Pro
         | Layout::NagaV3Pro
         | Layout::NagaV2HyperSpeed
-        | Layout::ViperV3Pro => None,
+        | Layout::ViperV3Pro
+        | Layout::HuntsmanV2
+        | Layout::BlackWidowV4Pro75 => None,
     }
 }
 

@@ -3,6 +3,11 @@
 use super::{buttons, settings};
 use crate::input::guard::{NeverSent, Proof, Purpose, Sent};
 
+/// xp3z41x/OpenRazerProfiler: a Huntsman V2, each command written and read back.
+const PROFILER: &str = "https://github.com/xp3z41x/OpenRazerProfiler/blob/d7ac6710d7df47a797f02c4b48ebe02619ad6394/docs/PROTOCOLO.md?plain=1#L70";
+/// justinthevoid/uncoil: a `BlackWidow` V4 Pro 75%.
+const UNCOIL: &str = "https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253-L254";
+
 macro_rules! openrazer {
     ($at:literal) => {
         concat!(
@@ -336,6 +341,20 @@ pub static SENT: &[Sent] = &[
             seen(mouse_control!("PHASE3.md#L81-L95")),
             seen(profiler_data!("session2/session2_cmds.txt#L106-L191")),
         ],
+    },
+    Sent {
+        command: buttons::GET_KEY,
+        name: "what a key does",
+        purpose: Purpose::Ask,
+        proofs: [seen(PROFILER), seen(UNCOIL)],
+    },
+    Sent {
+        command: buttons::SET_KEY,
+        name: "change what a key does",
+        purpose: Purpose::Change {
+            read_back: buttons::GET_KEY,
+        },
+        proofs: [seen(PROFILER), seen(UNCOIL)],
     },
     Sent {
         command: settings::HIGH_POLLING,
