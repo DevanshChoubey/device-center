@@ -300,10 +300,10 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
 | `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
-| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say |
+| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
-`layer`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
+`layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
 
 - `off`
 - `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`

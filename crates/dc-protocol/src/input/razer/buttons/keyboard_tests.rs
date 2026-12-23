@@ -98,7 +98,7 @@ impl Keyboard {
     }
 
     fn backup(&mut self) -> KeyBackup {
-        let KeyOutcome::Read(reading) = self.run(read(self.model).unwrap()) else {
+        let KeyOutcome::Read(reading) = self.run(read(self.model, (0, 0)).unwrap()) else {
             panic!("not read");
         };
         back_up(&reading).unwrap()
@@ -235,7 +235,7 @@ fn a_keyboard_whose_keys_are_somewhere_else_is_not_changed() {
     let refused = KeyOutcome::Refused(NotChanged::OtherPlaces);
     assert_eq!(keyboard.run(talk.unwrap()), refused);
     assert_eq!(keyboard.writes, Vec::<Vec<u8>>::new());
-    let KeyOutcome::Read(reading) = keyboard.run(read(keyboard.model).unwrap()) else {
+    let KeyOutcome::Read(reading) = keyboard.run(read(keyboard.model, (0, 0)).unwrap()) else {
         panic!("not read");
     };
     assert!(back_up(&reading).is_none());

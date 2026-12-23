@@ -192,7 +192,7 @@ fn accepted_and_refused_writes_are_told_apart() {
         let server_error = false;
         assert_eq!(classify(answer), Inbound::WriteReply { server_error });
         assert_eq!(answer.status, status, "{part}");
-        assert_eq!(answer.payload, []);
+        assert_eq!(answer.payload, Vec::<u8>::new());
     }
     let change = received(&section(ANDROID, "is accepted: the report")).remove(0);
     assert_eq!(classify(&change), Inbound::SettingsChange);

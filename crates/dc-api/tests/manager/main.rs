@@ -32,6 +32,7 @@ mod nothing_pacing;
 mod nothing_replay;
 mod nothing_writes;
 mod oppo_find;
+mod oppo_unnamed;
 mod pixel;
 mod reasons;
 mod soundcore;

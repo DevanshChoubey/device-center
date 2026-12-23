@@ -10,7 +10,6 @@
 use dc_api::oppo::{FindAction, OppoSetting, find_refusal};
 use dc_api::{ApiError, DeviceSnapshot, FIND_EFFECT, Setting};
 
-use super::drawn_model;
 use crate::finds::Ring;
 use crate::view::device::{display_name, link_is_connected, stop_sound_name};
 use crate::view::headphones::BannerTone;
@@ -43,7 +42,7 @@ pub const STOP_SETTING: Setting = Setting::Oppo(OppoSetting::Find(FindAction::St
 
 /// Whether `s` is a device this app rings.
 pub fn offered(s: &DeviceSnapshot) -> bool {
-    drawn_model(s).is_some_and(|(model, _)| find_refusal(model).is_none())
+    dc_api::oppo::model(s).is_some_and(|model| find_refusal(model).is_none())
 }
 
 /// The dialog's title.

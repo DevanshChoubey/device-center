@@ -167,7 +167,7 @@ is "not confirmed". A write is sent once.
 | Buds Wireless 5 ANC, 1.1.0.63 (BudsLink issue 85) | Changes are reported only to other devices. The next connection read the changed values of `11` and `1A` |
 | Buds Air 8, 1.1.0.104 (realme-buds-control) | Answers `010D` and acknowledges writes. No capture has a read-back after a write |
 | Buds 4 (PN-OPPO-44) | The private protocol notes describe a noise control report and the read-backs |
-| Nord Buds 4 (PN-OPPO-34) | The owner's model test on Windows passed noise control, equalizer, 3D audio and wear detection. The test marks noise control and the equalizer from the log (an ANC event line, an `EQ: current=` line); 3D audio and wear detection are the owner's word. No frame of this model is published |
+| Nord Buds 4 (PN-OPPO-34) | The owner's model test on Windows passed noise control, equalizer, 3D audio and wear detection. The test marks noise control and the equalizer from the log (an ANC event line, an `EQ: current=` line); 3D audio and wear detection are the owner's word. The frames of issue 207 (section "Owners' recordings") hold no change and no noise report |
 | Nord Buds 4 Pro (PN-OPPO-34, PN-OPPO-29) | As the Nord Buds 4, on Android and Windows. Its firmware answers a switch write with `01` when it lacks the switch and `02` when it refuses the change, and a `0x010D` read leaves out a switch it does not have (`[FIRMWARE]`). No frame of this model is published |
 
 A refusal has a status: `0E` for noise control means that no earbud is worn, `01` for a switch that the earbuds do not
@@ -655,7 +655,8 @@ What `dcx` does with them:
   (GazzasaurusRex/oneplus-buds-omarchy `b85229d`, `tests/fixtures/opo_sessions.json`), which is the report bit of their own
   table (PN-OPPO-159). On every other row, the Nord Buds 4 and 4 Pro among them, such a report is an invalid value and a
   change read back that way ends "not confirmed" (rule H5). `02` is an invalid value there too: these models have no mode
-  without a level. No recording of a Nord Buds 4 is public, so which form it sends is not known; one would settle it.
+  without a level. The one public trace of a Nord Buds 4 (issue 207, section "Owners' recordings") has no noise report, so which
+  form it sends is not known; a recording with one would settle it.
 - **One source per value.** Every per-model value (which bit, which preset id) comes from HeyMelody's data, read
   through the private protocol notes and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
   model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
@@ -698,7 +699,13 @@ Read on 2026-12-21: public repositories whose authors own the earbuds. Facts and
 | A Nord Buds 3 Pro link can be up and deliver nothing | S1M0N38, `docs/wire.md` L83 to L90: the author's client asks `0100` and calls the link silent after 3 s; a healthy link answers | The 8 s rule of the Nord Buds 4 ends such a link and opens it again. Any byte within the 8 s keeps it. Known by the name or an earlier link |
 | The first query to a Nord Buds 3 Pro sometimes gets no answer | toreluntang, `README.md` L29 (over Bluetooth LE) | Sends the first read, `0100`, once more after 3 s; no write is ever repeated |
 
-**Nord Buds 4 (`067014`).** No raw recording is public. One client whose author tests on a Nord Buds 4, on Windows
+**Nord Buds 4 (`067014`).** One raw trace is public: issue 207 of this repository, by an owner, with this app's 0.1.13 on macOS
+(read 2026-12-23; this section said until then that none was). It is short, and the reporter removed one incoming frame from it. What it
+shows, by command: the earbuds push their battery (`0204 01`: left and right 70, case 0) and ask for the time (`0500`) before
+anything is answered; they answer the subscription (`8205`: `00 03`, then six zero bytes) and the version (`8105`: `00 03`, then
+`1,2,116,2,2,116,3,2,101`). The handshake `0100` has no answer that is shown, and the product id `0103` was asked twice, with no
+answer. 0.1.13 did not answer the time request and sent no other read, so the trace does not say what the earbuds do with either. A second report
+(0.1.14, commit 55593ec7; no frames public) had the product id and the version answered and then no read. One client whose author tests on a Nord Buds 4, on Windows
 (akashlr92/NordBudsWidget `a40d341`), uses the channel `0000079A`, the reads `0100`, `0105`, `0106`, `010C 01 01`, `010F`,
 `010D`, `0112`, `0122`, `0124` and the writes `0400`, `0403`, `0404 01 01`, `0406` with presets 0 Balanced, 1 Serenade, 2
 Bass, as our row does. It reads both noise forms. Its notes describe earbuds that connect and send nothing until the link
@@ -707,7 +714,37 @@ PairFree issue 408 is a second open report: a realme Buds T500 Pro closes the li
 the same 168 bytes sent and 371 received; no frame is public, so the message it stops at is not known. BudsLink issues 50,
 134, 144 and 175 and PairFree issues 413, 417, 427 and 442 (read 2026-12-21) hold no frame.
 
-Needed: a recording of the app with a Nord Buds 4, from the open of the link, with a change of each noise mode.
+That client asks `0100` and `0105`, then the battery, noise control, equalizer and switches as single requests about 30 ms apart; it
+never asks `0103` and never sends `012F`, and it opens the link again when nothing answers. So these earbuds can be read by single requests
+without a product id. Section "Earbuds that never name their model" says what this app does with that.
+
+Needed: a recording of the app with a Nord Buds 4, from the open of the link, with a change of each noise mode. It would also show
+whether these earbuds answer `0100` and `0103` once their time request is answered, and `012F` at all.
+
+## Earbuds that never name their model
+
+Since 2026-12-23, after issue 207 (section above). Until then one missing answer, `8103`, hid every setting for as long as the link lasted: what is
+read depends on the model, and no model was known. No command, payload or guard entry is added. Our rules, not a source's:
+
+| What | Rule |
+| :--- | :--- |
+| Asking again | `0103` goes out twice in the init, then 15 s and 45 s later on the idle link, then only on a refresh. Never once the model is known |
+| A late answer | `8103` counts whenever it comes on the link it was asked on, with the number of one of those questions: it says what the earbuds are, which a wait does not change. Everything is then read as that model's. Not on the shared service, where nothing may go out before an answer in time |
+| By name | On the family's own service, a Bluetooth name that is letter for letter the full name of exactly one row (`models::model_by_full_name`) lets the readings be *read* as that row's. The model is not named in the snapshot, every change is refused before a byte, and the app and `dcx` say so. A name two rows share, a speaker's, a renamed device or a part of a name finds nothing |
+| Another model after all | A product id that names another row than the name did drops what was read and reads again |
+| Silent link | A link with no byte at all is ended and opened again: after 8 s on the rows known for it (by an earlier link or the name), and on earbuds nothing names a model of, renamed ones among them, when no question of the init was answered (about 21 s). The next link shows "Not responding" until a byte comes |
+
+**The other rows, looked at for the same trap.** Three missing answers could hide a page:
+
+- `8103`: every row, in either session. The rules above are the session's, so they hold for all of them. Only the Nord Buds 4 has a
+  report of it. Left as it was on the 18 rows of the shared service: there the product id is what shows that the device is of this
+  family at all.
+- `812F`: only the two Nord rows ever send the batch. Every other row reads one request at a time and loses one reading per missing answer.
+- `8100`: hides no page on any row. Without it the custom equalizer list and the dual connection devices are not read, and the changes
+  that wait for the bitmap stay off, each with its reason.
+
+A name helps only where the device's own name is the table's, letter for letter. The table writes "Realme" with a capital; no source
+here says how each of those devices writes its own name, and a name in another case is not taken for the row.
 
 ## Added OnePlus rows (derived-private)
 
@@ -1182,10 +1219,10 @@ other row keeps the lockstep session above.
 | Reads | `010D` (switches), `010C 01 01` (noise), `0106` (battery), `0105` (version), `010F` (preset), `0124` (bass level, no Nord row has it), each only for a model that has it and only if the bitmap lists it; a read left out is `NotReported`. These are the reads 0.1.15 sends, byte for byte | PN-OPPO-404, PN-OPPO-410 |
 | Reads sent alone | after those, in this order and never in the batch: `0108` (gestures), `0122` (custom equalizer), `0112` (dual connection list), then the hearing profile. Gated as in lockstep when each is due: `0122` and `0112` only where a bitmap lists them, and one left out says why. Their replies are the large ones: if earbuds cut an `812F` with them into pieces, the codec would drop all of it, battery and noise control too. Alone, a cut reply costs its own reading (`NoReply`) | the reads: `0108` and `0122` PN-OPPO-404, `0112` PN-OPPO-415; the bits: PN-OPPO-248, PN-OPPO-369, PN-OPPO-418. Sending them alone after the others is our rule (from the review of the merge with 0.1.15): PN-OPPO-404 has `0108` and `0122` among the batched reads, and its list of the init has no `0112` |
 | Hearing profile | `010D 01 0B` alone, last, 200 ms after the read before it, never in the batch and with the counter's number: two `010D` in one batch would carry one sequence number, and their answers could not be told apart | our rule (the source asks `0B` with the other switches, PN-OPPO-404) |
-| Batch | with bitmap bit 56, the reads of the row "Reads" go out in one `012F`; each answer in the `812F` replies counts with the batch's sequence number | PN-OPPO-412 |
-| Bitmap | `8100` = `00` then bytes, least significant bit first (section "Command bitmap", the same decoder); before it arrives, or with no byte, every read but `0122` and `0112` counts as listed. Those two are asked for when it arrives, if the init still waits for a reply then. A change never does: its gate needs this link's bitmap (section "Changed only where the link's bitmap settles it"), and an `8100` that comes once the init is over is not taken | PN-OPPO-410 for the reads, our rule for the changes |
+| Batch | only with bitmap bit 56, the reads of the row "Reads" go out in one `012F`; each answer in the `812F` replies counts with the batch's sequence number. Without a bitmap they go one by one (since 2026-12-23; before, a missing bitmap counted as leave, and a batch the earbuds ignored cost every reading). When nothing of a batch is answered within 2 s, its reads go out one by one, 200 ms apart, and late answers to the batch still count | PN-OPPO-412 for the batch; the rest is our rule (issue 207) |
+| Bitmap | `8100` = `00` then bytes, least significant bit first (section "Command bitmap", the same decoder); before it arrives, or with no byte, every read but `0122` and `0112` counts as listed (the batch does not). Those two are asked for when it arrives, if the init still waits for a reply then. A change never does: its gate needs this link's bitmap (section "Changed only where the link's bitmap settles it"), and an `8100` that comes once the init is over is not taken | PN-OPPO-410 for the reads, our rule for the changes |
 | Sequence numbers | the init's switch read `00`, its battery read `F0`, everything else the counter `01`-`BF` | PN-OPPO-405 |
-| Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read and the product id is answered or given up (the acknowledgements of `0100`, `0200` and the subscription are not waited for); an id outside the table reads nothing; a refresh leaves out what the bitmap does not list | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
+| Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read and the first ask for the product id is answered or given up (the acknowledgements of `0100`, `0200` and the subscription are not waited for); an id outside the table reads nothing; a refresh leaves out what the bitmap does not list | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
 | Battery | read again every 5 minutes after the init | PN-OPPO-407 |
 | Silent link | no byte from the earbuds 8 s after the link opened ends the link (`Lost`, readings `NoReply`, a warning in the log); the supervisor reconnects on its back-off | PN-OPPO-408 |
 | Transport | RFCOMM `079A` only, on every platform (no Nord row of this session is on the shared service, section "The shared service"); never plain SPP `1101` | PN-OPPO-409 |
