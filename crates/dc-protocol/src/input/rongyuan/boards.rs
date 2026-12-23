@@ -45,6 +45,10 @@ pub(super) struct Tried {
     pub(super) profiles: u8,
     /// Whether the sleep timers were changed.
     pub(super) sleep: bool,
+    /// Whether the debounce was changed.
+    pub(super) debounce: bool,
+    /// Whether the options were changed.
+    pub(super) options: bool,
     /// What is known of its light.
     pub(super) lights: Lights,
 }
@@ -103,6 +107,18 @@ static OLD: &[(u32, bool)] = &[
 /// there would show a rate the keyboard does not have.
 const RATE_NOT_USED: [u32; 7] = [2247, 2305, 2306, 2307, 2352, 2387, 2505];
 
+/// `MonsGeek` M1 V5 TMR with cable id 38EE:0040: 4211 (ISO) and 4212 (ANSI).
+///
+/// The owner of a 4211 with firmware 5.01 switched its profiles and light effects and changed debounce and options,
+/// each read back (`PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` 1f28144e: `WEBDRIVER-PLAN.md` lines 293 to 314,
+/// `ui/PROTOCOLLO.md`, commit 473586e). The sleep timers were not tried on it: that source read in the firmware of
+/// 4211 what the command does, and `OpenFun60` changed them on a 2307, which has the same module in the maker's app
+/// (sharkfin, `led-flags.vendor.json`: 5b054c21 for all three).
+///
+/// 4212 is the same entry in the lists of sharkfin and of monsgeek-akko-linux but for the key layout and one letter
+/// of the board name.
+const M1_V5: [u32; 2] = [4211, 4212];
+
 /// What was tried on a real keyboard, by model id. Where no other source is named: sharkfin 5402ec28,
 /// `devices.extra.json`, `_evidence` of that id.
 fn tried(id: u32) -> Tried {
@@ -110,7 +126,7 @@ fn tried(id: u32) -> Tried {
     let profiles = match id {
         // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
         655 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768 | 1798 | 1819 | 1855 | 2307 | 2379
-        | 2505 | 3163 | 3489 | 4010 | 4258 => 4,
+        | 2505 | 3163 | 3489 | 4010 | 4211 | 4212 | 4258 => 4,
         _ => 0,
     };
     let seen = |colours, effects| Lights {
@@ -122,6 +138,13 @@ fn tried(id: u32) -> Tried {
         // MonsGeek FUN60 Ultra. OpenFun60 2da31a06, docs/PROTOCOL.md lines 32 and 143.
         2307 => Lights {
             colours: TURNED,
+            effects: &[Static, Breathing, Spectrum, Wave, Reactive],
+            brightness: true,
+            speeds: Some((4, 0)),
+        },
+        // MonsGeek M1 V5 TMR, see `M1_V5`. What is one fixed colour is not settled: its driver says 7, sharkfin 8.
+        4211 | 4212 => Lights {
+            colours: None,
             effects: &[Static, Breathing, Spectrum, Wave, Reactive],
             brightness: true,
             speeds: Some((4, 0)),
@@ -152,8 +175,12 @@ fn tried(id: u32) -> Tried {
     };
     Tried {
         profiles,
-        // OpenFun60, line 34.
-        sleep: id == 2307,
+        // OpenFun60, line 34; and `M1_V5`.
+        sleep: id == 2307 || M1_V5.contains(&id),
+        // OpenFun60, line 30; and `M1_V5`.
+        debounce: id == 2307 || M1_V5.contains(&id),
+        // 2949: monsgeek-akko-linux b9bce32b, docs/PROTOCOL.md lines 490 to 497.
+        options: id == 2949 || M1_V5.contains(&id),
         lights,
     }
 }

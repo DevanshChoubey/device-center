@@ -229,6 +229,20 @@ pub static SENT: &[Sent] = &[
         keydous!("keydous/protocol.py#L285-L318"),
     ),
     changes(
+        wire::SET_DEBOUNCE,
+        wire::GET_DEBOUNCE,
+        "set the debounce (newer boards)",
+        "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/commit/473586edbd1838d392051f777d6c9dcfd436b470",
+        openfun60!("docs/PROTOCOL.md#L30"),
+    ),
+    changes(
+        wire::SET_OPTIONS,
+        wire::GET_OPTIONS,
+        "set the options (newer boards)",
+        "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/commit/473586edbd1838d392051f777d6c9dcfd436b470",
+        monsgeek!("docs/PROTOCOL.md#L476-L499"),
+    ),
+    changes(
         wire::SET_SLEEP,
         wire::GET_SLEEP,
         "set the sleep timers (newer boards)",

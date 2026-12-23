@@ -37,6 +37,11 @@ pub(super) const GET_SLEEP_OLD: u8 = 0x92;
 pub(super) const SET_PROFILE: u8 = 0x04;
 /// The same (older boards). On a newer one it switches the lights.
 pub(super) const SET_PROFILE_OLD: u8 = 0x05;
+/// Sets the debounce (newer boards). On an older one it sets the options.
+pub(super) const SET_DEBOUNCE: u8 = 0x06;
+/// Sets the options (newer boards). On an older one it overwrites the keys, so a board must first have proved that
+/// it answers [`GET_OPTIONS`] as a newer one.
+pub(super) const SET_OPTIONS: u8 = 0x09;
 /// Sets the main light.
 pub(super) const SET_LIGHT: u8 = 0x07;
 /// Sets the sleep timers (newer boards).
@@ -94,13 +99,55 @@ pub(super) fn set_profile_old(profile: u8) -> Option<Vec<u8>> {
     set_profile(SET_PROFILE_OLD, profile)
 }
 
+/// The longest debounce that is set: the makers' apps of `hallboard` (`hallboard/settings.py` line 19) and of
+/// `PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` 1f28144e (`ui/PROTOCOLLO.md`) end there, sharkfin too.
+pub(super) const DEBOUNCE_MAX: u8 = 10;
+
+/// Sets the debounce.
+pub(super) fn set_debounce(ms: u8) -> Option<Vec<u8>> {
+    (ms <= DEBOUNCE_MAX).then(|| packet(SET_DEBOUNCE, ms))
+}
+
+/// The options, bytes 1 to 5 of their report and of the answer: system, Fn layer, guard against a slip, steadiness
+/// of the quick trigger, W A S D swapped with the arrows.
+pub(super) type Options = [u8; 5];
+
+/// The options in an answer; `None` when byte 6 holds something no source knows.
+pub(super) fn options(report: &[u8]) -> Option<Options> {
+    let &[_, a, b, c, d, e, 0] = report.first_chunk::<7>()? else {
+        return None;
+    };
+    Some([a, b, c, d, e])
+}
+
+/// Sets the options; `None` when one is out of its range.
+pub(super) fn set_options(options: Options) -> Option<Vec<u8>> {
+    let fits = options
+        .iter()
+        .zip([3, 1, 1, 5, 1])
+        .all(|(o, max)| *o <= max);
+    let [a, b, c, d, e] = options;
+    let start = [SET_OPTIONS, a, b, c, d, e, 0];
+    let mut report = start.to_vec();
+    report.push(check(&start));
+    report.resize(REPORT, 0);
+    fits.then_some(report)
+}
+
+/// Bytes 1 and 2 of the sleep report. What they mean is not known, so they go back as they came
+/// (`monsgeek-m1-v5-tmr-iso-driver-linux` 1f28144e, `ui/PROTOCOLLO.md`).
+pub(super) fn sleep_head(report: &[u8]) -> Option<[u8; 2]> {
+    report.get(1..)?.first_chunk::<2>().copied()
+}
+
 /// Sets all four timers, in the order of the report.
-pub(super) fn set_sleep(timers: [u16; 4]) -> Option<Vec<u8>> {
+pub(super) fn set_sleep(head: [u8; 2], timers: [u16; 4]) -> Option<Vec<u8>> {
     if timers.iter().any(|t| *t > LONGEST) {
         return None;
     }
     // The check covers only the first seven bytes, not the timers behind it.
-    let mut report = packet(SET_SLEEP, 0);
+    let [first, second] = head;
+    let mut report = packet_with(SET_SLEEP, [first, second, 0, 0]);
     report.truncate(8);
     report.extend(timers.iter().flat_map(|t| t.to_le_bytes()));
     report.resize(REPORT, 0);
@@ -176,7 +223,9 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         | GET_LIGHT | GET_OPTIONS | GET_SLEEP | GET_SLEEP_OLD => Some(packet(command, 0)),
         SET_PROFILE => set_profile_new(*bytes.get(1)?),
         SET_PROFILE_OLD => set_profile_old(*bytes.get(1)?),
-        SET_SLEEP => set_sleep(timers(bytes, 8)?),
+        SET_DEBOUNCE => set_debounce(*bytes.get(1)?),
+        SET_OPTIONS => set_options(options(bytes)?),
+        SET_SLEEP => set_sleep(sleep_head(bytes)?, timers(bytes, 8)?),
         SET_LIGHT => set_light(raw_light(bytes)?),
         _ => None,
     };
