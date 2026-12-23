@@ -13,6 +13,7 @@ pub use crate::hid::HidError;
 mod hidraw;
 #[cfg(any(test, target_os = "linux", target_os = "macos"))]
 mod listed;
+mod listing;
 #[cfg(any(test, target_os = "macos"))]
 mod macos;
 mod recorded;
@@ -21,6 +22,7 @@ pub(crate) mod windows;
 
 #[cfg(target_os = "linux")]
 pub use hidraw::HidrawInput;
+pub use listing::{Listed, Way, connected};
 #[cfg(target_os = "macos")]
 pub use macos::MacInput;
 pub use recorded::{RecordedInput, RecordingError};
@@ -32,6 +34,11 @@ pub use windows::WindowsInput;
 pub struct Interface {
     /// What it is.
     pub model: &'static Model,
+    /// Its USB vendor and product id.
+    pub ids: (u16, u16),
+    /// The name the system has for it, made safe to show. Only for one that no list of ids has: a `model` that was
+    /// recognised by the descriptor stands for many. Personal data like the identity.
+    pub name: Option<String>,
     /// Tells it from another of the same model, on every run: its ids, the USB port and its serial number, if it
     /// has one. Personal data (rule D7): it goes into a keyed id and nowhere else.
     pub identity: Vec<u8>,
@@ -41,7 +48,8 @@ pub struct Interface {
 
 impl fmt::Debug for Interface {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Without the identity (rule D7). On Windows the node is one, too: its path is made for this very device.
+        // Without the identity and the name (rule D7). On Windows the node is an identity, too: its path is made
+        // for this very device.
         let mut out = f.debug_struct("Interface");
         out.field("model", &self.model.name);
         if cfg!(not(windows)) {

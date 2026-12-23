@@ -22,7 +22,7 @@ fn changeable(product: u16) -> Vec<InputField> {
 #[test]
 fn every_model_reads_and_takes_only_what_it_offers() {
     let mut with = 0;
-    for model in models().filter(|m| read_settings(m, 0).is_some()) {
+    for model in models().filter(|m| m.family == Family::Razer && read_settings(m, 0).is_some()) {
         with += 1;
         let product = model.product;
         let said = known(product);

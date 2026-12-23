@@ -142,9 +142,12 @@ fn light_effect(id: u8) -> Option<LightEffect> {
 fn coloured(effect: LightEffect) -> bool {
     match effect {
         LightEffect::Static | LightEffect::Breathing => true,
-        LightEffect::Off | LightEffect::Spectrum | LightEffect::Wave | LightEffect::Reactive => {
-            false
-        }
+        LightEffect::Off
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Reactive
+        | LightEffect::Other
+        | LightEffect::Unknown(_) => false,
     }
 }
 
@@ -603,6 +606,10 @@ pub(crate) fn change(
         InputSetting::PollingRate(_) | InputSetting::Wheel(_) => true,
         InputSetting::DpiStages(_)
         | InputSetting::SleepAfter(_)
+        | InputSetting::Sleep(..)
+        | InputSetting::ArrowSwap(_)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)

@@ -214,6 +214,8 @@ impl Has {
             InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
             | InputField::Profile => false,
         }
     }
@@ -240,6 +242,8 @@ impl Has {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
+                | InputField::Layers
+                | InputField::LayoutOptions
                 | InputField::Profile,
             ) => false,
         }
@@ -274,6 +278,8 @@ impl Has {
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel

@@ -10,6 +10,8 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
+use crate::headsets::descriptor::Descriptor;
+
 pub mod corsair;
 pub mod guard;
 pub mod logitech;
@@ -17,6 +19,7 @@ pub mod razer;
 pub mod rongyuan;
 pub mod settings;
 pub mod steelseries;
+pub mod via;
 
 pub use guard::Frame;
 
@@ -44,6 +47,8 @@ pub enum Family {
     SteelSeries,
     /// Corsair's Bragi protocol ([`corsair`]).
     Corsair,
+    /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
+    Via,
 }
 
 /// How it is plugged in.
@@ -184,7 +189,10 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
     match (model.family, model.plug) {
         (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
         (Family::RongYuan, Plug::Receiver)
-        | (Family::Razer | Family::Logitech | Family::SteelSeries | Family::Corsair, _) => None,
+        | (
+            Family::Razer | Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via,
+            _,
+        ) => None,
     }
 }
 
@@ -193,8 +201,16 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
 pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
+        Family::Via => false,
         Family::RongYuan | Family::Logitech | Family::SteelSeries | Family::Corsair => true,
     }
+}
+
+/// What a device whose USB ids [`find`] does not know may be, by the report descriptor of one of its interfaces.
+/// Only its answers show that it is: until a [`Found`] says [`Presence::On`], it is a device like any other.
+#[must_use]
+pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
+    via::recognise(descriptor).then_some(&via::MODEL)
 }
 
 /// Starts asking `model` for its battery.
@@ -206,6 +222,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Logitech => Box::new(logitech::Battery::new(model)),
         Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
         Family::Corsair => Box::new(corsair::Battery::new(model)),
+        Family::Via => Box::new(via::Battery::new()),
     }
 }
 

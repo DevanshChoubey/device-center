@@ -158,6 +158,8 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::SleepAfter
         | InputField::Wheel
         | InputField::WheelAcceleration
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::SmartReel => None,
     }
 }
@@ -239,6 +241,8 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::DpiStages(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
         | InputSetting::SmartReel(_) => return Err(()),
     };
     if new == old {

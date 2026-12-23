@@ -20,7 +20,7 @@ use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
     WriteState,
 };
-use dc_protocol::input::{self, Conversation, Found, Model, Plug, Presence};
+use dc_protocol::input::{self, Conversation, Family, Found, Model, Plug, Presence};
 use dc_transport::input::{HidError, InputBus, Interface, system_input};
 
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -38,6 +38,9 @@ const RESCAN: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_mins(5);
 /// How often one that is asleep, or that gave no answer, is asked whether it is back.
 const POLL_OFF: Duration = Duration::from_mins(1);
+/// When one that does not speak what its descriptor promised is asked again. What it takes our question for is not
+/// known, so it is asked once, and again only when it is plugged in again or the user asks for it.
+const POLL_NOT_OURS: Duration = Duration::from_hours(24);
 /// The longest wait before looking whether to stop.
 const SLICE: Duration = Duration::from_millis(100);
 /// Requests that may wait.
@@ -96,6 +99,13 @@ pub fn ask_for_access(repaint: Repaint) -> Ticket<bool> {
     }
     ticket
 }
+
+/// What to say when the system does not let this user open a keyboard that may speak VIA. No rule comes with
+/// Device Center for these: "VIA" in `docs/input-id-audit.md`.
+pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not let Device Center \
+                                 ask it. Device Center does not change that by itself: every \
+                                 program you run could then change the keys of the keyboard. Its \
+                                 documentation says how to allow it";
 
 /// Until the service talks with devices about their settings.
 const NO_SETTINGS: ApiError = ApiError::NotSupported {
@@ -281,8 +291,11 @@ pub enum InputState {
 /// What is known about one mouse or keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSnapshot {
-    /// Its id, name, link and battery, as every wireless device outside Bluetooth has them.
+    /// Its id, name, link and battery, as every wireless device outside Bluetooth has them. A keyboard that speaks
+    /// VIA has no battery to tell of, so its list of batteries is empty.
     pub peripheral: Peripheral,
+    /// The id of what is plugged in: the same for all devices of one receiver.
+    pub plugged: DeviceId,
     /// Where it stands.
     pub state: InputState,
     /// Whether this is its cable; its receiver otherwise.
@@ -581,7 +594,7 @@ impl Worker {
                 }
             } else {
                 changed.push(interface.model);
-                self.forget_moved(interface.model);
+                self.forget_moved(interface.ids);
                 self.known.push(Known {
                     interface,
                     plugged: true,
@@ -606,12 +619,9 @@ impl Worker {
         }
     }
 
-    /// One of `model` is new at a USB port: if another was unplugged before, this is that one, moved.
-    fn forget_moved(&mut self, model: &Model) {
-        let moved = |k: &Known| {
-            let ours = k.interface.model;
-            !k.plugged && (ours.vendor, ours.product) == (model.vendor, model.product)
-        };
+    /// One with these ids is new at a USB port: if another was unplugged before, this is that one, moved.
+    fn forget_moved(&mut self, ids: (u16, u16)) {
+        let moved = |k: &Known| !k.plugged && k.interface.ids == ids;
         if let Some(at) = self.known.iter().position(moved) {
             let mut old = self.known.remove(at);
             let entries = std::mem::take(&mut old.snapshots);
@@ -722,7 +732,12 @@ fn ask(bus: &dyn InputBus, interface: &Interface, stop: &AtomicBool) -> Result<H
     Ok(Heard::of(&*talk))
 }
 
-fn kind_of(kind: input::Kind) -> Kind {
+/// The id of what is plugged in, by [`Interface::identity`].
+pub(crate) fn plugged_id(key: &[u8; 32], identity: &[u8]) -> DeviceId {
+    peripheral_id(key, Source::InputDevice, identity)
+}
+
+pub(crate) fn kind_of(kind: input::Kind) -> Kind {
     match kind {
         input::Kind::Mouse => Kind::Mouse,
         input::Kind::Keyboard => Kind::Keyboard,
@@ -738,12 +753,12 @@ impl Known {
             let mut identity = interface.identity.clone();
             identity.extend_from_slice(format!(" slot {slot}").as_bytes());
             InputSnapshot {
+                plugged: plugged_id(key, &interface.identity),
                 peripheral: Peripheral {
                     id: peripheral_id(key, Source::InputDevice, &identity),
-                    name: Some(format!(
-                        "{} {}",
-                        interface.model.maker, interface.model.name
-                    )),
+                    name: Some(interface.name.clone().unwrap_or_else(|| {
+                        format!("{} {}", interface.model.maker, interface.model.name)
+                    })),
                     kind: kind_of(kind),
                     source: Source::InputDevice,
                     link: LinkState::NotConnected { last_seen: None },
@@ -762,6 +777,40 @@ impl Known {
                 settings: None,
             }
         })
+    }
+
+    /// Whether it was only recognised by its descriptor, and has not shown yet that it is what that promised.
+    fn unproven(&self) -> bool {
+        let by_descriptor = match self.interface.model.family {
+            Family::Razer
+            | Family::RongYuan
+            | Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair => false,
+            Family::Via => true,
+        };
+        // It may come back with other firmware.
+        let mut entries = self.snapshots.values();
+        by_descriptor
+            && (self.stand_in.is_some() || entries.all(|s| s.state == InputState::Unplugged))
+    }
+
+    /// Takes in what was heard from one that is [`Self::unproven`]. `None` when that is to be shown; otherwise it is
+    /// a device like any other, which is not listed here, and this says when to ask again.
+    fn not_ours(&mut self, heard: &Result<Heard, HidError>) -> Option<Duration> {
+        let wait = match heard {
+            Ok(heard) if heard.found.iter().any(|f| f.presence == Presence::On) => return None,
+            Err(HidError::PermissionDenied) => return None,
+            Ok(_) | Err(HidError::NotTheListedInterface | HidError::NotOnThisPlatform) => {
+                POLL_NOT_OURS
+            }
+            Err(HidError::Unplugged | HidError::Os(_)) => POLL_OFF,
+        };
+        let entries = std::mem::take(&mut self.snapshots);
+        self.withdrawn
+            .extend(entries.into_values().map(|s| s.peripheral.id));
+        self.stand_in = None;
+        Some(wait)
     }
 
     /// Lists the interface itself while nothing was heard of what it carries.
@@ -799,6 +848,11 @@ impl Known {
         key: &[u8; 32],
         clock: &Clock,
     ) -> Duration {
+        if self.unproven()
+            && let Some(wait) = self.not_ours(&heard)
+        {
+            return wait;
+        }
         let (kind, now) = (self.interface.model.kind, clock.now());
         let no_battery = input::no_battery(self.interface.model);
         let heard = match heard {
@@ -876,6 +930,9 @@ impl Known {
 
     /// It is plugged in and must not be opened: nothing is known of its battery.
     fn not_opened(&mut self, key: &[u8; 32], clock: &Clock) {
+        if self.unproven() {
+            return;
+        }
         let kind = self.interface.model.kind;
         self.stand_for(kind, key);
         for snapshot in self.snapshots.values_mut() {

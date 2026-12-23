@@ -606,3 +606,94 @@ fn a_mouse_without_a_battery_is_listed_and_is_not_among_the_batteries() {
     settle(&service);
     assert_eq!(for_alerts(&service.snapshots(), Vec::new()), []);
 }
+
+/// The question for the version of VIA, and synthetic answers: version 12, and an unknown command.
+const VIA: &str = "via feed 0001 Hobby Board\n";
+const VERSION: &str = "out 00 01 00*31\n";
+const IS_12: &str = "in 00 01 00 0c 00*29\n";
+const UNKNOWN: &str = "in 00 ff 00*31\n";
+
+#[test]
+fn a_keyboard_that_speaks_via_is_there_and_not_among_the_batteries() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    let keyboard = only(&service);
+    assert_eq!(keyboard.state, InputState::On);
+    assert_eq!(keyboard.peripheral.name.as_deref(), Some("Hobby Board"));
+    assert_eq!(keyboard.battery(), None);
+    let all = [keyboard];
+    assert_eq!(beside(&all, Vec::new()), Vec::new());
+    assert_eq!(for_alerts(&all, Vec::new()), Vec::new());
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::Unplugged);
+}
+
+#[test]
+fn one_that_answers_something_else_is_not_listed_and_not_asked_again() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{UNKNOWN}{VERSION}{IS_12}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(service.snapshots(), []);
+    assert!(!bus.finished());
+    // It was unplugged and is back, maybe with other firmware.
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    bus.plug(0);
+    service.refresh();
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::On);
+}
+
+#[test]
+fn a_keyboard_that_may_speak_via_and_may_not_be_opened_says_so() {
+    let bus = RecordedInput::parse(&format!("{VIA}denied")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert_eq!(only(&service).state, InputState::NoAccess);
+    assert_eq!(beside(&service.snapshots(), Vec::new()), Vec::new());
+}
+
+#[test]
+fn beside_the_app_a_keyboard_is_not_asked_and_not_guessed() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}")).unwrap();
+    let service = devices(&bus, false);
+    settle(&service);
+    assert_eq!(service.snapshots(), []);
+    assert!(!bus.finished());
+}
+
+// All of them share one entry of the table: the ids are what tells them apart.
+#[test]
+fn another_keyboard_does_not_take_the_place_of_one_that_was_unplugged() {
+    let second = format!("via feed 0002 Other Board\n{VERSION}{IS_12}");
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}{second}")).unwrap();
+    bus.unplug(1);
+    let service = devices(&bus, true);
+    settle(&service);
+    bus.unplug(0);
+    bus.plug(1);
+    service.refresh();
+    settle(&service);
+    let states: Vec<_> = service.snapshots().into_iter().map(|s| s.state).collect();
+    assert_eq!(states, [InputState::Unplugged, InputState::On]);
+}
+
+#[test]
+fn one_that_comes_back_with_other_firmware_is_not_listed_any_more() {
+    let bus = RecordedInput::parse(&format!("{VIA}{VERSION}{IS_12}{VERSION}{UNKNOWN}")).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    bus.unplug(0);
+    service.refresh();
+    settle(&service);
+    bus.plug(0);
+    service.refresh();
+    settle(&service);
+    assert!(bus.finished());
+    assert_eq!(service.snapshots(), []);
+}

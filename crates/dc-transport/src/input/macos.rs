@@ -8,6 +8,7 @@
 //! collection, whatever is asked of it. Without the permission such a device is
 //! [`HidError::PermissionDenied`], before anything that would make macOS ask for it.
 
+use dc_protocol::headsets::descriptor;
 #[cfg(target_os = "macos")]
 use dc_protocol::input::Frame;
 use dc_protocol::input::{Channel, find};
@@ -27,12 +28,14 @@ fn inspect(device: &RawHid) -> Option<Interface> {
     let model = find(device.vendor, device.product)?;
     if !device.usb
         || device.interface != Some(model.interface)
-        || !has_the_report(model, &device.descriptor)
+        || !has_the_report(model, &descriptor::parse(&device.descriptor)?)
     {
         return None;
     }
     Some(Interface {
         model,
+        ids: (device.vendor, device.product),
+        name: None,
         identity: identity(device)?,
         node: device.entry.to_string(),
     })

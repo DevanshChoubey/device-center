@@ -1,28 +1,26 @@
 //! What a device must look like, and what may go to it, on every system that shows its report descriptor.
 
-use dc_protocol::headsets::descriptor;
+use dc_protocol::headsets::descriptor::Descriptor;
 use dc_protocol::input::{Channel, Model};
 
 /// From here on a usage page is the maker's own.
 const OWN_PAGES: u16 = 0xFF00;
 
 /// Whether the descriptor has the listed collection, and the listed reports.
-pub(super) fn has_the_report(model: &Model, bytes: &[u8]) -> bool {
-    descriptor::parse(bytes).is_some_and(|d| {
-        d.collections
-            .iter()
-            .any(|c| (c.page, c.usage) == model.usage)
-            && match model.channel {
-                Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
-                // An interface that also carries what is typed or moved is not opened for its input reports.
-                Channel::Interrupt { reports, .. } => {
-                    d.collections.iter().all(|c| c.page >= OWN_PAGES)
-                        && reports.iter().all(|(number, len)| {
-                            d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
-                        })
-                }
+pub(super) fn has_the_report(model: &Model, d: &Descriptor) -> bool {
+    d.collections
+        .iter()
+        .any(|c| (c.page, c.usage) == model.usage)
+        && match model.channel {
+            Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
+            // An interface that also carries what is typed or moved is not opened for its input reports.
+            Channel::Interrupt { reports, .. } => {
+                d.collections.iter().all(|c| c.page >= OWN_PAGES)
+                    && reports.iter().all(|(number, len)| {
+                        d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
+                    })
             }
-    })
+        }
 }
 
 /// Whether `bytes` are a report of `channel`, exactly as long as the device wants it. Nothing is filled up here.

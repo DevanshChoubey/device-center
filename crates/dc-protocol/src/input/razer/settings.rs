@@ -122,6 +122,8 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         InputField::Debounce
         | InputField::Sleep(_)
         | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::Profile => None,
     }
 }
@@ -136,6 +138,8 @@ pub(super) fn set(polling: Polling, setting: &InputSetting, first: u8) -> Option
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
@@ -187,6 +191,8 @@ fn set_one(setting: &InputSetting, first: u8) -> Option<Command> {
         | InputSetting::Debounce(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
         | InputSetting::Profile(_) => None,
     }
 }
@@ -399,6 +405,8 @@ pub(super) fn value(
         InputField::Debounce
         | InputField::Sleep(_)
         | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::Profile => Err(ReadError::FeatureNotOnModel),
     }
 }

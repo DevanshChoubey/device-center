@@ -1,8 +1,8 @@
 # USB ids and commands of mice and keyboards
 
 Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and those whose
-settings it reads and changes. Every command has two independent sources, one of them from a real device; they are
-stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
+settings it reads and changes. Every command has two independent sources, one of them from a real device (weaker for VIA,
+see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
 device. Facts only: no code was taken from any source.
 
 ## Rules for an entry
@@ -815,3 +815,74 @@ reads above.
 - **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.
+
+## VIA (QMK keyboards)
+
+Read only. Research, with every source and commit: `docs/research/input/via.md`. **Q** qmk/qmk_firmware 8994cbeb,
+**Y** bskaplou/vitaly e851da22, **B** Sora-bluesky/kbd-signal 09a3e26f, **V** vial-kb/vial-gui aef8222a. Nothing here
+was tried on a keyboard by us, and no capture exists: the test data is synthetic.
+
+### How sure the commands are
+
+Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
+**B** show. But **Y** and **B** were written from that definition. So these are two sources, one of them real, and not two
+*independent* ones. That is weaker than the other families here. It is used for questions only, never for a change.
+
+| Command | What | Seen on a real keyboard |
+|---|---|---|
+| 01 | protocol version | B: Keychron K8 Pro (9), Q1 HE 8K (13); Y: K6 Pro (12) |
+| 11 | layer count | Y: K6 Pro |
+| 02 02 | layout options | Y: Corne v4, with Vial firmware |
+| 08 03 01 to 04 | RGB matrix: brightness, effect, speed, colour; version 11 and up | B: Q1 HE 8K |
+| 08 80 to 83 | the same of the one light it has; up to version 10 | B: K8 Pro |
+
+### How a keyboard is recognised
+
+Any USB id can speak VIA, so there is no table of ids. A family can also be recognised by a report descriptor:
+`dc_protocol::input::recognise` gives one entry (`via::MODEL`) that stands for all of them, and the USB ids and the name
+come from the keyboard found (`Interface::ids`, `Interface::name`).
+
+1. The USB id is not in a table above. A listed device is only what its table says.
+2. One interface has the collection FF60:61 and nothing else, with one output report of 32 bytes and no number.
+3. The answer to command 01 is right: a version from 9 to 13, and zeros after it.
+
+Until step 3 nothing else is sent, because other firmware uses the same collection and may use any number for
+something else. A keyboard that answers wrongly or not at all is asked again only when it is plugged in again, when the
+user refreshes, or after a day. It is then a keyboard that can't be controlled yet.
+
+### What is not shown as a value
+
+- Firmware may send a question back unchanged. So a layer count of 0 is "not reported", and there is a light only if
+  one of its four values is not 0. A keyboard whose four values are all 0 shows no light.
+- Layout options of 0 are shown as 0: the firmware marks a command it does not know with FF.
+- The number of an effect means something else in each firmware. Only 0 (off) has a name; the others are
+  `LightEffect::Unknown`.
+- Backlight, underglow from version 11 on, and LED matrix are not asked: no real keyboard was seen to answer.
+- VIA has no battery reading. Such a keyboard is not in the list of batteries.
+
+### Access on Linux
+
+No rule for these keyboards comes with Device Center. A rule in `60-device-center-input.rules` needs USB ids, and a
+udev rule alone cannot look at the usage page. The options:
+
+| Option | Why (not) |
+|---|---|
+| Open every `hidraw` node | No. Every program could then read what is typed, and talk to security keys. |
+| Open the nodes of known keyboards by a list of ids | No. Ids are reused by hobby boards, and the list is another project's (GPL-3.0). |
+| A helper that udev runs, which reads the descriptor and opens only FF60:61 | Exact, but a program that runs as root for every HID device. And see below. |
+| A rule that the user writes for one keyboard | Exact, and the user decides. |
+| No access | **Chosen.** |
+
+Even exact access has a price: through this interface every program of the user can change what the keys do, and on some
+firmware read which keys are held down (02 03). That must be the user's decision. The app says so
+(`VIA_NO_ACCESS`), and a keyboard that is already open to the user, as some VIA guides advise, just works.
+
+For one keyboard, as `/etc/udev/rules.d/61-my-keyboard.rules`. `lsusb` shows the ids (here FEED:0001); the interface
+number is often 01, and must not be the one of the keys, which is usually 00:
+
+```text
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="01", ENV{MY_KEYBOARD_INTERFACE}="01"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{MY_KEYBOARD_INTERFACE}=="01", ATTRS{idVendor}=="feed", ATTRS{idProduct}=="0001", TAG+="uaccess"
+```
+
+Then run `sudo udevadm control --reload` and plug the keyboard in again. This rule was not tried on a real system.
