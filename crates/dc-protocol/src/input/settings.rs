@@ -7,7 +7,7 @@
 use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, Offer};
 
-use super::{Exchange, Family, Model};
+use super::{Exchange, Family, Model, razer};
 
 /// What a device said of its settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,7 +34,8 @@ pub trait Dialog: Send {
 #[must_use]
 pub fn read(model: &'static Model, _slot: u8) -> Option<Box<dyn Dialog>> {
     match model.family {
-        Family::Razer | Family::RongYuan => None,
+        Family::Razer => razer::dialog::read_all(model),
+        Family::RongYuan => None,
     }
 }
 
@@ -51,6 +52,7 @@ pub fn change(
         return None;
     }
     match model.family {
-        Family::Razer | Family::RongYuan => None,
+        Family::Razer => razer::dialog::change(model, setting),
+        Family::RongYuan => None,
     }
 }

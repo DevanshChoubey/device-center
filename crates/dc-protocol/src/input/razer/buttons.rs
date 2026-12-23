@@ -19,6 +19,7 @@ use dc_core::input_keys::{
     MouseButton, OtherAction,
 };
 
+use super::settings::{Command, PROFILE};
 use super::{AGAIN, CHECKSUM, CLASS, ID, LENGTH, QUESTIONS, READS, REPORT, STATUS, TRANSACTION};
 use super::{VENDOR, checksum, report};
 use crate::input::guard::Frame;
@@ -34,7 +35,6 @@ pub type Block = [u8; 7];
 
 pub(super) const GET: u16 = 0x028C;
 pub(super) const SET: u16 = 0x020C;
-pub(super) const PROFILE: u16 = 0x0584;
 
 /// The transaction id of this mouse.
 const OURS: u8 = 0x1F;
@@ -176,33 +176,39 @@ fn can_write(block: Block) -> bool {
     }
 }
 
-/// Whether `bytes` is exactly a question or a change of this module. Which mouse it goes to is not in it: that a
-/// button is one of the mouse in hand is checked where the dialog is made.
-pub(super) fn is_ours(command: u16, bytes: &[u8]) -> bool {
-    if command == PROFILE {
-        let ask = |length: usize| bytes == report(OURS, PROFILE, &vec![0; length]);
-        return ask(1) || ask(2);
-    }
-    let Some(args) = bytes.get(ARGS..).and_then(<[u8]>::first_chunk::<10>) else {
-        return false;
-    };
+/// The command with these arguments, all of which it announces.
+fn command(id: u16, arguments: Vec<u8>) -> Command {
+    let length = u8::try_from(arguments.len()).unwrap_or(u8::MAX);
+    Command::new(id, length, arguments)
+}
+
+/// The command of `bytes`, when it is exactly a question or a change of this module. Which mouse it goes to is not in
+/// it: that a button is one of the mouse in hand is checked where the dialog is made.
+pub(super) fn command_of(bytes: &[u8]) -> Option<u16> {
+    let id = u16::from_be_bytes([*bytes.get(CLASS)?, *bytes.get(ID)?]);
+    let built = |arguments: &[u8]| bytes == report(OURS, &command(id, arguments.to_vec()));
+    let args = bytes.get(ARGS..)?.first_chunk::<10>()?;
     let &[profile, position, layer, ref block @ ..] = args;
-    let fits = match command {
+    let fits = match id {
+        // The form of the V3 Pro; the other mice are asked as for the settings.
+        PROFILE => built(&[0, 0]),
         GET => {
             (stored(profile) || profile == LIVE)
                 && BOTH.contains(&layer)
                 && MICE.iter().any(|m| m.has(position))
                 && *block == [0; 7]
+                && built(args)
         }
         SET => {
             stored(profile)
                 && layer == NORMAL
                 && MICE.iter().any(|m| m.can_change(position))
                 && can_write(*block)
+                && built(args)
         }
         _ => false,
     };
-    fits && bytes == report(OURS, command, args)
+    fits.then_some(id)
 }
 
 /// Whether some button does the left click.
@@ -434,7 +440,7 @@ impl Buttons {
     }
 
     /// The command of this step and its arguments.
-    fn command(&self) -> Option<(u16, Vec<u8>)> {
+    fn asking(&self) -> Option<(u16, Vec<u8>)> {
         let ask = |profile: u8, (layer, position): (u8, u8)| {
             (GET, vec![profile, position, layer, 0, 0, 0, 0, 0, 0, 0])
         };
@@ -630,7 +636,7 @@ impl Buttons {
     }
 
     fn reply(&self, answer: &[u8]) -> Reply {
-        let Some((command, asked)) = self.command() else {
+        let Some((command, asked)) = self.asking() else {
             return Reply::NotYet;
         };
         let at = |i: usize| answer.get(i).copied();
@@ -665,7 +671,7 @@ impl Buttons {
 
 impl KeyDialog for Buttons {
     fn next(&mut self) -> Option<Exchange> {
-        let (command, args) = self.command()?;
+        let (id, args) = self.asking()?;
         if self.sent {
             return Some(Exchange {
                 frame: None,
@@ -673,12 +679,12 @@ impl KeyDialog for Buttons {
                 read: true,
             });
         }
-        let bytes = report(self.model.variant, command, &args);
+        let bytes = report(self.model.variant, &command(id, args));
         let Ok(frame) = Frame::new(Family::Razer, bytes) else {
             self.end(self.broken_off(ReadError::FeatureNotOnModel));
             return None;
         };
-        let write = command == SET;
+        let write = id == SET;
         self.wrote |= write;
         self.sent = true;
         self.questions = self.questions.saturating_add(1);
