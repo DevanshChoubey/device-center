@@ -2,13 +2,14 @@
 //!
 //! Layout, facts only (`docs/input-id-audit.md`): status, transaction id, packets left (2), protocol, length of
 //! the arguments, class, id, 80 arguments, checksum (bytes 2 to 87, exclusive or), 0. An id with its top bit
-//! clear changes the device; those are never sent.
+//! clear changes the device: of those only the ones in [`SENT`] are sent, each by the module that builds it.
 
 use std::time::Duration;
 
 use super::guard::{Frame, NeverSent, Proof, Purpose, Sent};
 use super::{Conversation, Exchange, Family, Found, Model, Presence};
 
+pub mod buttons;
 pub mod keyboards;
 pub mod mice;
 
@@ -53,6 +54,23 @@ macro_rules! opensnek {
     };
 }
 
+macro_rules! profiler {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/freddirty/basilisk-profiler/blob/3257c3ef68a580d80436da17bde7eb6b2c59ea0d/",
+            $at
+        )
+    };
+}
+macro_rules! phase3 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/bhattyash32/razer-basilisk-v3-pro/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/PHASE3.md",
+            $at
+        )
+    };
+}
+
 /// Every command we send.
 pub static SENT: &[Sent] = &[
     Sent {
@@ -85,6 +103,53 @@ pub static SENT: &[Sent] = &[
             },
         ],
     },
+    Sent {
+        command: buttons::PROFILE,
+        name: "stored profile in use",
+        purpose: Purpose::Ask,
+        proofs: [
+            Proof {
+                url: opensnek!("USB_PROTOCOL.md#L630-L641"),
+                real: true,
+            },
+            Proof {
+                url: profiler!("docs/basilisk-v3-pro-protocol.md#L131-L132"),
+                real: true,
+            },
+        ],
+    },
+    Sent {
+        command: buttons::GET,
+        name: "what a button does",
+        purpose: Purpose::Ask,
+        proofs: [
+            Proof {
+                url: opensnek!("USB_PROTOCOL.md#L195-L208"),
+                real: true,
+            },
+            Proof {
+                url: phase3!("#L42-L68"),
+                real: true,
+            },
+        ],
+    },
+    Sent {
+        command: buttons::SET,
+        name: "set what a button does",
+        purpose: Purpose::Change {
+            read_back: buttons::GET,
+        },
+        proofs: [
+            Proof {
+                url: phase3!("#L81-L95"),
+                real: true,
+            },
+            Proof {
+                url: profiler!("data/session2/session2_cmds.txt#L106-L191"),
+                real: true,
+            },
+        ],
+    },
 ];
 
 /// Commands next to ours that must never be sent.
@@ -104,6 +169,26 @@ pub static NEVER_SENT: &[NeverSent] = &[
         name: "idle time",
         why: "changes the device",
     },
+    NeverSent {
+        command: 0x0502,
+        name: "create a profile",
+        why: "overwrites a stored profile",
+    },
+    NeverSent {
+        command: 0x0503,
+        name: "delete a profile",
+        why: "deletes a stored profile",
+    },
+    NeverSent {
+        command: 0x0508,
+        name: "profile name",
+        why: "a write that was not complete damaged a profile",
+    },
+    NeverSent {
+        command: 0x060A,
+        name: "erase the macros",
+        why: "erases everything stored for macros",
+    },
 ];
 
 fn checksum(report: &[u8]) -> u8 {
@@ -116,20 +201,31 @@ fn checksum(report: &[u8]) -> u8 {
 
 /// The report that asks `command`.
 fn question(transaction: u8, command: u16) -> Vec<u8> {
+    report(transaction, command, &[0, 0])
+}
+
+/// The report of `command` with these arguments, of which there are at most 80.
+fn report(transaction: u8, command: u16, args: &[u8]) -> Vec<u8> {
     let [class, id] = command.to_be_bytes();
-    let mut report = vec![0, transaction, 0, 0, 0, 2, class, id];
+    let length = u8::try_from(args.len()).unwrap_or(u8::MAX);
+    let mut report = vec![0, transaction, 0, 0, 0, length, class, id];
+    report.extend(args);
     report.resize(CHECKSUM, 0);
     report.push(checksum(&report));
     report.push(0);
     report
 }
 
-/// The command of `bytes`, when it is exactly a question we build.
+/// The command of `bytes`, when it is exactly a report we build.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let command = u16::from_be_bytes([*bytes.get(CLASS)?, *bytes.get(ID)?]);
     let transaction = *bytes.get(TRANSACTION)?;
-    (transaction != 0 && bytes == question(transaction, command)).then_some(command)
+    let ours = match command {
+        buttons::GET | buttons::SET => buttons::is_ours(command, bytes),
+        _ => transaction != 0 && bytes == question(transaction, command),
+    };
+    ours.then_some(command)
 }
 
 /// What an answer says.

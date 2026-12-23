@@ -1,5 +1,5 @@
 //! Mice and keyboards on USB, by their cable or their own receiver: which ones are known, and what they are
-//! asked. What changes a device is in [`settings`].
+//! asked. What changes a device is in [`settings`] and [`keys`].
 //!
 //! Every family is asked the same way: a report goes out, the device takes a moment, and its answer is read
 //! ([`Channel`]). A [`Conversation`] says what to send next and reads the answers; it
@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 pub mod guard;
+pub mod keys;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;

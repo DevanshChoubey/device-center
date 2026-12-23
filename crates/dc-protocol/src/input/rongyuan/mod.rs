@@ -5,6 +5,8 @@
 //! (slot 1). The model id of the keyboard is asked through the receiver: `F6` picks the keyboard as the one
 //! the next command goes to, `8F` asks, `F7` says when the answer is there, `FC` fetches it.
 //!
+//! What its keys do is asked only of a keyboard itself, on its cable ([`keymap`]).
+//!
 //! None of the sources has a battery command for a keyboard on its cable, so no cable id is listed.
 //! Layout and sources: `docs/input-id-audit.md`.
 
@@ -13,6 +15,8 @@ use std::time::Duration;
 use super::guard::{Frame, Proof, Purpose, Sent};
 use super::{Conversation, Exchange, Family, Found, Kind, Model, Presence};
 
+pub mod keymap;
+pub mod magnetic;
 mod models;
 mod names;
 mod never;
@@ -65,6 +69,15 @@ macro_rules! wdbm {
     };
 }
 
+macro_rules! openfun60 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/",
+            $at
+        )
+    };
+}
+
 const fn sent(command: u8, name: &'static str, real: &'static str, second: &'static str) -> Sent {
     Sent {
         command: command as u16,
@@ -109,12 +122,39 @@ pub static SENT: &[Sent] = &[
         sharkfin!("docs/PROTOCOL.md#L86-L95"),
         monsgeek!("docs/PROTOCOL.md#L205-L209"),
     ),
+    sent(
+        keymap::PROFILE,
+        "profile in use",
+        openfun60!("docs/PROTOCOL.md?plain=1#L27"),
+        sharkfin!("docs/PROTOCOL.md?plain=1#L414-L425"),
+    ),
+    sent(
+        keymap::KEYS,
+        "what the keys do",
+        openfun60!("docs/PROTOCOL.md?plain=1#L35"),
+        sharkfin!("docs/PROTOCOL.md?plain=1#L213-L219"),
+    ),
+    sent(
+        magnetic::TABLE,
+        "how the magnetic keys react",
+        openfun60!("docs/PROTOCOL.md?plain=1#L70-L80"),
+        sharkfin!("docs/PROTOCOL.md?plain=1#L648"),
+    ),
 ];
 
 /// The report of `command` with its one argument.
 fn packet(command: u8, argument: u8) -> Vec<u8> {
-    let check = 0xFF_u8.wrapping_sub(command.wrapping_add(argument));
-    let mut report = vec![command, argument, 0, 0, 0, 0, 0, check];
+    packet_with(command, [argument, 0, 0, 0])
+}
+
+/// The report of `command` with up to four arguments.
+fn packet_with(command: u8, arguments: [u8; 4]) -> Vec<u8> {
+    let sum = arguments
+        .iter()
+        .fold(command, |sum, a| sum.wrapping_add(*a));
+    let mut report = vec![command];
+    report.extend(arguments);
+    report.extend([0, 0, 0xFF_u8.wrapping_sub(sum)]);
     report.resize(REPORT, 0);
     report
 }
@@ -126,6 +166,10 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let argument = match command {
         SELECT => KEYBOARD,
         STATUS | INFO | FETCH => 0,
+        keymap::PROFILE => keymap::MARK,
+        keymap::KEYS | magnetic::TABLE => {
+            return keymap::is_ours(bytes).then_some(u16::from(command));
+        }
         _ => return None,
     };
     (bytes == packet(command, argument)).then_some(u16::from(command))

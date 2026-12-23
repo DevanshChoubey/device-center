@@ -16,6 +16,8 @@ dc-core.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+# A backup of keys goes to a file and back.
+serde_json = "1"
 
 [lints]
 workspace = true
