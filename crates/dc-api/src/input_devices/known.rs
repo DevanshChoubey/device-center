@@ -28,6 +28,22 @@ pub(crate) fn kind_of(kind: input::Kind) -> Kind {
     }
 }
 
+/// The name of a model, with its maker.
+fn full_name(model: &input::Model) -> String {
+    format!("{} {}", model.maker, model.name)
+}
+
+/// The colour of the light under `device` while it uses the stored profile `number`, counted from 1. `None` when it is
+/// not known for this model.
+#[must_use]
+pub fn profile_light(device: &InputSnapshot, number: u8) -> Option<&'static str> {
+    let name = device.peripheral.name.as_deref()?;
+    // The models of one name differ only in how they are plugged in.
+    let model = input::models()
+        .find(|m| kind_of(m.kind) == device.peripheral.kind && full_name(m) == name)?;
+    input::razer::profile_light(model, number)
+}
+
 impl Known {
     /// The snapshot of `slot`, made on first use.
     pub(super) fn slot(
@@ -44,9 +60,12 @@ impl Known {
                 plugged: plugged_id(key, &interface.identity),
                 peripheral: Peripheral {
                     id: peripheral_id(key, Source::InputDevice, &identity),
-                    name: Some(interface.name.clone().unwrap_or_else(|| {
-                        format!("{} {}", interface.model.maker, interface.model.name)
-                    })),
+                    name: Some(
+                        interface
+                            .name
+                            .clone()
+                            .unwrap_or_else(|| full_name(interface.model)),
+                    ),
                     kind: kind_of(kind),
                     source: Source::InputDevice,
                     link: LinkState::NotConnected { last_seen: None },
