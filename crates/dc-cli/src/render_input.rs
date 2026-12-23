@@ -3,9 +3,9 @@
 use std::fmt::Write as _;
 
 use dc_api::input_devices::{
-    Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyMap,
-    KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, SleepTimer, effect_word,
-    key_action_word, wheel_word, zone_word,
+    DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
+    KeyMap, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth, SleepTimer,
+    effect_word, key_action_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -261,10 +261,30 @@ fn does(offer: &KeyOffer, map: &KeyMap) -> String {
     )
 }
 
+fn mm(PressDepth(depth): PressDepth) -> String {
+    let whole = depth.checked_div(100).unwrap_or(0);
+    let rest = depth.checked_rem(100).unwrap_or(0);
+    format!("{whole}.{rest:02}")
+}
+
+/// The depths a device takes.
+pub(crate) fn depth_limits(limits: DepthLimits) -> String {
+    format!("{} to {} mm", mm(limits.min), mm(limits.max))
+}
+
+/// What a key does now, and how far it is pressed.
+fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
+    let depth = keys.depths.iter().find(|d| d.position == offer.position);
+    let at = depth.map_or_else(String::new, |d| format!(", at {} mm", mm(d.press)));
+    does(offer, map) + &at
+}
+
 /// The lines about the keys: how current they are, then one for each.
 pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     let copy = if keys.has_backup {
         "there is a copy to put back"
+    } else if !keys.older.is_empty() {
+        "there is an older copy; choose first"
     } else {
         "never changed from here"
     };
@@ -272,18 +292,32 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         "Keys",
         &render::reading(&keys.map, |_| copy.to_owned()),
     )];
+    for older in &keys.older {
+        let made = older.made.map_or_else(
+            || "of a day not known".to_owned(),
+            |t| format!("of {}", render::day_time(t)),
+        );
+        let names: Vec<&str> = keys
+            .offers
+            .iter()
+            .filter(|o| older.differing.contains(&o.position))
+            .map(|o| o.name.as_str())
+            .collect();
+        let text = format!(
+            "{}, {made}; different now: {}",
+            older.id.short(),
+            names.join(", ")
+        );
+        lines.push(render::value_line("Older copy", &text));
+    }
+    if let Some(limits) = keys.limits {
+        lines.push(render::value_line("Depth", &depth_limits(limits)));
+    }
     let Some(map) = keys.map.value() else {
         return lines;
     };
     for offer in &keys.offers {
-        let mut text = does(offer, map);
-        if let Some(depth) = keys.depths.iter().find(|d| d.position == offer.position) {
-            let (whole, rest) = (
-                depth.press.0.checked_div(100).unwrap_or(0),
-                depth.press.0.checked_rem(100).unwrap_or(0),
-            );
-            let _ = write!(text, ", at {whole}.{rest:02} mm");
-        }
+        let mut text = now(keys, offer, map);
         if let Some(why) = &offer.read_only {
             let _ = write!(text, "  (read only: {why})");
         }
@@ -313,7 +347,7 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
             let now = keys
                 .map
                 .value()
-                .map_or_else(|| "—".to_owned(), |m| does(o, m));
+                .map_or_else(|| "—".to_owned(), |m| now(keys, o, m));
             format!("{} does {now}", o.name)
         })
         .collect();

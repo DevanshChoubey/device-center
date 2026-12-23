@@ -5,16 +5,16 @@ use std::sync::Arc;
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, InputDevices, InputField, InputKeys, InputSetting, InputSettings, InputSnapshot,
-    InputState, KeyChange, KeyPosition, Light, NO_ACCESS_SETTINGS, Offer, field_word, timer_word,
-    zone_word,
+    self, DepthChange, InputDevices, InputField, InputSetting, InputSettings, InputSnapshot,
+    InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, field_word, timer_word, zone_word,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading};
 
 use crate::args::Cli;
 use crate::args_input::InputChange;
-use crate::render_input::{allowed, key_lines, keys_not_confirmed, line, setting_line};
+use crate::input_keys::{self, Asked, KeysCommand};
+use crate::render_input::{allowed, line, setting_line};
 use crate::select::MIN_PREFIX;
 use crate::{Failure, NOT_CONFIRMED, USAGE, app, say};
 
@@ -36,7 +36,8 @@ pub(crate) enum InputCommand {
         #[command(subcommand)]
         change: Option<InputChange>,
     },
-    /// What each key or button of one device does, in the profile it uses. With `restore`, puts them all back.
+    /// What each key or button of one device does, in the profile it uses. With `restore`, puts them all
+    /// back; with `use-copy`, says which older copy counts.
     Keys {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
@@ -54,21 +55,20 @@ pub(crate) enum InputCommand {
         /// `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`; `volume-up`, `volume-down`, `mute`,
         /// `play-pause`, `next-track`, `previous-track`, `stop`; or a key as on a US keyboard, with what is held
         /// with it: `a`, `f5`, `enter`, `arrow-up`, `keypad-1`, `ctrl+shift+c`, `right-alt`.
-        #[arg(value_parser = key_change_of)]
+        #[arg(value_parser = input_keys::action_of)]
         action: KeyChange,
     },
-}
-
-/// What to do with all keys of a device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
-pub(crate) enum KeysCommand {
-    /// Put every key of the profile in use back as it was before the first change.
-    Restore,
-}
-
-fn key_change_of(text: &str) -> Result<KeyChange, String> {
-    input_devices::key_change(text)
-        .ok_or_else(|| "not something a key can do; see `dcx input key --help`".to_owned())
+    /// Change how far a magnetic key is pressed when it counts as pressed; waits for the device to confirm it. The
+    /// copy kept before the first change is the same as for `key`.
+    Depth {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        /// Millimetres, such as 1.5, or `original`. `dcx input keys <device>` shows the limits.
+        #[arg(value_parser = input_keys::depth_of)]
+        depth: DepthChange,
+    },
 }
 
 /// Runs the command.
@@ -80,15 +80,17 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
     match command {
         InputCommand::List => list(&devices, cli.json),
         InputCommand::Status { device } => status(&devices, device, cli.json),
-        InputCommand::Keys { device, command } => match command {
-            None => keys(&devices, device, cli.json),
-            Some(KeysCommand::Restore) => change_keys(&devices, device, None, cli.json),
-        },
+        InputCommand::Keys { device, command } => {
+            input_keys::keys(&devices, device, command.as_ref(), cli.json)
+        }
         InputCommand::Key {
             device,
             key,
             action,
-        } => change_keys(&devices, device, Some((key.as_str(), *action)), cli.json),
+        } => input_keys::change(&devices, device, key, Asked::Does(*action), cli.json),
+        InputCommand::Depth { device, key, depth } => {
+            input_keys::change(&devices, device, key, Asked::Depth(*depth), cli.json)
+        }
         InputCommand::Set { device, change } => set(&devices, device, change.as_ref(), cli.json),
     }
 }
@@ -132,7 +134,7 @@ fn list(devices: &InputDevices, json: bool) -> Result<u8, Failure> {
 }
 
 /// The one device `query` names.
-fn find(devices: &InputDevices, query: &str) -> Result<InputSnapshot, Failure> {
+pub(crate) fn find(devices: &InputDevices, query: &str) -> Result<InputSnapshot, Failure> {
     let prefix = (query.len() >= MIN_PREFIX && query.bytes().all(|b| b.is_ascii_hexdigit()))
         .then(|| query.to_ascii_lowercase());
     let mut found: Vec<InputSnapshot> = shown(devices)
@@ -164,7 +166,7 @@ fn find(devices: &InputDevices, query: &str) -> Result<InputSnapshot, Failure> {
 }
 
 /// `device` as it is now.
-fn now(devices: &InputDevices, device: InputSnapshot) -> InputSnapshot {
+pub(crate) fn now(devices: &InputDevices, device: InputSnapshot) -> InputSnapshot {
     let same = |s: &InputSnapshot| s.peripheral.id == device.peripheral.id;
     devices.snapshots().into_iter().find(same).unwrap_or(device)
 }
@@ -260,93 +262,6 @@ fn set(
     }
 }
 
-fn keys(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> {
-    let device = find(devices, query)?;
-    let read = devices.read_keys(device.peripheral.id).wait();
-    let device = now(devices, device);
-    if json {
-        say(&input_devices::json_device(&device))?;
-    } else {
-        say(&line(&device))?;
-        for text in device.keys.iter().flat_map(key_lines) {
-            say(&text)?;
-        }
-    }
-    read.map_err(|e| failed(&e))?;
-    Ok(0)
-}
-
-/// The key `query` names, of a device that has these.
-fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failure> {
-    let plain = |text: &str| text.trim().to_lowercase().replace(' ', "-");
-    let number = query.strip_prefix('#').and_then(|n| n.parse().ok());
-    let mut found = has.offers.iter().filter(|o| match number {
-        Some(number) => o.position == KeyPosition(number),
-        None => plain(&o.name) == plain(query),
-    });
-    match (found.next(), found.next()) {
-        (Some(one), None) => Ok(one.position),
-        (Some(one), Some(other)) => Err(Failure::new(
-            USAGE,
-            format!(
-                "\"{query}\" is the name of several keys. Give the number: \"#{}\" or \"#{}\".",
-                one.position.0, other.position.0
-            ),
-        )),
-        (None, _) => {
-            let names: Vec<&str> = has.offers.iter().map(|o| o.name.as_str()).collect();
-            Err(Failure::new(
-                USAGE,
-                format!(
-                    "This device has no key \"{query}\". It has: {}.",
-                    names.join("; ")
-                ),
-            ))
-        }
-    }
-}
-
-/// Changes one key, or puts all of them back (`None`).
-fn change_keys(
-    devices: &InputDevices,
-    query: &str,
-    one: Option<(&str, KeyChange)>,
-    json: bool,
-) -> Result<u8, Failure> {
-    let device = find(devices, query)?;
-    let id = device.peripheral.id;
-    let change = match one {
-        None => devices.restore_keys(id),
-        Some((key, action)) => {
-            devices.read_keys(id).wait().map_err(|e| failed(&e))?;
-            let read = now(devices, device.clone());
-            let has = read
-                .keys
-                .ok_or_else(|| Failure::new(1, "The device is not there any more."))?;
-            devices.set_key(id, key_of(&has, key)?, action)
-        }
-    };
-    let outcome = change.wait().map_err(|e| failed(&e))?;
-    let device = now(devices, device);
-    if json {
-        say(&input_devices::json_outcome(&device, outcome))?;
-    }
-    match outcome {
-        WriteOutcome::Confirmed => {
-            if !json {
-                say("Confirmed")?;
-            }
-            Ok(0)
-        }
-        WriteOutcome::NotConfirmed => {
-            if !json {
-                say(&keys_not_confirmed(&device))?;
-            }
-            Ok(NOT_CONFIRMED)
-        }
-    }
-}
-
 fn not_confirmed(device: &InputSnapshot, field: InputField) -> String {
     let settings = device.settings.as_ref();
     let offer = settings.and_then(|s| s.offers.iter().find(|o| o.field == field));
@@ -410,7 +325,7 @@ pub(crate) fn light_of(setting: &InputSetting) -> Option<Light> {
     }
 }
 
-fn failed(error: &ApiError) -> Failure {
+pub(crate) fn failed(error: &ApiError) -> Failure {
     let text = match error {
         // The common sentence is about connecting over Bluetooth.
         ApiError::NotConnected => "the device is asleep, switched off or unplugged".to_owned(),
