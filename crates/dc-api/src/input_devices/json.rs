@@ -189,7 +189,7 @@ fn keys(k: &InputKeys) -> Value {
             .older
             .iter()
             .map(|o| {
-                let differing: Vec<u8> = o.differing.iter().map(|p| p.0).collect();
+                let differing: Vec<u16> = o.differing.iter().map(|p| p.0).collect();
                 let mut one = json!({ "id": o.id.to_string(), "differing": differing });
                 if let (Some(made), Some(one)) = (o.made, one.as_object_mut()) {
                     one.insert("made_ms".to_owned(), json!(made.as_millis()));
@@ -217,8 +217,13 @@ fn keys(k: &InputKeys) -> Value {
             all.insert("change".to_owned(), json!({ "state": "pending" }));
         }
         Some(KeyWrite::NotConfirmed { differing, .. }) => {
-            let differing: Vec<u8> = differing.iter().map(|p| p.0).collect();
+            let differing: Vec<u16> = differing.iter().map(|p| p.0).collect();
             let change = json!({ "state": "not-confirmed", "differing": differing });
+            all.insert("change".to_owned(), change);
+        }
+        Some(KeyWrite::OtherChanged { changed, .. }) => {
+            let changed: Vec<u16> = changed.iter().map(|p| p.0).collect();
+            let change = json!({ "state": "other-changed", "changed": changed });
             all.insert("change".to_owned(), change);
         }
     }

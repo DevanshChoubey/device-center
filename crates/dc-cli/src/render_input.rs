@@ -352,11 +352,15 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
 
 /// After a change of the keys the device did not confirm.
 pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
-    let start = "Not confirmed by the device.";
+    let mut start = "Not confirmed by the device.";
     let keys = s.keys.as_ref();
     let differing = keys.and_then(|k| match &k.change {
         Some(KeyWrite::NotConfirmed { differing, .. }) if !differing.is_empty() => {
             Some((k, differing))
+        }
+        Some(KeyWrite::OtherChanged { changed, .. }) => {
+            start = "Another key was changed than the one that was asked for, and nothing more was sent.";
+            Some((k, changed))
         }
         Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
     });

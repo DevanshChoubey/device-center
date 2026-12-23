@@ -17,17 +17,19 @@ use std::time::{Duration, Instant};
 
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
-    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyChange, KeyPosition,
-    KeyRequest, KeyWrite,
+    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
+    KeyWrite,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 
-use crate::view::input::{Ask, KeyAsk, Shown, put_back_words};
+use crate::view::input::{Ask, KeyAsks, Shown, put_back};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
 const READ_AGAIN: Duration = Duration::from_mins(1);
+/// How long the keys are read before the page says so.
+const A_MOMENT: Duration = Duration::from_millis(200);
 
 /// The answer to a request, once there is one. It is asked every frame and never waits.
 pub type Answer<T> = Box<dyn Fn() -> Option<Result<T, ApiError>> + Send>;
@@ -49,6 +51,8 @@ pub trait InputService: Send {
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome>;
     /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
     fn follow(&self, _id: Option<DeviceId>) {}
+    /// Says which copy of what its keys did is the original. Nothing is sent to the device.
+    fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()>;
 }
 
 /// The two services of dc-api together.
@@ -115,6 +119,10 @@ impl InputService for Services {
     fn follow(&self, id: Option<DeviceId>) {
         self.devices.follow(id);
     }
+
+    fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
+        InputService::choose_copy(&self.devices, id, choice)
+    }
 }
 
 impl InputService for InputDevices {
@@ -153,6 +161,11 @@ impl InputService for InputDevices {
     fn follow(&self, id: Option<DeviceId>) {
         InputDevices::follow(self, id);
     }
+
+    fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
+        let ticket = self.choose_key_copy(id, choice);
+        Box::new(move || ticket.poll())
+    }
 }
 
 /// What a page shows, and so what is read for it.
@@ -185,6 +198,8 @@ impl Reads {
 enum Change {
     Setting(InputSetting),
     Keys(KeyRequest),
+    /// Which copy is the original: kept here, not on the device.
+    Copy(KeyCopyChoice),
 }
 
 /// The device whose page is open, and the readings for it.
@@ -340,25 +355,46 @@ impl InputHub {
         self.keys_read.get(&id)
     }
 
+    /// Whether what its keys do is being read for the first time, and has been for a moment. A device whose keys are
+    /// not known says so at once: a row for it would come and go, and move what the person is about to click.
+    #[must_use]
+    pub fn reads_keys(&self, id: DeviceId) -> bool {
+        let open = self.open.as_ref().filter(|o| o.id == id);
+        let reads = open.map(|o| &o.keys).filter(|k| k.waits.is_some());
+        let long = reads
+            .and_then(|k| k.asked)
+            .is_some_and(|at| at.elapsed() >= A_MOMENT);
+        long && !self.keys_read.contains_key(&id)
+    }
+
     /// Which setting was last asked for here.
     #[must_use]
     pub fn ask(&self, id: DeviceId) -> Ask<'_> {
         match (self.asked.get(&id), self.ended.get(&id)) {
             (Some((Change::Setting(setting), _)), _) => Ask::Waiting(setting),
-            (Some((Change::Keys(_), _)), _) => Ask::Busy,
+            (Some((Change::Keys(_) | Change::Copy(_), _)), _) => Ask::Busy,
             (None, Some((Change::Setting(setting), answer))) => Ask::Ended(setting, answer),
-            (None, Some((Change::Keys(_), _)) | None) => Ask::Nothing,
+            (None, Some((Change::Keys(_) | Change::Copy(_), _)) | None) => Ask::Nothing,
         }
     }
 
     /// What was last asked of its keys here.
     #[must_use]
-    pub fn ask_keys(&self, id: DeviceId) -> KeyAsk<'_> {
-        match (self.asked.get(&id), self.ended.get(&id)) {
-            (Some((Change::Keys(requested), _)), _) => Ask::Waiting(requested),
-            (Some((Change::Setting(_), _)), _) => Ask::Busy,
-            (None, Some((Change::Keys(requested), answer))) => Ask::Ended(requested, answer),
-            (None, Some((Change::Setting(_), _)) | None) => Ask::Nothing,
+    pub fn ask_keys(&self, id: DeviceId) -> KeyAsks<'_> {
+        let (asked, ended) = (self.asked.get(&id), self.ended.get(&id));
+        KeyAsks {
+            change: match (asked, ended) {
+                (Some((Change::Keys(requested), _)), _) => Ask::Waiting(requested),
+                (Some((Change::Setting(_) | Change::Copy(_), _)), _) => Ask::Busy,
+                (None, Some((Change::Keys(requested), answer))) => Ask::Ended(requested, answer),
+                (None, Some((Change::Setting(_) | Change::Copy(_), _)) | None) => Ask::Nothing,
+            },
+            copy: match (asked, ended) {
+                (Some((Change::Copy(choice), _)), _) => Ask::Waiting(choice),
+                (Some((Change::Setting(_) | Change::Keys(_), _)), _) => Ask::Busy,
+                (None, Some((Change::Copy(choice), answer))) => Ask::Ended(choice, answer),
+                (None, Some((Change::Setting(_) | Change::Keys(_), _)) | None) => Ask::Nothing,
+            },
         }
     }
 
@@ -367,9 +403,18 @@ impl InputHub {
         self.send(id, Change::Setting(setting));
     }
 
-    /// Asks for a change of one key, at once: its original can be put back at any time.
-    pub(crate) fn request_key(&mut self, id: DeviceId, position: KeyPosition, change: KeyChange) {
-        self.send(id, Change::Keys(KeyRequest::One(position, change)));
+    /// Asks for a change of one key, at once: its original can be put back at any time. For all of them the dialog
+    /// asks first.
+    pub(crate) fn request_keys(&mut self, id: DeviceId, requested: KeyRequest) {
+        match requested {
+            KeyRequest::One(..) | KeyRequest::Depth(..) => self.send(id, Change::Keys(requested)),
+            KeyRequest::PutAllBack => self.putting_back = Some(id),
+        }
+    }
+
+    /// Says which copy is the original.
+    pub(crate) fn choose_copy(&mut self, id: DeviceId, choice: KeyCopyChoice) {
+        self.send(id, Change::Copy(choice));
     }
 
     fn send(&mut self, id: DeviceId, change: Change) {
@@ -382,6 +427,10 @@ impl InputHub {
                 let answer = match &change {
                     Change::Setting(setting) => service.set(id, setting.clone()),
                     Change::Keys(requested) => service.set_keys(id, *requested),
+                    Change::Copy(choice) => {
+                        let kept = service.choose_copy(id, *choice);
+                        Box::new(move || kept().map(|end| end.map(|()| WriteOutcome::Confirmed)))
+                    }
                 };
                 self.asked.insert(id, (change, answer));
             }
@@ -391,16 +440,11 @@ impl InputHub {
         }
     }
 
-    /// Opens the dialog that asks before every key is put back. Nothing is sent before it is confirmed.
-    pub(crate) fn ask_to_put_back(&mut self, id: DeviceId) {
-        self.putting_back = Some(id);
-    }
-
     /// The device of the open dialog, as it is now. `None` when it is gone or off, or nothing is to be put back.
     #[must_use]
     pub fn put_back_dialog(&self) -> Option<&Shown> {
         let device = self.get(self.putting_back?)?;
-        let can = device.state == InputState::On && put_back_words(device).is_some();
+        let can = device.state == InputState::On && put_back(device).is_some();
         (can && !self.asked.contains_key(&device.peripheral.id)).then_some(device)
     }
 
@@ -460,8 +504,13 @@ impl InputHub {
             return None;
         }
         // One at a time: a conversation about keys can take some seconds.
-        if open.settings.waits.is_some() || open.keys.waits.is_some() {
+        if open.settings.waits.is_some() {
             return None;
+        }
+        if open.keys.waits.is_some() {
+            // Draw again when the page is to say that they are being read.
+            let gone = open.keys.asked.map(|at| now.saturating_duration_since(at));
+            return gone.and_then(|gone| A_MOMENT.checked_sub(gone));
         }
         let on_keys = part == Some(Part::Keys);
         let (settings, keys) = (open.settings.left(now), open.keys.left(now));
@@ -472,7 +521,7 @@ impl InputHub {
         } else if keys.is_none() && (on_keys || open.keys.asked.is_none()) {
             open.keys.asked = Some(now);
             open.keys.waits = Some(service.read_keys(id));
-            None
+            Some(A_MOMENT)
         } else if on_keys {
             keys
         } else {
@@ -518,7 +567,7 @@ impl InputHub {
         for (id, answer) in answered {
             if let Some((change, _)) = self.asked.remove(&id) {
                 // What the keys do now is not known then: they are read again.
-                if matches!(change, Change::Keys(_))
+                if matches!(change, Change::Keys(_) | Change::Copy(_))
                     && answer != Ok(WriteOutcome::Confirmed)
                     && let Some(open) = self.open.as_mut().filter(|o| o.id == id)
                 {
@@ -534,6 +583,11 @@ impl InputHub {
             ] {
                 if let Some(answer) = reads.waits.as_ref().and_then(|answer| answer()) {
                     reads.waits = None;
+                    if answer == Err(ApiError::WritePending) {
+                        // A change went first. It is asked again after that.
+                        reads.asked = None;
+                        continue;
+                    }
                     changed |= ends.insert(open.id, answer.clone()) != Some(answer);
                 }
             }

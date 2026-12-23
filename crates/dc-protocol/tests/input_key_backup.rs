@@ -52,3 +52,72 @@ fn a_file_that_is_not_a_whole_map_is_refused() {
         assert!(from_value::<KeyBackup>(bad).is_err());
     }
 }
+
+#[test]
+fn a_file_from_before_positions_had_16_bits_still_loads() {
+    // As a5ef97c7 wrote it, when a position was one byte: the second button of a Basilisk V3 Pro does nothing.
+    // Synthetic.
+    let keys: Vec<String> = [0, 1]
+        .iter()
+        .flat_map(|layer| {
+            PLACES.map(|position| {
+                let does = if position == 2 {
+                    "[0,0,0,0,0,0,0]"
+                } else {
+                    "[1,1,1,0,0,0,0]"
+                };
+                format!(r#"{{"layer":{layer},"position":{position},"block":{does}}}"#)
+            })
+        })
+        .collect();
+    let text = format!(
+        r#"{{"layout":"BasiliskV3Pro","profile":1,"keys":[{}],"written":[1797900030000]}}"#,
+        keys.join(",")
+    );
+    let backup: KeyBackup = serde_json::from_str(&text).unwrap();
+    assert_eq!(backup.profile(), 1);
+    assert_eq!(
+        (backup.keys()[1].position, backup.keys()[1].block),
+        (2, [0; 7])
+    );
+    // And it is written the same way again.
+    assert_eq!(serde_json::to_string(&backup).unwrap(), text);
+}
+
+/// A DOIO KB03-01 with two layers of one row and five columns.
+fn via_file() -> Value {
+    let key = |i: u8| json!({ "layer": i / 5, "position": i % 5, "block": [0, i, 0, 0, 0, 0, 0] });
+    let layout = json!({
+        "vendor": 0xD010, "product": 0x0301, "version": 12, "layers": 2, "rows": 1, "cols": 5,
+    });
+    json!({
+        "layout": { "Via": layout },
+        "profile": 0,
+        "keys": (0..10).map(key).collect::<Vec<_>>(),
+        "written": [],
+    })
+}
+
+#[test]
+fn the_map_of_a_via_keyboard_is_kept_whole_or_refused() {
+    let backup: KeyBackup = from_value(via_file()).unwrap();
+    assert_eq!(to_value(&backup).unwrap(), via_file());
+    let changed = |change: fn(&mut Value)| {
+        let mut file = via_file();
+        change(&mut file);
+        file
+    };
+    for bad in [
+        changed(|f| f["layout"]["Via"]["cols"] = json!(4)),
+        changed(|f| f["layout"]["Via"]["rows"] = json!(0)),
+        changed(|f| f["layout"]["Via"]["layers"] = json!(3)),
+        changed(|f| f["profile"] = json!(1)),
+        changed(|f| f["keys"][3]["position"] = json!(4)),
+        changed(|f| f["keys"][3]["block"][2] = json!(1)),
+        changed(|f| {
+            f["keys"].as_array_mut().unwrap().pop();
+        }),
+    ] {
+        assert!(from_value::<KeyBackup>(bad).is_err());
+    }
+}

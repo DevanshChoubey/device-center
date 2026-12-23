@@ -106,7 +106,7 @@ impl Board {
     }
 }
 
-/// The model id of a layout; `None` for a mouse.
+/// The model id of a layout; `None` for one of another family.
 fn id_of(layout: Layout) -> Option<u32> {
     match layout {
         Layout::Keyboard(id) => Some(id),
@@ -118,7 +118,8 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::NagaV2HyperSpeed
         | Layout::ViperV3Pro
         | Layout::HuntsmanV2
-        | Layout::BlackWidowV4Pro75 => None,
+        | Layout::BlackWidowV4Pro75
+        | Layout::Via { .. } => None,
     }
 }
 
@@ -453,7 +454,7 @@ fn place(
 ) -> Result<u8, NotChanged> {
     let id = id_of(backup.layout()).filter(|id| tried(*id));
     let board = id.and_then(board).ok_or(NotChanged::Model)?;
-    let KeyPosition(position) = position;
+    let position = u8::try_from(position.0).map_err(|_| NotChanged::NoSuchKey)?;
     if position == board.fn_key {
         Err(NotChanged::ReadOnly(FN))
     } else if board.can_change(position) {
@@ -880,7 +881,7 @@ impl Keys {
             }
         }
         let offer = |(place, name): Place| KeyOffer {
-            position: KeyPosition(place),
+            position: place.into(),
             name: name.to_owned(),
             read_only: if place == board.fn_key {
                 Some(FN.to_owned())
@@ -895,7 +896,7 @@ impl Keys {
                 keys: raw
                     .iter()
                     .map(|k| KeyBinding {
-                        position: KeyPosition(k.position),
+                        position: k.position.into(),
                         action: action(k),
                     })
                     .collect(),

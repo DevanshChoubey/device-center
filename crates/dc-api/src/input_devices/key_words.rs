@@ -78,6 +78,7 @@ const fn other_word(other: OtherAction) -> &'static str {
         OtherAction::Profile => "profile",
         OtherAction::WheelMode => "wheel-mode",
         OtherAction::Layer => "layer",
+        OtherAction::LayerBelow => "layer-below",
         OtherAction::Repeat => "repeat",
         OtherAction::Macro => "macro",
         OtherAction::ByPress => "by-press",

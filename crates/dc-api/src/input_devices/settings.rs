@@ -17,7 +17,7 @@ use super::{
     InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
     NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
 };
-use crate::session::reading::{fail, observe, update};
+use crate::session::reading::{fail, observe, observe_as, update};
 use crate::{ApiError, WriteOutcome};
 
 /// How long what a device said of its settings may be used for a change. Its own buttons change them too.
@@ -88,6 +88,8 @@ pub(super) enum Fault {
 /// How a conversation went.
 struct Heard {
     settings: Settings,
+    /// How the device puts the value it was asked for and took ([`Dialog::taken_as`]).
+    taken_as: Option<InputSetting>,
     /// Something was sent, or may have been: from here on the device may have taken a change.
     sent: bool,
     error: Option<HidError>,
@@ -472,6 +474,7 @@ impl Desk<'_> {
         }
         Heard {
             settings: dialog.settings(),
+            taken_as: dialog.taken_as(),
             sent,
             error,
             stopped: self.pausing(),
@@ -603,6 +606,8 @@ impl Desk<'_> {
         }
         self.shared.publish(known);
         let heard = self.talk(&known.interface, dialog);
+        // From here on, what was asked for is what the device made of it.
+        let setting = heard.taken_as.as_ref().unwrap_or(setting);
         let mut value = heard.value(field);
         // The answer has the offer of this setting only, and it can say why nothing was written.
         let offer = heard.settings.offers.iter().find(|o| o.field == field);
@@ -645,8 +650,8 @@ impl Desk<'_> {
         })
     }
 
-    /// The change to `setting` has ended, and the device said that it has `value`, or did not say. `refused`: it
-    /// was not written, for this reason.
+    /// The change to `setting`, as the device puts it, has ended, and the device said that it has `value`, or did not
+    /// say. `refused`: it was not written, for this reason.
     fn settle(
         &self,
         known: &mut Known,
@@ -663,7 +668,8 @@ impl Desk<'_> {
         {
             if let Some(value) = value {
                 let read_at = self.clock.now();
-                observe(reading, value.clone(), Freshness::Snapshot { read_at });
+                let freshness = Freshness::Snapshot { read_at };
+                observe_as(reading, value.clone(), freshness, |_, said| said == setting);
             }
             match refused {
                 Some(_) => not_requested(reading),

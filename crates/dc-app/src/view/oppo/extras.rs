@@ -15,8 +15,8 @@ use dc_api::oppo::{CustomPreset, Feature, Host, HostState, OppoReadings};
 use dc_core::Reading;
 
 use super::{
-    Control, Ctx, EARLIER_NOTE, bass_words, drawn_model, no_value_line, stale, switch_control,
-    unconfirmed,
+    Control, Ctx, EARLIER_NOTE, bass_words, drawn_model, no_value_line, on_off_title, stale,
+    switch_control, unconfirmed,
 };
 use crate::view::device::link_is_connected;
 use crate::view::skeleton::reading_in_flight;
@@ -121,6 +121,12 @@ fn hearing(ctx: &Ctx<'_>, o: &OppoReadings, now: &Now) -> Option<Extra> {
     let r = unconfirmed::kept(ctx.model.is_unconfirmed(), &o.hearing_profile)?;
     let row = if reading_in_flight(ctx.s, r, now) {
         ExtraRow::Reading(HEARING_ROW, super::SWITCH_SKELETON)
+    } else if let (true, Some(value)) = (ctx.by_name, r.value()) {
+        ExtraRow::Control(Control::ReadOnly {
+            title: HEARING_ROW,
+            line: None,
+            value: on_off_title(*value.shown()).to_owned(),
+        })
     } else {
         let row = (Feature::HearingProfile, HEARING_ROW, Some(HEARING_SUB));
         ExtraRow::Control(switch_control(ctx, row, r))

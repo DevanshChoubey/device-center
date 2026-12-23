@@ -138,7 +138,8 @@ impl Worker {
                         done(&read)
                     }
                     Some((slot, true)) if follow.keys => {
-                        let read = desk.read_keys(known, slot, backups.as_ref());
+                        // It gives way to every order, not only to a change of this device.
+                        let read = desk.read_keys(known, slot, backups.as_ref(), None);
                         follow.keys = read.is_err();
                         done(&read)
                     }

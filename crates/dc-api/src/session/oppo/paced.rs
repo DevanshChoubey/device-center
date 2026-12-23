@@ -7,8 +7,11 @@
 //! - The init waits 300 ms, then sends the handshake, the product id and the event codes 200 ms
 //!   apart, then the subscription, then the reads 200 ms apart, without waiting for replies. A
 //!   read the command bitmap does not list is not sent (its reading is `NotReported`); with the
-//!   batch bit these reads go out in one `0x012F`. Before the bitmap arrives every command counts as
-//!   listed.
+//!   batch bit these reads go out in one `0x012F`. Before the bitmap arrives every read counts as
+//!   listed, and the batch does not: the reads then go one by one. A batch nothing of which is answered
+//!   within 2 s is followed by its reads one by one.
+//! - A product id that is not answered is asked for once more after the reads, and later by the idle
+//!   session ([`super::identity`]).
 //! - Then four reads go one at a time, 200 ms apart and never in the batch: the gesture table, the
 //!   custom equalizer list, the dual connection list (each behind [`Session::admit`]) and the
 //!   hearing profile's own switch read. The replies of the first three are the large ones, and a
@@ -53,6 +56,19 @@ const SPACING: Duration = Duration::from_millis(200);
 pub(super) const BATTERY_POLL: Duration = Duration::from_secs(300);
 /// No byte from the earbuds this long after the link opened: the link is silent.
 pub(super) const SILENT_AFTER: Duration = Duration::from_secs(8);
+
+/// How long the batch waits for any answer before its reads go out one by one. Their late answers still
+/// count. Our choice: real answers took up to 3.6 s, and a read that is answered twice does no harm.
+const BATCH_WAIT: Duration = Duration::from_secs(2);
+
+/// The batch of the init while nothing of it is answered.
+#[derive(Debug)]
+pub(super) struct Batch {
+    /// Its reads, each with its fixed sequence number when it goes alone.
+    reads: Vec<(Request, Option<u8>)>,
+    /// When they go out alone.
+    due: Instant,
+}
 
 /// The events the session subscribes to: battery, wearing, noise control.
 const EVENTS: [u8; 3] = [0x01, 0x02, 0x03];
@@ -116,13 +132,21 @@ impl Session {
     }
 
     /// Whether the bitmap lists `command`; before it arrives, or when the reply has no bitmap byte,
-    /// every command is listed (derived-private: PN-OPPO-410). For the choice of reads only: a write
-    /// gate never counts a missing bitmap as leave.
+    /// every command is listed (derived-private: PN-OPPO-410). For the choice of reads only: neither
+    /// the batch nor a write gate counts a missing bitmap as leave.
     fn allows(&self, command: u16) -> bool {
         self.caps
             .as_ref()
             .filter(|caps| caps.covers(0))
             .is_none_or(|caps| caps.allows(command))
+    }
+
+    /// Whether the bitmap says that the earbuds take the batch. A missing one, or a reply without a
+    /// bitmap byte, does not.
+    fn takes_batch(&self) -> bool {
+        self.caps
+            .as_ref()
+            .is_some_and(|caps| caps.covers(0) && caps.allows(BATCH))
     }
 
     /// Whether `request` may go out after the init: on the paced session only what the bitmap
@@ -147,35 +171,81 @@ impl Session {
         at = later(at);
         self.wait_until(at).await?;
         self.subscribe().await?;
-        at = self.send_reads(at).await?;
+        let read_for;
+        (at, read_for) = self.send_reads(at).await?;
         let unread = self.send_alone(&ALONE, at).await?;
+        self.ask_product_id_twice().await?;
         let now = Instant::now();
         self.battery_due = Some(now.checked_add(BATTERY_POLL).unwrap_or(now));
         self.settle_reads(unread).await?;
-        if self.model.is_none() && self.identity == Identity::Unknown {
+        if self.unnamed() {
             debug!("no product id reply");
             self.state.send_modify(|s| no_reply(s, Target::Everything));
+            self.ask_product_id_later();
+        } else if self.model.is_some() && self.model != read_for {
+            // The product id came after the reads of another model had gone out.
+            self.refresh_due = true;
+        }
+        Ok(())
+    }
+
+    /// The product id once more, after the reads, if it is not answered yet. The init does not wait for
+    /// this answer; it counts whenever it comes.
+    async fn ask_product_id_twice(&mut self) -> Result<(), Stop> {
+        if self.unnamed() {
+            self.wait_until(later(Instant::now())).await?;
+        }
+        if self.unnamed() {
+            self.send_read(Request::ProductId, None).await?;
+            if let Some(asked) = self.reads.last_mut() {
+                asked.settles = false;
+            }
         }
         Ok(())
     }
 
     /// Sends the reads of the init, the first one spacing after `at`: in one batch when the bitmap
-    /// lists it, else one by one. Returns when the last one went out.
-    async fn send_reads(&mut self, mut at: Instant) -> Result<Instant, Stop> {
+    /// lists it, else one by one. Without a bitmap nothing says that the earbuds take a batch, and one
+    /// they ignore would cost every reading in it. Returns when the last one went out, and the model
+    /// they are for.
+    async fn send_reads(
+        &mut self,
+        mut at: Instant,
+    ) -> Result<(Instant, Option<&'static OppoModel>), Stop> {
+        let mut due = later(at);
+        self.wait_until(due).await?;
+        self.read_by_name();
+        let model = self.paced_model();
         let reads = self.paced_reads();
-        if self.allows(BATCH) && !reads.is_empty() {
-            at = later(at);
-            self.wait_until(at).await?;
-            self.send_batch(reads.into_iter().map(|(r, _)| r).collect())
-                .await?;
+        if self.takes_batch() && !reads.is_empty() {
+            at = due;
+            self.send_batch(reads).await?;
         } else {
             for (request, seq) in reads {
-                at = later(at);
-                self.wait_until(at).await?;
+                self.wait_until(due).await?;
+                at = due;
                 self.send_read(request, seq).await?;
+                due = later(at);
             }
         }
-        Ok(at)
+        Ok((at, model))
+    }
+
+    /// Sends the reads of a batch nothing of which was answered in time one by one, with the pause of
+    /// the init before each.
+    async fn send_unanswered_batch(&mut self) -> Result<(), Stop> {
+        let now = Instant::now();
+        let Some(batch) = self.batch.take_if(|b| b.due <= now) else {
+            return Ok(());
+        };
+        debug!("no answer to the batch; reading one by one");
+        for (n, (request, seq)) in batch.reads.into_iter().enumerate() {
+            if n > 0 {
+                self.wait_until(later(Instant::now())).await?;
+            }
+            self.send_read(request, seq).await?;
+        }
+        Ok(())
     }
 
     /// Sends those of `reads` the model has and the bitmap lets out, one at a time, the first one
@@ -296,6 +366,9 @@ impl Session {
         // The product id has the init's own "no reply" at the end.
         let settles = target_of_request(&request).is_some();
         let target = target_of_request(&request).filter(|t| *t != Target::Everything);
+        if request == Request::ProductId {
+            self.note_product_ask(seq);
+        }
         self.wait_for(request.reply_command(), seq, target, false, settles);
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
     }
@@ -316,10 +389,10 @@ impl Session {
     }
 
     /// Sends `reads` in one batch; each answer counts with the batch's sequence number.
-    async fn send_batch(&mut self, reads: Vec<Request>) -> Result<(), Stop> {
+    async fn send_batch(&mut self, reads: Vec<(Request, Option<u8>)>) -> Result<(), Stop> {
         self.drain()?;
         let seq = self.counted();
-        let request = InitRequest::Batch(reads.clone());
+        let request = InitRequest::Batch(reads.iter().map(|(r, _)| *r).collect());
         let bytes = match request.encode(seq) {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -327,7 +400,7 @@ impl Session {
                 return Ok(());
             }
         };
-        for read in &reads {
+        for (read, _) in &reads {
             self.wait_for(
                 read.reply_command(),
                 seq,
@@ -336,6 +409,11 @@ impl Session {
                 true,
             );
         }
+        let now = Instant::now();
+        self.batch = Some(Batch {
+            reads,
+            due: now.checked_add(BATCH_WAIT).unwrap_or(now),
+        });
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
     }
 
@@ -373,12 +451,14 @@ impl Session {
             let Some(first) = self.reads.iter().map(|r| r.deadline).min() else {
                 break;
             };
+            let first = self.batch.as_ref().map_or(first, |b| first.min(b.due));
             let bitmap_wanted = !unread.is_empty();
             self.pump_until(first, |s| {
                 settled(s) || (bitmap_wanted && s.caps.is_some()) || s.stop_held().is_some()
             })
             .await?;
             self.send_held_stop().await?;
+            self.send_unanswered_batch().await?;
             self.expire_reads();
             if bitmap_wanted && self.caps.is_some() {
                 let late = std::mem::take(&mut unread);
@@ -386,10 +466,12 @@ impl Session {
             }
         }
         self.reads.clear();
+        self.batch = None;
         Ok(())
     }
 
-    /// The reads whose 5 s are over: what they ask about turns from "not read yet" to `NoReply`.
+    /// The reads whose 5 s are over: what they ask about turns from "not read yet" to `NoReply`, unless
+    /// the same is asked by a read that still waits (a batch that was asked again one by one).
     fn expire_reads(&mut self) {
         let now = Instant::now();
         let (late, waiting): (Vec<Outstanding>, Vec<Outstanding>) =
@@ -397,7 +479,8 @@ impl Session {
         self.reads = waiting;
         for read in late {
             debug!(command = read.command, "no reply in time");
-            if let Some(target) = read.target {
+            let asked_again = self.reads.iter().any(|r| r.target == read.target);
+            if let Some(target) = read.target.filter(|_| !asked_again) {
                 self.state.send_modify(|s| no_reply(s, target));
             }
         }
@@ -410,7 +493,9 @@ impl Session {
                 return false;
             }
             for answer in unbatch(frame) {
-                if !self.one_reply(&answer) {
+                if self.one_reply(&answer) {
+                    self.batch = None;
+                } else {
                     debug!(command = answer.command, "batch answer dropped: not asked");
                 }
             }

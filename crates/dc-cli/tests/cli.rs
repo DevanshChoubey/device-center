@@ -3471,9 +3471,10 @@ fn batteries_watch_prints_the_whole_list_on_a_line_until_interrupted() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    // Kept until the end: with the pipe closed, a line printed before the interrupt could not be written.
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
     let mut seen = Vec::new();
-    for line in lines {
+    for line in lines.by_ref() {
         let line: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
         let reading = line["devices"][0]["parts"][0]["reading"].clone();
         seen.push(line);
@@ -3484,6 +3485,7 @@ fn batteries_watch_prints_the_whole_list_on_a_line_until_interrupted() {
     assert!(seen.iter().all(|l| l["format"] == 1), "{seen:?}");
     interrupt(&child);
     assert_eq!(child.wait().unwrap().code(), Some(0));
+    drop(lines);
 }
 
 // `--passive` never opens the control channel: the replayed headphones are connected, and what only

@@ -2,14 +2,14 @@
 //! (design/mock/inputs.js `keysPage` and `readPage`).
 //!
 //! What a key does is always what the device last said. A change is chosen from a list: what a person types or
-//! clicks is never read. The depths are only shown, because no second source confirms the command that sets them.
+//! clicks is never read.
 
 use dc_api::input_devices::{
-    DepthChange, InputKeys, InputSnapshot, InputState, KeyAction, KeyChange, KeyDepth, KeyMap,
-    KeyOffer, KeyPosition, KeyRequest, KeyWrite, PressDepth,
+    DepthChange, DepthLimits, InputKeys, InputSnapshot, InputState, KeyAction, KeyChange,
+    KeyCopyChoice, KeyDepth, KeyMap, KeyOffer, KeyPosition, KeyRequest, KeyWrite, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
-use dc_core::{Freshness, Reading};
+use dc_core::{DeviceId, Freshness, Reading};
 
 use super::names::{
     self, Board, Kind, OF_A_BUTTON, OF_A_KEY, action_name, action_of, full_name, in_a_sentence,
@@ -23,6 +23,38 @@ use crate::view::time::{Now, day_time};
 
 /// What was last asked of the keys here.
 pub type KeyAsk<'a> = Ask<'a, KeyRequest>;
+
+/// What was last asked here: of the keys, and which copy is the original.
+#[derive(Debug, Clone, Copy)]
+pub struct KeyAsks<'a> {
+    /// A change.
+    pub change: KeyAsk<'a>,
+    /// The choice of a copy.
+    pub copy: Ask<'a, KeyCopyChoice>,
+}
+
+/// What is open on a page about keys. Only the page keeps it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Opened {
+    /// The key.
+    pub key: Option<KeyPosition>,
+    /// The layer, counted from 1.
+    pub layer: Option<u16>,
+}
+
+/// Copies of what the keys did that were made under another name. Nothing can be changed before one is chosen, and
+/// none is chosen in advance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OlderCopies {
+    /// What this is about.
+    pub text: String,
+    /// Each copy with its title and the line under it.
+    pub copies: Vec<(DeviceId, String, String)>,
+    /// Whether one can be chosen now.
+    pub enabled: bool,
+    /// The line about the choice.
+    pub line: WriteLine,
+}
 
 /// The page of the keys, or of their depths.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +83,15 @@ pub enum Drawing {
     List(Vec<(usize, [f32; 2])>),
 }
 
+/// How many keys were changed here, in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Count {
+    /// The words.
+    pub text: String,
+    /// Whether there are any.
+    pub some: bool,
+}
+
 /// One key or button.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyCell {
@@ -62,6 +103,8 @@ pub struct KeyCell {
     pub cap: String,
     /// What it does.
     pub does: String,
+    /// The same, when that is not what is printed on it.
+    pub instead: Option<String>,
     /// It does something else than before the first change here.
     pub changed: bool,
     /// It cannot be changed here.
@@ -109,12 +152,16 @@ pub struct ChosenKey {
 pub struct KeysView {
     /// The title over the drawing.
     pub title: &'static str,
-    /// Every key, in the order of the offers.
+    /// The choice between older copies, when there is one to make.
+    pub older: Option<OlderCopies>,
+    /// The layers, when there are several, and the one that is shown.
+    pub layers: Option<(Vec<u16>, u16)>,
+    /// Its keys, in the order of the offers.
     pub keys: Vec<KeyCell>,
     /// How they are drawn.
     pub drawing: Drawing,
-    /// How many are changed, in words; `None` when none can be.
-    pub count: Option<String>,
+    /// How many are changed; `None` when none can be.
+    pub count: Option<Count>,
     /// How to choose one.
     pub hint: String,
     /// The one that is chosen.
@@ -134,12 +181,6 @@ pub struct KeysView {
 }
 
 impl KeysView {
-    /// How many keys differ from the copy.
-    #[must_use]
-    pub fn changed(&self) -> usize {
-        self.keys.iter().filter(|k| k.changed).count()
-    }
-
     /// The actions of `kind` for the chosen key.
     #[must_use]
     pub fn chips(&self, kind: Kind) -> Vec<ActionChip> {
@@ -199,13 +240,48 @@ fn some(n: usize, part: &str) -> String {
     format!("{n} {part}{}", if n == 1 { "" } else { "s" })
 }
 
-/// The effect of putting every original back, for its dialog. `None` while that cannot be done.
+/// How many keys were changed here: what they do, or how deep they go.
+fn all_changed(keys: &InputKeys) -> usize {
+    let depths = keys.changed_depths.iter().map(|(position, _)| position);
+    let only_deep = depths.filter(|p| keys.changed.iter().all(|b| b.position != **p));
+    keys.changed.len().saturating_add(only_deep.count())
+}
+
+/// What putting every original back does, for its dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PutBack {
+    /// The question's text.
+    pub text: String,
+    /// The part it is about.
+    pub part: String,
+    /// The effect.
+    pub effect: String,
+}
+
+/// The dialog of putting every original back. `None` while that cannot be done.
 #[must_use]
-pub fn put_back_words(s: &InputSnapshot) -> Option<String> {
+pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
     let keys = s.keys.as_ref()?;
-    let n = keys.changed.len();
-    (n > 0 && keys.has_backup && !is_old(s, &keys.map))
-        .then(|| format!("{} put back", some(n, part(s))))
+    let (n, part) = (all_changed(keys), part(s));
+    if n == 0 || !keys.has_backup || is_old(s, &keys.map) {
+        return None;
+    }
+    let (deep, all) = if keys.limits.is_some() {
+        (
+            ", and goes as deep as it did,",
+            "All keys and depths, in this profile".to_owned(),
+        )
+    } else {
+        ("", format!("All {part}s, in the profile in use"))
+    };
+    let changes = some(n, "change");
+    Some(PutBack {
+        text: format!(
+            "Every {part} does again what it did{deep} before the first change made here. Your {changes} will be gone."
+        ),
+        part: all,
+        effect: format!("{} put back", some(n, part)),
+    })
 }
 
 /// The line under the row that leads to the page of the keys.
@@ -218,8 +294,10 @@ pub(super) fn keys_sub(s: &InputSnapshot, read: ReadEnd<'_>) -> Option<String> {
     };
     Some(if keys.offers.iter().all(|o| o.read_only.is_some()) {
         "They can't be changed here".to_owned()
+    } else if keys.older.is_empty() {
+        count(keys.changed.len()).text
     } else {
-        count_words(keys)
+        "Choose first which ones are the original".to_owned()
     })
 }
 
@@ -237,8 +315,12 @@ pub(super) fn depths_sub(s: &InputSnapshot) -> Option<String> {
 /// The change of a key that the device did not confirm, for Home.
 pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
     let keys = s.keys.as_ref()?;
-    let Some(KeyWrite::NotConfirmed { requested, .. }) = &keys.change else {
-        return None;
+    let requested = match &keys.change {
+        Some(KeyWrite::NotConfirmed { requested, .. }) => requested,
+        Some(KeyWrite::OtherChanged { .. }) => {
+            return Some(format!("A change reached another {}", part(s)));
+        }
+        Some(KeyWrite::Pending { .. }) | None => return None,
     };
     let told = Told {
         s,
@@ -261,18 +343,22 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
         KeyRequest::Depth(position, _) => {
             let depth = told.depth(*position).filter(|_| !told.old);
             let still = depth.map_or_else(
-                || "how far it is pressed now is not known".to_owned(),
-                |d| format!("still pressed at {}", mm(d)),
+                || "how deep it goes now is not known".to_owned(),
+                |d| format!("still {}", mm(d.press)),
             );
             format!("{}: {still}", told.named(*position))
         }
     })
 }
 
-fn count_words(keys: &InputKeys) -> String {
-    match keys.changed.len() {
-        0 => "Nothing is changed here".to_owned(),
-        n => format!("{n} changed"),
+fn count(n: usize) -> Count {
+    Count {
+        text: if n == 0 {
+            "Nothing is changed here".to_owned()
+        } else {
+            format!("{n} changed")
+        },
+        some: n > 0,
     }
 }
 
@@ -334,38 +420,27 @@ fn from_words(map: &Reading<KeyMap>, now: &Now) -> String {
     })
 }
 
-/// The page of what each key or button of `s` does, with `chosen` chosen in the drawing.
+/// The page of what each key or button of `s` does, with `opened` open.
 #[must_use]
 pub fn keys_page(
     s: &InputSnapshot,
     read: ReadEnd<'_>,
-    ask: KeyAsk<'_>,
-    chosen: Option<KeyPosition>,
+    asks: KeyAsks<'_>,
+    opened: Opened,
     now: &Now,
 ) -> KeysPage<KeysView> {
     let title = keys_title(s);
-    let Some(keys) = &s.keys else {
-        return without_keys(s, read, title);
-    };
-    let old = is_old(s, &keys.map);
-    let waits = match (&keys.change, ask) {
-        (Some(KeyWrite::Pending { requested, .. }), _) | (_, Ask::Waiting(requested)) => {
-            Some(*requested)
+    match &s.keys {
+        Some(keys) => {
+            let told = Told::new(s, keys, asks.change);
+            KeysPage::Shown(Box::new(told.view(title, asks.copy, opened, now)))
         }
-        (Some(KeyWrite::NotConfirmed { .. }) | None, Ask::Nothing | Ask::Busy | Ask::Ended(..)) => {
-            None
-        }
-    };
-    let told = Told {
-        s,
-        keys,
-        ask,
-        old,
-        waits,
-        enabled: !old && waits.is_none() && !matches!(ask, Ask::Busy),
-    };
-    KeysPage::Shown(Box::new(told.view(title, chosen, now)))
+        None => without_keys(s, read, title),
+    }
 }
+
+/// In place of what was changed, while that depends on a choice.
+const CHOOSE: &str = "Choose above which ones are the original.";
 
 /// What the parts of the page need to know.
 struct Told<'a> {
@@ -377,7 +452,82 @@ struct Told<'a> {
     enabled: bool,
 }
 
-impl Told<'_> {
+impl<'a> Told<'a> {
+    fn new(s: &'a InputSnapshot, keys: &'a InputKeys, ask: KeyAsk<'a>) -> Self {
+        let old = is_old(s, &keys.map);
+        let waits = match (&keys.change, ask) {
+            (Some(KeyWrite::Pending { requested, .. }), _) | (_, Ask::Waiting(requested)) => {
+                Some(*requested)
+            }
+            (
+                Some(KeyWrite::NotConfirmed { .. } | KeyWrite::OtherChanged { .. }) | None,
+                Ask::Nothing | Ask::Busy | Ask::Ended(..),
+            ) => None,
+        };
+        let free = keys.older.is_empty() && !matches!(ask, Ask::Busy);
+        Self {
+            s,
+            keys,
+            ask,
+            old,
+            waits,
+            enabled: !old && waits.is_none() && free,
+        }
+    }
+
+    /// The choice between older copies. Nothing is said of whose they are: another keyboard of the model has the same.
+    fn older(&self, ask: Ask<'_, KeyCopyChoice>, now: &Now) -> Option<OlderCopies> {
+        let (it, part) = (word(self.s), part(self.s));
+        let copies = self.keys.older.iter().map(|copy| {
+            let title = copy.made.map_or_else(
+                || "As saved before, the day is not known".to_owned(),
+                |at| format!("As saved {}", saved(at, now)),
+            );
+            let n = copy.differing.len();
+            let differ = if n == 1 { "differs" } else { "differ" };
+            (copy.id, title, format!("{} {differ} now", some(n, part)))
+        });
+        (!self.keys.older.is_empty()).then(|| OlderCopies {
+            text: format!(
+                "The {part}s of a {it} of this model were saved before, and some of them differ now. Until you \
+                 choose, nothing can be changed here. No copy is deleted. You are asked only once."
+            ),
+            copies: copies.collect(),
+            enabled: !self.old && matches!(ask, Ask::Nothing | Ask::Ended(..)),
+            line: match ask {
+                Ask::Waiting(_) => WriteLine::Waiting("Keeping your choice\u{2026}".to_owned()),
+                Ask::Ended(_, Err(error)) => WriteLine::Refused(refusal(error)),
+                Ask::Nothing | Ask::Busy | Ask::Ended(_, Ok(_)) => WriteLine::None,
+            },
+        })
+    }
+
+    /// No choice between older copies is open. Before it, what was changed is not known.
+    fn chose(&self) -> bool {
+        self.keys.older.is_empty()
+    }
+
+    fn depth(&self, position: KeyPosition) -> Option<&KeyDepth> {
+        self.keys.depths.iter().find(|d| d.position == position)
+    }
+
+    /// "Put every original back".
+    fn back_all(&self) -> (bool, String) {
+        let (n, part) = (all_changed(self.keys), part(self.s));
+        let sub = match (n, self.keys.limits) {
+            _ if !self.chose() => CHOOSE.to_owned(),
+            (0, _) => count(0).text,
+            (n, Some(_)) => {
+                format!(
+                    "{} changed: what they do, or how deep they go",
+                    some(n, part)
+                )
+            }
+            (n, None) => format!("{} changed", some(n, part)),
+        };
+        (self.enabled && self.keys.has_backup && n > 0, sub)
+    }
+
     fn does(&self, position: KeyPosition) -> Option<KeyAction> {
         self.keys.map.value()?.action(position)
     }
@@ -390,13 +540,25 @@ impl Told<'_> {
 
     fn named(&self, position: KeyPosition) -> String {
         let offer = self.keys.offers.iter().find(|o| o.position == position);
-        offer.map_or_else(|| format!("{} {}", part(self.s), position.0), full_name)
+        // With its layer: it need not be the one that is shown.
+        let named = |o: &KeyOffer| match names::layer(o) {
+            Some(_) => o.name.clone(),
+            None => full_name(o),
+        };
+        offer.map_or_else(|| format!("{} {}", part(self.s), position.0), named)
     }
 
-    fn view(&self, title: &'static str, chosen: Option<KeyPosition>, now: &Now) -> KeysView {
+    fn view(
+        &self,
+        title: &'static str,
+        copy: Ask<'_, KeyCopyChoice>,
+        opened: Opened,
+        now: &Now,
+    ) -> KeysView {
         let (it, part) = (word(self.s), part(self.s));
         let fixed = self.keys.offers.iter().all(|o| o.read_only.is_some());
-        let drawing = drawing(self.s, &self.keys.offers);
+        let (layers, offers) = layer(&self.keys.offers, opened);
+        let drawing = drawing(self.s, &offers);
         let (line, retry) = self.line();
         let footnote = if self.old {
             format!("{}{}", from_words(&self.keys.map, now), off_note(self.s))
@@ -411,22 +573,18 @@ impl Told<'_> {
         };
         KeysView {
             title,
-            keys: self.keys.offers.iter().map(|o| self.cell(o)).collect(),
-            hint: hint(&drawing, self.keys.offers.len(), part),
+            older: self.older(copy, now),
+            layers,
+            keys: offers.iter().map(|o| self.cell(o)).collect(),
+            hint: hint(&drawing, offers.len(), part),
             drawing,
-            count: (!fixed).then(|| count_words(self.keys)),
-            chosen: self.offer_shown(chosen).map(|o| self.chosen(o)),
+            count: (!fixed && self.chose()).then(|| count(self.keys.changed.len())),
+            chosen: self
+                .offer_shown(&offers, opened.key)
+                .map(|o| self.chosen(o)),
             line,
             retry,
-            back_all: (!fixed).then(|| {
-                let n = self.keys.changed.len();
-                let sub = if n == 0 {
-                    count_words(self.keys)
-                } else {
-                    format!("{} changed", some(n, part))
-                };
-                (self.enabled && self.keys.has_backup && n > 0, sub)
-            }),
+            back_all: (!fixed).then(|| self.back_all()),
             footnote,
             waits: self.waits,
             enabled: self.enabled,
@@ -434,14 +592,18 @@ impl Told<'_> {
     }
 
     /// The key that is shown below the drawing: the one that was chosen, or one that can be changed.
-    fn offer_shown(&self, chosen: Option<KeyPosition>) -> Option<&KeyOffer> {
-        let offers = &self.keys.offers;
-        let picked = offers.iter().find(|o| Some(o.position) == chosen);
-        let free = || offers.iter().filter(|o| o.read_only.is_none());
+    fn offer_shown<'o>(
+        &self,
+        offers: &[&'o KeyOffer],
+        chosen: Option<KeyPosition>,
+    ) -> Option<&'o KeyOffer> {
+        let offers = || offers.iter().copied();
+        let picked = offers().find(|o| Some(o.position) == chosen);
+        let free = || offers().filter(|o| o.read_only.is_none());
         picked
             .or_else(|| free().find(|o| self.did(o.position).is_some()))
             .or_else(|| free().next())
-            .or_else(|| offers.first())
+            .or_else(|| offers().next())
     }
 
     fn cell(&self, offer: &KeyOffer) -> KeyCell {
@@ -453,6 +615,11 @@ impl Told<'_> {
             name: full_name(offer),
             cap: names::on_cap(offer, does),
             does: does.map_or_else(|| "Not read".to_owned(), action_name),
+            instead: match does {
+                Some(a) if names::as_printed(offer, a) => None,
+                Some(a) => Some(action_name(a)),
+                None => Some("Not read".to_owned()),
+            },
             changed,
             fixed: offer.read_only.is_some(),
             pending: match self.waits {
@@ -472,6 +639,7 @@ impl Told<'_> {
                 format!("It can't be changed here: {why}.")
             }
             (None, Some(did)) => names::original_line(did),
+            (None, None) if !self.chose() => CHOOSE.to_owned(),
             (None, None) => "Not changed here.".to_owned(),
         };
         let kinds = match (&offer.read_only, part(self.s)) {
@@ -500,12 +668,6 @@ impl Told<'_> {
             kinds,
             kind: kind.copied().unwrap_or(Kind::Nothing),
         }
-    }
-
-    /// How far a key is pressed, as it was read.
-    fn depth(&self, position: KeyPosition) -> Option<PressDepth> {
-        let mut depths = self.keys.depths.iter();
-        depths.find(|d| d.position == position).map(|d| d.press)
     }
 
     /// A change in words: "Caps Lock as Left Ctrl".
@@ -540,6 +702,9 @@ impl Told<'_> {
         let none: &[KeyPosition] = &[];
         let (requested, differing) = match (self.ask, &self.keys.change) {
             (Ask::Ended(_, Err(error)), _) => return (WriteLine::Refused(refusal(error)), None),
+            (_, Some(KeyWrite::OtherChanged { requested, changed })) => {
+                return (self.reached_another(*requested, changed), None);
+            }
             (
                 _,
                 Some(KeyWrite::NotConfirmed {
@@ -557,20 +722,42 @@ impl Told<'_> {
             ) => return (WriteLine::None, None),
         };
         let still = match requested {
+            KeyRequest::Depth(..) if self.old => " How deep it goes now is not known.".to_owned(),
             _ if self.old => " What it does now is not known.".to_owned(),
             KeyRequest::One(position, _) => self
                 .does(position)
                 .map_or_else(String::new, |now| format!(" Still {}.", in_a_sentence(now))),
             KeyRequest::Depth(position, _) => self
                 .depth(position)
-                .map_or_else(String::new, |now| format!(" Still {}.", mm(now))),
+                .map_or_else(String::new, |d| format!(" Still {}.", mm(d.press))),
             KeyRequest::PutAllBack => self.not_back(differing),
         };
         let text = format!("{name} did not confirm {}.{still}", self.say(requested));
         (
             WriteLine::NotConfirmed { text },
-            (self.enabled && !matches!(requested, KeyRequest::Depth(..))).then_some(requested),
+            self.enabled.then_some(requested),
         )
+    }
+
+    /// The change went to these keys instead.
+    fn reached_another(&self, requested: KeyRequest, changed: &[KeyPosition]) -> WriteLine {
+        let name = name(self.s);
+        let now = |p: &KeyPosition| {
+            let does = self.does(*p).filter(|_| !self.old);
+            does.map_or_else(
+                || self.named(*p),
+                |a| format!("{} is now {}", self.named(*p), in_a_sentence(a)),
+            )
+        };
+        let keys: Vec<String> = changed.iter().take(5).map(now).collect();
+        let text = format!(
+            "{name} was asked for {} and changed something else: {}. Nothing more was sent, and no more keys are \
+             changed here.",
+            self.say(requested),
+            keys.join(", ")
+        );
+        // Not one to try again.
+        WriteLine::Refused(text)
     }
 
     /// Which keys are not back.
@@ -589,7 +776,34 @@ impl Told<'_> {
     }
 }
 
-fn drawing(s: &InputSnapshot, offers: &[KeyOffer]) -> Drawing {
+/// "on 3 Dec, 14:29", "yesterday, 19:05" or "today at 14:29".
+fn saved(at: dc_core::Timestamp, now: &Now) -> String {
+    let day = day_time(at, now);
+    if !day.contains(',') {
+        format!("today at {day}")
+    } else if day.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("on {day}")
+    } else {
+        day
+    }
+}
+
+/// The layers of a keyboard, when it has several, with the one that is shown, and the keys of that one.
+fn layer(offers: &[KeyOffer], opened: Opened) -> (Option<(Vec<u16>, u16)>, Vec<&KeyOffer>) {
+    let mut all: Vec<u16> = offers.iter().filter_map(names::layer).collect();
+    all.sort_unstable();
+    all.dedup();
+    let shown = opened.layer.filter(|l| all.contains(l));
+    match (shown.or(all.first().copied()), all.len()) {
+        (Some(shown), 2..) => {
+            let keys = offers.iter().filter(|o| names::layer(o) == Some(shown));
+            (Some((all, shown)), keys.collect())
+        }
+        (_, _) => (None, offers.iter().collect()),
+    }
+}
+
+fn drawing(s: &InputSnapshot, offers: &[&KeyOffer]) -> Drawing {
     if word(s) == "keyboard" {
         Drawing::Board(names::board(offers))
     } else {
@@ -634,6 +848,49 @@ pub struct DepthCell {
     pub cap: String,
     /// Its depth in millimetres; a dash when the keyboard gives none that can be shown.
     pub depth: String,
+    /// It goes to another depth than before the first change here.
+    pub changed: bool,
+    /// A change of it waits.
+    pub pending: bool,
+}
+
+/// The slider of a depth: its places are tenths of a millimetre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DepthSlider {
+    /// The place nearest to the depth now.
+    pub at: i8,
+    /// The first place.
+    pub min: i8,
+    /// The last.
+    pub max: i8,
+    /// Whether it can be moved now.
+    pub enabled: bool,
+    /// Whether "Put the original back" can be used.
+    pub back: bool,
+}
+
+impl DepthSlider {
+    fn new(press: PressDepth, limits: DepthLimits, enabled: bool, back: bool) -> Option<Self> {
+        let place = |depth: u16| i8::try_from(depth).ok();
+        let (min, max) = (
+            place(limits.min.0.div_ceil(10))?,
+            place(limits.max.0.div_euclid(10))?,
+        );
+        let at = place(press.0.saturating_add(5).div_euclid(10))?;
+        (min < max).then_some(Self {
+            at: at.clamp(min, max),
+            min,
+            max,
+            enabled,
+            back,
+        })
+    }
+
+    /// The depth at a place.
+    #[must_use]
+    pub fn depth(place: i8) -> PressDepth {
+        PressDepth(u16::try_from(place).unwrap_or(0).saturating_mul(10))
+    }
 }
 
 /// The depth of the key that is chosen.
@@ -647,10 +904,12 @@ pub struct ChosenDepth {
     pub press: Option<PressDepth>,
     /// The same in words.
     pub words: String,
-    /// What the keyboard takes, when that is known.
+    /// What it was before, or why it cannot be changed.
     pub sub: Option<String>,
     /// The deepest it takes, when that is known.
     pub most: Option<PressDepth>,
+    /// How it is changed; `None` when it is only read.
+    pub slider: Option<DepthSlider>,
     /// Whether it also reacts to a change of direction further down.
     pub rapid: Option<bool>,
 }
@@ -658,16 +917,37 @@ pub struct ChosenDepth {
 /// The page of the depths.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DepthView {
+    /// The choice between older copies, when there is one to make.
+    pub older: Option<OlderCopies>,
+    /// No depth of this keyboard is changed here.
+    pub only_read: bool,
     /// Every key, in the order of the offers.
     pub keys: Vec<DepthCell>,
     /// How they are drawn.
     pub drawing: Drawing,
-    /// The one that is chosen.
-    pub chosen: Option<ChosenDepth>,
+    /// How many are changed; `None` when none can be.
+    pub count: Option<Count>,
     /// How to choose one.
     pub hint: &'static str,
+    /// The one that is chosen.
+    pub chosen: Option<ChosenDepth>,
+    /// The line about the last change.
+    pub line: WriteLine,
+    /// What "Try again" asks for, when the line offers it.
+    pub retry: Option<KeyRequest>,
+    /// "Put every original back"; `None` when no depth can be changed.
+    pub back_all: Option<(bool, String)>,
     /// The footnote.
     pub footnote: String,
+}
+
+/// What a depth was before the first change here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Was {
+    TheSame,
+    At(PressDepth),
+    /// Something between two hundredths of a millimetre.
+    Inexact,
 }
 
 /// A depth on a scale mark.
@@ -676,70 +956,125 @@ pub fn depth_mark(depth: PressDepth) -> String {
     number(depth)
 }
 
-/// The page of how deep each key of `s` must go, with `chosen` chosen in the drawing.
+/// The page of how deep each key of `s` must go, with `opened` open.
 #[must_use]
 pub fn depth_page(
     s: &InputSnapshot,
     read: ReadEnd<'_>,
-    chosen: Option<KeyPosition>,
+    asks: KeyAsks<'_>,
+    opened: Opened,
     now: &Now,
 ) -> KeysPage<DepthView> {
-    let Some(keys) = &s.keys else {
-        return without_keys(s, read, DEPTH_TITLE);
-    };
-    let of = |p: KeyPosition| keys.depths.iter().find(|d| d.position == p);
-    let cell = |o: &KeyOffer| DepthCell {
-        position: o.position,
-        name: full_name(o),
-        cap: names::on_cap(
-            o,
-            keys.map
-                .value()
-                .and_then(|m| m.action(o.position))
-                .filter(|_| names::unprinted(o)),
-        ),
-        depth: of(o.position).map_or_else(|| "\u{2014}".to_owned(), |d| number(d.press)),
-    };
-    let picked = keys.offers.iter().find(|o| Some(o.position) == chosen);
-    let shown = |o: &KeyOffer| {
-        let depth: Option<&KeyDepth> = of(o.position);
+    match &s.keys {
+        Some(keys) => {
+            let told = Told::new(s, keys, asks.change);
+            KeysPage::Shown(Box::new(told.depths(asks.copy, opened, now)))
+        }
+        None => without_keys(s, read, DEPTH_TITLE),
+    }
+}
+
+impl Told<'_> {
+    fn depths(&self, copy: Ask<'_, KeyCopyChoice>, opened: Opened, now: &Now) -> DepthView {
+        let keys = self.keys;
+        let offers: Vec<&KeyOffer> = keys.offers.iter().collect();
+        let drawing = drawing(self.s, &offers);
+        let picked = offers.iter().find(|o| Some(o.position) == opened.key);
+        let can = keys.limits.is_some();
+        let (line, retry) = self.line();
+        let from = from_words(&keys.map, now);
+        DepthView {
+            older: self.older(copy, now).filter(|_| can),
+            only_read: !can,
+            keys: offers.iter().map(|o| self.depth_cell(o)).collect(),
+            count: (can && self.chose()).then(|| count(keys.changed_depths.len())),
+            hint: match &drawing {
+                Drawing::Board(board) if !board.as_built => {
+                    "The number is the depth in millimetres. The keys are in the order of a list, not as on the \
+                     keyboard."
+                }
+                Drawing::Board(_) | Drawing::List(_) => {
+                    "The number is the depth in millimetres. Choose a key for more."
+                }
+            },
+            drawing,
+            chosen: picked.or(offers.first()).map(|o| self.chosen_depth(o)),
+            line: if can { line } else { WriteLine::None },
+            retry: retry.filter(|_| can),
+            back_all: can.then(|| self.back_all()),
+            footnote: match (self.old, can) {
+                (true, true) => format!("{from}{}", off_note(self.s)),
+                (true, false) => from.trim_end().to_owned(),
+                (false, true) => "The keyboard keeps this itself, in the profile in use, also on another computer."
+                    .to_owned(),
+                (false, false) => {
+                    "Each key shows what the keyboard last said, for the profile in use.".to_owned()
+                }
+            },
+        }
+    }
+
+    fn depth_was(&self, position: KeyPosition) -> Was {
+        let mut changed = self.keys.changed_depths.iter();
+        match changed.find(|(p, _)| *p == position) {
+            None => Was::TheSame,
+            Some((_, Some(depth))) => Was::At(*depth),
+            Some((_, None)) => Was::Inexact,
+        }
+    }
+
+    fn depth_cell(&self, offer: &KeyOffer) -> DepthCell {
+        let position = offer.position;
+        let changed = self.depth_was(position) != Was::TheSame;
+        DepthCell {
+            position,
+            name: full_name(offer),
+            cap: names::cap_of(offer, self.does(position)),
+            depth: self
+                .depth(position)
+                .map_or_else(|| "\u{2014}".to_owned(), |d| number(d.press)),
+            changed,
+            pending: match self.waits {
+                Some(KeyRequest::Depth(of, _)) => of == position,
+                Some(KeyRequest::PutAllBack) => changed,
+                Some(KeyRequest::One(..)) | None => false,
+            },
+        }
+    }
+
+    fn chosen_depth(&self, offer: &KeyOffer) -> ChosenDepth {
+        let position = offer.position;
+        let depth = self.depth(position);
+        let was = self.depth_was(position);
+        // Fn has a reason of its own; that of the others is about what they do, not about their depth.
+        let stays = offer.read_only.as_ref().filter(|_| offer.name == "Fn");
+        let limits = self.keys.limits.filter(|_| stays.is_none());
+        let sub = match (depth, limits, was, stays) {
+            (None, ..) => Some("The keyboard gave no depth that can be shown exactly.".to_owned()),
+            (Some(_), None, _, Some(why)) if self.keys.limits.is_some() => Some(format!(
+                "It can't be changed here: {}.",
+                why.trim_end_matches('.')
+            )),
+            (Some(_), None, ..) => None,
+            (Some(_), Some(_), Was::TheSame, _) if !self.chose() => Some(CHOOSE.to_owned()),
+            (Some(_), Some(_), Was::TheSame, _) => Some("Not changed here.".to_owned()),
+            (Some(_), Some(_), Was::At(was), _) => Some(format!("The original is {}.", mm(was))),
+            (Some(_), Some(_), Was::Inexact, _) => {
+                Some("Changed here. The original is kept exactly.".to_owned())
+            }
+        };
+        let back = self.enabled && self.keys.has_backup && was != Was::TheSame;
         ChosenDepth {
-            position: o.position,
-            name: full_name(o),
+            position,
+            name: full_name(offer),
             press: depth.map(|d| d.press),
             words: depth.map_or_else(|| "\u{2014}".to_owned(), |d| mm(d.press)),
-            sub: match (depth, keys.limits) {
-                (None, _) => {
-                    Some("The keyboard gave no depth that can be shown exactly.".to_owned())
-                }
-                (Some(_), Some(l)) => Some(format!(
-                    "This keyboard takes {} to {}.",
-                    number(l.min),
-                    mm(l.max)
-                )),
-                (Some(_), None) => None,
-            },
-            most: keys.limits.map(|l| l.max),
+            sub,
+            most: limits.map(|l| l.max),
+            slider: depth
+                .zip(limits)
+                .and_then(|(d, l)| DepthSlider::new(d.press, l, self.enabled, back)),
             rapid: depth.map(|d| d.rapid),
         }
-    };
-    let drawing = drawing(s, &keys.offers);
-    KeysPage::Shown(Box::new(DepthView {
-        keys: keys.offers.iter().map(cell).collect(),
-        hint: match &drawing {
-            Drawing::Board(board) if !board.as_built => {
-                "The number is the depth in millimetres. The keys are in the order of a list, not as on the keyboard."
-            }
-            Drawing::Board(_) | Drawing::List(_) => {
-                "The number is the depth in millimetres. Choose a key for more."
-            }
-        },
-        drawing,
-        chosen: picked.or_else(|| keys.offers.first()).map(shown),
-        footnote: if is_old(s, &keys.map) {
-            from_words(&keys.map, now).trim_end().to_owned()
-        } else {
-            "Each key shows what the keyboard last said, for the profile in use.".to_owned()
-        },
-    }))
+    }
 }
