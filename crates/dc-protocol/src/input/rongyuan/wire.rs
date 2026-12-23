@@ -114,10 +114,9 @@ pub(super) type Options = [u8; 5];
 
 /// The options in an answer; `None` when byte 6 holds something no source knows.
 pub(super) fn options(report: &[u8]) -> Option<Options> {
-    let &[_, a, b, c, d, e, 0] = report.first_chunk::<7>()? else {
-        return None;
-    };
-    Some([a, b, c, d, e])
+    let known = report.get(6) == Some(&0);
+    let options = report.get(1..)?.first_chunk::<5>()?;
+    known.then_some(*options)
 }
 
 /// Sets the options; `None` when one is out of its range.
@@ -126,9 +125,10 @@ pub(super) fn set_options(options: Options) -> Option<Vec<u8>> {
         .iter()
         .zip([3, 1, 1, 5, 1])
         .all(|(o, max)| *o <= max);
-    let [a, b, c, d, e] = options;
-    let start = [SET_OPTIONS, a, b, c, d, e, 0];
-    let mut report = start.to_vec();
+    let mut start = vec![SET_OPTIONS];
+    start.extend(options);
+    start.push(0);
+    let mut report = start.clone();
     report.push(check(&start));
     report.resize(REPORT, 0);
     fits.then_some(report)
