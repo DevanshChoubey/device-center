@@ -395,7 +395,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
             let why = reading(&oppo.noise_control, |_| String::new());
             return vec![("Settings".to_owned(), why)];
         }
-        return crate::render_oppo::lines(oppo);
+        let mut lines = crate::render_oppo::by_name(s);
+        lines.extend(crate::render_oppo::lines(oppo));
+        return lines;
     }
     if let Some(cambridge) = &s.cambridge {
         if s.settings == dc_api::SettingsSupport::NotSupported {

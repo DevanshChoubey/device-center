@@ -71,6 +71,9 @@ pub const READING_NOTE: &str = "Changes are off until the earbuds answer.";
 /// The footnote of a model with no setting this app reads or changes (`oppo-battery`).
 pub const BATTERY_ONLY_NOTE: &str =
     "Device Center reads only the battery and the firmware version of these earbuds.";
+/// The footnote of earbuds that have not said which model they are and are recognised by their name
+/// (`oppo-byname`, gap G156), on every page of theirs.
+pub const BY_NAME_NOTE: &str = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
 /// The width of a switch row's value skeleton (`skValueRow(.., 40)`).
 pub const SWITCH_SKELETON: f32 = 40.0;
 /// The width of the EQ preset row's value skeleton (`skValueRow("EQ preset", 120)`).
@@ -299,11 +302,17 @@ fn read_only_noise(model: &OppoModel) -> Option<OppoSetting> {
     (!changed).then_some(first)
 }
 
-/// The model of a device whose page has the OPPO settings, with its brand's name. `None` for
-/// every other device, and before the earbuds said which model they are.
+/// The model of a device whose page has the OPPO settings, with its brand's name: the one the
+/// earbuds said they are, or the one of their name, whose page is read only ([`by_name`]). `None`
+/// for every other device, and before either is known.
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
-    let model = dc_api::oppo::model(s)?;
+    let model = dc_api::oppo::model(s).or_else(|| dc_api::oppo::recognised_by_name(s))?;
     Some((model, brand_label(model.brand)))
+}
+
+/// Whether only their name says which model the earbuds are: nothing is changed then.
+fn by_name(s: &DeviceSnapshot) -> bool {
+    dc_api::oppo::recognised_by_name(s).is_some()
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
@@ -643,6 +652,11 @@ fn no_value_line<T>(s: &DeviceSnapshot, r: &Reading<T>) -> String {
         return NOT_CONNECTED.to_owned();
     }
     let name = display_name(s);
+    // Read as another model's, perhaps: what did not come is said once, whatever the reason.
+    let unread = !matches!(r, Reading::Error(ReadError::InvalidValue { .. }));
+    if by_name(s) && unread {
+        return format!("{name} did not report this setting.");
+    }
     match r {
         Reading::Value { .. } | Reading::Unsupported { .. } => {
             format!("{name} did not report this setting.")
@@ -713,6 +727,8 @@ struct Ctx<'a> {
     name: String,
     /// No write waits, here or in the manager (one write at a time).
     free: bool,
+    /// Only their name says which model the earbuds are: every setting is its value alone.
+    by_name: bool,
 }
 
 impl<'a> Ctx<'a> {
@@ -732,6 +748,7 @@ impl<'a> Ctx<'a> {
             // One write at a time: anything waiting, here or in the manager, and on either of the
             // device's pages, turns every control off.
             free: !writes.pending(s.id) && !any_waits(readings),
+            by_name: by_name(s),
         }
     }
 }
@@ -768,6 +785,13 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
     }
     let ctx = Ctx::of(s, model, brand, writes, readings);
     let stale = drawn.any(|r| r.stale());
+    if ctx.by_name {
+        return Some(OppoPage::Groups(values_only(
+            &ctx,
+            &drawn,
+            BY_NAME_NOTE.to_owned(),
+        )));
+    }
     if model.is_unconfirmed() {
         let note = unconfirmed::note(model, brand);
         return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));
@@ -828,7 +852,9 @@ fn lines(s: &DeviceSnapshot, drawn: &Drawn<'_>) -> OppoPage {
             rows.push((title, no_value_line(s, *r)));
         }
     }
-    let note = if dc_api::oppo::has_settings(drawn.model) || drawn.model.is_unconfirmed() {
+    let note = if link_is_connected(s) && by_name(s) {
+        Some(BY_NAME_NOTE)
+    } else if dc_api::oppo::has_settings(drawn.model) || drawn.model.is_unconfirmed() {
         (!link_is_connected(s)).then_some(OFF_NOTE)
     } else {
         Some(BATTERY_ONLY_NOTE)

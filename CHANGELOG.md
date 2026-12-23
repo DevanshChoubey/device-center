@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Nothing in this section was checked on a real device by us.
+
+### Fixed
+
+- OnePlus Nord Buds 4 that never say which model they are (issue 207) showed their battery and nothing else. Earbuds of this family
+  whose Bluetooth name is a model's full name now have that model's page with the values they report. Changes are off, and the
+  page and `dcx status` say why, until they say their model; then the page is the usual one, without a restart.
+- They are asked for their model a few times more, and a late answer counts.
+- OnePlus Nord Buds 4 and Nord Buds 4 Pro: all settings are asked for in one request only when the earbuds say that they take it, and
+  one by one when they do not answer it.
+- OnePlus, OPPO, realme and DIZO earbuds: a connection on which nothing at all arrives is opened again also when the earbuds were renamed,
+  and shows "Not responding" until something does.
+
 ## 0.1.20
 
 Checked on a real device: the battery of a Razer Basilisk V3 Pro by its receiver, in the app on Linux. Nothing else in this
