@@ -1270,13 +1270,13 @@ device's name, Trail Buds; in the app the name is the same everywhere.
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
-`inputs.js`, 52 scenes in six groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+`inputs.js`, 59 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
 changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
 `read_only` is its value and the reason, without a control. On the page about what a key does, names, reasons and actions are those of
-`crates/dc-core/src/input_keys.rs`. How deep a key must go is **only read**: setting it stays on the list of commands that are never sent, because no second source
-confirms it. The page with the slider is approved and is **for later**.
+`crates/dc-core/src/input_keys.rs`. How deep a key must go is set for **one key at a time**, as the service takes it, and only where `InputKeys::limits` is there; elsewhere it is only
+shown. The page that sets several keys at once is approved and is **for later**.
 
 | Page | Scenes |
 |---|---|
@@ -1284,8 +1284,9 @@ confirms it. The page with the slider is approved and is **for later**.
 | Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
 | Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
 | What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro` |
-| Key depth, only read | `in-depth-read`, `-key`, `-unplugged` |
-| Setting key depth (for later) | `in-depth`, `-all`, `-wait`, `-failed`, `-reset` |
+| The original is not known; several layers | `in-keys-older`, `-older-two`, `-layers` |
+| Key depth | `in-depth`, `-wait`, `-failed`, `-shallow`, `-unplugged`, `-reset`, `-read` |
+| Depth of several keys (for later) | `in-depth-several`, `-all`, `-wait`, `-failed`, `-reset` |
 | Cannot be controlled yet | `in-other`, `in-other-battery` |
 | Home and Batteries | `in-home`, `-attention`, `-asleep`; `in-batteries`, `-asleep` |
 
@@ -1306,9 +1307,12 @@ confirms it. The page with the slider is approved and is **for later**.
   cannot be changed says why and has no list: of the 13 buttons of a Basilisk V3 Pro seven can be changed, and the left click never. An action that cannot be chosen
   here (a macro, a DPI step) is named in words, and no action is marked in its place. "The original" is what a key did before the first change made here. "Put the
   original back" is for the chosen key, at once; "Put every original back…" asks first, with device, part and effect, also when it is tried again.
-- **Key depth:** the page says first that the depths can be seen and not changed yet. Choose a key: its depth, and whether it reacts to a change of direction (rapid
-  trigger). A depth that cannot be shown exactly is a dash.
-- **Setting key depth (for later):** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb.
+- **Key depth:** choose a key, then move the slider; it asks once, where it is let go. "Put every original back…" is one for what the keys do and how deep they go.
+  Whether a key reacts to a change of direction (rapid trigger) is only shown. Where depths are only read, the page says so and has no slider.
+- **Which ones are the original?** When a copy of the keys is there under another name (another USB port, or another keyboard of the model) and differs, nothing can be
+  changed before one is chosen. No button is the first choice, and no copy is deleted. (Approved 2026-12-23 by the coordinator.)
+- **Layers:** a keyboard with several shows one at a time.
+- **Depth of several keys (for later):** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb.
 - **An effect the device has and the app does not know** is "Another effect": it can be read, never chosen, and no option is marked.
 - **Sleep per connection:** a keyboard with a timer for each step and way of connecting has a group "Sleep" with one row each; one with a single timer has one row.
 - **W A S D and the arrow keys** change places with one switch.
@@ -1319,7 +1323,7 @@ confirms it. The page with the slider is approved and is **for later**.
 
 **Changed after the approval (2026-12-23), as the coordinator asked:** the buttons and reasons are those a Basilisk V3 Pro really has (13, not 9), with the names of the
 service; the keyboard on the pages about keys is the FUN60 Ultra, whose keys can be changed; "DPI and wheel" is no list to choose from, and a keyboard
-has no list of mouse buttons, because the service takes neither; "Super" is "Left Win" and Fn cannot be chosen; the depths are only shown.
+has no list of mouse buttons, because the service takes neither; "Super" is "Left Win" and Fn cannot be chosen; a depth is set for one key at a time.
 
 **Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
 is under "Not connected".
@@ -1330,7 +1334,7 @@ how deep each key must go (`view/input/keys.rs` and `names.rs`, `screens/input/k
 `input_depth*`). In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
 listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
 mean differs from model to model. The settings are read when the page opens and then once a minute.
-What the keys do is read once when the page of the device opens, for the rows that lead there, and once a minute on the pages about keys. A row leads there only when the
+What the keys do is read once when the page of the device opens, for the rows that lead there, after the settings, and once a minute on the pages about keys. Until then the row says "Reading…"; a change goes before the rest of that reading. A row leads there only when the
 device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
 keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order
 of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is

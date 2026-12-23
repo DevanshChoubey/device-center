@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex};
 use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, InputDevices, InputField, InputKeys, InputSetting,
-    InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyDepth, KeyMap, KeyOffer,
-    KeyPosition, KeyRequest, KeyStroke, KeyWrite, Light, LightEffect, LightZone, Limits, MediaKey,
-    MouseButton, NO_ACCESS, Offer, OtherAction, PressDepth, WheelMode,
+    InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
+    KeyMap, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, Light, LightEffect, LightZone,
+    Limits, MediaKey, MouseButton, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -345,6 +345,8 @@ pub struct State {
     pub key_reads: usize,
     pub key_read_ends: Option<Result<(), ApiError>>,
     pub key_sets: Vec<KeyRequest>,
+    pub copies: Vec<KeyCopyChoice>,
+    pub copy_ends: Option<Result<(), ApiError>>,
 }
 
 /// A service that keeps what it was asked and answers when the test says so.
@@ -383,6 +385,12 @@ impl InputService for Fake {
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().set_ends.clone())
     }
+
+    fn choose_copy(&self, _id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
+        self.0.lock().unwrap().copies.push(choice);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().copy_ends.clone())
+    }
 }
 
 impl Fake {
@@ -392,7 +400,14 @@ impl Fake {
 
     pub fn with(list: Vec<InputSnapshot>) -> Self {
         let fake = Self::default();
-        fake.0.lock().unwrap().list = list;
+        let mut state = fake.0.lock().unwrap();
+        // Its keys are not known, unless the scene has some.
+        let known = |s: &InputSnapshot| s.keys.is_some();
+        let reason = "not known";
+        state.key_read_ends =
+            (!list.iter().any(known)).then_some(Err(ApiError::NotSupported { reason }));
+        state.list = list;
+        drop(state);
         fake
     }
 
@@ -474,12 +489,13 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         map: read(map),
         depths: Vec::new(),
         limits: None,
+        older: Vec::new(),
+        changed_depths: Vec::new(),
         has_backup: !changed.is_empty(),
         changed: changed
             .iter()
             .map(|(p, a)| binding(KeyPosition::from(*p), *a))
             .collect(),
-        older: Vec::new(),
         change: None,
     }
 }
@@ -650,6 +666,8 @@ pub fn fun60() -> InputSnapshot {
     let ctrl = set(&mut all, 77, KeyAction::Media(MediaKey::Mute));
     let mut keys = keys(all, &[(3, caps), (77, ctrl)]);
     keys.depths = depths;
+    let shallow = [14, 9, 15, 21].map(|p| (KeyPosition(p), Some(PressDepth(200))));
+    keys.changed_depths = shallow.to_vec();
     keys.limits = Some(DepthLimits {
         min: PressDepth(10),
         max: PressDepth(340),
@@ -731,6 +749,62 @@ pub fn other_places() -> InputSnapshot {
         b.position.0 += 100;
     }
     keys.map = read(map);
+    s
+}
+
+/// The M1 V5 HE, whose depths can only be read.
+pub fn depths_only_read() -> InputSnapshot {
+    let mut s = m1v5();
+    let keys = s.keys.as_mut().unwrap();
+    let depth = |position| KeyDepth {
+        position,
+        press: PressDepth(200),
+        rapid: false,
+    };
+    keys.depths = keys.offers.iter().map(|o| depth(o.position)).collect();
+    s
+}
+
+/// The FUN60 Ultra at another port: copies of its keys are there under another name, and nothing was chosen.
+pub fn older_copies() -> InputSnapshot {
+    let mut s = fun60();
+    let keys = s.keys.as_mut().unwrap();
+    (keys.has_backup, keys.changed) = (false, Vec::new());
+    keys.changed_depths.clear();
+    let copy = |id: u8, made, differing: &[u8]| OlderCopy {
+        id: DeviceId::from_bytes([id; 16]),
+        made,
+        differing: differing.iter().map(|p| KeyPosition((*p).into())).collect(),
+    };
+    let day = 24 * 3_600_000;
+    let before = Timestamp::from_millis(at("14:29").as_millis() - 3 * day);
+    keys.older = vec![copy(21, Some(before), &[3, 77]), copy(22, None, &[3])];
+    s
+}
+
+/// A keyboard that speaks VIA: its places are rows and columns, and it has two layers.
+pub fn layers() -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.name = Some("Hobby Board".to_owned());
+    let mut all = Vec::new();
+    for layer in 0..2_u8 {
+        for (i, letter) in ('A'..='Z').enumerate() {
+            let i = u8::try_from(i).unwrap();
+            let place = format!(
+                "Layer {}, row {}, column {}: {letter}",
+                layer + 1,
+                i / 13 + 1,
+                i % 13 + 1
+            );
+            let action = if layer == 0 {
+                stroke(0, 4 + i)
+            } else {
+                KeyAction::Off
+            };
+            all.push((offer(layer * 26 + i, &place, None), action));
+        }
+    }
+    s.keys = Some(keys(all, &[(27, stroke(0, 5))]));
     s
 }
 

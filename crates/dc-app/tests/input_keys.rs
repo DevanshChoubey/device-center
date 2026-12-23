@@ -11,8 +11,8 @@
 mod rig;
 
 use dc_api::input_devices::{
-    InputSetting, InputSnapshot, InputState, KeyAction, KeyChange, KeyPosition, KeyRequest,
-    KeyStroke, KeyWrite, MediaKey, OtherAction,
+    DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyChange, KeyCopyChoice,
+    KeyPosition, KeyRequest, KeyStroke, KeyWrite, MediaKey, OtherAction, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
@@ -25,6 +25,7 @@ const FUN60: &str = "MonsGeek FUN60 Ultra";
 /// The page `sub` of `s`, in a window tall enough for all of it.
 fn open_in(s: &InputSnapshot, sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
     let fake = Fake::with(vec![s.clone()]);
+    fake.0.lock().unwrap().key_read_ends = None;
     let mut rig = home(&fake, theme);
     rig.resize(1140.0, 1300.0, 1.0);
     rig.go(Route::Input(s.peripheral.id, sub));
@@ -233,8 +234,8 @@ fn all_originals_go_back_only_after_a_question() {
             "Put every original back?",
             "Device",
             FUN60,
-            "All keys, in the profile in use",
-            "2 keys put back",
+            "All keys and depths, in this profile",
+            "6 keys put back",
             "Other profiles, lights, settings",
         ],
     );
@@ -494,6 +495,45 @@ fn the_rows_of_the_device_lead_to_the_pages_and_back() {
     assert_eq!(rig.route(), Route::Device(mouse().peripheral.id));
 }
 
+// The settings come first; what the keys do is read after them, and the page says so meanwhile.
+#[test]
+fn the_page_of_the_device_says_that_its_keys_are_being_read() {
+    let mut s = fun60();
+    let keys = s.keys.take();
+    let fake = Fake::with(vec![s.clone()]);
+    fake.0.lock().unwrap().key_read_ends = None;
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    let reads = |fake: &Fake| fake.0.lock().unwrap().key_reads;
+    assert_eq!(reads(&fake), 0, "the settings are read first");
+    fake.0.lock().unwrap().read_ends = Some(Ok(()));
+    rig.advance_ms(100);
+    assert_eq!(reads(&fake), 1);
+    // Not at once: a device without known keys answers before that, and nothing moves on its page.
+    hides("at once", &rig, &["Reading\u{2026}"]);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rig.advance_ms(100);
+    shows(
+        "reading",
+        &rig,
+        &["What each key does", "Reading\u{2026}", "Lighting"],
+    );
+    // A change goes before the rest of it, which is asked again afterwards.
+    rig.click("Profile in use: 2");
+    fake.0.lock().unwrap().key_read_ends = Some(Err(ApiError::WritePending));
+    rig.advance_ms(100);
+    assert_eq!((fake.sets().len(), reads(&fake)), (1, 1));
+    fake.0.lock().unwrap().key_read_ends = None;
+    ends(&fake, Ok(WriteOutcome::Confirmed));
+    rig.advance_ms(100);
+    assert_eq!(reads(&fake), 2);
+    s.keys = keys;
+    fake.0.lock().unwrap().list = vec![s];
+    fake.0.lock().unwrap().key_read_ends = Some(Ok(()));
+    rig.advance_ms(100);
+    shows("read", &rig, &["2 changed"]);
+    hides("read", &rig, &["Reading\u{2026}"]);
+}
+
 // The cable is put in: the page follows the mouse to it, as its own page does.
 #[test]
 fn the_page_follows_the_mouse_to_its_cable() {
@@ -511,32 +551,186 @@ fn the_page_follows_the_mouse_to_its_cable() {
 }
 
 #[test]
-fn the_depths_are_shown_and_cannot_be_set() {
+fn the_depth_of_one_key_is_set_where_the_slider_is_let_go() {
     let (mut rig, fake) = depths_of(&fun60());
-    assert!(rig.has("Key depth can be seen here and not changed yet."));
+    rig.click("W, 0.4 millimetres, changed");
     shows(
-        "depth",
+        "w",
         &rig,
         &[
             "Key depth",
             "How deep each key must go",
-            "0.4",
-            "2.0",
-            "This keyboard takes 0.1 to 3.4 mm.",
+            "4 changed",
+            "0.4 mm",
+            "The original is 2.0 mm.",
+            "Light touch, 0.1 mm",
+            "All the way, 3.4 mm",
+            "Rapid trigger",
+            "On",
+            "6 keys changed: what they do, or how deep they go",
         ],
     );
-    rig.click("W, 0.4 millimetres");
-    shows("w", &rig, &["0.4 mm", "Rapid trigger", "On"]);
+    assert!(!rig.has("Key depth can be seen here and not changed yet."));
+    let sliders = rig.sliders();
+    let [(rect, disabled, _)] = sliders.as_slice() else {
+        assert_eq!(sliders.len(), 1);
+        return;
+    };
+    assert!(!disabled);
+    let w = KeyPosition(14);
+    rig.click_at(rect.right_center() - egui::vec2(10.0, 0.0));
+    let deepest = DepthChange::To(PressDepth(340));
+    assert_eq!(fake.key_sets(), [KeyRequest::Depth(w, deepest)]);
+    let waits = "Waiting for MonsGeek FUN60 Ultra to confirm W at 3.4 mm\u{2026}";
+    shows("waits", &rig, &[waits, "0.4 mm"]);
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
+    // One that was not changed has nothing to put back, and Fn stays as it is.
+    let (mut rig, fake) = depths_of(&fun60());
     rig.click("Enter, 2.0 millimetres");
-    shows("enter", &rig, &["2.0 mm", "Off"]);
-    assert_eq!(rig.sliders(), []);
-    hides(
-        "depth",
+    shows("enter", &rig, &["2.0 mm", "Not changed here.", "Off"]);
+    assert!(rig.disabled("Put the original back"));
+    rig.click("Fn, 2.0 millimetres");
+    shows(
+        "fn",
         &rig,
-        &["Put the original back", "Put every original back\u{2026}"],
+        &["It can't be changed here: the Fn key always stays the Fn key."],
     );
-    let state = fake.0.lock().unwrap();
-    assert_eq!((state.key_sets.len(), state.sets.len()), (0, 0));
+    assert_eq!(rig.sliders(), []);
+    rig.click("A, 0.4 millimetres, changed");
+    rig.click("Put the original back");
+    let back = KeyRequest::Depth(KeyPosition(9), DepthChange::Original);
+    assert_eq!(fake.key_sets(), [back]);
+}
+
+#[test]
+fn a_depth_that_was_not_confirmed_says_what_it_still_is() {
+    let w = KeyPosition(14);
+    let requested = KeyRequest::Depth(w, DepthChange::To(PressDepth(80)));
+    let change = KeyWrite::NotConfirmed {
+        requested,
+        differing: vec![w],
+    };
+    let failed = told(fun60(), change);
+    let (mut rig, fake) = depths_of(&failed);
+    let text = "MonsGeek FUN60 Ultra did not confirm W at 0.8 mm. Still 0.4 mm.";
+    shows("failed", &rig, &[text]);
+    rig.click("Try again");
+    assert_eq!(fake.key_sets(), [requested]);
+    let rig = home(&Fake::with(vec![failed]), ThemeMode::Dark);
+    shows("home", &rig, &["W: still 0.4 mm"]);
+}
+
+#[test]
+fn a_very_light_touch_has_a_warning() {
+    let mut s = fun60();
+    let keys = s.keys.as_mut().unwrap();
+    let w = keys
+        .depths
+        .iter_mut()
+        .find(|d| d.position == KeyPosition(14));
+    // Not on the grid of the slider: the words say exactly what it is.
+    w.unwrap().press = PressDepth(25);
+    let (mut rig, _) = depths_of(&s);
+    rig.click("W, 0.25 millimetres, changed");
+    let note = "This shallow, a resting finger can press the key.";
+    shows("shallow", &rig, &["0.25 mm", note]);
+}
+
+#[test]
+fn depths_that_are_only_read_have_no_control() {
+    let (rig, fake) = depths_of(&depths_only_read());
+    assert!(rig.has("Key depth can be seen here and not changed yet."));
+    shows("read", &rig, &["2.0 mm", "Rapid trigger"]);
+    assert_eq!(rig.sliders(), []);
+    let gone = [
+        "Put the original back",
+        "Put every original back\u{2026}",
+        "Nothing is changed here",
+    ];
+    hides("read", &rig, &gone);
+    assert_eq!(fake.key_sets(), []);
+}
+
+// Copies of its keys are there from another port, or from another keyboard of the model.
+#[test]
+fn an_older_copy_is_chosen_before_anything_is_changed() {
+    for sub in [InputSub::Keys, InputSub::Depth] {
+        let (mut rig, fake) = open_in(&older_copies(), sub, ThemeMode::Dark);
+        shows(
+            "older",
+            &rig,
+            &[
+                "Which ones are the original?",
+                "As saved on 22 Nov, 14:29",
+                "2 keys differ now",
+                "As saved before, the day is not known",
+                "1 key differs now",
+                "As they are now",
+            ],
+        );
+        assert!(rig.has("No copy is deleted."));
+        shows(
+            "older",
+            &rig,
+            &["Choose above which ones are the original."],
+        );
+        hides(
+            "older",
+            &rig,
+            &["Nothing is changed here", "Not changed here."],
+        );
+        for name in ["Caps Lock: Tab", "Put every original back\u{2026}"] {
+            assert!(rig.count(name) == 0 || rig.disabled(name), "{name}");
+        }
+        assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
+        assert_eq!(fake.0.lock().unwrap().copies, []);
+        rig.click("Use this copy: As saved on 22 Nov, 14:29");
+        let first = KeyCopyChoice::Older(DeviceId::from_bytes([21; 16]));
+        assert_eq!(fake.0.lock().unwrap().copies, [first]);
+        shows("waits", &rig, &["Keeping your choice\u{2026}"]);
+        assert!(rig.disabled("Use these: As they are now"));
+        // Kept: the question is gone, and keys can be changed.
+        fake.0.lock().unwrap().copy_ends = Some(Ok(()));
+        fake.0.lock().unwrap().list = vec![fun60()];
+        rig.advance_ms(100);
+        hides("chosen", &rig, &["Which ones are the original?"]);
+        assert_eq!(fake.key_sets(), []);
+    }
+}
+
+#[test]
+fn a_choice_that_was_not_kept_says_why() {
+    let (mut rig, fake) = keys_of(&older_copies());
+    let reason = "the copy could not be written";
+    fake.0.lock().unwrap().copy_ends = Some(Err(ApiError::Refused { reason }));
+    rig.click("Use these: As they are now");
+    rig.advance_ms(100);
+    shows("not kept", &rig, &["The copy could not be written."]);
+    assert_eq!(fake.0.lock().unwrap().copies, [KeyCopyChoice::New]);
+    assert!(!rig.disabled("Use these: As they are now"));
+}
+
+#[test]
+fn one_layer_is_shown_at_a_time() {
+    let (mut rig, fake) = keys_of(&layers());
+    shows("first", &rig, &["Layer 1", "Layer 2", "1 changed", "Q"]);
+    assert_eq!(rig.count("Row 2, column 1: N"), 1);
+    rig.click("Layer 2");
+    shows(
+        "second",
+        &rig,
+        &[
+            "None",
+            "Row 1, column 2: B",
+            "Does now: nothing",
+            "The original is B.",
+        ],
+    );
+    rig.click("Letters, digits");
+    rig.click("Row 1, column 2: B: C");
+    assert_eq!(fake.key_sets(), [KeyRequest::One(KeyPosition(27), key(6))]);
+    let waits = "Waiting for Hobby Board to confirm Layer 2, row 1, column 2: B as C\u{2026}";
+    shows("waits", &rig, &[waits]);
 }
 
 #[test]
@@ -544,7 +738,6 @@ fn a_depth_that_is_not_known_is_a_dash() {
     let mut s = fun60();
     let keys = s.keys.as_mut().unwrap();
     keys.depths.retain(|d| d.position != CAPS);
-    keys.limits = None;
     let (mut rig, _) = depths_of(&s);
     rig.click("Caps Lock, \u{2014} millimetres");
     shows(
@@ -556,7 +749,8 @@ fn a_depth_that_is_not_known_is_a_dash() {
         ],
     );
     hides("dash", &rig, &["Rapid trigger"]);
-    let (rig, _) = depths_of(&away(fun60(), InputState::Unplugged));
+    assert_eq!(rig.sliders(), []);
+    let (rig, _) = depths_of(&away(depths_only_read(), InputState::Unplugged));
     shows("old", &rig, &["Values from 14:29."]);
 }
 
@@ -588,9 +782,22 @@ fn the_pages_match_their_snapshots() {
         requested: escape,
         differing: vec![CAPS],
     };
+    let w = KeyPosition(14);
+    let deeper = KeyWrite::NotConfirmed {
+        requested: KeyRequest::Depth(w, DepthChange::To(PressDepth(80))),
+        differing: vec![w],
+    };
     let mut unread = fun60();
     unread.keys = None;
-    let scenes: [(&str, InputSnapshot, InputSub, f32); 11] = [
+    let scenes: [(&str, InputSnapshot, InputSub, f32); 14] = [
+        ("input_keys_older", older_copies(), InputSub::Keys, 1140.0),
+        ("input_keys_layers", layers(), InputSub::Keys, 800.0),
+        (
+            "input_depth_failed",
+            told(fun60(), deeper),
+            InputSub::Depth,
+            900.0,
+        ),
         ("input_keys_iso", m1v5_iso(), InputSub::Keys, 930.0),
         ("input_keys_order", other_places(), InputSub::Keys, 930.0),
         ("input_keys", fun60(), InputSub::Keys, 850.0),
@@ -615,8 +822,13 @@ fn the_pages_match_their_snapshots() {
         ("input_keys_fixed", m1v5(), InputSub::Keys, 780.0),
         ("input_keys_reading", unread, InputSub::Keys, 780.0),
         ("input_buttons", mouse_with_keys(), InputSub::Keys, 1180.0),
-        ("input_depth", fun60(), InputSub::Depth, 780.0),
-        ("input_depth_m1v5", m1v5_deep(), InputSub::Depth, 860.0),
+        ("input_depth", fun60(), InputSub::Depth, 860.0),
+        (
+            "input_depth_read",
+            depths_only_read(),
+            InputSub::Depth,
+            860.0,
+        ),
     ];
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, s, sub, height) in &scenes {
@@ -647,18 +859,4 @@ fn keys_of_in(mode: ThemeMode) -> (Rig, Fake) {
     let (mut rig, fake) = open_in(&fun60(), InputSub::Keys, mode);
     rig.resize(1140.0, 850.0, 1.0);
     (rig, fake)
-}
-
-/// The M1 V5 TMR with every key at 2 mm.
-#[cfg(feature = "snapshots")]
-fn m1v5_deep() -> InputSnapshot {
-    let mut s = m1v5();
-    let keys = s.keys.as_mut().unwrap();
-    let depth = |position| dc_api::input_devices::KeyDepth {
-        position,
-        press: dc_api::input_devices::PressDepth(200),
-        rapid: false,
-    };
-    keys.depths = keys.offers.iter().map(|o| depth(o.position)).collect();
-    s
 }
