@@ -19,6 +19,7 @@ use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, P
 
 mod dialog;
 mod never;
+pub mod nxp;
 mod products;
 
 pub use dialog::Read;

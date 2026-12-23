@@ -803,7 +803,12 @@ fn a_device_that_was_never_read_names_no_setting() {
     for (state, title) in [
         (
             InputState::NoAccess,
-            "Linux does not let Device Center open this mouse.",
+            // Elsewhere these are the service's own words.
+            if cfg!(target_os = "linux") {
+                "Linux does not let Device Center open this mouse."
+            } else {
+                NO_ACCESS.split_inclusive('.').next().unwrap()
+            },
         ),
         (InputState::NoAnswer, "The mouse does not answer."),
         (
@@ -958,16 +963,15 @@ fn a_device_that_is_only_listed_has_its_name_its_kind_and_no_setting() {
     let groups = rig.core().batteries_page().groups;
     let rows: Vec<_> = groups.iter().flat_map(|g| &g.rows).collect();
     let row = |name: &str| rows.iter().find(|r| r.name == name).unwrap();
-    assert_eq!(
-        row("Logitech G502 X").sub,
-        "Mouse \u{b7} USB \u{b7} no battery reported"
-    );
-    assert_eq!(row("Logitech G502 X").charges[0].text, "\u{2014}");
+    // One without a battery has no place among the batteries.
+    assert!(rows.iter().all(|r| r.name != "Logitech G502 X"));
+
     assert_eq!(
         row("Travel Keyboard").page,
         Some(DeviceId::from_bytes([5; 16]))
     );
-    rig.click("Logitech G502 X");
+    rig.click("Back to Home");
+    rig.click("Logitech G502 X card, Mouse \u{b7} can't be controlled yet");
     assert_eq!(rig.route(), Route::Device(DeviceId::from_bytes([4; 16])));
     shows("page", &rig, &["Mouse \u{b7} USB", "Connected"]);
     assert!(rig.has("This mouse can't be controlled yet."));

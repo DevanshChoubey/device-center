@@ -454,7 +454,8 @@ youmikk/X-Battery 7eec9f8e, `src/backends/readonly_table.rs`; **O** inarisound/O
 `docs/PROTOCOL.md`; **K** alkaiyali/keydous-nj81-linux 9853de72, `keydous/protocol.py`, `README.md`; **Y**
 STACKSKB/byakko b5dfb924, `docs/settings-protocol.md`; **G** GKihlstadius/hallboard e44694eb, `hallboard/`; **V**
 PlayerintheBUG/monsgeek-m1v5-recovery 53ee67e5, `docs/08-usb-protocol.md`; **R** Lightning-13/monsgeek-rgb
-b3f76925, `docs/protocol.md`. All of them worked from the maker's own software; "real" below means that the source
+b3f76925, `docs/protocol.md`; **D** PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux 1f28144e, `ui/PROTOCOLLO.md`,
+`WEBDRIVER-PLAN.md`, commit 473586e. All of them worked from the maker's own software; "real" below means that the source
 also tried it on a keyboard.
 
 Interface 2, usage FFFF:0002, 64-byte feature report without number (F, M, W). Byte 7 of a request is FF minus
@@ -469,6 +470,7 @@ the sum of bytes 0 to 6 (F, M).
 | 3151:402D | RongYuan mouse | T, W | T, W (Attack Shark R3, AJ179 Pro) |
 | 3151:5038 | MonsGeek keyboard | T, W, M | W |
 | 3151:502B | RongYuan keyboard | T, W, M, O | O (MonsGeek FUN60 Ultra) |
+| 3151:5006 | RongYuan keyboard | T, W, M | akko-air01-linux (Akko Air01, 3013) |
 | 3151:5007 | RongYuan mouse | T, W | W (AJAZZ AJ159 APEX on its dock) |
 
 W and T took their lists from the makers' web drivers, so they are one origin for an id they alone give.
@@ -484,7 +486,8 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 | 3151:4010 | K, `README.md` line 132: Keydous NJ81 |
 | 3151:4015 | F: Akko 5075B Plus, model 1042 |
 | 3151:4018 | F: Kwumsy K3, model 1074 |
-| 3151:5002 | GhadiSaab/akko-air01-linux e70559dc, `README.md` lines 10 to 12: Akko Air01, model 3013, firmware 1.10 |
+| 3151:4035 | hallforge, `docs/hardware-compatibility.md`: Akko MOD007B ISO HE, model 1778 |
+| 3151:5002 | akko-air01-linux, `docs/PROTOCOL.md`: Akko Air01, model 3013 |
 | 3151:5029 | F: Akko MOD68, model 3163 |
 | 3151:502D | F: MonsGeek FUN60 PRO UK, model 2505 |
 | 3151:502F | R, lines 15 to 21: MonsGeek FUN60 Pro; F: model 4258 |
@@ -495,8 +498,9 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 
 **38EE:0040.** Both lists give it to MonsGeek M1 V5 TMR (4212) and M1 V5 TMR ISO (4211), FUN60 PRO ISO (4372), Akko 5098 V5
 HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
-The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). Its settings are read only here. What its keys do and how far
-they are pressed is changed on 4211: the author of V did it on their keyboard and read it back
+The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). It is an RY5088 board (chip AT32F405) of the new set. The owner of
+a 4211 with firmware 5.01 wrote a driver for it and tried it there (D), so 4211 and 4212 can be changed; see "Settings". The others
+with this id are read only. What its keys do and how far they are pressed is changed on 4211 alone
 (`docs/research/input/remapping.md`).
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
@@ -528,7 +532,9 @@ For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` i
 | 92 | not sent | sleep timers, from byte 1 | Y (real), F (real) |
 | 04, a change | profile | not sent | O (real), F (real) |
 | 05, a change | not sent | profile | F (real), K (real) |
+| 06, a change | debounce | not sent | D (real), O (real) |
 | 07, a change | main light | the same | F (real), K (real) |
+| 09, a change | options | not sent: it overwrites the keys there | D (real), M (real) |
 | 11, a change | sleep timers | not sent | O (real), M |
 
 The status reply, without the report number: answer waiting, keyboard %, mouse %, keyboard offline, mouse
@@ -559,12 +565,12 @@ same moment can lose its answer.
 **Which command set.** One byte means different things in the two sets: 01 and 02 reset one of them, 11 is sleep in one and
 debounce in the other. A model is asked its settings only when its set is certain:
 
-- 126 models of the new set and 33 of the old: F names the set, and the chip in the maker's board name in M says the same
+- 127 models of the new set and 34 of the old: F names the set, and the chip in the maker's board name in M says the same
   (`rongyuan/boards.rs`).
-- 48 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
+- 49 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
   ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
 
-49 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+47 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
 The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
 
 **What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
@@ -572,6 +578,12 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 | Model | Profile | Main light | Brightness | Sleep timers | Source |
 |---|---|---|---|---|---|
 | 2307 MonsGeek FUN60 Ultra | 4 | five effects, speed, colour | yes | yes | O |
+| 4211, 4212 MonsGeek M1 V5 TMR (38EE:0040) | 4 | five effects, speed; no colour | yes | yes | D, O; see below |
+| 3123 Attack Shark R85HE | 4 | five effects, speed, colour | yes | - | TarikTopalovic/attackshark-r85he-linux 0a57d208, `README.md` |
+| 3013 Akko Air01 | 4 | static, breathing, wave, colour | - | - | GhadiSaab/akko-air01-linux e70559dc, `docs/PROTOCOL.md` |
+| 983 MonsGeek M1W | 4 | - | - | - | kaskabayev/monsgeek-m1w-switch 5921bc42, `README.md` |
+| 1778 Akko MOD007B ISO HE | - | - | yes | - | Diddlik/hallforge 96198ba4, `docs/` |
+| 1168 Attack Shark K86 | - | static, breathing, wave, colour | yes | - | mehmetnadir/keyboard-studio 0c940d7f, `.claude/docs/feature-parity.md` |
 | 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
 | 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
 | 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
@@ -581,14 +593,24 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 A dash is read only. F without a line is `devices.extra.json`, `_evidence` of that id. F changed the X86 through its receiver; we
 do it by cable only. Every other model is read only. 1478 VGN A75 is left out because its light did not come back.
 
-- **Profiles.** No command says how many there are, and the sources differ for the same model (4211 and 4212: F two, M four).
+Debounce (0 to 10) can be changed on 2307, 4211 and 4212, the swap of W A S D and the arrows on 2949 (M), 4211 and 4212.
+
+**4211 and 4212.** D switched profiles and light effects on a real 4211, and changed debounce and options and read them back.
+It did not try the sleep timers: it read in the firmware of the 4211 what the command does, and O changed them on a 2307, which has the
+same module in the maker's app (F, `led-flags.vendor.json`). 4212 is the same entry as 4211 in F and M but for the key layout and one
+letter of the board name; nobody we know of changed one. No colour can be chosen: D says 7 is one fixed colour, F says 8.
+
+- **1308 MonsGeek M5W** gets no settings: its owner reports that a question to its receiver upsets the keyboard while both are
+  plugged in (TheReaperJay/monsgeek-linux-firmware-driver b75d3406, `.planning/PROJECT.md` line 39).
+- **Profiles.** No command says how many there are. For 4211 F lists two; D read four from the keyboard and from its memory.
 - **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
   someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86 alone. A light that was switched off with a key can still report its effect.
 - **Sleep, old set.** It is set with 12, which overwrites stored pictures on the new set. 12 stays refused for all.
-- **Debounce.** The sources differ on the range (1 to 10, or 0 to 50). Read only.
+- **Debounce.** M takes up to 50; D, F and G end at 10, and so do we.
 - **Report rate.** The FUN60 Ultra stores it and does not use it (O), so it is not shown for it and its sisters. Elsewhere it is
   shown as the stored rate. The old set has no agreed command.
-- **Options.** Only the swap of W A S D and the arrows is shown. On the old set the sources differ on byte 1. Read only.
+- **Options.** Only the swap of W A S D and the arrows is shown. The rest goes back as it was read, and nothing is written when a
+  byte holds something no source knows. On the old set the sources differ on byte 1.
 - **Memory wear.** One change writes once, is never repeated by itself, and is left out when the value is there already.
   0.5 seconds before and 1.5 seconds after it nothing is sent.
 - **Busy.** A keyboard that is saving sends the question back (O, line 18), which looks like 0. It counts only when it came twice
@@ -863,6 +885,60 @@ reads above.
 - **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.
+
+## Corsair wired mice without a battery ("NXP")
+
+Vendor `1B1C`. Settings of two older wired mice; they change without a mode switch. Added 2026-12-23; nothing was
+tried on hardware by us.
+
+Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). P =
+OpenMouse-Project/mouse-protocol `da38edb5` (AGPL-3.0): its command bytes come from K, so it is not counted as a
+second source for them; it is the record of a real device. Z = z64me/harpoon-rgb-mouse `927c914` (`src/harpoon.c`
+118-163), a separate tool that writes `07 13 02`, `07 13 Dn` and `07 13 05` to a Harpoon RGB with no mode switch.
+
+| USB id | Model | Firmware read | Interface | Sources |
+| --- | --- | --- | --- | --- |
+| 1B5D | Ironclaw RGB | 3.24 | 1, usage FFC2:0004 | K, O (`src/devices/ironclaw`), P (`captures/corsair-ironclaw-rgb/README.md`; real, on Linux, no maker's software) |
+| 1B5C | Nightsword RGB | 3.41 | 1, usage FFC2:0004 | K, O (`src/devices/nightswordrgb`), P (`captures/corsair-nightsword/PROTOCOL.md`; real, with the maker's software running) |
+
+### Commands
+
+Feature reports of 64 bytes. `0E ..` reads and is answered with its first four bytes; `07 ..` writes and is not
+answered. Byte 3 is 0: the settings in use.
+
+| Sent | Does | Sources |
+| --- | --- | --- |
+| `0E 01 00` | firmware, ids, milliseconds between reports | K (`nxp_proto.h` 11), P (real) |
+| `0E 13 02 00`, `05`, `D1`-`D5` | stage in use, stages on, a stage (DPI high byte first, colour) | K (`dpi.c` 253-256, 280), P (real) |
+| `07 13 02 00 n` | use stage `n` | K (`dpi.c` 164), O (`ironclaw.go` `toggleDPI`), P (real) |
+| `07 13 05 00 mask` | switch stages on and off (Ironclaw only) | K (`dpi.c` 200), P (real); the maker's software sends it to a Scimitar RGB (hex-dump/perihub `docs/protocols/corsair-legacy-mouse.md`) |
+| `07 13 Dn 00 f xl xh yl yh r g b` | a stage: DPI low byte first, `f` 1 when X and Y differ | K (`dpi.c` 177-195), O (`nightswordrgb.go` `updateMouseDPI`), P (real) |
+
+**What can be changed:** the DPI stages and which one is used. The Ironclaw takes 1 to 3 stages; the Nightsword keeps
+the number it has. Stage 0 (the button held to aim) and each stage's colour are left as they are. A change is lost
+when the mouse is unplugged. The report rate is shown and not changed.
+
+**Another firmware:** only the report rate is shown, because the byte order of a stage was seen on these two
+firmwares only.
+
+### Never sent
+
+Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, light and key modes (`07 04`, `07 05`,
+`07 40`), stored profiles (byte 3 = 1, `07 15`, `07 16`, `07 17`, `7F`), report rate (`07 0A`), light colours
+(`07 22`).
+
+## Corsair: what stays read only or off
+
+| What | Missing | The smallest test an owner could run |
+| --- | --- | --- |
+| Settings of Bragi devices (receivers 1B7F, 1BA6, 1B62) | a write that a device takes in hardware mode. The one record says it is refused (status 3) | with no Corsair software running, send `09 01 02 00 2C 01` (brightness 30 percent) and note the status byte of the answer. 0 means hardware mode takes it |
+| Report rate of the NXP mice | a real record of `07 0A` | on an Ironclaw RGB, send `07 0A 00 00 02`, wait for it to come back, read `0E 01 00`: byte 16 is 2 |
+| Lights | every source takes them over first (`07 05 02`, or software mode) | none: a mode switch is not sent |
+| M65 RGB Elite, Glaive and other NXP mice | the firmware version and reply format of a real one, over feature reports on interface 1 | send `0E 01 00` and `0E 13 02 00` as feature reports and post both answers with the DPI the mouse was set to |
+| Scimitar RGB | on firmware 3.04 it answers on the interface that carries the pointer, which is not opened | none |
+| Harpoon RGB (1B3C, wired) | the writes are shown (Z), and its answers come on the pointer's interface, so nothing can be read back | none while that interface is not opened |
+| Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
+| Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 
 ## VIA (QMK keyboards)
 

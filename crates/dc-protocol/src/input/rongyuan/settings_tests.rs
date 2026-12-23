@@ -287,7 +287,7 @@ fn a_keyboard_that_answers_like_the_other_set_is_asked_no_more() {
 fn nothing_is_written_when_another_keyboard_took_its_place() {
     let mut fake = Fake::ultra();
     let known = fake.read();
-    for id in [4212, X86, 2730] {
+    for id in [4208, X86, 2730] {
         fake.id = id;
         fake.sent.clear();
         let talk = change(fake.model, 0, &known, &InputSetting::Profile(3)).unwrap();
@@ -490,7 +490,7 @@ fn values_that_were_not_seen_to_work_are_refused() {
         InputSetting::Sleep(SleepTimer::LightsReceiver, 0),
         InputSetting::Sleep(SleepTimer::DeepReceiver, 121),
         InputSetting::Brightness(KEYS, 60),
-        InputSetting::Debounce(1),
+        InputSetting::Debounce(11),
         InputSetting::ArrowSwap(false),
         light(LightEffect::Off, None, None),
         light(LightEffect::Other, None, None),
@@ -508,7 +508,7 @@ fn values_that_were_not_seen_to_work_are_refused() {
     }
 }
 
-// 38EE:0040 on its cable: read by name, and nothing on it was changed by anyone we know of.
+// 4208 is an Akko that shares its cable id with the M1 V5 TMR.
 #[test]
 fn a_model_nobody_tried_is_read_only_and_says_why() {
     let changeable: Vec<u32> = boards::all()
@@ -522,11 +522,15 @@ fn a_model_nobody_tried_is_read_only_and_says_why() {
         .map(|b| b.id)
         .collect();
     let tried = [
-        ULTRA, 3163, 4010, X86, 655, 742, 762, 840, 909, 1074, 1265, 1768, 1798, 1819, 1855, 2379,
-        2399, 2403, 2505, 3489, 4258,
+        ULTRA, 2949, 983, 1168, 1778, 3013, 3123, 3163, 4010, 4211, 4212, X86, 655, 742, 762, 840,
+        909, 1074, 1265, 1768, 1798, 1819, 1855, 2379, 2399, 2403, 2505, 3489, 4258,
     ];
-    assert_eq!(changeable, tried);
-    let settings = Fake::new(0x38EE, 0x0040, 4212).read();
+    let mut sorted = tried.to_vec();
+    sorted.sort_unstable();
+    let mut changeable = changeable;
+    changeable.sort_unstable();
+    assert_eq!(changeable, sorted);
+    let settings = Fake::new(0x38EE, 0x0040, 4208).read();
     assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
     let rate = value(&settings, InputField::PollingRate);
     assert_eq!(rate, Ok(InputSetting::PollingRate(8000)));
@@ -536,8 +540,8 @@ fn a_model_nobody_tried_is_read_only_and_says_why() {
 fn the_commands_of_other_parts_are_not_sent() {
     // Keys, macros, magnetic switches and their readers; the older set's changes; the report rate.
     for command in [
-        0x01, 0x02, 0x03, 0x06, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x10, 0x12, 0x13, 0x15, 0x16, 0x65,
-        0x7F, 0x8A, 0x8B, 0x90, 0xAC, 0xE5,
+        0x01, 0x02, 0x03, 0x08, 0x0A, 0x0B, 0x0C, 0x10, 0x12, 0x13, 0x15, 0x16, 0x65, 0x7F, 0x8A,
+        0x8B, 0x90, 0xAC, 0xE5,
     ] {
         assert_eq!(command_of(&packet(command, 0)), None, "{command:02X}");
     }
@@ -651,6 +655,61 @@ fn an_older_keyboard_is_changed_with_its_own_commands() {
     }
     assert!(fake.change(&light(LightEffect::Wave, None, None)).is_none());
     assert!(fake.change(&InputSetting::Brightness(KEYS, 25)).is_none());
+}
+
+/// An M1 V5 TMR on 38EE:0040. The two bytes before the timers are not known to anyone.
+fn m1_v5(id: u32) -> Fake {
+    let mut fake = Fake::ultra();
+    fake.model = find(0x38EE, 0x0040).unwrap();
+    fake.id = id;
+    fake.put(GET_OPTIONS, &[1, 0, 1, 4, 0]);
+    fake.put(
+        GET_SLEEP,
+        &[9, 7, 0, 0, 0, 0, 0, 120, 0, 120, 0, 0x90, 6, 0x90, 6],
+    );
+    fake
+}
+
+#[test]
+fn the_m1_v5_tmr_is_changed_and_keeps_what_was_not_asked() {
+    for id in [4211, 4212] {
+        for wanted in [
+            InputSetting::Profile(3),
+            InputSetting::Brightness(KEYS, 100),
+            InputSetting::Debounce(1),
+            InputSetting::ArrowSwap(true),
+            InputSetting::Sleep(SleepTimer::DeepReceiver, 600),
+            light(LightEffect::Reactive, None, Some(0)),
+        ] {
+            let mut fake = m1_v5(id);
+            let changed = fake.change(&wanted).unwrap();
+            assert_eq!(changed.values, [(wanted.field(), Ok(wanted.clone()))]);
+            assert_eq!(fake.writes().len(), 1, "{wanted:?}");
+        }
+        let mut fake = m1_v5(id);
+        fake.change(&InputSetting::ArrowSwap(true)).unwrap();
+        assert_eq!(fake.writes()[0][..7], [wire::SET_OPTIONS, 1, 0, 1, 4, 1, 0]);
+        fake.change(&InputSetting::Sleep(SleepTimer::DeepReceiver, 600))
+            .unwrap();
+        assert_eq!(fake.writes()[0][..7], [SET_SLEEP, 9, 7, 0, 0, 0, 0]);
+        // Its colour stays as it is, and none can be chosen.
+        fake.change(&light(LightEffect::Static, None, None))
+            .unwrap();
+        assert_eq!(fake.writes()[0][4..8], [8, 10, 20, 30]);
+        let red = light(LightEffect::Static, Some(RED), None);
+        fake.change(&red).unwrap();
+        assert_eq!(fake.writes().len(), 0);
+    }
+}
+
+#[test]
+fn options_nobody_knows_are_not_written_over() {
+    let mut fake = m1_v5(4211);
+    fake.put(GET_OPTIONS, &[1, 0, 1, 4, 0, 1]);
+    let swap = InputSetting::ArrowSwap(true);
+    let kept = Ok(InputSetting::ArrowSwap(false));
+    assert_eq!(fake.change(&swap).unwrap().values[0].1, kept);
+    assert_eq!(fake.writes().len(), 0);
 }
 
 #[test]
