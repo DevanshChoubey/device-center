@@ -32,11 +32,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "overwrites stored pictures on newer boards",
     ),
     no(
-        0x13,
-        "set one key (older boards)",
-        "overwrites what a key types",
-    ),
-    no(
         0x15,
         "set one key (older boards)",
         "overwrites what a key types",

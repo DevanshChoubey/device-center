@@ -89,6 +89,13 @@ impl Board {
             self.set(frame);
             return Vec::new();
         }
+        if frame[0] == SET_OLD {
+            assert_eq!(frame[1], self.profile);
+            let (keys, _) = self.keys.as_chunks_mut::<4>();
+            let value: [u8; 4] = frame[8..12].try_into().unwrap();
+            keys[usize::from(frame[2])] = self.stubborn.unwrap_or(value);
+            return Vec::new();
+        }
         if frame[0] == magnetic::SET {
             assert_eq!((frame[1], frame[2]), (0, 0));
             self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
@@ -112,7 +119,7 @@ impl Board {
                 answer[1..5].copy_from_slice(&self.id.to_le_bytes());
                 answer[7..9].copy_from_slice(&self.firmware.to_le_bytes());
             }
-            PROFILE => {
+            PROFILE | PROFILE_OLD => {
                 answer.copy_from_slice(frame);
                 answer[1] = self.profile;
             }
@@ -120,6 +127,10 @@ impl Board {
             KEYS => {
                 assert_eq!(frame[1], self.profile);
                 return page(&self.keys, frame[3]);
+            }
+            KEYS_OLD => {
+                assert_eq!(frame[1], self.profile);
+                return page(&self.keys, frame[2]);
             }
             magnetic::TABLE if frame[1] == 0 => return page(&self.depths, frame[3]),
             magnetic::TABLE if frame[1] == 7 => return page(&self.modes, frame[3]),
@@ -202,9 +213,12 @@ fn only_pages_that_exist_pass_the_guard() {
     ] {
         assert!(!passes(magnetic::TABLE, args), "{args:?}");
     }
-    // Setting keys and depths.
-    for command in [0x65, 0x10, 0x13] {
+    // Setting keys and depths. 13 is sent to older boards, for a key that exists in a profile that exists.
+    for command in [0x65, 0x10] {
         assert!(!passes(command, [0, 7, 0, 0]));
+    }
+    for args in [[4, 7, 0, 0], [0, 126, 0, 0], [0, 7, 1, 0], [0, 7, 0, 1]] {
+        assert!(!passes(SET_OLD, args), "{args:?}");
     }
 }
 
@@ -519,7 +533,7 @@ fn depth_of(board: &Board, place: usize) -> u16 {
 #[test]
 fn every_model_that_was_tried_is_changed_and_put_back() {
     let models = tried_models();
-    assert_eq!(models.len(), 16);
+    assert_eq!(models.len(), 21);
     for (id, firmware) in models {
         let mut board = Board::of(id, firmware);
         let before = (board.keys.clone(), board.depths.clone());
@@ -559,6 +573,67 @@ fn a_report_that_is_only_its_command_is_never_sent() {
     let talk = restore(&CABLE, &mut backup, at(0)).unwrap();
     assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
     assert_eq!(board.keys, before);
+}
+
+// derived-upstream: kuaner/monsgeek-webdriver 8f396ccf, docs/protocol-notes.md lines 126 to 151 (F12, place 78, as F11
+// on a real M1W), and sherlockholmese/monsgeek-linux ab98cd2c, docs/PROTOCOL.md lines 99 to 105.
+#[test]
+fn a_change_of_an_older_board_is_the_one_of_the_sources() {
+    let report = set_key_old(0, 78, [0, 0, 0x44, 0]);
+    assert_eq!(report[..12], [0x13, 0, 78, 0, 0, 0, 0, 0x9E, 0, 0, 0x44, 0]);
+    assert!(Frame::new(Family::RongYuan, report).is_ok());
+    let page = packet_with(KEYS_OLD, [3, 7, 0, 0]);
+    assert!(Frame::new(Family::RongYuan, page).is_ok());
+    for (a, b) in [(4, 0), (0, 8)] {
+        let page = packet_with(KEYS_OLD, [a, b, 0, 0]);
+        assert!(Frame::new(Family::RongYuan, page).is_err());
+    }
+    for (profile, place, value) in [
+        (4, 78, [0, 0, 4, 0]),
+        (0, 126, [0, 0, 4, 0]),
+        (0, 78, [9, 0, 0, 0]),
+        (0, 0, [0; 4]),
+    ] {
+        let report = set_key_old(profile, place, value);
+        assert!(Frame::new(Family::RongYuan, report).is_err());
+    }
+}
+
+#[test]
+fn an_older_board_that_is_busy_or_changes_its_profile_is_not_read() {
+    for (busy, late) in [(3, false), (0, true)] {
+        let mut board = Board::of(983, 0x0108);
+        board.busy = busy;
+        board.late = late;
+        let outcome = board.run();
+        assert!(matches!(outcome, KeyOutcome::NotRead(_)), "{outcome:?}");
+    }
+    // The profile is asked twice with another answer between: a change in the middle is seen.
+    let mut board = Board::of(983, 0x0108);
+    let mut talk = read(&CABLE).unwrap();
+    let mut last = Vec::new();
+    while let Some(next) = talk.next() {
+        if board.asked.len() == 4 {
+            board.profile = 2;
+        }
+        last = board.respond(next.frame.unwrap().bytes(), &last);
+        talk.answer(&last);
+    }
+    assert_eq!(talk.outcome(), KeyOutcome::NotRead(ReadError::NotReadYet));
+}
+
+#[test]
+fn a_change_that_would_be_an_empty_report_is_refused() {
+    let mut board = Board::of(983, 0x0108);
+    let mut backup = back_up_of(&mut board);
+    let talk = change(&CABLE, &mut backup, KeyPosition(0), KeyChange::Off, at(0)).unwrap();
+    let refused = KeyOutcome::Refused(NotChanged::NotPossible);
+    assert_eq!(board.talk(talk), refused);
+    assert!(!board.asked.contains(&SET_OLD));
+    board.profile = 1;
+    let mut backup = back_up_of(&mut board);
+    let talk = change(&CABLE, &mut backup, KeyPosition(0), KeyChange::Off, at(0)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
 }
 
 #[test]

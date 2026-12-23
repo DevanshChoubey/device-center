@@ -13,6 +13,8 @@ pub(super) type Place = (u8, &'static str);
 pub(super) struct Board {
     /// The model ids with these places.
     pub(super) ids: &'static [u32],
+    /// Whether it has the older command set.
+    pub(super) old: bool,
     /// Whether its keys measure how far they are pressed.
     pub(super) magnetic: bool,
     /// The place of Fn. It is shown and never changed: without it the keyboard's own functions are out of reach.
@@ -65,6 +67,11 @@ const ANY: (u16, u16) = (0, u16::MAX);
 
 /// Who, and on which firmware: `docs/research/input/remapping.md`.
 static TRIED: &[Tried] = &[
+    tried(655, ANY, true, None),
+    tried(742, ANY, true, None),
+    tried(983, ANY, true, None),
+    tried(1798, ANY, true, None),
+    tried(1819, ANY, true, None),
     tried(2304, HUNDREDTHS, false, USUAL),
     tried(2307, HUNDREDTHS, true, Some(up_to(340))),
     tried(2403, HUNDREDTHS, true, USUAL),
@@ -113,7 +120,6 @@ const LETTERS: &[Place] = &[
     (57, "L"), (63, ";"), (69, "'"), (81, "Enter"),
     (4, "Left Shift"), (16, "Z"), (22, "X"), (28, "C"), (34, "V"), (40, "B"), (46, "N"), (52, "M"), (58, ","),
     (64, "."), (70, "/"), (76, "Right Shift"),
-    (41, "Space"),
 ];
 
 /// Every key of the Akko Air01 but the arrows and the column at its right: the row of Z is one place further left.
@@ -144,14 +150,31 @@ const F_ROW: &[Place] = &[
     (54, "F9"), (60, "F10"), (66, "F11"), (72, "F12"), (1, "`"),
 ];
 
+/// The same, with the knob where most have F1.
+#[rustfmt::skip]
+const F_ROW_FAR: &[Place] = &[
+    (0, "Esc"), (12, "F1"), (18, "F2"), (24, "F3"), (30, "F4"), (36, "F5"), (42, "F6"), (48, "F7"), (54, "F8"),
+    (60, "F9"), (66, "F10"), (72, "F11"), (78, "F12"), (1, "`"),
+];
+
 /// Esc of a keyboard without that row.
 const ESC: &[Place] = &[(1, "Esc")];
 const ARROWS: &[Place] = &[(82, "Up"), (77, "Left"), (83, "Down"), (89, "Right")];
 
-/// The keys left of the space bar.
-const NEAR: &[Place] = &[(5, "Left Ctrl"), (11, "Left Win"), (17, "Left Alt")];
+/// The space bar and the keys left of it.
+const NEAR: &[Place] = &[
+    (5, "Left Ctrl"),
+    (11, "Left Win"),
+    (17, "Left Alt"),
+    (41, "Space"),
+];
 /// The same, one place further right.
-const FAR: &[Place] = &[(5, "Left Ctrl"), (17, "Left Win"), (23, "Left Alt")];
+const FAR: &[Place] = &[
+    (5, "Left Ctrl"),
+    (17, "Left Win"),
+    (23, "Left Alt"),
+    (41, "Space"),
+];
 /// The keys at its right, with Fn between them.
 const RIGHT: &[Place] = &[(59, "Right Alt"), (71, "Right Ctrl")];
 
@@ -172,7 +195,18 @@ const COLUMN_M1: &[Place] = &[
 const fn magnetic(ids: &'static [u32], fn_key: u8, places: &'static [&'static [Place]]) -> Board {
     Board {
         ids,
+        old: false,
         magnetic: true,
+        fn_key,
+        places,
+    }
+}
+
+const fn older(ids: &'static [u32], fn_key: u8, places: &'static [&'static [Place]]) -> Board {
+    Board {
+        ids,
+        old: true,
+        magnetic: false,
         fn_key,
         places,
     }
@@ -225,6 +259,7 @@ pub(super) static BOARDS: &[Board] = &[
     // Akko Air01, one revision.
     Board {
         ids: &[3013],
+        old: false,
         magnetic: false,
         fn_key: 5,
         places: &[AIR01, &[(82, "Up"), (77, "Left"), (83, "Down"), (89, "Right")]],
@@ -232,6 +267,7 @@ pub(super) static BOARDS: &[Board] = &[
     // Akko Air01, the other: the row of Z is where most have it, and the keys below it are not.
     Board {
         ids: &[4010],
+        old: false,
         magnetic: false,
         fn_key: 5,
         places: &[
@@ -239,9 +275,36 @@ pub(super) static BOARDS: &[Board] = &[
             &[(78, "Print Screen"), (84, "Insert")],
             LETTERS,
             FLAT_ENTER,
-            &[(11, "Left Ctrl"), (17, "Left Win"), (23, "Left Alt"), (59, "Right Alt"), (65, "Right Ctrl")],
+            &[(11, "Left Ctrl"), (17, "Left Win"), (23, "Left Alt"), (41, "Space"), (59, "Right Alt"), (65, "Right Ctrl")],
             &[(85, "Home"), (86, "End"), (87, "Page Up"), (88, "Page Down")],
             &[(82, "Up"), (71, "Left"), (77, "Down"), (83, "Right")],
         ],
     },
+    // MonsGeek M1W.
+    older(&[983], 65, &[
+        F_ROW_FAR, LETTERS, FLAT_ENTER, FAR, RIGHT,
+        &[(84, "Delete"), (85, "Home"), (86, "Page Up"), (87, "Page Down"), (88, "End")], ARROWS,
+    ]),
+    // Akko MU01, European.
+    older(&[1798], 65, &[
+        ESC, LETTERS, &[(80, "Key left of Enter"), (10, "Key left of Z")], FAR, RIGHT,
+        &[(85, "`"), (86, "Delete"), (87, "Page Up"), (88, "Page Down")], ARROWS,
+    ]),
+    // EPOMAKER TH80.
+    older(&[742], 59, &[
+        F_ROW_FAR, LETTERS, FLAT_ENTER, FAR, &[(53, "Right Alt"), (71, "Right Ctrl")],
+        &[(85, "Delete"), (86, "Page Up"), (87, "Page Down")], ARROWS,
+    ]),
+    // Keydous NJ80 AP500.
+    older(&[655], 41, &[
+        F_ROW_FAR, LETTERS, FLAT_ENTER,
+        &[(5, "Left Ctrl"), (17, "Left Win"), (23, "Left Alt"), (29, "Space"), (35, "Right Alt"), (47, "Right Ctrl")],
+        &[(71, "Delete"), (77, "Page Up"), (83, "Page Down")],
+        &[(82, "Up"), (53, "Left"), (59, "Down"), (65, "Right")],
+    ]),
+    // Gamakay TK75-PRO.
+    older(&[1819], 59, &[
+        F_ROW, LETTERS, FLAT_ENTER, FAR, &[(65, "Right Ctrl")],
+        &[(78, "Delete"), (85, "Home"), (86, "Page Up"), (87, "Page Down")], ARROWS,
+    ]),
 ];

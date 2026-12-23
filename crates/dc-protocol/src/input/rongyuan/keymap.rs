@@ -10,6 +10,10 @@
 //! last of those questions is also what comes right before a change. A key set in a profile that is not in use would
 //! copy the one in use over it.
 //!
+//! The older boards (`Board::old`) have other commands: `89` for a page, `85` for the profile, `13` for one key, which
+//! is stored at once. Their answer about profile 0 is the question itself. So `8F` is asked before each of these, and
+//! the profile twice: only when both say the same after another answer came between is it taken.
+//!
 //! Of several changed keys only the last says that they are to be stored, and the same for depths. Until it arrives
 //! nothing is used or stored.
 //!
@@ -24,7 +28,9 @@ use dc_core::input_keys::{
     MediaKey, OtherAction, PressDepth,
 };
 
-use super::wire::{GET_PROFILE as PROFILE, INFO, packet, packet_with};
+use super::wire::{
+    GET_PROFILE as PROFILE, GET_PROFILE_OLD as PROFILE_OLD, INFO, packet, packet_with,
+};
 use super::{REPORT, magnetic, model_id};
 use crate::input::guard::Frame;
 use crate::input::keys::printed;
@@ -40,6 +46,8 @@ use boards::{BOARDS, Board, Place, Tried};
 
 pub(super) const KEYS: u8 = 0x8A;
 pub(super) const SET: u8 = 0x0A;
+pub(super) const KEYS_OLD: u8 = 0x89;
+pub(super) const SET_OLD: u8 = 0x13;
 
 /// The argument of [`PROFILE`]. It means nothing: an answer has the profile in its place, and a question that comes
 /// back unanswered still has this.
@@ -114,6 +122,15 @@ fn id_of(layout: Layout) -> Option<u32> {
     }
 }
 
+/// The same for an older board, which stores it at once.
+fn set_key_old(profile: u8, position: u8, value: [u8; 4]) -> Vec<u8> {
+    let mut report = packet_with(SET_OLD, [profile, position, 0, 0]);
+    report.truncate(8);
+    report.extend(value);
+    report.resize(REPORT, 0);
+    report
+}
+
 /// Whether `write` is for a key that is changed on the model `id` with this firmware. The guard does not know the
 /// keyboard, so this is asked right before each report is made.
 fn may_send(id: u32, firmware: u16, write: Write) -> bool {
@@ -128,14 +145,16 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
     }
 }
 
-/// Whether `position` can be changed on some keyboard. [`may_send`] is about the one that is there.
-fn can_change_somewhere(position: u8) -> bool {
+/// Whether `position` can be changed on some keyboard of this command set. [`may_send`] is about the one that is
+/// there.
+fn can_change_somewhere(old: bool, position: u8) -> bool {
     let tried = |b: &&Board| {
         b.ids
             .iter()
             .any(|id| Tried::keys(*id) || Tried::depths(*id).is_some())
     };
-    BOARDS.iter().filter(tried).any(|b| b.can_change(position))
+    let mut boards = BOARDS.iter().filter(|b| b.old == old).filter(tried);
+    boards.any(|b| b.can_change(position))
 }
 
 /// The report that sets one key. Its value is not part of the checksum.
@@ -172,18 +191,27 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
                 && bytes == packet_with(magnetic::TABLE, [a, b, c, d])
         }
         magnetic::SET => {
-            can_change_somewhere(c)
+            can_change_somewhere(false, c)
                 && magnetic::set_depth(c, d == 1, u16::from_le_bytes([v0, v1]))
                     .is_some_and(|built| bytes == built)
         }
         SET => {
             let value = [v0, v1, v2, v3];
             a < PROFILES
-                && can_change_somewhere(b)
+                && can_change_somewhere(false, b)
                 // The command and nothing else: what an empty buffer looks like.
                 && bytes != packet(SET, 0)
                 && can_write(value)
                 && bytes == set_key(a, b, store == 1, value)
+        }
+        KEYS_OLD => a < PROFILES && b < PAGES && bytes == packet_with(KEYS_OLD, [a, b, 0, 0]),
+        SET_OLD => {
+            let value = [v0, v1, v2, v3];
+            a < PROFILES
+                && can_change_somewhere(true, b)
+                && bytes != packet(SET_OLD, 0)
+                && can_write(value)
+                && bytes == set_key_old(a, b, value)
         }
         _ => false,
     }
@@ -371,6 +399,8 @@ enum Write {
 enum Step {
     /// Which model and firmware it is.
     Info,
+    /// An older board: which model it is, only so that another answer comes between, before the next at this index.
+    Between(usize),
     /// Which profile is in use, before the page at this index, or after the last.
     Profile(usize),
     /// The page at this index.
@@ -391,6 +421,8 @@ pub struct Keys {
     firmware: u16,
     /// The profile of the backup, then the one in use.
     profile: Option<u8>,
+    /// The profile an older board named the first time.
+    heard: Option<u8>,
     /// The answer before this one.
     last: Vec<u8>,
     blocks: Vec<u8>,
@@ -437,6 +469,7 @@ impl Keys {
             firmware: 0,
             profile: backup.map(KeyBackup::profile),
             wanted: backup.and_then(|b| id_of(b.layout())),
+            heard: None,
             last: Vec::new(),
             blocks: Vec::new(),
             modes: Vec::new(),
@@ -523,26 +556,39 @@ impl Keys {
             .fold(0, |sum, n| sum.saturating_add(usize::from(*n)))
     }
 
+    /// The report of the write at `index`; `None` for one that is not sent to this keyboard.
+    fn question_of(&self, index: usize) -> Option<Vec<u8>> {
+        let profile = self.profile.unwrap_or(0);
+        let report = match self.allowed(index)? {
+            Write::Key(key) if self.is_old() => {
+                set_key_old(profile, key.position, value(key.block)?)
+            }
+            Write::Key(key) => {
+                set_key(profile, key.position, self.stores(index), value(key.block)?)
+            }
+            Write::Depth(depth) => {
+                magnetic::set_depth(depth.position, self.stores(index), depth.count)?
+            }
+        };
+        // What the guard refuses is refused before the first write, not between two.
+        is_ours(&report).then_some(report)
+    }
+
     /// The report of this step.
     fn question(&self) -> Option<Vec<u8>> {
         let profile = self.profile.unwrap_or(0);
         let table = |table: u8, page: u8| packet_with(magnetic::TABLE, [table, 1, page, 0]);
         Some(match self.step {
-            Step::Info => packet(INFO, 0),
+            Step::Info | Step::Between(_) => packet(INFO, 0),
+            Step::Profile(_) if self.is_old() => packet(PROFILE_OLD, 0),
             Step::Profile(_) => packet(PROFILE, MARK),
             Step::Page(index) => match page(index)? {
+                Page::Keys(page) if self.is_old() => packet_with(KEYS_OLD, [profile, page, 0, 0]),
                 Page::Keys(page) => packet_with(KEYS, [profile, PAGE, page, LAYER]),
                 Page::Depth(page) => table(magnetic::DEPTH.0, page),
                 Page::Mode(page) => table(magnetic::MODE.0, page),
             },
-            Step::Write(index) => match self.allowed(index)? {
-                Write::Key(key) => {
-                    set_key(profile, key.position, self.stores(index), value(key.block)?)
-                }
-                Write::Depth(depth) => {
-                    magnetic::set_depth(depth.position, self.stores(index), depth.count)?
-                }
-            },
+            Step::Write(index) => self.question_of(index)?,
             Step::Done => return None,
         })
     }
@@ -557,7 +603,7 @@ impl Keys {
     /// Whether the write at `index` is the last of its kind, the one that says to store.
     fn stores(&self, index: usize) -> bool {
         let kind = |at: usize| self.writes.get(at).map(std::mem::discriminant);
-        kind(index) != kind(index.saturating_add(1))
+        self.is_old() || kind(index) != kind(index.saturating_add(1))
     }
 
     fn go_to(&mut self, step: Step) {
@@ -582,12 +628,26 @@ impl Keys {
         self.end(self.broken_off(error));
     }
 
+    fn is_old(&self) -> bool {
+        self.board.is_some_and(|(b, _)| b.old)
+    }
+
+    /// Before the page at `index`, or after the last.
+    fn before_page(&mut self, index: usize) {
+        self.heard = None;
+        self.go_to(if self.is_old() {
+            Step::Between(index)
+        } else {
+            Step::Profile(index)
+        });
+    }
+
     /// The round of pages, from the first.
     fn read_pages(&mut self) {
         self.blocks.clear();
         self.modes.clear();
         self.depths.clear();
-        self.go_to(Step::Profile(0));
+        self.before_page(0);
     }
 
     fn take_info(&mut self, report: &[u8]) {
@@ -640,7 +700,27 @@ impl Keys {
             Some(Page::Mode(_)) => self.modes.extend(report),
             None => {}
         }
-        self.go_to(Step::Profile(index.saturating_add(1)));
+        self.before_page(index.saturating_add(1));
+    }
+
+    /// An older board answered what lay between: now what is really asked.
+    fn take_between(&mut self, next: usize, report: &[u8]) {
+        if model_id(report) != self.board.map(|(_, id)| id) {
+            self.fail(ReadError::ModelNotRecognised);
+        } else if next == 0 || next == self.pages() {
+            self.go_to(Step::Profile(next));
+        } else {
+            self.go_to(Step::Page(next));
+        }
+    }
+
+    /// An older board named a profile. The first time it is asked again.
+    fn take_profile_old(&mut self, next: usize, profile: u8) {
+        match self.heard.replace(profile) {
+            None => self.go_to(Step::Between(next)),
+            Some(before) if before == profile => self.take_profile(next, profile),
+            Some(_) => self.fail(ReadError::NotReadYet),
+        }
     }
 
     /// The bytes of every key of the board.
@@ -680,6 +760,9 @@ impl Keys {
         if !self.wrote {
             if let Err(why) = self.decide(board, id, &reading) {
                 return self.end(KeyOutcome::Refused(why));
+            }
+            if (0..self.writes.len()).any(|i| self.question_of(i).is_none()) {
+                return self.end(KeyOutcome::Refused(NotChanged::NotPossible));
             }
             if !self.writes.is_empty() {
                 return self.go_to(Step::Write(0));
@@ -826,7 +909,10 @@ impl Keys {
         let asked = self.question().unwrap_or_default();
         let new = report.len() == REPORT && report.first_chunk::<8>() != asked.first_chunk();
         match self.step {
-            Step::Info => new && report.first() == Some(&INFO),
+            Step::Info | Step::Between(_) => new && report.first() == Some(&INFO),
+            Step::Profile(_) if self.is_old() => {
+                report.len() == REPORT && report.first() == Some(&PROFILE_OLD)
+            }
             Step::Profile(_) => new && report.first() == Some(&PROFILE),
             Step::Page(index) => {
                 let empty = matches!(page(index), Some(Page::Keys(0..=4)))
@@ -879,9 +965,14 @@ impl KeyDialog for Keys {
         }
         match self.step {
             Step::Info => self.take_info(report),
+            Step::Between(next) => self.take_between(next, report),
             Step::Profile(next) => {
                 let profile = report.get(1).copied().unwrap_or(u8::MAX);
-                self.take_profile(next, profile);
+                if self.is_old() {
+                    self.take_profile_old(next, profile);
+                } else {
+                    self.take_profile(next, profile);
+                }
             }
             Step::Page(index) => self.take_page(index, report),
             Step::Write(_) | Step::Done => {}

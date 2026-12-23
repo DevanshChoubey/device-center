@@ -304,9 +304,54 @@ A key takes one modifier at most here, and no mouse button.
 | 2845 M2 V5 HE | HJ has one line that it works; the kind of trial is not told |
 | 3951 Akko 5075 V5 HE-B, 4088 FUN87 HE (38EE:0001) | the cable id in our list, and a second table that agrees. MA's for 3951 is a fallback and differs |
 | 2811, 3091 FUN68 HE; 2306, 2600, 2785, 2304 FUN60 Max and Pro | 3091: MA's table is a fallback and differs. The others: a tester who tried the keys |
-| 1674 MG75S HE, 5075B Plus, 3098B, 5108B Plus and other older boards | another command set (`89`, `13`). SF changed keys on an Attack Shark X86 and an Akko 3098B; MonsGeek and Akko places with a second source are missing. Some firmware drops single writes |
+| 1674 MG75S HE, 5075B Plus, 5108B Plus and other older boards | someone who changed a key on one, and its places from a second source |
+| 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | a trial of one key alone. Their firmware drops `13`; a whole layer would have to be written |
+| 1074, 1768 (older) | the places come only from pictures |
+| 2379 (older) | 82 of its 84 keys matched; which are the other two |
+| 1215 M7W (older) | a trial by cable; it was changed over Bluetooth and by a web page, and the pause it needs is not settled |
 | Any keyboard by its receiver | the sources differ on how to pick the keyboard and read the status |
 | Other ids (about 1,400 in SF's list) | places tried on a real one. Lists made from the maker's data are one source |
+
+## Older RongYuan keyboards
+
+They have other commands (SF calls the set yc500). `89` and `13` mean something else on the newer ones, so the model decides,
+and `8F` is asked first as always.
+
+| Command | What | Sources |
+|---|---|---|
+| `85` | profile in use | [SF PROTOCOL.md:421](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L421) |
+| `89` profile page | 8 pages of 16 keys, 4 bytes a key | [kuaner protocol-notes.md:126-151](https://github.com/kuaner/monsgeek-webdriver/blob/8f396ccf4410ffdfa643db2c0de7c31e005a0176/docs/protocol-notes.md?plain=1#L126-L151), [sherlockholmese PROTOCOL.md:99-105](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/PROTOCOL.md?plain=1#L99-L105), [SF PROTOCOL.md:181](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L181) |
+| `13` profile key, value at byte 8 | set one key; stored at once | the same three; written and read back on real ones |
+
+| Model | Who changed a key and read it back | Places from |
+|---|---|---|
+| 983 MonsGeek M1W | kuaner (F12 and a combination, put back) and sherlockholmese, each on a real one by cable, 1.04 and 1.08 | both |
+| 742 EPOMAKER TH80 | SF [devices.extra.json](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/app/src-tauri/data/devices.extra.json), `_evidence`: an owner's Caps Lock to Esc, read back, felt, undone | SF: the keyboard's own map; two owners |
+| 655 Keydous NJ80 AP500 | the same, Caps Lock to Esc | SF: the keyboard's own map; the owner agreed with the picture |
+| 1819 Gamakay TK75-PRO | the same, Caps Lock to Esc | the same |
+| 1798 Akko MU01, European | the same, right Ctrl to Menu | the same |
+
+- **Weaker point.** The last four have one source each that names the model; the second source for the commands is the M1W. The
+  keyboard itself shows that it has this set: `89` gives a map that agrees with our table. On a newer one it gives options.
+- **No mark in an answer.** The page has none, and the answer about profile 0 is the same as the question. So `8F` is asked before
+  every page, and the profile is asked twice with `8F` between. If the two differ, nothing is read or written.
+- **No "store" flag.** Every write is stored at once. A restore that breaks off leaves some keys changed; the app says how far
+  it came, and the backup can be used again. kuaner waits 500 ms after a write; we wait as long as for a stored key.
+- **Profile or layer?** On the M1W only profile 0 was written by kuaner, and sherlockholmese is not sure that the number is the
+  profile in use. If it is not, a change is stored and read back but may not be felt.
+- SF could not find `13` in every firmware. A keyboard without it drops the write; the read-back shows that.
+- An all-zero write (place 0, profile 0, off) looks like an empty report. It is refused before anything is sent.
+
+## Logitech keyboards
+
+**Nothing is changed.** Two ways exist:
+
+| Way | Keyboards | What is missing |
+|---|---|---|
+| Feature `1C00`, keys remapped in the keyboard | Craft, K600 TV, K780, K850 | [Solaar](https://github.com/pwr-Solaar/Solaar) is the only source we found. The keyboards connect by a Unifying receiver, which we do not open, or by Bluetooth |
+| Feature `8100`, profiles in the memory of G keyboards | G keyboards | Only the G keys are in it, not the others. We found no one who wrote a keyboard's profile and read it back; it is written as a whole sector of flash |
+
+Keys that only send an event to the computer (`1B04`) need a program that runs and types for them. That is not a stored change.
 
 ## The smallest trial, for the owner's 38EE:0040
 
