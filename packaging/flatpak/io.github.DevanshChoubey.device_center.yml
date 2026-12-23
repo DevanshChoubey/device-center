@@ -17,7 +17,7 @@ finish-args:
   # AirPods do not work in the Flatpak: their L2CAP channel (open_l2cap in
   # crates/dc-transport/src/bluez.rs) is a raw AF_BLUETOOTH socket, which the kernel refuses
   # outside the host's network namespace. It would take --allow=bluetooth and --share=network;
-  # they are left out because the project promises no network access.
+  # they are left out because the Flatpak has no network permission: updates come from the software centre.
   # Tray icon. In a sandbox the app owns no org.kde.StatusNotifierItem name, so it needs none here.
   - --talk-name=org.kde.StatusNotifierWatcher
   # Low battery alerts, and pausing media players.

@@ -569,6 +569,11 @@ impl DesktopHub {
             .switch(&self.desktop, device, to, Instant::now());
     }
 
+    /// Whether a notification would reach a notification service.
+    pub(crate) fn can_notify(&self) -> bool {
+        self.desktop.present() && matches!(self.notifier, Some(Ok(())))
+    }
+
     /// Shows `notice`, if there is a desktop to show it.
     pub fn notify(&mut self, notice: Notice) {
         if self.desktop.present() && !self.desktop.send(Command::Notify(notice)) {

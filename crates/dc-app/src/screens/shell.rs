@@ -203,6 +203,15 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetUpdates(on)) => {
+            core.set_updates(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Update(command)) => {
+            core.updates.send(command);
+            None
+        }
         Some(Intent::SetEar(ear)) => {
             core.set_ear(ear);
             ui.ctx().request_repaint();

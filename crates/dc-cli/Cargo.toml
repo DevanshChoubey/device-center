@@ -13,9 +13,11 @@ name = "dcx"
 path = "src/main.rs"
 
 [features]
-default = ["replay"]
+default = ["replay", "update"]
 # `dcx --replay <fixture>`: replayed transports from dc-api's `testing` module.
 replay = ["dc-api/testing"]
+# `dcx update check`. On in the releases; a packager builds without it (`docs/updates.md`).
+update = ["dc-api/update"]
 
 [dependencies]
 # Front ends import only dc-api and dc-core (rule C1).

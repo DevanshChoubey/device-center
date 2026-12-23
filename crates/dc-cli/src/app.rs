@@ -291,6 +291,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Input { .. }
         | Command::Soundfix { .. }
         | Command::Record { .. }
+        | Command::Update { .. }
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,
     };

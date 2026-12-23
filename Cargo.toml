@@ -22,6 +22,7 @@ dc-transport-linux = { path = "crates/dc-transport-linux" }
 dc-transport-macos = { path = "crates/dc-transport-macos" }
 dc-desktop-windows = { path = "crates/dc-desktop-windows" }
 dc-desktop-macos = { path = "crates/dc-desktop-macos" }
+dc-update = { path = "crates/dc-update" }
 tracing = "0.1"
 
 [workspace.lints.rust]

@@ -151,6 +151,10 @@ pub enum Intent {
     SetTray(bool),
     /// The low-battery alerts switch on Settings: applies at once.
     SetAlerts(bool),
+    /// The "Check for updates automatically" switch.
+    SetUpdates(bool),
+    /// A button of the update rows or of Home's update line.
+    Update(dc_api::update::Command),
     /// The open-at-login switch (or its "Try again"): the system confirms by its read-back.
     SetLogin(bool),
     /// Ear Detection's switches: apply at once (the app's own, for every earbud).

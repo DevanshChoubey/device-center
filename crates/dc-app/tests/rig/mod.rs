@@ -819,6 +819,22 @@ impl Rig {
         remote
     }
 
+    /// Gives the app a fake updater and draws until idle. The test keeps the other end: it sets
+    /// the status and reads what was asked.
+    pub fn use_updates(&mut self) -> dc_api::update::fake::Remote {
+        let (updater, remote) = dc_api::update::fake::updater();
+        self.harness.state_mut().core_mut().updates = dc_app::updates::UpdateHub::new(updater);
+        self.settle_spinning();
+        remote
+    }
+
+    /// One tick of the core with no frame, and what it asks of the window.
+    pub fn tick_and_take_asks(&mut self) -> Vec<dc_app::core::WindowAsk> {
+        let core = self.harness.state_mut().core_mut();
+        core.tick();
+        core.take_window_asks()
+    }
+
     /// Gives the app these headsets with a USB dongle and draws until idle.
     pub fn use_headsets(&mut self, hub: dc_app::headsets::HeadsetHub) {
         self.harness.state_mut().core_mut().headsets = hub;

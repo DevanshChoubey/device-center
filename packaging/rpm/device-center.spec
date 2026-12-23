@@ -49,7 +49,7 @@ Recommends:     %{_bindir}/wpctl
 device-center shows the battery, noise control, equalizer and other settings
 of Bluetooth headphones and earbuds and changes them, over BlueZ. It shows only
 what the device reported, and a setting counts as changed only when the device
-confirms it. Local only: no account, no network, no telemetry.
+confirms it. No account, no cloud, no telemetry. This package never uses the network.
 
 The device-center program is the desktop app; dcx is the command line.
 
@@ -61,6 +61,8 @@ echo "%{deb_sha256}  %{deb}" | sha256sum --check
 %install
 mkdir -p %{buildroot}
 ar p %{deb} data.tar.xz | tar -xJ --no-same-owner -C %{buildroot}
+# The .deb's note that it may update itself; an RPM's updates come from the package manager.
+rm -rf %{buildroot}%{_datadir}/device-center
 # Under %%license, so that an install without documentation still has the licence texts.
 mkdir -p %{buildroot}%{_defaultlicensedir}/device-center
 cd %{buildroot}%{_docdir}/device-center

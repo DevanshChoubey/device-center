@@ -35,5 +35,13 @@ Every account with these roles uses multi-factor authentication on GitHub and on
 This program will not transfer any information to other networked systems unless specifically
 requested by the user or the person installing or operating it.
 
-device-center uses no network at all: it talks only to the Bluetooth devices you paired and to
-the operating system on this computer. It has no account, no cloud service and no telemetry.
+device-center talks to the Bluetooth devices you paired and to the operating system on this
+computer. It has no account, no cloud service and no telemetry. Its only use of the network is the
+update check: after it starts and then once a day, the app asks GitHub
+(`api.github.com`) for the newest release of device-center, and downloads that release's files when
+it can install them. The requests carry the name `device-center` and nothing about you, your
+computer or your devices; GitHub sees your IP address, as with any download
+([GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+The check is on by default. Turn it off in Settings, "Check for updates automatically"; then nothing
+is asked unless you choose "Check now", "Update" or run `dcx update check`. Flatpak, Snap and
+distribution packages never ask. Details: [updates.md](updates.md).

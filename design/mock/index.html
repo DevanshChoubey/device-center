@@ -989,7 +989,7 @@ function pageHome() {
   if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
     <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
       <h2>Add your headphones or earbuds</h2>
-      <p>Device Center shows battery and changes settings on supported models, fully offline.</p>
+      <p>Device Center shows battery and changes settings on supported models. No account, no cloud.</p>
       <button class="btn primary" data-go="add">Add device</button>
       <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
   const xm = view("xm4");
@@ -1003,6 +1003,7 @@ function pageHome() {
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
+    ${updHome()}
     <div class="group-title">Needs attention</div><div class="group">${alerts.join("")}</div>
     ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
     ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
@@ -1168,6 +1169,39 @@ function pageSub(d) {
 }
 const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient": "Ambient Sound", "g-controls": "Controls & Gestures", "g-about": "About", sound: "Sound", controls: "Controls & Gestures", battery: "Battery", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
 
+/* ---------- Updates (approved 2026-12-23 by the coordinator, under the owner's delegation) ----------
+   "upd": uptodate (default), never, checking, failed, available (downloads itself or on click), page (no signing key yet, or a copy
+   that cannot install: Update opens the download page), downloading, ready, macready, opened, installing, dlfailed, badfile,
+   installfailed, managed (Flatpak, AUR, a distribution's package). "upd.auto": on (default) or off. */
+const UPD_V = "0.1.21", UPD_AT = "Last checked at 14:32";
+const updState = () => fv("upd", "uptodate");
+function updRow() {
+  const u = updState(), b = (label, to) => `<button class="btn small" data-fx="upd::${to}:">${label}</button>`;
+  const check = b("Check now", "checking"), update = b("Update", "downloading"), install = b("Install and restart", "installing"), page = b("Open download page", u);
+  const title = u === "never" ? "Not checked yet" : u === "checking" ? "Checking…" : u === "uptodate" ? "Up to date" : u === "failed" ? "Could not check"
+    : u === "downloading" ? `Downloading version ${UPD_V}…` : u === "ready" || u === "macready" || u === "installfailed" ? `Version ${UPD_V} is ready to install`
+    : u === "opened" ? "Drag Device Center from the download to Applications" : u === "installing" ? `Installing version ${UPD_V}…` : `Version ${UPD_V} is available`;
+  const note = u === "page" ? "Update opens the download page. " : u === "dlfailed" ? "Could not download it. " : u === "badfile" ? "The download did not pass its check, so it was deleted. "
+    : u === "installfailed" ? "It could not be installed. " : "";
+  const buttons = u === "checking" || u === "downloading" || u === "installing" ? "" : u === "available" || u === "dlfailed" || u === "badfile" ? update + check
+    : u === "page" ? update + check : u === "ready" ? install + check : u === "macready" ? b("Open download", "opened") + check : u === "installfailed" ? install + page : check;
+  return fr(title, u === "never" ? "" : note + UPD_AT, buttons && `<span class="row-actions">${buttons}</span>`);
+}
+function fUpdates() {
+  if (updState() === "managed") return fgrp("Updates", [fr("Updates come from your software centre")]);
+  const on = fv("upd.auto", "on") === "on";
+  return fgrp("Updates", [fr("Check for updates automatically", "Asks GitHub once a day for the newest version. Sends nothing about you or your devices.",
+    fsw(on, `upd.auto::${on ? "off" : "on"}:`, "Check for updates automatically")), updRow()]);
+}
+/* The one quiet line on Home when there is a newer version. */
+function updHome() {
+  const u = updState(), b = (label, to) => `<button class="btn small" data-fx="upd::${to}:">${label}</button>`;
+  const line = u === "available" || u === "page" || u === "dlfailed" || u === "badfile" ? [`Device Center ${UPD_V} is available`, b("Update", "downloading")]
+    : u === "downloading" ? [`Downloading Device Center ${UPD_V}…`, ""] : u === "ready" || u === "installfailed" ? [`Device Center ${UPD_V} is ready to install`, b("Install and restart", "installing")]
+    : u === "macready" ? [`Device Center ${UPD_V} is ready to install`, b("Open download", "opened")] : u === "installing" ? [`Installing Device Center ${UPD_V}…`, ""] : null;
+  return line ? `<div class="group">${fr(line[0], "", line[1])}</div>` : "";
+}
+
 function pageSettings() {
   return `<div class="home-head"><h1>Settings</h1></div>
     <div class="group-title">General</div><div class="group">
@@ -1176,10 +1210,9 @@ function pageSettings() {
       ${FX() ? fGeneral() : `<div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>`}
-    </div>${fSettings()}
+    </div>${fSettings()}${fUpdates()}
     <div class="group-title">Privacy</div><div class="group">
-      ${row({ title: "Network", value: "None · works fully offline" })}
-      ${row({ title: "Check for updates", value: "Off", link: true })}
+      ${row({ title: "Network", value: updState() === "managed" ? "None · works fully offline" : fv("upd.auto", "on") === "on" ? "Only to check for updates" : "Only when you check for updates" })}
       ${row({ title: "Diagnostics log", sub: "Device addresses and names are never written in full", link: true })}
     </div>`;
 }
@@ -2561,6 +2594,10 @@ const SCENES = {
     "background": ["First time the window closes to the tray", { view: "home", f: { toast: "background" } }], "settings": ["Settings", SET], "tray-none": ["Desktop has no tray", { ...SET, f: { tray: "none" } }], "login-wait": ["Open at login, waiting", { ...SET, f: { login: "on>off" } }], "login-failed": ["Open at login, refused", { ...SET, f: { login: "on!off" } }], "login-blocked": ["Open at login, blocked by the system", { ...SET, f: { "login.os": "blocked" } }],
     "alerts-blocked": ["Alerts blocked by the system", { ...SET, f: { alerts: "blocked" } }], "alerts-none": ["No notification service", { ...SET, f: { alerts: "none" } }],
     "tray-os": ["No tray on this system yet", { ...SET, f: { tray: "os" } }], "login-os": ["No open at login on this system yet", { ...SET, f: { "login.os": "os" } }], "alerts-os": ["No notifications on this system yet", { ...SET, f: { alerts: "os" } }] },
+  "Updates": Object.fromEntries([["upd-uptodate", "Up to date", {}], ["upd-never", "Not checked yet", { upd: "never" }], ["upd-checking", "Checking", { upd: "checking" }], ["upd-failed", "Could not check", { upd: "failed" }], ["upd-off", "Automatic check off", { "upd.auto": "off" }],
+    ["upd-available", "A new version", { upd: "available" }], ["upd-page", "A new version, download page only", { upd: "page" }], ["upd-downloading", "Downloading", { upd: "downloading" }], ["upd-ready", "Ready to install", { upd: "ready" }], ["upd-macready", "macOS: ready", { upd: "macready" }], ["upd-opened", "macOS: disk image opened", { upd: "opened" }], ["upd-installing", "Installing", { upd: "installing" }],
+    ["upd-dlfailed", "Download failed", { upd: "dlfailed" }], ["upd-badfile", "Download refused", { upd: "badfile" }], ["upd-installfailed", "Install failed", { upd: "installfailed" }], ["upd-managed", "Flatpak and distribution packages", { upd: "managed" }]]
+    .map(([id, l, f]) => [id, [l, { ...SET, f }]]).concat([["upd-home", ["Home: a new version", { view: "home", f: { upd: "available" } }]], ["upd-home-ready", ["Home: ready to install", { view: "home", f: { upd: "ready" } }]]])),
   "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }], ["mic-keep-os", "Windows: mute only", { mic: "nokeep" }], ["mic-reading", "Reading the sound system", { mic: "reading" }], ["mic-noanswer", "Sound system did not answer", { mic: "noanswer" }], ["mic-notlisted", "Headset not listed", { mic: "notlisted" }], ["mic-nobackend", "No sound system backend", { mic: "nobackend" }]]
     .map(([id, l, f]) => [id, [l, { ...X, sub: "f-mic", f }]]).concat([["mic-off", ["Not connected", { ...FE, sub: "f-mic" }]]])),
   "Sound correction": Object.fromEntries([["sound", "Off, a profile imported", {}], ["sound-none", "No profile yet", { sc: "none" }], ["sound-imported", "Just imported", { sc: "imported" }], ["sound-badfile", "File refused", { sc: "badfile" }],
