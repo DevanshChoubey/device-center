@@ -441,6 +441,18 @@ impl Known {
                 return wait;
             }
         };
+        // One that a receiver does not name any more is not there; if the receiver gave no usable answer, nothing
+        // is known of it. Either way its last level is not current (rule A2).
+        let unnamed = if found.iter().any(|f| f.presence == Presence::NoAnswer) {
+            InputState::NoAnswer
+        } else {
+            InputState::Off
+        };
+        for (slot, snapshot) in &mut self.snapshots {
+            if found.iter().all(|f| f.slot != *slot) {
+                snapshot.leave(&unnamed, now);
+            }
+        }
         let mut asleep = false;
         for device in found {
             let snapshot = self.slot(device.slot, device.kind, key);
