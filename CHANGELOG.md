@@ -3,9 +3,10 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.20
 
-Nothing in this section was checked on a real device by us.
+Checked on a real device: the battery of a Razer Basilisk V3 Pro by its receiver, in the app on Linux. Nothing else in this
+section was.
 
 ### Added
 
