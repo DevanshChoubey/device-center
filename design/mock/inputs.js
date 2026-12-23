@@ -119,7 +119,7 @@ const INP = (() => {
   const profileRows = (d, c) => {
     const v = val(d, "profile"), k = `${d.id}.profile`, why = fv("in.oneprofile", ""), all = why ? [+v.now] : X(d).profiles;
     if (why) return [fr("Profile in use", why, `<span class="row-value">Profile ${v.now} · ${LIGHTS[v.now][0]} light</span>`)];
-    return [fr("Profile in use", "The mouse keeps its settings per profile. This page shows the one in use."),
+    return [fr("Profile in use", "Each profile has its own settings, such as DPI and lights. This page shows the one in use."),
       `<div class="f-pick"><span class="chips">${all.map(n => { const on = String(n) === v.now, t = `Profile ${n} · ${LIGHTS[n][0]} light`; return `<button class="chip in-prof ${v.wait === String(n) ? "pending" : ""}" aria-label="Profile in use: ${t}" aria-pressed="${on}" ${on ? "" : `data-fx="${fto(k, v.now, String(n))}"`} ${c.lock ? "disabled" : ""}><i style="background:#${LIGHTS[n][1]}"></i>${t}</button>`; }).join("")}</span></div>`,
       status(d, "profile", t => `profile ${t}`, c)];
   };
@@ -368,7 +368,7 @@ const INP = (() => {
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
       "in-mouse-stages": ["Stages: add, change, remove", sc(M, { "in.edit": "400,800,1600,3200,6400@2" })], "in-mouse-axes": ["Two DPI values", sc(M, { [M + ".dpi"]: "1600x800" })],
       "in-mouse-profile": ["Profile 2 in use", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1" })], "in-mouse-profile-wait": ["Profile waiting", sc(M, { [M + ".profile"]: "1>2" })], "in-mouse-profile-failed": ["Profile not confirmed", sc(M, { [M + ".profile"]: "1!2" })],
-      "in-mouse-profile-reading": ["Another profile, its values not read yet", sc(M, { [M + ".profile"]: "2", "in.profread": "1" })], "in-mouse-profile-one": ["Only one profile is set up", sc(M, { "in.oneprofile": "It has only this profile. The maker's app can add more." })],
+      "in-mouse-profile-reading": ["Another profile, its values not read yet", sc(M, { [M + ".profile"]: "2", "in.profread": "1" })], "in-mouse-profile-one": ["Only one profile is set up", sc(M, { "in.oneprofile": "It has only this profile. The maker's app can add more." })], "in-mouse-profile-unsaid": ["It did not say which profiles it has", sc(M, { "in.oneprofile": "It did not say which profiles it has." })],
       "in-mouse-profile-stages": ["Stages of profile 2: always five", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1", "in.edit": "800,1200,1600,2400,3200@1" })],
       "in-mouse-wait": ["Waiting for the mouse to confirm", sc(M, { [M + ".stages"]: "400,800,1600,3200@2>400,800,1600,3200@3" })], "in-mouse-failed": ["Did not confirm", sc(M, { [M + ".stages"]: "400,800,1600,3200@2!400,800,1600,3200@3" })],
       "in-mouse-poll-wait": ["Polling rate waiting", sc(M, { [M + ".poll"]: "1000>500" })], "in-mouse-poll-failed": ["Polling rate not confirmed", sc(M, { [M + ".poll"]: "1000!500" })],

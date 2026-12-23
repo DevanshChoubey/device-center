@@ -10,23 +10,25 @@ mod keys;
 mod light;
 mod older;
 
-use dc_api::input_devices::InputSetting;
+use dc_api::input_devices::{Colour, InputSetting};
 use dc_core::DeviceId;
 use egui::{Color32, Id, Ui};
 
 use super::Intent;
 use super::headphones::{Hero, footnote_of, hero_card};
 use super::kit::draw_row;
-use super::sony_touch::write_line;
+use super::sony_touch::{note_line, pick_specs, write_line};
 use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::{InputSub, Route};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::home::recognised;
-use crate::view::input::{self, Battery, InputPage, InputRow, KeysRead, Opened, Shown};
+use crate::view::input::{self, Battery, InputGroup, InputPage, InputRow, KeysRead, Opened, Shown};
+use crate::view::kit::{Choice, Opt};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::chips::ChipSpec;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading};
 
@@ -196,6 +198,16 @@ fn skeleton(ui: &mut Ui, title: &str, note: &str, svgs: &mut Svgs, pal: &Palette
     footnote_of(ui, note, pal);
 }
 
+fn chip_of(o: &Opt<InputSetting>, dot: Option<Color32>, enabled: bool) -> ChipSpec<'_> {
+    ChipSpec {
+        label: &o.label,
+        on: o.on,
+        pending: o.pending,
+        enabled,
+        dot,
+    }
+}
+
 impl Page<'_> {
     /// `go` is the page a row leads to, once it is clicked.
     fn settings(
@@ -214,25 +226,66 @@ impl Page<'_> {
                 notice(ui, note, svgs, pal);
                 None
             }
-            InputPage::Loading(note) => {
-                skeleton(ui, crate::view::kit::SETTINGS_GROUP, note, svgs, pal);
+            InputPage::Loading { title, note } => {
+                skeleton(ui, title, note, svgs, pal);
                 None
+            }
+            InputPage::Profile { group, rest } => {
+                let write = self.group(ui, group, go, svgs);
+                self.settings(ui, rest, go, svgs).or(write)
             }
             InputPage::Groups { groups, footnote } => {
                 let mut write = None;
                 for g in groups {
-                    group_title(ui, g.title, pal);
-                    group(ui, pal, |ui| {
-                        write = self.rows(ui, &g.rows, go, svgs).or(write.take());
-                    });
-                    if let Some(note) = g.note {
-                        footnote_of(ui, note, pal);
-                    }
+                    write = self.group(ui, g, go, svgs).or(write);
                 }
                 footnote_of(ui, footnote, pal);
                 write
             }
         }
+    }
+
+    fn group(
+        &self,
+        ui: &mut Ui,
+        g: &InputGroup,
+        go: &mut Option<InputSub>,
+        svgs: &mut Svgs,
+    ) -> Option<InputSetting> {
+        let mut write = None;
+        group_title(ui, g.title, self.pal);
+        group(ui, self.pal, |ui| write = self.rows(ui, &g.rows, go, svgs));
+        if let Some(note) = g.note {
+            footnote_of(ui, note, self.pal);
+        }
+        write
+    }
+
+    /// The profiles of a mouse: one chip each, with the colour of its light.
+    fn profiles(
+        &self,
+        ui: &mut Ui,
+        c: &Choice<InputSetting>,
+        lights: &[Option<Colour>],
+        svgs: &mut Svgs,
+    ) -> Option<InputSetting> {
+        row(ui, svgs, &plain(&c.title, c.sub.as_deref(), None), self.pal);
+        let dots = lights
+            .iter()
+            .map(|l| l.map(|c| Color32::from_rgb(c.r, c.g, c.b)));
+        let specs: Vec<ChipSpec<'_>> = c
+            .options
+            .iter()
+            .zip(dots)
+            .map(|(o, dot)| chip_of(o, dot, c.enabled))
+            .collect();
+        let name = |o: &Opt<InputSetting>| format!("{}: {}", c.title, o.label);
+        let names: Vec<String> = c.options.iter().map(name).collect();
+        let write = pick_specs(ui, &specs, &names, self.tone, self.pal).and_then(|i| c.write(i));
+        for note in &c.notes {
+            note_line(ui, note, self.pal);
+        }
+        write_line(ui, &c.line, c.retry.as_ref(), self.pal).or(write)
     }
 
     fn rows(
@@ -246,6 +299,7 @@ impl Page<'_> {
         for r in rows {
             let asked = match r {
                 InputRow::Kit(r) => draw_row(ui, (self.name, self.tone), r, svgs, self.pal),
+                InputRow::Profiles(c, lights) => self.profiles(ui, c, lights, svgs),
                 InputRow::Dpi(r) => self.dpi(ui, r, svgs),
                 InputRow::Stages(r) => self.stages(ui, r, svgs),
                 InputRow::Lights(zones) => self.lights(ui, zones, svgs),

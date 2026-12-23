@@ -220,7 +220,11 @@ impl Page<'_> {
             &plain("DPI stages", Some(sub), None),
             self.pal,
             |ui| {
-                let label = "Add or change\u{2026}";
+                let label = if r.always.is_some() {
+                    "Change\u{2026}"
+                } else {
+                    "Add or change\u{2026}"
+                };
                 open = btn(ui, label, BtnKind::Plain, true, r.enabled, self.pal).clicked();
             },
         );
@@ -318,10 +322,13 @@ impl Page<'_> {
         svgs: &mut Svgs,
     ) -> Option<InputSetting> {
         let mut next = draft.clone();
-        let sub = format!(
-            "The DPI button goes through these. This mouse holds up to {}.",
-            r.most
-        );
+        let holds = match r.always {
+            Some(profile) => format!(
+                "Profile {profile} always has five: their values can be changed, and none added or removed."
+            ),
+            None => format!("This mouse holds up to {}.", r.most),
+        };
+        let sub = format!("The DPI button goes through these. {holds}");
         let added = r.added(draft);
         row_with(
             ui,
@@ -382,9 +389,16 @@ impl Page<'_> {
         ui.painter().circle_filled(at, NUMBER / 2.0, pal.fill);
         ui.painter()
             .galley(at - number.size() / 2.0, number, pal.text);
+        let can_remove = if r.always.is_some() {
+            Err("This profile always has five stages")
+        } else if draft.stages.len() > 1 {
+            Ok(())
+        } else {
+            Err("The mouse needs at least one stage")
+        };
         let trash =
             Rect::from_center_size(pos2(inner.right() - TRASH / 2.0, middle), square(TRASH));
-        let removed = self.trash(ui, trash, &name, draft.stages.len() > 1, svgs);
+        let removed = self.trash(ui, trash, &name, can_remove, svgs);
         let step_width = 2.0 * STEP_HEIGHT + NUMBER_WIDTH;
         let step = Rect::from_min_size(
             pos2(
@@ -409,7 +423,15 @@ impl Page<'_> {
     }
 
     /// `.f-ico` with the bin.
-    fn trash(&self, ui: &Ui, rect: Rect, name: &str, enabled: bool, svgs: &mut Svgs) -> bool {
+    fn trash(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        name: &str,
+        can: Result<(), &str>,
+        svgs: &mut Svgs,
+    ) -> bool {
+        let enabled = can.is_ok();
         let sense = if enabled {
             Sense::click()
         } else {
@@ -430,10 +452,9 @@ impl Page<'_> {
         let icon = Rect::from_center_size(rect.center(), square(14.0));
         let ink = faded(self.pal.text_2a, opacity);
         paint_icon(ui, svgs, Icon::Trash, ink, icon);
-        let hover = if enabled {
-            label
-        } else {
-            "The mouse needs at least one stage".to_owned()
+        let hover = match can {
+            Ok(()) => label,
+            Err(why) => why.to_owned(),
         };
         response.on_hover_text(hover).clicked()
     }

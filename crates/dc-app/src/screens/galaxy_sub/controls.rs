@@ -334,6 +334,7 @@ fn cycle_row<'a>(
             on: c.on,
             pending: c.pending,
             enabled: c.enabled,
+            dot: None,
         })
         .collect();
     let title = crate::view::galaxy::controls::side_title(side);

@@ -22,6 +22,9 @@ use crate::theme::tokens::Palette;
 
 /// The mark before the label of a chip that is on (`.chip[aria-pressed="true"]::before`).
 const CHECK: &str = "\u{2713}";
+/// `.in-prof i`: the dot, and the space after it (`.in-prof { gap: 7px; }`).
+const DOT: f32 = 11.0;
+const DOT_GAP: f32 = 7.0;
 
 /// One chip.
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +37,8 @@ pub struct ChipSpec<'a> {
     pub pending: bool,
     /// Whether it can be clicked (`:disabled` when not).
     pub enabled: bool,
+    /// The colour it stands for, as a dot before the label (`.in-prof i`).
+    pub dot: Option<Color32>,
 }
 
 /// `outline: 2px dashed var(--tone); outline-offset: 2px` round a control of its own shape: a write of it
@@ -68,8 +73,9 @@ fn paint_chip(
         .on
         .then(|| galley(ui, CHECK, CHIP_CHECK, faded(ink, opacity), f32::INFINITY));
     let check_width = check.as_ref().map_or(0.0, |c| c.size().x + CHIP_CHECK_GAP);
+    let dot_width = spec.dot.map_or(0.0, |_| DOT + DOT_GAP);
     let size = vec2(
-        text.size().x + check_width + 2.0 * CHIP_PAD_X + 2.0,
+        text.size().x + check_width + dot_width + 2.0 * CHIP_PAD_X + 2.0,
         CHIP_HEIGHT,
     );
     let rect = Rect::from_min_size(at, size);
@@ -115,6 +121,12 @@ fn paint_chip(
         painter.galley(pos2(x, middle - check.size().y / 2.0), check, ink);
         x += width + CHIP_CHECK_GAP;
     }
+    if let Some(dot) = spec.dot {
+        let at = pos2(x + DOT / 2.0, middle);
+        let ring = Stroke::new(1.0, faded(pal.text_3a, opacity));
+        painter.circle(at, DOT / 2.0 - 0.5, faded(dot, opacity), ring);
+        x += DOT + DOT_GAP;
+    }
     painter.galley(pos2(x, middle - text.size().y / 2.0), text, ink);
     if spec.enabled {
         response.clone().on_hover_cursor(CursorIcon::PointingHand);
@@ -159,7 +171,8 @@ fn chips_in_lines(
             } else {
                 0.0
             };
-            text + check + 2.0 * CHIP_PAD_X + 2.0
+            let dot = c.dot.map_or(0.0, |_| DOT + DOT_GAP);
+            text + check + dot + 2.0 * CHIP_PAD_X + 2.0
         })
         .collect();
     let room = ui.available_width();
