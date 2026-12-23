@@ -151,6 +151,7 @@ fn polling_rate(read_only: Option<&str>) -> [Offer; 1] {
         field: InputField::PollingRate,
         limits: Limits::Choices(vec![125, 500, 1000]),
         read_only: read_only.map(str::to_owned),
+        kept: true,
     }]
 }
 

@@ -196,11 +196,12 @@ a mouse), and every `rivalcfg` front end.
 |---|---|---|---|
 | Rival 3 Gen 2 `1870` | report rate `AB` | steelseriesgg-rs on the mouse; rival_re from the firmware | **built, with the change** |
 | the same | DPI stages `B4`, active stage `AE`, brightness `A3`, buttons `AA` | rival_re only (`AGENTS.md` 22-34, `decomp.c` 3543, 3655) | one source, never run |
-| Aerox 3 Wireless Gen 2 `1890`, `1892` | DPI stages `AD` | an owner (rivalcfg issue 276); GG by mousework | **built, read only** |
-| the same | report rate `AB`: two codes, by radio and by cable | GG only; mousework says the meaning of the codes is unknown | one source |
+| Aerox 3 Wireless Gen 2 `1890` | DPI stages `ED`, report rate `EB`, buttons `EA` | webGG on the mouse, with values recorded before and after a change of the first two; an owner in rivalcfg issue 276 (`AD`) | **built, with both changes**; buttons not |
+| the same by cable, `1892` | `AD`, `AB`, `AA` | webGG read the last two on the mouse | **built, read only**: no change by cable was read back |
 | Rival Pro `1880` | DPI stages `B4` | rivalcfg pull request 294; GG by mousework | **built, read only** |
-| the same | report rate `AD`, sleep `A9`, debounce `9C` and others | pull request 294; `AD` also in mousework, without the meaning of its codes | one source for the meaning |
-| Rival 3 Wireless `1830` | DPI stages `A0`, report rate `97`, sleep `AB`, debounce `9E` | ssmouse and mousework, each run on its author's mouse; both took them from GG | **a decision, below** |
+| the same | report rate `AD` | the same two; the meaning of the codes from the captures in the pull request | **built, read only** |
+| the same | sleep `A9`, debounce `9C` and others | pull request 294 | one source |
+| Rival 3 Wireless `1830` | DPI stages `A0`, report rate `97`, sleep `AB`, debounce `9E` | ssmouse, with captured answers; mousework from GG | **built, read only** (not the debounce) |
 | Aerox 9 Wireless `1858` | report rate `EB`, DPI `ED`, sleep `E9`, lights `E3`, buttons `EA` | steelmc, changed and read back on the mouse, firmware 1.2.4 | one source |
 | Aerox 3, 5 and Prime Wireless | the same is likely | nobody. alloyctl searched an Aerox 3 Wireless and found no read | none |
 | Rival 310, Sensei 310 | DPI of both stages and colours `92` | FFY00, who also wrote it in libratbag and rivald | one source |
@@ -212,7 +213,7 @@ a mouse), and every `rivalcfg` front end.
 
 | Keyboard | Setting | Status |
 |---|---|---|
-| Apex 3 TKL `1622` | brightness, `23 level` (0 to 16) and `A3` | **two sources, both real**: OpenRGB (write) and PeriHub on its author's keyboard (write, and read by a 256-byte feature report); apex-3-tkl reads it the same way on another. Not built yet: the write is an output report and the read a feature report, and our access code does one kind per device |
+| Apex 3 TKL `1622` | brightness, `23 level` (0 to 16) and `A3` | **two sources, both real**: OpenRGB (write) and PeriHub on its author's keyboard (write, and read by a 256-byte feature report); apex-3-tkl reads it the same way on another. **Built** |
 | the same | keys, `2A` and `AA` | PeriHub took it from apex-3-tkl: one source, run on two keyboards. It writes the keyboard's memory with `11` |
 | Apex 9 Mini `1620` | brightness `23` (0 to 10), `A3` | OpenRGB, change 3432, on the keyboard: one source. Apex 9 TKL `1634`: the same code, never run |
 | Apex Pro, 7, 7 TKL, 5 | brightness | an Apex 5 and an Apex 7 TKL never answer `A3` (DeviceHub, PeriHub issue 364) |
@@ -222,7 +223,8 @@ a mouse), and every `rivalcfg` front end.
 
 | Change | What is missing | The smallest test an owner can run |
 |---|---|---|
-| Aerox 3 Wireless Gen 2, DPI stages `6D`, `2D` | a second independent source for the write. demencia89 changed and read them back on `1890`; FoxAmes set them by cable after that comment | set two stages with rivalcfg's branch or GG, read `AD`, write the same 27 bytes with one DPI changed, read `AD` again; send the four reports |
+| Rival 3 Wireless `1830`, DPI `20`, report rate `17`, sleep `2B` | a recorded value read after a change. ssmouse says that all of them were verified, and shows only single readings | with ssmouse: `info --json`, `set polling 500`, `info --json`; the same for `set dpi` and `set sleep`. Send the six outputs |
+| Aerox 3 Wireless Gen 2 by cable, `2D`, `2B` | the same | by cable: `AD`, `AB`, change both in GG, close it, `AD`, `AB` |
 | Rival Pro, DPI `34`, report rate `2D`, sleep `29` | the same: only alexandru-g | record GG while changing each once (USBPcap), and send `B4`, `AD`, `A9` before and after |
 | Rival 3 Gen 2, DPI `34`, brightness `23` | a device that answered `B4` and `A3` | send `B4` and `A3`, change the DPI and brightness in GG, close it, send them again; send the four answers |
 | Aerox 9 Wireless, report rate, DPI, sleep | a second source for `EB`, `ED`, `E9` | with the receiver and GG closed: send `EB`, `ED`, `E9`; change the three in GG, close it, send them again |
@@ -234,13 +236,13 @@ a mouse), and every `rivalcfg` front end.
 
 Never try the "read" form of an unknown command to find one: `91`, `D1` and `FD` erase settings.
 
-### For the owner to decide
+### Decided (the coordinator, 2026-12-23)
 
-1. **Rival 3 Wireless `1830`.** Two people say that they changed and read back report rate, DPI and sleep, each on their own mouse, and
-   rivalcfg found the writes of the first two on its own. The questions `97`, `A0` and `AB` are known only from GG. Does
-   "GG, plus an owner's mouse that did it" count as two sources? If so, this mouse gets report rate, DPI stages and
-   sleep, and the DPI of the Aerox 3 Wireless Gen 2 can be changed.
-2. **Mice that cannot be read back** (Aerox 3, 5, 9 and Prime Wireless by receiver, Rival 3, 5, 600, 700). Proposal: a
-   separate button "Send", never a switch that shows a state; beside it "Sent at 14:05. This mouse cannot tell what it is
-   set to." No value before the first change, none after a restart, and never "applied". The DPI stages are left out,
-   because sending them replaces stages that nobody could read first. Until there is an answer, nothing of it is built.
+1. **When GG and an owner's device are two sources:** see `docs/input-id-audit.md`, "SteelSeries". By that rule the Aerox 3
+   Wireless Gen 2 is changed through its receiver. The Rival 3 Wireless is not yet: nobody recorded a value after a
+   change.
+2. **Mice that cannot be read back** stay without settings. The proposal before the owner: a button "Send" and never a switch
+   that shows a state; beside it "Sent at 14:05. This mouse cannot tell what it is set to."; no value before the first
+   change, none after a restart, never "applied", and no DPI stages, because sending them replaces stages that nobody
+   could read first.
+3. **Two kinds of report on one device** are allowed, each command as one kind only.

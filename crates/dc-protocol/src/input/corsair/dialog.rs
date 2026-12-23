@@ -83,6 +83,7 @@ impl Read {
             field,
             limits,
             read_only: Some(READ_ONLY.to_owned()),
+            kept: true,
         });
         self.settings.values.push((field, value));
     }

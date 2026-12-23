@@ -307,6 +307,7 @@ impl Has {
             field,
             limits: self.limits(field),
             read_only,
+            kept: true,
         }
     }
 }

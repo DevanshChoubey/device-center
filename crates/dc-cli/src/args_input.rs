@@ -414,6 +414,7 @@ mod tests {
             field: InputField::Light(zone),
             limits: Limits::Fixed,
             read_only: None,
+            kept: true,
         };
         let value = |(zone, light): &(LightZone, Light)| {
             let reading = Reading::Value {

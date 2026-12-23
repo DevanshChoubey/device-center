@@ -222,6 +222,15 @@ pub struct Offer {
     pub limits: Limits,
     /// Why it cannot be changed here; `None` when it can.
     pub read_only: Option<String>,
+    /// `false` when a changed value is known to be lost once the device is unplugged or switched off. `true` says
+    /// only that nobody reports that.
+    #[serde(default = "kept")]
+    pub kept: bool,
+}
+
+/// For an [`Offer`] of an older version, which did not say.
+fn kept() -> bool {
+    true
 }
 
 fn on_step(value: u16, min: u16, max: u16, step: u16) -> bool {
@@ -326,6 +335,7 @@ mod tests {
             field,
             limits,
             read_only: None,
+            kept: true,
         }
     }
 

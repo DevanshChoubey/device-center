@@ -1,6 +1,7 @@
-//! `SteelSeries` mice and keyboards: batteries, and of three mice a setting.
+//! `SteelSeries` mice and keyboards: batteries, and what a few are set to.
 //!
-//! Every command is output report 0 of 64 bytes on the interface with usage page FFC0. Which question a model takes
+//! Every command is output report 0 of 64 bytes on the interface with usage page FFC0; an Apex 3 TKL takes its
+//! questions as a feature report of 256 bytes. Which question a model takes
 //! and how its answer reads is in [`models`]; what a mouse is set to is in [`settings`]. Nothing is ever saved to a
 //! mouse's memory from here.
 //!
@@ -12,7 +13,7 @@
 use std::time::Duration;
 
 use super::guard::{Frame, NeverSent, Proof, Purpose, Sent};
-use super::{Conversation, Exchange, Family, Found, Model, Presence};
+use super::{Channel, Conversation, Exchange, Family, Found, Model, Presence};
 
 pub mod models;
 pub mod settings;
@@ -31,14 +32,32 @@ const BATTERY_CABLE: u8 = 0x92;
 const BATTERY_PLAIN: u8 = 0xAA;
 /// Whether the receiver reaches its device.
 const LINK: u8 = 0xBC;
-/// The report rate of a Rival 3 Gen 2.
+/// The report rate of a Rival 3 Gen 2, and of an Aerox 3 Wireless Gen 2 by cable.
 const RATE: u8 = 0xAB;
-/// Changes it.
+/// Changes that of a Rival 3 Gen 2.
 const SET_RATE: u8 = 0x2B;
-/// The DPI stages of an Aerox 3 Wireless Gen 2.
+/// The DPI stages of an Aerox 3 Wireless Gen 2 by cable. For a Rival Pro, its report rates.
 const STAGES: u8 = 0xAD;
 /// The DPI stages of a Rival Pro.
 const STAGES_PRO: u8 = 0xB4;
+/// The report rate of an Aerox 3 Wireless Gen 2 by its receiver, and the change of it.
+const RADIO_RATE: u8 = 0xEB;
+const SET_RADIO_RATE: u8 = 0x6B;
+/// Its DPI stages, and the change of them.
+const RADIO_STAGES: u8 = 0xED;
+const SET_RADIO_STAGES: u8 = 0x6D;
+/// The DPI stages, report rate and power settings of a Rival 3 Wireless. The answers have no echo.
+const PLAIN_STAGES: u8 = 0xA0;
+const PLAIN_RATE: u8 = 0x97;
+const POWER: u8 = 0xAB;
+/// The brightness of an Apex 3 TKL, asked for with a feature report.
+const BRIGHTNESS: u8 = 0xA3;
+/// Changes it, with an output report.
+const SET_BRIGHTNESS: u8 = 0x23;
+/// Its highest level.
+const LEVELS: u8 = 16;
+/// The length of its feature report.
+pub const FEATURE: usize = 256;
 
 /// The first two bytes of what a receiver says while its device is not listening.
 const ASLEEP: [u8; 2] = [0x40, 0xFF];
@@ -68,7 +87,16 @@ const fn asks(command: u8, name: &'static str, proofs: [Proof; 2]) -> Sent {
     }
 }
 
-/// Every command we send.
+const fn changes(command: u8, name: &'static str, read_back: u8, proofs: [Proof; 2]) -> Sent {
+    Sent {
+        purpose: Purpose::Change {
+            read_back: read_back as u16,
+        },
+        ..asks(command, name, proofs)
+    }
+}
+
+/// Every command we send. Some have a second meaning on another model.
 #[rustfmt::skip]
 pub static SENT: &[Sent] = &[
     asks(BATTERY, "battery, by receiver", [
@@ -91,22 +119,61 @@ pub static SENT: &[Sent] = &[
         proof("https://github.com/Ven0m0/steelseriesgg-rs/blob/117e08f1ff758ba71a5423d2728b2e9e9db480e1/src/devices/hid_reports.rs#L2809-L2815", true),
         proof("https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/AGENTS.md?plain=1#L26", false),
     ]),
-    Sent {
-        command: SET_RATE as u16,
-        name: "set the report rate, Rival 3 Gen 2",
-        purpose: Purpose::Change { read_back: RATE as u16 },
-        proofs: [
-            proof("https://github.com/Ven0m0/steelseriesgg-rs/blob/117e08f1ff758ba71a5423d2728b2e9e9db480e1/src/devices/hid_reports.rs#L2728-L2733", true),
-            proof("https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/input/decomp.c#L3336-L3342", false),
-        ],
-    },
-    asks(STAGES, "DPI stages, Aerox 3 Wireless Gen 2", [
+    changes(SET_RATE, "set the report rate, Rival 3 Gen 2", RATE, [
+        proof("https://github.com/Ven0m0/steelseriesgg-rs/blob/117e08f1ff758ba71a5423d2728b2e9e9db480e1/src/devices/hid_reports.rs#L2728-L2733", true),
+        proof("https://github.com/MrMati/rival_re/blob/4f5a3e125b6cbfebe4e9a0d9196e0a24dca0b9f5/input/decomp.c#L3336-L3342", false),
+    ]),
+    asks(STAGES, "DPI stages, Aerox 3 Wireless Gen 2 by cable", [
         proof("https://github.com/flozz/rivalcfg/issues/276#issuecomment-7663164931", true),
         proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L158-L163", false),
+    ]),
+    asks(STAGES, "report rates, Rival Pro", [
+        proof("https://github.com/flozz/rivalcfg/pull/294#issue-6026146568", true),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L205-L210", false),
     ]),
     asks(STAGES_PRO, "DPI stages, Rival Pro", [
         proof("https://github.com/flozz/rivalcfg/pull/294#issue-6026146568", true),
         proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L195-L202", false),
+    ]),
+    asks(RATE, "report rate, Aerox 3 Wireless Gen 2 by cable", [
+        proof("https://github.com/ovurrsl/webGG/blob/13441a9aa3d15544cd59d216fbed2c9c90cb8e31/docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md?plain=1#L41", true),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L166-L168", false),
+    ]),
+    asks(RADIO_RATE, "report rate, Aerox 3 Wireless Gen 2 by receiver", [
+        proof("https://github.com/ovurrsl/webGG/blob/13441a9aa3d15544cd59d216fbed2c9c90cb8e31/docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md?plain=1#L45", true),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L166-L168", false),
+    ]),
+    changes(SET_RADIO_RATE, "set the report rate, Aerox 3 Wireless Gen 2", RADIO_RATE, [
+        proof("https://github.com/ovurrsl/webGG/blob/13441a9aa3d15544cd59d216fbed2c9c90cb8e31/docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md?plain=1#L45", true),
+        proof("https://github.com/milescoviello/steelmc/blob/e957348f3b6a209224a01bd9a6acde4282f95bae/devices/families/extras.json#L1676-L1715", false),
+    ]),
+    asks(RADIO_STAGES, "DPI stages, Aerox 3 Wireless Gen 2 by receiver", [
+        proof("https://github.com/ovurrsl/webGG/blob/13441a9aa3d15544cd59d216fbed2c9c90cb8e31/docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md?plain=1#L43", true),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L158-L163", false),
+    ]),
+    changes(SET_RADIO_STAGES, "set the DPI stages, Aerox 3 Wireless Gen 2", RADIO_STAGES, [
+        proof("https://github.com/ovurrsl/webGG/blob/13441a9aa3d15544cd59d216fbed2c9c90cb8e31/docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md?plain=1#L43-L44", true),
+        proof("https://github.com/flozz/rivalcfg/issues/276#issuecomment-7663164931", true),
+    ]),
+    asks(PLAIN_STAGES, "DPI stages, Rival 3 Wireless", [
+        proof("https://github.com/ViktorPetrov0605/ssmouse/blob/c515a307ac26e309672bd1be02a3a7ad397653f8/src/protocol.rs#L526-L531", true),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L240", false),
+    ]),
+    asks(PLAIN_RATE, "report rate, Rival 3 Wireless", [
+        proof("https://github.com/ViktorPetrov0605/ssmouse/blob/c515a307ac26e309672bd1be02a3a7ad397653f8/src/protocol.rs#L532-L533", true),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L242", false),
+    ]),
+    asks(POWER, "power settings, Rival 3 Wireless", [
+        proof("https://github.com/ViktorPetrov0605/ssmouse/blob/c515a307ac26e309672bd1be02a3a7ad397653f8/src/protocol.rs#L537-L545", true),
+        proof("https://github.com/mlkonrad/mousework/blob/99d3824e0248481bd42de374ed169538481a7c46/mousework/probe.py#L243", false),
+    ]),
+    asks(BRIGHTNESS, "brightness, Apex 3 TKL", [
+        proof("https://github.com/hex-dump/perihub/blob/b8d47ad7ea0039e21ac43eda7b99e9fbeb8206ed/crates/perihub-core/src/apex/mod.rs#L228-L234", true),
+        proof("https://github.com/gorkemgun/apex-3-tkl/blob/2246f1c30e7ba0baf4ef399daff8637cabd432bb/apex3_tkl/updater.py#L53", true),
+    ]),
+    changes(SET_BRIGHTNESS, "set the brightness, Apex 3 TKL", BRIGHTNESS, [
+        proof("https://github.com/hex-dump/perihub/blob/b8d47ad7ea0039e21ac43eda7b99e9fbeb8206ed/crates/perihub-core/src/apex/mod.rs#L154-L157", true),
+        proof("https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/a4d6ce27d8c031390cefa133e18d0257e3b898f2/Controllers/SteelSeriesController/SteelSeriesApex8ZoneController/SteelSeriesApex8ZoneController.h#L81-L92", true),
     ]),
 ];
 
@@ -161,25 +228,33 @@ fn packet(bytes: &[u8]) -> Vec<u8> {
 
 /// The question of `command`.
 fn question(command: u8) -> Vec<u8> {
-    if command == BATTERY_PLAIN {
-        packet(&[command, 1])
-    } else {
-        packet(&[command])
+    match command {
+        BATTERY_PLAIN => packet(&[command, 1]),
+        BRIGHTNESS => {
+            let mut report = vec![command];
+            report.resize(FEATURE, 0);
+            report
+        }
+        _ => packet(&[command]),
     }
 }
 
-/// The command of `bytes`, when it is exactly a report we build.
+/// The command of `bytes`, when it is exactly a report we build. Each command is one kind of report: only the
+/// brightness is asked for with a feature report, which has no number in front.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
-    let command = *bytes.get(1)?;
-    let built = match command {
-        BATTERY | BATTERY_CABLE | BATTERY_PLAIN | LINK | RATE | STAGES | STAGES_PRO => {
-            question(command)
-        }
-        SET_RATE => settings::set_rate(*bytes.get(2)?)?,
+    let command = match bytes {
+        [BRIGHTNESS, ..] => BRIGHTNESS,
+        [0, BRIGHTNESS, ..] => return None,
+        [0, command, ..] => *command,
         _ => return None,
     };
-    (bytes == built).then_some(u16::from(command))
+    let built = match command {
+        SET_RATE | SET_RADIO_RATE | SET_RADIO_STAGES | SET_BRIGHTNESS => settings::rebuilt(bytes)?,
+        _ => question(command),
+    };
+    let listed = SENT.iter().any(|s| s.command == u16::from(command));
+    (listed && bytes == built).then_some(u16::from(command))
 }
 
 /// Whether `model` has a battery.
@@ -191,11 +266,17 @@ pub fn has_battery(model: &Model) -> bool {
     }
 }
 
-/// An input report without its number, 0; `None` when it is not one of ours.
-fn body(report: &[u8]) -> Option<&[u8]> {
-    match report.split_first() {
-        Some((0, body)) if body.len() == REPORT => Some(body),
-        Some(_) | None => None,
+/// An answer without its number, 0, when it has one; `None` when it is not one of ours.
+fn body(channel: Channel, report: &[u8]) -> Option<&[u8]> {
+    match channel {
+        Channel::Feature(length)
+        | Channel::Both {
+            feature: length, ..
+        } => (report.len() == length).then_some(report),
+        Channel::Interrupt { .. } => match report.split_first() {
+            Some((0, body)) if body.len() == REPORT => Some(body),
+            Some(_) | None => None,
+        },
     }
 }
 
@@ -258,7 +339,7 @@ fn battery(way: &Way, body: &[u8]) -> Option<Said> {
             percent(*level).map(|p| Said::level(Some(p)))
         }
         (Layout::NoBattery, [_, code, ..]) if echo => {
-            settings::hertz(*code).map(|_| Said::level(None))
+            settings::says(way.ask, *code).then_some(Said::level(None))
         }
         (Layout::Steps { .. } | Layout::Status | Layout::Percent | Layout::NoBattery, _) => None,
     }
@@ -374,7 +455,15 @@ impl Conversation for Battery {
             return;
         }
         self.reads = self.reads.saturating_add(1);
-        if body(report).is_some_and(|b| self.take(b)) {
+        if body(self.model.channel, report).is_some_and(|b| self.take(b)) {
+            return;
+        }
+        if let Channel::Feature(_) | Channel::Both { .. } = self.model.channel {
+            // The answer may just not be there yet, and no other report comes: it is asked again.
+            self.waiting = false;
+            if self.sends >= SENDS {
+                self.end = Some(self.without_answer());
+            }
             return;
         }
         // Reports that never stop: asking again at once would not leave the mouse a pause.

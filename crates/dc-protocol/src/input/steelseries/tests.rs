@@ -3,6 +3,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::input::ReportKind;
 
 /// An input report that starts with `bytes`.
 fn input(bytes: &[u8]) -> Vec<u8> {
@@ -149,15 +150,63 @@ fn only_what_is_listed_passes_the_guard() {
     }
     for code in 0..=u8::MAX {
         assert_eq!(passes(packet(&[SET_RATE, code])), (1..=4).contains(&code));
+        assert_eq!(passes(packet(&[SET_BRIGHTNESS, code])), code <= 16);
+        for cable in 0..=u8::MAX {
+            // The pairs of the maker's app, and no others.
+            let pair = code <= 5 && cable == code.max(2);
+            assert_eq!(passes(packet(&[SET_RADIO_RATE, code, cable])), pair);
+        }
     }
-    // The DPI is only read, and the battery of a Rival 3 Wireless only asked with its argument.
+    // By cable the DPI is only read, and the battery of a Rival 3 Wireless only asked with its argument.
     for wrong in [
-        packet(&[0x2D, 1]),
-        packet(&[0x6D, 1]),
+        packet(&[0x2D, 1, 0, 0x20, 3, 0x20, 3]),
         packet(&[0x34, 1]),
+        packet(&[0x20, 1, 1, 9]),
+        packet(&[0x17, 1]),
         packet(&[BATTERY_PLAIN]),
     ] {
         assert!(!passes(wrong));
+    }
+}
+
+#[test]
+fn only_real_stages_pass_the_guard() {
+    let passes = |bytes: &[u8]| Frame::new(Family::SteelSeries, packet(bytes)).is_ok();
+    let good = [0x6D, 2, 1, 0x90, 1, 0x90, 1, 0, 0x20, 3, 0x20, 3, 0];
+    assert!(passes(&good));
+    // No stage or six, one that is not there in use, 401 and 0 DPI, and one above the highest.
+    for (at, value) in [(1, 0), (1, 6), (2, 2), (3, 0x91), (4, 0), (6, 0xFF)] {
+        let mut wrong = good;
+        wrong[at] = value;
+        assert!(!passes(&wrong), "{at}");
+    }
+    let mut longer = good.to_vec();
+    longer.resize(28, 0);
+    assert!(passes(&longer));
+    longer.push(1);
+    assert!(!passes(&longer), "something after the five stages");
+}
+
+#[test]
+fn each_command_is_one_kind_of_report() {
+    let keyboard = known(0x1622).channel;
+    let kind = |bytes: Vec<u8>| {
+        let frame = Frame::new(Family::SteelSeries, bytes).ok()?;
+        keyboard.kind_of(frame.bytes())
+    };
+    let feature = |bytes: &[u8]| {
+        let mut report = bytes.to_vec();
+        report.resize(FEATURE, 0);
+        report
+    };
+    assert_eq!(kind(feature(&[BRIGHTNESS])), Some(ReportKind::Feature));
+    assert_eq!(kind(packet(&[SET_BRIGHTNESS, 4])), Some(ReportKind::Output));
+    assert_eq!(kind(packet(&[BRIGHTNESS])), None);
+    assert_eq!(kind(feature(&[SET_BRIGHTNESS, 4])), None);
+    for sent in SENT.iter().filter(|s| s.command != u16::from(BRIGHTNESS)) {
+        let command = u8::try_from(sent.command).unwrap();
+        assert_eq!(kind(feature(&[command])), None, "{}", sent.name);
+        assert_eq!(kind(feature(&[0, command])), None, "{}", sent.name);
     }
 }
 
@@ -250,7 +299,32 @@ fn a_mouse_without_a_battery_is_only_there() {
     let (found, _) = play_with(0x1870, &[input(&[0xAB, 1])]);
     assert_eq!((found.presence, found.percent), (Presence::On, None));
     assert!(!has_battery(known(0x1870)));
-    assert_eq!(MODELS.iter().filter(|m| !has_battery(m)).count(), 1);
+    assert_eq!(MODELS.iter().filter(|m| !has_battery(m)).count(), 2);
+}
+
+#[test]
+fn a_keyboard_with_a_cable_is_there_when_it_tells_its_brightness() {
+    let feature = |bytes: &[u8]| {
+        let mut report = bytes.to_vec();
+        report.resize(FEATURE, 0);
+        report
+    };
+    let played = |answers: &[Vec<u8>]| {
+        let mut talk = Battery::new(known(0x1622));
+        let mut answers = answers.iter();
+        let mut sent = 0;
+        while let Some(next) = talk.next() {
+            assert_eq!(next.frame.unwrap().bytes(), feature(&[BRIGHTNESS]));
+            sent += 1;
+            talk.answer(answers.next().map_or(&[], Vec::as_slice));
+        }
+        (talk.found()[0].presence, sent)
+    };
+    assert_eq!(played(&[feature(&[BRIGHTNESS, 8])]), (Presence::On, 1));
+    // What was in the report before is not an answer; it is asked again.
+    let late = [feature(&[0x90, 0x33]), feature(&[BRIGHTNESS, 16])];
+    assert_eq!(played(&late), (Presence::On, 2));
+    assert_eq!(played(&[]), (Presence::NoAnswer, 3));
 }
 
 proptest! {
