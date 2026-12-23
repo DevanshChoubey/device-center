@@ -105,6 +105,11 @@ impl Heard {
         }
     }
 
+    /// Whether the conversation came to its end without a single setting.
+    fn names_nothing(&self) -> bool {
+        !self.stopped && self.error.is_none() && self.settings == Settings::default()
+    }
+
     /// The value the device gave for `field`.
     fn value(&self, field: InputField) -> Option<InputSetting> {
         let of_field = |(f, value): &(InputField, Result<InputSetting, ReadError>)| {
@@ -112,6 +117,17 @@ impl Heard {
             (*f == field && value.field() == field).then(|| value.clone())
         };
         self.settings.values.iter().rev().find_map(of_field)
+    }
+}
+
+/// Whether a device of this family that names no setting can be one that has none we know. The others are asked only
+/// for settings their model is known to have.
+fn can_have_nothing(family: Family) -> bool {
+    match family {
+        Family::Logitech => true,
+        Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::Via => {
+            false
+        }
     }
 }
 
@@ -421,8 +437,26 @@ impl Desk<'_> {
                 reason: NO_SETTINGS,
             });
         };
-        let heard = self.talk(&known.interface, dialog);
-        let result = match heard.usable() {
+        let mut heard = self.talk(&known.interface, dialog);
+        let family = known.interface.model.family;
+        let nothing = heard.names_nothing() && can_have_nothing(family) && {
+            // It says as little when it sleeps. So: is it there, and does it still name nothing?
+            known.ask_battery(self.bus, self.key, self.clock, self.stop());
+            let state = known.snapshots.get(&slot).map(|s| &s.state);
+            let away = state.map_or(Some(ApiError::NotConnected), |s| {
+                away(s, known.interface.model)
+            });
+            if let Some(error) = away {
+                self.shared.publish(known);
+                return Err(error);
+            }
+            if let Some(again) = (self.dialogs.read)(known.interface.model, slot) {
+                heard = self.talk(&known.interface, again);
+            }
+            heard.names_nothing()
+        };
+        let usable = if nothing { Ok(()) } else { heard.usable() };
+        let result = match usable {
             Ok(()) => {
                 if let Some(snapshot) = known.snapshots.get_mut(&slot) {
                     let old = snapshot.settings.take();

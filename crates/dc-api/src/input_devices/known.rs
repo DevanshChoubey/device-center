@@ -9,7 +9,10 @@ use dc_protocol::input::{self, Family, Found, Plug, Presence};
 use dc_transport::input::HidError;
 
 use super::talk::Heard;
-use super::{InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN};
+use super::{
+    InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN,
+    SYSTEM_BATTERY,
+};
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
 
 /// The id of what is plugged in, by [`Interface::identity`].
@@ -58,7 +61,9 @@ impl Known {
                 },
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
-                only_ours: interface.model.family == input::Family::Logitech,
+                only_ours: interface.model.family == input::Family::Logitech
+                    && !self.system_battery,
+                battery_from_system: self.system_battery,
                 settings: None,
                 keys: None,
             }
@@ -101,7 +106,8 @@ impl Known {
 
     /// Lists the interface itself while nothing was heard of what it carries.
     pub(super) fn stand_for(&mut self, kind: input::Kind, key: &[u8; 32]) {
-        if self.snapshots.is_empty() {
+        // Where the system reads the batteries, only a device that said its name is listed beside them.
+        if self.snapshots.is_empty() && !self.system_battery {
             self.slot(0, kind, key);
             self.stand_in = Some(0);
         }
@@ -185,6 +191,10 @@ impl Known {
         }
         let mut renamed = Vec::new();
         for device in found {
+            let unknown = !self.snapshots.contains_key(&device.slot);
+            if self.system_battery && unknown && device.name.is_none() {
+                continue;
+            }
             let snapshot = self.slot(device.slot, device.kind, key);
             // The stand-in for the receiver may have been of the other kind. A device that did not say keeps
             // what it said before.
@@ -265,6 +275,12 @@ impl InputSnapshot {
         self.state = InputState::On;
         if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
             self.peripheral.link = LinkState::Connected { since: now };
+        }
+        if self.battery_from_system {
+            self.set_battery(Reading::Unsupported {
+                reason: SYSTEM_BATTERY.to_owned(),
+            });
+            return;
         }
         self.set_battery(match device.percent {
             None => no_battery.map_or(Reading::Error(ReadError::NotReported), |reason| {

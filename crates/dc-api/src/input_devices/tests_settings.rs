@@ -728,3 +728,49 @@ fn a_keyboard_that_may_speak_via_says_what_opens_that_one() {
         })
     );
 }
+
+/// A conversation that names no setting, as a Logitech device's does when it has none we know, and also when it
+/// sleeps.
+struct NamesNothing;
+
+impl dc_protocol::input::settings::Dialog for NamesNothing {
+    fn next(&mut self) -> Option<dc_protocol::input::Exchange> {
+        None
+    }
+
+    fn answer(&mut self, _: &[u8]) {}
+
+    fn settings(&self) -> dc_protocol::input::settings::Settings {
+        dc_protocol::input::settings::Settings::default()
+    }
+}
+
+#[test]
+fn nothing_to_set_is_said_only_of_a_logitech_device_that_is_there() {
+    use super::tests::{empty_from, mouse_in_slot_1, refused};
+
+    let logitech = |then: &str| {
+        let on = mouse_in_slot_1() + &empty_from(2);
+        format!("device 046d c539\n{on}{then}{}", empty_from(2))
+    };
+    let there = logitech(&mouse_in_slot_1());
+    let asleep = logitech(&refused(1, 9));
+    let razer = format!("device 1532 00ab\n{}", battery());
+    for (recording, nothing) in [(there, true), (asleep, false), (razer, false)] {
+        let bus = RecordedInput::parse(&recording).unwrap();
+        let clock = Clock::fixed(Timestamp::from_millis(0));
+        let dialogs = Dialogs {
+            read: |_, _| Some(Box::new(NamesNothing)),
+            ..made_up::DIALOGS
+        };
+        let repaint: Repaint = Arc::new(|| {});
+        let bus_of = Box::new(bus.clone());
+        let service = InputDevices::with(bus_of, [7; 32], clock, repaint, true, dialogs).unwrap();
+        service.listed().wait().unwrap();
+        let id = service.snapshots()[0].peripheral.id;
+        assert_eq!(service.read_settings(id).wait().is_ok(), nothing);
+        assert!(bus.finished(), "{recording}");
+        let settings = service.snapshots().remove(0).settings;
+        assert_eq!(settings.map(|s| s.offers), nothing.then(Vec::new));
+    }
+}

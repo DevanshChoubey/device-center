@@ -132,6 +132,13 @@ fn status(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure
         say(&input_devices::json_device(&device))?;
     } else {
         say(&line(&device))?;
+        if device
+            .settings
+            .as_ref()
+            .is_some_and(|s| s.offers.is_empty())
+        {
+            say("  Nothing to set.")?;
+        }
         for offer in device.settings.iter().flat_map(|s| &s.offers) {
             say(&setting_line(&device, offer))?;
             say(&crate::render::value_line("", &allowed(offer)))?;

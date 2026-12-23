@@ -63,6 +63,9 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
 
+/// Said of a battery the system reads.
+pub const SYSTEM_BATTERY: &str = "the system's own list has this battery";
+
 /// [`NO_ACCESS`], for the settings of a device.
 #[cfg(windows)]
 pub const NO_ACCESS_SETTINGS: &str = "Windows does not let Device Center open this device. Unplug it \

@@ -237,7 +237,7 @@ battery: `dcx input` lists it, `dcx batteries` does not.
 | --- | --- |
 | `state` | `on`, `off` (asleep, off or out of reach), `no-answer`, `no-access` (the system does not let this user open it), `unplugged`, `failed` or `not-read-yet` |
 | `by` | `cable` or `receiver` |
-| `settings` | The settings it has, in the order they are shown. Left out by `list`, and when they could not be read |
+| `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
 
 Each of the `settings` has:
 

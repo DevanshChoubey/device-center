@@ -26,7 +26,9 @@ use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
-pub use access::{NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, VIA_NO_ACCESS, ask_for_access};
+pub use access::{
+    NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS, ask_for_access,
+};
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
@@ -107,6 +109,8 @@ pub struct InputSnapshot {
     /// Whether no entry of the system's can be this one: it is asked only when the system's own driver does
     /// not see to it ([`beside`]).
     pub only_ours: bool,
+    /// Whether the system reads this battery: it is not asked here, and [`beside`] puts the system's in.
+    pub battery_from_system: bool,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
     /// What its keys and buttons do; `None` until [`InputDevices::read_keys`] was answered, and for a model whose
@@ -117,7 +121,7 @@ pub struct InputSnapshot {
 /// The settings of a mouse or keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSettings {
-    /// The settings it has, in the order they are shown.
+    /// The settings it has, in the order they are shown. Empty for a device that has none we know.
     pub offers: Vec<Offer>,
     /// The value of each offer.
     pub values: BTreeMap<InputField, Reading<WriteState<InputSetting>>>,
@@ -395,6 +399,8 @@ struct Known {
     read: BTreeMap<u8, Read>,
     /// The same of their keys.
     keys_read: BTreeMap<u8, KeysRead>,
+    /// A driver of the system reads the batteries here.
+    system_battery: bool,
 }
 
 struct Worker {
@@ -498,6 +504,7 @@ impl Worker {
                     settling: false,
                     read: BTreeMap::new(),
                     keys_read: BTreeMap::new(),
+                    system_battery: false,
                 });
             }
         }

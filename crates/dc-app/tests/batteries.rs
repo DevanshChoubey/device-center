@@ -620,10 +620,17 @@ fn the_note_does_not_deny_a_usb_mouse_that_is_listed() {
         let page = batteries_page(&[], &list, SystemStatus::NotOnThisSystem, true, &now());
         page.note.unwrap().bold
     };
-    assert_eq!(bold(&mouse), "Only headphones and earbuds are listed.");
+    // Windows has one sentence for both, which names the devices on USB in what follows it.
+    let on_windows = "Not every wireless device is listed.";
+    let (without, with) = if cfg!(windows) {
+        (on_windows, on_windows)
+    } else {
+        (
+            "Only headphones and earbuds are listed.",
+            "Only headphones, earbuds and some mice and keyboards on USB are listed.",
+        )
+    };
+    assert_eq!(bold(&mouse), without);
     mouse.source = dc_api::peripherals::Source::InputDevice;
-    assert_eq!(
-        bold(&mouse),
-        "Only headphones, earbuds and some mice and keyboards on USB are listed."
-    );
+    assert_eq!(bold(&mouse), with);
 }

@@ -447,17 +447,17 @@ fn a_cable_that_does_not_say_whether_it_charges_warns_of_nothing() {
 // docs/research/input/logitech.md, 2026-12-23). The receiver is a Bolt one.
 
 /// The ping of `slot` and the receiver's answer for one that is empty (08) or asleep (09).
-fn refused(slot: u8, code: u8) -> String {
+pub(super) fn refused(slot: u8, code: u8) -> String {
     let mark = 0x50_u8.wrapping_add(slot);
     format!("out 10 {slot:02x} 00 1c 00 00 {mark:02x}\nin 10 {slot:02x} 8f 00 1c {code:02x} 00\n")
 }
 
-fn empty_from(first: u8) -> String {
+pub(super) fn empty_from(first: u8) -> String {
     (first..=6).map(|slot| refused(slot, 8)).collect()
 }
 
 /// A mouse in slot 1 that says it is an MX Master 3 at 70 %.
-fn mouse_in_slot_1() -> String {
+pub(super) fn mouse_in_slot_1() -> String {
     [
         "out 10 01 00 1c 00 00 51\nin 11 01 00 1c 04 05 51 00*13\n",
         "out 10 01 00 0c 00 05 00\nin 11 01 00 0c 03 00*15\n",
@@ -697,4 +697,42 @@ fn one_that_comes_back_with_other_firmware_is_not_listed_any_more() {
     settle(&service);
     assert!(bus.finished());
     assert_eq!(service.snapshots(), []);
+}
+
+// The kernel reads this battery: it is not asked for, and the one entry has the system's.
+#[test]
+fn a_device_whose_battery_the_system_reads_is_listed_once() {
+    // The conversation ends after the kind: nothing of a battery is sent.
+    let lines: Vec<String> = mouse_in_slot_1()
+        .lines()
+        .take(10)
+        .map(str::to_owned)
+        .collect();
+    let named = lines.join("\n") + "\n";
+    let recording = format!("device 046d c539\nsystem\n{named}{}", empty_from(2));
+    let bus = RecordedInput::parse(&recording).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    let mouse = only(&service);
+    assert!(mouse.battery_from_system && !mouse.peripheral.has_current_value());
+    let others = vec![system(1, "Logitech MX Master 3", Kind::Mouse, Some(40))];
+    let list = beside(&service.snapshots(), others);
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].id, mouse.peripheral.id);
+    assert!(list[0].has_current_value());
+}
+
+#[test]
+fn a_device_without_a_name_is_left_to_the_systems_entry() {
+    let recording = format!(
+        "device 046d c539\nsystem\n{}{}",
+        refused(1, 9),
+        empty_from(2)
+    );
+    let bus = RecordedInput::parse(&recording).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    assert_eq!(service.snapshots(), Vec::new());
 }

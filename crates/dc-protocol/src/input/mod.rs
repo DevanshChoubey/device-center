@@ -214,6 +214,18 @@ pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
     via::recognise(descriptor).then_some(&via::MODEL)
 }
 
+/// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
+/// batteries the system never reads asks as [`ask`] does.
+#[must_use]
+pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
+    match model.family {
+        Family::Logitech => Box::new(logitech::Battery::without_battery(model)),
+        Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::Via => {
+            ask(model)
+        }
+    }
+}
+
 /// Starts asking `model` for its battery.
 #[must_use]
 pub fn ask(model: &'static Model) -> Box<dyn Conversation> {

@@ -140,8 +140,9 @@ did on that model.
 | DeathAdder V3 Pro (00B6, 00B7) | FN lists it "being tested by its owner" | a reading of its buttons |
 | Basilisk V3 Pro 35K Phantom Green (00D6, 00D7) | OS over Bluetooth only | a reading over USB |
 | Basilisk V4 Pro, Cobra Pro, Cobra HyperSpeed, Orochi V2, Basilisk Ultimate, Viper Ultimate, Mambas, Lanceheads and others in our list | nothing that names their buttons over USB | everything |
+| Wired Basilisk V3 (0099) | QD, real: captures of its commands | a second source that tried it on this mouse; the V3 Pro sources do not count for it |
 | Cable of the Viper Mini SE, Pro Click V2 Vertical, Basilisk V4 HyperSpeed | their receiver only (the last cable is not in our list) | a reading by cable |
-| Razer keyboards | `02/8D` and `02/0D` on one BlackWidow V4 Pro 75%, by [uncoil](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253-L255) | that keyboard is not in our list, and no source shows a key changed on one that is |
+| Razer keyboards | `02/8D` and `02/0D` on one BlackWidow V4 Pro 75%, by [uncoil](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253-L255) | a second source: uncoil is the only one, and only for that keyboard (02B3). Nothing for the other keyboards in our list |
 
 ## MonsGeek, Akko and other RongYuan keyboards
 

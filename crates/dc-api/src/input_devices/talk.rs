@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use dc_core::Clock;
 use dc_protocol::input::{self, Conversation, Exchange, Found, Presence};
-use dc_transport::input::{HidError, InputBus, InputLink, Interface};
+use dc_transport::input::{HidError, InputBus, InputLink};
 
 use super::{InputState, Known, RESCAN, SLICE};
 
@@ -26,13 +26,14 @@ impl Heard {
 }
 
 /// Has the whole conversation with one interface.
-pub(super) fn ask(
-    bus: &dyn InputBus,
-    interface: &Interface,
-    stop: &AtomicBool,
-) -> Result<Heard, HidError> {
-    let mut link = bus.open(interface)?;
-    let mut talk = input::ask(interface.model);
+pub(super) fn ask(bus: &dyn InputBus, known: &Known, stop: &AtomicBool) -> Result<Heard, HidError> {
+    let mut link = bus.open(&known.interface)?;
+    let model = known.interface.model;
+    let mut talk = if known.system_battery {
+        input::ask_without_battery(model)
+    } else {
+        input::ask(model)
+    };
     let failed = |talk: &dyn Conversation, error: HidError| match error {
         // One transfer failed: what was read before it stands.
         HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
@@ -86,7 +87,8 @@ impl Known {
         clock: &Clock,
         stop: &AtomicBool,
     ) {
-        let heard = ask(bus, &self.interface, stop);
+        self.system_battery = bus.system_has_battery(&self.interface);
+        let heard = ask(bus, self, stop);
         let wait = self.take_in(heard, key, clock);
         let settling = std::mem::take(&mut self.settling);
         let wait = if settling { wait.min(RESCAN) } else { wait };

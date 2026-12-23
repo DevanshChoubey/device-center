@@ -13,8 +13,9 @@ use crate::peripherals::{Kind, Peripheral, Source};
 ///
 /// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
 ///
-/// A Logitech entry is never paired: the kernel's Logitech devices are not asked at all, so a system entry of
-/// the same name is another device, or another way to it such as Bluetooth.
+/// A Logitech entry whose battery is asked here is never paired: the kernel does not read it, so a system entry of
+/// the same name is another device, or another way to it such as Bluetooth. One whose battery the kernel reads is
+/// listed once, with the system's battery.
 ///
 /// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
@@ -26,6 +27,11 @@ pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peri
     let inputs = once_each(&inputs);
     let mut ours = Vec::new();
     for input in &inputs {
+        if input.battery_from_system {
+            let twin = only_twin(&inputs, input, &others).map(|at| others.remove(at));
+            ours.push(with_system_battery(input, twin));
+            continue;
+        }
         match only_twin(&inputs, input, &others) {
             Some(at) if others.get(at).is_some_and(|o| system_knows_more(input, o)) => continue,
             Some(at) => {
@@ -38,6 +44,24 @@ pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peri
     others.extend(ours);
     others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
     others
+}
+
+/// Ours, with what the system says of its battery. One that is off or gone shows none.
+fn with_system_battery(input: &InputSnapshot, system: Option<Peripheral>) -> Peripheral {
+    let mut shown = input.peripheral.clone();
+    let there = match input.state {
+        InputState::Off | InputState::Unplugged => false,
+        InputState::NotReadYet
+        | InputState::On
+        | InputState::NoAnswer
+        | InputState::NoAccess
+        | InputState::Failed(_) => true,
+    };
+    if let Some(system) = system.filter(|_| there) {
+        shown.link = system.link;
+        shown.batteries = system.batteries;
+    }
+    shown
 }
 
 /// The list `shown` ([`beside`]) for the low-battery warnings.
