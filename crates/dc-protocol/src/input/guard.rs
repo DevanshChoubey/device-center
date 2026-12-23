@@ -68,7 +68,25 @@ impl Frame {
     /// # Errors
     /// [`Refused`] when it is not exactly a listed one.
     pub fn new(family: Family, bytes: Vec<u8>) -> Result<Self, Refused> {
-        if allowed(family, &bytes) {
+        // A Logitech report to a feature says which one by an index; only [`Self::logitech`] can check it.
+        let by_index = family == Family::Logitech && bytes.get(2) != Some(&0);
+        if !by_index && allowed(family, &bytes) {
+            Ok(Self(bytes))
+        } else {
+            Err(Refused)
+        }
+    }
+
+    /// Checks a Logitech report to `feature` (0 for the root) against what is sent to that feature.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is not one of its listed commands.
+    pub fn logitech(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let listed = |c| {
+            logitech::SENT.iter().any(|s| s.command == c)
+                && !logitech::NEVER_SENT.iter().any(|n| n.command == c)
+        };
+        if logitech::command_of_feature(feature, &bytes).is_some_and(listed) {
             Ok(Self(bytes))
         } else {
             Err(Refused)

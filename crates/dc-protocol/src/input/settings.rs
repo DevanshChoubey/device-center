@@ -7,7 +7,7 @@
 use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, Offer};
 
-use super::{Exchange, Family, Model, corsair, razer, rongyuan};
+use super::{Exchange, Family, Model, corsair, logitech, razer, rongyuan};
 
 /// What a device said of its settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,7 +36,8 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
     match model.family {
         Family::Razer => razer::dialog::read_all(model),
         Family::RongYuan => rongyuan::settings::read(model, slot),
-        Family::Logitech | Family::SteelSeries => None,
+        Family::Logitech => logitech::dialog::read_all(model, slot),
+        Family::SteelSeries => None,
         Family::Corsair => Some(corsair::read_settings()),
     }
 }
@@ -56,6 +57,7 @@ pub fn change(
     match model.family {
         Family::Razer => razer::dialog::change(model, setting),
         Family::RongYuan => rongyuan::settings::change(model, slot, setting),
-        Family::Logitech | Family::SteelSeries | Family::Corsair => None,
+        Family::Logitech => logitech::dialog::change(model, slot, setting),
+        Family::SteelSeries | Family::Corsair => None,
     }
 }

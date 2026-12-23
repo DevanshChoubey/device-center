@@ -7,7 +7,8 @@ const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent
     NeverSent { command, name, why }
 }
 
-/// Firmware, reset, host switching, stored settings, pairing and the receiver's registers.
+/// Firmware, reset, host switching, key changes, pairing and the receiver's registers. Of onboard profiles (8100)
+/// only the mode is read ([`super::SENT`]); nothing switches or writes them.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(0x00C0, "firmware update control", "firmware update"),
     never(0x00C1, "firmware update control", "firmware update"),
@@ -23,9 +24,12 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "hidden features",
         "opens functions meant for the maker",
     ),
-    never(0x2201, "pointer speed", "a setting"),
-    never(0x8060, "report rate", "a setting"),
-    never(0x8100, "onboard profiles", "writes the device's memory"),
+    never(0x1B04, "key reassignment", "another part of the app"),
+    never(
+        0x8071,
+        "lights under the program's control",
+        "takes the lights over from the device",
+    ),
     never(0x8000, "receiver notifications", "writes to the receiver"),
     never(
         0x8002,
