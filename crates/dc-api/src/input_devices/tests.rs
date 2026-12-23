@@ -99,6 +99,136 @@ fn beside_the_app_nothing_is_opened() {
     ));
 }
 
+// It is plugged in: that the system refuses is not that it is gone, and the reason is what is shown.
+#[test]
+fn one_that_may_not_be_opened_is_plugged_in_and_says_why() {
+    let bus = RecordedInput::parse("device 1532 00ab\ndenied").unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    let mouse = only(&service);
+    assert!(matches!(mouse.peripheral.link, LinkState::Connected { .. }));
+    assert_eq!(
+        mouse.battery(),
+        Some(&Reading::Unsupported {
+            reason: NO_ACCESS.to_owned()
+        })
+    );
+}
+
+fn system(n: u8, name: &str, kind: Kind, percent: Option<u8>) -> Peripheral {
+    let reading = percent.map_or(Reading::Error(ReadError::NotReported), |p| Reading::Value {
+        value: PeripheralBattery {
+            charge: Charge::Percent(Percent::new(p).unwrap()),
+            charging: None,
+        },
+        freshness: Freshness::Snapshot {
+            read_at: Timestamp::from_millis(0),
+        },
+    });
+    Peripheral {
+        id: DeviceId::from_bytes([n; 16]),
+        name: Some(name.to_owned()),
+        kind,
+        source: Source::System,
+        link: LinkState::Connected {
+            since: Timestamp::from_millis(0),
+        },
+        batteries: vec![PartReading {
+            part: Part::Single,
+            reading,
+        }],
+    }
+}
+
+fn seen(recording: &str, open: bool) -> Vec<InputSnapshot> {
+    let bus = RecordedInput::parse(recording).unwrap();
+    let service = devices(&bus, open);
+    settle(&service);
+    service.snapshots()
+}
+
+fn mouse_on() -> Vec<InputSnapshot> {
+    seen(
+        &format!("device 1532 00ab\n{LEVEL}{AT_85}{CHARGE}{CHARGING}"),
+        true,
+    )
+}
+
+fn mouse_asleep() -> Vec<InputSnapshot> {
+    seen(
+        &format!("device 1532 00ab\n{LEVEL}{ASLEEP}{LEVEL}{ASLEEP}"),
+        true,
+    )
+}
+
+fn sources(list: &[Peripheral]) -> Vec<Source> {
+    list.iter().map(|p| p.source).collect()
+}
+
+#[test]
+fn the_same_mouse_in_the_systems_list_is_shown_once() {
+    // The kernel puts the maker before a USB name that has it already.
+    for name in ["Razer Basilisk V3 Pro", "Razer Razer Basilisk V3 Pro"] {
+        for kind in [Kind::Mouse, Kind::Other] {
+            let list = beside(&mouse_on(), vec![system(1, name, kind, Some(40))]);
+            assert_eq!(sources(&list), [Source::InputDevice], "{name}");
+        }
+    }
+}
+
+#[test]
+fn what_is_not_certainly_the_same_stays() {
+    let others = vec![
+        system(1, "Razer Basilisk V3", Kind::Mouse, Some(40)),
+        system(2, "Razer Basilisk V3 Pro", Kind::Keyboard, Some(40)),
+    ];
+    assert_eq!(beside(&mouse_on(), others).len(), 3);
+    let two = vec![
+        system(1, "Razer Basilisk V3 Pro", Kind::Mouse, Some(40)),
+        system(2, "Razer Basilisk V3 Pro", Kind::Mouse, Some(50)),
+    ];
+    assert_eq!(beside(&mouse_on(), two).len(), 3);
+    // Two of ours and one of the system's: which of the two it is cannot be told.
+    let ours = seen("device 1532 00ab\ndenied\ndevice 1532 00aa\ndenied", true);
+    let one = vec![system(1, "Razer Basilisk V3 Pro", Kind::Mouse, None)];
+    assert_eq!(beside(&ours, one).len(), 3);
+}
+
+#[test]
+fn a_sleeping_mouse_never_shows_the_systems_level() {
+    let others = vec![system(1, "Razer Basilisk V3 Pro", Kind::Mouse, Some(40))];
+    let list = beside(&mouse_asleep(), others);
+    assert_eq!(sources(&list), [Source::InputDevice]);
+    assert!(!list[0].has_current_value());
+}
+
+#[test]
+fn the_systems_level_is_shown_when_ours_cannot_be_read() {
+    let denied = seen("device 1532 00ab\ndenied", true);
+    let passive = seen(&format!("device 1532 00ab\n{LEVEL}{AT_85}"), false);
+    for ours in [denied, passive] {
+        let entry = |percent| vec![system(1, "Razer Basilisk V3 Pro", Kind::Mouse, percent)];
+        assert_eq!(sources(&beside(&ours, entry(Some(40)))), [Source::System]);
+        // Without a level of its own the system says nothing more: ours says why.
+        assert_eq!(sources(&beside(&ours, entry(None))), [Source::InputDevice]);
+    }
+}
+
+#[test]
+fn only_a_change_of_what_is_shown_counts() {
+    assert!(shows_the_same(&mouse_on(), &mouse_on()));
+    assert!(!shows_the_same(&mouse_on(), &mouse_asleep()));
+    assert!(!shows_the_same(&mouse_on(), &[]));
+}
+
+#[test]
+fn json_names_the_source_and_says_when_only_the_app_can_read() {
+    let ours = seen(&format!("device 1532 00ab\n{LEVEL}{AT_85}"), false);
+    let text = crate::json::batteries_without_app(&[], &beside(&ours, Vec::new()), None);
+    assert!(text.contains(r#""source":"input-device""#), "{text}");
+    assert!(text.contains(r#""error":"app-not-running""#), "{text}");
+}
+
 /// The status question of a `RongYuan` receiver, and answers with its keyboard away.
 const STATUS: &str = "out f7 00*6 08 00*56\n";
 const MOUSE_AT_50: &str = "in 00 00 32 01 00 01 03 00*57\n";
@@ -128,5 +258,30 @@ fn a_device_its_receiver_no_longer_names_keeps_no_current_level() {
         let mouse = mouse_of(&service);
         assert_eq!(mouse.state, state);
         assert!(!mouse.peripheral.has_current_value());
+    }
+}
+
+// A receiver that was not asked yet is listed once, under what it is. What it carries takes that place,
+// whatever slot it has: a mouse receiver's mouse is its second. The last status byte says which it carries:
+// 2 a mouse, 3 a keyboard too (`dc_protocol::input::rongyuan`).
+#[test]
+fn what_a_receiver_carries_takes_the_place_of_what_stood_for_it() {
+    let only_a_mouse = "in 00 00 32 01 00 01 02 00*57\n";
+    for (answer, kinds) in [
+        (only_a_mouse, vec![Kind::Mouse]),
+        (MOUSE_AT_50, vec![Kind::Keyboard, Kind::Mouse]),
+    ] {
+        let recording = format!("device 3151 402d\n{STATUS}{answer}");
+        let bus = RecordedInput::parse(&recording).unwrap();
+        let service = devices(&bus, false);
+        settle(&service);
+        assert_eq!(only(&service).peripheral.kind, Kind::Mouse);
+        service.open_devices(true);
+        settle(&service);
+        assert!(bus.finished());
+        let mut listed: Vec<Kind> = service.peripherals().iter().map(|p| p.kind).collect();
+        listed.sort_by_key(|k| *k != Kind::Keyboard);
+        assert_eq!(listed, kinds);
+        assert!(mouse_of(&service).peripheral.has_current_value());
     }
 }

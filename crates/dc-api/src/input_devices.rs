@@ -40,6 +40,95 @@ pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device fo
                              help, install the rule file that comes with Device Center, \
                              60-device-center-input.rules";
 
+/// The mice and keyboards and the other devices (`others`), each device once.
+///
+/// The system's list does not say which USB device an entry is, so an entry is taken for one of ours only
+/// by its kind and name, and only when there is exactly one of each. Otherwise both are listed: one device
+/// twice is better than another device left out.
+///
+/// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
+/// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
+#[must_use]
+pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peripheral> {
+    let mut ours = Vec::new();
+    for input in inputs {
+        match only_twin(inputs, input, &others) {
+            Some(at) if others.get(at).is_some_and(|o| system_knows_more(input, o)) => continue,
+            Some(at) => {
+                others.remove(at);
+            }
+            None => {}
+        }
+        ours.push(input.peripheral.clone());
+    }
+    others.extend(ours);
+    others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
+    others
+}
+
+/// Where in `others` the system's entry for `input` is, when that is certain enough ([`beside`]).
+fn only_twin(
+    inputs: &[InputSnapshot],
+    input: &InputSnapshot,
+    others: &[Peripheral],
+) -> Option<usize> {
+    let ours = &input.peripheral;
+    let plugged = |i: &InputSnapshot| i.state != InputState::Unplugged;
+    // One that was unplugged claims nothing while another of its name is there.
+    let rivals = inputs.iter().filter(|i| {
+        i.peripheral.id != ours.id
+            && same_device(&i.peripheral, ours)
+            && (plugged(i) || !plugged(input))
+    });
+    if rivals.count() > 0 {
+        return None;
+    }
+    let mut twins = others
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.source == Source::System && same_device(o, ours));
+    match (twins.next(), twins.next()) {
+        (Some((at, _)), None) => Some(at),
+        (Some(_) | None, _) => None,
+    }
+}
+
+/// Whether two entries have one name and can be of one kind.
+fn same_device(a: &Peripheral, b: &Peripheral) -> bool {
+    // The kernel joins the maker and the product of a USB device, which often starts with the maker again.
+    let words = |name: &str| {
+        let mut words: Vec<String> = name.split_whitespace().map(str::to_lowercase).collect();
+        words.dedup();
+        words
+    };
+    let kind = a.kind == b.kind || a.kind == Kind::Other || b.kind == Kind::Other;
+    kind && matches!((&a.name, &b.name), (Some(a), Some(b)) if words(a) == words(b))
+}
+
+fn system_knows_more(input: &InputSnapshot, system: &Peripheral) -> bool {
+    let may_ask = match input.state {
+        InputState::Off => false,
+        InputState::NotReadYet
+        | InputState::On
+        | InputState::NoAnswer
+        | InputState::NoAccess
+        | InputState::Unplugged
+        | InputState::Failed(_) => true,
+    };
+    may_ask && !input.peripheral.has_current_value() && system.has_current_value()
+}
+
+/// Whether two lists show the same, but for when a value that did not change was read.
+#[must_use]
+pub fn shows_the_same(a: &[InputSnapshot], b: &[InputSnapshot]) -> bool {
+    let undated = |list: &[InputSnapshot]| -> Vec<(InputState, Peripheral)> {
+        list.iter()
+            .map(|i| (i.state.clone(), i.peripheral.clone().undated()))
+            .collect()
+    };
+    undated(a) == undated(b)
+}
+
 /// Where a device stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputState {
@@ -129,13 +218,21 @@ impl InputDevices {
         clock: Clock,
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
-        let bus = dc_transport::input::RecordedInput::parse(recording).map_err(|e| {
-            tracing::warn!(error = %e, "not a recording of a mouse or keyboard");
-            ApiError::InvalidValue {
-                what: "mouse or keyboard recording",
-            }
-        })?;
-        Self::on(Box::new(bus), key, clock, repaint, true)
+        Self::on(recorded(recording)?, key, clock, repaint, true)
+    }
+
+    /// As [`Self::start_passive`], on a recording.
+    ///
+    /// # Errors
+    /// As [`Self::replay`].
+    #[cfg(any(test, feature = "testing"))]
+    pub fn replay_passive(
+        recording: &str,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        Self::on(recorded(recording)?, key, clock, repaint, false)
     }
 
     fn on(
@@ -230,12 +327,27 @@ impl Drop for InputDevices {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
+fn recorded(recording: &str) -> Result<Box<dyn InputBus>, ApiError> {
+    let bus = dc_transport::input::RecordedInput::parse(recording).map_err(|e| {
+        tracing::warn!(error = %e, "not a recording of a mouse or keyboard");
+        ApiError::InvalidValue {
+            what: "mouse or keyboard recording",
+        }
+    })?;
+    Ok(Box::new(bus))
+}
+
 /// An interface and what the worker keeps about it.
 struct Known {
     interface: Interface,
     plugged: bool,
     next: Option<Instant>,
     snapshots: BTreeMap<u8, InputSnapshot>,
+    /// The slot of the entry that stands for an interface that was never heard from.
+    stand_in: Option<u8>,
+    /// Entries that are not listed any more.
+    withdrawn: Vec<DeviceId>,
 }
 
 struct Worker {
@@ -310,6 +422,8 @@ impl Worker {
                     plugged: true,
                     next: None,
                     snapshots: BTreeMap::new(),
+                    stand_in: None,
+                    withdrawn: Vec::new(),
                 });
             }
         }
@@ -331,6 +445,7 @@ impl Worker {
                 known.next = Instant::now().checked_add(wait);
             }
             self.shared.publish(known);
+            known.withdrawn.clear();
         }
     }
 }
@@ -343,6 +458,9 @@ impl Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut news = false;
+        for id in &known.withdrawn {
+            news |= all.remove(id).is_some();
+        }
         for snapshot in known.snapshots.values() {
             let old = all.insert(snapshot.peripheral.id, snapshot.clone());
             news |= old.as_ref() != Some(snapshot);
@@ -416,6 +534,27 @@ impl Known {
         })
     }
 
+    /// Lists the interface itself while nothing was heard of what it carries.
+    fn stand_for(&mut self, kind: input::Kind, key: &[u8; 32]) {
+        if self.snapshots.is_empty() {
+            self.slot(0, kind, key);
+            self.stand_in = Some(0);
+        }
+    }
+
+    /// What was heard takes the place of the stand-in, which may have another slot.
+    fn drop_stand_in(&mut self, found: &[Found]) {
+        if found.is_empty() {
+            return;
+        }
+        if let Some(slot) = self.stand_in.take()
+            && found.iter().all(|f| f.slot != slot)
+        {
+            let dropped = self.snapshots.remove(&slot);
+            self.withdrawn.extend(dropped.map(|s| s.peripheral.id));
+        }
+    }
+
     /// Takes in what was heard, and says when to ask again.
     fn take_in(
         &mut self,
@@ -434,13 +573,12 @@ impl Known {
                     | HidError::NotOnThisPlatform
                     | HidError::Os(_) => (InputState::Failed(error.to_string()), POLL),
                 };
-                if self.snapshots.is_empty() {
-                    self.slot(0, kind, key);
-                }
+                self.stand_for(kind, key);
                 self.leave(&state, clock);
                 return wait;
             }
         };
+        self.drop_stand_in(&found);
         // One that a receiver does not name any more is not there; if the receiver gave no usable answer, nothing
         // is known of it. Either way its last level is not current (rule A2).
         let unnamed = if found.iter().any(|f| f.presence == Presence::NoAnswer) {
@@ -456,6 +594,8 @@ impl Known {
         let mut asleep = false;
         for device in found {
             let snapshot = self.slot(device.slot, device.kind, key);
+            // The stand-in for the receiver may have been of the other kind.
+            snapshot.peripheral.kind = kind_of(device.kind);
             if let Some(name) = device.name {
                 snapshot.peripheral.name = Some(name.to_owned());
             }
@@ -480,9 +620,7 @@ impl Known {
     /// It is plugged in and must not be opened: nothing is known of its battery.
     fn not_opened(&mut self, key: &[u8; 32], clock: &Clock) {
         let kind = self.interface.model.kind;
-        if self.snapshots.is_empty() {
-            self.slot(0, kind, key);
-        }
+        self.stand_for(kind, key);
         for snapshot in self.snapshots.values_mut() {
             snapshot.state = InputState::NotReadYet;
             if !matches!(snapshot.peripheral.link, LinkState::Connected { .. }) {
@@ -534,18 +672,27 @@ impl InputSnapshot {
     /// It cannot be read as of `now`: what it said before is not current any more (rule A2).
     fn leave(&mut self, state: &InputState, now: dc_core::Timestamp) {
         self.state = state.clone();
+        if *state == InputState::NoAccess {
+            // It is plugged in, and why it is not read matters more than what it said before.
+            if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
+                self.peripheral.link = LinkState::Connected { since: now };
+            }
+            self.set_battery(Reading::Unsupported {
+                reason: NO_ACCESS.to_owned(),
+            });
+            return;
+        }
         if matches!(self.peripheral.link, LinkState::Connected { .. }) {
             self.peripheral = self.peripheral.clone().gone(now);
         }
         let reading = match state {
-            InputState::NoAccess => Reading::Unsupported {
-                reason: NO_ACCESS.to_owned(),
-            },
             InputState::NoAnswer => Reading::Error(ReadError::NoReply),
             InputState::NotReadYet => Reading::Error(ReadError::NotReadYet),
-            InputState::On | InputState::Off | InputState::Unplugged | InputState::Failed(_) => {
-                Reading::Error(ReadError::NotConnected)
-            }
+            InputState::On
+            | InputState::Off
+            | InputState::NoAccess
+            | InputState::Unplugged
+            | InputState::Failed(_) => Reading::Error(ReadError::NotConnected),
         };
         // A level it said before stays, as an old one.
         if self.battery().is_none_or(|b| b.value().is_none()) {

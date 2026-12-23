@@ -825,6 +825,13 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Gives the app these mice and keyboards on USB and draws until idle.
+    pub fn use_inputs(&mut self, hub: dc_app::input_devices::InputHub) {
+        self.harness.state_mut().core_mut().input_devices = hub;
+        self.harness.ctx.request_repaint();
+        self.settle_spinning();
+    }
+
     /// Puts `batteries` in place of the system's list of wireless devices and draws until idle.
     pub fn use_batteries(&mut self, batteries: dc_api::peripherals::SystemBatteries) {
         self.harness.state_mut().core_mut().use_batteries(batteries);
