@@ -118,9 +118,18 @@ impl RecordedInput {
 
     /// The device at `index` is pulled out now.
     pub fn unplug(&self, index: usize) {
+        self.set_unplugged(index, true);
+    }
+
+    /// The device at `index` is plugged in again now.
+    pub fn plug(&self, index: usize) {
+        self.set_unplugged(index, false);
+    }
+
+    fn set_unplugged(&self, index: usize, unplugged: bool) {
         self.with(|d| {
             if let Some(device) = d.get_mut(index) {
-                device.unplugged = true;
+                device.unplugged = unplugged;
             }
         });
     }

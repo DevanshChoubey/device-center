@@ -17,6 +17,17 @@ Nothing in this section was checked on a real device by us.
 - The Linux packages install a second udev rule that opens exactly these devices to the logged-in user, and of each only the
   one USB interface that is asked.
 
+### Fixed
+
+- Sony WH-1000XM5, WH-1000XM6, WF-1000XM5, LinkBuds and the other newer Sony models: the sound codec stayed on "Reading
+  the sound system".
+- Windows and macOS: starting the app while it was hidden in the tray did not show it, and opened a second copy.
+- Closing the window to the tray on "Add a device" left the scan running.
+- Windows and macOS: after leaving Settings while a shortcut was being recorded, the next shortcut pressed did nothing.
+- `dcx batteries --watch --passive`, which the desktop widgets use: it used the processor without rest while the app ran
+  with Bluetooth off, and on Linux it never asked an app again that had not answered once.
+- A device without a control channel stayed "Connected" after Bluetooth was switched off.
+
 ## 0.1.19
 
 Nothing in this section was checked on a real device by us.

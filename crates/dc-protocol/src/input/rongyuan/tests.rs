@@ -143,12 +143,19 @@ fn an_answer_that_is_not_a_status_is_asked_three_times() {
 }
 
 #[test]
-fn a_keyboard_that_never_answers_keeps_its_level_and_the_family_name() {
+fn a_keyboard_that_never_answers_keeps_its_level_and_the_name_it_had() {
     let silent = vec![levels(0, (70, 0), (0, 0), 1, 1); 6];
     let (found, sent) = talk(receiver(), &silent);
     assert!(!sent.iter().any(|s| s.0 == FETCH));
     assert_eq!(found[0].percent, Some(70));
-    assert_eq!(found[0].name, Some("MonsGeek or Akko keyboard"));
+    // Not the family's name, which would take the place of a model it said before; without one it is listed
+    // by the receiver's name, which is the family's.
+    assert_eq!(found[0].name, None);
+    let model = receiver();
+    assert_eq!(
+        format!("{} {}", model.maker, model.name),
+        family_name(model, Kind::Keyboard)
+    );
 }
 
 #[test]

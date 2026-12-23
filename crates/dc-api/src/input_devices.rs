@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
 };
-use dc_protocol::input::{self, Found, Plug, Presence};
+use dc_protocol::input::{self, Conversation, Found, Model, Plug, Presence};
 use dc_transport::input::{HidError, InputBus, Interface, system_input};
 
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
@@ -27,7 +27,7 @@ use crate::{ApiError, Repaint, Ticket};
 const RESCAN: Duration = Duration::from_secs(5);
 /// How often a device that is on is asked. A battery changes slowly, and each question wakes its radio.
 const POLL: Duration = Duration::from_mins(5);
-/// How often the receiver of one that is asleep is asked whether it is back.
+/// How often one that is asleep, or that gave no answer, is asked whether it is back.
 const POLL_OFF: Duration = Duration::from_mins(1);
 /// The longest wait before looking whether to stop.
 const SLICE: Duration = Duration::from_millis(100);
@@ -38,7 +38,7 @@ const REQUESTS: usize = 16;
 pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device for its battery. \
                              Unplug it or its receiver and plug it in again. If that does not \
                              help, install the rule file that comes with Device Center, \
-                             60-device-center-input.rules";
+                             60-device-center-input.rules. The Flatpak version cannot do this";
 
 /// The mice and keyboards and the other devices (`others`), each device once.
 ///
@@ -52,11 +52,7 @@ pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device fo
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
 #[must_use]
 pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peripheral> {
-    let inputs: Vec<InputSnapshot> = inputs
-        .iter()
-        .filter(|i| !inputs.iter().any(|o| other_way(i, o)))
-        .cloned()
-        .collect();
+    let inputs = once_each(inputs);
     let mut ours = Vec::new();
     for input in &inputs {
         match only_twin(&inputs, input, &others) {
@@ -71,6 +67,49 @@ pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peri
     others.extend(ours);
     others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
     others
+}
+
+/// The list `shown` ([`beside`]) for the low-battery warnings.
+#[must_use]
+pub fn for_alerts(inputs: &[InputSnapshot], mut shown: Vec<Peripheral>) -> Vec<Peripheral> {
+    // One that is not shown while its cable is in must not be a new device, warned about again, when it is back.
+    let hidden: Vec<Peripheral> = inputs
+        .iter()
+        .map(|i| &i.peripheral)
+        .filter(|p| !p.has_current_value() && shown.iter().all(|s| s.id != p.id))
+        .cloned()
+        .collect();
+    shown.extend(hidden);
+    // On its cable it most likely charges, even when it cannot say so.
+    let silent_cable = |i: &InputSnapshot| {
+        i.by_cable
+            && i.battery()
+                .and_then(Reading::value)
+                .is_some_and(|b| b.charging.is_none())
+    };
+    shown.retain(|p| {
+        !inputs
+            .iter()
+            .any(|i| i.peripheral.id == p.id && silent_cable(i))
+    });
+    shown
+}
+
+/// Without those that another entry says more of ([`other_way`]). An entry stands for one other at most: a
+/// second mouse of the same model is not hidden.
+fn once_each(inputs: &[InputSnapshot]) -> Vec<InputSnapshot> {
+    let mut stands: Vec<DeviceId> = Vec::new();
+    let mut shown = Vec::new();
+    for input in inputs {
+        let other = inputs
+            .iter()
+            .find(|o| !stands.contains(&o.peripheral.id) && other_way(input, o));
+        match other {
+            Some(other) => stands.push(other.peripheral.id),
+            None => shown.push(input.clone()),
+        }
+    }
+    shown
 }
 
 /// Whether `other` is the same model by its other way, cable or receiver, and says more than `input`: a mouse that
@@ -368,6 +407,8 @@ struct Known {
     stand_in: Option<u8>,
     /// Entries that are not listed any more.
     withdrawn: Vec<DeviceId>,
+    /// Its cable or receiver came or went a moment ago, so what it says may change once more.
+    settling: bool,
 }
 
 struct Worker {
@@ -421,22 +462,27 @@ impl Worker {
                 return;
             }
         };
+        let mut changed = Vec::new();
         for known in &mut self.known {
             if known.plugged && !here.iter().any(|i| i.identity == known.interface.identity) {
                 known.plugged = false;
                 known.leave(&InputState::Unplugged, &self.clock);
                 self.shared.publish(known);
+                changed.push(known.interface.model);
             }
         }
         for interface in here {
             let same = |k: &&mut Known| k.interface.identity == interface.identity;
             if let Some(known) = self.known.iter_mut().find(same) {
                 if !known.plugged || known.interface != interface {
+                    changed.push(interface.model);
                     known.interface = interface;
                     known.plugged = true;
                     known.next = None;
                 }
             } else {
+                changed.push(interface.model);
+                self.forget_moved(interface.model);
                 self.known.push(Known {
                     interface,
                     plugged: true,
@@ -444,8 +490,35 @@ impl Worker {
                     snapshots: BTreeMap::new(),
                     stand_in: None,
                     withdrawn: Vec::new(),
+                    settling: false,
                 });
             }
+        }
+        // A cable that comes or goes changes what the receiver of the same mouse says, and the reverse.
+        let other_way = |k: &Known, model: &Model| {
+            let ours = k.interface.model;
+            (ours.maker, ours.name) == (model.maker, model.name) && ours.plug != model.plug
+        };
+        for known in &mut self.known {
+            if changed.iter().any(|model| other_way(known, model)) {
+                known.next = None;
+                known.settling = true;
+            }
+        }
+    }
+
+    /// One of `model` is new at a USB port: if another was unplugged before, this is that one, moved.
+    fn forget_moved(&mut self, model: &Model) {
+        let moved = |k: &Known| {
+            let ours = k.interface.model;
+            !k.plugged && (ours.vendor, ours.product) == (model.vendor, model.product)
+        };
+        if let Some(at) = self.known.iter().position(moved) {
+            let mut old = self.known.remove(at);
+            let entries = std::mem::take(&mut old.snapshots);
+            old.withdrawn
+                .extend(entries.into_values().map(|s| s.peripheral.id));
+            self.shared.publish(&old);
         }
     }
 
@@ -462,6 +535,8 @@ impl Worker {
             } else if all || known.next.is_none_or(|next| next <= now) {
                 let heard = ask(&*self.bus, &known.interface, &self.shared.stop);
                 let wait = known.take_in(heard, &self.key, &self.clock);
+                let settling = std::mem::take(&mut known.settling);
+                let wait = if settling { wait.min(RESCAN) } else { wait };
                 known.next = Instant::now().checked_add(wait);
             }
             self.shared.publish(known);
@@ -500,9 +575,22 @@ fn ask(
 ) -> Result<Vec<Found>, HidError> {
     let mut link = bus.open(interface)?;
     let mut talk = input::ask(interface.model);
+    let failed = |talk: &dyn Conversation, error: HidError| match error {
+        // One transfer failed: what was read before it stands.
+        HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
+            Ok(talk.found())
+        }
+        HidError::Os(_)
+        | HidError::Unplugged
+        | HidError::PermissionDenied
+        | HidError::NotTheListedInterface
+        | HidError::NotOnThisPlatform => Err(error),
+    };
     while let Some(next) = talk.next() {
-        if let Some(frame) = &next.frame {
-            link.send(frame)?;
+        if let Some(frame) = &next.frame
+            && let Err(error) = link.send(frame)
+        {
+            return failed(&*talk, error);
         }
         let mut left = next.wait;
         while !left.is_zero() && !stop.load(Ordering::Relaxed) {
@@ -514,7 +602,10 @@ fn ask(
             break;
         }
         if next.read {
-            talk.answer(&link.fetch()?);
+            match link.fetch() {
+                Ok(report) => talk.answer(&report),
+                Err(error) => return failed(&*talk, error),
+            }
         }
     }
     Ok(talk.found())
@@ -565,7 +656,11 @@ impl Known {
 
     /// What was heard takes the place of the stand-in, which may have another slot.
     fn drop_stand_in(&mut self, found: &[Found]) {
-        if found.is_empty() {
+        if found.iter().all(|f| f.presence == Presence::NoAnswer) {
+            // Nothing was heard: what it lists now, if it had nothing yet, stands for it too.
+            if self.snapshots.is_empty() {
+                self.stand_in = found.first().map(|f| f.slot);
+            }
             return;
         }
         if let Some(slot) = self.stand_in.take()
@@ -590,9 +685,10 @@ impl Known {
                 let (state, wait) = match error {
                     HidError::PermissionDenied => (InputState::NoAccess, RESCAN),
                     HidError::Unplugged => (InputState::Unplugged, POLL_OFF),
-                    HidError::NotTheListedInterface
-                    | HidError::NotOnThisPlatform
-                    | HidError::Os(_) => (InputState::Failed(error.to_string()), POLL),
+                    HidError::Os(_) => (InputState::Failed(error.to_string()), POLL_OFF),
+                    HidError::NotTheListedInterface | HidError::NotOnThisPlatform => {
+                        (InputState::Failed(error.to_string()), POLL)
+                    }
                 };
                 self.stand_for(kind, key);
                 self.leave(&state, clock);
@@ -612,7 +708,7 @@ impl Known {
                 snapshot.leave(&unnamed, now);
             }
         }
-        let mut asleep = false;
+        let mut away = false;
         for device in found {
             let snapshot = self.slot(device.slot, device.kind, key);
             // The stand-in for the receiver may have been of the other kind.
@@ -623,13 +719,16 @@ impl Known {
             match device.presence {
                 Presence::On => snapshot.is_on(&device, now),
                 Presence::Off => {
-                    asleep = true;
+                    away = true;
                     snapshot.leave(&InputState::Off, now);
                 }
-                Presence::NoAnswer => snapshot.leave(&InputState::NoAnswer, now),
+                Presence::NoAnswer => {
+                    away = true;
+                    snapshot.leave(&InputState::NoAnswer, now);
+                }
             }
         }
-        if asleep { POLL_OFF } else { POLL }
+        if away { POLL_OFF } else { POLL }
     }
 
     fn leave(&mut self, state: &InputState, clock: &Clock) {

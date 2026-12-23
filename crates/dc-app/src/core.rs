@@ -431,7 +431,8 @@ impl AppCore {
         }
         let prefs = self.settings.prefs();
         if devices_changed {
-            let others = self.others();
+            let others =
+                dc_api::input_devices::for_alerts(self.input_devices.list(), self.others());
             self.desktop
                 .check_alerts(&self.devices, &others, &self.tz, prefs.alerts);
             changed |= self.desktop.check_ears(&self.devices, prefs.ear, clock);
