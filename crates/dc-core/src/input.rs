@@ -75,6 +75,21 @@ pub enum LightEffect {
     Wave,
     /// A key or button lights up when pressed.
     Reactive,
+    /// One of the device's own that has no name here. It can be read, never set.
+    Other,
+}
+
+/// One of the timers of a keyboard that sleeps in steps, for each way it is connected without a cable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SleepTimer {
+    /// Its lights go off, by its receiver.
+    LightsReceiver,
+    /// Its lights go off, by Bluetooth.
+    LightsBluetooth,
+    /// It sleeps, by its receiver.
+    DeepReceiver,
+    /// It sleeps, by Bluetooth.
+    DeepBluetooth,
 }
 
 /// The light of one zone. A part its effect does not use, or the device does not report, is `None`.
@@ -99,6 +114,8 @@ pub enum InputField {
     PollingRate,
     /// Seconds without use until it sleeps; 0 is never.
     SleepAfter,
+    /// The same, for a keyboard with a timer for each step and connection.
+    Sleep(SleepTimer),
     /// Milliseconds a key must be quiet.
     Debounce,
     /// How the wheel turns.
@@ -109,6 +126,8 @@ pub enum InputField {
     SmartReel,
     /// The profile stored on the device that is used, from 0.
     Profile,
+    /// Whether W, A, S, D and the arrow keys have changed places.
+    ArrowSwap,
     /// What a light does.
     Light(LightZone),
     /// How bright a light is, in percent.
@@ -126,6 +145,8 @@ pub enum InputSetting {
     PollingRate(u16),
     /// [`InputField::SleepAfter`].
     SleepAfter(u16),
+    /// [`InputField::Sleep`].
+    Sleep(SleepTimer, u16),
     /// [`InputField::Debounce`].
     Debounce(u8),
     /// [`InputField::Wheel`].
@@ -136,6 +157,8 @@ pub enum InputSetting {
     SmartReel(bool),
     /// [`InputField::Profile`].
     Profile(u8),
+    /// [`InputField::ArrowSwap`].
+    ArrowSwap(bool),
     /// [`InputField::Light`].
     Light(LightZone, Light),
     /// [`InputField::Brightness`].
@@ -203,11 +226,13 @@ impl InputSetting {
             Self::DpiStages(_) => InputField::DpiStages,
             Self::PollingRate(_) => InputField::PollingRate,
             Self::SleepAfter(_) => InputField::SleepAfter,
+            Self::Sleep(timer, _) => InputField::Sleep(*timer),
             Self::Debounce(_) => InputField::Debounce,
             Self::Wheel(_) => InputField::Wheel,
             Self::WheelAcceleration(_) => InputField::WheelAcceleration,
             Self::SmartReel(_) => InputField::SmartReel,
             Self::Profile(_) => InputField::Profile,
+            Self::ArrowSwap(_) => InputField::ArrowSwap,
             Self::Light(zone, _) => InputField::Light(*zone),
             Self::Brightness(zone, _) => InputField::Brightness(*zone),
         }
@@ -249,13 +274,16 @@ impl Offer {
         match setting {
             InputSetting::Dpi(dpi) => self.resolutions(&[*dpi], 0),
             InputSetting::DpiStages(s) => self.resolutions(&s.stages, s.active),
-            InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) => self.number(*v),
+            InputSetting::PollingRate(v)
+            | InputSetting::SleepAfter(v)
+            | InputSetting::Sleep(_, v) => self.number(*v),
             InputSetting::Debounce(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
             InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
-            | InputSetting::SmartReel(_) => self.limits == Limits::Fixed,
+            | InputSetting::SmartReel(_)
+            | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
             InputSetting::Light(_, light) => match &self.limits {
                 Limits::Light { effects, speeds } => {
                     effects.contains(&light.effect) && light.speed.is_none_or(|s| s <= *speeds)

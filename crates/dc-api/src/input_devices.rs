@@ -714,6 +714,7 @@ impl Known {
         clock: &Clock,
     ) -> Duration {
         let (kind, now) = (self.interface.model.kind, clock.now());
+        let no_battery = input::no_battery(self.interface.model);
         let found = match heard {
             Ok(found) => found,
             Err(error) => {
@@ -752,7 +753,7 @@ impl Known {
                 snapshot.peripheral.name = Some(name.to_owned());
             }
             match device.presence {
-                Presence::On => snapshot.is_on(&device, now),
+                Presence::On => snapshot.is_on(&device, no_battery, now),
                 Presence::Off => {
                     away = true;
                     snapshot.leave(&InputState::Off, now);
@@ -801,13 +802,17 @@ impl InputSnapshot {
         }
     }
 
-    fn is_on(&mut self, device: &Found, now: dc_core::Timestamp) {
+    fn is_on(&mut self, device: &Found, no_battery: Option<&'static str>, now: dc_core::Timestamp) {
         self.state = InputState::On;
         if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
             self.peripheral.link = LinkState::Connected { since: now };
         }
         self.set_battery(match device.percent {
-            None => Reading::Error(ReadError::NotReported),
+            None => no_battery.map_or(Reading::Error(ReadError::NotReported), |reason| {
+                Reading::Unsupported {
+                    reason: reason.to_owned(),
+                }
+            }),
             Some(raw) => Percent::new(raw).map_or(
                 Reading::Error(ReadError::InvalidValue {
                     what: "battery level",

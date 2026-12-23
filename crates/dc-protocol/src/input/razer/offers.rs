@@ -179,7 +179,11 @@ pub(super) fn per_profile(field: InputField) -> bool {
         | InputField::SmartReel
         | InputField::Light(_)
         | InputField::Brightness(_) => true,
-        InputField::PollingRate | InputField::SleepAfter | InputField::Profile => false,
+        InputField::PollingRate
+        | InputField::SleepAfter
+        | InputField::Sleep(_)
+        | InputField::ArrowSwap
+        | InputField::Profile => false,
     }
 }
 
@@ -191,6 +195,8 @@ pub(super) fn has_live_value(field: InputField) -> bool {
         | InputField::Light(_)
         | InputField::Brightness(_) => true,
         InputField::Debounce
+        | InputField::Sleep(_)
+        | InputField::ArrowSwap
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
@@ -233,6 +239,8 @@ impl Has {
                 speeds: 0,
             },
             InputField::Debounce
+            | InputField::Sleep(_)
+            | InputField::ArrowSwap
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel

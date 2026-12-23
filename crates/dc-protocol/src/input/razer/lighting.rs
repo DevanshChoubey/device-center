@@ -85,7 +85,8 @@ pub(super) fn set_light(zone: LightZone, light: Light) -> Option<Command> {
             | LightEffect::Breathing
             | LightEffect::Spectrum
             | LightEffect::Wave
-            | LightEffect::Reactive,
+            | LightEffect::Reactive
+            | LightEffect::Other,
             _,
             _,
         ) => return None,
