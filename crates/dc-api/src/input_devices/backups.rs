@@ -4,20 +4,26 @@
 //! holds when the device was written to, so it is written again before every change. A file that cannot be read is
 //! left as it is: nothing is changed on that device then.
 //!
-//! A file is named after the keyed id of the device and the profile. No serial number is in it or in its name.
+//! A file is named after the keyed id of the device and the profile. No serial number is in it or in its name. The id
+//! changes with the USB port, and between cable and receiver, so a copy of the same device can be there under another
+//! name ([`Backups::others`]). Which of them is the device's own only the person knows.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use dc_core::DeviceId;
+use dc_core::{DeviceId, Timestamp};
 use dc_protocol::input::keys::KeyBackup;
 
 /// The folder inside the app's data folder.
 const FOLDER: &str = "key-backups";
 /// More than the largest map needs.
 const MAX_BYTES: u64 = 256 * 1024;
+/// More files than anybody has; the rest is not looked at.
+const MAX_FILES: usize = 256;
+/// Beside what a copy has itself: when it was made, in milliseconds since 1970.
+const MADE: &str = "made";
 
 /// Why a copy could not be read or written. The reason is in the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +40,23 @@ impl From<std::io::Error> for Failure {
     }
 }
 
+/// A copy and when it was made; `None` for one from before that was written down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Kept {
+    pub(super) backup: KeyBackup,
+    pub(super) made: Option<Timestamp>,
+}
+
+/// The id and the profile in the name of a file.
+fn named(name: &str) -> Option<(DeviceId, u8)> {
+    let (id, profile) = name.strip_suffix(".json")?.split_once('-')?;
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let bytes = u128::from_str_radix(id, 16).ok()?.to_be_bytes();
+    Some((DeviceId::from_bytes(bytes), profile.parse().ok()?))
+}
+
 /// Where the copies are.
 #[derive(Debug, Clone)]
 pub(super) struct Backups(PathBuf);
@@ -48,7 +71,7 @@ impl Backups {
     }
 
     /// The copy of this profile; `None` when there is none yet.
-    pub(super) fn load(&self, id: DeviceId, profile: u8) -> Result<Option<KeyBackup>, Failure> {
+    pub(super) fn load(&self, id: DeviceId, profile: u8) -> Result<Option<Kept>, Failure> {
         let file = match File::open(self.path(id, profile)) {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -56,17 +79,46 @@ impl Backups {
         };
         let mut bytes = Vec::new();
         file.take(MAX_BYTES).read_to_end(&mut bytes)?;
-        let backup: KeyBackup = serde_json::from_slice(&bytes).map_err(|_| Failure::Unreadable)?;
+        let file: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| Failure::Unreadable)?;
+        let made = file.get(MADE).and_then(serde_json::Value::as_i64);
+        let backup: KeyBackup = serde_json::from_value(file).map_err(|_| Failure::Unreadable)?;
         if backup.profile() == profile {
-            Ok(Some(backup))
+            Ok(Some(Kept {
+                backup,
+                made: made.map(Timestamp::from_millis),
+            }))
         } else {
             Err(Failure::Unreadable)
         }
     }
 
+    /// The copies of this profile number under other names, in a stable order. One that cannot be read is left out.
+    pub(super) fn others(&self, id: DeviceId, profile: u8) -> Vec<(DeviceId, Kept)> {
+        let files = fs::read_dir(&self.0).into_iter().flatten().flatten();
+        let names = files.filter_map(|f| f.file_name().into_string().ok());
+        let mut ids: Vec<DeviceId> = names
+            .filter_map(|n| named(&n))
+            .filter(|(other, p)| *other != id && *p == profile)
+            .map(|(other, _)| other)
+            .take(MAX_FILES)
+            .collect();
+        ids.sort_unstable();
+        ids.into_iter()
+            .filter_map(|other| match self.load(other, profile) {
+                Ok(kept) => Some((other, kept?)),
+                Err(failure) => {
+                    tracing::warn!(?failure, "another copy of the keys was not read");
+                    None
+                }
+            })
+            .collect()
+    }
+
     /// Keeps the first copy. When another program was faster, theirs is the first, and is returned.
-    pub(super) fn keep_first(&self, id: DeviceId, new: KeyBackup) -> Result<KeyBackup, Failure> {
-        let path = self.path(id, new.profile());
+    pub(super) fn keep_first(&self, id: DeviceId, new: Kept) -> Result<Kept, Failure> {
+        let profile = new.backup.profile();
+        let path = self.path(id, profile);
         let temp = self.write_beside(&new)?;
         // Unlike a rename, a link never takes the place of a file that is there.
         let linked = fs::hard_link(&temp, &path);
@@ -78,16 +130,16 @@ impl Backups {
                 Ok(new)
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                self.load(id, new.profile())?.ok_or(Failure::Unreadable)
+                self.load(id, profile)?.ok_or(Failure::Unreadable)
             }
             Err(e) => Err(e.into()),
         }
     }
 
     /// Writes a copy that was loaded from here again, with the times of the changes since.
-    pub(super) fn update(&self, id: DeviceId, backup: &KeyBackup) -> Result<(), Failure> {
-        let temp = self.write_beside(backup)?;
-        fs::rename(&temp, self.path(id, backup.profile())).inspect_err(|_| {
+    pub(super) fn update(&self, id: DeviceId, kept: &Kept) -> Result<(), Failure> {
+        let temp = self.write_beside(kept)?;
+        fs::rename(&temp, self.path(id, kept.backup.profile())).inspect_err(|_| {
             let _ = fs::remove_file(&temp);
         })?;
         #[cfg(unix)]
@@ -95,13 +147,18 @@ impl Backups {
         Ok(())
     }
 
-    /// Writes `backup` whole to a new file in the folder.
-    fn write_beside(&self, backup: &KeyBackup) -> Result<PathBuf, Failure> {
+    /// Writes `kept` whole to a new file in the folder.
+    fn write_beside(&self, kept: &Kept) -> Result<PathBuf, Failure> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         fs::create_dir_all(&self.0)?;
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let temp = self.0.join(format!(".new-{}-{number}", std::process::id()));
-        let bytes = serde_json::to_vec(backup).map_err(|_| Failure::Io(ErrorKind::InvalidData))?;
+        let failed = |_| Failure::Io(ErrorKind::InvalidData);
+        let mut file = serde_json::to_value(&kept.backup).map_err(failed)?;
+        if let (Some(made), Some(file)) = (kept.made, file.as_object_mut()) {
+            file.insert(MADE.to_owned(), made.as_millis().into());
+        }
+        let bytes = serde_json::to_vec(&file).map_err(failed)?;
         let written = create(&temp).and_then(|mut file| {
             file.write_all(&bytes)?;
             file.sync_all()

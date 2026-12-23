@@ -36,6 +36,7 @@ mod find;
 mod follow;
 mod headset;
 mod input;
+mod input_keys;
 mod oppo;
 mod pair;
 mod render;

@@ -1,0 +1,243 @@
+//! `dcx input keys`, `key` and `depth`: what the keys of a mouse or keyboard do and how far they are pressed.
+
+use clap::Subcommand;
+use dc_api::input_devices::{
+    self, DepthChange, InputDevices, InputKeys, InputSnapshot, KeyChange, KeyCopyChoice,
+    KeyPosition, OlderCopy, PressDepth,
+};
+use dc_api::{ApiError, WriteOutcome};
+
+use crate::input::{failed, find, now};
+use crate::render_input::{depth_limits, key_lines, keys_not_confirmed, line};
+use crate::select::MIN_PREFIX;
+use crate::{Failure, NOT_CONFIRMED, USAGE, say};
+
+/// What to do with all keys of a device.
+#[derive(Debug, Subcommand)]
+pub(crate) enum KeysCommand {
+    /// Put every key of the profile in use, and how far it is pressed, back as it was before the first change.
+    Restore {
+        /// First say that this older copy counts, as `use-copy` does.
+        #[arg(long, value_name = "COPY")]
+        copy: Option<String>,
+    },
+    /// Say which copy the device goes back to, when `dcx input keys <device>` shows an older one: the device was at
+    /// another USB port or connected in another way, or it is another one of the same model. Changes nothing on it.
+    UseCopy {
+        /// The start of the id of the older copy, or `new` for a copy of what the keys do now.
+        copy: String,
+    },
+}
+
+/// What is asked of one key.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Asked {
+    /// What it does.
+    Does(KeyChange),
+    /// How far it is pressed.
+    Depth(DepthChange),
+}
+
+pub(crate) fn action_of(text: &str) -> Result<KeyChange, String> {
+    input_devices::key_change(text)
+        .ok_or_else(|| "not something a key can do; see `dcx input key --help`".to_owned())
+}
+
+/// `original`, or millimetres with at most two decimals.
+pub(crate) fn depth_of(text: &str) -> Result<DepthChange, String> {
+    if text == "original" {
+        return Ok(DepthChange::Original);
+    }
+    let (whole, part) = text.split_once('.').unwrap_or((text, "0"));
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let hundredths = || {
+        if !digits(whole) || !digits(part) || part.len() > 2 {
+            return None;
+        }
+        let part: u16 = format!("{part:0<2}").parse().ok()?;
+        let whole: u16 = whole.parse().ok()?;
+        whole.checked_mul(100)?.checked_add(part)
+    };
+    hundredths()
+        .map(|d| DepthChange::To(PressDepth(d)))
+        .ok_or_else(|| "give \"original\" or millimetres such as 1.5".to_owned())
+}
+
+/// `dcx input keys`.
+pub(crate) fn keys(
+    devices: &InputDevices,
+    device: &str,
+    command: Option<&KeysCommand>,
+    json: bool,
+) -> Result<u8, Failure> {
+    match command {
+        None => show(devices, device, json),
+        Some(KeysCommand::UseCopy { copy }) => {
+            choose_copy(devices, device, copy)?;
+            show(devices, device, json)
+        }
+        Some(KeysCommand::Restore { copy }) => {
+            if let Some(copy) = copy {
+                choose_copy(devices, device, copy)?;
+            }
+            let device = find(devices, device)?;
+            let outcome = devices.restore_keys(device.peripheral.id).wait();
+            tell(devices, device, outcome.map_err(|e| failed(&e))?, json)
+        }
+    }
+}
+
+fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> {
+    let device = find(devices, query)?;
+    let read = devices.read_keys(device.peripheral.id).wait();
+    let device = now(devices, device);
+    if json {
+        say(&input_devices::json_device(&device))?;
+    } else {
+        say(&line(&device))?;
+        for text in device.keys.iter().flat_map(key_lines) {
+            say(&text)?;
+        }
+    }
+    read.map_err(|e| failed(&e))?;
+    Ok(0)
+}
+
+/// The key `query` names, of a device that has these.
+fn key_of(has: &InputKeys, query: &str) -> Result<KeyPosition, Failure> {
+    let plain = |text: &str| text.trim().to_lowercase().replace(' ', "-");
+    let number = query.strip_prefix('#').and_then(|n| n.parse().ok());
+    let mut found = has.offers.iter().filter(|o| match number {
+        Some(number) => o.position == KeyPosition(number),
+        None => plain(&o.name) == plain(query),
+    });
+    match (found.next(), found.next()) {
+        (Some(one), None) => Ok(one.position),
+        (Some(one), Some(other)) => Err(Failure::new(
+            USAGE,
+            format!(
+                "\"{query}\" is the name of several keys. Give the number: \"#{}\" or \"#{}\".",
+                one.position.0, other.position.0
+            ),
+        )),
+        (None, _) => {
+            let names: Vec<&str> = has.offers.iter().map(|o| o.name.as_str()).collect();
+            Err(Failure::new(
+                USAGE,
+                format!(
+                    "This device has no key \"{query}\". It has: {}.",
+                    names.join("; ")
+                ),
+            ))
+        }
+    }
+}
+
+/// The keys of a device, read now.
+fn read(devices: &InputDevices, device: &InputSnapshot) -> Result<InputKeys, Failure> {
+    let read = devices.read_keys(device.peripheral.id).wait();
+    read.map_err(|e| failed(&e))?;
+    now(devices, device.clone())
+        .keys
+        .ok_or_else(|| Failure::new(1, "The device is not there any more."))
+}
+
+/// Makes the older copy `query` names, or a new one, the copy the device goes back to.
+fn choose_copy(devices: &InputDevices, device: &str, query: &str) -> Result<(), Failure> {
+    let device = find(devices, device)?;
+    let start = query.to_ascii_lowercase();
+    let choice = if start == "new" {
+        KeyCopyChoice::New
+    } else {
+        let has = read(devices, &device)?;
+        let named =
+            |o: &&OlderCopy| start.len() >= MIN_PREFIX && o.id.to_string().starts_with(&start);
+        let mut found = has.older.iter().filter(named);
+        let (Some(one), None) = (found.next(), found.next()) else {
+            return Err(Failure::new(
+                USAGE,
+                format!(
+                    "\"{query}\" is not one of the older copies. Give at least {MIN_PREFIX} characters of the id; \
+                     `dcx input keys <device>` shows the older copies there are."
+                ),
+            ));
+        };
+        KeyCopyChoice::Older(one.id)
+    };
+    let chosen = devices.choose_key_copy(device.peripheral.id, choice);
+    chosen.wait().map_err(|e| failed(&e))
+}
+
+/// `dcx input key` and `dcx input depth`.
+pub(crate) fn change(
+    devices: &InputDevices,
+    device: &str,
+    key: &str,
+    asked: Asked,
+    json: bool,
+) -> Result<u8, Failure> {
+    let device = find(devices, device)?;
+    let id = device.peripheral.id;
+    let has = read(devices, &device)?;
+    let key = key_of(&has, key)?;
+    let outcome = match asked {
+        Asked::Does(action) => devices.set_key(id, key, action).wait(),
+        Asked::Depth(depth) => devices.set_depth(id, key, depth).wait(),
+    };
+    let outcome = outcome.map_err(|e| match (&e, asked, has.limits) {
+        (ApiError::InvalidValue { .. }, Asked::Depth(_), Some(limits)) => Failure::new(
+            USAGE,
+            format!("This device takes a depth of {}.", depth_limits(limits)),
+        ),
+        _ => failed(&e),
+    })?;
+    tell(devices, device, outcome, json)
+}
+
+/// Says how a change ended.
+fn tell(
+    devices: &InputDevices,
+    device: InputSnapshot,
+    outcome: WriteOutcome,
+    json: bool,
+) -> Result<u8, Failure> {
+    let device = now(devices, device);
+    let (text, code) = match outcome {
+        WriteOutcome::Confirmed => ("Confirmed".to_owned(), 0),
+        WriteOutcome::NotConfirmed => (keys_not_confirmed(&device), NOT_CONFIRMED),
+    };
+    if json {
+        say(&input_devices::json_outcome(&device, outcome))?;
+    } else {
+        say(&text)?;
+    }
+    Ok(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_depth_is_read_exactly() {
+        for (text, depth) in [
+            ("1.5", 150),
+            ("0.10", 10),
+            ("2", 200),
+            ("3.05", 305),
+            ("0.1", 10),
+        ] {
+            assert_eq!(
+                depth_of(text),
+                Ok(DepthChange::To(PressDepth(depth))),
+                "{text}"
+            );
+        }
+        assert_eq!(depth_of("original"), Ok(DepthChange::Original));
+        for wrong in [
+            "", ".", "1.", ".5", "1.505", "-1", "+1", "1,5", "700", "1.5mm",
+        ] {
+            assert!(depth_of(wrong).is_err(), "{wrong}");
+        }
+    }
+}
