@@ -1,5 +1,5 @@
-//! What the keys of a `RongYuan` keyboard do, only on its cable. The models in `boards` are read. Only the
-//! `MonsGeek` FUN60 Ultra with model id 2307 is changed.
+//! What the keys of a `RongYuan` keyboard do and how far they are pressed, only on its cable. The models in `boards`
+//! are read. One is changed only when someone changed the same on a real one and read it back (`Tried`).
 //!
 //! The same number means different things on different boards, so the keyboard is first asked which model and
 //! firmware it is (`8F`). For any other model nothing more is sent. Then `8A` gives the four bytes of each key, in
@@ -10,40 +10,36 @@
 //! last of those questions is also what comes right before a change. A key set in a profile that is not in use would
 //! copy the one in use over it.
 //!
-//! Of several changes only the last says that they are to be stored. Until it arrives nothing is used or stored,
-//! so a restore that is broken off changes nothing.
+//! Of several changed keys only the last says that they are to be stored, and the same for depths. Until it arrives
+//! nothing is used or stored.
 //!
-//! Setting depths (`65`) stays on [`super::NEVER_SENT`]. Sources, and what is missing:
-//! `docs/research/input/remapping.md`.
+//! Before anything is written, most keys must type what is printed on them where our table has them: with a wrong
+//! table hardly one would. Sources, and what is missing: `docs/research/input/remapping.md`.
 
 use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, KeyStroke, MediaKey,
-    OtherAction,
+    DepthChange, KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, KeyStroke,
+    MediaKey, OtherAction, PressDepth,
 };
 
 use super::wire::{GET_PROFILE as PROFILE, INFO, packet, packet_with};
 use super::{REPORT, magnetic, model_id};
 use crate::input::guard::Frame;
 use crate::input::keys::{
-    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
+    KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawDepth, RawKey, RestorePlan,
 };
 use crate::input::razer::buttons::{Block, add, differing, put};
 use crate::input::{Exchange, Family, Model};
 
 mod boards;
 
-use boards::{BOARDS, Board, Place};
+use boards::{BOARDS, Board, Place, Tried, printed};
 
 pub(super) const KEYS: u8 = 0x8A;
 pub(super) const SET: u8 = 0x0A;
 
-/// The model id of the one keyboard that is changed.
-const FUN60_ULTRA: u32 = 2307;
-/// The firmware versions it is changed with: those of the one that was tried, 3.06, up to the next change of units.
-const TRIED: std::ops::Range<u16> = 0x0300..0x0500;
 /// The argument of [`PROFILE`]. It means nothing: an answer has the profile in its place, and a question that comes
 /// back unanswered still has this.
 const MARK: u8 = 0xEE;
@@ -59,10 +55,15 @@ const LAYER: u8 = 0;
 const TRIES: u8 = 3;
 /// The time the keyboard gets for an answer, and between two changes.
 const WAIT: Duration = Duration::from_millis(20);
-/// And when it was busy, or stores something, which takes it about a quarter of a second.
+/// And when it was busy.
 const BUSY: Duration = Duration::from_millis(350);
+/// And when it stores something. One gave the new value back after about 400 ms
+/// (`PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` 1f28144e, `ui/PROTOCOLLO.md` lines 161 to 163).
+const STORE: Duration = Duration::from_millis(600);
 
-const READ_ONLY: &str = "no second source changed the keys of this keyboard";
+const READ_ONLY: &str = "nobody we know of changed the keys of this keyboard and read them back";
+const MOVED: &str = "this keyboard does not have its keys where they are expected";
+const BY_PRESS: &str = "this key does different things depending on how it is pressed";
 const FN: &str = "the Fn key always stays the Fn key";
 
 /// The places of a model.
@@ -79,10 +80,59 @@ impl Board {
     }
 
     fn can_change(&self, position: u8) -> bool {
-        self.ids.contains(&FUN60_ULTRA)
-            && position != self.fn_key
-            && self.keys().any(|k| k.0 == position)
+        position != self.fn_key && self.keys().any(|k| k.0 == position)
     }
+
+    /// Whether more than half of the keys still type what is printed on them.
+    fn agrees(&self, keys: &[RawKey]) -> bool {
+        let types = |place: u8, usage: u8| {
+            let block = keys.iter().find(|k| k.position == place).map(|k| k.block);
+            block.is_some_and(|b| b == [0, 0, usage, 0, 0, 0, 0] || b == [0, usage, 0, 0, 0, 0, 0])
+        };
+        let known = self
+            .keys()
+            .filter_map(|(place, name)| Some((place, printed(name)?)));
+        let (same, other): (Vec<_>, Vec<_>) = known.partition(|(p, u)| types(*p, *u));
+        same.len() > other.len()
+    }
+}
+
+/// The model id of a layout; `None` for a mouse.
+fn id_of(layout: Layout) -> Option<u32> {
+    match layout {
+        Layout::Keyboard(id) => Some(id),
+        Layout::BasiliskV3Pro
+        | Layout::BasiliskV3Pro35k
+        | Layout::NagaPro
+        | Layout::NagaV2Pro
+        | Layout::NagaV3Pro
+        | Layout::NagaV2HyperSpeed
+        | Layout::ViperV3Pro => None,
+    }
+}
+
+/// Whether `write` is for a key that is changed on the model `id` with this firmware. The guard does not know the
+/// keyboard, so this is asked right before each report is made.
+fn may_send(id: u32, firmware: u16, write: Write) -> bool {
+    let (Some(board), Some(tried)) = (board(id), Tried::of(id, firmware)) else {
+        return false;
+    };
+    match write {
+        Write::Key(key) => tried.keys && board.can_change(key.position) && may_write(key.block),
+        Write::Depth(depth) => {
+            board.can_change(depth.position) && magnetic::fits(depth, tried.depths)
+        }
+    }
+}
+
+/// Whether `position` can be changed on some keyboard. [`may_send`] is about the one that is there.
+fn can_change_somewhere(position: u8) -> bool {
+    let tried = |b: &&Board| {
+        b.ids
+            .iter()
+            .any(|id| Tried::keys(*id) || Tried::depths(*id).is_some())
+    };
+    BOARDS.iter().filter(tried).any(|b| b.can_change(position))
 }
 
 /// The report that sets one key. Its value is not part of the checksum.
@@ -118,10 +168,17 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
                 && d == 0
                 && bytes == packet_with(magnetic::TABLE, [a, b, c, d])
         }
+        magnetic::SET => {
+            can_change_somewhere(c)
+                && magnetic::set_depth(c, d == 1, u16::from_le_bytes([v0, v1]))
+                    .is_some_and(|built| bytes == built)
+        }
         SET => {
             let value = [v0, v1, v2, v3];
             a < PROFILES
-                && board(FUN60_ULTRA).is_some_and(|k| k.can_change(b))
+                && can_change_somewhere(b)
+                // The command and nothing else: what an empty buffer looks like.
+                && bytes != packet(SET, 0)
                 && can_write(value)
                 && bytes == set_key(a, b, store == 1, value)
         }
@@ -156,7 +213,7 @@ fn decode(bytes: [u8; 4]) -> KeyAction {
         [0, 0, 0, 0] => return KeyAction::Off,
         [0, 0, usage @ 0xE0..=0xE7, 0] => KeyStroke::new(modifier(usage), 0),
         [0, 0, usage, 0] => KeyStroke::new(0, usage),
-        [0, held @ 0xE0..=0xE7, usage, 0] => {
+        [0, held @ 0xE0..=0xE7, usage, 0] | [0, 0, held @ 0xE0..=0xE7, usage] => {
             KeyStroke::new(modifier(held), usage).filter(|_| usage != 0)
         }
         [3, 0, low, high] => {
@@ -218,29 +275,64 @@ fn may_write(block: Block) -> bool {
     value(block).is_some_and(can_write)
 }
 
-/// Whether these are all the keys of one profile of a FUN60 Ultra.
-pub(in crate::input) fn is_whole(profile: u8, keys: &[RawKey]) -> bool {
-    let Some(board) = board(FUN60_ULTRA) else {
+/// Whether these are all the keys of one profile of a keyboard that is changed, and all its depths when it has some.
+pub(in crate::input) fn is_whole(
+    layout: Layout,
+    profile: u8,
+    keys: &[RawKey],
+    depths: &[RawDepth],
+) -> bool {
+    let Some((id, board)) = id_of(layout).and_then(|id| Some((id, board(id)?))) else {
         return false;
     };
+    let deep = depths.iter().map(|d| d.position);
+    let deep_fits = if board.magnetic {
+        deep.eq(board.keys().map(|k| k.0)) && depths.iter().all(|d| magnetic::is_depth(*d))
+    } else {
+        depths.is_empty()
+    };
     let have = keys.iter().map(|k| (k.layer, k.position));
-    profile < PROFILES
+    (Tried::keys(id) || Tried::depths(id).is_some())
+        && deep_fits
+        && profile < PROFILES
         && have.eq(board.keys().map(|k| (LAYER, k.0)))
         && keys.iter().all(|k| value(k.block).is_some())
 }
 
 /// How to get from `current` to `backup`.
-pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePlan {
+pub(in crate::input) fn plan(
+    backup: &KeyBackup,
+    current: &[RawKey],
+    depths: &[RawDepth],
+) -> RestorePlan {
     let mut plan = RestorePlan {
         writes: Vec::new(),
+        depths: Vec::new(),
         left_out: Vec::new(),
     };
-    let board = board(FUN60_ULTRA);
-    for key in differing(backup, current) {
-        if board.is_some_and(|b| b.can_change(key.position)) && may_write(key.block) {
+    let id = id_of(backup.layout()).unwrap_or(0);
+    let board = board(id);
+    let changes = |position| board.is_some_and(|b| b.can_change(position));
+    for key in differing(backup.keys(), current) {
+        if Tried::keys(id) && changes(key.position) && may_write(key.block) {
             plan.writes.push(key);
         } else {
             add(&mut plan.left_out, key.position);
+        }
+    }
+    // The key at place 0 is the one that says to store, so that no report is the command and nothing else.
+    plan.writes.sort_by_key(|k| k.position == 0);
+    for depth in backup.depths() {
+        let now = depths.iter().find(|d| d.position == depth.position);
+        if now.is_none_or(|now| now == depth) {
+            continue;
+        }
+        let same_unit = now.is_some_and(|now| now.per_mm == depth.per_mm);
+        let fits = magnetic::fits(*depth, Tried::depths(id));
+        if same_unit && fits && changes(depth.position) {
+            plan.depths.push(*depth);
+        } else {
+            add(&mut plan.left_out, depth.position);
         }
     }
     plan
@@ -251,7 +343,24 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
 enum Job {
     Read,
     Change { new: RawKey },
-    Restore { backup: Vec<RawKey> },
+    Depth { position: u8, to: Depth },
+    Restore { backup: KeyBackup },
+}
+
+/// A depth to be set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    /// This one, which the unit of the keyboard decides how to count.
+    New(PressDepth),
+    /// The one of the backup.
+    Old(RawDepth),
+}
+
+/// One write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Write {
+    Key(RawKey),
+    Depth(RawDepth),
 }
 
 /// Where the dialog stands.
@@ -286,14 +395,36 @@ pub struct Keys {
     depths: Vec<u8>,
     /// What every key should do in the end.
     asked: Vec<RawKey>,
-    writes: Vec<RawKey>,
-    /// Whether the write went out that stores them.
+    /// And the depth of every key; empty when none is read.
+    asked_depths: Vec<RawDepth>,
+    writes: Vec<Write>,
+    /// The model the dialog is for; `None` for a reading.
+    wanted: Option<u32>,
+    /// Whether a write went out that stores something.
     wrote: bool,
     outcome: Option<KeyOutcome>,
 }
 
+/// The place, when the model of `backup` is one that `tried` allows and has such a key.
+fn place(
+    backup: &KeyBackup,
+    position: KeyPosition,
+    tried: impl Fn(u32) -> bool,
+) -> Result<u8, NotChanged> {
+    let id = id_of(backup.layout()).filter(|id| tried(*id));
+    let board = id.and_then(board).ok_or(NotChanged::Model)?;
+    let KeyPosition(position) = position;
+    if position == board.fn_key {
+        Err(NotChanged::ReadOnly(FN))
+    } else if board.can_change(position) {
+        Ok(position)
+    } else {
+        Err(NotChanged::NoSuchKey)
+    }
+}
+
 impl Keys {
-    fn new(model: &'static Model, job: Job, profile: Option<u8>) -> Self {
+    fn new(model: &'static Model, job: Job, backup: Option<&KeyBackup>) -> Self {
         Self {
             model,
             job,
@@ -301,12 +432,14 @@ impl Keys {
             tries: 0,
             board: None,
             firmware: 0,
-            profile,
+            profile: backup.map(KeyBackup::profile),
+            wanted: backup.and_then(|b| id_of(b.layout())),
             last: Vec::new(),
             blocks: Vec::new(),
             modes: Vec::new(),
             depths: Vec::new(),
             asked: Vec::new(),
+            asked_depths: Vec::new(),
             writes: Vec::new(),
             wrote: false,
             outcome: None,
@@ -323,14 +456,7 @@ impl Keys {
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
-        let board = board(FUN60_ULTRA).ok_or(NotChanged::Model)?;
-        let KeyPosition(position) = position;
-        if position == board.fn_key {
-            return Err(NotChanged::ReadOnly(FN));
-        }
-        if !board.can_change(position) {
-            return Err(NotChanged::NoSuchKey);
-        }
+        let position = place(backup, position, Tried::keys)?;
         let original = backup.block(position).ok_or(NotChanged::BadBackup)?;
         if !may_write(original) {
             return Err(NotChanged::NoWayBack);
@@ -344,27 +470,52 @@ impl Keys {
                 block(encode(change).ok_or(NotChanged::NotPossible)?)
             },
         };
-        Ok(Self::new(
-            model,
-            Job::Change { new },
-            Some(backup.profile()),
-        ))
+        Ok(Self::new(model, Job::Change { new }, Some(backup)))
+    }
+
+    pub(in crate::input) fn change_depth(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        change: DepthChange,
+    ) -> Result<Self, NotChanged> {
+        let position = place(backup, position, |id| Tried::depths(id).is_some())?;
+        let limits = id_of(backup.layout()).and_then(Tried::depths);
+        let mut depths = backup.depths().iter();
+        let old = depths.find(|d| d.position == position);
+        let old = *old.ok_or(NotChanged::BadBackup)?;
+        // What is there now must be one that can be written back.
+        if !magnetic::fits(old, limits) {
+            return Err(NotChanged::NoWayBack);
+        }
+        let to = match change {
+            DepthChange::Original => Depth::Old(old),
+            DepthChange::To(depth) if limits.is_some_and(|l| l.contains(depth)) => {
+                Depth::New(depth)
+            }
+            DepthChange::To(_) => return Err(NotChanged::Depth),
+        };
+        Ok(Self::new(model, Job::Depth { position, to }, Some(backup)))
     }
 
     pub(in crate::input) fn restore(model: &'static Model, backup: &KeyBackup) -> Self {
-        let keys = backup.keys().to_vec();
-        let profile = Some(backup.profile());
-        Self::new(model, Job::Restore { backup: keys }, profile)
+        let job = Job::Restore {
+            backup: backup.clone(),
+        };
+        Self::new(model, job, Some(backup))
     }
 
-    /// How many pages are read: the depths only for a reading.
+    /// How many pages are read: the depths not when only a key is changed.
     fn pages(&self) -> usize {
-        let depths = if self.job == Job::Read {
-            magnetic::DEPTH.1
-        } else {
-            0
+        let magnetic = self.board.is_none_or(|(b, _)| b.magnetic);
+        let (modes, depths) = match self.job {
+            _ if !magnetic => (0, 0),
+            Job::Change { .. } => (magnetic::MODE.1, 0),
+            Job::Read | Job::Depth { .. } | Job::Restore { .. } => {
+                (magnetic::MODE.1, magnetic::DEPTH.1)
+            }
         };
-        [PAGES, magnetic::MODE.1, depths]
+        [PAGES, modes, depths]
             .iter()
             .fold(0, |sum, n| sum.saturating_add(usize::from(*n)))
     }
@@ -381,13 +532,29 @@ impl Keys {
                 Page::Depth(page) => table(magnetic::DEPTH.0, page),
                 Page::Mode(page) => table(magnetic::MODE.0, page),
             },
-            Step::Write(index) => {
-                let key = self.writes.get(index)?;
-                let last = index.saturating_add(1) == self.writes.len();
-                set_key(profile, key.position, last, value(key.block)?)
-            }
+            Step::Write(index) => match self.allowed(index)? {
+                Write::Key(key) => {
+                    set_key(profile, key.position, self.stores(index), value(key.block)?)
+                }
+                Write::Depth(depth) => {
+                    magnetic::set_depth(depth.position, self.stores(index), depth.count)?
+                }
+            },
             Step::Done => return None,
         })
+    }
+
+    /// The write at `index`, when this keyboard takes it.
+    fn allowed(&self, index: usize) -> Option<Write> {
+        let (_, id) = self.board?;
+        let write = *self.writes.get(index)?;
+        may_send(id, self.firmware, write).then_some(write)
+    }
+
+    /// Whether the write at `index` is the last of its kind, the one that says to store.
+    fn stores(&self, index: usize) -> bool {
+        let kind = |at: usize| self.writes.get(at).map(std::mem::discriminant);
+        kind(index) != kind(index.saturating_add(1))
     }
 
     fn go_to(&mut self, step: Step) {
@@ -428,11 +595,12 @@ impl Keys {
         // A model whose places, or a firmware whose units, were not seen on a real one is asked nothing more.
         let Some((_, id)) = self
             .board
-            .filter(|_| magnetic::FIRMWARE.contains(&self.firmware))
+            .filter(|(b, _)| !b.magnetic || magnetic::FIRMWARE.contains(&self.firmware))
         else {
             return self.fail(ReadError::ModelNotRecognised);
         };
-        if self.job == Job::Read || (id == FUN60_ULTRA && TRIED.contains(&self.firmware)) {
+        let ours = self.wanted == Some(id) && Tried::of(id, self.firmware).is_some();
+        if self.job == Job::Read || ours {
             self.read_pages();
         } else {
             self.end(KeyOutcome::Refused(NotChanged::OtherDevice));
@@ -489,7 +657,8 @@ impl Keys {
     /// Whether the key does one thing, however it is pressed.
     fn is_plain(&self, position: u8) -> bool {
         let mode = self.modes.get(usize::from(position));
-        mode.is_some_and(|m| magnetic::is_plain(*m))
+        let magnetic = self.board.is_none_or(|(b, _)| b.magnetic);
+        !magnetic || mode.is_some_and(|m| magnetic::is_plain(*m))
     }
 
     /// Everything is read: is something to be written, or was it?
@@ -501,36 +670,83 @@ impl Keys {
             Ok(raw) => raw,
             Err(error) => return self.fail(error),
         };
+        let reading = match self.reading(board, id, profile, raw) {
+            Ok(reading) => reading,
+            Err(error) => return self.fail(error),
+        };
         if !self.wrote {
-            match self.job.clone() {
-                Job::Read => {}
-                Job::Change { new } => {
-                    self.asked.clone_from(&raw);
-                    put(&mut self.asked, new);
-                    self.writes = differing(&self.asked, &raw);
-                    let now = raw.iter().find(|k| k.position == new.position);
-                    let lost = !now.is_some_and(|k| may_write(k.block));
-                    if !self.writes.is_empty() && (lost || !self.is_plain(new.position)) {
-                        return self.end(KeyOutcome::Refused(NotChanged::NoWayBack));
-                    }
-                }
-                Job::Restore { backup } => {
-                    self.writes = plan(&backup, &raw).writes;
-                    self.asked = backup;
-                }
+            if let Err(why) = self.decide(board, id, &reading) {
+                return self.end(KeyOutcome::Refused(why));
             }
             if !self.writes.is_empty() {
                 return self.go_to(Step::Write(0));
             }
         }
-        match self.reading(board, id, profile, raw) {
-            Ok(reading) => self.compare(reading),
-            Err(error) => self.fail(error),
+        self.compare(reading);
+    }
+
+    /// What is to be written to a keyboard that says `now`, and what it should say afterwards.
+    fn decide(&mut self, board: &Board, id: u32, now: &KeyReading) -> Result<(), NotChanged> {
+        self.asked.clone_from(&now.raw);
+        self.asked_depths.clone_from(&now.raw_depths);
+        match self.job.clone() {
+            Job::Read => return Ok(()),
+            Job::Change { new } => {
+                put(&mut self.asked, new);
+                let writes = differing(&self.asked, &now.raw);
+                self.writes = writes.into_iter().map(Write::Key).collect();
+                let before = now.raw.iter().find(|k| k.position == new.position);
+                let lost = !before.is_some_and(|k| may_write(k.block));
+                if !self.writes.is_empty() && (lost || !self.is_plain(new.position)) {
+                    return Err(NotChanged::NoWayBack);
+                }
+            }
+            Job::Depth { position, to } => {
+                let mut depths = self.asked_depths.iter_mut();
+                let depth = depths.find(|d| d.position == position);
+                let depth = depth.ok_or(NotChanged::NoSuchKey)?;
+                let before = *depth;
+                depth.count = match to {
+                    Depth::New(PressDepth(new)) => new.saturating_mul(before.per_mm) / 100,
+                    Depth::Old(old) if old.per_mm == before.per_mm => old.count,
+                    Depth::Old(_) => return Err(NotChanged::OtherDevice),
+                };
+                if *depth != before {
+                    self.writes = vec![Write::Depth(*depth)];
+                    if !self.is_plain(position) {
+                        return Err(NotChanged::ReadOnly(BY_PRESS));
+                    }
+                    if !magnetic::fits(before, Tried::depths(id)) {
+                        return Err(NotChanged::NoWayBack);
+                    }
+                }
+            }
+            Job::Restore { backup } => {
+                let plan = plan(&backup, &now.raw, &now.raw_depths);
+                let keys = plan.writes.into_iter().map(Write::Key);
+                self.writes = keys
+                    .chain(plan.depths.into_iter().map(Write::Depth))
+                    .collect();
+                self.asked = backup.keys().to_vec();
+                self.asked_depths = backup.depths().to_vec();
+                // The keys can all have been changed; each goes back to the place it was read from.
+                return Ok(());
+            }
+        }
+        if self.writes.is_empty() || board.agrees(&now.raw) {
+            Ok(())
+        } else {
+            Err(NotChanged::OtherPlaces)
         }
     }
 
     fn compare(&mut self, reading: KeyReading) {
         let mut wrong = Vec::new();
+        for depth in &self.asked_depths {
+            if !reading.raw_depths.contains(depth) {
+                add(&mut wrong, depth.position);
+            }
+        }
         for key in differing(&self.asked, &reading.raw) {
             add(&mut wrong, key.position);
         }
@@ -550,15 +766,24 @@ impl Keys {
         profile: u8,
         raw: Vec<RawKey>,
     ) -> Result<KeyReading, ReadError> {
-        let changes = id == FUN60_ULTRA && TRIED.contains(&self.firmware);
+        let agrees = board.agrees(&raw);
+        let tried = Tried::of(id, self.firmware).filter(|_| agrees);
+        let read_only = match tried {
+            Some(tried) if tried.keys => None,
+            Some(_) => Some(READ_ONLY),
+            None if agrees => Some(READ_ONLY),
+            None => Some(MOVED),
+        };
         let action = |k: &RawKey| match value(k.block) {
             Some(value) if self.is_plain(k.position) => decode(value),
             Some(_) => KeyAction::Other(OtherAction::ByPress),
             None => KeyAction::Other(OtherAction::Unknown),
         };
         let mut depths = Vec::new();
-        if self.job == Job::Read {
+        let mut raw_depths = Vec::new();
+        if !self.depths.is_empty() {
             for (place, _) in board.keys() {
+                raw_depths.push(magnetic::raw_depth(place, self.firmware, &self.depths)?);
                 let depth = magnetic::depth(place, self.firmware, &self.depths, &self.modes)?;
                 depths.extend(depth);
             }
@@ -569,11 +794,11 @@ impl Keys {
             read_only: if place == board.fn_key {
                 Some(FN.to_owned())
             } else {
-                (!changes).then(|| READ_ONLY.to_owned())
+                read_only.map(str::to_owned)
             },
         };
         Ok(KeyReading {
-            layout: changes.then_some(Layout::Fun60Ultra),
+            layout: tried.map(|t| Layout::Keyboard(t.id)),
             map: KeyMap {
                 profile,
                 keys: raw
@@ -586,8 +811,9 @@ impl Keys {
             },
             offers: board.keys().map(offer).collect(),
             depths,
-            limits: (id == FUN60_ULTRA).then_some(magnetic::LIMITS),
+            limits: tried.and_then(|t| t.depths),
             raw,
+            raw_depths,
         })
     }
 
@@ -619,16 +845,16 @@ impl KeyDialog for Keys {
         if let Step::Write(index) = self.step {
             // A write is not answered, and is never sent twice.
             let next = index.saturating_add(1);
-            let last = next == self.writes.len();
-            if last {
-                self.wrote = true;
+            let stores = self.stores(index);
+            self.wrote |= stores;
+            if next == self.writes.len() {
                 self.read_pages();
             } else {
                 self.go_to(Step::Write(next));
             }
             return Some(Exchange {
                 frame: Some(frame),
-                wait: if last { BUSY } else { WAIT },
+                wait: if stores { STORE } else { WAIT },
                 read: false,
             });
         }

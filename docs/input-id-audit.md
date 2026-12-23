@@ -5,7 +5,7 @@ settings it reads and changes. Every command has two independent sources, one of
 see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
 device. Facts only: no code was taken from any source.
 
-What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`), its models and its
+What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`, `65`), its models and its
 sources, is in `docs/research/input/remapping.md`.
 
 ## Rules for an entry
@@ -500,7 +500,8 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
 The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). It is an RY5088 board (chip AT32F405) of the new set. The owner of
 a 4211 with firmware 5.01 wrote a driver for it and tried it there (D), so 4211 and 4212 can be changed; see "Settings". The others
-with this id are read only.
+with this id are read only. What its keys do and how far they are pressed is changed on 4211 alone
+(`docs/research/input/remapping.md`).
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 

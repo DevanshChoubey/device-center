@@ -253,6 +253,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
     wanted.sort_by_key(|k| k.block != LEFT || !PRESSED.contains(&k.position));
     let mut plan = RestorePlan {
         writes: Vec::new(),
+        depths: Vec::new(),
         left_out: Vec::new(),
     };
     let mut keys = current.to_vec();
@@ -299,6 +300,7 @@ fn reading(mouse: &Mouse, profile: u8, raw: &[RawKey]) -> KeyReading {
         depths: Vec::new(),
         limits: None,
         raw: raw.to_vec(),
+        raw_depths: Vec::new(),
     }
 }
 
