@@ -1,8 +1,8 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
-use super::{InputField, LightEffect, LightZone, WheelMode};
+use super::{InputField, LightEffect, LightZone, SleepTimer, WheelMode};
 
-/// The word for a setting. The zone of a light is not in it.
+/// The word for a setting. The zone of a light, or which sleep timer, is not in it.
 #[must_use]
 pub const fn field_word(field: InputField) -> &'static str {
     match field {
@@ -10,6 +10,10 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::DpiStages => "dpi-stages",
         InputField::PollingRate => "polling-rate",
         InputField::SleepAfter => "sleep-after",
+        InputField::Sleep(_) => "sleep",
+        InputField::ArrowSwap => "arrow-swap",
+        InputField::Layers => "layers",
+        InputField::LayoutOptions => "layout-options",
         InputField::Debounce => "debounce",
         InputField::Wheel => "wheel",
         InputField::WheelAcceleration => "wheel-acceleration",
@@ -33,7 +37,7 @@ pub const fn zone_word(zone: LightZone) -> &'static str {
     }
 }
 
-/// The word for what a light does.
+/// The word for what a light does. The number of an unknown effect is not in it.
 #[must_use]
 pub const fn effect_word(effect: LightEffect) -> &'static str {
     match effect {
@@ -43,6 +47,19 @@ pub const fn effect_word(effect: LightEffect) -> &'static str {
         LightEffect::Spectrum => "spectrum",
         LightEffect::Wave => "wave",
         LightEffect::Reactive => "reactive",
+        LightEffect::Other => "other",
+        LightEffect::Unknown(_) => "unknown",
+    }
+}
+
+/// The word for one of the sleep timers of a keyboard.
+#[must_use]
+pub const fn timer_word(timer: SleepTimer) -> &'static str {
+    match timer {
+        SleepTimer::LightsReceiver => "lights-receiver",
+        SleepTimer::LightsBluetooth => "lights-bluetooth",
+        SleepTimer::DeepReceiver => "deep-receiver",
+        SleepTimer::DeepBluetooth => "deep-bluetooth",
     }
 }
 

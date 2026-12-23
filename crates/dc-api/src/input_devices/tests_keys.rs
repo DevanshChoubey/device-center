@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use dc_core::Timestamp;
+use dc_core::{Freshness, Timestamp};
 use dc_protocol::input::{Frame, find};
-use dc_transport::input::InputLink;
+use dc_transport::input::{HidError, InputLink};
 
 use super::*;
 
@@ -118,6 +118,8 @@ impl InputBus for Mouse {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
         Ok(vec![Interface {
             model: find(0x1532, 0x00AB).unwrap(),
+            ids: (0x1532, 0x00AB),
+            name: None,
             identity: b"SYNTHETIC-SERIAL".to_vec(),
             node: "made-up".to_owned(),
         }])

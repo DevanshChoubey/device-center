@@ -6,7 +6,7 @@ use std::sync::Arc;
 use clap::Subcommand;
 use dc_api::input_devices::{
     self, InputDevices, InputField, InputSetting, InputSettings, InputSnapshot, InputState, Light,
-    NO_ACCESS_SETTINGS, Offer, field_word, zone_word,
+    NO_ACCESS_SETTINGS, Offer, field_word, timer_word, zone_word,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading};
@@ -66,10 +66,7 @@ fn start(cli: &Cli) -> Result<InputDevices, Failure> {
 
 /// The devices, each once: not the receiver of one that is on its cable.
 fn shown(devices: &InputDevices) -> Vec<InputSnapshot> {
-    let all = devices.snapshots();
-    let listed = input_devices::beside(&all, Vec::new());
-    let is_listed = |s: &InputSnapshot| listed.iter().any(|p| p.id == s.peripheral.id);
-    all.into_iter().filter(is_listed).collect()
+    input_devices::once_each(&devices.snapshots())
 }
 
 fn list(devices: &InputDevices, json: bool) -> Result<u8, Failure> {
@@ -241,7 +238,11 @@ fn word(offer: &Offer) -> String {
         InputField::Light(zone) | InputField::Brightness(zone) => {
             format!("{word} --zone {}", zone_word(zone))
         }
+        InputField::Sleep(timer) => format!("{word} {}", timer_word(timer)),
         InputField::Dpi
+        | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::DpiStages
         | InputField::PollingRate
         | InputField::SleepAfter

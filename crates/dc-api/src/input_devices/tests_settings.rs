@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
-use dc_core::Timestamp;
+use dc_core::{Freshness, ReadError, Timestamp};
 use dc_transport::input::RecordedInput;
 
 use super::*;
@@ -694,4 +694,37 @@ fn a_light_the_device_does_not_take_says_what_is_wrong() {
         })
     );
     assert!(!bus.finished(), "nothing was sent");
+}
+
+/// The version question of VIA and its answer: `tests.rs`. The answers after it do not come.
+const VIA: &str = "via feed 0001 Hobby Board\nout 00 01 00*31\nin 00 01 00 0c 00*29\n";
+
+#[test]
+fn a_device_without_a_battery_is_listed_for_its_settings_only() {
+    let bus = RecordedInput::parse(VIA).unwrap();
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let service = InputDevices::on(Box::new(bus), [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    service.listed().wait().unwrap();
+    let all = service.snapshots();
+    assert_eq!(once_each(&all).len(), 1);
+    assert_eq!(beside(&all, Vec::new()), []);
+    // The real conversation is used: its first question finds nothing in the recording.
+    let id = all[0].peripheral.id;
+    assert!(service.read_settings(id).wait().is_err());
+    assert_eq!(service.snapshots()[0].settings, None);
+}
+
+#[test]
+fn a_keyboard_that_may_speak_via_says_what_opens_that_one() {
+    let bus = RecordedInput::parse("via feed 0001 Hobby Board\ndenied").unwrap();
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let service = InputDevices::on(Box::new(bus), [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    assert_eq!(
+        service.read_settings(id).wait(),
+        Err(ApiError::Refused {
+            reason: VIA_NO_ACCESS
+        })
+    );
 }

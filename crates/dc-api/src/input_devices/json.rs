@@ -5,8 +5,8 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, Light, Limits, Offer, effect_word,
-    field_word, wheel_word, zone_word,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, Light, LightEffect, Limits, Offer,
+    effect_word, field_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -69,6 +69,9 @@ fn whole(s: &InputSnapshot) -> Value {
                 if let InputField::Light(zone) | InputField::Brightness(zone) = offer.field {
                     one.insert("zone".to_owned(), json!(zone_word(zone)));
                 }
+                if let InputField::Sleep(timer) = offer.field {
+                    one.insert("timer".to_owned(), json!(timer_word(timer)));
+                }
                 one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
                 one.insert("takes".to_owned(), takes(offer));
                 if let Some(why) = &offer.read_only {
@@ -91,9 +94,23 @@ fn dpi(d: Dpi) -> Value {
     json!({ "x": d.x, "y": d.y })
 }
 
+/// One without a name has the firmware's own number.
+fn effect(e: LightEffect) -> Value {
+    match e {
+        LightEffect::Unknown(number) => json!({ "unknown": number }),
+        LightEffect::Off
+        | LightEffect::Static
+        | LightEffect::Breathing
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Reactive
+        | LightEffect::Other => json!(effect_word(e)),
+    }
+}
+
 fn light(l: Light) -> Value {
     let mut o = Map::new();
-    o.insert("effect".to_owned(), json!(effect_word(l.effect)));
+    o.insert("effect".to_owned(), effect(l.effect));
     if let Some(c) = l.colour {
         let text = format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
         o.insert("colour".to_owned(), json!(text));
@@ -111,10 +128,17 @@ fn value(setting: &InputSetting) -> Value {
             let stages: Vec<Value> = s.stages.iter().copied().map(dpi).collect();
             json!({ "stages": stages, "active": counted(s.active) })
         }
-        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) => json!(v),
-        InputSetting::Debounce(v) | InputSetting::Brightness(_, v) => json!(v),
+        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
+            json!(v)
+        }
+        InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
+            json!(v)
+        }
+        InputSetting::LayoutOptions(v) => json!(v),
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
-        InputSetting::WheelAcceleration(on) | InputSetting::SmartReel(on) => json!(on),
+        InputSetting::WheelAcceleration(on)
+        | InputSetting::SmartReel(on)
+        | InputSetting::ArrowSwap(on) => json!(on),
         InputSetting::Profile(p) => json!(counted(*p)),
         InputSetting::Light(_, l) => light(*l),
     }
@@ -143,7 +167,7 @@ fn takes(offer: &Offer) -> Value {
             stages,
         } => json!({ "min": min, "max": max, "step": step, "stages": stages }),
         Limits::Light { effects, speeds } => {
-            let effects: Vec<&str> = effects.iter().map(|e| effect_word(*e)).collect();
+            let effects: Vec<Value> = effects.iter().map(|e| effect(*e)).collect();
             json!({ "effects": effects, "speeds": speeds })
         }
     }

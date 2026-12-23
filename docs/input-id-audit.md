@@ -1,9 +1,9 @@
 # USB ids and commands of mice and keyboards
 
 Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and those whose
-settings it reads and changes ("Razer settings", "RongYuan"). What changes a device is marked as a change. Every
-command has two independent sources, one of them from a real device; they are stored beside it in the code (`SENT` in
-`crates/dc-protocol/src/input/<family>/`). Facts only: no code was taken from any source.
+settings it reads and changes. Every command has two independent sources, one of them from a real device (weaker for VIA,
+see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
+device. Facts only: no code was taken from any source.
 
 What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`), its models and its
 sources, is in `docs/research/input/remapping.md`.
@@ -70,6 +70,7 @@ cable only; Bluetooth ids are another protocol.
 | 1532:007C | DeathAdder V2 Pro | cable | 3F | 60 ms | 0, 01:02 | K, R | R | no |
 | 1532:007D | DeathAdder V2 Pro | receiver | 3F | 60 ms | 0, 01:02 | K, R | R | no |
 | 1532:0080 | Pro Click | cable | 1F | 31 ms | 0, 01:02 | none | assumed | no |
+| 1532:0083 | Basilisk X HyperSpeed | receiver | FF | 31 ms | 0, 01:02 | MacRazer | assumed | MacRazer b41e6343, `RazerDevices.swift` L476-L480 |
 | 1532:0086 | Basilisk Ultimate | cable | 1F | 31 ms | 0, 01:02 | K, R | R | no |
 | 1532:0088 | Basilisk Ultimate | receiver | 1F | 31 ms | 0, 01:02 | K, R | R | no |
 | 1532:008F | Naga Pro | cable | 1F | 1 ms | 0, 01:02 | S, K, R | R | no |
@@ -131,13 +132,13 @@ Not certain:
 - 00E2, 00E3: **P** 2975 waits 31 ms; a reading in OpenRazer issue 2958, as copied by
   xzeldon/razer-battery-report 58f7c7f, waits 59.9 ms. The longer wait is used.
 - 00E7: **O** and **P** send the cable's report to interface 0; **R** gives the usage 01:03 and no interface.
+- 0083: **K** has 1F. **O** sends FF, and an owner's test in MacRazer passed with FF.
 - 00EA: the interface is from **P** 2959, the usage from a macOS capture in **S** that names no interface.
 
 Left out:
 
 | Id | Device | Why |
 |---|---|---|
-| 1532:0083 | Basilisk X HyperSpeed | Transaction id: **O** FF; **K** 1F |
 | 1532:00EB | Basilisk V4 HyperSpeed, cable | No source gives its usage, and its receiver is not on the mouse usage |
 | 1532:00EF, 00F0 | DeathAdder V4 Pro Carbon Fiber Edition | Not in **O**; no source saw it answer a transaction id |
 | 1532:0095 | Orochi V2, Bluetooth | Another protocol |
@@ -204,8 +205,8 @@ Bluetooth ids are not listed. Neither are keyboards without a battery, such as t
 
 ## Razer settings
 
-Mice only, on the USB ids above, transaction id 1F. All read 2026-12-23. The commands and two sources for each are in
-`SENT` in `crates/dc-protocol/src/input/razer/lists.rs`; what each model has is in `offers.rs` beside it. Nothing here was
+Mice and keyboards. All read 2026-12-23. The commands and two sources for each are in
+`SENT` in `crates/dc-protocol/src/input/razer/lists.rs`; what each model has is in `has.rs` beside it. Nothing here was
 tried on a device by us.
 
 Sources, besides **O**, **S** and **P** above:
@@ -220,7 +221,18 @@ Sources, besides **O**, **S** and **P** above:
 - **C** shreyk273/basilisk-v3-pro-ctl 84334754, `basiliskctl/razer.py`, `docs/protocol-notes.md`: a Basilisk V3 Pro 35K
   on its cable.
 
-O is counted as program code only. S, H and U took the layout of the report from O; what they saw on a mouse is their own.
+- **A** tactical-snacks/razbaswin f31b3d51, `docs/PROTOCOL.md`: a wired Basilisk V3. Every change was read back.
+- **M** SorcRR/MacRazer b41e6343, `Sources/MacRazer/RazerDevices.swift`: notes of tests by owners, with firmware and date. The
+  test (`DeviceTest.swift` L975-L1300) sets another resolution and polling rate, reads each back and puts the old one back; it
+  dims every light, turns it red, asks the owner what they saw, and puts everything back. It only reads the DPI stages.
+- **E** the same project, `RazerAccessories.swift`: the same for the lights of keyboards.
+- **I** immortalbob/razer-peripherals-protocol 5813fa91: captures of the maker's app, and own tests, with a DeathAdder V2 and a
+  Huntsman V2.
+- **B** infinityInfinite/secbird 9353e237, `crates/secbird-core/devices.json`: notes of owners' reports. The reports themselves are
+  on web pages that could not be opened, so only what this file says is used.
+- **R** CalcProgrammer1/OpenRGB a4d6ce27, as above.
+
+O is counted as program code only. S, H, U, A, M and I took the layout of the report from O; what they saw on a mouse is their own.
 
 ### Commands
 
@@ -230,6 +242,8 @@ O is counted as program code only. S, H and U took the layout of the report from
 | 04:85 | 04:05 | resolution now | profile, X, Y (2 bytes each, high first), 0, 0 | 100 to the model's highest | H, U, S |
 | 04:86 | 04:06 | DPI stages | profile, active number, count, then per stage: number, X, Y, 0, 0 | 1 to 5 stages | H, U, F |
 | 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
+| 00:C0 | 00:40 | polling rate, newer mice and keyboards | 0 and then 1, then 1, 2, 4, 8, 10, 20 or 40 for 8000, 4000, 2000, 1000, 500, 250, 125 Hz; the answer has it in the second byte | those seven | not on this one: I (Huntsman V2), M |
+| 00:8E | 00:0E | polling rate, Basilisk V4 HyperSpeed receiver | profile, then as 00:85 | those three | not on this one: S, M |
 | 07:83 | 07:03 | sleep time | seconds, 2 bytes, high first | 60 to 900, whole minutes | H |
 | 02:94 | 02:14 | scroll wheel | profile, 0 steps or 1 free | 0, 1 | U; H read it |
 | 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
@@ -244,7 +258,12 @@ O is counted as program code only. S, H and U took the layout of the report from
   because H says elsewhere that it uses S as a reference.
 - **Wheel acceleration** has no change on a V3 Pro that a source read back. S, G, Z and C use the same command on its sister
   models. A change here is shown only if the mouse says it.
-- **Lights** of the V3 Pro: 01 wheel, 04 logo, 0A strip (H saw each). Light 00 is never used: it cannot be read (H, S).
+- **00:40** is sent twice, with 0 and with 1 first, as O and M do; the maker's app sent only 1 to a Huntsman V2 (I). What the byte
+  means is not known. The rate of a Huntsman V2 is back at 1000 Hz after it was unplugged (I).
+- **Lights**: 01 wheel, 04 logo, 0A strip (H saw each on a V3 Pro), 05 the keys of a keyboard and the side keys of a Naga (S saw
+  them on a Naga V3 Pro). Light 00 is never used: it cannot be read (H, S). Side strips (10, 11) have no two names in
+  `LightZone`, so they are left out. A light is only offered on a model that has it: I warns of reports that light 05
+  makes a DeathAdder V2 drop off the bus.
 - **Effects** that can be chosen: off (0), static (1, one colour), breathing (2, one colour), spectrum (3). H saw static and
   spectrum, U breathing; off is in O and S. Wave and reactive are shown and not offered: the V3 Pro does not list wave
   itself (U, `devices/razer-basilisk-v3-pro.toml`), and reactive has only S. Two breathing colours and pictures sent by a
@@ -268,44 +287,159 @@ and keep its numbers. A table whose numbers have a hole, or whose active stage i
 
 ### Models
 
-"Change" and "read" list what is offered. The second source of each line is O, or P for 00E7, 00E8 (pull request 2904) and
-00EA (2959).
+"Profiles" is "several" when the model says which one it uses, "one" when it has only one, and "asked" when nobody wrote down
+what it answers. An "asked" model that says it does not know the question (status 5) has one profile. If it refuses
+(status 3) or says nothing, resolution, stages, wheel and lights are shown and cannot be changed.
 
-| Id | Model | Highest DPI | Change | Read only | Seen on it by |
-|---|---|---|---|---|---|
-| 1532:00AA, 00AB | Basilisk V3 Pro | 30000 | resolution, stages, polling, sleep, wheel, smart reel, acceleration, brightness and effect of wheel, logo, strip | none | H, S on 00AB; U |
-| 1532:00CC, 00CD | Basilisk V3 Pro 35K | 35000 | the same | none | Z, C on 00CC; Z says that 00CD speaks the same |
-| 1532:00B4 | Naga V2 HyperSpeed | 30000 | resolution, stages, polling, sleep | none | S, `captures/usb/2026-12-07-naga-v2-hyperspeed` |
-| 1532:00A8 | Naga V2 Pro, receiver | 30000 | resolution, polling, sleep, effect of the logo | stages, brightness of the logo | S, `2026-10-06-naga-v2-pro-wireless` |
-| 1532:00E8 | Naga V3 Pro, receiver | 50000 | resolution, polling, sleep, brightness and effect of wheel and logo | stages | S, `2026-10-17-naga-v3-pro` |
-| 1532:00E7 | Naga V3 Pro, cable | 50000 | resolution, polling, sleep, brightness of wheel and logo | stages, effects | S, `2026-10-18-naga-v3-pro-wired` |
-| 1532:00EA | Basilisk V4 HyperSpeed, receiver | 33000 | sleep | resolution, stages, brightness of the strip | S, `2026-11-08-basilisk-v4-hyperspeed` |
-| 1532:00B9 | Basilisk V3 X HyperSpeed | 18000 | polling, sleep | none | S, `docs/protocol/PARITY.md` L74-L81 |
-| 1532:00D3 | Basilisk Mobile, cable | 18000 | polling, sleep | none | S, `2026-11-23-basilisk-mobile` |
-| 1532:00D4 | Basilisk Mobile, receiver | 18000 | none | polling | the same |
+"Second source" is the one that names the same commands for this model: O, or an OpenRazer pull request (P), or R. Where O has
+another transaction id than the owner's test, the tested one is used. "Effect" is off, one colour, breathing and
+spectrum, as far as O offers them for the model; the owners' tests used one colour.
 
-Left out, by model:
+A setting that a device refuses to tell is never offered for change, and one it does not know is not listed.
 
-- **00B9**: resolution and stages: right after a change the mouse can still give the old table (S, `USB_PROTOCOL.md` L405).
-  Lights: its stored and its shown effect were seen to differ (S L589).
-- **00D3, 00D4**: resolution and stages: nobody asked it which profile it uses. Lights: S uses light 04 and saw 00 refused, O
-  uses 00.
-- **00B4**: it has one profile (S: 05:8A answers 1) and no lights. 05:84 is refused, so it is not asked.
-- **00A8**: scroll wheel: 02:94 is refused, and only S read the acceleration. Brightness: S wrote it to light 00 only.
-- **00E7, 00E8**: the side panel (light 05) has no name in `LightZone`. The scroll wheel cannot be read with 02:94 (S). Stages
-  were only written back unchanged.
-- **00EA**: polling uses 00:8E and 00:0E, which other sources describe differently. Brightness and effect are written to light
-  00 and read from 0A. Stages behind the count read as 0, and S does not write them without the full table.
-- **00A7** (Naga V2 Pro, cable): S has no log of a change over the cable.
-- **00D6, 00D7** (35K Phantom Green): in O; S says that nobody has tried it.
-- **Every other Razer mouse**: only O. SorcRR/MacRazer b41e6343, `README.md` L121-L154, lists more models as working, mostly from
-  reports without a name and without the bytes. That is not used as proof.
-- **Keyboards**: none. MacRazer has reports of the brightness of the DeathStalker V2 Pro Tenkeyless (0296, 0298), but on 0296 with
-  transaction id FF where O sends 9F, and nobody says which profile a keyboard uses. The keyboards with better proof
-  (BlackWidow V4 Pro 75% in U; Huntsman Mini and Tartarus Pro in S) have no battery entry in our table, so they are not found.
+| Id | Model | Transaction id | Highest DPI | Profiles | Change | Read only | Second source | Seen on it by |
+|---|---|---|---|---|---|---|---|---|
+| 1532:0064 | Basilisk | 1F | 16000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | O | S `USB_PROTOCOL.md` L974-L986; M L561-L570 |
+| 1532:0065 | Basilisk Essential | 1F | 6400 | asked | polling; brightness and effect: logo, wheel | none | O | M L1183-L1190 |
+| 1532:0083 | Basilisk X HyperSpeed, receiver | FF | 16000 | asked | DPI, polling | stages | O | M L476-L480 |
+| 1532:0085 | Basilisk V2 | 1F | 20000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | O | M L504-L508 |
+| 1532:0086 | Basilisk Ultimate, cable | 1F | 20000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | O | M L549-L560 |
+| 1532:0088 | Basilisk Ultimate, receiver | 1F | 20000 | asked | DPI, polling, brightness of the logo, brightness of the wheel | stages | O | M L509-L548 |
+| 1532:0099 | Basilisk V3 | 1F, stages FF | 26000 | several | DPI, stages, polling, wheel mode, acceleration, smart reel; brightness and effect: logo, wheel, strip (without breathing) | none | O | A, G, S; M L491-L496 |
+| 1532:00CB | Basilisk V3 35K | 1F | 35000 | several | DPI, stages, polling; brightness and effect: logo, wheel, strip (without breathing) | none | O | S `PARITY.md` L87-L104; M L497-L503 |
+| 1532:00AA | Basilisk V3 Pro, cable | 1F | 30000 | several | DPI, stages, polling, sleep, wheel mode, acceleration, smart reel; brightness and effect: logo, wheel, strip | none | O | H, S, U; M L1053-L1056 |
+| 1532:00AB | Basilisk V3 Pro, receiver | 1F | 30000 | several | DPI, stages, polling, sleep, wheel mode, acceleration, smart reel; brightness and effect: logo, wheel, strip | none | O | H, S; M L1049-L1052 |
+| 1532:00CC | Basilisk V3 Pro 35K, cable | 1F | 35000 | several | DPI, stages, polling, sleep, wheel mode, acceleration, smart reel; brightness and effect: logo, wheel, strip | none | O | Z, C; M L1008-L1025 |
+| 1532:00CD | Basilisk V3 Pro 35K, receiver | 1F | 35000 | several | DPI, stages, polling, sleep, wheel mode, acceleration, smart reel; brightness and effect: logo, wheel, strip | none | O | Z; M L1026-L1033 |
+| 1532:00D6 | Basilisk V3 Pro 35K Phantom Green Edition, cable | 1F | 35000 | several | DPI, polling | stages | O | M L1034-L1042 |
+| 1532:00D7 | Basilisk V3 Pro 35K Phantom Green Edition, receiver | 1F | 35000 | several | DPI, polling | stages | O | M L1043-L1048 |
+| 1532:00B9 | Basilisk V3 X HyperSpeed, receiver | 1F | 18000 | one | DPI, polling, sleep; brightness and effect: wheel | stages | O | S `PARITY.md` L74-L81; M L456-L464 |
+| 1532:00D3 | Basilisk Mobile, cable | 1F | 18000 | asked | stages, polling, sleep; brightness and effect: logo (off and one colour) | DPI | O | S `2026-11-23-basilisk-mobile` |
+| 1532:00D4 | Basilisk Mobile, receiver | 1F | 18000 | asked | DPI, polling; brightness and effect: logo (off and one colour) | stages | O | S, the same; M L465-L472 |
+| 1532:00E2 | Basilisk V4 Pro, cable | 1F | 35000 | several | DPI, polling to 8000 Hz; brightness and effect: logo, wheel (without breathing) | stages | P 2975 | M L827-L833 |
+| 1532:00E3 | Basilisk V4 Pro, receiver | 1F | 35000 | several | DPI, polling to 8000 Hz; brightness and effect: logo, wheel (without breathing) | stages | P 2975 | M L816-L826 |
+| 1532:00EA | Basilisk V4 HyperSpeed, receiver | 1F | 33000 | several | DPI, polling, sleep | stages, brightness of the strip | P 2959 | S `2026-11-08-basilisk-v4-hyperspeed`; M L797-L815 |
+| 1532:0043 | DeathAdder Chroma | 1F | 10000 | asked | DPI, polling | none | O | M L592-L598 |
+| 1532:004F | DeathAdder 2000 | 1F | 2000 | asked | DPI, polling | none | O | M L584-L591 |
+| 1532:005C | DeathAdder Elite | 1F | 16000 | asked | DPI, polling; brightness and effect: logo, wheel | none | O | M L1095-L1100 |
+| 1532:006E | DeathAdder Essential (2018) | FF | 6400 | asked | DPI, polling, brightness of the logo, brightness of the wheel | none | O | M L620-L631 |
+| 1532:0071 | DeathAdder Essential White Edition | FF | 6400 | asked | DPI, polling, brightness of the logo, brightness of the wheel | none | O | M L632-L636 |
+| 1532:0098 | DeathAdder Essential | 1F | 6400 | asked | DPI, polling, brightness of the logo | stages | O | M L613-L619 |
+| 1532:007C | DeathAdder V2 Pro, cable | 1F | 20000 | asked | DPI, polling; brightness and effect: logo | stages | O | M L851-L860 |
+| 1532:007D | DeathAdder V2 Pro, receiver | 1F | 20000 | asked | DPI, polling; brightness and effect: logo | none | O | M L846-L850 |
+| 1532:0084 | DeathAdder V2 | 1F | 20000 | asked | DPI, stages, polling; brightness and effect: logo, wheel | none | O | I `razer-deathadder-v2.md`; M L1101-L1105 |
+| 1532:008C | DeathAdder V2 Mini | 1F | 8500 | asked | DPI, polling; brightness and effect: logo | stages | O | M L948-L955 |
+| 1532:009C | DeathAdder V2 X HyperSpeed, receiver | 1F | 14000 | asked | DPI, polling | stages | O | M L1068-L1071 |
+| 1532:00B2 | DeathAdder V3 | 1F | 30000 | asked | DPI, polling to 8000 Hz | stages | O | M L1057-L1067 |
+| 1532:00B6 | DeathAdder V3 Pro, cable | 1F | 30000 | asked | DPI, polling | stages | O | M L963-L966 |
+| 1532:00B7 | DeathAdder V3 Pro, receiver | 1F | 30000 | asked | DPI, polling | stages | O | M L956-L962 |
+| 1532:00C3 | DeathAdder V3 Pro, receiver | 1F | 30000 | asked | DPI | stages | O | M L967-L969 |
+| 1532:00C4 | DeathAdder V3 HyperSpeed, cable | 1F | 26000 | asked | DPI, polling | stages | O | M L840-L845 |
+| 1532:00C5 | DeathAdder V3 HyperSpeed, receiver | 1F | 26000 | asked | DPI, polling | stages | O | M L834-L839 |
+| 1532:00BE | DeathAdder V4 Pro, cable | 1F | 45000 | asked | DPI | stages | O | M L1077-L1085 |
+| 1532:00BF | DeathAdder V4 Pro, receiver | 1F | 45000 | asked | DPI | stages | O | M L1086-L1090 |
+| 1532:0078 | Viper | 1F | 16000 | asked | DPI, polling; brightness and effect: logo | stages | O | M L930-L934 |
+| 1532:007A | Viper Ultimate, cable | FF, lights 3F | 20000 | asked | DPI, polling; brightness and effect: logo | none | O | M L655-L662 |
+| 1532:007B | Viper Ultimate, receiver | FF, lights 3F | 20000 | asked | DPI, polling, sleep, brightness of the logo | effect of the logo | O | M L642-L654 |
+| 1532:008A | Viper Mini | 1F | 8500 | asked | DPI, polling; brightness and effect: logo | none | O | M L935-L938 |
+| 1532:0091 | Viper 8KHz | 1F | 20000 | asked | DPI, polling to 8000 Hz; brightness and effect: logo | stages | O | M L974-L982 |
+| 1532:009E | Viper Mini SE, cable | 1F | 30000 | asked | DPI | none | O | M L939-L943 |
+| 1532:009F | Viper Mini SE, receiver | 1F | 30000 | asked | DPI | none | O | M L944-L947 |
+| 1532:00B8 | Viper V3 HyperSpeed, receiver | 1F | 26000 | asked | DPI, polling | stages | O | M L861-L866 |
+| 1532:00C1 | Viper V3 Pro, receiver | 1F | 35000 | asked | DPI | stages | O | M L1091-L1094 |
+| 1532:00DF | Viper V3 Pro SE, receiver | 1F | 35000 | asked | DPI, polling | stages | O | M L970-L973 |
+| 1532:00E5 | Viper V4 Pro, cable | 1F | 45000 | asked | DPI, polling to 8000 Hz | stages | O | M L867-L875 |
+| 1532:00E6 | Viper V4 Pro, receiver | 1F | 45000 | asked | DPI, polling to 8000 Hz | stages | O | M L876-L892 |
+| 1532:00A3 | Cobra | FF, lights 1F | 8500 | asked | DPI, polling; brightness and effect: logo | none | O | M L429-L435 |
+| 1532:00AF | Cobra Pro, cable | 1F | 30000 | several | DPI, polling; brightness and effect: logo, wheel (without breathing) | stages | O | M L436-L442 |
+| 1532:00B0 | Cobra Pro, receiver | 1F | 30000 | several | DPI, polling; brightness and effect: logo, wheel (without breathing) | stages | O | M L443-L452 |
+| 1532:00DA | Cobra HyperSpeed, cable | 1F | 26000 | asked | DPI, polling; brightness and effect: logo, strip (without breathing) | stages | O | M L266-L272 |
+| 1532:00DB | Cobra HyperSpeed, receiver | 1F | 26000 | asked | DPI, polling; brightness and effect: logo, strip (without breathing) | stages | O | M L259-L265 |
+| 1532:001F | Naga Epic, cable | 1F | 5600 | asked | polling | none | O | M L738-L749 |
+| 1532:0040 | Naga 2014 | 1F | 8200 | asked | DPI, polling | none | O | M L578-L583 |
+| 1532:0050 | Naga Hex V2 | 1F | 16000 | asked | DPI, polling | none | O | M L571-L577 |
+| 1532:0053 | Naga Chroma | 1F | 16000 | asked | DPI, polling | none | O | M L750-L755 |
+| 1532:0067 | Naga Trinity | 1F | 16000 | several | DPI, polling | none | O | M L709-L731 |
+| 1532:008D | Naga Left Handed Edition | 1F | 20000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | O | M L1191-L1195 |
+| 1532:008F | Naga Pro, cable | 1F | 20000 | several | DPI, polling; brightness and effect: logo, wheel, side keys | stages | O | M L697-L700 |
+| 1532:0090 | Naga Pro, receiver | 1F | 20000 | several | DPI, polling; brightness and effect: logo, wheel, side keys | stages | O | M L692-L696 |
+| 1532:00A7 | Naga V2 Pro, cable | 1F | 30000 | several | DPI, polling; brightness and effect: logo, side keys | stages | O | M L995-L999 |
+| 1532:00A8 | Naga V2 Pro, receiver | 1F | 30000 | several | DPI, polling, sleep; brightness and effect: logo, side keys | stages | O | S `2026-10-06-naga-v2-pro-wireless`; M L988-L994 |
+| 1532:00B4 | Naga V2 HyperSpeed, receiver | 1F | 30000 | one | DPI, stages, polling, sleep | none | O | S `2026-12-07-naga-v2-hyperspeed`; M L983-L987 |
+| 1532:00E7 | Naga V3 Pro, cable | 1F | 50000 | several | DPI, polling, sleep; brightness and effect: logo, wheel, side keys | stages | P 2904 | S `2026-10-18-naga-v3-pro-wired`; M L706-L708 |
+| 1532:00E8 | Naga V3 Pro, receiver | 1F | 50000 | several | DPI, polling, sleep; brightness and effect: logo, wheel, side keys | stages | P 2904 | S `2026-10-17-naga-v3-pro`; M L701-L705 |
+| 1532:0039 | Orochi 2013 | 1F | 6400 | asked | DPI, polling | none | O | M L637-L641 |
+| 1532:0094 | Orochi V2, receiver | 1F | 18000 | asked | DPI, polling | stages | O | M L486-L490 |
+| 1532:00E0 | Orochi V2 2026, receiver | 1F | 18000 | asked | DPI, polling | stages | O | M L481-L485 |
+| 1532:0034 | Taipan | 1F | 8200 | asked | DPI, polling | none | O | M L1000-L1007 |
+| 1532:0045 | Mamba Chroma, receiver | 1F | 16000 | asked | DPI, polling | none | O | M L1122-L1130 |
+| 1532:0046 | Mamba Tournament Edition | 1F | 16000 | asked | DPI | none | O | M L1131-L1137 |
+| 1532:006C | Mamba Elite | 1F | 16000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | O | M L1138-L1153 |
+| 1532:0072 | Mamba Wireless, receiver | 3F | 16000 | several | DPI, polling; brightness and effect: logo, wheel | none | O | M L1170-L1175 |
+| 1532:0073 | Mamba Wireless, cable | 1F | 16000 | several | DPI, polling; brightness and effect: logo, wheel | stages | O | M L1154-L1169 |
+| 1532:004C | Diamondback Chroma | 1F | 16000 | asked | DPI | none | O | M L599-L606 |
+| 1532:0060 | Lancehead Tournament Edition | 1F | 16000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | O | S `USB_PROTOCOL.md` L988-L1001; M L1196-L1211 |
+| 1532:0062 | Atheris, receiver | 1F | 7200 | asked | DPI, polling | none | O | M L453-L455 |
+| 1532:006B | Abyssus Essential | 1F | 7200 | asked | DPI, polling, brightness of the logo, brightness of the wheel | none | O | M L607-L612 |
+| 1532:0077 | Pro Click, receiver | 1F | 16000 | asked | DPI, polling | stages | O | M L923-L928 |
+| 1532:0080 | Pro Click, cable | 1F | 16000 | asked | DPI, polling | stages | O | M L929-L929 |
+| 1532:009A | Pro Click Mini, receiver | 1F | 12000 | asked | DPI, polling | stages | O | M L1072-L1076 |
+| 1532:00C7 | Pro Click V2 Vertical Edition, cable | 1F | 30000 | asked | DPI, polling, effect of the strip (without breathing) | stages | O | M L663-L681 |
+| 1532:00C8 | Pro Click V2 Vertical Edition, receiver | 1F | 30000 | asked | DPI, polling, effect of the strip (without breathing) | stages | O | M L682-L691 |
+| 1532:00D0 | Pro Click V2, cable | 1F | 30000 | asked | DPI, polling, effect of the strip (without breathing) | stages | O | M L918-L922 |
+| 1532:00D1 | Pro Click V2, receiver | 1F | 30000 | asked | DPI, polling, effect of the strip (without breathing) | stages | O | M L903-L917 |
+| 1532:022A | Cynosa Chroma | 3F |  | asked | brightness and effect: keys | none | O | E L74-L77 |
+| 1532:023F | Cynosa Lite | 3F |  | asked | brightness and effect: keys | none | O | E L79-L81 |
+| 1532:0257 | Huntsman Mini | 1F |  | asked | brightness and effect: keys | none | O | S `USB_PROTOCOL.md` L1003-L1018; E L81-L89 |
+| 1532:0244 | Tartarus Pro | 1F |  | asked | brightness and effect: keys | none | O | S `USB_PROTOCOL.md` L1020-L1035 |
+| 1532:028F | Ornata V3 | 1F |  | asked | brightness and effect: keys | none | O | E L97-L101 |
+| 1532:02A1 | Ornata V3 | 1F |  | asked | brightness and effect: keys | none | O | E L91-L96 |
+| 1532:02A2 | Ornata V3 X | 1F |  | asked | brightness and effect: keys | none | O | E L103-L105 |
+| 1532:02A3 | Ornata V3 Tenkeyless | 1F |  | asked | brightness and effect: keys | none | O | E L106-L110 |
+| 1532:0296 | DeathStalker V2 Pro Tenkeyless, receiver | FF |  | asked | brightness of the keys | none | O | E L119-L128 |
+| 1532:0298 | DeathStalker V2 Pro Tenkeyless, cable | 1F |  | asked | brightness of the keys | none | O | E L129-L136 |
+| 1532:02C9 | BlackWidow V4 Low-profile HyperSpeed, receiver | FF |  | asked | brightness and effect: keys | none | P 2700 | B L246 |
+| 1532:02D2 | BlackWidow V4 Low-profile Tenkeyless HyperSpeed, receiver | FF |  | asked |  | polling to 8000 Hz, brightness of the keys | O | B L250, only read |
+| 1532:02B3 | BlackWidow V4 Pro 75% | 1F |  | asked | effect of the keys | brightness of the keys | R | U |
+| 1532:026C | Huntsman V2 | 1F |  | asked | polling to 8000 Hz, effect of the keys | brightness of the keys | O | I `razer-huntsman-v2.md` |
 
-Not offered on any model: low battery threshold (the sources disagree on its values), polling above 1000 Hz (O only, and
-not for these models), sensitivity of the smart reel and strength of the acceleration (35K only), colours per light.
+### Without a battery
+
+Listed for their settings (`razer/wired.rs`). They are asked for one setting, to hear whether they are there.
+
+- Interface 0, usage 01:02, wait 1 ms: every mouse in the table that is not in the battery table above, but the next two. O sends
+  to interface 0; the usage is from R, and assumed for 0034, 0039, 0040, 004F and 00B2, which R does not list. I read the descriptors of 0084.
+- Interface 3, usage 0C:01 (O, R): 0099, 00CB, 026C, 02B3 (02B3: R, U).
+- Interface 2, usage 01:02 (R; O for 0244, 0257, 028F, 02A1, 02A3): the other keyboards. For 022A, 023F and 02A2 O sends to interface 1,
+  and E found the reports on the interface with the mouse usage, as R does.
+- 02B3 is wireless; no source read here asks its battery.
+
+### Left out
+
+- **Polling rate** of 009E, 009F, 00C3, 00C1, 00BE, 00BF: O uses 00:40; M changed it with 00:05. On a 00BE the two questions gave
+  different rates (M L1077-L1085), so which one is true is not known.
+- **Sleep time** of most wireless mice: only O.
+- **DPI stages**: M reads them and does not write them. Changing them needs a source that did: V3 family, 0084, 00B4, 00D3.
+- **00B9**: right after a change the mouse can still give the old stages (S, `USB_PROTOCOL.md` L405), so they are read only. Its
+  stored and its shown effect were seen to differ (S L589), so the shown one is read.
+- **00D3, 00D4**: at brightness 0 the light goes out and stays out (S), so 1 % is the lowest.
+- **007B, 0088**: the brightness works; one colour was not always seen (M).
+- **00D6, 00D7, 0067, 0043, 004C, 004F, 0040, 0050, 0053, 0046, 0045, 0034**: lights. M could not show that they change, or they need an
+  older command that no source tried.
+- **001F**: its resolution has an older command (04:01) that nobody tried. **0065**: it gives its resolution forward and back as 0.
+- **00E7, 00E8, 00A8**: scroll wheel: 02:94 is refused (S). **00CB**: scroll wheel: only O.
+- **00EA**: stages behind the count read as 0 (S). Its light is written as 00 and read as 0A.
+- **0296, 0298**: effect: E tried it on light 00, O uses 05.
+- **026C, 02B3**: the brightness was written to light 00 only (I), or not at all (U).
+- **0093, 0068** (Naga Classic, Mamba HyperFlux): M tested them; O does not have them, so the resolution has one source.
+- **0096** (Naga X), **00EB** (Basilisk V4 HyperSpeed, cable), **02CD** (Joro), **02CC** (BlackWidow V4 Low-profile HyperSpeed, cable): tested by
+  owners, but no source gives the usage of their interface.
+- **Docks** (00A4, 00F1, 00CF, 00B3): what answers is the mouse on them, and they do not say which one.
+- **Every other Razer mouse and keyboard**: only O or R. B names more as working (BlackWidow 2019, Cynosa V2, Huntsman V2 Tenkeyless,
+  Tartarus V2) without saying what was changed.
+
+Not offered on any model: low battery threshold (the sources disagree on its values), sensitivity of the smart reel and
+strength of the acceleration (35K only), colours per light, wave and reactive.
 
 Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile and macro storage, calibration. The numbers are from
 O (`razerchromacommon.c` L1669-L1705), G (`docs/cmd_basic-en.md`) and C (`docs/protocol-notes.md`, section 9).
@@ -462,3 +596,296 @@ do it by cable only. Every other model is read only. 1478 VGN A75 is left out be
 
 `rongyuan/seen.rs`: ids a real keyboard gave itself. `rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
 maker and name. An id that is not there gives the family name.
+
+## Logitech
+
+HID++ 2.0, read only: name, kind and battery. Code: `crates/dc-protocol/src/input/logitech/`. Sources, all read
+2026-12-23:
+
+- **S** pwr-Solaar/Solaar e7304c4c: `lib/logitech_receiver/base_usb.py`, `base.py`, `descriptors.py`, `hidpp20.py`,
+  and `docs/devices/` (output of real devices).
+- **K** torvalds/linux 204d9a62: `drivers/hid/hid-logitech-hidpp.c`, `hid-logitech-dj.c`, `hid-ids.h`,
+  `hid-core.c`.
+- **R** libratbag/libratbag f77322f9: `src/hidpp20.c`, `data/devices/`. It shares an author with K's HID++ code.
+- **B** SuchAFuriousDeath/bolt-uhid 7d836c6f: README run on a real Bolt receiver with an MX Keys S.
+
+Nothing was tried on a device by us. No report descriptor was read.
+
+### Receivers
+
+USB interface 2 (S `base_usb.py`), collection FF00:0001, output reports 0x10 (6 bytes) and 0x11 (19 bytes). If an
+interface has no such collection or reports, the receiver is not found and nothing is sent.
+
+| Id | Receiver | Ids from | The kernel runs it |
+|---|---|---|---|
+| 046D:C52B, C532 | Unifying | S, K | yes |
+| 046D:C539, C53A, C53F, C541, C545, C547, C54D | Lightspeed | S, K | yes |
+| 046D:C548 | Bolt | S, K | no |
+
+Slots 1 to 6 are asked, each with one ping. A receiver answers for an empty slot (error 08: not listed) and for a
+device that sleeps or is off (09, 04: shown as off, asked nothing more). The split between 08 and 09 is from S
+only (`base.py`). A device keeps its name while it sleeps; one that never answered has the receiver's name.
+
+### Cabled devices
+
+Id in K's `hidpp_devices` list; interface 2 from S (`descriptors.py`, `base.py` L170-L173). Collection FF00:0001 is
+assumed. No source used here saw these USB ids on a real device.
+
+046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
+Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
+
+### Linux: what the kernel does is left to it
+
+The kernel's `hid-logitech-hidpp` already gives the batteries of most of these, and the app lists the system's
+entries. So a Logitech interface is neither opened nor listed when (`dc_transport::input`):
+
+- the driver `logitech-djreceiver` runs it. That driver has the receiver send what is typed as input reports on
+  the same interface (K `hid-logitech-dj.c`, `logi_dj_raw_event`), and they reach `hidraw` (K `hid-core.c`). So
+  the node must not be read, and the udev rule gives no access to it; or
+- a cabled device already has a `power_supply` entry.
+
+We then ask only Bolt receivers, receivers and cabled devices without that driver, and nothing twice. It is
+decided from `sysfs` at run time, not from a kernel version. Because such a device is never asked, our entry and a
+system entry of the same name are never merged: it can be the same model over Bluetooth.
+
+One gap: a device that the kernel's driver lists but reads no battery from is not asked by us either.
+
+### Commands
+
+Software id 0x0C. An answer is taken only when report length, device index, feature index, function and software
+id match, and for a ping the mark byte. The index of a feature is looked up first (root function 0).
+
+| Command | What | Real device | Second source |
+|---|---|---|---|
+| root f1 | ping, protocol version | S dump MX Keys S | K |
+| root f0 | index of 0005, 1000 or 1004 | S dump MX Keys S | K |
+| 0005 f0, f1 | name | S dump MX Keys S | K |
+| 0005 f2 | kind | S dump MX Keys S | B |
+| 1000 f0 | level, status | S dump MX Master 3 | K |
+| 1004 f0 | whether it has a percentage | B | K |
+| 1004 f1 | percentage, charging | S dump MX Keys S | K |
+
+The dumps are decoded output, not captured bytes: they show that the device has the feature and answers it.
+
+A level of 0 or above 100 is not known, never shown as 0%. 1000 is tried before 1004, as K does. 1004 charging
+values 2 and 4 say nothing (the sources disagree). A device with levels only shows no level.
+
+**Limit of the guard.** A report carries a feature's index, not its id. The guard therefore checks the shape: only
+functions 0 to 2 with the parameters above, an index of at most 0x3F (so no receiver register command can be
+built), and at the root only the three listed features. That an index belongs to a listed feature is up to the
+conversation, which uses only what the device answered to the lookup.
+
+### Left out
+
+| What | Why |
+|---|---|
+| 046D:C53D, C543 | One source each (S; K) |
+| Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
+| 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface |
+| Cabled devices not in K's list | One source for the id, or no battery |
+| Bluetooth devices | Another path; the system lists their batteries |
+| HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
+| 0x1001, 0x1F20 (voltage) | No percentage from the device |
+| Every setting, register write and pairing | Read only; on `NEVER_SENT` |
+
+## SteelSeries
+
+Vendor `1038`. Wireless mice by their own receiver: battery only, no setting is read or changed. Read 2026-12-23; nothing was tried on hardware by
+us. Research: `docs/research/input/steelseries.md`.
+
+Short names: R = flozz/rivalcfg `189ff05f` (WTFPL). G = gort818/aerox3-wireless `aa1020d4` (own captures, no
+licence). M = WilliamWinterDev/mouseforge `049f45a0` (MIT). H = HeyOkay/HaloBattery `ee15d11b` (GPL-3.0). C =
+galdorork/ratcommander-linux `28793474` (GPL-3.0).
+
+### Receivers
+
+| USB id | Model | Interface | Sources |
+| --- | --- | --- | --- |
+| 1838 | Aerox 3 Wireless | 3, usage FFC0:0001 | R (`devices/aerox3_wireless_wireless.py` 21-34), G (`aerox3-wireless.txt` 123-128, 151; real) |
+| 1858 | Aerox 9 Wireless | 3, usage FFC0:0001 | R (`devices/aerox9_wireless_wireless.py` 23-32), M (`docs/PROTOCOL.md` 13, 45: captures of the maker's app; real), H (`docs/protocols.md` 1535) and C (`docs/HARDWARE-RESULTS.md` 52-54) read a level on the mouse |
+
+### Command
+
+Output report 0, 64 bytes: `D2`, zeros. The answer is an input report of 64 bytes.
+
+| Answer | Meaning |
+| --- | --- |
+| `D2 v` | `v` without bit 7 is a step: 1 to 21 is `(v - 1) * 5` percent. 0: no answer. Above 21: no level |
+| `40 FF ..` | the mouse is asleep, off or out of reach. It can come just before the answer |
+| other | another program's traffic: not taken |
+
+A silent question is asked again, three times in all. Bit 7 is "charging" by R. It was not seen through these two
+receivers, so no charging state is reported.
+
+### Never sent
+
+Restore defaults (`91`, `D1`: they look like reads, and are said to wipe the settings and write the memory),
+save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), receiver restart (`41`), firmware version
+(`90`, `D0`). The guard lets through only the one `D2` report.
+
+### Not supported
+
+- **Other ids** (the cables, Aerox 5, the CS2 and WoW editions, Prime, Aerox 3 Gen 2, Rival 3 Wireless Gen 2,
+  Rival 650): one origin. Every other project found that reads them took the command from R; some ran it on a real
+  mouse, which does not add a source.
+- **Rival 3 Wireless (1830):** the only second source says it took its commands from the maker's device description.
+- **Keyboards:** one origin.
+- **Settings and lights:** no setting of these mice can be asked for by two independent sources, so no value is
+  shown and nothing is changed. What a write without confirmation would allow is in
+  `docs/research/input/steelseries.md`.
+
+## Corsair
+
+Vendor `1B1C`. Wireless mice and keyboards by a receiver that speaks "Bragi": battery and settings, read only. Read 2026-12-23; nothing
+was tried on hardware by us. Research: `docs/research/input/corsair.md`.
+
+Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). H =
+HeyOkay/HaloBattery `ee15d11b` (GPL-3.0, user reports from real devices). W = itayavra/batterywatch `6defd151`
+(GPL-3.0, captured replies; built on K and O). P = OpenMouse-Project/mouse-protocol `da38edb5` (AGPL-3.0, own
+captures).
+
+### Receivers
+
+All on interface 1, usage FF42:0001, reports of 64 bytes without a number.
+
+| USB id | Sold with | Sources |
+| --- | --- | --- |
+| 1B7F | Dark Core RGB Pro SE | K (`src/daemon/usb.h` 171-172), O (`src/devices/devices.go` 913), H (`docs/protocols.md` 610; real) |
+| 1BA6 | M65 RGB Ultra Wireless and others | K (`usb.h` 188), O (`devices.go` 914), H (`protocols.md` 622; real) |
+| 1B62 | K57 RGB Wireless | K (`usb.h` 51), W (`contents/bin/tests/test_read_hid_devices.py` 360-383; real). O knows the keyboard behind a receiver (`src/devices/slipstream/slipstream.go`, case 7022) |
+
+A receiver can be paired with another device, so it is listed as "Corsair wireless device" and the device's own
+product id names it.
+
+### Commands
+
+`TT 02 PP`, zeros. `TT` 08 is the receiver, 09 the device in its first place. The answer is `SS 02 ST v0 v1`: who
+answers, a status (0 is a value) and the value, low byte first. It does not name the property.
+
+| Sent | Reads | Sources |
+| --- | --- | --- |
+| `09 02 12` | the device's product id | K (`bragi_proto.h` 42), P (`captures/corsair-ironclaw-rgb-wireless/README.md` 24-30; real) |
+| `09 02 0F` | level, tenths of a percent | K (`bragi_proto.h` 43), O (`slipstream.go` 1198-1207), H (610; real) |
+| `08 02 36` | the places in use, one bit each; asked only when the device is silent | K (`bragi_proto.h` 57, `device_bragi.c` 269-275), W (374-383; real) |
+
+The level is taken when two readings are within 1 percent, at most three readings. Under 1 percent and above 100 is
+no level. No charging state: it was not seen through 1B7F, and these receivers were not seen to say "charging".
+
+### Settings, all read only
+
+Asked as `09 02 PP`, each until two answers agree, at most three times. A status other than 0 means the device
+does not have it, and it is not shown. M = `captures/corsair-scimitar-elite-wireless-se/sweeps.txt` of P; I =
+`captures/corsair-ironclaw-rgb-wireless/README.md` of P.
+
+| `PP` | Setting | Values | Sources |
+| --- | --- | --- | --- |
+| `01` | report rate | codes 1 to 6 are 125 to 4000 Hz; 7 is refused, the sources disagree | K (`bragi_proto.h` 17), O (`slipstreamV2.go` 133-139), M 27 (real) |
+| `02` | brightness | 0 to 1000, shown in percent | K (`bragi_proto.h` 18, `led_bragi.c` 108-111), O (`k65plusWU.go` 134), M 30 (real) |
+| `21`, `22` | resolution | DPI, 100 to 36000 believed | K (`bragi_proto.h` 27-28), O (`m65rgbultraWU.go` 165-168), I 13-30 (real) |
+
+**Why nothing is changed:** every write a source shows is made in software mode, in which the device no longer
+behaves as set on board and its buttons can stop working. On the one mouse where it was tried, hardware mode
+refused a write with status 3 (I 29-30). The mode is never switched.
+
+Not read: DPI stages and light effects are stored in the device's memory, which is opened only in software mode.
+The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have no setting here to show them.
+
+### Product ids
+
+| Id | Name | Sources |
+| --- | --- | --- |
+| 1B4C | Ironclaw RGB Wireless | K (`usb.h`), O (`devices.go`) |
+| 1B5E | Harpoon RGB Wireless | K, O |
+| 1B6E | K57 RGB Wireless | K, O |
+| 1B7E | Dark Core RGB Pro SE | K, O |
+| 1B80 | Dark Core RGB Pro | K, O |
+| 1BB5 | M65 RGB Ultra Wireless | O, H (622; real) |
+| 2B22 | Scimitar Elite Wireless SE | O, P (`captures/corsair-scimitar-elite-wireless-se`; real) |
+
+### Never sent
+
+Mode switch (`01 03`), any other set (`01 ..`), opening, writing and closing the device's memory (`0D`, `06`, `07`,
+`05`: profiles, lights, pairing keys). No firmware update command is known. The guard lets through only the
+reads above.
+
+### Not supported
+
+- **Sabre v2 Pro (2B2A).** Two sources agree on its level. Its interface 1 also carries media and system keys
+  (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
+- **Places 2 to 7** of a receiver: no record of a real device in one on these three.
+- **Cables.** Ironclaw RGB Wireless (1B4C) is reported to say 100 percent whatever its charge (H 633). The other
+  cables have one origin or no record from a real device.
+- **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
+  from a real device.
+- **Older "NXP" mice:** the sources disagree on the level.
+
+## VIA (QMK keyboards)
+
+Read only. Research, with every source and commit: `docs/research/input/via.md`. **Q** qmk/qmk_firmware 8994cbeb,
+**Y** bskaplou/vitaly e851da22, **B** Sora-bluesky/kbd-signal 09a3e26f, **V** vial-kb/vial-gui aef8222a. Nothing here
+was tried on a keyboard by us, and no capture exists: the test data is synthetic.
+
+### How sure the commands are
+
+Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
+**B** show. But **Y** and **B** were written from that definition. So these are two sources, one of them real, and not two
+*independent* ones. That is weaker than the other families here. It is used for questions only, never for a change.
+
+| Command | What | Seen on a real keyboard |
+|---|---|---|
+| 01 | protocol version | B: Keychron K8 Pro (9), Q1 HE 8K (13); Y: K6 Pro (12) |
+| 11 | layer count | Y: K6 Pro |
+| 02 02 | layout options | Y: Corne v4, with Vial firmware |
+| 08 03 01 to 04 | RGB matrix: brightness, effect, speed, colour; version 11 and up | B: Q1 HE 8K |
+| 08 80 to 83 | the same of the one light it has; up to version 10 | B: K8 Pro |
+
+### How a keyboard is recognised
+
+Any USB id can speak VIA, so there is no table of ids. A family can also be recognised by a report descriptor:
+`dc_protocol::input::recognise` gives one entry (`via::MODEL`) that stands for all of them, and the USB ids and the name
+come from the keyboard found (`Interface::ids`, `Interface::name`).
+
+1. The USB id is not in a table above. A listed device is only what its table says.
+2. One interface has the collection FF60:61 and nothing else, with one output report of 32 bytes and no number.
+3. The answer to command 01 is right: a version from 9 to 13, and zeros after it.
+
+Until step 3 nothing else is sent, because other firmware uses the same collection and may use any number for
+something else. A keyboard that answers wrongly or not at all is asked again only when it is plugged in again, when the
+user refreshes, or after a day. It is then a keyboard that can't be controlled yet.
+
+### What is not shown as a value
+
+- Firmware may send a question back unchanged. So a layer count of 0 is "not reported", and there is a light only if
+  one of its four values is not 0. A keyboard whose four values are all 0 shows no light.
+- Layout options of 0 are shown as 0: the firmware marks a command it does not know with FF.
+- The number of an effect means something else in each firmware. Only 0 (off) has a name; the others are
+  `LightEffect::Unknown`.
+- Backlight, underglow from version 11 on, and LED matrix are not asked: no real keyboard was seen to answer.
+- VIA has no battery reading. Such a keyboard is not in the list of batteries.
+
+### Access on Linux
+
+No rule for these keyboards comes with Device Center. A rule in `60-device-center-input.rules` needs USB ids, and a
+udev rule alone cannot look at the usage page. The options:
+
+| Option | Why (not) |
+|---|---|
+| Open every `hidraw` node | No. Every program could then read what is typed, and talk to security keys. |
+| Open the nodes of known keyboards by a list of ids | No. Ids are reused by hobby boards, and the list is another project's (GPL-3.0). |
+| A helper that udev runs, which reads the descriptor and opens only FF60:61 | Exact, but a program that runs as root for every HID device. And see below. |
+| A rule that the user writes for one keyboard | Exact, and the user decides. |
+| No access | **Chosen.** |
+
+Even exact access has a price: through this interface every program of the user can change what the keys do, and on some
+firmware read which keys are held down (02 03). That must be the user's decision. The app says so
+(`VIA_NO_ACCESS`), and a keyboard that is already open to the user, as some VIA guides advise, just works.
+
+For one keyboard, as `/etc/udev/rules.d/61-my-keyboard.rules`. `lsusb` shows the ids (here FEED:0001); the interface
+number is often 01, and must not be the one of the keys, which is usually 00:
+
+```text
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="01", ENV{MY_KEYBOARD_INTERFACE}="01"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{MY_KEYBOARD_INTERFACE}=="01", ATTRS{idVendor}=="feed", ATTRS{idProduct}=="0001", TAG+="uaccess"
+```
+
+Then run `sudo udevadm control --reload` and plug the keyboard in again. This rule was not tried on a real system.

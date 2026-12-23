@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::input::Model;
 use dc_protocol::input::settings::{self, Dialog, Settings};
+use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
 use super::{
-    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Offer,
-    Shared, Worker, exchange,
+    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect,
+    NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
 };
 use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
@@ -23,12 +23,6 @@ use crate::{ApiError, WriteOutcome};
 /// How long what a device said of its settings may be used for a change. Its own buttons change them too.
 pub(super) const FRESH: Duration = Duration::from_secs(10);
 
-/// What to do when the system does not let this user open a device to read or change its settings.
-pub const NO_ACCESS_SETTINGS: &str = "Linux does not let Device Center open this device. Unplug it \
-                                      or its receiver and plug it in again. If that does not help, \
-                                      install the rule file that comes with Device Center, \
-                                      60-device-center-input.rules. The Flatpak version cannot do \
-                                      this";
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
 pub(super) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
@@ -133,6 +127,10 @@ fn alters_others(field: InputField) -> bool {
         | InputField::Brightness(_) => true,
         InputField::PollingRate
         | InputField::SleepAfter
+        | InputField::Sleep(_)
+        | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::Debounce
         | InputField::WheelAcceleration => false,
     }
@@ -144,12 +142,15 @@ fn name_of(field: InputField) -> Text {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
         InputField::PollingRate => "polling rate",
-        InputField::SleepAfter => "sleep time",
+        InputField::SleepAfter | InputField::Sleep(_) => "sleep time",
         InputField::Debounce => "debounce time",
         InputField::Wheel => "wheel mode",
         InputField::WheelAcceleration => "wheel acceleration",
         InputField::SmartReel => "smart reel",
         InputField::Profile => "profile",
+        InputField::ArrowSwap => "arrow swap",
+        InputField::Layers => "number of layers",
+        InputField::LayoutOptions => "layout options",
         InputField::Light(_) => "light",
         InputField::Brightness(_) => "brightness",
     }
@@ -195,6 +196,10 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::DpiStages(_)
         | InputSetting::PollingRate(_)
         | InputSetting::SleepAfter(_)
+        | InputSetting::Sleep(..)
+        | InputSetting::ArrowSwap(_)
+        | InputSetting::Layers(_)
+        | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
@@ -372,7 +377,7 @@ impl Desk<'_> {
             self.shared.publish(known);
         }
         let (slot, snapshot) = known.find(id).ok_or(ApiError::DeviceUnknown)?;
-        match away(&snapshot.state) {
+        match away(&snapshot.state, known.interface.model) {
             None => Ok(slot),
             Some(error) => Err(error),
         }
@@ -477,7 +482,9 @@ impl Desk<'_> {
                 known.read.clear();
                 known.next = Instant::now().checked_add(wait);
                 let state = known.snapshots.get(&slot).map(|s| &s.state);
-                state.and_then(away).unwrap_or(ApiError::NotConnected)
+                state
+                    .and_then(|s| away(s, known.interface.model))
+                    .unwrap_or(ApiError::NotConnected)
             }
         }
     }
@@ -632,7 +639,7 @@ fn not_requested(reading: &mut Reading<WriteState<InputSetting>>) {
 }
 
 /// Why a device in this state cannot be asked for its settings; `None` when it can.
-fn away(state: &InputState) -> Option<ApiError> {
+fn away(state: &InputState, model: &Model) -> Option<ApiError> {
     match state {
         InputState::On => None,
         InputState::Off | InputState::Unplugged | InputState::NotReadYet => {
@@ -640,7 +647,12 @@ fn away(state: &InputState) -> Option<ApiError> {
         }
         InputState::NoAnswer => Some(ApiError::Refused { reason: NO_ANSWER }),
         InputState::NoAccess => Some(ApiError::Refused {
-            reason: NO_ACCESS_SETTINGS,
+            // What opens the others does not open this one.
+            reason: if model.family == Family::Via {
+                VIA_NO_ACCESS
+            } else {
+                NO_ACCESS_SETTINGS
+            },
         }),
         InputState::Failed(_) => Some(ApiError::Refused { reason: FAILED }),
     }

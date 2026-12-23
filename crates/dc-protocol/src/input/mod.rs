@@ -7,13 +7,20 @@
 //!
 //! Which models, and from which sources: `docs/input-id-audit.md`.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
+use crate::headsets::descriptor::Descriptor;
+
+pub mod corsair;
 pub mod guard;
 pub mod keys;
+pub mod logitech;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
+pub mod steelseries;
+pub mod via;
 
 pub use guard::Frame;
 
@@ -24,6 +31,8 @@ pub enum Kind {
     Mouse,
     /// A keyboard.
     Keyboard,
+    /// Something else, or not known: a receiver that may carry either, a presenter.
+    Other,
 }
 
 /// How a device is talked to.
@@ -33,6 +42,14 @@ pub enum Family {
     Razer,
     /// Keyboards and mice on `RongYuan` hardware: `MonsGeek`, Akko and others ([`rongyuan`]).
     RongYuan,
+    /// Logitech's HID++ 2.0 ([`logitech`]).
+    Logitech,
+    /// `SteelSeries` wireless mice ([`steelseries`]).
+    SteelSeries,
+    /// Corsair's Bragi protocol ([`corsair`]).
+    Corsair,
+    /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
+    Via,
 }
 
 /// How it is plugged in.
@@ -122,7 +139,7 @@ pub struct Found {
     /// What kind of device it is.
     pub kind: Kind,
     /// Its own name, when it said which model it is.
-    pub name: Option<&'static str>,
+    pub name: Option<Cow<'static, str>>,
     /// Whether it is there.
     pub presence: Presence,
     /// Its battery in percent; `None` when it reported none. Never 0 for "not known" (rule A1).
@@ -141,6 +158,12 @@ pub trait Conversation: Send {
 
     /// What was learned.
     fn found(&self) -> Vec<Found>;
+
+    /// The slots that gave no answer or were not asked, and are not in [`Self::found`]: whether a device is
+    /// there is not known.
+    fn unheard(&self) -> Vec<u8> {
+        Vec::new()
+    }
 }
 
 /// Every device and receiver that is known.
@@ -148,7 +171,11 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
     razer::mice::MODELS
         .iter()
         .chain(razer::keyboards::MODELS)
+        .chain(razer::wired::MODELS)
         .chain(rongyuan::MODELS)
+        .chain(logitech::MODELS)
+        .chain(steelseries::MODELS)
+        .chain(corsair::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -162,8 +189,29 @@ pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
 pub fn no_battery(model: &Model) -> Option<&'static str> {
     match (model.family, model.plug) {
         (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
-        (Family::RongYuan, Plug::Receiver) | (Family::Razer, _) => None,
+        (Family::RongYuan, Plug::Receiver)
+        | (
+            Family::Razer | Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via,
+            _,
+        ) => None,
     }
+}
+
+/// Whether `model` has a battery. One without is only asked whether it is there; it is listed for its settings.
+#[must_use]
+pub fn has_battery(model: &Model) -> bool {
+    match model.family {
+        Family::Razer => razer::has_battery(model),
+        Family::Via => false,
+        Family::RongYuan | Family::Logitech | Family::SteelSeries | Family::Corsair => true,
+    }
+}
+
+/// What a device whose USB ids [`find`] does not know may be, by the report descriptor of one of its interfaces.
+/// Only its answers show that it is: until a [`Found`] says [`Presence::On`], it is a device like any other.
+#[must_use]
+pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
+    via::recognise(descriptor).then_some(&via::MODEL)
 }
 
 /// Starts asking `model` for its battery.
@@ -172,6 +220,10 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Razer => Box::new(razer::Battery::new(model)),
         Family::RongYuan => Box::new(rongyuan::Battery::new(model)),
+        Family::Logitech => Box::new(logitech::Battery::new(model)),
+        Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
+        Family::Corsair => Box::new(corsair::Battery::new(model)),
+        Family::Via => Box::new(via::Battery::new()),
     }
 }
 

@@ -4,7 +4,7 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, Light, LightEffect, LightZone,
-    WheelMode, field_word, zone_word,
+    SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -38,6 +38,19 @@ pub(crate) enum InputChange {
         /// `never`, seconds, or minutes with an m: 300 or 5m.
         #[arg(value_parser = seconds)]
         time: u16,
+    },
+    /// One of the sleep timers of a keyboard that sleeps in steps.
+    Sleep {
+        /// Which one: when its lights go off or when it sleeps, by its receiver or by Bluetooth.
+        timer: TimerArg,
+        /// As for `sleep-after`.
+        #[arg(value_parser = seconds)]
+        time: u16,
+    },
+    /// Whether W, A, S, D and the arrow keys have changed places.
+    ArrowSwap {
+        /// On or off.
+        state: Switch,
     },
     /// How long a key must be quiet before it counts again, in milliseconds.
     Debounce {
@@ -95,6 +108,30 @@ pub(crate) enum Switch {
     On,
     /// Off.
     Off,
+}
+
+/// A sleep timer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum TimerArg {
+    /// The lights go off, by its receiver.
+    LightsReceiver,
+    /// The lights go off, by Bluetooth.
+    LightsBluetooth,
+    /// It sleeps, by its receiver.
+    DeepReceiver,
+    /// It sleeps, by Bluetooth.
+    DeepBluetooth,
+}
+
+impl TimerArg {
+    const fn timer(self) -> SleepTimer {
+        match self {
+            Self::LightsReceiver => SleepTimer::LightsReceiver,
+            Self::LightsBluetooth => SleepTimer::LightsBluetooth,
+            Self::DeepReceiver => SleepTimer::DeepReceiver,
+            Self::DeepBluetooth => SleepTimer::DeepBluetooth,
+        }
+    }
 }
 
 /// How the wheel turns.
@@ -221,6 +258,10 @@ fn zone(
         | InputField::DpiStages
         | InputField::PollingRate
         | InputField::SleepAfter
+        | InputField::Sleep(_)
+        | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::Debounce
         | InputField::Wheel
         | InputField::WheelAcceleration
@@ -251,6 +292,8 @@ impl InputChange {
             }),
             Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
             Self::SleepAfter { time } => InputSetting::SleepAfter(*time),
+            Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
+            Self::ArrowSwap { state } => InputSetting::ArrowSwap(*state == Switch::On),
             Self::Debounce { ms } => InputSetting::Debounce(*ms),
             Self::Wheel { mode } => InputSetting::Wheel(match mode {
                 WheelArg::Steps => WheelMode::Steps,
@@ -322,7 +365,7 @@ fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light,
 mod tests {
     use std::collections::BTreeMap;
 
-    use dc_api::input_devices::{Limits, Offer, effect_word, wheel_word};
+    use dc_api::input_devices::{Limits, Offer, effect_word, timer_word, wheel_word};
     use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
     use super::*;
@@ -353,6 +396,9 @@ mod tests {
         let word = |v: Option<clap::builder::PossibleValue>| v.unwrap().get_name().to_owned();
         for e in EffectArg::value_variants() {
             assert_eq!(word(e.to_possible_value()), effect_word(e.effect()));
+        }
+        for t in TimerArg::value_variants() {
+            assert_eq!(word(t.to_possible_value()), timer_word(t.timer()));
         }
         for z in ZoneArg::value_variants() {
             assert_eq!(word(z.to_possible_value()), zone_word(z.zone()));

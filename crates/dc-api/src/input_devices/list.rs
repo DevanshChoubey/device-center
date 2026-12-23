@@ -13,11 +13,17 @@ use crate::peripherals::{Kind, Peripheral, Source};
 ///
 /// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
 ///
+/// A Logitech entry is never paired: the kernel's Logitech devices are not asked at all, so a system entry of
+/// the same name is another device, or another way to it such as Bluetooth.
+///
 /// Of a pair, ours is listed. The system's is listed instead when ours has no current level, the system has
 /// one, and ours does not say that the device is off: a level the system kept from before is then not shown.
 #[must_use]
 pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peripheral> {
-    let inputs = once_each(inputs);
+    // One without a battery has no place in a list of batteries.
+    let with_battery = |i: &&InputSnapshot| !i.peripheral.batteries.is_empty();
+    let inputs: Vec<InputSnapshot> = inputs.iter().filter(with_battery).cloned().collect();
+    let inputs = once_each(&inputs);
     let mut ours = Vec::new();
     for input in &inputs {
         match only_twin(&inputs, input, &others) {
@@ -41,7 +47,9 @@ pub fn for_alerts(inputs: &[InputSnapshot], mut shown: Vec<Peripheral>) -> Vec<P
     let hidden: Vec<Peripheral> = inputs
         .iter()
         .map(|i| &i.peripheral)
-        .filter(|p| !p.has_current_value() && shown.iter().all(|s| s.id != p.id))
+        .filter(|p| {
+            !p.batteries.is_empty() && !p.has_current_value() && shown.iter().all(|s| s.id != p.id)
+        })
         .cloned()
         .collect();
     shown.extend(hidden);
@@ -60,9 +68,10 @@ pub fn for_alerts(inputs: &[InputSnapshot], mut shown: Vec<Peripheral>) -> Vec<P
     shown
 }
 
-/// Without those that another entry says more of ([`other_way`]). An entry stands for one other at most: a
-/// second mouse of the same model is not hidden.
-fn once_each(inputs: &[InputSnapshot]) -> Vec<InputSnapshot> {
+/// The devices once each: without those that are the same model by its other way, cable or receiver, when that one
+/// says more. An entry stands for one other at most: a second mouse of the same model is not hidden.
+#[must_use]
+pub fn once_each(inputs: &[InputSnapshot]) -> Vec<InputSnapshot> {
     let mut stands: Vec<DeviceId> = Vec::new();
     let mut shown = Vec::new();
     for input in inputs {
@@ -94,6 +103,9 @@ fn only_twin(
     input: &InputSnapshot,
     others: &[Peripheral],
 ) -> Option<usize> {
+    if input.only_ours {
+        return None;
+    }
     let ours = &input.peripheral;
     let plugged = |i: &InputSnapshot| i.state != InputState::Unplugged;
     // One that was unplugged claims nothing while another of its name is there.

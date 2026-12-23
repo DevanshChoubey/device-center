@@ -5,16 +5,19 @@
 //! for its feature reports, or for the input reports of a collection of the maker's own: what is typed or moved is
 //! never read.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, Frame, Model, find};
+use dc_protocol::input::{Channel, Family, Frame, find, recognise};
 use rustix::fs::OFlags;
 
+use super::listed::{answer_with_number, has_the_report, takes};
+use super::listing::{hid_name, uevent};
 use super::{HidError, InputBus, InputLink, Interface};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
@@ -44,41 +47,49 @@ impl HidrawInput {
     fn inspect(&self, node: &str) -> Option<Interface> {
         let class = self.sys.join("class/hidraw").join(node);
         let hid = fs::canonicalize(class.join("device")).ok()?;
-        let (vendor, product) = usb_ids(&fs::read_to_string(hid.join("uevent")).ok()?)?;
-        let model = find(vendor, product)?;
+        let uevent = uevent(&hid)?;
+        let (vendor, product) = usb_ids(&uevent)?;
         let interface = hid.parent()?;
         let number = u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()?;
-        if number != model.interface
-            || !has_the_report(model, &fs::read(hid.join("report_descriptor")).ok()?)
-        {
+        let descriptor = descriptor::parse(&fs::read(hid.join("report_descriptor")).ok()?)?;
+        // A listed device is only what the list says, whatever its descriptor looks like.
+        let (model, name) = match find(vendor, product) {
+            Some(model) if number == model.interface => (model, None),
+            Some(_) => return None,
+            None => (recognise(&descriptor)?, hid_name(&uevent)),
+        };
+        if model.family == Family::Logitech && left_to_the_kernel(&hid, interface.parent()?) {
+            return None;
+        }
+        if !has_the_report(model, &descriptor) {
             return None;
         }
         Some(Interface {
             model,
+            ids: (vendor, product),
+            name,
             identity: identity(vendor, product, interface.parent()?)?,
             node: node.to_owned(),
         })
     }
 }
 
-/// From here on a usage page is the maker's own.
-const OWN_PAGES: u16 = 0xFF00;
-/// Whether the descriptor has the listed collection, and the listed reports.
-fn has_the_report(model: &Model, bytes: &[u8]) -> bool {
-    descriptor::parse(bytes).is_some_and(|d| {
-        d.collections
+/// Whether the kernel's own Logitech drivers already see to the HID device `hid` of the USB device `usb`. Then
+/// the system's list has its batteries, and it is neither opened nor listed here.
+///
+/// A receiver that `logitech-djreceiver` runs is split into one device per slot, and that driver has it report
+/// what is typed on the very interface we would open, so it must not be. A cabled device is left alone once the
+/// kernel has a battery for it.
+fn left_to_the_kernel(hid: &Path, usb: &Path) -> bool {
+    let driver = fs::read_link(hid.join("driver")).ok();
+    if driver.as_deref().and_then(Path::file_name) == Some(OsStr::new("logitech-djreceiver")) {
+        return true;
+    }
+    names(usb).iter().any(|interface| {
+        let interface = usb.join(interface);
+        names(&interface)
             .iter()
-            .any(|c| (c.page, c.usage) == model.usage)
-            && match model.channel {
-                Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
-                // An interface that also carries what is typed or moved is not opened for its input reports.
-                Channel::Interrupt { reports, .. } => {
-                    d.collections.iter().all(|c| c.page >= OWN_PAGES)
-                        && reports.iter().all(|(number, len)| {
-                            d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
-                        })
-                }
-            }
+            .any(|device| !names(&interface.join(device).join("power_supply")).is_empty())
     })
 }
 
@@ -152,19 +163,18 @@ const DROPPED: usize = 64;
 impl InputLink for Node {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         let bytes = frame.bytes();
+        if !takes(self.channel, bytes) {
+            return Err(HidError::NotTheListedInterface);
+        }
         match self.channel {
-            Channel::Feature(length) if bytes.len() == length => {
+            Channel::Feature(_) => {
                 // Number 0: the interface numbers no reports.
                 let mut report = vec![0];
                 report.extend_from_slice(bytes);
                 dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
                 Ok(())
             }
-            Channel::Interrupt { reports, .. }
-                if reports.iter().any(|(number, length)| {
-                    bytes.first() == Some(number) && bytes.len() == length.saturating_add(1)
-                }) =>
-            {
+            Channel::Interrupt { .. } => {
                 // What came before the question answers somebody else.
                 for _ in 0..DROPPED {
                     if next_report(&mut self.file, Duration::ZERO)?.is_none() {
@@ -173,7 +183,6 @@ impl InputLink for Node {
                 }
                 write_report(&mut self.file, bytes)
             }
-            Channel::Feature(_) | Channel::Interrupt { .. } => Err(HidError::NotTheListedInterface),
         }
     }
 
@@ -186,16 +195,10 @@ impl InputLink for Node {
                 report.truncate(got);
                 Ok(report.split_off(report.len().min(1)))
             }
-            Channel::Interrupt { reports, limit } => {
-                let Some(mut report) = next_report(&mut self.file, limit)? else {
-                    return Ok(Vec::new());
-                };
-                // The system leaves the number out when there is none.
-                if reports.iter().all(|r| r.0 == 0) {
-                    report.insert(0, 0);
-                }
-                Ok(report)
-            }
+            Channel::Interrupt { reports, limit } => Ok(answer_with_number(
+                reports,
+                next_report(&mut self.file, limit)?,
+            )),
         }
     }
 }
@@ -272,5 +275,57 @@ mod tests {
             bus.open(&interface).err(),
             Some(HidError::NotTheListedInterface)
         );
+    }
+
+    /// `Usage Page (FF00), Usage (1), Collection, Report ID (10), 6 bytes out, Report ID (11), 19 bytes out, End`.
+    const HIDPP: &[u8] = &[
+        0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08, 0x85, 0x10, 0x95, 0x06, 0x09, 0x01,
+        0x91, 0x00, 0x85, 0x11, 0x95, 0x13, 0x09, 0x02, 0x91, 0x00, 0xC0,
+    ];
+
+    /// A `sysfs` with interface 2 of a Logitech USB device, and its HID directory.
+    fn logitech(product: u16) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let interface = dir.path().join("devices/usb1/1-4/1-4:1.2");
+        let hid = interface.join(format!("0003:046D:{product:04X}.0001"));
+        fs::create_dir_all(&hid).unwrap();
+        let id = format!("HID_ID=0003:0000046D:0000{product:04X}\n");
+        fs::write(hid.join("uevent"), id).unwrap();
+        fs::write(hid.join("report_descriptor"), HIDPP).unwrap();
+        fs::write(interface.join("bInterfaceNumber"), "02\n").unwrap();
+        let class = dir.path().join("class/hidraw/hidraw0");
+        fs::create_dir_all(&class).unwrap();
+        symlink(&hid, class.join("device")).unwrap();
+        (dir, hid)
+    }
+
+    fn listed(dir: &tempfile::TempDir) -> usize {
+        let bus = HidrawInput::at(dir.path(), "/nowhere");
+        bus.interfaces().unwrap().len()
+    }
+
+    #[test]
+    fn a_receiver_the_kernel_runs_is_left_to_it() {
+        let (dir, hid) = logitech(0xC52B);
+        assert_eq!(listed(&dir), 1);
+        symlink("../../bus/hid/drivers/hid-generic", hid.join("driver")).unwrap();
+        assert_eq!(listed(&dir), 1);
+        fs::remove_file(hid.join("driver")).unwrap();
+        symlink(
+            "../../bus/hid/drivers/logitech-djreceiver",
+            hid.join("driver"),
+        )
+        .unwrap();
+        assert_eq!(listed(&dir), 0);
+    }
+
+    #[test]
+    fn a_cabled_device_the_kernel_has_a_battery_for_is_left_to_it() {
+        let (dir, hid) = logitech(0xC082);
+        assert_eq!(listed(&dir), 1);
+        // The entry may sit on another interface of the same device.
+        let other = hid.parent().unwrap().parent().unwrap().join("1-4:1.1");
+        fs::create_dir_all(other.join("0003:046D:C082.0002/power_supply/hidpp_battery_0")).unwrap();
+        assert_eq!(listed(&dir), 0);
     }
 }

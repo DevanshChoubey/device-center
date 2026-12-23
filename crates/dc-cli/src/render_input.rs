@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, Light, Limits, Offer, effect_word,
-    wheel_word, zone_word,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, Light, LightEffect, Limits, Offer,
+    SleepTimer, effect_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -38,18 +38,21 @@ fn battery(s: &InputSnapshot) -> String {
         // The reason is long and is said once, on stderr.
         return "—".to_owned();
     }
-    s.battery().map_or_else(String::new, |b| {
-        render::reading(b, |PeripheralBattery { charge, charging }| {
-            let level = match charge {
-                Charge::Percent(p) => format!("{}%", p.get()),
-                Charge::Level(level) => word(*level).to_owned(),
-            };
-            match charging {
-                Some(true) => format!("{level}, charging"),
-                Some(false) | None => level,
-            }
-        })
-    })
+    s.battery().map_or_else(
+        || "no battery".to_owned(),
+        |b| {
+            render::reading(b, |PeripheralBattery { charge, charging }| {
+                let level = match charge {
+                    Charge::Percent(p) => format!("{}%", p.get()),
+                    Charge::Level(level) => word(*level).to_owned(),
+                };
+                match charging {
+                    Some(true) => format!("{level}, charging"),
+                    Some(false) | None => level,
+                }
+            })
+        },
+    )
 }
 
 const fn word(level: Level) -> &'static str {
@@ -81,6 +84,16 @@ fn label(field: InputField) -> String {
         InputField::DpiStages => "DPI stages".to_owned(),
         InputField::PollingRate => "Polling rate".to_owned(),
         InputField::SleepAfter => "Sleep after".to_owned(),
+        InputField::Sleep(timer) => match timer {
+            SleepTimer::LightsReceiver => "Lights off, receiver",
+            SleepTimer::LightsBluetooth => "Lights off, Bluetooth",
+            SleepTimer::DeepReceiver => "Sleep, receiver",
+            SleepTimer::DeepBluetooth => "Sleep, Bluetooth",
+        }
+        .to_owned(),
+        InputField::ArrowSwap => "WASD and arrows swapped".to_owned(),
+        InputField::Layers => "Layers".to_owned(),
+        InputField::LayoutOptions => "Layout options".to_owned(),
         InputField::Debounce => "Debounce".to_owned(),
         InputField::Wheel => "Wheel".to_owned(),
         InputField::WheelAcceleration => "Wheel acceleration".to_owned(),
@@ -103,7 +116,7 @@ fn dpi(d: Dpi) -> String {
 fn number(field: InputField, v: u16) -> String {
     match field {
         InputField::PollingRate => format!("{v} Hz"),
-        InputField::SleepAfter => match (v, v.checked_rem(60)) {
+        InputField::SleepAfter | InputField::Sleep(_) => match (v, v.checked_rem(60)) {
             (0, _) => "never".to_owned(),
             (60, _) => "1 minute".to_owned(),
             (_, Some(0)) => format!("{} minutes", v.checked_div(60).unwrap_or(v)),
@@ -114,6 +127,9 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Brightness(_) => format!("{v}%"),
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
@@ -131,18 +147,34 @@ fn value(setting: &InputSetting) -> String {
             let active = u16::from(s.active).saturating_add(1);
             format!("{}, stage {active} in use", all.join(", "))
         }
-        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) => number(field, *v),
+        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
+            number(field, *v)
+        }
         InputSetting::Debounce(v) | InputSetting::Profile(v) | InputSetting::Brightness(_, v) => {
             number(field, u16::from(*v))
         }
+        InputSetting::Layers(v) => v.to_string(),
+        // The firmware's own number: what a bit means differs per model.
+        InputSetting::LayoutOptions(v) => format!("number {v}"),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
-        InputSetting::WheelAcceleration(on) | InputSetting::SmartReel(on) => on_off(*on),
+        InputSetting::WheelAcceleration(on)
+        | InputSetting::SmartReel(on)
+        | InputSetting::ArrowSwap(on) => on_off(*on),
         InputSetting::Light(_, l) => light(*l),
     }
 }
 
 fn light(l: Light) -> String {
-    let mut text = effect_word(l.effect).to_owned();
+    let mut text = match l.effect {
+        LightEffect::Unknown(number) => format!("unknown effect {number}"),
+        LightEffect::Off
+        | LightEffect::Static
+        | LightEffect::Breathing
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Reactive
+        | LightEffect::Other => effect_word(l.effect).to_owned(),
+    };
     if let Some(c) = l.colour {
         let _ = write!(text, ", {:02x}{:02x}{:02x}", c.r, c.g, c.b);
     }
@@ -178,6 +210,10 @@ pub(crate) fn allowed(offer: &Offer) -> String {
                 InputField::Dpi
                 | InputField::PollingRate
                 | InputField::SleepAfter
+                | InputField::Sleep(_)
+                | InputField::ArrowSwap
+                | InputField::Layers
+                | InputField::LayoutOptions
                 | InputField::Debounce
                 | InputField::Wheel
                 | InputField::WheelAcceleration

@@ -9,18 +9,34 @@ use dc_transport::input::{HidError, InputBus, InputLink, Interface};
 
 use super::{InputState, Known, RESCAN, SLICE};
 
+/// What one conversation heard.
+pub(super) struct Heard {
+    pub(super) found: Vec<Found>,
+    /// The slots nothing is known of ([`Conversation::unheard`]).
+    pub(super) unheard: Vec<u8>,
+}
+
+impl Heard {
+    fn of(talk: &dyn Conversation) -> Self {
+        Self {
+            found: talk.found(),
+            unheard: talk.unheard(),
+        }
+    }
+}
+
 /// Has the whole conversation with one interface.
 pub(super) fn ask(
     bus: &dyn InputBus,
     interface: &Interface,
     stop: &AtomicBool,
-) -> Result<Vec<Found>, HidError> {
+) -> Result<Heard, HidError> {
     let mut link = bus.open(interface)?;
     let mut talk = input::ask(interface.model);
     let failed = |talk: &dyn Conversation, error: HidError| match error {
         // One transfer failed: what was read before it stands.
         HidError::Os(_) if talk.found().iter().any(|f| f.presence == Presence::On) => {
-            Ok(talk.found())
+            Ok(Heard::of(talk))
         }
         HidError::Os(_)
         | HidError::Unplugged
@@ -37,7 +53,7 @@ pub(super) fn ask(
             Err(error) => return failed(&*talk, error),
         }
     }
-    Ok(talk.found())
+    Ok(Heard::of(&*talk))
 }
 
 /// Does one exchange; its answer, when one is read and the service is not stopping.

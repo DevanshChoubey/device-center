@@ -68,7 +68,7 @@ fn a_level_and_the_model_of_the_keyboard() {
         ]
     );
     assert_eq!(found.len(), 1, "the receiver has no mouse");
-    assert_eq!(found[0].name, Some("MonsGeek M1 V5 TMR"));
+    assert_eq!(found[0].name.as_deref(), Some("MonsGeek M1 V5 TMR"));
     assert_eq!(
         (found[0].presence, found[0].percent),
         (Presence::On, Some(96))
@@ -86,7 +86,7 @@ fn a_keyboard_and_a_mouse_have_a_slot_each() {
     );
     let short: Vec<_> = found
         .iter()
-        .map(|f| (f.slot, f.kind, f.name, f.percent))
+        .map(|f| (f.slot, f.kind, f.name.as_deref(), f.percent))
         .collect();
     assert_eq!(
         short,
@@ -203,8 +203,8 @@ fn a_keyboard_on_its_cable_is_listed_by_name_without_a_level() {
         assert_eq!(sent, [(INFO, 0); 2]);
         assert_eq!(found.len(), 1);
         assert_eq!(
-            (found[0].name, found[0].presence, found[0].percent),
-            (Some(name), Presence::On, None)
+            (found[0].name.clone(), found[0].presence, found[0].percent),
+            (Some(name.into()), Presence::On, None)
         );
     }
     let (found, sent) = talk(cable, &[report(&[]), report(&[STATUS]), vec![INFO]]);

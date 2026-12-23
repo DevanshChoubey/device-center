@@ -9,9 +9,11 @@ use dc_core::input::{Colour, Light, LightEffect, LightZone};
 use super::settings::{Command, SET_BRIGHTNESS, SET_LIGHT, WRITTEN};
 
 /// The lights that are asked for, by the mouse's own numbers.
-const LEDS: [(LightZone, u8); 3] = [
+const LEDS: [(LightZone, u8); 4] = [
     (LightZone::Wheel, 0x01),
     (LightZone::Logo, 0x04),
+    // The keys of a keyboard, and the panel of number keys on the side of a Naga.
+    (LightZone::Keys, 0x05),
     (LightZone::Strip, 0x0A),
 ];
 
@@ -21,14 +23,6 @@ const BREATHING: u8 = 2;
 const SPECTRUM: u8 = 3;
 const WAVE: u8 = 4;
 const REACTIVE: u8 = 5;
-
-/// The effects that can be chosen. Breathing is the one with one colour.
-pub(super) const EFFECTS: [LightEffect; 4] = [
-    LightEffect::Off,
-    LightEffect::Static,
-    LightEffect::Breathing,
-    LightEffect::Spectrum,
-];
 
 /// The mouse's number of a light.
 pub(super) fn led(zone: LightZone) -> Option<u8> {
@@ -86,7 +80,8 @@ pub(super) fn set_light(zone: LightZone, light: Light) -> Option<Command> {
             | LightEffect::Spectrum
             | LightEffect::Wave
             | LightEffect::Reactive
-            | LightEffect::Other,
+            | LightEffect::Other
+            | LightEffect::Unknown(_),
             _,
             _,
         ) => return None,

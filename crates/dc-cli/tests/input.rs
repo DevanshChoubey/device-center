@@ -270,7 +270,10 @@ fn a_device_that_cannot_be_asked_says_why() {
     ] {
         let (code, _, err) = dcx("device 1532 00ab\ndenied\n", args);
         assert_eq!(code, 1);
-        assert!(err.contains("60-device-center-input.rules"), "{err}");
+        assert!(
+            err.contains(dc_api::input_devices::NO_ACCESS_SETTINGS),
+            "{err}"
+        );
     }
     let (code, _, err) = dcx("hello\n", &["list"]);
     assert_eq!(

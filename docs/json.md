@@ -104,7 +104,7 @@ printed again.
 
 ### Mice and keyboards on USB
 
-`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. Linux only for now.
+`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. On Linux, Windows and macOS.
 Asking for the battery changes nothing on it; for its settings see [below](#settings-of-mice-and-keyboards). One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
 as `MonsGeek or Akko keyboard`.
 
@@ -213,7 +213,7 @@ lines):
 
 ## Settings of mice and keyboards
 
-`dcx input` reads and changes the settings of a mouse or keyboard on USB (`docs/input-id-audit.md`). Linux only for now.
+`dcx input` reads and changes the settings of a mouse or keyboard on USB (`docs/input-id-audit.md`). On Linux, Windows and macOS.
 
 - `dcx input list --json` prints `{"format": 1, "devices": [...]}`, without settings.
 - `dcx input status <device> --json` prints `{"format": 1, "device": {...}}`.
@@ -230,7 +230,8 @@ lines):
 
 `status` prints what is known also when it fails with 1. `settings` is then left out.
 
-A device has the fields of an entry of [`dcx batteries`](#batteries), and:
+A device has the fields of an entry of [`dcx batteries`](#batteries), and those below. `parts` is empty for one without a
+battery: `dcx input` lists it, `dcx batteries` does not.
 
 | Field | Meaning |
 | --- | --- |
@@ -243,6 +244,7 @@ Each of the `settings` has:
 | Field | Meaning |
 | --- | --- |
 | `setting` | Its name, as `dcx input set` takes it |
+| `timer` | For `sleep`: `lights-receiver`, `lights-bluetooth` (its lights go off), `deep-receiver` or `deep-bluetooth` (it sleeps) |
 | `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys` or `sides` |
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
@@ -254,12 +256,15 @@ Each of the `settings` has:
 | `dpi-stages` | `stages`, a list of `x`, `y`, and `active`, the one in use, from 1 | `min`, `max`, `step`, `stages` (the most it can have) |
 | `polling-rate` | Hz | `one_of`, or `min`, `max` and `step` |
 | `sleep-after` | Seconds; 0 is never | the same |
+| `sleep` | Seconds, for one `timer`; 0 is never | the same |
 | `debounce` | Milliseconds | the same |
 | `profile` | Its number, from 1 | the same |
 | `brightness` | Percent | the same |
+| `layers` | How many layers its keys have. Read only | `one_of` or a range, without meaning |
+| `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
 | `wheel` | `steps` or `free` | `one_of` |
-| `wheel-acceleration`, `smart-reel` | `true` or `false` | `one_of` |
-| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, and `speeds`, the highest speed (0: it cannot be chosen) |
+| `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
+| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, and `speeds`, the highest speed (0: it cannot be chosen) |
 
 ```json
 {

@@ -1,0 +1,37 @@
+//! What a VIA keyboard is never sent.
+
+use crate::input::guard::NeverSent;
+
+const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
+    NeverSent { command, name, why }
+}
+
+/// Never sent: the command byte in the high half, its first argument in the low half where that matters.
+pub static NEVER_SENT: &[NeverSent] = &[
+    never(
+        0x0203,
+        "switch matrix state",
+        "it says which keys are held down",
+    ),
+    never(0x0302, "set layout options", "not verified"),
+    never(0x0305, "device indication", "it switches the lights"),
+    never(0x0500, "set a key", "not verified"),
+    never(0x0600, "keymap reset", "it deletes the keymap"),
+    never(0x0700, "set a light value", "not verified"),
+    never(0x0900, "save the light values", "it writes the memory"),
+    never(0x0A00, "memory reset", "it deletes all settings"),
+    never(0x0B00, "bootloader", "the keyboard stops being one"),
+    never(0x0E00, "read macros", "they may hold passwords"),
+    never(0x0F00, "write macros", "it overwrites them"),
+    never(0x1000, "macro reset", "it deletes the macros"),
+    never(0x1300, "write the keymap", "it overwrites the keymap"),
+    never(0x1500, "set a knob", "not verified"),
+    never(
+        0xA400,
+        "battery of one custom firmware",
+        "it means something else on others",
+    ),
+    never(0xAA00, "Keychron wireless update", "a firmware update"),
+    never(0xAB00, "Keychron factory test", "a factory test"),
+    never(0xFE00, "Vial commands", "they also unlock the keyboard"),
+];

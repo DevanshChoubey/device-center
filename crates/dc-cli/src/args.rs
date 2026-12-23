@@ -97,8 +97,8 @@ pub(crate) enum Command {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
-    /// The battery of every wireless device: headphones and earbuds, and on Linux also the mice,
-    /// keyboards, game controllers and headsets the system knows.
+    /// The battery of every wireless device: headphones and earbuds, some mice, keyboards and gaming
+    /// headsets on USB, and on Linux also every other device the system knows.
     Batteries {
         /// Print a line on every change until Ctrl-C.
         #[arg(long)]
@@ -130,12 +130,13 @@ pub(crate) enum Command {
         /// Which shortcut.
         action: ShortcutArg,
     },
-    /// Gaming headsets with a USB dongle (`SteelSeries`, Logitech, Corsair, `HyperX`), on Linux.
+    /// Gaming headsets with a USB dongle (`SteelSeries`, Logitech, Corsair, `HyperX`), on Linux and
+    /// Windows.
     Headset {
         #[command(subcommand)]
         command: HeadsetCommand,
     },
-    /// The settings of mice and keyboards on USB, by their receiver or cable, on Linux: DPI, polling rate, sleep,
+    /// The settings of mice and keyboards on USB, by their receiver or cable: DPI, polling rate, sleep,
     /// lights and others, as far as the model has them.
     Input {
         #[command(subcommand)]
