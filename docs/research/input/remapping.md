@@ -284,6 +284,9 @@ A key takes one modifier at most here, and no mouse button.
 
 ## The smallest trial, for the owner's 38EE:0040
 
+Part 4 of `crates/dc-transport/examples/rongyuan_trial` does these steps. It asks for them on their own, saves to
+`rongyuan-keys-saved.txt` and can put that file back with `restore FILE`.
+
 By the rule this model needs no trial: PB changed keys and depth on one and read them back. It is still wise once, because we
 never sent anything ourselves. Only if `8F` says 4211 and firmware 5.xx:
 
