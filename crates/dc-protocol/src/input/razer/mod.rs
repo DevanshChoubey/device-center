@@ -2,15 +2,23 @@
 //!
 //! Layout, facts only (`docs/input-id-audit.md`): status, transaction id, packets left (2), protocol, length of
 //! the arguments, class, id, 80 arguments, checksum (bytes 2 to 87, exclusive or), 0. An id with its top bit
-//! clear changes the device; those are never sent.
+//! clear changes the device. The battery questions are here; settings are in `settings` and `lighting`.
 
 use std::time::Duration;
 
-use super::guard::{Frame, NeverSent, Proof, Purpose, Sent};
+use super::guard::Frame;
 use super::{Conversation, Exchange, Family, Found, Model, Presence};
+use settings::Command;
 
+pub(super) mod dialog;
 pub mod keyboards;
+mod lighting;
+mod lists;
 pub mod mice;
+mod offers;
+mod settings;
+
+pub use lists::{NEVER_SENT, SENT};
 
 /// Razer's USB vendor id.
 pub const VENDOR: u16 = 0x1532;
@@ -26,6 +34,8 @@ const TRANSACTION: usize = 1;
 const LENGTH: usize = 5;
 const CLASS: usize = 6;
 const ID: usize = 7;
+const ARGUMENTS: std::ops::Range<usize> = 8..CHECKSUM;
+#[cfg(test)]
 const VALUE: usize = 9;
 const CHECKSUM: usize = 88;
 
@@ -36,76 +46,6 @@ const AGAIN: Duration = Duration::from_millis(10);
 /// How often a question is asked: a receiver whose mouse just woke up answers the second one.
 const QUESTIONS: u8 = 2;
 
-macro_rules! openrazer {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/openrazer/openrazer/blob/d2ef6275b0a4b8accc30df10993dd0c2ed7f26dd/driver/",
-            $at
-        )
-    };
-}
-macro_rules! opensnek {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/",
-            $at
-        )
-    };
-}
-
-/// Every command we send.
-pub static SENT: &[Sent] = &[
-    Sent {
-        command: BATTERY,
-        name: "battery level",
-        purpose: Purpose::Ask,
-        proofs: [
-            Proof {
-                url: opensnek!("USB_PROTOCOL.md#L468-L475"),
-                real: true,
-            },
-            Proof {
-                url: openrazer!("razerchromacommon.c#L1057-L1060"),
-                real: false,
-            },
-        ],
-    },
-    Sent {
-        command: CHARGING,
-        name: "charging",
-        purpose: Purpose::Ask,
-        proofs: [
-            Proof {
-                url: opensnek!("USB_PROTOCOL.md#L477-L488"),
-                real: true,
-            },
-            Proof {
-                url: openrazer!("razerchromacommon.c#L1067-L1070"),
-                real: false,
-            },
-        ],
-    },
-];
-
-/// Commands next to ours that must never be sent.
-pub static NEVER_SENT: &[NeverSent] = &[
-    NeverSent {
-        command: 0x0004,
-        name: "device mode",
-        why: "in driver mode the buttons stop working by themselves",
-    },
-    NeverSent {
-        command: 0x0701,
-        name: "low battery threshold",
-        why: "changes the device",
-    },
-    NeverSent {
-        command: 0x0703,
-        name: "idle time",
-        why: "changes the device",
-    },
-];
-
 fn checksum(report: &[u8]) -> u8 {
     report
         .iter()
@@ -114,50 +54,70 @@ fn checksum(report: &[u8]) -> u8 {
         .fold(0, |sum, b| sum ^ b)
 }
 
-/// The report that asks `command`.
-fn question(transaction: u8, command: u16) -> Vec<u8> {
-    let [class, id] = command.to_be_bytes();
-    let mut report = vec![0, transaction, 0, 0, 0, 2, class, id];
+/// The report that carries `command`.
+fn report(transaction: u8, command: &Command) -> Vec<u8> {
+    let [class, id] = command.id.to_be_bytes();
+    let mut report = vec![0, transaction, 0, 0, 0, command.length, class, id];
+    report.extend(&command.arguments);
     report.resize(CHECKSUM, 0);
     report.push(checksum(&report));
     report.push(0);
     report
 }
 
-/// The command of `bytes`, when it is exactly a question we build.
+/// The question `id` about the battery.
+fn question(id: u16) -> Command {
+    Command::new(id, 2, Vec::new())
+}
+
+/// The command of `bytes`, when it is exactly a report we build, with every value inside its limits.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
-    let command = u16::from_be_bytes([*bytes.get(CLASS)?, *bytes.get(ID)?]);
     let transaction = *bytes.get(TRANSACTION)?;
-    (transaction != 0 && bytes == question(transaction, command)).then_some(command)
+    let battery = [BATTERY, CHARGING]
+        .into_iter()
+        .find(|id| bytes == report(transaction, &question(*id)));
+    battery
+        .or_else(|| settings::command_of(bytes))
+        .filter(|_| transaction != 0)
 }
 
 /// What an answer says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Answer {
-    Value(u8),
+    /// Its arguments.
+    Said(Vec<u8>),
     /// Not answered yet, or an answer to somebody else's question.
     NotYet,
     /// The receiver could not reach the device.
     Asleep,
-    /// The device refused, or does not know the question.
+    /// The device does not do this now.
     Refused,
+    /// The device does not know the command.
+    Unsupported,
 }
 
-fn read(report: &[u8], transaction: u8, command: u16) -> Answer {
-    let at = |i: usize| report.get(i).copied();
-    let [class, id] = command.to_be_bytes();
-    let ours = report.len() == REPORT
+fn read(bytes: &[u8], transaction: u8, command: &Command) -> Answer {
+    let at = |i: usize| bytes.get(i).copied();
+    let [class, id] = command.id.to_be_bytes();
+    // A mouse can give the number of its profile and announce no arguments.
+    let length = at(LENGTH) == Some(command.length)
+        || (command.id == settings::PROFILE && at(LENGTH) == Some(0));
+    let ours = bytes.len() == REPORT
         && at(TRANSACTION) == Some(transaction)
-        && at(LENGTH) == Some(2)
+        && length
         && (at(CLASS), at(ID)) == (Some(class), Some(id));
     if !ours {
         return Answer::NotYet;
     }
-    match (at(STATUS), at(VALUE)) {
-        (Some(2), Some(value)) if at(CHECKSUM) == Some(checksum(report)) => Answer::Value(value),
-        (Some(4), _) => Answer::Asleep,
-        (Some(3 | 5), _) => Answer::Refused,
+    match at(STATUS) {
+        Some(2) if at(CHECKSUM) == Some(checksum(bytes)) => match bytes.get(ARGUMENTS) {
+            Some(said) if command.repeated_in(said) => Answer::Said(said.to_vec()),
+            Some(_) | None => Answer::NotYet,
+        },
+        Some(3) => Answer::Refused,
+        Some(4) => Answer::Asleep,
+        Some(5) => Answer::Unsupported,
         // 0 is our own question, still unanswered; 1 is busy.
         _ => Answer::NotYet,
     }
@@ -228,7 +188,11 @@ impl Conversation for Battery {
                 read: true,
             });
         }
-        let frame = Frame::new(Family::Razer, question(self.model.variant, command)).ok()?;
+        let frame = Frame::new(
+            Family::Razer,
+            report(self.model.variant, &question(command)),
+        )
+        .ok()?;
         self.sent = true;
         self.questions = self.questions.saturating_add(1);
         Some(Exchange {
@@ -240,8 +204,9 @@ impl Conversation for Battery {
 
     fn answer(&mut self, report: &[u8]) {
         let Some(command) = self.asking else { return };
-        match read(report, self.model.variant, command) {
-            Answer::Value(value) => {
+        match read(report, self.model.variant, &question(command)) {
+            Answer::Said(said) => {
+                let value = said.get(1).copied().unwrap_or(0);
                 self.presence = Presence::On;
                 if command == BATTERY {
                     self.percent = percent(value);
@@ -262,7 +227,7 @@ impl Conversation for Battery {
                 }
                 self.ask_again();
             }
-            Answer::Refused => self.go_on(None),
+            Answer::Refused | Answer::Unsupported => self.go_on(None),
             Answer::NotYet => {
                 self.reads = self.reads.saturating_add(1);
                 if self.reads >= READS {
@@ -284,5 +249,7 @@ impl Conversation for Battery {
     }
 }
 
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;

@@ -1,9 +1,9 @@
 # USB ids and commands of mice and keyboards
 
-Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable. Nothing
-here changes a device. Every command has two independent sources, one of them from a real device; they are
-stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/mod.rs`). Facts only: no code was
-taken from any source.
+Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and the Razer
+mice whose settings it reads and changes ("Razer settings"). Every command has two independent sources, one of them
+from a real device; they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`). Facts
+only: no code was taken from any source.
 
 ## Rules for an entry
 
@@ -198,6 +198,114 @@ Left out:
 | 1532:02B4 | BlackWidow V4 Pro 75%, receiver | No source read asks its battery. |
 
 Bluetooth ids are not listed. Neither are keyboards without a battery, such as the BlackWidow V3 TKL (0A24).
+
+## Razer settings
+
+Mice only, on the USB ids above, transaction id 1F. All read 2026-12-23. The commands and two sources for each are in
+`SENT` in `crates/dc-protocol/src/input/razer/lists.rs`; what each model has is in `offers.rs` beside it. Nothing here was
+tried on a device by us.
+
+Sources, besides **O**, **S** and **P** above:
+
+- **H** bhattyash32/razer-basilisk-v3-pro 67d6a782, `probe/PHASE1.md`, `PHASE2.md`, `PHASE3.md`: a Basilisk V3 Pro on its
+  receiver, 2026-12-05. Every change was read back.
+- **U** justinthevoid/uncoil 18c6b69f, `docs/PROTOCOL.md`: a Basilisk V3 Pro, 2026-10-07.
+- **F** freddirty/basilisk-profiler 3257c3ef, `docs/basilisk-v3-pro-protocol.md`, `data/`: USB captures of the maker's
+  app with a Basilisk V3 Pro on a Mouse Dock Pro, 2026-11-01.
+- **G** geezmolycos/razerqdhid 4363a883, `public/py/qdrazer/device.py`: captures of a wired Basilisk V3.
+- **Z** cemozkeser/rz3 0d5ef35c, `docs/PROTOCOL.md`: a Basilisk V3 Pro 35K. Only what it measured on the mouse.
+- **C** shreyk273/basilisk-v3-pro-ctl 84334754, `basiliskctl/razer.py`, `docs/protocol-notes.md`: a Basilisk V3 Pro 35K
+  on its cable.
+
+O is counted as program code only. S, H and U took the layout of the report from O; what they saw on a mouse is their own.
+
+### Commands
+
+| Ask | Change | Setting | Arguments | Limits sent | Seen on a Basilisk V3 Pro |
+|---|---|---|---|---|---|
+| 05:84 | never | used profile | answer: number 1 to 5 | | S, F, U |
+| 04:85 | 04:05 | resolution now | profile, X, Y (2 bytes each, high first), 0, 0 | 100 to the model's highest | H, U, S |
+| 04:86 | 04:06 | DPI stages | profile, active number, count, then per stage: number, X, Y, 0, 0 | 1 to 5 stages | H, U, F |
+| 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
+| 07:83 | 07:03 | sleep time | seconds, 2 bytes, high first | 60 to 900, whole minutes | H |
+| 02:94 | 02:14 | scroll wheel | profile, 0 steps or 1 free | 0, 1 | U; H read it |
+| 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
+| 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
+| 0F:84 | 0F:04 | brightness | profile, light, 0 to 255 | the bytes of 0 to 100 % | H, S |
+| 0F:82 | 0F:02 | light effect | profile, light, effect, 2 bytes, colours, colours | see below | H, S |
+
+- **07:03** was on the list of commands that are never sent. It moved on two proofs: O (code), and H, which set 360 s and
+  300 s on a real mouse and read both back with 07:83.
+- **0F:82** had one source in `docs/research/input/razer-lighting.md`. Two more were found: H L44-L46 read effect and
+  colour of all three lights of a V3 Pro, and G L225-L228 reads the same layout on a wired V3. `SENT` names S and G,
+  because H says elsewhere that it uses S as a reference.
+- **Wheel acceleration** has no change on a V3 Pro that a source read back. S, G, Z and C use the same command on its sister
+  models. A change here is shown only if the mouse says it.
+- **Lights** of the V3 Pro: 01 wheel, 04 logo, 0A strip (H saw each). Light 00 is never used: it cannot be read (H, S).
+- **Effects** that can be chosen: off (0), static (1, one colour), breathing (2, one colour), spectrum (3). H saw static and
+  spectrum, U breathing; off is in O and S. Wave and reactive are shown and not offered: the V3 Pro does not list wave
+  itself (U, `devices/razer-basilisk-v3-pro.toml`), and reactive has only S. Two breathing colours and pictures sent by a
+  program are not described in full, so they are reported as not understood.
+- An effect without colours can be followed by bytes of an earlier one (S,
+  `captures/usb/2026-11-08-basilisk-v4-hyperspeed`): they are ignored.
+- The first byte of an effect's answer is 0 whatever profile was asked (S, H), so only the light is compared.
+
+### Profiles
+
+Resolution, stages, wheel and lights are kept once per profile. A change of a profile the mouse does not use is
+accepted and has no effect (F L130). So 05:84 is asked first, also right before a change. Only profile 1 is written,
+and only when it is the used one. On another profile the settings are shown and cannot be changed.
+
+Profile 0 stands for what the mouse does now (S, H PHASE3, Z). On the Basilisk V3 Pro and the 35K resolution, stages and
+lights are read from there, so a change counts only when it took effect. The scroll wheel is asked from the used profile
+(S, `USB_PROFILE_CRUD_SPEC.md`).
+
+The mouse numbers its stages from 1 (H, F, S); O and the maker's app write them from 0. We ask for the table before a change
+and keep its numbers. A table whose numbers have a hole, or whose active stage is missing, is not overwritten.
+
+### Models
+
+"Change" and "read" list what is offered. The second source of each line is O, or P for 00E7, 00E8 (pull request 2904) and
+00EA (2959).
+
+| Id | Model | Highest DPI | Change | Read only | Seen on it by |
+|---|---|---|---|---|---|
+| 1532:00AA, 00AB | Basilisk V3 Pro | 30000 | resolution, stages, polling, sleep, wheel, smart reel, acceleration, brightness and effect of wheel, logo, strip | none | H, S on 00AB; U |
+| 1532:00CC, 00CD | Basilisk V3 Pro 35K | 35000 | the same | none | Z, C on 00CC; Z says that 00CD speaks the same |
+| 1532:00B4 | Naga V2 HyperSpeed | 30000 | resolution, stages, polling, sleep | none | S, `captures/usb/2026-12-07-naga-v2-hyperspeed` |
+| 1532:00A8 | Naga V2 Pro, receiver | 30000 | resolution, polling, sleep, effect of the logo | stages, brightness of the logo | S, `2026-10-06-naga-v2-pro-wireless` |
+| 1532:00E8 | Naga V3 Pro, receiver | 50000 | resolution, polling, sleep, brightness and effect of wheel and logo | stages | S, `2026-10-17-naga-v3-pro` |
+| 1532:00E7 | Naga V3 Pro, cable | 50000 | resolution, polling, sleep, brightness of wheel and logo | stages, effects | S, `2026-10-18-naga-v3-pro-wired` |
+| 1532:00EA | Basilisk V4 HyperSpeed, receiver | 33000 | sleep | resolution, stages, brightness of the strip | S, `2026-11-08-basilisk-v4-hyperspeed` |
+| 1532:00B9 | Basilisk V3 X HyperSpeed | 18000 | polling, sleep | none | S, `docs/protocol/PARITY.md` L74-L81 |
+| 1532:00D3 | Basilisk Mobile, cable | 18000 | polling, sleep | none | S, `2026-11-23-basilisk-mobile` |
+| 1532:00D4 | Basilisk Mobile, receiver | 18000 | none | polling | the same |
+
+Left out, by model:
+
+- **00B9**: resolution and stages: right after a change the mouse can still give the old table (S, `USB_PROTOCOL.md` L405).
+  Lights: its stored and its shown effect were seen to differ (S L589).
+- **00D3, 00D4**: resolution and stages: nobody asked it which profile it uses. Lights: S uses light 04 and saw 00 refused, O
+  uses 00.
+- **00B4**: it has one profile (S: 05:8A answers 1) and no lights. 05:84 is refused, so it is not asked.
+- **00A8**: scroll wheel: 02:94 is refused, and only S read the acceleration. Brightness: S wrote it to light 00 only.
+- **00E7, 00E8**: the side panel (light 05) has no name in `LightZone`. The scroll wheel cannot be read with 02:94 (S). Stages
+  were only written back unchanged.
+- **00EA**: polling uses 00:8E and 00:0E, which other sources describe differently. Brightness and effect are written to light
+  00 and read from 0A. Stages behind the count read as 0, and S does not write them without the full table.
+- **00A7** (Naga V2 Pro, cable): S has no log of a change over the cable.
+- **00D6, 00D7** (35K Phantom Green): in O; S says that nobody has tried it.
+- **Every other Razer mouse**: only O. SorcRR/MacRazer b41e6343, `README.md` L121-L154, lists more models as working, mostly from
+  reports without a name and without the bytes. That is not used as proof.
+- **Keyboards**: none. MacRazer has reports of the brightness of the DeathStalker V2 Pro Tenkeyless (0296, 0298), but on 0296 with
+  transaction id FF where O sends 9F, and nobody says which profile a keyboard uses. The keyboards with better proof
+  (BlackWidow V4 Pro 75% in U; Huntsman Mini and Tartarus Pro in S) have no battery entry in our table, so they are not found.
+
+Not offered on any model: low battery threshold (the sources disagree on its values), polling above 1000 Hz (O only, and
+not for these models), sensitivity of the smart reel and strength of the acceleration (35K only), colours per light.
+
+Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile and macro storage, calibration. The numbers are from
+O (`razerchromacommon.c` L1669-L1705), G (`docs/cmd_basic-en.md`) and C (`docs/protocol-notes.md`, section 9).
 
 ## RongYuan (MonsGeek, Akko and others)
 
