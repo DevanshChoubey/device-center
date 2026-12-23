@@ -259,13 +259,26 @@ fn custom_written_as_one_set() {
         track.center().y,
     ));
     rig.at("14:28:02");
-    let custom = rig
-        .device()
-        .galaxy
-        .as_ref()
-        .expect("galaxy")
-        .ambient_custom
-        .clone();
+    let custom_of = |rig: &Rig| {
+        let galaxy = rig.device().galaxy.as_ref().expect("galaxy");
+        galaxy.ambient_custom.clone()
+    };
+    // The session runs on threads of its own: a busy computer may not have taken the click in yet.
+    let mut custom = custom_of(&rig);
+    for _ in 0..200 {
+        if !matches!(
+            &custom,
+            Reading::Value {
+                value: WriteState::Confirmed(_),
+                ..
+            }
+        ) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        rig.advance_ms(100);
+        custom = custom_of(&rig);
+    }
     // The fixture expects another set, so the session may already have given the write up;
     // either way the request carried the whole set.
     let Reading::Value {

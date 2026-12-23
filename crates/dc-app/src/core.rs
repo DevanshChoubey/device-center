@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use dc_api::peripherals::Peripheral;
 use dc_api::peripherals::SystemBatteries;
 use dc_api::{
     ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
@@ -21,6 +22,7 @@ use crate::desktop::menu::{self, Click, Facts};
 use crate::finds::Finds;
 use crate::forgets::Forgets;
 use crate::headsets::HeadsetHub;
+use crate::input_devices::InputHub;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
@@ -119,6 +121,8 @@ pub struct AppCore {
     pub(crate) writes: Writes,
     /// The headsets with a USB dongle and the changes asked of them (gap G152).
     pub headsets: HeadsetHub,
+    /// The mice and keyboards on USB.
+    pub input_devices: InputHub,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
@@ -191,6 +195,7 @@ impl AppCore {
             writes: Writes::new(),
             // The app starts it (`run`); a test gives its own.
             headsets: HeadsetHub::default(),
+            input_devices: InputHub::default(),
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
@@ -244,12 +249,21 @@ impl AppCore {
         self.batteries = Batteries::new(system);
     }
 
+    /// The wireless devices with no Bluetooth session of ours, each once.
+    fn others(&self) -> Vec<Peripheral> {
+        self.batteries.others(
+            &self.devices,
+            self.headsets.list(),
+            self.input_devices.list(),
+        )
+    }
+
     /// The Batteries page, now.
     pub fn batteries_page(&self) -> BatteriesPage {
         let (at, tz) = self.now();
         batteries_page(
             &self.devices,
-            &self.batteries.others(&self.devices, self.headsets.list()),
+            &self.others(),
             self.batteries.status(),
             !self.booting() && self.boot_error().is_none(),
             &Now { at, tz },
@@ -259,7 +273,7 @@ impl AppCore {
     /// "Other devices" in the tray popover, now.
     pub fn tray_others(&self) -> Option<TrayOthers> {
         let (at, tz) = self.now();
-        let others = self.batteries.others(&self.devices, self.headsets.list());
+        let others = self.others();
         tray_others(&others, self.batteries.status(), &Now { at, tz })
     }
 
@@ -369,6 +383,7 @@ impl AppCore {
         }
         changed |= self.batteries.poll();
         changed |= self.headsets.tick();
+        changed |= self.input_devices.tick();
         let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
@@ -416,7 +431,7 @@ impl AppCore {
         }
         let prefs = self.settings.prefs();
         if devices_changed {
-            let others = self.batteries.others(&self.devices, self.headsets.list());
+            let others = self.others();
             self.desktop
                 .check_alerts(&self.devices, &others, &self.tz, prefs.alerts);
             changed |= self.desktop.check_ears(&self.devices, prefs.ear, clock);
@@ -428,10 +443,7 @@ impl AppCore {
                 at: clock,
                 tz: self.tz.clone(),
             };
-            let others = menu_lines(
-                &self.batteries.others(&self.devices, self.headsets.list()),
-                &at,
-            );
+            let others = menu_lines(&self.others(), &at);
             let items = menu::items(
                 &Facts {
                     devices: &self.devices,

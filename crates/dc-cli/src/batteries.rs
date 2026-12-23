@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use dc_api::headsets::{HeadsetSnapshot, Headsets, beside, shows_the_same};
+use dc_api::headsets::{self, HeadsetSnapshot, Headsets};
+use dc_api::input_devices::{self, InputDevices, InputSnapshot};
 use dc_api::passive::Passive;
 use dc_api::peripherals::{
     Charge, Kind, Level, Peripheral, PeripheralBattery, SystemBatteries, SystemStatus, SystemView,
@@ -65,6 +66,35 @@ impl Dongles {
     }
 }
 
+/// The mice and keyboards on USB, and whether they may be opened, as [`Dongles`].
+pub(crate) struct Inputs {
+    devices: InputDevices,
+    /// Whether they may be opened now, and the answer to the last look.
+    state: RefCell<(bool, Ticket<()>)>,
+}
+
+impl Inputs {
+    /// `open`: whether they may be opened now.
+    pub(crate) fn new(devices: InputDevices, open: bool) -> Self {
+        let state = RefCell::new((open, devices.listed()));
+        Self { devices, state }
+    }
+
+    /// Allows opening them, or not.
+    fn open(&self, open: bool) {
+        let mut state = self.state.borrow_mut();
+        if state.0 != open {
+            self.devices.open_devices(open);
+            *state = (open, self.devices.listed());
+        }
+    }
+
+    /// Whether every one has been looked at as it may be now.
+    fn ready(&self) -> bool {
+        self.state.borrow().1.poll().is_some()
+    }
+}
+
 /// Where the batteries are read.
 pub(crate) struct Sources {
     /// Our own devices.
@@ -73,6 +103,8 @@ pub(crate) struct Sources {
     pub(crate) system: SystemBatteries,
     /// The headsets with a USB dongle; `None` where there are none to look for.
     pub(crate) headsets: Option<Dongles>,
+    /// The mice and keyboards on USB; `None` where there are none to look for.
+    pub(crate) inputs: Option<Inputs>,
     /// Whether the devices are replayed: then no system is asked, and nothing is said about it.
     pub(crate) replayed: bool,
     /// Woken by both.
@@ -84,6 +116,7 @@ struct Seen {
     own: Vec<DeviceSnapshot>,
     others: Vec<Peripheral>,
     headsets: Vec<HeadsetSnapshot>,
+    inputs: Vec<InputSnapshot>,
     view: SystemView,
     /// Whether anything reads our devices: this command or the app.
     read: bool,
@@ -132,12 +165,17 @@ impl Sources {
             dongles.open(read);
             dongles.headsets.snapshots()
         });
-        let others = beside(&headsets, others);
+        let inputs = self.inputs.as_ref().map_or_else(Vec::new, |inputs| {
+            inputs.open(read);
+            inputs.devices.snapshots()
+        });
+        let others = input_devices::beside(&inputs, headsets::beside(&headsets, others));
         Ok(Seen {
             system: (!self.replayed).then(|| view.status()),
             own,
             others,
             headsets,
+            inputs,
             view,
             read,
             problem,
@@ -160,14 +198,19 @@ impl Sources {
         }
     }
 
-    /// Whether the headsets were looked at, once it is known whether the app runs.
-    fn dongles_ready(&self) -> bool {
-        self.headsets.as_ref().is_none_or(|dongles| {
-            if let Own::Passive(passive) = &self.own {
-                dongles.open(passive.devices().from_app);
+    /// Whether the headsets, mice and keyboards were looked at, once it is known whether the app runs.
+    fn usb_ready(&self) -> bool {
+        if let Own::Passive(passive) = &self.own {
+            let open = passive.devices().from_app;
+            if let Some(dongles) = &self.headsets {
+                dongles.open(open);
             }
-            dongles.ready()
-        })
+            if let Some(inputs) = &self.inputs {
+                inputs.open(open);
+            }
+        }
+        self.headsets.as_ref().is_none_or(Dongles::ready)
+            && self.inputs.as_ref().is_none_or(Inputs::ready)
     }
 
     /// Waits until the system has answered and `ready` holds for our devices, or a limit.
@@ -177,8 +220,8 @@ impl Sources {
             let waited = start.elapsed();
             let system = self.system.view().status() == SystemStatus::NotReadYet;
             let own = !self.own_ready(&ready)?;
-            let dongles = !own && !self.dongles_ready();
-            if !((system || dongles) && waited < SYSTEM_LIMIT || own && waited < LIST_LIMIT) {
+            let usb = !own && !self.usb_ready();
+            if !((system || usb) && waited < SYSTEM_LIMIT || own && waited < LIST_LIMIT) {
                 return Ok(());
             }
             self.wake.wait(TICK);
@@ -221,7 +264,8 @@ fn something_to_read(seen: &Seen) -> Result<(), Failure> {
         | SystemStatus::NotOnThisSystem => false,
         SystemStatus::NotReadYet | SystemStatus::Listed | SystemStatus::WithoutService => true,
     };
-    if system || seen.problem.is_none() || !seen.headsets.is_empty() {
+    let usb = !seen.headsets.is_empty() || !seen.inputs.is_empty();
+    if system || seen.problem.is_none() || usb {
         Ok(())
     } else {
         Err(Failure::new(1, "No battery can be read."))
@@ -289,7 +333,8 @@ fn follow(sources: &Sources, json: bool) -> Result<u8, Failure> {
         let same = last.as_ref().is_some_and(|(was, own, _)| {
             *own == own_line
                 && was.view.shows_the_same(&seen.view)
-                && shows_the_same(&was.headsets, &seen.headsets)
+                && headsets::shows_the_same(&was.headsets, &seen.headsets)
+                && input_devices::shows_the_same(&was.inputs, &seen.inputs)
         });
         if !same {
             let now = seen.blocks();
@@ -598,6 +643,7 @@ mod tests {
             own: Own::App(Err(Failure::new(1, "no Bluetooth"))),
             system,
             headsets: Some(Dongles::new(headsets, true)),
+            inputs: None,
             replayed: false,
             wake: Arc::default(),
         };
@@ -610,6 +656,114 @@ mod tests {
             blocks[1].lines[0].text.contains("80%"),
             "{}",
             blocks[1].lines[0].text
+        );
+    }
+
+    // Mice and keyboards on USB. The requests are derived-doc (docs/input-id-audit.md); the
+    // answers are made up in that layout: `0x1a` of 255 is 10 %.
+    const LEVEL: &str = "out 00 1f 00 00 00 02 07 80 00*80 85 00\n";
+    const AT_10: &str = "in 02 1f 00 00 00 02 07 80 00 1a 00*78 9f 00\n\
+                         out 00 1f 00 00 00 02 07 84 00*80 81 00\n\
+                         in 02 1f 00 00 00 02 07 84 00 00 00*78 81 00\n";
+    const ASLEEP: &str = "in 04 1f 00 00 00 02 07 80 00*80 85 00\n";
+
+    /// What `dcx batteries` sees of this recording, with the system's list having the mouse too.
+    #[allow(
+        clippy::unwrap_used,
+        reason = "a recording that does not start must stop the test"
+    )]
+    fn with_mouse(recording: &str, passive: bool) -> (Sources, Seen) {
+        let start = if passive {
+            InputDevices::replay_passive
+        } else {
+            InputDevices::replay
+        };
+        let clock = dc_core::Clock::fixed(Timestamp::from_millis(0));
+        let devices = start(recording, [0; 32], clock, Arc::new(|| {})).unwrap();
+        let entry = peripheral(1, "Razer Basilisk V3 Pro", at(percent(40), None, 0));
+        let view = SystemView::made_up(SystemStatus::Listed, vec![(None, entry)]);
+        let sources = Sources {
+            own: Own::App(Err(Failure::new(1, "no Bluetooth"))),
+            system: SystemBatteries::showing(view),
+            headsets: None,
+            inputs: Some(Inputs::new(devices, !passive)),
+            replayed: false,
+            wake: Arc::default(),
+        };
+        sources.wait_until(|_| true).unwrap();
+        let seen = sources.see().unwrap();
+        (sources, seen)
+    }
+
+    fn lines(seen: &Seen) -> Vec<String> {
+        let blocks = seen.blocks().into_iter();
+        blocks
+            .flat_map(|b| std::iter::once(b.header).chain(b.lines.into_iter().map(|l| l.text)))
+            .collect()
+    }
+
+    #[test]
+    fn a_usb_mouse_that_is_on_is_listed_once() {
+        let (_, seen) = with_mouse(&format!("device 1532 00ab\n{LEVEL}{AT_10}"), false);
+        let shown = lines(&seen);
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert!(shown[1].contains("10%"), "{shown:?}");
+        let json = seen.json(&seen.others);
+        assert!(json.contains(r#""source":"input-device""#), "{json}");
+        assert!(!json.contains(r#""source":"system""#), "{json}");
+    }
+
+    #[test]
+    fn a_usb_mouse_that_sleeps_shows_no_level() {
+        let recording = format!("device 1532 00ab\n{LEVEL}{ASLEEP}{LEVEL}{ASLEEP}");
+        let (_, seen) = with_mouse(&recording, false);
+        let shown = lines(&seen);
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert!(shown[0].contains("not connected"), "{shown:?}");
+        assert!(!shown[1].contains('%'), "{shown:?}");
+    }
+
+    #[test]
+    fn a_usb_mouse_that_may_not_be_opened_says_why() {
+        let (mut sources, _) = with_mouse("device 1532 00ab\ndenied", false);
+        sources.system = SystemBatteries::none();
+        let seen = sources.see().unwrap();
+        let shown = lines(&seen).join("\n");
+        assert!(shown.contains(input_devices::NO_ACCESS), "{shown}");
+        assert!(
+            seen.json(&seen.others)
+                .contains("60-device-center-input.rules")
+        );
+    }
+
+    #[test]
+    fn an_unplugged_usb_mouse_is_news_and_keeps_only_an_old_level() {
+        let recording = format!("device 1532 00ab\n{LEVEL}{AT_10}{LEVEL}unplug\n");
+        let (mut sources, before) = with_mouse(&recording, false);
+        sources.system = SystemBatteries::none();
+        let inputs = sources.inputs.as_ref().map(|i| &i.devices);
+        let listed = inputs.map(|devices| {
+            devices.refresh();
+            devices.listed()
+        });
+        assert!(listed.is_some_and(|l| l.wait().is_ok()));
+        let seen = sources.see().unwrap();
+        assert!(!input_devices::shows_the_same(&before.inputs, &seen.inputs));
+        let shown = lines(&seen);
+        assert!(shown[0].contains("not connected"), "{shown:?}");
+        assert!(shown[1].contains("10%  stale since"), "{shown:?}");
+    }
+
+    // `--passive` while the app does not run: nothing is opened, and the system's level is shown.
+    #[test]
+    fn a_passive_run_opens_no_mouse() {
+        let (mut sources, seen) = with_mouse(&format!("device 1532 00ab\n{LEVEL}{AT_10}"), true);
+        assert!(lines(&seen)[1].contains("40%"), "{:?}", lines(&seen));
+        sources.system = SystemBatteries::none();
+        let inputs = sources.inputs.as_ref().map(|i| i.devices.snapshots());
+        let others = input_devices::beside(&inputs.unwrap_or_default(), Vec::new());
+        assert!(
+            dc_api::json::batteries_without_app(&[], &others, None).contains("app-not-running")
         );
     }
 }

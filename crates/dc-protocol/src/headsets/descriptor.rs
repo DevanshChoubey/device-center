@@ -13,7 +13,7 @@ pub struct Collection {
     pub usage: u16,
 }
 
-/// An output report the interface takes.
+/// An output or feature report the interface takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutputReport {
     /// Its id; 0 when the interface numbers no reports.
@@ -43,6 +43,8 @@ pub struct Descriptor {
     pub collections: Vec<Collection>,
     /// The output reports, in the order they first appear.
     pub outputs: Vec<OutputReport>,
+    /// The feature reports, in the order they first appear.
+    pub features: Vec<OutputReport>,
 }
 
 /// Linux refuses a longer descriptor (`HID_MAX_DESCRIPTOR_SIZE`).
@@ -117,8 +119,12 @@ pub fn parse(bytes: &[u8]) -> Option<Descriptor> {
                 add_output(&mut out.outputs, g)?;
                 usage = None;
             }
-            // Input and feature reports end the local items too.
-            0x80 | 0xB0 => usage = None,
+            0xB0 => {
+                add_output(&mut out.features, g)?;
+                usage = None;
+            }
+            // Input reports end the local items too.
+            0x80 => usage = None,
             _ => {}
         }
     }

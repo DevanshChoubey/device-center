@@ -70,6 +70,8 @@ pub enum Source {
     System,
     /// A headset's own USB dongle, read by this app.
     HeadsetDongle,
+    /// A mouse or keyboard, by its own receiver or cable, read by this app.
+    InputDevice,
 }
 
 /// A wireless device that no Bluetooth session of ours runs.
@@ -159,6 +161,7 @@ pub fn peripheral_id(key: &[u8; 32], source: Source, identity: &[u8]) -> DeviceI
     let domain: &[u8] = match source {
         Source::System => b"peripheral/system\0",
         Source::HeadsetDongle => b"peripheral/headset-dongle\0",
+        Source::InputDevice => b"peripheral/input-device\0",
     };
     let mut hasher = blake3::Hasher::new_keyed(key);
     hasher.update(domain).update(identity);

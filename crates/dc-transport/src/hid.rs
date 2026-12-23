@@ -14,7 +14,7 @@ use dc_protocol::headsets::models::Model;
 use thiserror::Error;
 
 #[cfg(target_os = "linux")]
-mod hidraw;
+pub(crate) mod hidraw;
 mod recorded;
 
 #[cfg(target_os = "linux")]

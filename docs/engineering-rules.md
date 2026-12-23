@@ -73,7 +73,7 @@ and any later upstream.
 ## B. Code quality
 
 1. `unsafe` is forbidden (`unsafe_code = "forbid"`) in every crate except the named platform FFI
-   crates (`dc-transport-macos`, `dc-transport-windows`, `dc-desktop-macos`,
+   crates (`dc-transport-linux`, `dc-transport-macos`, `dc-transport-windows`, `dc-desktop-macos`,
    `dc-desktop-windows`, created only when needed). Every `unsafe` block there has a
    `// SAFETY:` comment, and the safe wrapper is the only public surface.
 2. Library crates do not panic on any input: no `unwrap`, `expect`, `panic!`, `unreachable!`,
@@ -237,6 +237,7 @@ what we may send is data, checked in production.
    Huawei and Honor: `huawei/guard.rs`, one list of sent commands each.
    Jabra: `jabra/guard.rs`.
    Gaming headsets with a USB dongle: `headsets/guard.rs`; only its `Frame` can be written.
+   Mice and keyboards on USB: `input/guard.rs`; only its `Frame` can be sent.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
    device (rule G). For a brand BudsLink does not have, an id needs two independent sources, at least one

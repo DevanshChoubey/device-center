@@ -70,8 +70,9 @@ mv LICENSE LICENSING.md NOTICE THIRD-PARTY-LICENSES.md licenses %{buildroot}%{_d
 %{_bindir}/device-center
 %{_bindir}/dcx
 %{_datadir}/applications/device-center.desktop
-# Access to the listed headset dongles, for the logged-in user (since 0.1.19).
-/usr/lib/udev/rules.d/60-device-center-headsets.rules
+# Access to the listed USB devices, for the logged-in user: headset dongles (since 0.1.19), mice and
+# keyboards (releases after 0.1.19). A pattern, so that the .deb of 0.1.19, without the second, still builds.
+/usr/lib/udev/rules.d/60-device-center-*.rules
 %{_datadir}/icons/hicolor/*/apps/device-center.*
 %license %{_defaultlicensedir}/device-center/
 %{_docdir}/device-center/

@@ -1203,6 +1203,7 @@ dependencies = [
  "bluer",
  "dbus",
  "dc-protocol",
+ "dc-transport-linux",
  "dc-transport-macos",
  "dc-transport-windows",
  "futures-util",
@@ -1211,6 +1212,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "dc-transport-linux"
+version = "0.1.19"
+dependencies = [
+ "rustix 1.1.6",
 ]
 
 [[package]]

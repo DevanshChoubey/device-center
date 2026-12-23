@@ -1,0 +1,214 @@
+//! Linux: mice and keyboards through `hidraw` and `sysfs`.
+//!
+//! As for the headsets (`crate::hid`), everything is read from `sysfs`, which needs no permission, before a node
+//! is opened, and a node that is not the listed interface of a listed device is never opened. The node is opened
+//! for its feature reports only: what is typed or moved is never read.
+
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::path::PathBuf;
+
+use dc_protocol::headsets::descriptor;
+use dc_protocol::input::{Frame, Model, find};
+use rustix::fs::OFlags;
+
+use super::{HidError, InputBus, InputLink, Interface};
+use crate::hid::hidraw::{failure, identity, names, text, usb_ids};
+
+/// The mice and keyboards of a Linux system.
+#[derive(Debug)]
+pub struct HidrawInput {
+    sys: PathBuf,
+    dev: PathBuf,
+}
+
+impl HidrawInput {
+    /// Those of this computer.
+    #[must_use]
+    pub fn system() -> Self {
+        Self::at("/sys", "/dev")
+    }
+
+    /// Those of the `sysfs` and device directories given (for tests).
+    pub fn at(sys: impl Into<PathBuf>, dev: impl Into<PathBuf>) -> Self {
+        Self {
+            sys: sys.into(),
+            dev: dev.into(),
+        }
+    }
+
+    /// The device behind a node, if it is the listed interface of a listed one.
+    fn inspect(&self, node: &str) -> Option<Interface> {
+        let class = self.sys.join("class/hidraw").join(node);
+        let hid = fs::canonicalize(class.join("device")).ok()?;
+        let (vendor, product) = usb_ids(&fs::read_to_string(hid.join("uevent")).ok()?)?;
+        let model = find(vendor, product)?;
+        let interface = hid.parent()?;
+        let number = u8::from_str_radix(&text(interface, "bInterfaceNumber")?, 16).ok()?;
+        if number != model.interface
+            || !has_the_report(model, &fs::read(hid.join("report_descriptor")).ok()?)
+        {
+            return None;
+        }
+        Some(Interface {
+            model,
+            identity: identity(vendor, product, interface.parent()?)?,
+            node: node.to_owned(),
+        })
+    }
+}
+
+/// Whether the descriptor has the listed collection, and the listed feature report without number.
+fn has_the_report(model: &Model, bytes: &[u8]) -> bool {
+    descriptor::parse(bytes).is_some_and(|d| {
+        d.collections
+            .iter()
+            .any(|c| (c.page, c.usage) == model.usage)
+            && d.features
+                .iter()
+                .any(|f| f.id == 0 && f.len() == model.feature_len)
+    })
+}
+
+impl InputBus for HidrawInput {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let class = self.sys.join("class/hidraw");
+        match fs::read_dir(&class) {
+            Ok(_) => {}
+            // No HID device at all, or a kernel without hidraw.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(HidError::Os(e.kind().to_string())),
+        }
+        let mut found: Vec<Interface> = names(&class)
+            .iter()
+            .filter_map(|node| self.inspect(node))
+            .collect();
+        found.sort_by(|a, b| a.identity.cmp(&b.identity));
+        Ok(found)
+    }
+
+    fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        let same = |bus: &Self| match bus.inspect(&interface.node) {
+            Some(now) if now == *interface => Ok(()),
+            Some(_) => Err(HidError::NotTheListedInterface),
+            None => Err(HidError::Unplugged),
+        };
+        same(self)?;
+        let flags = OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NOFOLLOW;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(i32::try_from(flags.bits()).unwrap_or(0))
+            .open(self.dev.join(&interface.node))
+            .map_err(|e| failure(&e))?;
+        // The number may have gone to another device since: what was opened must be the node that sysfs describes,
+        // and that must still be the listed device. Nothing was sent yet.
+        let opened = file.metadata().map_err(|e| failure(&e))?.rdev();
+        let class = self.sys.join("class/hidraw").join(&interface.node);
+        let expected = format!(
+            "{}:{}",
+            rustix::fs::major(opened),
+            rustix::fs::minor(opened)
+        );
+        if text(&class, "dev").as_deref() != Some(&expected) {
+            return Err(HidError::NotTheListedInterface);
+        }
+        same(self)?;
+        Ok(Box::new(Node {
+            file,
+            length: interface.model.feature_len,
+        }))
+    }
+}
+
+/// An open node.
+struct Node {
+    file: File,
+    length: usize,
+}
+
+impl InputLink for Node {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        if frame.bytes().len() != self.length {
+            return Err(HidError::NotTheListedInterface);
+        }
+        // Number 0: the interface numbers no reports.
+        let mut report = vec![0];
+        report.extend_from_slice(frame.bytes());
+        dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
+        Ok(())
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        let mut report = vec![0; self.length.saturating_add(1)];
+        let got =
+            dc_transport_linux::get_feature(&self.file, &mut report).map_err(|e| failure(&e))?;
+        report.truncate(got);
+        Ok(report.split_off(report.len().min(1)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    /// `Usage Page (1), Usage (2), Collection, Usage Page (FF00), Usage (2), 8 bits, 90 times, Feature, End`.
+    const MOUSE: &[u8] = &[
+        0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x06, 0x00, 0xFF, 0x09, 0x02, 0x15, 0x00, 0x25, 0x01,
+        0x75, 0x08, 0x95, 0x5A, 0xB1, 0x01, 0xC0,
+    ];
+
+    /// A `sysfs` with one node per `(interface, descriptor)` of a Basilisk V3 Pro receiver.
+    fn sysfs(interfaces: &[(u8, &[u8])]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let usb = dir.path().join("devices/usb1/1-4");
+        fs::create_dir_all(dir.path().join("class/hidraw")).unwrap();
+        for (node, (interface, descriptor)) in interfaces.iter().enumerate() {
+            let hid = usb.join(format!("1-4:1.{interface}/0003:1532:00AB.{node}"));
+            fs::create_dir_all(&hid).unwrap();
+            fs::write(hid.join("uevent"), "HID_ID=0003:00001532:000000AB\n").unwrap();
+            fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+            let number = format!("{interface:02x}\n");
+            fs::write(hid.parent().unwrap().join("bInterfaceNumber"), number).unwrap();
+            let class = dir.path().join(format!("class/hidraw/hidraw{node}"));
+            fs::create_dir_all(&class).unwrap();
+            symlink(&hid, class.join("device")).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn only_the_listed_interface_with_the_listed_report_is_found() {
+        let shorter: Vec<u8> = MOUSE
+            .iter()
+            .map(|b| if *b == 0x5A { 0x20 } else { *b })
+            .collect();
+        let dir = sysfs(&[(1, MOUSE), (0, MOUSE), (2, MOUSE)]);
+        let found = HidrawInput::at(dir.path(), "/nowhere")
+            .interfaces()
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].node, "hidraw1");
+        assert_eq!(found[0].model.name, "Basilisk V3 Pro");
+        let dir = sysfs(&[(0, &shorter)]);
+        let bus = HidrawInput::at(dir.path(), "/nowhere");
+        assert_eq!(bus.interfaces(), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_node_that_is_another_device_now_is_not_used() {
+        let dir = sysfs(&[(0, MOUSE)]);
+        // The node "is there", and is not the one sysfs describes.
+        fs::write(dir.path().join("class/hidraw/hidraw0/dev"), "240:0\n").unwrap();
+        fs::write(dir.path().join("hidraw0"), "").unwrap();
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let interface = bus.interfaces().unwrap().remove(0);
+        assert_eq!(
+            bus.open(&interface).err(),
+            Some(HidError::NotTheListedInterface)
+        );
+    }
+}

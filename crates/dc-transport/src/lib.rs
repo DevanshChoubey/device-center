@@ -20,6 +20,7 @@ mod bluez_scan;
 mod fake_radio;
 mod fixture;
 pub mod hid;
+pub mod input;
 pub mod iobluetooth;
 mod link;
 mod listing;

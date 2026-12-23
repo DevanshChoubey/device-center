@@ -13,6 +13,7 @@ pub mod gfps;
 pub mod headsets;
 pub mod hint;
 pub mod huawei;
+pub mod input;
 pub mod jabra;
 pub mod jbl;
 pub mod model;

@@ -3,6 +3,20 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Nothing in this section was checked on a real device by us.
+
+### Added
+
+- Linux: the battery of wireless Razer mice and keyboards, by their own receiver or cable, and of MonsGeek, Akko and related
+  keyboards and mice by their wireless receiver. They are on the Batteries page, in the tray menu, in the low-battery
+  alerts and in `dcx batteries`. Only the battery is read; nothing on the device is changed, and what you type or move is
+  never read. `docs/input-id-audit.md` lists every USB id with its sources.
+- A MonsGeek or Akko keyboard says itself which model it is, through its receiver.
+- The Linux packages install a second udev rule that opens exactly these devices to the logged-in user, and of each only the
+  one USB interface that is asked.
+
 ## 0.1.19
 
 Nothing in this section was checked on a real device by us.
