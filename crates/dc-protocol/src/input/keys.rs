@@ -14,7 +14,9 @@
 //!
 //! Nothing here does I/O. Which models, and from which sources: `docs/research/input/remapping.md`.
 
-use dc_core::input_keys::{DepthLimits, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition};
+use dc_core::input_keys::{
+    DepthChange, DepthLimits, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
+};
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -30,7 +32,7 @@ const DAY_MS: i64 = 86_400_000;
 /// The most changes in a day.
 const MOST: usize = 100;
 
-/// Whose places a backup has: the models whose keys can be changed.
+/// Whose places a backup has: the models of which something can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Layout {
     /// Razer Basilisk V3 Pro.
@@ -47,8 +49,8 @@ pub enum Layout {
     NagaV2HyperSpeed,
     /// Razer Viper V3 Pro.
     ViperV3Pro,
-    /// `MonsGeek` FUN60 Ultra, model id 2307.
-    Fun60Ultra,
+    /// A `RongYuan` keyboard, by the model id it gives itself.
+    Keyboard(u32),
 }
 
 /// Which module a layout belongs to.
@@ -61,7 +63,7 @@ fn family(layout: Layout) -> Family {
         | Layout::NagaV3Pro
         | Layout::NagaV2HyperSpeed
         | Layout::ViperV3Pro => Family::Razer,
-        Layout::Fun60Ultra => Family::RongYuan,
+        Layout::Keyboard(_) => Family::RongYuan,
     }
 }
 
@@ -74,6 +76,17 @@ pub struct RawKey {
     pub position: u8,
     /// The bytes the device gave. A keyboard gives four; the others are then 0.
     pub block: buttons::Block,
+}
+
+/// How far one key is pressed when it counts as pressed, as the keyboard counts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawDepth {
+    /// The place.
+    pub position: u8,
+    /// The depth, in the unit of the keyboard.
+    pub count: u16,
+    /// How many of that unit are a millimetre: a newer firmware can count in another.
+    pub per_mm: u16,
 }
 
 /// All a device said of its keys. Only a dialog makes one, and only of answers it checked.
@@ -89,10 +102,12 @@ pub struct KeyReading {
     /// How far magnetic keys are pressed. A key is missing when its depth is no whole number of hundredths of a
     /// millimetre; empty when it has no such keys.
     pub depths: Vec<KeyDepth>,
-    /// The depths it takes, when that is known.
+    /// The depths it takes; `None` when depths are only read.
     pub limits: Option<DepthLimits>,
     /// The whole map in bytes; empty when it cannot be written back.
     pub(super) raw: Vec<RawKey>,
+    /// Every depth in the unit of the keyboard; empty when none was read.
+    pub(super) raw_depths: Vec<RawDepth>,
 }
 
 /// The whole map of one profile, as the device reported it.
@@ -104,6 +119,8 @@ pub struct KeyBackup {
     layout: Layout,
     profile: u8,
     keys: Vec<RawKey>,
+    /// How far each key is pressed; empty for a device that does not measure it.
+    depths: Vec<RawDepth>,
     /// When the device was written to, in the last day.
     written: Vec<Timestamp>,
 }
@@ -114,6 +131,8 @@ struct Stored {
     layout: Layout,
     profile: u8,
     keys: Vec<RawKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    depths: Vec<RawDepth>,
     written: Vec<Timestamp>,
 }
 
@@ -125,11 +144,12 @@ impl TryFrom<Stored> for KeyBackup {
             layout,
             profile,
             keys,
+            depths,
             written,
         } = stored;
         let whole = match family(layout) {
-            Family::Razer => buttons::is_whole(layout, profile, &keys),
-            Family::RongYuan => keymap::is_whole(profile, &keys),
+            Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
+            Family::RongYuan => keymap::is_whole(layout, profile, &keys, &depths),
             Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => false,
         };
         if !whole || written.len() > MOST {
@@ -139,6 +159,7 @@ impl TryFrom<Stored> for KeyBackup {
             layout,
             profile,
             keys,
+            depths,
             written,
         })
     }
@@ -150,6 +171,7 @@ impl From<KeyBackup> for Stored {
             layout: backup.layout,
             profile: backup.profile,
             keys: backup.keys,
+            depths: backup.depths,
             written: backup.written,
         }
     }
@@ -166,6 +188,17 @@ impl KeyBackup {
     #[must_use]
     pub fn keys(&self) -> &[RawKey] {
         &self.keys
+    }
+
+    /// How far each key was pressed, in the order they were read.
+    #[must_use]
+    pub fn depths(&self) -> &[RawDepth] {
+        &self.depths
+    }
+
+    /// Whose places it has.
+    pub(super) fn layout(&self) -> Layout {
+        self.layout
     }
 
     /// The bytes of one place in the normal layer.
@@ -202,6 +235,8 @@ fn since(then: Timestamp, now: Timestamp) -> i64 {
 pub struct RestorePlan {
     /// The writes. After each of them a button of a mouse that can be pressed does the left click.
     pub writes: Vec<RawKey>,
+    /// The depths that are written, after the keys.
+    pub depths: Vec<RawDepth>,
     /// Places that differ from the backup and stay as they are: no two sources show that they can be written.
     pub left_out: Vec<KeyPosition>,
 }
@@ -233,6 +268,12 @@ pub enum NotChanged {
     /// What the key does now, or did in the backup, could not be written back.
     #[error("what this key does could not be put back later")]
     NoWayBack,
+    /// The keyboard's own map does not look like the one this app has for the model.
+    #[error("the keys of this keyboard are not where they are expected")]
+    OtherPlaces,
+    /// The keyboard does not take this depth.
+    #[error("the keyboard does not take this depth")]
+    Depth,
     /// The keyboard has no such function for a key.
     #[error("a key of this keyboard cannot do this")]
     NotPossible,
@@ -290,6 +331,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         layout: reading.layout?,
         profile: reading.map.profile,
         keys: reading.raw.clone(),
+        depths: reading.raw_depths.clone(),
         written: Vec::new(),
     })
     .ok()
@@ -341,6 +383,32 @@ pub fn change(
     Ok(dialog)
 }
 
+/// Changes how far one magnetic key of `model` is pressed when it counts as pressed, in the profile of `backup`,
+/// which must be the one in use. What the key does, and when it is let go, stays as it is.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn change_depth(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    position: KeyPosition,
+    change: DepthChange,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    if model.family != Family::RongYuan {
+        return Err(NotChanged::Model);
+    }
+    check(model, backup)?;
+    let dialog = keymap::Keys::change_depth(model, backup, position, change)?;
+    if !backup.rested(now) {
+        return Err(NotChanged::TooOften);
+    }
+    backup.note(now);
+    Ok(Box::new(dialog))
+}
+
 /// What [`restore`] would write to a device that holds `current`.
 ///
 /// # Errors
@@ -354,7 +422,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     }
     Ok(match family(backup.layout) {
         Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
-        Family::RongYuan => keymap::plan(&backup.keys, &current.raw),
+        Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
         Family::Logitech | Family::SteelSeries | Family::Corsair | Family::Via => {
             return Err(NotChanged::Model);
         }

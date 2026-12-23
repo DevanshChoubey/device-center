@@ -91,6 +91,7 @@ pub static MODELS: &[Model] = &[
     cable(0x3151, 0x4010, "RongYuan"),
     cable(0x3151, 0x4015, "RongYuan"),
     cable(0x3151, 0x4018, "RongYuan"),
+    cable(0x3151, 0x5002, "RongYuan"),
     cable(0x3151, 0x5029, "RongYuan"),
     cable(0x3151, 0x502D, "RongYuan"),
     cable(0x3151, 0x502F, "RongYuan"),

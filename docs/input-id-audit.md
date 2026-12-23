@@ -5,7 +5,7 @@ settings it reads and changes. Every command has two independent sources, one of
 see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
 device. Facts only: no code was taken from any source.
 
-What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`), its models and its
+What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`; RongYuan `8A`, `E5`, `0A`, `65`), its models and its
 sources, is in `docs/research/input/remapping.md`.
 
 ## Rules for an entry
@@ -484,6 +484,7 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 | 3151:4010 | K, `README.md` line 132: Keydous NJ81 |
 | 3151:4015 | F: Akko 5075B Plus, model 1042 |
 | 3151:4018 | F: Kwumsy K3, model 1074 |
+| 3151:5002 | GhadiSaab/akko-air01-linux e70559dc, `README.md` lines 10 to 12: Akko Air01, model 3013, firmware 1.10 |
 | 3151:5029 | F: Akko MOD68, model 3163 |
 | 3151:502D | F: MonsGeek FUN60 PRO UK, model 2505 |
 | 3151:502F | R, lines 15 to 21: MonsGeek FUN60 Pro; F: model 4258 |
@@ -494,8 +495,9 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 
 **38EE:0040.** Both lists give it to MonsGeek M1 V5 TMR (4212) and M1 V5 TMR ISO (4211), FUN60 PRO ISO (4372), Akko 5098 V5
 HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
-The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). Nobody we know of changed a setting on a keyboard with this id,
-so everything on it is read only.
+The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). Its settings are read only here. What its keys do and how far
+they are pressed is changed on 4211: the author of V did it on their keyboard and read it back
+(`docs/research/input/remapping.md`).
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 
