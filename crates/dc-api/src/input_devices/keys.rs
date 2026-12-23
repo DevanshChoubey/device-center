@@ -14,8 +14,8 @@ use dc_transport::input::HidError;
 use super::backups::{Backups, Failure};
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER};
 use super::{
-    DepthLimits, InputDevices, InputSnapshot, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
-    Known, Order, Shared, Worker, exchange,
+    DepthLimits, InputDevices, InputSnapshot, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
+    KeyPosition, Known, Order, Shared, Worker, exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -44,6 +44,8 @@ pub struct InputKeys {
     pub limits: Option<DepthLimits>,
     /// Whether there is a copy of this profile to go back to: one is kept before the first change.
     pub has_backup: bool,
+    /// The keys that do something else than in that copy, each with what it did then. Empty without a copy.
+    pub changed: Vec<KeyBinding>,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -188,8 +190,16 @@ fn not_kept(failure: Failure) -> ApiError {
 }
 
 impl InputSnapshot {
-    fn take_keys(&mut self, reading: &KeyReading, has_backup: bool, now: Timestamp) {
+    fn take_keys(&mut self, reading: &KeyReading, backup: Option<&KeyBackup>, now: Timestamp) {
         let old = self.keys.take();
+        // A change reads only what the keys do. It does not touch the depths, so those of this profile stay.
+        let depths = old
+            .as_ref()
+            .filter(|old| {
+                let map = old.map.value();
+                reading.depths.is_empty() && map.is_some_and(|m| m.profile == reading.map.profile)
+            })
+            .map_or_else(|| reading.depths.clone(), |old| old.depths.clone());
         // A change that failed is told until the device says something new.
         let change = old
             .filter(|old| old.map.value() == Some(&reading.map))
@@ -200,9 +210,11 @@ impl InputSnapshot {
                 value: reading.map.clone(),
                 freshness: Freshness::Snapshot { read_at: now },
             },
-            depths: reading.depths.clone(),
+            depths,
             limits: reading.limits,
-            has_backup,
+            has_backup: backup.is_some(),
+            changed: backup
+                .map_or_else(Vec::new, |b| keys::changed(b, reading).unwrap_or_default()),
             change,
         });
     }
@@ -323,9 +335,8 @@ impl Desk<'_> {
         let profile = reading.map.profile;
         if let Some(snapshot) = known.snapshots.get_mut(&slot) {
             let id = snapshot.peripheral.id;
-            let kept = backups.map(|b| b.load(id, profile));
-            let has_backup = matches!(kept, Some(Ok(Some(_))));
-            snapshot.take_keys(reading, has_backup, self.clock.now());
+            let kept = backups.and_then(|b| b.load(id, profile).ok().flatten());
+            snapshot.take_keys(reading, kept.as_ref(), self.clock.now());
         }
         let at = Instant::now();
         known.keys_read.insert(slot, KeysRead { profile, at });

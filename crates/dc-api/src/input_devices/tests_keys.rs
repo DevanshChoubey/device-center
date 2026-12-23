@@ -240,6 +240,12 @@ fn the_first_copy_stays_and_one_key_goes_back_to_it() {
     assert_eq!(first[3]["block"], serde_json::json!([1, 1, 4, 0, 0, 0, 0]));
     let keys = r.keys();
     assert!(keys.has_backup && keys.change.is_none());
+    // It says which key is not as in the copy, and what that did.
+    let did = KeyBinding {
+        position: BACK,
+        action: KeyAction::Mouse(MouseButton::Back),
+    };
+    assert_eq!(keys.changed, [did]);
     assert_eq!(keys.map.value().unwrap().action(BACK), Some(KeyAction::Off));
     let mute = KeyChange::Media(MediaKey::Mute);
     assert_eq!(r.set(BACK, mute), Ok(WriteOutcome::Confirmed));
@@ -250,6 +256,7 @@ fn the_first_copy_stays_and_one_key_goes_back_to_it() {
     );
     assert_eq!(r.mouse.does(1, BACK), [1, 1, 4, 0, 0, 0, 0]);
     assert_eq!((r.kept(), r.mouse.writes()), (first, 3));
+    assert!(r.keys().has_backup && r.keys().changed.is_empty());
     // Its serial number is neither in the file nor in its name, and nothing else was left there.
     let text = std::fs::read_to_string(&r.file).unwrap() + r.file.to_str().unwrap();
     assert!(!text.contains("SYNTHETIC"));
