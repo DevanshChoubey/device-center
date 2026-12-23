@@ -132,7 +132,7 @@ fn a_mouse_that_sleeps_has_no_level_and_no_warning() {
     assert!(!row.is_up());
     let (menu, notices) = desktop(&remote);
     assert!(!menu.iter().any(|l| l.contains(MOUSE)), "{menu:?}");
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, Vec::<String>::new());
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn a_mouse_that_may_not_be_opened_says_why() {
     assert_eq!(row.sub, "Mouse · USB · battery level could not be read");
     assert_eq!(row.charges[0].text, "—");
     assert_eq!(row.charges[0].name, format!("Battery: {NO_ACCESS}"));
-    assert!(desktop(&remote).1.is_empty());
+    assert_eq!(desktop(&remote).1, Vec::<String>::new());
 }
 
 #[test]
@@ -168,5 +168,5 @@ fn an_unplugged_mouse_keeps_its_level_as_an_old_one() {
     assert_eq!(row.charges[0].tone, Tone::Old);
     let (menu, notices) = desktop(&remote);
     assert!(!menu.iter().any(|l| l.contains(MOUSE)), "{menu:?}");
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, Vec::<String>::new());
 }

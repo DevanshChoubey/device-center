@@ -386,7 +386,9 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
         .iter()
         .map(|b| match &b.reading {
             Reading::Unsupported { reason } if reason == NO_ACCESS => no_access(b.part, several),
-            reading => other_charge(b.part, reading, several, now),
+            reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+                other_charge(b.part, reading, several, now)
+            }
         })
         .collect();
     let (kind, icon) = kind_of(p.kind);
