@@ -140,6 +140,23 @@ pub static SENT: &[Sent] = &[
         openfun60!("docs/PROTOCOL.md?plain=1#L70-L80"),
         sharkfin!("docs/PROTOCOL.md?plain=1#L648"),
     ),
+    Sent {
+        command: keymap::SET as u16,
+        name: "set what one key does",
+        purpose: Purpose::Change {
+            read_back: keymap::KEYS as u16,
+        },
+        proofs: [
+            Proof {
+                url: openfun60!("docs/PROTOCOL.md?plain=1#L35"),
+                real: true,
+            },
+            Proof {
+                url: "https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L159",
+                real: true,
+            },
+        ],
+    },
 ];
 
 /// The report of `command` with its one argument.
@@ -167,7 +184,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         SELECT => KEYBOARD,
         STATUS | INFO | FETCH => 0,
         keymap::PROFILE => keymap::MARK,
-        keymap::KEYS | magnetic::TABLE => {
+        keymap::KEYS | keymap::SET | magnetic::TABLE => {
             return keymap::is_ours(bytes).then_some(u16::from(command));
         }
         _ => return None,
