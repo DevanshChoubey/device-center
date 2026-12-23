@@ -10,7 +10,9 @@ use tokio::time::Instant;
 use super::journal::{Content, DeviceLog, Line, LinkLog, Question};
 use super::personal::Personal;
 use super::settings::{State, settings};
-use super::verdict::{Step, Went, before_the_link, of_link, verdict};
+use super::verdict::{
+    Step, Went, before_the_link, computer_verdict, of_computer, of_link, verdict,
+};
 use super::{Report, System, wire, words};
 use crate::frames::FrameDirection;
 use crate::{ApiError, DeviceSnapshot};
@@ -50,7 +52,7 @@ pub(crate) struct Facts {
     pub(crate) personal: Personal,
 }
 
-fn head(first_line: &str, system: &System) -> String {
+pub(crate) fn head(first_line: &str, system: &System) -> String {
     format!(
         "{first_line}\n\nDevice Center {}, {} ({})\n",
         env!("CARGO_PKG_VERSION"),
@@ -59,12 +61,13 @@ fn head(first_line: &str, system: &System) -> String {
     )
 }
 
-const FOOT: &str = "\nThis report holds no names, addresses or serial numbers. It is only on this \
+/// How every report ends.
+pub(crate) const FOOT: &str = "\nThis report holds no names, addresses or serial numbers. It is only on this \
                     computer until you send it to somebody.\n";
 
-pub(crate) fn without_bluetooth(why: &ApiError, system: &System, personal: &Personal) -> Report {
-    let denied = *why == ApiError::PermissionDenied
-        || *why == ApiError::Transport(dc_transport::PERMISSION_DENIED.to_owned());
+pub(crate) fn without_bluetooth(why: &str, system: &System, personal: &Personal) -> Report {
+    let denied = why.contains(&ApiError::PermissionDenied.to_string())
+        || why.contains(dc_transport::PERMISSION_DENIED);
     let first_line = if denied {
         "This app is not allowed to use Bluetooth. Allow it in the system's privacy settings, then \
          start the app again."
@@ -72,16 +75,51 @@ pub(crate) fn without_bluetooth(why: &ApiError, system: &System, personal: &Pers
         "This app could not reach the computer's Bluetooth at all."
     };
     let mut text = head(first_line, system);
-    let _ = writeln!(
-        text,
-        "\nThe system said: {}.",
-        personal.clean(&why.to_string())
-    );
+    let _ = writeln!(text, "\nThe system said: {}.", personal.clean(why));
     text.push_str("No device could be asked anything.\n");
     text.push_str(FOOT);
     Report {
         first_line: first_line.to_owned(),
         well: false,
+        text,
+    }
+}
+
+/// The report about this computer alone. `devices` is how many devices the system lists as paired, and how many
+/// of those are connected; the rest as in [`Facts`].
+pub(crate) fn of_this_computer(
+    system: &System,
+    health: Option<RadioHealth>,
+    listed: Option<bool>,
+    devices: (usize, usize),
+    took: Duration,
+) -> Report {
+    let verdict = computer_verdict(health, listed);
+    let mut text = head(&verdict.sentence, system);
+    let _ = writeln!(text, "The check took {}", words::seconds(took));
+    text.push_str("\nSTEPS\n");
+    let steps = of_computer(health);
+    let stopped = steps.iter().any(|s| s.went == Went::Failed);
+    for step in &steps {
+        line(&mut text, step);
+    }
+    let (paired, connected) = devices;
+    let _ = match listed {
+        _ if stopped => writeln!(text, "3. Paired devices: not reached"),
+        Some(true) => writeln!(text, "3. Paired devices: {paired}, connected: {connected}"),
+        Some(false) => writeln!(
+            text,
+            "3. Paired devices: FAILED, the system did not list them"
+        ),
+        None => writeln!(
+            text,
+            "3. Paired devices: not known, the system has not listed them yet"
+        ),
+    };
+    text.push_str(FOOT);
+    Report {
+        first_line: verdict.sentence,
+        well: verdict.well,
         text,
     }
 }

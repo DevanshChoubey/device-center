@@ -357,6 +357,13 @@ impl Shared {
         Some(f(entry.state.borrow().clone(), entry.kind, connected))
     }
 
+    /// How many devices are listed, and how many of them the system reported connected.
+    pub(crate) fn count_devices(&self) -> (usize, usize) {
+        let devices = self.devices();
+        let connected = devices.values().filter(|e| *e.os_connected.borrow());
+        (devices.len(), connected.count())
+    }
+
     /// How a check gets device `id` to say something.
     pub(crate) fn control_of(&self, id: DeviceId) -> CheckControl {
         self.devices()

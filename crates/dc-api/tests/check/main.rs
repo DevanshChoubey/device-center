@@ -667,14 +667,59 @@ async fn dropping_the_ticket_ends_the_check_and_closing_the_app_answers_it() {
     assert_eq!(ticket.poll(), Some(Err(ApiError::Shutdown)));
 }
 
+/// The report about the computer alone.
+async fn check_computer(transport: Fake) -> Report {
+    let manager = manager(transport);
+    sleep(Duration::from_secs(20)).await;
+    let ticket = manager.check_bluetooth();
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(answer) = ticket.poll() {
+                return answer.unwrap();
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_computer_alone_is_checked_when_no_device_is_listed() {
+    let report = check_computer(Fake::buds(Buds::Well)).await;
+    assert!(report.well, "{}", report.text);
+    assert_eq!(report.first_line, "Bluetooth works on this computer.");
+    assert!(step(&report, 3).ends_with("Paired devices: 1, connected: 1"));
+    assert!(!report.text.contains(NAME));
+
+    let mut off = Fake::buds(Buds::Well);
+    off.health.radio = Radio::Off;
+    let report = check_computer(off).await;
+    assert!(report.first_line.contains("switched off"));
+    assert!(step(&report, 3).contains("not reached"));
+
+    let mut denied = Fake::buds(Buds::Well);
+    denied.health.permission = Permission::Denied;
+    let report = check_computer(denied).await;
+    assert!(report.first_line.contains("not allowed to use Bluetooth"));
+
+    let mut hidden = Fake::buds(Buds::Well);
+    hidden.listing = Some(TransportError::PermissionDenied);
+    let report = check_computer(hidden).await;
+    assert!(report.first_line.contains("did not let this app see"));
+    assert!(!report.well);
+    assert!(step(&report, 3).contains("FAILED"), "{}", report.text);
+}
+
 #[test]
 fn an_app_without_bluetooth_has_a_report_too() {
     let denied = ApiError::Transport(dc_transport::PERMISSION_DENIED.to_owned());
-    let report = dc_api::check::without_bluetooth(&denied);
+    let report = dc_api::check::without_bluetooth(&denied.to_string());
     assert!(report.first_line.contains("not allowed to use Bluetooth"));
     let broken =
         ApiError::Transport("no bus at /run/user/1000/bus for 02:00:00:00:0A:01".to_owned());
-    let report = dc_api::check::without_bluetooth(&broken);
+    let report =
+        dc_api::check::without_bluetooth(&format!("device-center could not start: {broken}"));
     assert!(
         report
             .first_line

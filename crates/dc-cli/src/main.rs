@@ -213,12 +213,18 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if let Command::Soundfix { command } = &cli.command {
         return soundfix::run(command, replayed(cli));
     }
+    // A mouse or keyboard on USB needs no Bluetooth either, and is checked while that is out of order.
+    if let Command::Check { device } = &cli.command
+        && let Some(report) = input::check(cli, device)
+    {
+        return check::print(&report?);
+    }
     let app = match App::start(cli, record) {
         Err(Failure {
             bluetooth: Some(why),
             ..
         }) if matches!(cli.command, Command::Check { .. }) => {
-            return check::print(&dc_api::check::without_bluetooth(&why));
+            return check::print(&dc_api::check::without_bluetooth(&why.to_string()));
         }
         app => app?,
     };

@@ -3,7 +3,7 @@
 use std::fmt;
 
 use dc_core::ReadError;
-use dc_core::steps::{LinkEnd, LinkStep, Permission, Radio, SystemCall};
+use dc_core::steps::{LinkEnd, LinkStep, Permission, Radio, RadioHealth, SystemCall};
 use dc_transport::TransportError;
 
 use super::journal::LinkLog;
@@ -65,9 +65,9 @@ fn failed(sentence: impl Into<String>) -> Verdict {
     }
 }
 
-/// Steps 1 to 3: the computer's side, before any link.
-pub(crate) fn before_the_link(facts: &Facts) -> Vec<Step> {
-    let permission = facts.health.map(|h| h.permission);
+/// Steps 1 and 2: whether this computer has Bluetooth this app may use.
+pub(crate) fn of_computer(health: Option<RadioHealth>) -> [Step; 2] {
+    let permission = health.map(|h| h.permission);
     let (went, detail) = match permission {
         Some(Permission::Allowed) => (Went::Ok, "allowed".to_owned()),
         Some(Permission::NotNeeded) => (Went::Ok, "this system does not ask for one".to_owned()),
@@ -82,7 +82,7 @@ pub(crate) fn before_the_link(facts: &Facts) -> Vec<Step> {
         None => (Went::NotKnown, "the system did not answer".to_owned()),
     };
     let first = step(1, "Bluetooth permission", went, detail);
-    let (went, detail) = match facts.health.map(|h| h.radio) {
+    let (went, detail) = match health.map(|h| h.radio) {
         Some(Radio::On) => (Went::Ok, "on".to_owned()),
         Some(Radio::Off) => (Went::Failed, "switched off".to_owned()),
         Some(Radio::Missing) => (Went::Failed, "none found".to_owned()),
@@ -92,7 +92,12 @@ pub(crate) fn before_the_link(facts: &Facts) -> Vec<Step> {
         Some(Radio::NotKnown(code)) => (Went::NotKnown, with_code("the system did not say", code)),
         None => (Went::NotKnown, "the system did not answer".to_owned()),
     };
-    let second = step(2, "Bluetooth is on", went, detail);
+    [first, step(2, "Bluetooth is on", went, detail)]
+}
+
+/// Steps 1 to 3: the computer's side, before any link.
+pub(crate) fn before_the_link(facts: &Facts) -> Vec<Step> {
+    let [first, second] = of_computer(facts.health);
     let stopped = [&first, &second].iter().any(|s| s.went == Went::Failed);
     let (went, detail) = match &facts.device {
         _ if stopped => (Went::NotReached, ""),
@@ -312,34 +317,57 @@ fn ending(link: &LinkLog) -> Step {
     step(9, title, went, format!("{end} after {at}{quiet}{codes}"))
 }
 
+/// The first line when this computer's Bluetooth cannot be used.
+fn no_bluetooth(health: Option<RadioHealth>) -> Option<Verdict> {
+    let (permission, radio) = health.map(|h| (h.permission, h.radio))?;
+    if permission == Permission::Denied {
+        return Some(failed(
+            "This app is not allowed to use Bluetooth. Allow it in the system's privacy settings, \
+             then check again.",
+        ));
+    }
+    match radio {
+        Radio::Off => Some(failed(
+            "Bluetooth is switched off on this computer. Turn it on, then check again.",
+        )),
+        Radio::Missing => Some(failed(
+            "This computer has no Bluetooth that the system can see.",
+        )),
+        Radio::On | Radio::NotKnown(_) => None,
+    }
+}
+
+const NOT_SHOWN: &str = "The system did not let this app see the paired devices. Look for a question \
+                         about Bluetooth on the screen, or in the system's privacy settings.";
+
+/// The first line of a check of this computer alone. `listed` as in [`Facts`].
+pub(crate) fn computer_verdict(health: Option<RadioHealth>, listed: Option<bool>) -> Verdict {
+    if let Some(verdict) = no_bluetooth(health) {
+        return verdict;
+    }
+    let Some(health) = health else {
+        return failed("The computer's Bluetooth did not answer.");
+    };
+    if health.permission == Permission::NotAsked || listed != Some(true) {
+        return failed(NOT_SHOWN);
+    }
+    Verdict {
+        well: true,
+        sentence: "Bluetooth works on this computer.".to_owned(),
+    }
+}
+
 /// The first line: the first step that failed on the newest link, in words.
 pub(crate) fn verdict(facts: &Facts) -> Verdict {
-    match facts.health.map(|h| (h.permission, h.radio)) {
-        Some((Permission::Denied, _)) => {
-            return failed(
-                "This app is not allowed to use Bluetooth. Allow it in the system's privacy \
-                 settings, then check again.",
-            );
-        }
-        Some((_, Radio::Off)) => {
-            return failed(
-                "Bluetooth is switched off on this computer. Turn it on, then check again.",
-            );
-        }
-        Some((_, Radio::Missing)) => {
-            return failed("This computer has no Bluetooth that the system can see.");
-        }
-        Some((_, Radio::On | Radio::NotKnown(_))) | None => {}
+    if let Some(verdict) = no_bluetooth(facts.health) {
+        return verdict;
     }
     let not_asked = facts
         .health
         .is_some_and(|h| h.permission == Permission::NotAsked);
     let Some(device) = &facts.device else {
         if not_asked || facts.listed == Some(false) {
-            return failed(
-                "The system did not let this app see the paired devices. Look for a question about \
-                 Bluetooth on the screen, or in the system's privacy settings.",
-            );
+            return failed(NOT_SHOWN);
         }
         return failed("The device is not paired with this computer.");
     };

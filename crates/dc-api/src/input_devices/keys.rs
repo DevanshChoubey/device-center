@@ -12,6 +12,7 @@ use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReadin
 use dc_transport::input::HidError;
 
 use super::backups::{Backups, Failure};
+use super::check::{ChangeNote, changes_something};
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER};
 use super::{
     DepthLimits, InputDevices, InputSnapshot, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
@@ -225,6 +226,19 @@ impl Worker {
         id: DeviceId,
         requested: KeyRequest,
     ) -> Result<WriteOutcome, ApiError> {
+        let mut note = ChangeNote::of_keys();
+        let outcome = self.change_keys_noted(id, requested, &mut note);
+        note.ended(&outcome);
+        self.changes.insert(id, note);
+        outcome
+    }
+
+    fn change_keys_noted(
+        &mut self,
+        id: DeviceId,
+        requested: KeyRequest,
+        note: &mut ChangeNote,
+    ) -> Result<WriteOutcome, ApiError> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         let (desk, known) = self.at(id)?;
         // What is known not to be possible is not worth waking it for.
@@ -238,13 +252,15 @@ impl Worker {
             }
         }
         let slot = desk.awake(known, id)?;
-        desk.change_keys(known, slot, id, requested, &backups)
+        desk.change_keys(known, (slot, id), requested, &backups, note)
     }
 }
 
 /// How a conversation about keys went.
 struct Heard {
     outcome: KeyOutcome,
+    /// How many reports that change something were given to the system.
+    changes: usize,
     error: Option<HidError>,
     stopped: bool,
 }
@@ -263,12 +279,14 @@ impl Heard {
 impl Desk<'_> {
     fn talk_keys(&self, known: &Known, mut dialog: Box<dyn KeyDialog>) -> Heard {
         let mut error = None;
+        let mut changes = 0usize;
         match self.bus.open(&known.interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
                 while !self.stopping()
                     && let Some(next) = dialog.next()
                 {
+                    changes = changes.saturating_add(usize::from(changes_something(&next)));
                     match exchange(&mut *link, &next, self.stop()) {
                         Ok(Some(report)) => dialog.answer(&report),
                         Ok(None) => {}
@@ -282,6 +300,7 @@ impl Desk<'_> {
         }
         Heard {
             outcome: dialog.outcome(),
+            changes,
             error,
             stopped: self.stopping(),
         }
@@ -382,10 +401,10 @@ impl Desk<'_> {
     fn change_keys(
         &self,
         known: &mut Known,
-        slot: u8,
-        id: DeviceId,
+        (slot, id): (u8, DeviceId),
         requested: KeyRequest,
         backups: &Backups,
+        note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
         let make = match requested {
             KeyRequest::One(_, KeyChange::Original) | KeyRequest::PutAllBack => false,
@@ -410,6 +429,7 @@ impl Desk<'_> {
         }
         self.shared.publish(known);
         let heard = self.talk_keys(known, dialog);
+        note.sent = Some(heard.changes);
         let result = self.changed(known, slot, requested, &heard, backups);
         self.shared.publish(known);
         result

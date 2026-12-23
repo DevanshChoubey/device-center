@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::DeviceId;
+use dc_core::steps::RadioHealth;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::manager::{Control, Shared, or_cancelled};
@@ -27,7 +28,7 @@ mod settings;
 pub mod system;
 mod verdict;
 pub(crate) mod wire;
-mod words;
+pub(crate) mod words;
 
 #[cfg(test)]
 mod privacy_tests;
@@ -37,6 +38,7 @@ mod wire_tests;
 use journal::LinkLog;
 use personal::Personal;
 use report::{DeviceFacts, Facts};
+pub(crate) use report::{FOOT, head};
 pub use system::System;
 
 /// The longest a check takes.
@@ -81,14 +83,29 @@ impl DeviceManager {
     /// The ticket answers [`ApiError::Shutdown`] when the manager shuts down first, and nothing
     /// else: a device that is not listed, not connected or not known gets a report too.
     pub fn check(&self, id: &DeviceId) -> Ticket<Report> {
-        let (ticket, completer) = Ticket::pending(Arc::clone(self.shared().repaint()));
         let shared = Arc::clone(self.shared());
         let id = *id;
+        self.report_of(async move { run(&shared, id).await })
+    }
+
+    /// Checks this computer's Bluetooth alone, for when the device is not listed: the permission, the
+    /// radio, and how many devices are paired. The ticket answers as [`DeviceManager::check`]'s does.
+    ///
+    /// # Errors
+    /// The ticket answers [`ApiError::Shutdown`] when the manager shuts down first.
+    pub fn check_bluetooth(&self) -> Ticket<Report> {
+        let shared = Arc::clone(self.shared());
+        self.report_of(async move { run_computer(&shared).await })
+    }
+
+    /// Runs `check` until it is over, the manager shuts down, or nobody waits for it any more.
+    fn report_of(&self, check: impl Future<Output = Report> + Send + 'static) -> Ticket<Report> {
+        let (ticket, completer) = Ticket::pending(Arc::clone(self.shared().repaint()));
+        let mut cancel = self.shared().shutdown_signal();
         self.shared().runtime().spawn(async move {
-            let mut cancel = shared.shutdown_signal();
             let work = async {
                 tokio::select! {
-                    report = run(&shared, id) => Some(report),
+                    report = check => Some(report),
                     () = async {
                         while !completer.abandoned() {
                             sleep(LOOK).await;
@@ -108,17 +125,38 @@ impl DeviceManager {
 }
 
 /// The report when the app could not reach the system's Bluetooth at all, so there is no manager to
-/// ask. `why` is the error it started with.
+/// ask. `why` is the text of the error it started with. It reads files, so never call it on a UI thread.
 #[must_use]
-pub fn without_bluetooth(why: &ApiError) -> Report {
+pub fn without_bluetooth(why: &str) -> Report {
     report::without_bluetooth(why, &System::read(), &Personal::new([]))
+}
+
+/// `None` when the system does not answer in time.
+async fn health(shared: &Shared) -> Option<RadioHealth> {
+    timeout(HEALTH_LIMIT, shared.transport().health())
+        .await
+        .ok()
+}
+
+/// The system's files, read off the threads that drive the links.
+async fn system() -> System {
+    tokio::task::spawn_blocking(System::read)
+        .await
+        .unwrap_or_default()
+}
+
+async fn run_computer(shared: &Arc<Shared>) -> Report {
+    let began = Instant::now();
+    let health = health(shared).await;
+    let devices = shared.count_devices();
+    let system = system().await;
+    let listed = shared.listed_now();
+    report::of_this_computer(&system, health, listed, devices, began.elapsed())
 }
 
 async fn run(shared: &Arc<Shared>, id: DeviceId) -> Report {
     let began = Instant::now();
-    let health = timeout(HEALTH_LIMIT, shared.transport().health())
-        .await
-        .ok();
+    let health = health(shared).await;
     if start(shared, id) {
         let limit = CHECK_LIMIT.saturating_sub(began.elapsed());
         let _ = timeout(limit, settled(shared, id, began)).await;
@@ -129,10 +167,7 @@ async fn run(shared: &Arc<Shared>, id: DeviceId) -> Report {
         connected,
         snapshot,
     });
-    // The system's files, read off the threads that drive the links.
-    let system = tokio::task::spawn_blocking(System::read)
-        .await
-        .unwrap_or_default();
+    let system = system().await;
     let facts = Facts {
         system,
         health,

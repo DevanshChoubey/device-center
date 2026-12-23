@@ -29,6 +29,10 @@ in 02 1f 00 00 00 02 07 84 00 01 00*78 80 00
 ";
 
 fn dcx(recording: &str, args: &[&str]) -> (i32, String, String) {
+    run(recording, &[&["input"], args].concat())
+}
+
+fn run(recording: &str, args: &[&str]) -> (i32, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mouse.txt");
     std::fs::write(&path, recording).unwrap();
@@ -43,7 +47,6 @@ fn dcx(recording: &str, args: &[&str]) -> (i32, String, String) {
         .env("TZ", "UTC")
         .arg("--replay")
         .arg(&path)
-        .arg("input")
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -280,4 +283,20 @@ fn a_device_that_cannot_be_asked_says_why() {
         (code, err.as_str()),
         (2, "This is not a recording of a mouse or keyboard.\n")
     );
+}
+
+#[test]
+fn check_reports_a_mouse_on_usb_too() {
+    let (code, report, said) = run(&format!("{START}{ASK}silent\n"), &["check", NAME]);
+    assert_eq!(code, 1, "{report}");
+    assert!(
+        report.starts_with("The device answers, but its settings could not be read."),
+        "{report}"
+    );
+    assert!(report.contains("4. Settings read: FAILED"));
+    assert!(said.contains("Checking Razer Basilisk V3 Pro"));
+
+    let (code, report, _) = run("device 1532 00ab\ndenied\n", &["check", NAME]);
+    assert_eq!(code, 1);
+    assert!(report.contains("does not let this app open it"), "{report}");
 }
