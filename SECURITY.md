@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-There are no releases yet. Security fixes go to the `main` branch; once releases start, they also
-go to the latest release.
+Security fixes go to the `main` branch and into the next release. Only the latest release is supported.
 
 ## What counts as a security issue
 
