@@ -290,7 +290,7 @@ app's data folder. `original` and `restore` go back to it. When it cannot be wri
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
 | `has_copy` | Whether there is a copy of this profile to put back |
 | `depths` | For magnetic keys, read only: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
-| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say |
+| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
 `layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:

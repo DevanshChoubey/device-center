@@ -197,6 +197,11 @@ fn keys(k: &InputKeys) -> Value {
             let change = json!({ "state": "not-confirmed", "differing": differing });
             all.insert("change".to_owned(), change);
         }
+        Some(KeyWrite::OtherChanged { changed, .. }) => {
+            let changed: Vec<u16> = changed.iter().map(|p| p.0).collect();
+            let change = json!({ "state": "other-changed", "changed": changed });
+            all.insert("change".to_owned(), change);
+        }
     }
     Value::Object(all)
 }

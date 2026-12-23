@@ -396,7 +396,10 @@ fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
             KeyOutcome::NotRead(_) => assert!(mouse.writes.is_empty(), "{leaves}"),
             KeyOutcome::NotConfirmed(_) => assert!((15..30).contains(&leaves), "{leaves}"),
             KeyOutcome::Confirmed(_) => assert!(leaves >= 30, "{leaves}"),
-            KeyOutcome::Read(_) | KeyOutcome::Refused(_) | KeyOutcome::Differs(..) => {
+            KeyOutcome::Read(_)
+            | KeyOutcome::Refused(_)
+            | KeyOutcome::Differs(..)
+            | KeyOutcome::OtherChanged(..) => {
                 panic!("{leaves}")
             }
         }

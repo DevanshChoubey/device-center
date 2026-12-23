@@ -34,6 +34,10 @@ struct Keyboard {
     deaf: bool,
     /// It does not answer once it was told something.
     mute: bool,
+    /// It says 0 for a place outside its matrix. Old firmware says what is in its memory there.
+    checks: bool,
+    /// Every change goes this many keys too far.
+    astray: usize,
     /// The definition of a Vial keyboard, packed.
     vial: Option<Vec<u8>>,
     writes: Vec<[u8; 6]>,
@@ -55,6 +59,8 @@ impl Keyboard {
             codes: first.chain(rest).collect(),
             deaf: false,
             mute: false,
+            checks: true,
+            astray: 0,
             vial: None,
             writes: Vec::new(),
             asked: 0,
@@ -73,7 +79,9 @@ impl Keyboard {
     fn respond(&mut self, sent: &[u8]) -> Vec<u8> {
         self.asked += 1;
         let mut answer = sent.to_vec();
-        let code = |index: usize| self.codes.get(index).copied().unwrap_or(0);
+        // Behind the map: nothing, or what is left in the memory of an old one.
+        let behind = u16::from(!self.checks);
+        let code = |index: usize| self.codes.get(index).copied().unwrap_or(behind);
         match sent[1] {
             1 => answer[3] = self.version,
             0x11 => answer[2] = self.layers,
@@ -86,14 +94,14 @@ impl Keyboard {
             }
             // For a place it does not have, it says 0: qmk/qmk_firmware 8994cbeb, `quantum/nvm/eeprom/nvm_dynamic_keymap.c` L86, and Univa/
             // rumcake d73468f7, `rumcake/src/via/handlers.rs` L215-L229.
-            4 if sent[3] < self.rows && sent[4] < self.cols => {
+            4 if !self.checks || sent[3] < self.rows && sent[4] < self.cols => {
                 answer[5..7].copy_from_slice(&code(self.index(&sent[2..])).to_be_bytes());
             }
             4 => {}
             5 => {
                 self.writes.push(sent[2..8].try_into().unwrap());
                 if !self.deaf {
-                    let index = self.index(&sent[2..]);
+                    let index = self.index(&sent[2..]) + self.astray;
                     self.codes[index] = u16::from_be_bytes([sent[5], sent[6]]);
                 }
             }
@@ -291,6 +299,99 @@ fn a_board_of_another_size_is_not_believed() {
         assert_eq!(board.change(&backup, 40, KeyChange::Off), Ok(other));
         assert_eq!(board.writes.len(), 0);
     }
+}
+
+fn read_only(reading: &KeyReading, position: u16) -> bool {
+    let mut offers = reading.offers.iter();
+    let offer = offers.find(|o| o.position == KeyPosition(position));
+    offer.is_none_or(|o| o.read_only.is_some())
+}
+
+#[test]
+fn an_old_keyboard_with_other_rows_is_changed_only_where_it_is_certain() {
+    // It has the USB ids of a K3 Pro and other rows, does not check a place, and its upper layers are unused.
+    for (rows, version) in [(5, 9), (5, 12), (7, 9), (7, 12)] {
+        let mut board = Keyboard::new(K3, version, 4, rows, 16);
+        board.checks = false;
+        let KeyOutcome::Read(reading) = board.outcome() else {
+            // With more rows, the first key of the second layer is another one.
+            assert_eq!(rows, 7);
+            continue;
+        };
+        assert_eq!(rows, 5);
+        let backup = back_up(&reading).unwrap();
+        for position in [0, 16, 64] {
+            assert!(!read_only(&reading, position));
+            let mut board = board.clone();
+            let outcome = board.change(&backup, position, KeyChange::Off);
+            assert!(matches!(outcome, Ok(KeyOutcome::Confirmed(_))));
+            assert_eq!(board.codes[usize::from(position)], 0);
+        }
+        // The sixth row would be in its second layer, and every other layer elsewhere.
+        for position in [80, 96, 112, 288] {
+            assert!(read_only(&reading, position), "{position}");
+            let refused = board.change(&backup, position, KeyChange::Off);
+            let why = KeyOutcome::Refused(NotChanged::ReadOnly(NOT_CERTAIN));
+            assert_eq!(refused, Ok(why), "{position}");
+        }
+        assert_eq!(board.writes.len(), 0);
+    }
+}
+
+#[test]
+fn unused_upper_layers_are_certain_only_when_the_keyboard_checks() {
+    for (version, checks, certain) in [(12, true, true), (12, false, false), (9, true, false)] {
+        let mut board = Keyboard::k3();
+        (board.version, board.checks) = (version, checks);
+        let reading = board.reading();
+        assert_eq!(read_only(&reading, 96), !certain, "{version} {checks}");
+        assert!(!read_only(&reading, 80));
+        // One key of its own in an upper layer shows where that begins.
+        board.codes[96 + 20] = FN;
+        assert!(!read_only(&board.reading(), 96), "{version} {checks}");
+    }
+}
+
+#[test]
+fn putting_all_back_leaves_what_is_not_certain() {
+    let mut board = Keyboard::k3();
+    board.version = 9;
+    board.codes[96 + 20] = FN;
+    let mut backup = back_up(&board.reading()).unwrap();
+    // The one key that showed where the second layer begins is gone.
+    board.codes[96 + 20] = 1;
+    board.codes[3] = 0;
+    let dialog = restore(&MODEL, &mut backup, Timestamp::from_millis(0)).unwrap();
+    let outcome = board.talk(dialog);
+    let KeyOutcome::Differs(_, wrong) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(wrong, [KeyPosition(96 + 20)]);
+    assert_eq!((board.codes[3], board.writes.len()), (7, 1));
+}
+
+#[test]
+fn a_change_that_reaches_another_key_is_told_and_is_the_last() {
+    let mut board = Keyboard::k3();
+    let mut backup = back_up(&board.reading()).unwrap();
+    board.astray = 2;
+    let outcome = board.change(&backup, 20, KeyChange::Off);
+    let Ok(KeyOutcome::OtherChanged(reading, changed)) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(changed, [KeyPosition(22)]);
+    let does = reading.map.action(KeyPosition(22));
+    assert_eq!(does, Some(KeyAction::Off));
+    // Of several, only the first goes out.
+    let mut board = Keyboard::k3();
+    for key in [3, 40, 100] {
+        board.codes[key] = 0;
+    }
+    board.astray = 2;
+    let dialog = restore(&MODEL, &mut backup, Timestamp::from_millis(0)).unwrap();
+    let outcome = board.talk(dialog);
+    assert!(matches!(outcome, KeyOutcome::OtherChanged(_, _)));
+    assert_eq!(board.writes.len(), 1);
 }
 
 #[test]

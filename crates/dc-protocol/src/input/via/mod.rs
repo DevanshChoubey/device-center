@@ -26,6 +26,7 @@ pub(in crate::input) mod light;
 mod never;
 mod read;
 mod sent;
+mod size;
 mod vial;
 
 pub use never::NEVER_SENT;

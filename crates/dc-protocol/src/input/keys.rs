@@ -319,6 +319,8 @@ pub enum KeyOutcome {
     Confirmed(KeyReading),
     /// It was read again, and these places hold something else than was asked.
     Differs(KeyReading, Vec<KeyPosition>),
+    /// It was read again, and these places changed, which were not to be changed. Nothing more was sent.
+    OtherChanged(KeyReading, Vec<KeyPosition>),
     /// It was written to, and could not be read afterwards, or the dialog was not finished: what the keys do now
     /// is not known.
     NotConfirmed(ReadError),

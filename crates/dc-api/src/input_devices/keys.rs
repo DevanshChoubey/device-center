@@ -29,6 +29,8 @@ const UNREADABLE: &str = "the copy of what the keys did cannot be read, so nothi
                           left as it is, in the folder key-backups of Device Center's data";
 const NO_COPY: &str =
     "nothing was changed from here in this profile, so there is nothing to put back";
+const REACHED_ANOTHER: &str = "the last change reached another key than the one that was asked for, so Device Center \
+                               changes no more keys of this device. Put that key right with another program";
 const OTHER_PROFILE: &str = "the device changed to another profile meanwhile; try again";
 
 /// The keys and buttons of a device.
@@ -140,6 +142,14 @@ pub enum KeyWrite {
         /// say.
         differing: Vec<KeyPosition>,
     },
+    /// Another key was changed than the one that was asked for. Nothing more was sent, and no key of this device is
+    /// changed any more until its keys do something else.
+    OtherChanged {
+        /// What was asked.
+        requested: KeyRequest,
+        /// The keys that were changed and should not have been.
+        changed: Vec<KeyPosition>,
+    },
 }
 
 /// The profile whose keys were read, and when.
@@ -227,6 +237,10 @@ impl Worker {
     ) -> Result<WriteOutcome, ApiError> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         let (desk, known) = self.at(id)?;
+        let keys = known.find(id).and_then(|(_, s)| s.keys.as_ref());
+        if let Some(KeyWrite::OtherChanged { .. }) = keys.and_then(|k| k.change.as_ref()) {
+            return Err(refused(REACHED_ANOTHER));
+        }
         // What is known not to be possible is not worth waking it for.
         if let (KeyRequest::One(position, _), Some((_, snapshot))) = (requested, known.find(id))
             && let Some(keys) = &snapshot.keys
@@ -303,7 +317,8 @@ impl Desk<'_> {
         let result = match &heard.outcome {
             KeyOutcome::Read(reading)
             | KeyOutcome::Confirmed(reading)
-            | KeyOutcome::Differs(reading, _) => {
+            | KeyOutcome::Differs(reading, _)
+            | KeyOutcome::OtherChanged(reading, _) => {
                 self.keys_are(known, slot, reading, backups);
                 Ok(reading.clone())
             }
@@ -450,6 +465,13 @@ impl Desk<'_> {
             KeyOutcome::Differs(reading, places) => {
                 self.keys_are(known, slot, reading, Some(backups));
                 ended(known, not_confirmed(places.clone()));
+                Ok(WriteOutcome::NotConfirmed)
+            }
+            KeyOutcome::OtherChanged(reading, places) => {
+                tracing::warn!(keys = places.len(), "a change reached other keys");
+                self.keys_are(known, slot, reading, Some(backups));
+                let changed = places.clone();
+                ended(known, Some(KeyWrite::OtherChanged { requested, changed }));
                 Ok(WriteOutcome::NotConfirmed)
             }
             KeyOutcome::Refused(why) => {

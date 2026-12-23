@@ -4,10 +4,11 @@
 //! number of rows and columns, which VIA does not tell: it comes from `boards`, by the USB ids, or from a Vial keyboard
 //! itself. USB ids are not unique. So before the map is believed, the first key of every row and of the next layers is asked for by its row and
 //! column (`04`) and must be the same, and so must every key that is about to be changed. With another size they would
-//! be other keys.
+//! be other keys. Where even that leaves another size possible ([`super::size`]), only the keys that are the same with
+//! both are changed: as a rule those of the first layer.
 //!
 //! A key is set with `05`, which keeps it at once. The answer repeats the change whether or not it was made, so the whole
-//! map is read again. The commands that write a part of the map or all of it (`13`, `06`) are never sent.
+//! map is read again. When it then shows that another key was changed, nothing more is sent. The commands that write a part of the map or all of it (`13`, `06`) are never sent.
 //!
 //! What is printed on a key is not known either. A key has the name of what it types in the first layer, with its row
 //! and column, which never change.
@@ -19,6 +20,7 @@ use dc_core::input_keys::{
 
 use super::boards::{self, Board};
 use super::keycode::{can_write, decode, encode, label};
+use super::size::{self, Map, Question as Edge};
 use super::vial::{self, Part};
 use super::{Ask, At, MOST, Outcome, PIECE, Question, version};
 use crate::input::Exchange;
@@ -30,6 +32,8 @@ use crate::input::razer::buttons::{Block, differing};
 /// The versions whose keys are changed: 9 and 12 were, by their owners; 13 has the same commands in
 /// `qmk/qmk_firmware` 8994cbeb and juarendra/VIA-Arduino 17b5d097. Nobody shows a keyboard with 10 or 11.
 const CHANGED: [u8; 3] = [9, 12, 13];
+/// From this version on, a place outside the matrix is asked for.
+const CHECKS: u8 = 12;
 /// The version of VIA that every Vial keyboard says it has.
 const VIAL: u8 = 9;
 /// A map with more keys than this is not read.
@@ -39,6 +43,8 @@ const PROFILE: u8 = 0;
 
 const VERSION: &str =
     "nobody showed that the keys of a keyboard with this version of VIA can be changed";
+const NOT_CERTAIN: &str = "this keyboard does not show for certain where it keeps this key, so a change could reach \
+                           another one";
 const NO_WAY_BACK: &str = "what this key does could not be put back later";
 
 /// Whose map it is. All of it must fit before a stored one is written back.
@@ -127,6 +133,15 @@ impl Shape {
         before.saturating_add(usize::from(key.position))
     }
 
+    fn index_of(self, [layer, row, col]: At) -> Option<usize> {
+        let position = row.checked_mul(self.cols)?.checked_add(col)?;
+        Some(self.index(&RawKey {
+            layer,
+            position,
+            block: Block::default(),
+        }))
+    }
+
     fn position(self, key: &RawKey) -> KeyPosition {
         KeyPosition(u16::try_from(self.index(key)).unwrap_or(u16::MAX))
     }
@@ -197,6 +212,8 @@ enum Step {
     Vial(Part),
     Layers,
     Map,
+    /// Which of the questions that show where the matrix ends.
+    Edge(usize),
     /// Which of the keys that show the size.
     Proof(usize),
     /// Which of the writes.
@@ -223,10 +240,17 @@ pub(in crate::input) struct Keys {
     /// The map before the change.
     raw: Vec<RawKey>,
     proof: Vec<usize>,
+    edges: Vec<Edge>,
+    /// Whether it is certain which key each one is.
+    certain: Vec<bool>,
+    /// Whether it is decided what is written.
+    decided: bool,
     /// What every key should do in the end.
     asked: Vec<RawKey>,
     writes: Vec<RawKey>,
     wrote: bool,
+    /// How many of the writes went out.
+    sent: usize,
     outcome: Option<KeyOutcome>,
 }
 
@@ -245,9 +269,13 @@ impl Keys {
             bytes: Vec::new(),
             raw: Vec::new(),
             proof: Vec::new(),
+            edges: Vec::new(),
+            certain: Vec::new(),
+            decided: false,
             asked: Vec::new(),
             writes: Vec::new(),
             wrote: false,
+            sent: 0,
             outcome: None,
         }
     }
@@ -302,7 +330,13 @@ impl Keys {
     fn after(&mut self, outcome: &Outcome) -> Option<Ask> {
         if let Step::Write(index) = self.step {
             // Whatever it says to a change, only the map counts.
-            return self.write(index.saturating_add(1));
+            let next = index.saturating_add(1);
+            // After the first of several, the map shows whether they reach the right keys.
+            return if next == 1 && self.writes.len() > 1 {
+                self.read_map()
+            } else {
+                self.write(next)
+            };
         }
         let values = match outcome {
             Outcome::Values(values) => values.as_slice(),
@@ -334,6 +368,14 @@ impl Keys {
                 let taken = values.iter().take(left.min(usize::from(PIECE)));
                 self.bytes.extend(taken);
                 self.piece()
+            }
+            Step::Edge(index) => {
+                let said = values.first_chunk().map(|c| u16::from_be_bytes(*c));
+                if self.edges.get(index).map(|e| e.1) == said {
+                    return self.edge(index.saturating_add(1));
+                }
+                // It has another size, or it does not check. The keys show which.
+                self.doubt()
             }
             Step::Proof(index) => {
                 let shown = self.proof.get(index).and_then(|i| self.raw.get(*i));
@@ -452,6 +494,7 @@ impl Keys {
     fn map_is_read(&mut self) -> Option<Ask> {
         let shape = self.shape?;
         let (codes, _) = self.bytes.as_chunks::<2>();
+        let before = std::mem::take(&mut self.raw);
         let keys = codes.iter().enumerate().filter_map(|(index, code)| {
             let (layer, position) = shape.key(index)?;
             Some(RawKey {
@@ -462,15 +505,82 @@ impl Keys {
         });
         self.raw = keys.collect();
         if self.wrote {
-            return self.compare(shape);
+            return self.after_writing(shape, &before);
         }
-        if let Err(why) = self.decide() {
-            return self.end(KeyOutcome::Refused(why));
+        if self.packed.0.is_empty() {
+            let codes = self.all_codes();
+            let map = Map {
+                rows: shape.rows,
+                cols: shape.cols,
+                codes: &codes,
+            };
+            let edges = size::edges(map).filter(|_| self.version >= CHECKS);
+            match edges {
+                Some(edges) => self.edges = edges.into(),
+                None => return self.doubt(),
+            }
         }
-        self.proof = shape.proof();
-        let changed = self.writes.iter().map(|k| shape.index(k));
-        self.proof.extend(changed);
+        self.edge(0)
+    }
+
+    fn all_codes(&self) -> Vec<u16> {
+        self.raw
+            .iter()
+            .map(|k| code(k.block).unwrap_or(0))
+            .collect()
+    }
+
+    /// The next question that shows where the matrix ends. After the last, the size is certain. A Vial keyboard told it
+    /// and is not asked.
+    fn edge(&mut self, index: usize) -> Option<Ask> {
+        if let Some((at, _)) = self.edges.get(index) {
+            self.step = Step::Edge(index);
+            return Some(Ask::Key(*at));
+        }
+        self.certain = vec![true; self.raw.len()];
+        self.proof = self.shape?.proof();
         self.prove(0)
+    }
+
+    /// The size is not certain: which keys are, all the same?
+    fn doubt(&mut self) -> Option<Ask> {
+        let shape = self.shape?;
+        let codes = self.all_codes();
+        let found = size::doubts(Map {
+            rows: shape.rows,
+            cols: shape.cols,
+            codes: &codes,
+        });
+        self.certain = found.certain;
+        self.proof = shape.proof();
+        let ask = found.ask.into_iter();
+        self.proof.extend(ask.filter_map(|at| shape.index_of(at)));
+        self.prove(0)
+    }
+
+    fn is_certain(&self, index: usize) -> bool {
+        self.certain.get(index).copied().unwrap_or(false)
+    }
+
+    /// The map was read after a change; `before` is what it was.
+    fn after_writing(&mut self, shape: Shape, before: &[RawKey]) -> Option<Ask> {
+        let told = |key: &RawKey| {
+            let same = |w: &RawKey| (w.layer, w.position) == (key.layer, key.position);
+            self.writes.iter().take(self.sent).any(same)
+        };
+        let others: Vec<_> = differing(&self.raw, before)
+            .iter()
+            .filter(|k| !told(k))
+            .map(|k| shape.position(k))
+            .collect();
+        if !others.is_empty() {
+            let reading = self.reading(shape);
+            return self.end(KeyOutcome::OtherChanged(reading, others));
+        }
+        if self.sent < self.writes.len() {
+            return self.write(self.sent);
+        }
+        self.compare(shape)
     }
 
     /// What is to be written, from what the keys do now.
@@ -488,13 +598,20 @@ impl Keys {
                     if !may_write(now.block) {
                         return Err(NotChanged::NoWayBack);
                     }
+                    if !self.certain.get(index).is_some_and(|c| *c) {
+                        return Err(NotChanged::ReadOnly(NOT_CERTAIN));
+                    }
                     now.block = new;
                     self.writes.push(*now);
                 }
             }
             Job::Restore => {
                 if let Some((layout, keys)) = &self.backup {
-                    self.writes = plan(*layout, keys, &self.raw).writes;
+                    let mut writes = plan(*layout, keys, &self.raw).writes;
+                    if let Some(shape) = self.shape {
+                        writes.retain(|k| self.is_certain(shape.index(k)));
+                    }
+                    self.writes = writes;
                     self.asked.clone_from(keys);
                 }
             }
@@ -511,11 +628,19 @@ impl Keys {
     fn prove(&mut self, index: usize) -> Option<Ask> {
         let shape = self.shape?;
         let Some(key) = self.proof.get(index) else {
-            return if self.writes.is_empty() {
-                self.compare(shape)
-            } else {
-                self.write(0)
-            };
+            if self.decided {
+                return self.write(0);
+            }
+            self.decided = true;
+            if let Err(why) = self.decide() {
+                return self.end(KeyOutcome::Refused(why));
+            }
+            if self.writes.is_empty() {
+                return self.compare(shape);
+            }
+            // Those that are about to be changed, too.
+            self.proof = self.writes.iter().map(|k| shape.index(k)).collect();
+            return self.prove(0);
         };
         self.step = Step::Proof(index);
         shape.at(*key).map(Ask::Key)
@@ -532,6 +657,7 @@ impl Keys {
             .map(|(at, code)| Ask::SetKey(at, code));
         self.step = Step::Write(index);
         self.wrote = true;
+        self.sent = index.saturating_add(1);
         ask
     }
 
@@ -564,7 +690,11 @@ impl Keys {
                 (!may_write(k.block)).then(|| NO_WAY_BACK.to_owned())
             } else {
                 Some(VERSION.to_owned())
-            },
+            }
+            .or_else(|| {
+                let certain = self.is_certain(shape.index(k));
+                (!certain).then(|| NOT_CERTAIN.to_owned())
+            }),
         };
         KeyReading {
             layout: self.changes().then(|| shape.layout()),

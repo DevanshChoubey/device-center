@@ -20,6 +20,8 @@ struct State {
     light: [[u8; 2]; 4],
     kept: usize,
     writes: usize,
+    /// Every change of a key goes this many keys too far.
+    astray: usize,
 }
 
 #[derive(Clone)]
@@ -37,6 +39,7 @@ impl Keyboard {
             light: [[255, 0], [1, 0], [128, 0], [0, 255]],
             kept: 0,
             writes: 0,
+            astray: 0,
         };
         Self(Arc::new(Mutex::new(state)), ids)
     }
@@ -60,10 +63,11 @@ impl State {
                     to.copy_from_slice(&code.to_be_bytes());
                 }
             }
+            4 if usize::from(sent[4]) >= COLS || sent[3] > 0 => {}
             4 => answer[5..7].copy_from_slice(&self.codes[at(sent)].to_be_bytes()),
             5 => {
                 self.writes += 1;
-                self.codes[at(sent)] = u16::from_be_bytes([sent[5], sent[6]]);
+                self.codes[at(sent) + self.astray] = u16::from_be_bytes([sent[5], sent[6]]);
             }
             7 if sent[2] == 3 => {
                 let mut value = [sent[4], sent[5]];
@@ -156,6 +160,29 @@ fn a_key_in_an_upper_layer_is_changed_after_the_whole_map_was_kept() {
     let copy: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     assert_eq!(copy["keys"].as_array().unwrap().len(), 20);
     assert_eq!(copy["keys"][11]["block"][1], 1);
+}
+
+#[test]
+fn a_change_that_reached_another_key_is_told_and_is_the_last() {
+    let r = rig(KB03);
+    r.keyboard.with(|k| k.astray = 1);
+    let set = r.service.set_key(r.id, KeyPosition(2), KeyChange::Off);
+    assert_eq!(set.wait(), Ok(WriteOutcome::NotConfirmed));
+    let keys = r.service.snapshots().remove(0).keys.unwrap();
+    let told = KeyWrite::OtherChanged {
+        requested: KeyRequest::One(KeyPosition(2), KeyChange::Off),
+        changed: vec![KeyPosition(3)],
+    };
+    assert_eq!(keys.change, Some(told));
+    let does = keys.map.value().unwrap().action(KeyPosition(3));
+    assert_eq!(does, Some(KeyAction::Off));
+    // Nothing more goes to it, not even to put it back, and reading it again does not hide that.
+    r.service.read_keys(r.id).wait().unwrap();
+    let more = r.service.set_key(r.id, KeyPosition(0), KeyChange::Off);
+    assert!(matches!(more.wait(), Err(ApiError::Refused { .. })));
+    let back = r.service.restore_keys(r.id).wait();
+    assert!(matches!(back, Err(ApiError::Refused { .. })));
+    assert_eq!(r.keyboard.with(|k| k.writes), 1);
 }
 
 #[test]
