@@ -124,7 +124,7 @@ fn a_card_on_home_has_the_drawing_of_its_kind() {
 
 fn offers(all: &[(u8, &str)]) -> Vec<KeyOffer> {
     let offer = |(place, name): &(u8, &str)| KeyOffer {
-        position: KeyPosition(*place),
+        position: KeyPosition::from(*place),
         name: (*name).to_owned(),
         read_only: None,
     };

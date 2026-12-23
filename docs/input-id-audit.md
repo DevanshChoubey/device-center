@@ -1,7 +1,7 @@
 # USB ids and commands of mice and keyboards
 
 Mice and keyboards that `dc_protocol::input` asks for their battery, by their own receiver or cable, and those whose
-settings it reads and changes. Every command has two independent sources, one of them from a real device (weaker for VIA,
+settings it reads and changes. Every command has two independent sources, one of them from a real device (weaker for the questions of VIA,
 see there); they are stored beside it in the code (`SENT` in `crates/dc-protocol/src/input/<family>/`), with whether it changes the
 device. Facts only: no code was taken from any source.
 
@@ -971,15 +971,21 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 
 ## VIA (QMK keyboards)
 
-Read only. Research, with every source and commit: `docs/research/input/via.md`. **Q** qmk/qmk_firmware 8994cbeb,
+Keys in every layer, and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.
+Research, with every source and commit: `docs/research/input/via.md`. **Q** qmk/qmk_firmware 8994cbeb,
 **Y** bskaplou/vitaly e851da22, **B** Sora-bluesky/kbd-signal 09a3e26f, **V** vial-kb/vial-gui aef8222a. Nothing here
 was tried on a keyboard by us, and no capture exists: the test data is synthetic.
 
 ### How sure the commands are
 
-Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
+**Changes** have two sources that were written apart, one of them with a real keyboard: "Sources for changes" in the
+research file. They are `05` (a key), `07 03` and `09 03` (RGB matrix), `07 01` and `09 01` (backlight), with `04`, `12`,
+`08 03` and `08 01` to read them back. `FE 00` to `FE 02` ask a Vial keyboard for its rows and columns. Every change is read back, because the answer repeats it also when nothing
+happened. The light is set, read, and only then kept, once.
+
+**Questions.** Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
 **B** show. But **Y** and **B** were written from that definition. So these are two sources, one of them real, and not two
-*independent* ones. That is weaker than the other families here. It is used for questions only, never for a change.
+*independent* ones. That is weaker than the other families here. It is used only for the questions in this table.
 
 | Command | What | Seen on a real keyboard |
 |---|---|---|
@@ -1008,9 +1014,11 @@ user refreshes, or after a day. It is then a keyboard that can't be controlled y
 - Firmware may send a question back unchanged. So a layer count of 0 is "not reported", and there is a light only if
   one of its four values is not 0. A keyboard whose four values are all 0 shows no light.
 - Layout options of 0 are shown as 0: the firmware marks a command it does not know with FF.
-- The number of an effect means something else in each firmware. Only 0 (off) has a name; the others are
-  `LightEffect::Unknown`.
-- Backlight, underglow from version 11 on, and LED matrix are not asked: no real keyboard was seen to answer.
+- The number of an effect means something else in each firmware. Only 0 (off) and, from version 11, 1 (one colour) have
+  a name; the others are `LightEffect::Unknown`, and only the one in use can be chosen, with another colour or speed.
+- A keyboard that shows no RGB matrix is asked for its backlight. One that is at 0 and steady looks like a question sent
+  back, so it is not shown until it is switched on at the keyboard.
+- Underglow from version 11 on, and LED matrix, are not asked: no real keyboard was seen to answer.
 - VIA has no battery reading. Such a keyboard is not in the list of batteries.
 
 ### Access on Linux

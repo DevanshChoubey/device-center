@@ -92,7 +92,7 @@ fn a_model_without_known_keys_is_refused() {
     let other = find(0x1532, 0x007D).unwrap();
     let receiver = find(0x3151, 0x5038).unwrap();
     for model in [other, receiver] {
-        assert!(read(model).is_none());
+        assert!(read(model, (model.vendor, model.product)).is_none());
         let now = Timestamp::from_millis(0);
         let refused = change(model, &mut backup(), KeyPosition(4), KeyChange::Off, now);
         assert_eq!(refused.err(), Some(NotChanged::Model));

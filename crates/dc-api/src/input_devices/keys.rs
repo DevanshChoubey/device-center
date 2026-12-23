@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
-use dc_core::{DeviceId, Freshness, Reading, Timestamp};
+use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::keys::{self, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 use dc_transport::input::HidError;
 
@@ -30,6 +30,8 @@ const UNREADABLE: &str = "the copy of what the keys did cannot be read, so nothi
                           left as it is, in the folder key-backups of Device Center's data";
 const NO_COPY: &str =
     "nothing was changed from here in this profile, so there is nothing to put back";
+const REACHED_ANOTHER: &str = "the last change reached another key than the one that was asked for, so Device Center \
+                               changes no more keys of this device. Put that key right with another program";
 const OTHER_PROFILE: &str = "the device changed to another profile meanwhile; try again";
 
 const OLDER: &str = "there is an older copy of what the keys of such a device did, and it is not what they do \
@@ -197,6 +199,14 @@ pub enum KeyWrite {
         /// say.
         differing: Vec<KeyPosition>,
     },
+    /// Another key was changed than the one that was asked for. Nothing more was sent, and no key of this device is
+    /// changed any more until its keys do something else.
+    OtherChanged {
+        /// What was asked.
+        requested: KeyRequest,
+        /// The keys that were changed and should not have been.
+        changed: Vec<KeyPosition>,
+    },
 }
 
 /// The profile whose keys were read, and when.
@@ -313,6 +323,10 @@ impl Worker {
     ) -> Result<WriteOutcome, ApiError> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         let (desk, known) = self.at(id)?;
+        let keys = known.find(id).and_then(|(_, s)| s.keys.as_ref());
+        if let Some(KeyWrite::OtherChanged { .. }) = keys.and_then(|k| k.change.as_ref()) {
+            return Err(refused(REACHED_ANOTHER));
+        }
         // What is known not to be possible is not worth waking it for.
         if let Some(keys) = known.find(id).and_then(|(_, s)| s.keys.as_ref()) {
             keys.possible(requested)?;
@@ -390,9 +404,10 @@ fn differing(old: &keys::KeyBackup, now: &keys::KeyBackup) -> Vec<KeyPosition> {
     let keys = old.keys().iter().filter(|k| !now.keys().contains(k));
     let depths = old.depths().iter().filter(|d| !now.depths().contains(d));
     let mut all = Vec::new();
-    for position in keys.map(|k| k.position).chain(depths.map(|d| d.position)) {
-        if !all.contains(&KeyPosition(position)) {
-            all.push(KeyPosition(position));
+    let keys = keys.map(|k| old.position_of(k));
+    for position in keys.chain(depths.map(|d| d.position.into())) {
+        if !all.contains(&position) {
+            all.push(position);
         }
     }
     all
@@ -452,18 +467,24 @@ impl Desk<'_> {
     ) -> Result<KeyReading, ApiError> {
         // The conversation is with the device of the interface itself, not with others of its receiver.
         let dialog = (slot == 0)
-            .then_some(known.interface.model)
-            .and_then(keys::read);
+            .then(|| keys::read(known.interface.model, known.interface.ids))
+            .flatten();
         let dialog = dialog.ok_or(ApiError::NotSupported { reason: NO_KEYS })?;
         let heard = self.talk_keys(known, dialog);
         let result = match &heard.outcome {
             KeyOutcome::Read(reading)
             | KeyOutcome::Confirmed(reading)
-            | KeyOutcome::Differs(reading, _) => {
+            | KeyOutcome::Differs(reading, _)
+            | KeyOutcome::OtherChanged(reading, _) => {
                 self.keys_are(known, slot, reading, backups);
                 Ok(reading.clone())
             }
             KeyOutcome::Refused(why) => Err(not_changed(*why)),
+            // It answered, and is not the model it looked like.
+            KeyOutcome::NotRead(ReadError::ModelNotRecognised) if heard.error.is_none() => {
+                known.keys_are_old(slot, self.clock.now());
+                Err(ApiError::NotSupported { reason: NO_KEYS })
+            }
             KeyOutcome::NotRead(_) | KeyOutcome::NotConfirmed(_) => {
                 Err(self.keys_unknown(known, slot, heard.fault()))
             }
@@ -663,6 +684,13 @@ impl Desk<'_> {
             KeyOutcome::Differs(reading, places) => {
                 self.keys_are(known, slot, reading, Some(backups));
                 ended(known, not_confirmed(places.clone()));
+                Ok(WriteOutcome::NotConfirmed)
+            }
+            KeyOutcome::OtherChanged(reading, places) => {
+                tracing::warn!(keys = places.len(), "a change reached other keys");
+                self.keys_are(known, slot, reading, Some(backups));
+                let changed = places.clone();
+                ended(known, Some(KeyWrite::OtherChanged { requested, changed }));
                 Ok(WriteOutcome::NotConfirmed)
             }
             KeyOutcome::Refused(why) => {

@@ -299,6 +299,21 @@ fn a_change_that_was_not_confirmed_says_what_the_key_still_does() {
 }
 
 #[test]
+fn a_change_that_reached_another_key_says_which() {
+    let change = KeyWrite::OtherChanged {
+        requested: KeyRequest::One(KeyPosition(77), key(0x29)),
+        changed: vec![CAPS],
+    };
+    let (rig, _) = keys_of(&told(fun60(), change.clone()));
+    let text = "MonsGeek FUN60 Ultra was asked for Right Ctrl as Escape and changed something else: Caps Lock is now \
+                Left Ctrl. Nothing more was sent, and no more keys are changed here.";
+    shows("keys", &rig, &[text]);
+    hides("again", &rig, &["Try again"]);
+    let rig = home(&Fake::with(vec![told(fun60(), change)]), ThemeMode::Dark);
+    shows("home", &rig, &["A change reached another key"]);
+}
+
+#[test]
 fn a_refused_change_says_why_and_the_keys_are_read_again() {
     let (mut rig, fake) = keys_of(&fun60());
     fake.0.lock().unwrap().key_read_ends = Some(Ok(()));

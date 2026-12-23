@@ -237,8 +237,12 @@ pub(super) fn depths_sub(s: &InputSnapshot) -> Option<String> {
 /// The change of a key that the device did not confirm, for Home.
 pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
     let keys = s.keys.as_ref()?;
-    let Some(KeyWrite::NotConfirmed { requested, .. }) = &keys.change else {
-        return None;
+    let requested = match &keys.change {
+        Some(KeyWrite::NotConfirmed { requested, .. }) => requested,
+        Some(KeyWrite::OtherChanged { .. }) => {
+            return Some(format!("A change reached another {}", part(s)));
+        }
+        Some(KeyWrite::Pending { .. }) | None => return None,
     };
     let told = Told {
         s,
@@ -352,9 +356,10 @@ pub fn keys_page(
         (Some(KeyWrite::Pending { requested, .. }), _) | (_, Ask::Waiting(requested)) => {
             Some(*requested)
         }
-        (Some(KeyWrite::NotConfirmed { .. }) | None, Ask::Nothing | Ask::Busy | Ask::Ended(..)) => {
-            None
-        }
+        (
+            Some(KeyWrite::NotConfirmed { .. } | KeyWrite::OtherChanged { .. }) | None,
+            Ask::Nothing | Ask::Busy | Ask::Ended(..),
+        ) => None,
     };
     let told = Told {
         s,
@@ -540,6 +545,9 @@ impl Told<'_> {
         let none: &[KeyPosition] = &[];
         let (requested, differing) = match (self.ask, &self.keys.change) {
             (Ask::Ended(_, Err(error)), _) => return (WriteLine::Refused(refusal(error)), None),
+            (_, Some(KeyWrite::OtherChanged { requested, changed })) => {
+                return (self.reached_another(*requested, changed), None);
+            }
             (
                 _,
                 Some(KeyWrite::NotConfirmed {
@@ -571,6 +579,27 @@ impl Told<'_> {
             WriteLine::NotConfirmed { text },
             (self.enabled && !matches!(requested, KeyRequest::Depth(..))).then_some(requested),
         )
+    }
+
+    /// The change went to these keys instead.
+    fn reached_another(&self, requested: KeyRequest, changed: &[KeyPosition]) -> WriteLine {
+        let name = name(self.s);
+        let now = |p: &KeyPosition| {
+            let does = self.does(*p).filter(|_| !self.old);
+            does.map_or_else(
+                || self.named(*p),
+                |a| format!("{} is now {}", self.named(*p), in_a_sentence(a)),
+            )
+        };
+        let keys: Vec<String> = changed.iter().take(5).map(now).collect();
+        let text = format!(
+            "{name} was asked for {} and changed something else: {}. Nothing more was sent, and no more keys are \
+             changed here.",
+            self.say(requested),
+            keys.join(", ")
+        );
+        // Not one to try again.
+        WriteLine::Refused(text)
     }
 
     /// Which keys are not back.

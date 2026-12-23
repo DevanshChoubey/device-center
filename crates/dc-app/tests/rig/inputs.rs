@@ -452,7 +452,7 @@ pub fn hides(name: &str, rig: &Rig, texts: &[&str]) {
 
 pub fn offer(position: u8, name: &str, read_only: Option<&str>) -> KeyOffer {
     KeyOffer {
-        position: KeyPosition(position),
+        position: KeyPosition::from(position),
         name: name.to_owned(),
         read_only: read_only.map(str::to_owned),
     }
@@ -477,7 +477,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         has_backup: !changed.is_empty(),
         changed: changed
             .iter()
-            .map(|(p, a)| binding(KeyPosition(*p), *a))
+            .map(|(p, a)| binding(KeyPosition::from(*p), *a))
             .collect(),
         older: Vec::new(),
         change: None,
@@ -642,7 +642,7 @@ pub fn fun60() -> InputSnapshot {
     let set = |all: &mut Vec<(KeyOffer, KeyAction)>, place: u8, action| {
         let key = all
             .iter_mut()
-            .find(|(o, _)| o.position == KeyPosition(place))
+            .find(|(o, _)| o.position == KeyPosition::from(place))
             .unwrap();
         std::mem::replace(&mut key.1, action)
     };
@@ -708,7 +708,7 @@ pub fn m1v5_iso() -> InputSnapshot {
     map.keys.retain(|b| b.position != KeyPosition(80));
     for (place, name, usage) in [(75, "Key left of Enter", 0x32), (10, "Key left of Z", 0x64)] {
         keys.offers.push(offer(place, name, None));
-        let (position, action) = (KeyPosition(place), stroke(0, usage));
+        let (position, action) = (KeyPosition::from(place), stroke(0, usage));
         map.keys.push(KeyBinding { position, action });
     }
     for o in keys.offers.iter_mut().filter(|o| o.name != "Fn") {

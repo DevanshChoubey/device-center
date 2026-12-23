@@ -11,7 +11,7 @@
 //! Sources, facts only: `docs/research/input/remapping.md`.
 
 use dc_core::ReadError;
-use dc_core::input_keys::{DepthLimits, KeyDepth, KeyPosition, PressDepth};
+use dc_core::input_keys::{DepthLimits, KeyDepth, PressDepth};
 
 use super::REPORT;
 use super::wire::packet_with;
@@ -119,7 +119,7 @@ pub(super) fn depth(
     }
     let whole = raw.checked_rem(per_hundredth) == Some(0);
     Ok(whole.then_some(KeyDepth {
-        position: KeyPosition(position),
+        position: position.into(),
         press,
         rapid: mode & RAPID != 0,
     }))
