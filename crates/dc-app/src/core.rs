@@ -261,13 +261,19 @@ impl AppCore {
     /// The Batteries page, now.
     pub fn batteries_page(&self) -> BatteriesPage {
         let (at, tz) = self.now();
+        // One without a battery is listed too, and says so.
+        let inputs = self.input_devices.each();
+        let silent = inputs.iter().filter(|s| s.peripheral.batteries.is_empty());
+        let mut others = self.others();
+        others.extend(silent.map(|s| s.peripheral.clone()));
         batteries_page(
             &self.devices,
-            &self.others(),
+            &others,
             self.batteries.status(),
             !self.booting() && self.boot_error().is_none(),
             &Now { at, tz },
         )
+        .with_inputs(inputs, |id| self.input_devices.page_of(id))
     }
 
     /// "Other devices" in the tray popover, now.
@@ -383,12 +389,17 @@ impl AppCore {
         }
         changed |= self.batteries.poll();
         changed |= self.headsets.tick();
-        changed |= self.input_devices.tick();
+        let system = self.batteries.others(&self.devices, &[], &[]);
+        changed |= self.input_devices.tick(&system);
+        let input_due = self.show_input();
         let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = input_due {
+            repaint_after = repaint_after.min(due.max(MIN_IDLE));
         }
         if let Some(retry) = self.desktop.wake_after(Instant::now()) {
             repaint_after = repaint_after.min(retry.max(MIN_IDLE));
@@ -408,6 +419,22 @@ impl AppCore {
             changed: changed | bluetooth_changed | desktop_changed,
             repaint_after: Some(repaint_after),
         }
+    }
+
+    /// Has the settings of the mouse or keyboard read whose page is on screen; when they are due again.
+    fn show_input(&mut self) -> Option<Duration> {
+        let shown = match self.route {
+            Route::Device(id) if self.window == OnScreen::Shown && self.closing.is_none() => {
+                Some(id)
+            }
+            Route::Device(_)
+            | Route::Home
+            | Route::Batteries
+            | Route::Sub(..)
+            | Route::Settings
+            | Route::AddDevice => None,
+        };
+        self.input_devices.show(shown, Instant::now())
     }
 
     /// The desktop's part of a tick: its events, the tray's clicks, the alerts when the devices
@@ -576,7 +603,10 @@ impl AppCore {
                     self.asks.pending.push(WindowAsk::Open);
                 }
                 Click::Battery(id) => {
-                    let page = self.headsets.get(id).map(|_| Route::Device(id));
+                    let headset = self.headsets.get(id).map(|_| id);
+                    let page = headset
+                        .or_else(|| self.input_devices.page_of(id))
+                        .map(Route::Device);
                     self.go(page.unwrap_or(Route::Batteries));
                     self.asks.pending.push(WindowAsk::Open);
                 }

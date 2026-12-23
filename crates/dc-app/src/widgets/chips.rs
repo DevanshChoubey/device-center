@@ -36,6 +36,18 @@ pub struct ChipSpec<'a> {
     pub enabled: bool,
 }
 
+/// `outline: 2px dashed var(--tone); outline-offset: 2px` round a control of its own shape: a write of it
+/// waits for the device.
+pub(crate) fn outline(painter: &egui::Painter, rect: Rect, corner: f32, tone: Color32) {
+    let out = CHIP_OUTLINE_OFFSET + 1.0 + MODE_OUTLINE / 2.0;
+    painter.extend(Shape::dashed_line(
+        &outline_points(rect.expand(out), corner + out),
+        Stroke::new(MODE_OUTLINE, tone),
+        MODE_OUTLINE_DASH,
+        MODE_OUTLINE_DASH_GAP,
+    ));
+}
+
 /// Draws one chip at `top_left` and returns its response. `tone` is the device's colour.
 fn paint_chip(
     ui: &Ui,

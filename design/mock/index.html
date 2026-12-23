@@ -467,6 +467,50 @@ input[type=range]:disabled { opacity: .4; }
 .bt-more { border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 600; padding: 4px 10px 4px 37px; cursor: pointer; }
 @container grp (max-width: 560px) { .bt-vs .mb-bar { display: none; } .bt-vs { gap: 10px; } }
 
+/* ---------- Mice and keyboards: inputs.js ---------- */
+.in-draw, .in-depth { --in-body: color-mix(in srgb, var(--tone) 8%, var(--card)); }
+[data-theme="dark"] .in-draw, [data-theme="dark"] .in-depth { --in-body: rgba(255,255,255,.06); }
+.in-battline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2a); margin-top: 8px; } .in-battline svg { width: 16px; height: 16px; flex-shrink: 0; }
+.in-num { font-variant-numeric: tabular-nums; }
+.in-step { display: inline-flex; align-items: center; height: 32px; border-radius: 999px; background: var(--fill); flex-shrink: 0; }
+.in-step button { width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; cursor: pointer; font-size: 17px; line-height: 1; color: var(--text); } .in-step button:hover { background: var(--fill-2); } .in-step button:disabled { opacity: .4; cursor: default; }
+.in-num { min-width: 54px; text-align: center; font-weight: 600; font-size: 14px; }
+.in-slide { padding: 4px 16px 14px; } .in-slide input { margin: 10px 0 8px; display: block; }
+.in-ends { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-2a); } .in-ends i { font-style: normal; }
+.in-slide.bare { flex: 1; padding: 0; min-width: 0; } .in-slide.bare .in-ends { display: none; } .in-slide.bare input { margin: 0; }
+.in-stages { display: flex; gap: 8px; padding: 2px 16px 16px; }
+.in-stage { flex: 1; min-width: 0; max-width: 150px; border: 1px solid var(--line); background: var(--fill); border-radius: 16px; padding: 9px 6px 10px; cursor: pointer; text-align: center; color: var(--text); }
+.in-stage small { display: block; font-size: 11.5px; color: var(--text-2a); } .in-stage b { font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.in-stage[aria-pressed="true"] { background: color-mix(in srgb, var(--tone) 24%, transparent); border-color: var(--tone); cursor: default; } .in-stage[aria-pressed="true"] small { color: var(--text); }
+.in-stage.pending, .in-key.pending, .in-sw.pending { outline: 2px dashed var(--tone); outline-offset: 2px; } .in-stage:disabled { opacity: .5; cursor: default; } .in-stage.pending:disabled { opacity: 1; }
+.in-edit { display: flex; align-items: center; gap: 14px; padding: 7px 16px; } .in-stno { width: 24px; height: 24px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; font-size: 12px; font-weight: 600; flex-shrink: 0; }
+body[data-inputs] .f-ico:disabled { opacity: .35; cursor: default; }
+.in-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px 14px; } .in-foot > span { flex: 1; font-size: 12px; color: var(--text-2a); line-height: 1.35; }
+body[data-inputs] .btn:disabled { opacity: .45; cursor: default; }
+.in-zones { display: flex; gap: 8px; padding: 14px 16px 2px; } .in-zone { flex: 1; display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 16px; background: none; padding: 8px 12px; cursor: pointer; text-align: left; font-weight: 600; font-size: 13px; color: var(--text); min-width: 0; }
+.in-zone[aria-pressed="true"] { background: var(--fill-2); cursor: default; border-color: var(--text-3a); } .in-zone i { width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 1px var(--fill-2), 0 0 0 3px var(--fill); flex-shrink: 0; } .in-zone small { display: block; font-weight: 500; font-size: 11.5px; color: var(--text-2a); }
+.in-colours { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 0 18px 14px; } .in-colours .btn { margin-left: 4px; }
+.in-sw { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--text-3); background: var(--sw); cursor: pointer; padding: 0; } .in-sw[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--text); cursor: default; } .in-sw:disabled { opacity: .5; cursor: default; } .in-sw.pending:disabled { opacity: 1; }
+[data-theme="dark"] .in-sw[aria-pressed="true"] { box-shadow: 0 0 0 3px #22242d, 0 0 0 5px var(--text); }
+.in-own { display: flex; gap: 18px; align-items: center; margin: 0 16px 14px; padding: 12px 14px; border-radius: 16px; background: var(--fill); } .in-own > div:nth-child(2) { flex: 1; } .in-own-sw { width: 58px; height: 58px; border-radius: 14px; border: 1px solid var(--text-3); flex-shrink: 0; }
+.in-rgb { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-2a); height: 28px; } .in-rgb span { width: 38px; } .in-rgb b { width: 26px; text-align: right; color: var(--text); font-weight: 600; } .in-own-end { display: grid; gap: 10px; justify-items: center; }
+.in-draw { padding: 16px 16px 6px; } .in-board { display: grid; gap: 4px; padding: 10px; border-radius: 16px; background: var(--in-body); border: 1px solid var(--line); } .in-board > div { display: flex; gap: 4px; }
+.in-key { height: 34px; min-width: 0; padding: 0 1px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--text); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; overflow: hidden; white-space: nowrap; box-shadow: 0 1px 0 var(--fill-2); }
+[data-theme="dark"] .in-key { background: rgba(255,255,255,.08); } .in-key:hover { border-color: var(--text-3a); } .in-key span { display: block; line-height: 1.1; } .in-key small { display: block; font-size: 10px; font-weight: 500; color: var(--text-2a); margin-top: 1px; } .in-key.deep { height: 38px; }
+@container grp (max-width: 640px) { .in-key { font-size: 10px; letter-spacing: -.02em; } .in-board { padding: 8px; gap: 3px; } .in-board > div { gap: 3px; } }
+.in-key.changed { background: color-mix(in srgb, var(--tone) 34%, var(--card)); border-color: var(--tone); } [data-theme="dark"] .in-key.changed { background: color-mix(in srgb, var(--tone) 38%, transparent); } .in-key.changed small { color: var(--text); }
+.in-key[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); border-color: transparent; }
+.in-legend { display: flex; align-items: center; gap: 8px; padding: 6px 20px 14px; font-size: 12px; color: var(--text); } .in-legend i { width: 12px; height: 12px; border-radius: 4px; background: color-mix(in srgb, var(--tone) 36%, transparent); border: 1px solid var(--tone); } .in-legend span { margin-left: auto; color: var(--text-2a); text-align: right; }
+.in-cats { padding: 12px 16px; } .in-cats .chips { justify-content: flex-start; } .in-cats .seg.wrap { justify-content: flex-start; } .chips.in-small .chip { min-width: 38px; justify-content: center; }
+.in-back { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .in-back svg { width: 14px; height: 14px; }
+.in-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: center; } .in-mouse { width: 100%; max-height: 400px; color: var(--text-2a); }
+.in-dot { cursor: pointer; } .in-dot circle { fill: var(--card); stroke: var(--text-2a); stroke-width: 1.5; } [data-theme="dark"] .in-dot circle { fill: #2a2d38; } .in-dot text { fill: var(--text); stroke: none; font-size: 12px; font-weight: 650; } .in-dot.changed circle { stroke: var(--tone); stroke-width: 3; } .in-dot.on circle { fill: var(--text); stroke: var(--text); } [data-theme="dark"] .in-dot.on circle { fill: #fff; } .in-dot.on text { fill: var(--card); } [data-theme="dark"] .in-dot.on text { fill: #14161e; }
+.in-list { display: grid; gap: 2px; } .in-list button { display: flex; gap: 10px; align-items: center; border: 0; background: none; border-radius: 12px; padding: 5px 8px; text-align: left; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--text); } .in-list button:hover { background: var(--fill); } .in-list button[aria-pressed="true"] { background: var(--fill-2); cursor: default; }
+.in-list i { font-style: normal; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--text-3a); display: grid; place-items: center; font-size: 11.5px; flex-shrink: 0; } .in-list small { display: block; font-weight: 500; font-size: 12px; color: var(--text-2a); } .in-list small.changed { color: var(--text); }
+.in-depth { display: flex; align-items: center; padding: 6px 0 0 14px; } .in-depth > div { flex: 1; min-width: 0; } .in-side { width: 172px; flex-shrink: 0; color: var(--text-2a); } .in-side text { fill: var(--text); stroke: none; font-size: 13px; font-weight: 650; } .in-side text.dim { fill: var(--text-2a); font-weight: 500; font-size: 11.5px; } .in-big { font-size: 17px; font-weight: 600; color: var(--text); white-space: nowrap; }
+input.nothumb::-webkit-slider-thumb { opacity: 0; } input.nothumb::-moz-range-thumb { opacity: 0; }
+.in-up { min-width: 0; max-width: 260px; } .in-up span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } body[data-inputs] .main-bar .back, body[data-inputs] .main-title { flex-shrink: 0; } body[data-inputs] .main-bar .in-up { flex-shrink: 1; }
+
 /* ---------- Window size states (P0-1, proposed): resizable, minimum 720 x 560, default 1140 x 780 ---------- */
 body[data-win="860"] .window { width: 860px; height: 700px; }
 body[data-win="760"] .window { width: 760px; height: 640px; }
@@ -700,6 +744,8 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="brands/headsets.js"></script>
 <!-- Batteries (gap G151): the page and tray list of every wireless device. -->
 <script src="batteries.js"></script>
+<!-- Mice and keyboards. -->
+<script src="inputs.js"></script>
 <script>
 /* =================================================================================
    Fictional data. Readings carry freshness (rule A2); unknown is null, never 0 (A1).
@@ -826,10 +872,12 @@ function view(id) {
     if (fv("kit.state") === "reading") d.parts.forEach(p => { p.pct = null; p.word = null; p.note = "not read yet"; });
   }
   if (FX()) fView(d);
+  if (d.input) INP.view(d);
   if (id === "watch" && S.mock.watch === "syncing") d.link = "syncing";
   return d;
 }
 function freshness(d, short) {
+  if (d.input) return INP.fresh(d, short);
   if (d.dongle) {   // G152
     const x = fv("kit.dongle", ""), F = (c, t) => `<span class="fresh ${c}"><i></i>${t}</span>`;
     if (x === "noaccess") return F(isLiveish(d) ? "" : "off", "No access to the dongle");
@@ -875,6 +923,7 @@ function skSync() {
 /* ---------- Battery ---------- */
 function batteries(d) {
   const stale = !isLiveish(d);
+  if (d.input && !d.parts.length) return d.battLine ? `<div class="in-battline">${I.battery}${d.battLine}</div>` : "";
   if (reading(d)) return `<div class="batteries">${d.parts.map(p => `<div class="batt" aria-busy="true"><div class="batt-num">${sk("72%", 34, 10)}</div><div class="batt-bar reading">${sk("100%", 5, 3)}</div><div class="batt-label">${p.label}${vh(" battery: not read yet")}</div></div>`).join("")}</div>`;
   return `<div class="batteries">${d.parts.map(p => {
     if (p.word) return `<div class="batt ${stale ? "stale" : ""}"><div class="batt-num ${/^(Low|Critical)$/.test(p.word) && !stale ? "word-low" : ""}" style="font-size:26px">${p.word}${p.charging ? I.bolt.replace("<svg", '<svg class="bolt"') : ""}</div><div class="batt-label">${p.label} · battery</div></div>`;
@@ -934,7 +983,7 @@ function pageHome() {
   const card = d => `<div class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" role="button" tabindex="0" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
-        ${d.dongle ? "" : `<span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>`}
+        ${d.dongle ? d.cardLine ? `<span class="card-mode">${d.cardLine}</span>` : "" : `<span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>`}
         ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${!d.dongle && (d.link === "off" || d.link === "stale") ? cBtn(d) : ""}</span></div>`;
   if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
     <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
@@ -1157,7 +1206,7 @@ function navHtml() {
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
     const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
-    const sub = d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
+    const sub = d.navSub ? d.navSub : d.dongle ? (d.link === "off" ? freshness(d, true).replace(/<[^>]*>/g, "") : pct) : reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
     const plain = String(sub).replace(/<[^>]*>/g, "");
     return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" title="${d.name} · ${plain}" aria-label="${d.name}, ${plain}" style="--tone:${live ? d.tone : "#7d8293"}">
@@ -1181,7 +1230,7 @@ function homeAlertCount() {
   return n;
 }
 function trayHtml() {
-  const { up, down } = groups();
+  const g = groups(), up = g.up.filter(d => !d.input), down = g.down.filter(d => !d.input);
   const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${fTrayBtns(d) || freshness(d, true)}</div>
     ${mini(d)}${reading(d) ? skModes(d, true) : d.modes && isLiveish(d) ? modesBlock(d, true) : ""}${d.link === "stale" ? `<div style="margin:6px 0 6px 44px">${cBtn(d)}</div>` : ""}</div>`;
   return (!up.length && !down.length ? `<div class="tray-off"><span class="card-art">${ART.headphones}</span>No devices yet<button class="btn small primary" style="margin-left:auto" data-go="add">Add device</button></div>` : "") +
@@ -1194,6 +1243,7 @@ function dialogHtml() {
   const ad = addDialog(); if (ad) return ad;
   if (!S.dialog) return "";
   const d = view(S.dialog.dev);
+  if (d.input) return INP.dialog(d);
   if (S.dialog.kind === "gfind") return gxFindDialog(d);
   if (S.dialog.kind === "ofind") return oxFindDialog(d);
   if (S.dialog.kind === "find") return `<div class="scrim"><div class="dialog">
@@ -1218,6 +1268,8 @@ function render() {
   if (key) { const el = document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`); if (el) el.focus(); }
 }
 // A device page: "‹ Home" (every device page, asked for by the owner 2026-12-22, gap G154), and the device's name once scrolled.
+/* Batteries, Settings and Add a device have the capsule too (the owner, 2026-12-23). */
+const homeBar = () => `<button class="back" data-go="home">${I.back}Home</button>`;
 function devBar(d) {
   return `<button class="back" data-go="home">${I.back}Home</button>` + (S.scrolled ? `<span class="main-title">${d.name}</span>` : "");
 }
@@ -1226,6 +1278,7 @@ function renderInner() {
   document.body.dataset.blur = S.mock.blur; document.body.dataset.motion = S.mock.motion;
   document.body.dataset.win = S.mock.win; document.body.dataset.chrome = S.mock.chrome;
   if (+S.mock.win < 900) document.body.dataset.rail = "1"; else delete document.body.dataset.rail;
+  if (INP.on()) document.body.dataset.inputs = "1"; else delete document.body.dataset.inputs;
   document.getElementById("nav").innerHTML = navHtml();
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
   document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
@@ -1233,14 +1286,15 @@ function renderInner() {
   document.getElementById("page").classList.toggle("home", S.view === "home");
   const bar = document.getElementById("mainbar"), page = document.getElementById("page");
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
-  else if (S.view === "batteries") { bar.innerHTML = ""; page.innerHTML = BATT.page(); }
-  else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }
-  else if (S.view === "settings") { bar.innerHTML = ""; page.innerHTML = pageSettings(); }
+  else if (S.view === "batteries") { bar.innerHTML = homeBar(); page.innerHTML = BATT.page(); }
+  else if (S.view === "add") { bar.innerHTML = homeBar(); page.innerHTML = pageAdd(); }
+  else if (S.view === "settings") { bar.innerHTML = homeBar(); page.innerHTML = pageSettings(); }
   else {
     if (S.dev === "gbp" && !gbpListed()) { S.view = "home"; return render(); }
     const d = view(S.dev);
     page.style.setProperty("--tone", isLiveish(d) ? d.tone : "#7d8293");
-    if (S.sub) {
+    if (d.input) { bar.innerHTML = S.sub ? INP.bar(d) : devBar(d); page.innerHTML = S.sub ? INP.sub(d) : INP.page(d); }
+    else if (S.sub) {
       bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
       page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
@@ -1335,14 +1389,14 @@ function galaxyAlerts() {
 /* A headset with a USB dongle in "Needs attention" (approved 2026-12-22 by the coordinator, under the owner's delegation, G152): a low
    battery and a change it did not confirm. One that is off or unplugged is not an entry: it was switched off. */
 function dongleAlerts() {
-  return order().map(view).filter(d => d.dongle && isLiveish(d) && fv("kit.state") !== "reading").flatMap(d => {
+  return INP.alerts().concat(order().map(view).filter(d => d.dongle && !d.input && isLiveish(d) && fv("kit.state") !== "reading").flatMap(d => {
     const go = "dev:" + d.id, p = d.parts[0], low = p.word ? /^(Low|Critical)$/.test(p.word) && p.word.toLowerCase() : p.pct != null && p.pct <= 15 && `low (${p.pct}%)`;
     const p0 = KIT.pages[d.id](d, () => "");
     const label = (r, x) => r.words ? r.words(x) : (r.options.find(o => o[0] === x) || [x, x]).at(-1);
     return [...(low ? [{ icon: I.battery, title: `${d.name} battery is ${low}`, sub: "Read at 14:32", go }] : []),
       ...p0.groups.flatMap(g => g.rows).filter(r => r && r.key).map(r => [r, fval(`${d.id}.${r.key}`, String(r.value))]).filter(([, v]) => v.bad)
         .map(([r, v]) => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${r.title}: still ${label(r, v.now)}`, go }))];
-  });
+  }));
 }
 function gBanner(d) {
   return gxBanner(d) + gLinkBanner(d);
@@ -2586,6 +2640,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes;
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes);
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);

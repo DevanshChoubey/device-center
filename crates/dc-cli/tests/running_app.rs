@@ -281,10 +281,10 @@ fn without_an_app_shortcut_connect_has_no_headphones_to_connect() {
 }
 
 /// One message of the local connection: four bytes of length, big-endian, then JSON.
-fn send_message(stream: &mut UnixStream, json: &str) {
+fn send_message(stream: &mut UnixStream, json: &str) -> std::io::Result<()> {
     let length = u32::try_from(json.len()).unwrap().to_be_bytes();
-    stream.write_all(&length).unwrap();
-    stream.write_all(json.as_bytes()).unwrap();
+    stream.write_all(&length)?;
+    stream.write_all(json.as_bytes())
 }
 
 /// The next message, or `None` once the other end has closed.
@@ -323,8 +323,12 @@ fn shortcut_connect_against_an_older_app_says_so() {
             }
             // The workspace's crates share one version (dc-cli's, here, is dcx's and dc-api's).
             let hello = format!("{{\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION"));
-            send_message(&mut stream, &hello);
-            send_message(&mut stream, r#"{"Listed":{"Ok":null}}"#);
+            let sent = send_message(&mut stream, &hello)
+                .and_then(|()| send_message(&mut stream, r#"{"Listed":{"Ok":null}}"#));
+            // dcx may hang up as soon as it knows that an app runs. An app drops that connection, too.
+            if sent.is_err() {
+                continue;
+            }
             // A call it cannot read, or the end of the connection: either way, it drops it.
             let _ = read_message(&mut stream);
         }

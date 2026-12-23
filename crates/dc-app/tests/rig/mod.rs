@@ -1609,7 +1609,7 @@ impl Rig {
             return true;
         }
         let core = self.harness.state().core();
-        if core.headsets.waiting() {
+        if core.headsets.waiting() || core.input_devices.waiting() {
             return true;
         }
         // The Microphone page's "Waiting for the sound system to confirm…" turns while a change

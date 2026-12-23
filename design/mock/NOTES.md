@@ -1251,3 +1251,59 @@ page for every model of the family. In the place of the settings, the banner of 
 until it knows the model." while they are being asked or are not connected. New copy: "The earbuds did not say which model they are, so Device Center shows no controls"
 once the first read is over, and "Device Center does not know this model yet, so it shows no controls" for a product id that is not in
 the table. The battery they send is shown, with the parts it names. No scene of its own.
+
+## Mice and keyboards (approved 2026-12-23 by the owner)
+
+`inputs.js`, 43 scenes in five groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
+
+**What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
+`read_only` is its value and the reason, without a control. The two pages about keys (what a key does, how deep it must go) have **no types yet**: they are
+drawn first, and are not part of the first build.
+
+| Page | Scenes |
+|---|---|
+| Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
+| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
+| Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
+| What a key or button does | `in-keys`, `-letters`, `-wait`, `-failed`, `-reset`, `-unplugged`; `in-buttons`, `-left` |
+| Key depth | `in-depth`, `-all`, `-wait`, `-failed`, `-reset` |
+| Cannot be controlled yet | `in-other`, `in-other-battery` |
+| Home and Batteries | `in-home`, `-attention`, `-asleep`; `in-batteries`, `-asleep` |
+
+**Behaviour.**
+
+- A change waits with a dashed outline and "Waiting for {name} to confirm …"; the old value stays marked. If it is not confirmed: "{name} did not confirm …. Still …."
+  and "Try again". While one change waits, the others are off, as in the page kit.
+- **DPI now:** a slider, finer at the low end, and a number with − and +. When the mouse reports two values, for left-right and forward-back, both are shown and set
+  apart; the app does not offer to split one value.
+- **DPI stages:** a click uses a stage now. "Add or change…" opens the list: a value per stage, remove, add. Nothing is sent until "Save", then the whole list goes in
+  one write, because that is what the type and the mouse take. The last stage cannot be removed; at the most stages of the offer, "Add a stage" is off.
+- **Lighting:** one button per part with its light now; the settings under them are of the chosen part. Colour and speed are there only for an effect that uses them.
+  A colour the device does not report: a dash and no mark. "Other colour…" sends nothing until "Use it".
+- **Asleep or unplugged:** old values stay, off, with "Values from 14:29". **Not read yet, no access, no answer, error:** no settings are drawn, because which ones the
+  device has is not known.
+- **Battery by cable:** a keyboard that does not give it says "The battery can't be read by cable." in place of a number.
+- **What a key does:** choose a key in the drawing, then an action from a list. The app does not ask to press a key, because it never reads what is typed. One mouse
+  button must stay the left click. "Put the original back" is for the chosen key, at once; "Put every original back…" asks first, with device, part and effect.
+- **Key depth:** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb. The same two ways back.
+- **An effect the device has and the app does not know** is "Another effect": it can be read, never chosen, and no option is marked.
+- **Sleep per connection:** a keyboard with a timer for each step and way of connecting has a group "Sleep" with one row each; one with a single timer has one row.
+- **W A S D and the arrow keys** change places with one switch.
+- **Way back:** "‹ Home" is at the top left of every page but Home, now on Batteries, Settings and Add a device too (G154 left them out). On the pages about keys,
+  "‹ {device}" stands beside it.
+- **Sidebar, Home, Batteries:** listed with the other devices, with the battery ring, or "Keyboard · by cable" and "Can't be controlled yet". Asleep and unplugged ones
+  are under "Not connected". Every row on the Batteries page opens the device's page. "Needs attention" has a low battery and a change that was not confirmed.
+
+**Before the pages about keys can be built:** types for them; a drawing per layout (the one here is a 75% keyboard, and which buttons a mouse has must come from a source);
+the original of each key and depth from a source or read before the first change, or there is no way back to offer; and commands with two sources
+(`docs/research/input/rongyuan-settings.md`, sections 6 and 7, says what is missing).
+
+**Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
+is under "Not connected".
+
+**Built (2026-12-23):** the mouse and keyboard pages, their states, "can't be controlled yet", Home, the sidebar and Batteries (`view/input`, `screens/input`,
+`widgets/entry.rs`; snapshots `input_*`), and Home on Batteries, Settings and Add a device. The pages about keys are not built yet, so the page has no row that leads
+to them. In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
+listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
+mean differs from model to model. The settings are read when the page opens and then once a minute.

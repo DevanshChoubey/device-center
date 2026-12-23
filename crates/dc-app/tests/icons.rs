@@ -31,13 +31,21 @@ fn batteries_mock() -> std::io::Result<String> {
         .concat())
 }
 
+/// The mice and keyboards of the mock, whose drawings (`ART_IN`) are in a file of their own.
+fn inputs_mock() -> std::io::Result<String> {
+    std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../design/mock/inputs.js"
+    ))
+}
+
 fn without_xmlns(svg: &str) -> String {
     svg.replacen(r#" xmlns="http://www.w3.org/2000/svg""#, "", 1)
 }
 
 #[test]
 fn icon_sources_appear_verbatim_in_mock() -> std::io::Result<()> {
-    let mock = mock()? + &batteries_mock()?;
+    let mock = mock()? + &batteries_mock()? + &inputs_mock()?;
     for icon in Icon::ALL {
         let src = icon.source();
         assert!(
@@ -71,13 +79,14 @@ fn every_asset_file_is_used() -> std::io::Result<()> {
 }
 
 #[test]
-fn variants_are_the_mocks_40_icons_and_4_drawings() {
+fn variants_are_the_mocks_40_icons_and_6_drawings() {
     // derived-doc: the first mock's 27 icons plus the Add flow's `bt`, `check`, `cross` and `dot`
     // (design/mock/index.html:1123-1128, `I2`, commit ad7aa27), the tray's `unlink`, the
     // Microphone row's `mic` (`IF`, New features, approved by the owner 2026-12-05) and the
     // OnePlus strip's `adaptive` (`I.adaptive`, G105, drawn at the owner's request 2026-12-16),
     // and the six kinds of device of the Batteries page (design/mock/batteries.js `ICON`,
-    // approved by the owner 2026-12-22).
+    // approved by the owner 2026-12-22). The drawings: the first mock's four, a mouse and a keyboard
+    // (design/mock/inputs.js `ART_IN`, approved by the owner 2026-12-23).
     assert_eq!(Icon::ALL.len(), 40);
-    assert_eq!(Art::ALL.len(), 4);
+    assert_eq!(Art::ALL.len(), 6);
 }
