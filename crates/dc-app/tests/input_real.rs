@@ -7,6 +7,7 @@
 
 #![allow(
     clippy::unwrap_used,
+    clippy::panic,
     reason = "test support: a recording that cannot be used must stop the test"
 )]
 
