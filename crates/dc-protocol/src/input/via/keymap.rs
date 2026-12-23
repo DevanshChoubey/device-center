@@ -1,8 +1,8 @@
 //! What the keys of a VIA keyboard do, in every layer.
 //!
 //! The map is read in pieces (`12`), one layer after the other and row by row. Where a key is in it depends on the
-//! number of rows and columns, which the protocol does not tell: it comes from `boards`, by the USB ids. Those are not
-//! unique. So before the map is believed, the first key of every row and of the next layers is asked for by its row and
+//! number of rows and columns, which VIA does not tell: it comes from `boards`, by the USB ids, or from a Vial keyboard
+//! itself. USB ids are not unique. So before the map is believed, the first key of every row and of the next layers is asked for by its row and
 //! column (`04`) and must be the same, and so must every key that is about to be changed. With another size they would
 //! be other keys.
 //!
@@ -19,6 +19,7 @@ use dc_core::input_keys::{
 
 use super::boards::{self, Board};
 use super::keycode::{can_write, decode, encode, label};
+use super::vial::{self, Part};
 use super::{Ask, At, MOST, Outcome, PIECE, Question, version};
 use crate::input::Exchange;
 use crate::input::keys::{
@@ -29,6 +30,8 @@ use crate::input::razer::buttons::{Block, differing};
 /// The versions whose keys are changed: 9 and 12 were, by their owners; 13 has the same commands in
 /// `qmk/qmk_firmware` 8994cbeb and juarendra/VIA-Arduino 17b5d097. Nobody shows a keyboard with 10 or 11.
 const CHANGED: [u8; 3] = [9, 12, 13];
+/// The version of VIA that every Vial keyboard says it has.
+const VIAL: u8 = 9;
 /// A map with more keys than this is not read.
 const MOST_KEYS: usize = 4096;
 /// The profile. There is only one.
@@ -189,6 +192,8 @@ enum Job {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Version,
+    /// The definition of a Vial keyboard.
+    Vial(Part),
     Layers,
     Map,
     /// Which of the keys that show the size.
@@ -202,7 +207,10 @@ enum Step {
 pub(in crate::input) struct Keys {
     job: Job,
     ids: (u16, u16),
-    board: Board,
+    /// `None` until a keyboard that is not in the list told its own.
+    board: Option<Board>,
+    /// The packed definition of a Vial keyboard as far as it is read, and its length.
+    packed: (Vec<u8>, u16),
     /// Of the backup.
     backup: Option<(Layout, Vec<RawKey>)>,
     version: u8,
@@ -222,11 +230,12 @@ pub(in crate::input) struct Keys {
 }
 
 impl Keys {
-    fn new(job: Job, ids: (u16, u16), backup: Option<&KeyBackup>) -> Option<Self> {
-        Some(Self {
+    fn new(job: Job, ids: (u16, u16), backup: Option<&KeyBackup>) -> Self {
+        Self {
             job,
             ids,
-            board: boards::find(ids)?,
+            board: boards::find(ids),
+            packed: (Vec::new(), 0),
             backup: backup.map(|b| (b.layout(), b.keys().to_vec())),
             version: 0,
             shape: None,
@@ -239,11 +248,11 @@ impl Keys {
             writes: Vec::new(),
             wrote: false,
             outcome: None,
-        })
+        }
     }
 
-    /// Reads the keyboard with these USB ids; `None` when its size is not known.
-    pub(in crate::input) fn read(ids: (u16, u16)) -> Option<Self> {
+    /// Reads the keyboard with these USB ids.
+    pub(in crate::input) fn read(ids: (u16, u16)) -> Self {
         Self::new(Job::Read, ids, None)
     }
 
@@ -254,8 +263,7 @@ impl Keys {
     ) -> Result<Self, NotChanged> {
         let shape = Shape::of(backup.layout()).ok_or(NotChanged::OtherDevice)?;
         let index = usize::from(position);
-        let (_, place) = shape.key(index).ok_or(NotChanged::NoSuchKey)?;
-        let original = backup.keys().get(index).ok_or(NotChanged::BadBackup)?;
+        let original = backup.keys().get(index).ok_or(NotChanged::NoSuchKey)?;
         if !may_write(original.block) {
             return Err(NotChanged::NoWayBack);
         }
@@ -264,14 +272,12 @@ impl Keys {
         } else {
             block(encode(change).ok_or(NotChanged::NotPossible)?)
         };
-        let keys = Self::new(Job::Change(index, new), shape.ids, Some(backup));
-        keys.filter(|k| k.board.has(usize::from(place)))
-            .ok_or(NotChanged::NoSuchKey)
+        Ok(Self::new(Job::Change(index, new), shape.ids, Some(backup)))
     }
 
     pub(in crate::input) fn restore(backup: &KeyBackup) -> Option<Self> {
         let shape = Shape::of(backup.layout())?;
-        Self::new(Job::Restore, shape.ids, Some(backup))
+        Some(Self::new(Job::Restore, shape.ids, Some(backup)))
     }
 
     fn broken_off(&self, error: ReadError) -> KeyOutcome {
@@ -299,6 +305,10 @@ impl Keys {
         }
         let values = match outcome {
             Outcome::Values(values) => values.as_slice(),
+            // It is no Vial keyboard, and its size is not known.
+            Outcome::Refused if matches!(self.step, Step::Vial(_)) => {
+                return self.fail(ReadError::ModelNotRecognised);
+            }
             Outcome::Refused => return self.fail(ReadError::NotReported),
             Outcome::Silent => return self.fail(ReadError::NoReply),
         };
@@ -308,9 +318,15 @@ impl Keys {
                     return self.fail(ReadError::ModelNotRecognised);
                 };
                 self.version = version;
-                self.step = Step::Layers;
-                Some(Ask::Layers)
+                if self.board.is_some() {
+                    Some(self.ask_layers())
+                } else if version == VIAL {
+                    Some(self.ask_vial(Part::Id))
+                } else {
+                    self.fail(ReadError::ModelNotRecognised)
+                }
             }
+            Step::Vial(part) => self.take_vial(part, values),
             Step::Layers => self.take_layers(values.first().copied().unwrap_or(0)),
             Step::Map => {
                 let left = self.left();
@@ -332,13 +348,63 @@ impl Keys {
         }
     }
 
+    fn ask_layers(&mut self) -> Ask {
+        self.step = Step::Layers;
+        Ask::Layers
+    }
+
+    fn ask_vial(&mut self, part: Part) -> Ask {
+        self.step = Step::Vial(part);
+        Ask::Vial(part)
+    }
+
+    fn take_vial(&mut self, part: Part, answer: &[u8]) -> Option<Ask> {
+        match part {
+            Part::Id if vial::is_known(answer) => return Some(self.ask_vial(Part::Size)),
+            Part::Id => {}
+            Part::Size => {
+                if let Some(size) = vial::size(answer) {
+                    self.packed.1 = size;
+                    return Some(self.ask_vial(Part::Definition(0)));
+                }
+            }
+            Part::Definition(part) => {
+                let (packed, size) = &mut self.packed;
+                packed.extend(answer);
+                let next = part.saturating_add(1);
+                if next < vial::parts(*size) {
+                    return Some(self.ask_vial(Part::Definition(next)));
+                }
+                packed.truncate(usize::from(*size));
+                self.board = vial::board(packed);
+                if self.board.is_some() {
+                    return Some(self.ask_layers());
+                }
+            }
+        }
+        self.fail(ReadError::ModelNotRecognised)
+    }
+
+    /// The version whose numbers its keys have.
+    fn codes(&self) -> u8 {
+        if self.packed.0.is_empty() {
+            self.version
+        } else {
+            // Vial has the new ones and says 9.
+            12
+        }
+    }
+
     fn take_layers(&mut self, layers: u8) -> Option<Ask> {
+        let Some(board) = &self.board else {
+            return self.fail(ReadError::ModelNotRecognised);
+        };
         let shape = Shape {
             ids: self.ids,
             version: self.version,
             layers,
-            rows: self.board.rows,
-            cols: self.board.cols,
+            rows: board.rows,
+            cols: board.cols,
         };
         if !shape.is_sound() {
             return self.fail(ReadError::InvalidValue {
@@ -412,6 +478,10 @@ impl Keys {
         match self.job {
             Job::Read => {}
             Job::Change(index, new) => {
+                let place = self.shape.and_then(|s| s.key(index)).map(|k| k.1);
+                if !place.is_some_and(|p| self.has(p)) {
+                    return Err(NotChanged::NoSuchKey);
+                }
                 let now = self.asked.get_mut(index).ok_or(NotChanged::NoSuchKey)?;
                 if now.block != new {
                     if !may_write(now.block) {
@@ -429,6 +499,12 @@ impl Keys {
             }
         }
         Ok(())
+    }
+
+    /// Whether there is a key at this place of a layer.
+    fn has(&self, place: u8) -> bool {
+        let board = self.board.as_ref();
+        board.is_some_and(|b| b.has(usize::from(place)))
     }
 
     fn prove(&mut self, index: usize) -> Option<Ask> {
@@ -476,9 +552,9 @@ impl Keys {
     fn reading(&self, shape: Shape) -> KeyReading {
         let action = |k: &RawKey| {
             let unknown = KeyAction::Other(OtherAction::Unknown);
-            code(k.block).map_or(unknown, |c| decode(c, self.version))
+            code(k.block).map_or(unknown, |c| decode(c, self.codes()))
         };
-        let there = |k: &&RawKey| self.board.has(usize::from(k.position));
+        let there = |k: &&RawKey| self.has(k.position);
         let keys = || self.raw.iter().filter(there);
         let offer = |k: &RawKey| KeyOffer {
             position: shape.position(k),
@@ -519,7 +595,7 @@ impl Keys {
         );
         let first = self.raw.get(usize::from(key.position));
         let first = first.and_then(|k| code(k.block));
-        match first.and_then(|c| label(decode(c, self.version))) {
+        match first.and_then(|c| label(decode(c, self.codes()))) {
             Some(label) => format!("{place}: {label}"),
             None => place,
         }

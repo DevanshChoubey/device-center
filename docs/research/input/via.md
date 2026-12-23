@@ -57,6 +57,8 @@ Not counted: srwi/qmk-via-api, whose README says that parts come from the VIA ap
 
 Without 09, a change of the light before version 11 would be gone after the keyboard was unplugged, and nothing would say so. So the light of these keyboards is only read.
 
+Vial keyboards with an RGB matrix have commands of their own (`07 41`, `08 41`, then `09`). Y set the effect and the speed on a Corne v4 and read them back; it says "persisted", not that they were there after a restart. **Off** for the same reason as version 10.
+
 ### Tests an owner could run
 
 Each settles one row. With any VIA program (not Device Center), and the keyboard on its cable:
@@ -66,6 +68,7 @@ Each settles one row. With any VIA program (not Device Center), and the keyboard
 3. **LED matrix**: the same with `07 05 ..` and `09 05`.
 4. **Knobs**: read a knob with `14`, set it with `15`, read it again, and turn it.
 5. **Versions 10 and 11**: change one key and read it back.
+6. **Light of a Vial keyboard**: `vitaly rgb -e 6 -p`, unplug, plug in, `vitaly rgb -i`. Is the effect still 6?
 
 ### Which key is it
 
@@ -74,7 +77,8 @@ VIA answers by row and column, and tells neither how many there are nor what is 
 - **How many**: from D, by USB ids. Only numbers are taken: ids, rows, columns, and which places have a key (`via/boards.txt`, 2051 boards, made by `scripts/via-boards.py`). D is GPL-3.0; numbers are facts, as with the other sources in `LICENSING.md`, and the app needs no network for it. Whether to go on shipping the list is for the owner to confirm.
 - **USB ids are not unique.** So before the map is believed, the first key of every row and layer is read with 04 and compared with 12. Q and U say 0 for a place outside the matrix ([nvm_dynamic_keymap.c L85-L92](https://github.com/qmk/qmk_firmware/blob/8994cbebf5784968a835ca128e154bf2ea82a5c5/quantum/nvm/eeprom/nvm_dynamic_keymap.c#L85-L92)), so another size does not fit. What is left: old firmware that does not check, on a board with the same ids, as many columns, other rows and nothing in its upper layers. There a change could reach a key of another layer. It would be seen in the map that is read afterwards.
 - **What is printed**: not in D either. A key is named after what it types in the first layer, with its row and column: "Layer 2, row 2, column 1: Q".
-- **A keyboard that is not in D** is not changed. Vial keyboards hold their own definition (`FE 00` to `FE 02`, packed with LZMA); reading it is not built.
+- **A keyboard that is not in D** and says version 9 is asked whether it is a Vial one. That holds its own definition: `FE 00` gives the version of Vial (4 bytes, lowest first; only 6 is followed), `FE 01` its length, `FE 02` with a number each part of 32 bytes. It is JSON in an xz file with a checksum: rows, columns and layout. Real: Y reads it from a silakka54 and a Corne v4 ([README.md L389](https://github.com/bskaplou/vitaly/blob/e851da22228fe29515d0849b2208feb8682dab02/README.md#L389)); second: M answers the same way ([vial.rs L24-L51](https://github.com/HaoboGu/rmk/blob/a7f3bf408193121722dce00477af4b1034a5bd85/rmk/src/host/via/vial.rs#L24-L51)). These answers do not repeat the question, so a keyboard in D is not asked.
+- **Any other keyboard** is not changed.
 
 ### Codes of keys
 
@@ -207,7 +211,7 @@ VID/PID are not unique: many hobby boards reuse or invent ids. Ask the version t
 | 0F, 13 | overwrite macro / keymap buffers. A clears all macros before writing them ([keyboard-api.ts L621-622](https://github.com/the-via/app/blob/f97a673828a4b0fbd24b716b9b8724bbd4cb38bc/src/utils/keyboard-api.ts#L621-L622)) |
 | 02 03 | matrix state: keylogger risk; `VIA_INSECURE` builds answer freely ([via.c L25-27](https://github.com/qmk/qmk_firmware/blob/8994cbebf5784968a835ca128e154bf2ea82a5c5/quantum/via.c#L25-L27), [via.c L329-338](https://github.com/qmk/qmk_firmware/blob/8994cbebf5784968a835ca128e154bf2ea82a5c5/quantum/via.c#L329-L338)) |
 | Keychron AA, AB | wireless firmware update, factory test ([keychron_raw_hid.c L175-186](https://github.com/Keychron/qmk_firmware/blob/666862cb8123b64a6b96718d739c6203ad99031f/keyboards/keychron/common/keychron_raw_hid.c#L175-L186)) |
-| FE | Vial commands, including unlock/lock; only the two id reads if we ever support Vial |
+| FE 03 and up | Vial: knobs, unlock and lock, settings. Only FE 00 to FE 02 are sent |
 | Reading macros (0E) | not harmful to the device, but macros may hold passwords: do not read unless the user asks; never log |
 
 ## Vial differences

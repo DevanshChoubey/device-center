@@ -114,6 +114,14 @@ fn only_the_listed_messages_become_a_frame() {
             [0x09, 0x01, 0],
             [0x09, 0x03, 0],
             [0x11, 0, 0],
+            [0xFE, 0, 0],
+            [0xFE, 1, 0],
+            [0xFE, 2, 0],
+            [0xFE, 2, 1],
+            [0xFE, 2, 2],
+            [0xFE, 2, 3],
+            [0xFE, 2, 4],
+            [0xFE, 2, 5],
         ]
     );
     let mut longer = message(&[1]);
@@ -154,8 +162,8 @@ fn a_change_has_only_its_own_bytes() {
 #[test]
 fn what_erases_or_unlocks_is_never_a_frame() {
     // Which keys are held, layout options and indication, the resets of the map, the memory and the macros, the
-    // bootloader, the macros, the whole map, the knobs, the firmware update of one maker, and everything of Vial.
-    let never: [&[u8]; 14] = [
+    // bootloader, the macros, the whole map, the knobs, the firmware update of one maker. Those of Vial are below.
+    let never: [&[u8]; 13] = [
         &[2, 3],
         &[3, 2],
         &[3, 5],
@@ -169,12 +177,17 @@ fn what_erases_or_unlocks_is_never_a_frame() {
         &[0x15],
         &[0xAA],
         &[0xAB],
-        &[0xFE],
     ];
     for start in never {
         for next in 0..=u8::MAX {
             assert!(!allowed(start) && !allowed(&[start, &[next]].concat()));
             assert!(!allowed(&[start, &[0, next, 4, 0]].concat()));
+        }
+    }
+    // Vial: its knobs, its lock, its settings.
+    for command in 3..=u8::MAX {
+        for next in 0..=u8::MAX {
+            assert!(!allowed(&[0xFE, command, next]));
         }
     }
     // A key that starts the firmware update or erases the memory when it is pressed.

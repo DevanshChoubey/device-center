@@ -302,7 +302,7 @@ pub fn read(model: &'static Model, ids: (u16, u16)) -> Option<Box<dyn KeyDialog>
         // How a receiver passes these questions on is not settled between the sources.
         Family::RongYuan if model.plug == Plug::Receiver => None,
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
-        Family::Via => Some(Box::new(via::Keys::read(ids)?)),
+        Family::Via => Some(Box::new(via::Keys::read(ids))),
         Family::Logitech | Family::SteelSeries | Family::Corsair => None,
     }
 }

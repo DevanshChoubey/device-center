@@ -151,6 +151,12 @@ const fn changes(
     listed(command, name, Purpose::Change { read_back }, proofs)
 }
 
+/// A Vial keyboard told its layout to a program, and firmware that is not from QMK answers in the same way.
+const VIAL: [&str; 2] = [
+    vitaly!("README.md#L389"),
+    rmk!("rmk/src/host/via/vial.rs#L24-L51"),
+];
+
 /// Every command we send: the command byte, and its first argument where that is not a place.
 ///
 /// The first proof is of a real keyboard. For the first three, and the light up to version 10, the second is the
@@ -258,6 +264,9 @@ pub static SENT: &[Sent] = &[
             remap!("src/services/hid/Commands.ts#L220-L239"),
         ],
     ),
+    asks(0xFE00, "which version of Vial it has", VIAL),
+    asks(0xFE01, "how long its definition is", VIAL),
+    asks(0xFE02, "a part of its definition", VIAL),
     light_before_11(0x0880, "brightness of the light (up to version 10)"),
     light_before_11(0x0881, "effect of the light (up to version 10)"),
     light_before_11(0x0882, "speed of the light (up to version 10)"),

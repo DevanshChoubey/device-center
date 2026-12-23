@@ -9,6 +9,7 @@ use dc_core::Timestamp;
 use dc_core::input_keys::{KeyStroke, MediaKey};
 use proptest::prelude::*;
 
+use super::super::vial::tests::PACKED;
 use super::super::{MESSAGE, MODEL};
 use super::*;
 use crate::input::keys::{back_up, change, plan as plan_of, read, restore};
@@ -33,6 +34,8 @@ struct Keyboard {
     deaf: bool,
     /// It does not answer once it was told something.
     mute: bool,
+    /// The definition of a Vial keyboard, packed.
+    vial: Option<Vec<u8>>,
     writes: Vec<[u8; 6]>,
     asked: usize,
 }
@@ -52,6 +55,7 @@ impl Keyboard {
             codes: first.chain(rest).collect(),
             deaf: false,
             mute: false,
+            vial: None,
             writes: Vec::new(),
             asked: 0,
         }
@@ -91,6 +95,24 @@ impl Keyboard {
                 if !self.deaf {
                     let index = self.index(&sent[2..]);
                     self.codes[index] = u16::from_be_bytes([sent[5], sent[6]]);
+                }
+            }
+            0xFE if self.vial.is_some() => {
+                let packed = self.vial.clone().unwrap();
+                let part = usize::from(u16::from_le_bytes([sent[3], sent[4]]));
+                match sent[2] {
+                    0 => answer[1..5].copy_from_slice(&[6, 0, 0, 0]),
+                    1 => answer[1..5].copy_from_slice(&[
+                        packed.len().to_le_bytes()[0],
+                        packed.len().to_le_bytes()[1],
+                        0,
+                        0,
+                    ]),
+                    2 => {
+                        let part = &packed[part * 32..packed.len().min(part * 32 + 32)];
+                        answer[1..=part.len()].copy_from_slice(part);
+                    }
+                    other => panic!("{other}"),
                 }
             }
             _ => answer[1] = 0xFF,
@@ -269,8 +291,6 @@ fn a_board_of_another_size_is_not_believed() {
         assert_eq!(board.change(&backup, 40, KeyChange::Off), Ok(other));
         assert_eq!(board.writes.len(), 0);
     }
-    // One that is not in the list is asked nothing.
-    assert!(read(&MODEL, (0x3434, 0xFFFF)).is_none());
 }
 
 #[test]
@@ -352,6 +372,50 @@ fn what_a_key_cannot_do_is_not_begun() {
         let refused = board.change(&backup, nowhere, KeyChange::Off);
         assert_eq!(refused, Err(NotChanged::NoSuchKey));
     }
+    // A place of the matrix without a key.
+    let mut board = Keyboard::k3();
+    let backup = back_up(&board.reading()).unwrap();
+    let k3 = boards::find(K3).unwrap();
+    let empty = (0..96).find(|p| !k3.has(usize::from(*p))).unwrap();
+    let refused = board.change(&backup, empty, KeyChange::Off);
+    assert_eq!(refused, Ok(KeyOutcome::Refused(NotChanged::NoSuchKey)));
+    assert_eq!(board.writes.len(), 0);
+}
+
+#[test]
+fn a_vial_keyboard_tells_its_own_size() {
+    // Two rows of three keys, one place without a key, and a knob. Not in the list.
+    let mut board = Keyboard::new((0xFEED, 0x0001), 9, 2, 2, 3);
+    board.vial = Some(PACKED.to_vec());
+    board.codes[7] = FN;
+    let reading = board.reading();
+    assert_eq!(reading.offers.len(), 10);
+    assert_eq!(reading.offers[4].name, "Layer 1, row 2, column 3: F");
+    let action = |p| reading.map.action(KeyPosition(p));
+    // Vial says 9 and has the codes of 12.
+    assert_eq!(action(7), Some(KeyAction::Other(OtherAction::Layer)));
+    assert_eq!(action(4), None);
+    let backup = back_up(&reading).unwrap();
+    let outcome = board.change(&backup, 8, types(0x05)).unwrap();
+    assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
+    assert_eq!((board.codes[8], board.writes.len()), (B, 1));
+    let refused = board.change(&backup, 4, KeyChange::Off);
+    assert_eq!(refused, Ok(KeyOutcome::Refused(NotChanged::NoSuchKey)));
+}
+
+#[test]
+fn a_keyboard_nobody_knows_the_size_of_is_left_alone() {
+    let other = KeyOutcome::NotRead(ReadError::ModelNotRecognised);
+    // Not Vial; a version that cannot be Vial; and a definition with a wrong byte.
+    let mut plain = Keyboard::new((0xFEED, 0x0001), 9, 2, 2, 3);
+    assert_eq!((plain.outcome(), plain.asked), (other.clone(), 2));
+    let mut newer = Keyboard::new((0xFEED, 0x0001), 12, 2, 2, 3);
+    newer.vial = Some(PACKED.to_vec());
+    assert_eq!((newer.outcome(), newer.asked), (other.clone(), 1));
+    let mut broken = PACKED.to_vec();
+    broken[60] ^= 1;
+    plain.vial = Some(broken);
+    assert_eq!(plain.outcome(), other);
 }
 
 proptest! {
@@ -360,7 +424,7 @@ proptest! {
         answers in proptest::collection::vec(proptest::collection::vec(any::<u8>(), 0..40), 64),
         heads: bool,
     ) {
-        let mut talk = Keys::read(K3).unwrap();
+        let mut talk = Keys::read(K3);
         let mut sent = Vec::new();
         for answer in answers.iter().cycle().take(2_000) {
             let Some(next) = talk.next() else { break };

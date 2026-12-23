@@ -873,7 +873,7 @@ was tried on a keyboard by us, and no capture exists: the test data is synthetic
 
 **Changes** have two sources that were written apart, one of them with a real keyboard: "Sources for changes" in the
 research file. They are `05` (a key), `07 03` and `09 03` (RGB matrix), `07 01` and `09 01` (backlight), with `04`, `12`,
-`08 03` and `08 01` to read them back. Every change is read back, because the answer repeats it also when nothing
+`08 03` and `08 01` to read them back. `FE 00` to `FE 02` ask a Vial keyboard for its rows and columns. Every change is read back, because the answer repeats it also when nothing
 happened. The light is set, read, and only then kept, once.
 
 **Questions.** Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or

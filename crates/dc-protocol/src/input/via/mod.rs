@@ -26,6 +26,7 @@ pub(in crate::input) mod light;
 mod never;
 mod read;
 mod sent;
+mod vial;
 
 pub use never::NEVER_SENT;
 pub use read::Read;
@@ -145,6 +146,7 @@ enum Ask {
     /// The bytes of the whole key map from this one on, and how many.
     Keys(u16, u8),
     Key(At),
+    Vial(vial::Part),
     SetKey(At, u16),
     /// A value of the light until the power goes. Only a colour has a second byte.
     SetLight(LightForm, LightValue, [u8; 2]),
@@ -175,6 +177,12 @@ impl Ask {
                 vec![0x12, high, low, count]
             }
             Self::Key([layer, row, col]) => vec![0x04, layer, row, col],
+            Self::Vial(vial::Part::Id) => vec![0xFE, 0x00],
+            Self::Vial(vial::Part::Size) => vec![0xFE, 0x01],
+            Self::Vial(vial::Part::Definition(part)) => {
+                let [low, high] = part.to_le_bytes();
+                vec![0xFE, 0x02, low, high]
+            }
             Self::SetKey([layer, row, col], _) => vec![0x05, layer, row, col],
             Self::SetLight(form, value, _) => light(0x07, form, value),
             Self::SaveLight(form) => [0x09].into_iter().chain(form.channel()).collect(),
@@ -194,6 +202,7 @@ impl Ask {
             | Self::Light(..)
             | Self::Keys(..)
             | Self::Key(_)
+            | Self::Vial(_)
             | Self::SaveLight(_) => {}
         }
         report.resize(MESSAGE.saturating_add(1), 0);
@@ -209,7 +218,8 @@ impl Ask {
             | Self::LayoutOptions
             | Self::Light(..)
             | Self::Keys(..)
-            | Self::Key(_) => false,
+            | Self::Key(_)
+            | Self::Vial(_) => false,
         }
     }
 
@@ -254,6 +264,17 @@ impl Ask {
                 let whole = from % 2 == 0 && count % 2 == 0 && (2..=PIECE).contains(&count);
                 whole.then_some(Self::Keys(from, count))
             }
+            0xFE => match args[0] {
+                0x00 => Some(vial::Part::Id),
+                0x01 => Some(vial::Part::Size),
+                0x02 => {
+                    let part = u16::from_le_bytes([args[1], args[2]]);
+                    let inside = part < vial::parts(vial::MOST_PACKED);
+                    inside.then_some(vial::Part::Definition(part))
+                }
+                _ => None,
+            }
+            .map(Self::Vial),
             _ => None,
         }
         .filter(same)
@@ -273,6 +294,7 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         | Ask::Layers
         | Ask::LayoutOptions
         | Ask::Light(..)
+        | Ask::Vial(_)
         | Ask::SetLight(..)
         | Ask::SaveLight(_) => byte(1),
     };
@@ -298,15 +320,23 @@ fn outcome(ask: Ask, report: &[u8]) -> Option<Outcome> {
     if message.len() != MESSAGE {
         return None;
     }
-    let head = ask.head();
-    if let Some(values) = message.strip_prefix(head.as_slice()) {
-        return Some(Outcome::Values(values.to_vec()));
-    }
     let mut refused = ask.report();
     if let Some(command) = refused.get_mut(1) {
         *command = 0xFF;
     }
-    (report == refused).then_some(Outcome::Refused)
+    if report == refused {
+        return Some(Outcome::Refused);
+    }
+    if let Ask::Vial(_) = ask {
+        // Nothing in it says what it answers. The question itself comes back from firmware that is not Vial.
+        return Some(if report == ask.report() {
+            Outcome::Refused
+        } else {
+            Outcome::Values(message.to_vec())
+        });
+    }
+    let values = message.strip_prefix(ask.head().as_slice())?;
+    Some(Outcome::Values(values.to_vec()))
 }
 
 /// How often a question is sent. A change is sent once.

@@ -4,26 +4,25 @@
 //! taken as facts: USB ids, rows, columns, places. `scripts/via-boards.py` made `boards.txt`. USB ids are not unique,
 //! so the keyboard is asked whether the size fits before anything is changed (`keymap`).
 
+use std::collections::BTreeSet;
+
 /// A line for each: vendor and product id, rows, columns, and four places in each hexadecimal digit, the first in the
 /// lowest bit.
 static BOARDS: &str = include_str!("boards.txt");
 
 /// The matrix of a keyboard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Board {
     pub(super) rows: u8,
     pub(super) cols: u8,
-    used: &'static str,
+    /// The places that have a key in some variant of its layout, counted along the rows.
+    pub(super) used: BTreeSet<usize>,
 }
 
 impl Board {
-    /// Whether some variant of its layout has a key at this place, counted along the rows.
+    /// Whether there is a key at this place.
     pub(super) fn has(&self, place: usize) -> bool {
-        let digit = self.used.chars().nth(place / 4);
-        let four = digit.and_then(|d| d.to_digit(16)).unwrap_or(0);
-        [1, 2, 4, 8]
-            .get(place % 4)
-            .is_some_and(|bit| four & bit != 0)
+        self.used.contains(&place)
     }
 }
 
@@ -32,10 +31,16 @@ pub(super) fn find((vendor, product): (u16, u16)) -> Option<Board> {
     let ids = format!("{vendor:04x} {product:04x} ");
     let line = BOARDS.lines().find_map(|line| line.strip_prefix(&ids))?;
     let mut parts = line.split(' ');
+    let (rows, cols) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let digits = parts.next()?.chars().filter_map(|c| c.to_digit(16));
+    let bits = digits.flat_map(|digit| [1, 2, 4, 8].map(|bit| digit & bit != 0));
+    let used = bits
+        .enumerate()
+        .filter_map(|(place, key)| key.then_some(place));
     Some(Board {
-        rows: parts.next()?.parse().ok()?,
-        cols: parts.next()?.parse().ok()?,
-        used: parts.next()?,
+        rows,
+        cols,
+        used: used.collect(),
     })
 }
 
@@ -57,9 +62,9 @@ mod tests {
                 places <= 256 && board.rows <= 32 && board.cols <= 32,
                 "{line}"
             );
-            assert_eq!(board.used.len(), places.div_ceil(4), "{line}");
-            assert!((0..places).any(|p| board.has(p)), "{line}");
-            assert!((places..places + 8).all(|p| !board.has(p)), "{line}");
+            let digits = line.rsplit(' ').next().unwrap();
+            assert_eq!(digits.len(), places.div_ceil(4), "{line}");
+            assert!(!board.used.is_empty() && board.used.iter().all(|p| *p < places));
         }
     }
 

@@ -8,6 +8,8 @@ const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent
 
 const NOT_KEPT: &str = "nobody shows that a keyboard kept it";
 
+const NO_LOCK: &str = "its lock is left to the person at the keyboard";
+
 /// Never sent: the command byte in the high half, its first argument in the low half where that matters.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(
@@ -48,5 +50,19 @@ pub static NEVER_SENT: &[NeverSent] = &[
     ),
     never(0xAA00, "Keychron wireless update", "a firmware update"),
     never(0xAB00, "Keychron factory test", "a factory test"),
-    never(0xFE00, "Vial commands", "they also unlock the keyboard"),
+    never(0xFE03, "read a knob of a Vial keyboard", "not verified"),
+    never(0xFE04, "set a knob of a Vial keyboard", "not verified"),
+    never(0xFE05, "whether a Vial keyboard is unlocked", NO_LOCK),
+    never(0xFE06, "start to unlock a Vial keyboard", NO_LOCK),
+    never(0xFE07, "unlock a Vial keyboard", NO_LOCK),
+    never(0xFE08, "lock a Vial keyboard", NO_LOCK),
+    never(0xFE09, "which settings a Vial keyboard has", "not verified"),
+    never(0xFE0A, "read a setting of a Vial keyboard", "not verified"),
+    never(0xFE0B, "set a setting of a Vial keyboard", "not verified"),
+    never(
+        0xFE0C,
+        "reset the settings of a Vial keyboard",
+        "it deletes them",
+    ),
+    never(0xFE0D, "more functions of Vial keys", "not verified"),
 ];

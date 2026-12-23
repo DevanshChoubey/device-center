@@ -91,6 +91,7 @@ impl Read {
             // Not asked here.
             Ask::Keys(..)
             | Ask::Key(_)
+            | Ask::Vial(_)
             | Ask::SetKey(..)
             | Ask::SetLight(..)
             | Ask::SaveLight(_) => None,
