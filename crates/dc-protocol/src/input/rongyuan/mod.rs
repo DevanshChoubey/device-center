@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use super::guard::{Frame, Proof, Sent};
+use super::guard::{Frame, Proof, Purpose, Sent};
 use super::{Conversation, Exchange, Family, Found, Kind, Model, Presence};
 
 mod models;
@@ -69,6 +69,7 @@ const fn sent(command: u8, name: &'static str, real: &'static str, second: &'sta
     Sent {
         command: command as u16,
         name,
+        purpose: Purpose::Ask,
         proofs: [
             Proof {
                 url: real,

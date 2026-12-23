@@ -258,43 +258,53 @@ impl HidLink for RawLink {
         let bytes = frame
             .padded(self.report_len)
             .ok_or(HidError::NotTheListedInterface)?;
-        match self.file.write(&bytes) {
-            Ok(n) if n == bytes.len() => Ok(()),
-            Ok(n) => Err(HidError::Os(format!(
-                "only {n} of {} bytes were written",
-                bytes.len()
-            ))),
-            Err(e) => Err(failure(&e)),
-        }
+        write_report(&mut self.file, &bytes)
     }
 
     fn read(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, HidError> {
-        let until = Instant::now().checked_add(limit);
-        let mut buffer = vec![0u8; MAX_REPORT];
-        loop {
-            let left = until.map_or(limit, |u| u.saturating_duration_since(Instant::now()));
-            let timeout = Timespec::try_from(left).map_err(|e| HidError::Os(e.to_string()))?;
-            let mut fds = [PollFd::new(&self.file, PollFlags::IN)];
-            match poll(&mut fds, Some(&timeout)) {
-                Ok(0) => return Ok(None),
-                Ok(_) => {}
-                Err(Errno::INTR) => continue,
-                Err(e) => return Err(failure(&e.into())),
+        next_report(&mut self.file, limit)
+    }
+}
+
+/// Writes one output report, which starts with its number.
+pub(crate) fn write_report(file: &mut File, bytes: &[u8]) -> Result<(), HidError> {
+    match file.write(bytes) {
+        Ok(n) if n == bytes.len() => Ok(()),
+        Ok(n) => Err(HidError::Os(format!(
+            "only {n} of {} bytes were written",
+            bytes.len()
+        ))),
+        Err(e) => Err(failure(&e)),
+    }
+}
+
+/// The next input report, waiting at most `limit`.
+pub(crate) fn next_report(file: &mut File, limit: Duration) -> Result<Option<Vec<u8>>, HidError> {
+    let until = Instant::now().checked_add(limit);
+    let mut buffer = vec![0u8; MAX_REPORT];
+    loop {
+        let left = until.map_or(limit, |u| u.saturating_duration_since(Instant::now()));
+        let timeout = Timespec::try_from(left).map_err(|e| HidError::Os(e.to_string()))?;
+        let mut fds = [PollFd::new(&*file, PollFlags::IN)];
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(0) => return Ok(None),
+            Ok(_) => {}
+            Err(Errno::INTR) => continue,
+            Err(e) => return Err(failure(&e.into())),
+        }
+        match file.read(&mut buffer) {
+            // hidraw never ends a file; an unplugged one answers with an error.
+            Ok(0) => return Err(HidError::Unplugged),
+            Ok(n) => {
+                buffer.truncate(n);
+                return Ok(Some(buffer));
             }
-            match self.file.read(&mut buffer) {
-                // hidraw never ends a file; an unplugged one answers with an error.
-                Ok(0) => return Err(HidError::Unplugged),
-                Ok(n) => {
-                    buffer.truncate(n);
-                    return Ok(Some(buffer));
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                    ) => {}
-                Err(e) => return Err(failure(&e)),
-            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
+            Err(e) => return Err(failure(&e)),
         }
     }
 }

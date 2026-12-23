@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::guard::{Frame, NeverSent, Proof, Sent};
+use super::guard::{Frame, NeverSent, Proof, Purpose, Sent};
 use super::{Conversation, Exchange, Family, Found, Model, Presence};
 
 pub mod keyboards;
@@ -58,6 +58,7 @@ pub static SENT: &[Sent] = &[
     Sent {
         command: BATTERY,
         name: "battery level",
+        purpose: Purpose::Ask,
         proofs: [
             Proof {
                 url: opensnek!("USB_PROTOCOL.md#L468-L475"),
@@ -72,6 +73,7 @@ pub static SENT: &[Sent] = &[
     Sent {
         command: CHARGING,
         name: "charging",
+        purpose: Purpose::Ask,
         proofs: [
             Proof {
                 url: opensnek!("USB_PROTOCOL.md#L477-L488"),

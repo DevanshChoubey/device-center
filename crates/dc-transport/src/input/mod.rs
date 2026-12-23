@@ -1,4 +1,4 @@
-//! Mice and keyboards on USB: finds the listed ones and exchanges feature reports with them.
+//! Mice and keyboards on USB: finds the listed ones and exchanges reports with them.
 //!
 //! Only [`Frame`]s are sent, and only to the listed interface of a listed device
 //! (`dc_protocol::input`). Linux only for now.
@@ -56,13 +56,13 @@ pub trait InputBus: Send {
 
 /// An open interface. It closes when dropped.
 pub trait InputLink: Send {
-    /// Sends a feature report.
+    /// Sends a report ([`dc_protocol::input::Channel`]).
     ///
     /// # Errors
     /// [`HidError`].
     fn send(&mut self, frame: &Frame) -> Result<(), HidError>;
 
-    /// Reads the feature report, without its number.
+    /// Reads the answer: the feature report, or the next input report. Empty when no input report came in time.
     ///
     /// # Errors
     /// [`HidError`].

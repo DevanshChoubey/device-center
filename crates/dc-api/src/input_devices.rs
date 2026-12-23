@@ -15,13 +15,19 @@ use std::time::{Duration, Instant};
 
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
+    WriteState,
 };
 use dc_protocol::input::{self, Conversation, Found, Model, Plug, Presence};
 use dc_transport::input::{HidError, InputBus, Interface, system_input};
 
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
 use crate::ticket::Completer;
-use crate::{ApiError, Repaint, Ticket};
+use crate::{ApiError, Repaint, Ticket, WriteOutcome};
+
+pub use dc_core::input::{
+    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
+    WheelMode,
+};
 
 /// How often the list of devices is read. That asks no device anything (rule D9).
 const RESCAN: Duration = Duration::from_secs(5);
@@ -39,6 +45,11 @@ pub const NO_ACCESS: &str = "Linux does not let Device Center ask this device fo
                              Unplug it or its receiver and plug it in again. If that does not \
                              help, install the rule file that comes with Device Center, \
                              60-device-center-input.rules. The Flatpak version cannot do this";
+
+/// Until the service talks with devices about their settings.
+const NO_SETTINGS: ApiError = ApiError::NotSupported {
+    reason: "the settings of mice and keyboards are not in this version yet",
+};
 
 /// The mice and keyboards and the other devices (`others`), each device once.
 ///
@@ -214,6 +225,17 @@ pub struct InputSnapshot {
     pub state: InputState,
     /// Whether this is its cable; its receiver otherwise.
     pub by_cable: bool,
+    /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
+    pub settings: Option<InputSettings>,
+}
+
+/// The settings of a mouse or keyboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputSettings {
+    /// The settings it has, in the order they are shown.
+    pub offers: Vec<Offer>,
+    /// The value of each offer.
+    pub values: BTreeMap<InputField, Reading<WriteState<InputSetting>>>,
 }
 
 enum Order {
@@ -355,6 +377,18 @@ impl InputDevices {
         let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
         self.order(Order::Listed(done));
         ticket
+    }
+
+    /// Reads the settings of a device, as when its page is opened. They are then in its snapshot.
+    #[must_use]
+    pub fn read_settings(&self, _id: DeviceId) -> Ticket<()> {
+        Ticket::ready(Err(NO_SETTINGS))
+    }
+
+    /// Changes a setting. Answered once the device has confirmed it, or has not.
+    #[must_use]
+    pub fn set(&self, _id: DeviceId, _setting: InputSetting) -> Ticket<WriteOutcome> {
+        Ticket::ready(Err(NO_SETTINGS))
     }
 
     /// Asks every device again now.
@@ -642,6 +676,7 @@ impl Known {
                 },
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
+                settings: None,
             }
         })
     }

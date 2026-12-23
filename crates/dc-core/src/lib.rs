@@ -7,6 +7,7 @@
 mod battery;
 pub mod constants;
 mod device;
+pub mod input;
 mod link;
 pub mod peripheral;
 mod reading;

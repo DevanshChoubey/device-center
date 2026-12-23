@@ -1,0 +1,56 @@
+//! Reading and changing the settings of a mouse or keyboard.
+//!
+//! A [`Dialog`] is a conversation about settings; like every conversation it does no I/O and sends only what
+//! [`super::guard`] lets through. [`read`] asks for all of them. [`change`] sends one change and then asks for that
+//! setting again: only what the device then says is its value (rule H5).
+
+use dc_core::ReadError;
+use dc_core::input::{InputField, InputSetting, Offer};
+
+use super::{Exchange, Family, Model};
+
+/// What a device said of its settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// The settings it has, in the order they are shown.
+    pub offers: Vec<Offer>,
+    /// The values it reported, each for one of the offers. After [`change`], only the setting that was changed.
+    pub values: Vec<(InputField, Result<InputSetting, ReadError>)>,
+}
+
+/// Talks with one device about its settings.
+pub trait Dialog: Send {
+    /// What to do next; `None` when it is over. It ends by itself after a bounded number of exchanges.
+    fn next(&mut self) -> Option<Exchange>;
+
+    /// The answer of the last exchange; empty when none came.
+    fn answer(&mut self, report: &[u8]);
+
+    /// What was learned.
+    fn settings(&self) -> Settings;
+}
+
+/// Asks the device in `slot` ([`super::Found::slot`]) of `model` for its settings. `None` when none are known.
+#[must_use]
+pub fn read(model: &'static Model, _slot: u8) -> Option<Box<dyn Dialog>> {
+    match model.family {
+        Family::Razer | Family::RongYuan => None,
+    }
+}
+
+/// Changes `setting` of the device in `slot` of `model`. `known` is what [`read`] learned of it a moment ago.
+/// `None` when it has no such offer, or the value is not one the offer takes: then nothing is sent.
+#[must_use]
+pub fn change(
+    model: &'static Model,
+    _slot: u8,
+    known: &Settings,
+    setting: &InputSetting,
+) -> Option<Box<dyn Dialog>> {
+    if !known.offers.iter().any(|o| o.takes(setting)) {
+        return None;
+    }
+    match model.family {
+        Family::Razer | Family::RongYuan => None,
+    }
+}

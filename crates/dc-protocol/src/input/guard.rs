@@ -16,13 +16,28 @@ pub struct Proof {
     pub real: bool,
 }
 
-/// A command we send. None changes a setting.
+/// What a command does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// It asks, and changes nothing.
+    Ask,
+    /// It changes a setting. The command given reads that setting back: without one, a change could not be
+    /// confirmed (rule H5).
+    Change {
+        /// Its number, as in [`Sent::command`].
+        read_back: u16,
+    },
+}
+
+/// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
     /// Its number in the family's own numbering: Razer, class and id; `RongYuan`, the command byte.
     pub command: u16,
-    /// What it asks.
+    /// What it asks or changes.
     pub name: &'static str,
+    /// Which of the two.
+    pub purpose: Purpose,
     /// Two independent sources, at least one of them from a real device.
     pub proofs: [Proof; 2],
 }
@@ -43,12 +58,12 @@ pub struct NeverSent {
 #[error("this report is not one that may be sent to the device")]
 pub struct Refused;
 
-/// A feature report without number that may be sent.
+/// A report that may be sent ([`super::Channel`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame(Vec<u8>);
 
 impl Frame {
-    /// Checks `bytes`, the report without its number, against the lists of `family`.
+    /// Checks `bytes` against the lists of `family`.
     ///
     /// # Errors
     /// [`Refused`] when it is not exactly a listed one.
@@ -60,7 +75,7 @@ impl Frame {
         }
     }
 
-    /// The report, without its number.
+    /// The report.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.0
@@ -112,9 +127,22 @@ mod tests {
                 assert!(s.proofs.iter().any(|p| p.real), "{}", s.name);
                 assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
                 for p in s.proofs {
-                    assert!(p.url.starts_with("https://github.com/"), "{}", p.url);
+                    let known = ["https://github.com/", "https://gitlab.com/"];
+                    assert!(known.iter().any(|k| p.url.starts_with(k)), "{}", p.url);
                 }
                 assert!(never_sent(family).iter().all(|n| n.command != s.command));
+            }
+        }
+    }
+
+    #[test]
+    fn every_change_can_be_read_back() {
+        for family in FAMILIES {
+            for s in sent(family) {
+                if let Purpose::Change { read_back } = s.purpose {
+                    let asks = |o: &Sent| o.command == read_back && o.purpose == Purpose::Ask;
+                    assert!(sent(family).iter().any(asks), "{}", s.name);
+                }
             }
         }
     }

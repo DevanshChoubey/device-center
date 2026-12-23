@@ -2,19 +2,21 @@
 //!
 //! As for the headsets (`crate::hid`), everything is read from `sysfs`, which needs no permission, before a node
 //! is opened, and a node that is not the listed interface of a listed device is never opened. The node is opened
-//! for its feature reports only: what is typed or moved is never read.
+//! for its feature reports, or for the input reports of a collection of the maker's own: what is typed or moved is
+//! never read.
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Frame, Model, find};
+use dc_protocol::input::{Channel, Frame, Model, find};
 use rustix::fs::OFlags;
 
 use super::{HidError, InputBus, InputLink, Interface};
-use crate::hid::hidraw::{failure, identity, names, text, usb_ids};
+use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
 /// The mice and keyboards of a Linux system.
 #[derive(Debug)]
@@ -59,15 +61,24 @@ impl HidrawInput {
     }
 }
 
-/// Whether the descriptor has the listed collection, and the listed feature report without number.
+/// From here on a usage page is the maker's own.
+const OWN_PAGES: u16 = 0xFF00;
+/// Whether the descriptor has the listed collection, and the listed reports.
 fn has_the_report(model: &Model, bytes: &[u8]) -> bool {
     descriptor::parse(bytes).is_some_and(|d| {
         d.collections
             .iter()
             .any(|c| (c.page, c.usage) == model.usage)
-            && d.features
-                .iter()
-                .any(|f| f.id == 0 && f.len() == model.feature_len)
+            && match model.channel {
+                Channel::Feature(len) => d.features.iter().any(|f| f.id == 0 && f.len() == len),
+                // An interface that also carries what is typed or moved is not opened for its input reports.
+                Channel::Interrupt { reports, .. } => {
+                    d.collections.iter().all(|c| c.page >= OWN_PAGES)
+                        && reports.iter().all(|(number, len)| {
+                            d.outputs.iter().any(|o| (o.id, o.len()) == (*number, *len))
+                        })
+                }
+            }
     })
 }
 
@@ -124,7 +135,7 @@ impl InputBus for HidrawInput {
         same(self)?;
         Ok(Box::new(Node {
             file,
-            length: interface.model.feature_len,
+            channel: interface.model.channel,
         }))
     }
 }
@@ -132,27 +143,60 @@ impl InputBus for HidrawInput {
 /// An open node.
 struct Node {
     file: File,
-    length: usize,
+    channel: Channel,
 }
+
+/// The most input reports that are dropped before a question: a device that never stops must not hold us there.
+const DROPPED: usize = 64;
 
 impl InputLink for Node {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
-        if frame.bytes().len() != self.length {
-            return Err(HidError::NotTheListedInterface);
+        let bytes = frame.bytes();
+        match self.channel {
+            Channel::Feature(length) if bytes.len() == length => {
+                // Number 0: the interface numbers no reports.
+                let mut report = vec![0];
+                report.extend_from_slice(bytes);
+                dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
+                Ok(())
+            }
+            Channel::Interrupt { reports, .. }
+                if reports.iter().any(|(number, length)| {
+                    bytes.first() == Some(number) && bytes.len() == length.saturating_add(1)
+                }) =>
+            {
+                // What came before the question answers somebody else.
+                for _ in 0..DROPPED {
+                    if next_report(&mut self.file, Duration::ZERO)?.is_none() {
+                        break;
+                    }
+                }
+                write_report(&mut self.file, bytes)
+            }
+            Channel::Feature(_) | Channel::Interrupt { .. } => Err(HidError::NotTheListedInterface),
         }
-        // Number 0: the interface numbers no reports.
-        let mut report = vec![0];
-        report.extend_from_slice(frame.bytes());
-        dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
-        Ok(())
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
-        let mut report = vec![0; self.length.saturating_add(1)];
-        let got =
-            dc_transport_linux::get_feature(&self.file, &mut report).map_err(|e| failure(&e))?;
-        report.truncate(got);
-        Ok(report.split_off(report.len().min(1)))
+        match self.channel {
+            Channel::Feature(length) => {
+                let mut report = vec![0; length.saturating_add(1)];
+                let got = dc_transport_linux::get_feature(&self.file, &mut report)
+                    .map_err(|e| failure(&e))?;
+                report.truncate(got);
+                Ok(report.split_off(report.len().min(1)))
+            }
+            Channel::Interrupt { reports, limit } => {
+                let Some(mut report) = next_report(&mut self.file, limit)? else {
+                    return Ok(Vec::new());
+                };
+                // The system leaves the number out when there is none.
+                if reports.iter().all(|r| r.0 == 0) {
+                    report.insert(0, 0);
+                }
+                Ok(report)
+            }
+        }
     }
 }
 

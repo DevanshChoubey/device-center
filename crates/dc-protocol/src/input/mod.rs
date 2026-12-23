@@ -1,8 +1,8 @@
 //! Mice and keyboards on USB, by their cable or their own receiver: which ones are known, and what they are
-//! asked. Batteries only: nothing here changes a device.
+//! asked. What changes a device is in [`settings`].
 //!
-//! Every family is asked the same way: a feature report goes out, the device takes a moment, and its
-//! answer is read as a feature report. A [`Conversation`] says what to send next and reads the answers; it
+//! Every family is asked the same way: a report goes out, the device takes a moment, and its answer is read
+//! ([`Channel`]). A [`Conversation`] says what to send next and reads the answers; it
 //! does no I/O. Every report it sends is a [`Frame`], which only [`guard`] makes.
 //!
 //! Which models, and from which sources: `docs/input-id-audit.md`.
@@ -12,6 +12,7 @@ use std::time::Duration;
 pub mod guard;
 pub mod razer;
 pub mod rongyuan;
+pub mod settings;
 
 pub use guard::Frame;
 
@@ -42,6 +43,22 @@ pub enum Plug {
     Receiver,
 }
 
+/// How reports go to a device and back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// Feature reports without number, of this length. A [`Frame`] and an answer have no number either.
+    Feature(usize),
+    /// Output reports; the answers are input reports. A [`Frame`] and an answer start with the report's number,
+    /// which is 0 on an interface that numbers no reports. Only for a collection of the maker's own usage page
+    /// (FF00 and up): what is typed or moved is never read.
+    Interrupt {
+        /// The reports the interface must take: number, and length without it.
+        reports: &'static [(u8, usize)],
+        /// The longest wait for an answer. Without one the conversation gets an empty answer.
+        limit: Duration,
+    },
+}
+
 /// What is plugged in: a device, or the receiver of one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Model {
@@ -64,8 +81,8 @@ pub struct Model {
     pub interface: u8,
     /// The usage page and usage a top-level collection of that interface must have.
     pub usage: (u16, u16),
-    /// The length of the feature report without number that interface must have.
-    pub feature_len: usize,
+    /// How reports go to it and back.
+    pub channel: Channel,
     /// What its family needs to know about it: Razer, the transaction id.
     pub variant: u8,
     /// Whether it can say if it charges. If not, it is not asked.
@@ -161,6 +178,24 @@ mod tests {
         assert_eq!(ids.len(), all);
     }
 
+    fn fits(model: &Model, length: usize) -> bool {
+        match model.channel {
+            Channel::Feature(len) => length == len,
+            Channel::Interrupt { reports, .. } => {
+                reports.iter().any(|r| r.1.checked_add(1) == Some(length))
+            }
+        }
+    }
+
+    #[test]
+    fn input_reports_are_read_only_from_a_makers_own_collection() {
+        for model in models() {
+            if let Channel::Interrupt { .. } = model.channel {
+                assert!(model.usage.0 >= 0xFF00, "{}", model.name);
+            }
+        }
+    }
+
     #[test]
     fn every_model_is_asked_only_what_the_guard_allows_and_stops_without_an_answer() {
         for model in models() {
@@ -171,10 +206,10 @@ mod tests {
                 assert!(exchanges < 100, "{} never ends", model.name);
                 if let Some(frame) = next.frame {
                     assert!(guard::allowed(model.family, frame.bytes()));
-                    assert_eq!(frame.bytes().len(), model.feature_len, "{}", model.name);
+                    assert!(fits(model, frame.bytes().len()), "{}", model.name);
                 }
                 if next.read {
-                    talk.answer(&vec![0; model.feature_len]);
+                    talk.answer(&[0; 64]);
                 }
             }
             for found in talk.found() {

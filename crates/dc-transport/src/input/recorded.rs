@@ -5,6 +5,7 @@
 //! - `device <vendor> <product>`: a listed device, in hex. What follows, up to the next one, is about it.
 //! - `out <bytes>`: the next report we send. Anything else is an error.
 //! - `in <bytes>`: the answer the next read gets.
+//! - `silent`: the next read gets no answer in time.
 //! - `unplug`: from here on it is gone.
 //! - `denied`: the system does not let this user open it.
 //!
@@ -92,6 +93,7 @@ impl RecordedInput {
             match word {
                 "out" => device.steps.push_back(Step::Out(bytes()?)),
                 "in" => device.steps.push_back(Step::In(bytes()?)),
+                "silent" => device.steps.push_back(Step::In(Vec::new())),
                 "unplug" => device.steps.push_back(Step::Unplug),
                 "denied" => device.denied = true,
                 _ => return Err(error("not an item of a recording")),

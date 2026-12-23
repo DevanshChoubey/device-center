@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use super::REPORT;
-use crate::input::{Family, Kind, Model, Plug};
+use crate::input::{Channel, Family, Kind, Model, Plug};
 
 const fn receiver(
     vendor: u16,
@@ -26,7 +26,7 @@ const fn receiver(
         family: Family::RongYuan,
         interface: 2,
         usage: (0xFFFF, 0x0002),
-        feature_len: REPORT,
+        channel: Channel::Feature(REPORT),
         variant: 0,
         charging: false,
         wait: Duration::from_millis(20),

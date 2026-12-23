@@ -1,0 +1,347 @@
+//! The settings of a mouse or keyboard, as every layer names them.
+//!
+//! A device says which settings it has with one [`Offer`] each. A setting without an offer is not shown. One that
+//! can be read and not changed says why.
+
+use serde::{Deserialize, Serialize};
+
+/// A resolution in dots per inch, for each axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dpi {
+    /// Left and right.
+    pub x: u16,
+    /// Forward and back.
+    pub y: u16,
+}
+
+/// The resolutions the DPI button goes through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DpiStages {
+    /// The stages, in order.
+    pub stages: Vec<Dpi>,
+    /// Which one is used now: an index into `stages`.
+    pub active: u8,
+}
+
+/// How the wheel turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WheelMode {
+    /// In steps.
+    Steps,
+    /// Freely.
+    Free,
+}
+
+/// A part of the device with its own light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LightZone {
+    /// All of it.
+    Whole,
+    /// The logo.
+    Logo,
+    /// The scroll wheel.
+    Wheel,
+    /// The strip below or around it.
+    Strip,
+    /// The keys.
+    Keys,
+    /// The sides of a keyboard.
+    Sides,
+}
+
+/// A colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Colour {
+    /// Red.
+    pub r: u8,
+    /// Green.
+    pub g: u8,
+    /// Blue.
+    pub b: u8,
+}
+
+/// What a light does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LightEffect {
+    /// It is off.
+    Off,
+    /// One colour.
+    Static,
+    /// One colour, brighter and darker.
+    Breathing,
+    /// Through all colours.
+    Spectrum,
+    /// Colours that move over it.
+    Wave,
+    /// A key or button lights up when pressed.
+    Reactive,
+}
+
+/// The light of one zone. A part its effect does not use, or the device does not report, is `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Light {
+    /// What it does.
+    pub effect: LightEffect,
+    /// The colour.
+    pub colour: Option<Colour>,
+    /// From 0 to [`Limits::Light::speeds`].
+    pub speed: Option<u8>,
+}
+
+/// A setting, without its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum InputField {
+    /// The resolution now.
+    Dpi,
+    /// The resolutions of the DPI button.
+    DpiStages,
+    /// How often it reports, in Hz.
+    PollingRate,
+    /// Seconds without use until it sleeps; 0 is never.
+    SleepAfter,
+    /// Milliseconds a key must be quiet.
+    Debounce,
+    /// How the wheel turns.
+    Wheel,
+    /// Whether a fast turn of the wheel scrolls further.
+    WheelAcceleration,
+    /// Whether a fast turn of the wheel frees it.
+    SmartReel,
+    /// The profile stored on the device that is used, from 0.
+    Profile,
+    /// What a light does.
+    Light(LightZone),
+    /// How bright a light is, in percent.
+    Brightness(LightZone),
+}
+
+/// A setting with its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InputSetting {
+    /// [`InputField::Dpi`].
+    Dpi(Dpi),
+    /// [`InputField::DpiStages`].
+    DpiStages(DpiStages),
+    /// [`InputField::PollingRate`].
+    PollingRate(u16),
+    /// [`InputField::SleepAfter`].
+    SleepAfter(u16),
+    /// [`InputField::Debounce`].
+    Debounce(u8),
+    /// [`InputField::Wheel`].
+    Wheel(WheelMode),
+    /// [`InputField::WheelAcceleration`].
+    WheelAcceleration(bool),
+    /// [`InputField::SmartReel`].
+    SmartReel(bool),
+    /// [`InputField::Profile`].
+    Profile(u8),
+    /// [`InputField::Light`].
+    Light(LightZone, Light),
+    /// [`InputField::Brightness`].
+    Brightness(LightZone, u8),
+}
+
+/// What values a setting takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Limits {
+    /// On or off, or one of the few values its type has.
+    Fixed,
+    /// One of these, in order.
+    Choices(Vec<u16>),
+    /// From `min` to `max` in steps of `step`, which is not 0.
+    Range {
+        /// The lowest.
+        min: u16,
+        /// The highest.
+        max: u16,
+        /// The distance between two.
+        step: u16,
+    },
+    /// Resolutions, from `min` to `max` in steps of `step`, and how many of them (1 for [`InputField::Dpi`]).
+    Dpi {
+        /// The lowest.
+        min: u16,
+        /// The highest.
+        max: u16,
+        /// The distance between two, which is not 0.
+        step: u16,
+        /// The most stages.
+        stages: u8,
+    },
+    /// What a light can do.
+    Light {
+        /// The effects, in order.
+        effects: Vec<LightEffect>,
+        /// The highest speed; 0 when the speed cannot be chosen.
+        speeds: u8,
+    },
+}
+
+/// A setting a device has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offer {
+    /// Which one.
+    pub field: InputField,
+    /// The values it takes.
+    pub limits: Limits,
+    /// Why it cannot be changed here; `None` when it can.
+    pub read_only: Option<String>,
+}
+
+fn on_step(value: u16, min: u16, max: u16, step: u16) -> bool {
+    let steps = value.checked_sub(min).and_then(|v| v.checked_rem(step));
+    value <= max && steps == Some(0)
+}
+
+impl InputSetting {
+    /// Which setting it is.
+    #[must_use]
+    pub fn field(&self) -> InputField {
+        match self {
+            Self::Dpi(_) => InputField::Dpi,
+            Self::DpiStages(_) => InputField::DpiStages,
+            Self::PollingRate(_) => InputField::PollingRate,
+            Self::SleepAfter(_) => InputField::SleepAfter,
+            Self::Debounce(_) => InputField::Debounce,
+            Self::Wheel(_) => InputField::Wheel,
+            Self::WheelAcceleration(_) => InputField::WheelAcceleration,
+            Self::SmartReel(_) => InputField::SmartReel,
+            Self::Profile(_) => InputField::Profile,
+            Self::Light(zone, _) => InputField::Light(*zone),
+            Self::Brightness(zone, _) => InputField::Brightness(*zone),
+        }
+    }
+}
+
+impl Offer {
+    /// Whether `setting` is one this offer allows to be set.
+    #[must_use]
+    pub fn takes(&self, setting: &InputSetting) -> bool {
+        self.read_only.is_none() && setting.field() == self.field && self.within(setting)
+    }
+
+    fn number(&self, value: u16) -> bool {
+        match &self.limits {
+            Limits::Choices(choices) => choices.contains(&value),
+            Limits::Range { min, max, step } => on_step(value, *min, *max, *step),
+            Limits::Fixed | Limits::Dpi { .. } | Limits::Light { .. } => false,
+        }
+    }
+
+    fn resolutions(&self, all: &[Dpi], active: u8) -> bool {
+        let Limits::Dpi {
+            min,
+            max,
+            step,
+            stages,
+        } = &self.limits
+        else {
+            return false;
+        };
+        let fits = |v: u16| on_step(v, *min, *max, *step);
+        usize::from(active) < all.len()
+            && all.len() <= usize::from(*stages)
+            && all.iter().all(|d| fits(d.x) && fits(d.y))
+    }
+
+    fn within(&self, setting: &InputSetting) -> bool {
+        match setting {
+            InputSetting::Dpi(dpi) => self.resolutions(&[*dpi], 0),
+            InputSetting::DpiStages(s) => self.resolutions(&s.stages, s.active),
+            InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) => self.number(*v),
+            InputSetting::Debounce(v)
+            | InputSetting::Profile(v)
+            | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
+            InputSetting::Wheel(_)
+            | InputSetting::WheelAcceleration(_)
+            | InputSetting::SmartReel(_) => self.limits == Limits::Fixed,
+            InputSetting::Light(_, light) => match &self.limits {
+                Limits::Light { effects, speeds } => {
+                    effects.contains(&light.effect) && light.speed.is_none_or(|s| s <= *speeds)
+                }
+                Limits::Fixed | Limits::Choices(_) | Limits::Range { .. } | Limits::Dpi { .. } => {
+                    false
+                }
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offer(field: InputField, limits: Limits) -> Offer {
+        Offer {
+            field,
+            limits,
+            read_only: None,
+        }
+    }
+
+    #[test]
+    fn an_offer_takes_only_its_own_setting_within_its_limits() {
+        let sleep = offer(
+            InputField::SleepAfter,
+            Limits::Range {
+                min: 60,
+                max: 900,
+                step: 60,
+            },
+        );
+        assert!(sleep.takes(&InputSetting::SleepAfter(300)));
+        for wrong in [0, 59, 61, 901, 960] {
+            assert!(!sleep.takes(&InputSetting::SleepAfter(wrong)), "{wrong}");
+        }
+        assert!(!sleep.takes(&InputSetting::PollingRate(300)));
+        let mut told = sleep;
+        told.read_only = Some("why".to_owned());
+        assert!(!told.takes(&InputSetting::SleepAfter(300)));
+    }
+
+    #[test]
+    fn stages_must_exist_and_fit() {
+        let limits = Limits::Dpi {
+            min: 100,
+            max: 30_000,
+            step: 50,
+            stages: 5,
+        };
+        let stages = offer(InputField::DpiStages, limits);
+        let of = |n: usize, x: u16, active: u8| {
+            InputSetting::DpiStages(DpiStages {
+                stages: vec![Dpi { x, y: 800 }; n],
+                active,
+            })
+        };
+        assert!(stages.takes(&of(5, 1600, 4)));
+        assert!(!stages.takes(&of(5, 1600, 5)));
+        assert!(!stages.takes(&of(6, 1600, 0)));
+        assert!(!stages.takes(&of(0, 1600, 0)));
+        assert!(!stages.takes(&of(1, 1601, 0)));
+    }
+
+    #[test]
+    fn a_light_takes_the_listed_effects() {
+        let zone = LightZone::Logo;
+        let limits = Limits::Light {
+            effects: vec![LightEffect::Off, LightEffect::Static],
+            speeds: 0,
+        };
+        let light = offer(InputField::Light(zone), limits);
+        let of = |effect, speed| {
+            InputSetting::Light(
+                zone,
+                Light {
+                    effect,
+                    colour: None,
+                    speed,
+                },
+            )
+        };
+        assert!(light.takes(&of(LightEffect::Static, None)));
+        assert!(!light.takes(&of(LightEffect::Wave, None)));
+        assert!(!light.takes(&of(LightEffect::Static, Some(1))));
+    }
+}
