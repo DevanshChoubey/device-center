@@ -27,8 +27,8 @@ use inotify::{Wake, Watch};
 #[cfg(not(target_os = "linux"))]
 use now_and_then::{Wake, Watch};
 
-/// How long to leave Bluetooth alone after it could not be used.
-const BLUETOOTH_AGAIN: Duration = Duration::from_mins(1);
+/// How long to leave Bluetooth, or an app that does not answer, alone after it could not be used.
+const AGAIN: Duration = Duration::from_mins(1);
 
 /// Starts a device manager with the configuration given, which has [`ManagerConfig::passive`] set.
 /// Called off the UI thread, and again later when it failed.
@@ -51,7 +51,8 @@ struct Slot {
     client: Option<Client>,
     manager: Option<DeviceManager>,
     app_problem: Option<String>,
-    bluetooth_problem: Option<String>,
+    /// Why there is no `manager`.
+    no_manager: Option<String>,
     ready: bool,
 }
 
@@ -90,7 +91,7 @@ impl Passive {
         let base = crate::control::base();
         #[cfg(not(unix))]
         let base = None;
-        Self::follow(key, start, Box::new(Client::find), base, repaint)
+        Self::follow(key, start, Box::new(Client::find), base, repaint, AGAIN)
     }
 
     /// Follows only `start`, whether an app runs or not. For replayed devices.
@@ -98,7 +99,7 @@ impl Passive {
     /// # Errors
     /// As [`Passive::start`].
     pub fn without_app(key: [u8; 32], start: Starter, repaint: Repaint) -> Result<Self, ApiError> {
-        Self::follow(key, start, Box::new(|_| Ok(None)), None, repaint)
+        Self::follow(key, start, Box::new(|_| Ok(None)), None, repaint, AGAIN)
     }
 
     fn follow(
@@ -107,6 +108,7 @@ impl Passive {
         find: Finder,
         base: Option<PathBuf>,
         repaint: Repaint,
+        again: Duration,
     ) -> Result<Self, ApiError> {
         let failed = |e: std::io::Error| ApiError::Startup(e.kind().to_string());
         let (wake, watch) = Watch::new(base).map_err(failed)?;
@@ -122,6 +124,7 @@ impl Passive {
             start,
             find,
             repaint,
+            again,
         };
         std::thread::Builder::new()
             .name("dc-passive".to_owned())
@@ -142,22 +145,26 @@ impl Passive {
         let slot = self.shared.slot();
         if let Some(client) = &slot.client {
             let devices = client.devices();
+            let problem = client.problem().map(|e| e.to_string());
             // Asked after reading them: a connection that ended has no devices.
             if !client.closed() {
                 return Beside {
                     from_app: true,
                     devices,
-                    problem: None,
+                    problem,
                 };
             }
         }
+        // As it is now: it lists again when Bluetooth goes on or off.
+        let listing = slot.manager.as_ref().and_then(|m| m.listed().poll());
         Beside {
             from_app: false,
             devices: slot.manager.as_ref().map_or_default(DeviceManager::devices),
             problem: slot
                 .app_problem
                 .clone()
-                .or_else(|| slot.bluetooth_problem.clone()),
+                .or_else(|| slot.no_manager.clone())
+                .or_else(|| listing.and_then(Result::err).map(|e| e.to_string())),
         }
     }
 }
@@ -178,6 +185,8 @@ struct Worker {
     start: Starter,
     find: Finder,
     repaint: Repaint,
+    /// How long until what could not be used is tried again.
+    again: Duration,
 }
 
 impl Worker {
@@ -191,7 +200,7 @@ impl Worker {
             (self.repaint)();
             let limit = {
                 let slot = self.shared.slot();
-                slot.manager.is_none().then_some(BLUETOOTH_AGAIN)
+                (slot.manager.is_none() || slot.app_problem.is_some()).then_some(self.again)
             };
             self.watch.wait(limit);
         }
@@ -217,10 +226,11 @@ impl Worker {
             wake.wake();
         });
         let (client, problem) = match (self.find)(changed) {
-            Ok(Some(client)) => match client.listed().wait() {
-                Ok(()) => (Some(client), None),
-                Err(e) => (None, Some(e.to_string())),
-            },
+            Ok(Some(client)) => {
+                // An app that cannot list (Bluetooth is off) is kept: it says when it can.
+                let _ = client.listed().wait();
+                (Some(client), None)
+            }
             Ok(None) => (None, None),
             Err(e) => (None, Some(e.to_string())),
         };
@@ -242,14 +252,14 @@ impl Worker {
         let started = (self.start)(config, Arc::clone(&self.repaint));
         let (manager, problem) = match started {
             Ok(manager) => {
-                let listed = manager.listed().wait();
-                (Some(manager), listed.err().map(|e| e.to_string()))
+                let _ = manager.listed().wait();
+                (Some(manager), None)
             }
             Err(e) => (None, Some(e.to_string())),
         };
         let mut slot = self.shared.slot();
         slot.manager = manager;
-        slot.bluetooth_problem = problem;
+        slot.no_manager = problem;
     }
 }
 

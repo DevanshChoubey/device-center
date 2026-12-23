@@ -34,6 +34,8 @@ type Answer = Box<dyn FnOnce(Result<Reply, ApiError>) + Send>;
 
 struct State {
     devices: Mutex<BTreeMap<DeviceId, DeviceSnapshot>>,
+    /// Why the app cannot list its devices now.
+    problem: Mutex<Option<ApiError>>,
     closed: AtomicBool,
     wake: Repaint,
 }
@@ -41,6 +43,10 @@ struct State {
 impl State {
     fn devices(&self) -> MutexGuard<'_, BTreeMap<DeviceId, DeviceSnapshot>> {
         self.devices.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn problem(&self) -> MutexGuard<'_, Option<ApiError>> {
+        self.problem.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -152,6 +158,7 @@ impl Client {
         }
         let state = Arc::new(State {
             devices: Mutex::new(BTreeMap::new()),
+            problem: Mutex::new(None),
             closed: AtomicBool::new(false),
             wake: Arc::clone(&wake),
         });
@@ -188,6 +195,11 @@ impl Client {
         let mut list: Vec<DeviceSnapshot> = self.state.devices().values().cloned().collect();
         crate::manager::sort(&mut list);
         list
+    }
+
+    /// Why the app cannot list the devices, if it cannot now (Bluetooth is off).
+    pub fn problem(&self) -> Option<ApiError> {
+        self.state.problem().clone()
     }
 
     /// Answers once every device has arrived. It can be taken once.
@@ -298,6 +310,7 @@ async fn follow<S: AsyncRead + AsyncWrite>(
                     state.devices().remove(&id);
                 }
                 Update::Listed(result) => {
+                    *state.problem() = result.clone().err();
                     if let Some(listed) = listed.take() {
                         listed.complete(result);
                     }

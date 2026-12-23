@@ -27,10 +27,31 @@ const KEY: [u8; 32] = [0; 32];
 struct Counted {
     inner: Arc<dyn Transport>,
     opens: Arc<AtomicUsize>,
+    radio: Arc<Radio>,
+}
+
+/// Whether Bluetooth is on, and how to say that it changed.
+#[derive(Default)]
+struct Radio {
+    off: AtomicBool,
+    changed: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
+}
+
+impl Radio {
+    fn switch(&self, on: bool) {
+        self.off.store(!on, Ordering::SeqCst);
+        for changed in &*self.changed.lock().unwrap() {
+            // A closed one is a manager that is gone.
+            let _ = changed.try_send(TransportEvent::Adapter);
+        }
+    }
 }
 
 impl Transport for Counted {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        if self.radio.off.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(TransportError::AdapterOff) });
+        }
         self.inner.paired_devices()
     }
     fn open(&self, a: BtAddr, p: LinkProfile) -> BoxFuture<'_, Result<Link, TransportError>> {
@@ -41,14 +62,34 @@ impl Transport for Counted {
         self.inner.forget(a)
     }
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
-        self.inner.events()
+        let mut inner = self.inner.events();
+        let (out, events) = mpsc::channel(8);
+        self.radio.changed.lock().unwrap().push(out.clone());
+        std::thread::spawn(move || {
+            while let Some(event) = inner.blocking_recv() {
+                if out.blocking_send(event).is_err() {
+                    return;
+                }
+            }
+        });
+        events
     }
 }
 
 fn manager(config: ManagerConfig, opens: &Arc<AtomicUsize>, repaint: Repaint) -> DeviceManager {
+    manager_on(config, opens, repaint, &Arc::default())
+}
+
+fn manager_on(
+    config: ManagerConfig,
+    opens: &Arc<AtomicUsize>,
+    repaint: Repaint,
+    radio: &Arc<Radio>,
+) -> DeviceManager {
     let transport = Arc::new(Counted {
         inner: testing::recorded(INIT, ReplayOptions::default()).unwrap(),
         opens: Arc::clone(opens),
+        radio: Arc::clone(radio),
     });
     let clock = Clock::fixed(Timestamp::from_millis(1_000));
     DeviceManager::start(transport, clock, repaint, config).unwrap()
@@ -60,7 +101,11 @@ fn quiet() -> Repaint {
 
 /// The app on the recorded headphones, found in `base`.
 fn app(base: &Path) -> DeviceManager {
-    let app = manager(ManagerConfig::new(KEY), &Arc::default(), quiet());
+    app_on(base, &Arc::default())
+}
+
+fn app_on(base: &Path, radio: &Arc<Radio>) -> DeviceManager {
+    let app = manager_on(ManagerConfig::new(KEY), &Arc::default(), quiet(), radio);
     match claim_in(base) {
         Claim::Only(listener) => app.serve(listener, Arc::new(drop)),
         other @ (Claim::AnotherRuns | Claim::NoPlace(_)) => panic!("{other:?}"),
@@ -73,7 +118,7 @@ fn passive(base: &Path, opens: &Arc<AtomicUsize>, repaint: Repaint) -> Passive {
     let start: Starter = Box::new(move |config, repaint| Ok(manager(config, &opens, repaint)));
     let place = base.to_owned();
     let find: Finder = Box::new(move |wake| Client::find_in(&place, wake));
-    Passive::follow(KEY, start, find, Some(base.to_owned()), repaint).unwrap()
+    Passive::follow(KEY, start, find, Some(base.to_owned()), repaint, AGAIN).unwrap()
 }
 
 /// Waits until `done`, and checks at every look that there is exactly one device, the same one.
@@ -179,6 +224,7 @@ fn bluetooth_that_cannot_be_used_is_told_and_the_app_is_still_found() {
         Box::new(move |wake| Client::find_in(&place, wake)),
         Some(base.path().to_owned()),
         quiet(),
+        AGAIN,
     )
     .unwrap();
     // There is no device before the app starts, so `until` does not fit.
@@ -230,4 +276,87 @@ fn nothing_wakes_it_while_nothing_happens_and_dropping_ends_it() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+fn soon(what: &str, done: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// It on `radio`, looking for the app with `find`.
+fn passive_on(base: &Path, radio: &Arc<Radio>, find: Finder, again: Duration) -> Passive {
+    let radio = Arc::clone(radio);
+    let start: Starter =
+        Box::new(move |config, repaint| Ok(manager_on(config, &Arc::default(), repaint, &radio)));
+    Passive::follow(KEY, start, find, Some(base.to_owned()), quiet(), again).unwrap()
+}
+
+// The app runs with Bluetooth off: one connection, not one after the other as fast as they go.
+#[test]
+fn an_app_with_bluetooth_off_is_asked_once_and_shown_when_it_is_on() {
+    let base = base();
+    let radio = Arc::new(Radio::default());
+    radio.switch(false);
+    let _app = app_on(base.path(), &radio);
+    let looks = Arc::new(AtomicUsize::new(0));
+    let (place, counter) = (base.path().to_owned(), Arc::clone(&looks));
+    let find: Finder = Box::new(move |wake| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Client::find_in(&place, wake)
+    });
+    let passive = passive_on(base.path(), &radio, find, AGAIN);
+    soon("ready", || passive.ready());
+    std::thread::sleep(Duration::from_millis(500));
+    let looked = looks.load(Ordering::SeqCst);
+    assert!(looked <= 2, "looked {looked} times");
+    let seen = passive.devices();
+    assert!(
+        seen.problem.is_some_and(|p| p.contains("switched off")),
+        "it says why there is nothing"
+    );
+    radio.switch(true);
+    soon("the app lists again", || {
+        let seen = passive.devices();
+        seen.from_app && seen.devices.len() == 1 && seen.problem.is_none()
+    });
+}
+
+// It did not answer once (it was busy): nothing on the disk changes when it can again.
+#[test]
+fn an_app_that_did_not_answer_is_asked_again() {
+    let base = base();
+    let _app = app(base.path());
+    let (place, asked) = (base.path().to_owned(), AtomicBool::new(false));
+    let find: Finder = Box::new(move |wake| {
+        if asked.swap(true, Ordering::SeqCst) {
+            Client::find_in(&place, wake)
+        } else {
+            Err(ControlError::NotAnswering)
+        }
+    });
+    let again = Duration::from_millis(50);
+    let passive = passive_on(base.path(), &Arc::default(), find, again);
+    soon("the app is found", || passive.devices().from_app);
+}
+
+// Without the app: what it says of Bluetooth is what is so now, not what was when it started.
+#[test]
+fn bluetooth_going_on_and_off_without_the_app_is_told() {
+    let base = base();
+    let radio = Arc::new(Radio::default());
+    radio.switch(false);
+    let none: Finder = Box::new(|_| Ok(None));
+    let passive = passive_on(base.path(), &radio, none, AGAIN);
+    soon("ready", || passive.ready());
+    assert!(passive.devices().problem.is_some());
+    radio.switch(true);
+    soon("on", || {
+        let seen = passive.devices();
+        seen.devices.len() == 1 && seen.problem.is_none()
+    });
+    radio.switch(false);
+    soon("off", || passive.devices().problem.is_some());
 }
