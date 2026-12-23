@@ -418,6 +418,12 @@ impl eframe::App for Window<'_> {
         }
         self.core
             .set_window_shown(self.visibility == Visibility::Shown);
+        let (covered, used) = ctx.input(|i| {
+            let v = i.viewport();
+            let covered = v.minimized == Some(true) || v.occluded == Some(true);
+            (covered, !i.raw.events.is_empty())
+        });
+        self.core.set_window_use(covered, used, Instant::now());
         let outcome = self.core.tick();
         self.window_asks(ctx);
         // A second start: a hidden window takes no focus (Windows, macOS), so it is shown first.

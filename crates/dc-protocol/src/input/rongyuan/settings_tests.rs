@@ -769,3 +769,37 @@ fn both_sets_are_there() {
         assert!(boards::all().any(|b| b.commands == commands));
     }
 }
+
+#[test]
+fn a_look_at_the_profile_asks_little_and_changes_nothing() {
+    use crate::input::settings::{InUse, glance};
+
+    let mut keyboard = Fake::ultra();
+    let offers = keyboard.read().offers;
+    let Ok(InputSetting::Profile(profile)) = value(&keyboard.read(), InputField::Profile) else {
+        panic!("no profile");
+    };
+    keyboard.sent.clear();
+    let mut look = glance(keyboard.model, 0, &InUse::default(), &offers).unwrap();
+    while let Some(next) = look.next() {
+        if let Some(frame) = next.frame {
+            keyboard.receive(frame.bytes());
+        }
+        if next.read {
+            look.answer(&keyboard.give());
+        }
+    }
+    assert_eq!(look.in_use().unwrap().profile, Some(profile));
+    // Its model, the proof of its commands, and the profile.
+    assert_eq!(keyboard.sent.len(), 3);
+    assert_eq!(keyboard.writes(), Vec::<&Vec<u8>>::new());
+    // Nothing is known of a keyboard whose settings were not read, or that does not answer.
+    assert!(glance(keyboard.model, 0, &InUse::default(), &[]).is_none());
+    let mut silent = glance(keyboard.model, 0, &InUse::default(), &offers).unwrap();
+    while let Some(next) = silent.next() {
+        if next.read {
+            silent.answer(&[]);
+        }
+    }
+    assert_eq!(silent.in_use(), None);
+}

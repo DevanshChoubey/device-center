@@ -28,7 +28,9 @@ pub(super) fn dialogs_for(recording: &str) -> (Dialogs, &str) {
 pub(super) const DIALOGS: Dialogs = Dialogs {
     read,
     change,
+    glance: |_, _, _, _| None,
     fresh: Dialogs::REAL.fresh,
+    pace: Dialogs::REAL.pace,
 };
 
 struct MadeUp {

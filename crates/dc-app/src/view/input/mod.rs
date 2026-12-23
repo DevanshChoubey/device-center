@@ -159,6 +159,7 @@ impl Shown {
             settings: Some(InputSettings {
                 offers: Vec::new(),
                 values: BTreeMap::new(),
+                profile_lights: BTreeMap::new(),
             }),
         };
         Some(Self {

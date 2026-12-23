@@ -264,6 +264,7 @@ Each of the `settings` has:
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |
+| `lights` | For `profile`: the colour of the light the device shows for each, such as `{"1": "white", "2": "red"}`. Left out when not known |
 
 | `setting` | `value` | `takes` |
 | --- | --- | --- |

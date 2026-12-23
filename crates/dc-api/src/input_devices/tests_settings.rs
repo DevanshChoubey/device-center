@@ -551,6 +551,7 @@ fn an_unknown_device_and_one_without_settings_say_so() {
         read: |_, _| None,
         change: |_, _, _, _| None,
         fresh: Duration::ZERO,
+        ..made_up::DIALOGS
     };
     let clock = Clock::fixed(Timestamp::from_millis(0));
     let service =

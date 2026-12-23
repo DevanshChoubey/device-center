@@ -428,6 +428,7 @@ mod tests {
         InputSettings {
             offers: zones.iter().map(|z| offer(z.0)).collect(),
             values: zones.iter().map(value).collect::<BTreeMap<_, _>>(),
+            profile_lights: BTreeMap::new(),
         }
     }
 
@@ -474,6 +475,7 @@ mod tests {
         let none = InputSettings {
             offers: Vec::new(),
             values: BTreeMap::new(),
+            profile_lights: BTreeMap::new(),
         };
         assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
         for asked in [None, Some(0), Some(3)] {

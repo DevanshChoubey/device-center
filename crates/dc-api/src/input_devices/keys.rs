@@ -169,7 +169,7 @@ impl InputDevices {
 }
 
 impl Shared {
-    fn backups(&self) -> Option<Backups> {
+    pub(super) fn backups(&self) -> Option<Backups> {
         let backups = self.backups.lock();
         backups.unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -475,7 +475,7 @@ impl Desk<'_> {
         match self.bus.open(&known.interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
-                while !self.stopping()
+                while !self.pausing()
                     && let Some(next) = dialog.next()
                 {
                     if gives_way.is_some_and(|id| self.shared.changing().contains(&id)) {
@@ -498,13 +498,13 @@ impl Desk<'_> {
             outcome: dialog.outcome(),
             changes,
             error,
-            stopped: self.stopping(),
+            stopped: self.pausing(),
             gave_way,
         }
     }
 
     /// Reads the whole map of the profile in use and publishes it.
-    fn read_keys(
+    pub(super) fn read_keys(
         &self,
         known: &mut Known,
         slot: u8,
