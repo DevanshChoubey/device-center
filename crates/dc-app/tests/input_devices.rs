@@ -1,7 +1,7 @@
 //! Mice and keyboards on USB on the Batteries page, in the tray and in the alerts: as the other devices
 //! outside Bluetooth, with no page of their own.
 //!
-//! The requests are those of `dc_protocol::input::razer` (derived-doc, whisperers26/BatteryInfo a79bf2d);
+//! The requests are those of docs/input-id-audit.md (derived-doc, whisperers26/BatteryInfo a79bf2d);
 //! the answers are made up in that layout. Not tested on hardware.
 
 #![allow(

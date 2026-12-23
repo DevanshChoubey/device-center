@@ -659,7 +659,7 @@ mod tests {
         );
     }
 
-    // Mice and keyboards on USB. The requests are derived-doc (`dc_protocol::input::razer`); the
+    // Mice and keyboards on USB. The requests are derived-doc (docs/input-id-audit.md); the
     // answers are made up in that layout: `0x1a` of 255 is 10 %.
     const LEVEL: &str = "out 00 1f 00 00 00 02 07 80 00*80 85 00\n";
     const AT_10: &str = "in 02 1f 00 00 00 02 07 80 00 1a 00*78 9f 00\n\
