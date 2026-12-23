@@ -1320,3 +1320,26 @@ keyboards, also with a tall Enter; its two extra keys show what they do, because
 of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
 lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
 change made here has the colour.
+
+## Wide windows (proposed 2026-12-23, not approved yet)
+
+The owner, on an ultrawide screen: "why doesn't it automatically scale the middle view on my ultrawide?" Every page now uses a wide window by itself; there is
+no setting. `wide.js` lays a drawn page out again; "Window size" in the panel and `#win=1600`, `2560` (× 1080) and `3440` (× 1440) show it. Pictures:
+`review/wide-*.jpg`, eight pages, both themes. **Below 1144 pt of content (a window of 1472) nothing changes**; at 1140 × 780 the pages are pixel for pixel as before.
+
+| Content | A device's page | Pages without a hero | Home |
+|---|---|---|---|
+| under 1144 | one column of 700, as before | the same | two cards in a row, at most 760 |
+| from 1144 | hero across the top, two columns | two columns | cards of 380 to 440, up to six in a row |
+| from 1700 | hero as a column of its own (440 to 520), two columns | three columns (from 1728), if it has three groups | |
+| from 2192 | hero, three columns | | |
+
+- **A column** is 560 to 720 wide, 24 apart, so a switch stays near its label. What is left over stands at both sides.
+- **The hero as a column** has the drawing (220) over the name, the freshness and the batteries, with the banners under it. It stays in view while the groups scroll, in a
+  window at least 760 tall; in a lower one it scrolls along. Across the top it has its batteries at the right, over the second column.
+- **Which column a group is in** comes from its title (`PLACE` in `wide.js`), never from its height or its values. A group is in the column of the one before it or in the next,
+  so the order of reading and of the Tab key is that of one column: the first column from top to bottom, then the next.
+- **Keys, buttons and key depth:** the drawing takes the width (up to 1180) and its keys grow with it; the chosen key and its list stand beside it (480 to 640).
+- **Home:** "Needs attention" is as wide as two cards.
+- **Batteries** always has two columns: headphones and earbuds, then all else. Its groups come and go with the devices, and nothing moves sideways then.
+- **Text and dialogs keep their width:** Add a device, a page with one group (About), first run and every dialog.
