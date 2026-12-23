@@ -470,6 +470,7 @@ the sum of bytes 0 to 6 (F, M).
 | 3151:402D | RongYuan mouse | T, W | T, W (Attack Shark R3, AJ179 Pro) |
 | 3151:5038 | MonsGeek keyboard | T, W, M | W |
 | 3151:502B | RongYuan keyboard | T, W, M, O | O (MonsGeek FUN60 Ultra) |
+| 3151:5006 | RongYuan keyboard | T, W, M | akko-air01-linux (Akko Air01, 3013) |
 | 3151:5007 | RongYuan mouse | T, W | W (AJAZZ AJ159 APEX on its dock) |
 
 W and T took their lists from the makers' web drivers, so they are one origin for an id they alone give.
@@ -485,6 +486,8 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 | 3151:4010 | K, `README.md` line 132: Keydous NJ81 |
 | 3151:4015 | F: Akko 5075B Plus, model 1042 |
 | 3151:4018 | F: Kwumsy K3, model 1074 |
+| 3151:4035 | hallforge, `docs/hardware-compatibility.md`: Akko MOD007B ISO HE, model 1778 |
+| 3151:5002 | akko-air01-linux, `docs/PROTOCOL.md`: Akko Air01, model 3013 |
 | 3151:5029 | F: Akko MOD68, model 3163 |
 | 3151:502D | F: MonsGeek FUN60 PRO UK, model 2505 |
 | 3151:502F | R, lines 15 to 21: MonsGeek FUN60 Pro; F: model 4258 |
@@ -561,12 +564,12 @@ same moment can lose its answer.
 **Which command set.** One byte means different things in the two sets: 01 and 02 reset one of them, 11 is sleep in one and
 debounce in the other. A model is asked its settings only when its set is certain:
 
-- 126 models of the new set and 33 of the old: F names the set, and the chip in the maker's board name in M says the same
+- 127 models of the new set and 34 of the old: F names the set, and the chip in the maker's board name in M says the same
   (`rongyuan/boards.rs`).
-- 48 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
+- 49 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
   ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
 
-49 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+47 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
 The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
 
 **What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
@@ -575,6 +578,11 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 |---|---|---|---|---|---|
 | 2307 MonsGeek FUN60 Ultra | 4 | five effects, speed, colour | yes | yes | O |
 | 4211, 4212 MonsGeek M1 V5 TMR (38EE:0040) | 4 | five effects, speed; no colour | yes | yes | D, O; see below |
+| 3123 Attack Shark R85HE | 4 | five effects, speed, colour | yes | - | TarikTopalovic/attackshark-r85he-linux 0a57d208, `README.md` |
+| 3013 Akko Air01 | 4 | static, breathing, wave, colour | - | - | GhadiSaab/akko-air01-linux e70559dc, `docs/PROTOCOL.md` |
+| 983 MonsGeek M1W | 4 | - | - | - | kaskabayev/monsgeek-m1w-switch 5921bc42, `README.md` |
+| 1778 Akko MOD007B ISO HE | - | - | yes | - | Diddlik/hallforge 96198ba4, `docs/` |
+| 1168 Attack Shark K86 | - | static, breathing, wave, colour | yes | - | mehmetnadir/keyboard-studio 0c940d7f, `.claude/docs/feature-parity.md` |
 | 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
 | 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
 | 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
@@ -591,6 +599,8 @@ It did not try the sleep timers: it read in the firmware of the 4211 what the co
 same module in the maker's app (F, `led-flags.vendor.json`). 4212 is the same entry as 4211 in F and M but for the key layout and one
 letter of the board name; nobody we know of changed one. No colour can be chosen: D says 7 is one fixed colour, F says 8.
 
+- **1308 MonsGeek M5W** gets no settings: its owner reports that a question to its receiver upsets the keyboard while both are
+  plugged in (TheReaperJay/monsgeek-linux-firmware-driver b75d3406, `.planning/PROJECT.md` line 39).
 - **Profiles.** No command says how many there are. For 4211 F lists two; D read four from the keyboard and from its memory.
 - **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
   someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86 alone. A light that was switched off with a key can still report its effect.

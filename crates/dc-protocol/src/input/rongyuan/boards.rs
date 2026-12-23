@@ -4,7 +4,9 @@
 //! its id. Certain means that the keyboard itself showed it ([`super::seen`]), or that two lists agree: dniminenn/sharkfin 5402ec28, `app/src-tauri/data/devices.json` (`family`), and the chip
 //! in the maker's name of the board in echtzeit-solutions/monsgeek-akko-linux b9bce32b, `data/devices.json`, say
 //! the same. 4010 has another chip name; its owner's answers to sharkfin show the newer set
-//! (`devices.extra.json`). Both lists come from the maker, so the dialog also has the keyboard prove its set
+//! (`devices.extra.json`). So do those of a 3013 (`GhadiSaab/akko-air01-linux` e70559dc, `docs/PROTOCOL.md` lines 1 to
+//! 12), and those of a 983 the older one (`kaskabayev/monsgeek-m1w-switch` 5921bc42, `README.md` lines 16 and 45 to
+//! 56). Both lists come from the maker, so the dialog also has the keyboard prove its set
 //! before it uses it.
 
 use dc_core::input::LightEffect;
@@ -78,28 +80,29 @@ static NEW: &[(u32, bool)] = &[
     (2844, false), (2845, true), (2852, true), (2871, true), (2874, true), (2881, true),
     (2885, true), (2901, true), (2902, false), (2903, true), (2924, false), (2935, true),
     (2938, true), (2942, false), (2949, true), (2968, true), (2978, true), (2982, false),
-    (3052, false), (3086, false), (3091, true), (3099, false), (3105, true), (3113, false),
-    (3123, false), (3162, true), (3163, true), (3187, false), (3200, false), (3221, true),
-    (3269, true), (3270, false), (3273, true), (3275, true), (3299, true), (3300, true),
-    (3321, false), (3322, false), (3334, false), (3341, true), (3357, true), (3359, true),
-    (3378, false), (3401, true), (3402, false), (3424, true), (3429, false), (3460, true),
-    (3463, false), (3640, true), (3643, true), (3650, false), (3722, true), (3773, true),
-    (3779, true), (3782, true), (3785, true), (3791, true), (3800, true), (3813, true),
-    (3815, true), (3820, false), (3827, true), (3842, true), (3853, true), (3869, true),
-    (3900, true), (3906, true), (3951, false), (3956, true), (3964, true), (4010, true),
-    (4031, true), (4049, false), (4060, false), (4088, false), (4158, true), (4176, true),
-    (4177, true), (4208, true), (4211, true), (4212, true), (4341, false), (4372, false),
+    (3013, true), (3052, false), (3086, false), (3091, true), (3099, false), (3105, true),
+    (3113, false), (3123, false), (3162, true), (3163, true), (3187, false), (3200, false),
+    (3221, true), (3269, true), (3270, false), (3273, true), (3275, true), (3299, true),
+    (3300, true), (3321, false), (3322, false), (3334, false), (3341, true), (3357, true),
+    (3359, true), (3378, false), (3401, true), (3402, false), (3424, true), (3429, false),
+    (3460, true), (3463, false), (3640, true), (3643, true), (3650, false), (3722, true),
+    (3773, true), (3779, true), (3782, true), (3785, true), (3791, true), (3800, true),
+    (3813, true), (3815, true), (3820, false), (3827, true), (3842, true), (3853, true),
+    (3869, true), (3900, true), (3906, true), (3951, false), (3956, true), (3964, true),
+    (4010, true), (4031, true), (4049, false), (4060, false), (4088, false), (4158, true),
+    (4176, true), (4177, true), (4208, true), (4211, true), (4212, true), (4341, false),
+    (4372, false),
 ];
 
 /// The same for the older set.
 #[rustfmt::skip]
 static OLD: &[(u32, bool)] = &[
-    (594, true), (1023, true), (1042, true), (1168, true), (1200, true), (1215, true),
-    (1280, true), (1343, true), (1395, true), (1419, true), (1466, false), (1528, true),
-    (1588, true), (1604, true), (1637, true), (1674, false), (1679, false), (1714, true),
-    (1724, true), (1923, true), (1933, true), (1967, true), (1996, true), (2567, true),
-    (2735, false), (2950, true), (3039, false), (3160, true), (3161, true), (3296, false),
-    (3368, false), (3369, false), (3656, false),
+    (594, true), (983, true), (1023, true), (1042, true), (1168, true), (1200, true),
+    (1215, true), (1280, true), (1343, true), (1395, true), (1419, true), (1466, false),
+    (1528, true), (1588, true), (1604, true), (1637, true), (1674, false), (1679, false),
+    (1714, true), (1724, true), (1923, true), (1933, true), (1967, true), (1996, true),
+    (2567, true), (2735, false), (2950, true), (3039, false), (3160, true), (3161, true),
+    (3296, false), (3368, false), (3369, false), (3656, false),
 ];
 
 /// Models that store a report rate and do not go by it: measured on 2307, a FUN60 Ultra, and the maker's app does
@@ -125,8 +128,10 @@ fn tried(id: u32) -> Tried {
     use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
     let profiles = match id {
         // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
-        655 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768 | 1798 | 1819 | 1855 | 2307 | 2379
-        | 2505 | 3163 | 3489 | 4010 | 4211 | 4212 | 4258 => 4,
+        // 983: monsgeek-m1w-switch 5921bc42, README.md line 52. 3013: akko-air01-linux e70559dc, docs/PROTOCOL.md line
+        // 23. 3123: TarikTopalovic/attackshark-r85he-linux 0a57d208, README.md line 66.
+        655 | 983 | 3013 | 3123 | 742 | 762 | 840 | 909 | 1074 | 1265 | 1768 | 1798 | 1819
+        | 1855 | 2307 | 2379 | 2505 | 3163 | 3489 | 4010 | 4211 | 4212 | 4258 => 4,
         _ => 0,
     };
     let seen = |colours, effects| Lights {
@@ -148,6 +153,29 @@ fn tried(id: u32) -> Tried {
             effects: &[Static, Breathing, Spectrum, Wave, Reactive],
             brightness: true,
             speeds: Some((4, 0)),
+        },
+        // Attack Shark R85HE. attackshark-r85he-linux 0a57d208, README.md line 68: effects, brightness, speed and
+        // colour, by the maker's own app.
+        3123 => Lights {
+            colours: USUAL,
+            effects: &[Static, Breathing, Spectrum, Wave, Reactive],
+            brightness: true,
+            speeds: Some((4, 0)),
+        },
+        // Attack Shark K86. mehmetnadir/keyboard-studio 0c940d7f, .claude/docs/feature-parity.md line 10 and
+        // Sources/KeyboardKit/RoyuanProtocol.swift line 63.
+        1168 => Lights {
+            brightness: true,
+            ..seen(USUAL, &[Static, Breathing, Wave])
+        },
+        // Akko Air01. akko-air01-linux e70559dc, docs/PROTOCOL.md lines 41 to 71; its owner saw the fixed colour.
+        3013 => seen(TURNED, &[Static, Breathing, Wave]),
+        // Akko MOD007B ISO HE. Diddlik/hallforge 96198ba4, docs/hardware-compatibility.md: the brightness was changed
+        // with an effect that has no name here.
+        1778 => Lights {
+            colours: TURNED,
+            brightness: true,
+            ..Lights::default()
         },
         // Attack Shark X86. sharkfin 5402ec28, docs/PROTOCOL.md lines 105 to 111 and 253 to 259: written, read back and
         // restored. The effects are those byakko and keydous-nj81-linux also set on keyboards of the older set.
