@@ -18,6 +18,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 dc-protocol = { path = "crates/dc-protocol" }
 dc-transport = { path = "crates/dc-transport" }
 dc-transport-windows = { path = "crates/dc-transport-windows" }
+dc-transport-linux = { path = "crates/dc-transport-linux" }
 dc-transport-macos = { path = "crates/dc-transport-macos" }
 dc-desktop-windows = { path = "crates/dc-desktop-windows" }
 dc-desktop-macos = { path = "crates/dc-desktop-macos" }

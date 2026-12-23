@@ -74,7 +74,7 @@ impl Hidraw {
 }
 
 /// The vendor and product id in a HID device's `uevent`, when it is on USB.
-fn usb_ids(uevent: &str) -> Option<(u16, u16)> {
+pub(crate) fn usb_ids(uevent: &str) -> Option<(u16, u16)> {
     let id = uevent.lines().find_map(|l| l.strip_prefix("HID_ID="))?;
     let mut parts = id.trim().split(':');
     if parts.next()? != BUS_USB {
@@ -103,7 +103,7 @@ fn listed_report(model: &Model, bytes: &[u8]) -> Option<usize> {
 }
 
 /// A file's text without the line end. `None` when it is missing, empty or not readable.
-fn text(dir: &Path, name: &str) -> Option<String> {
+pub(crate) fn text(dir: &Path, name: &str) -> Option<String> {
     let text = fs::read_to_string(dir.join(name)).ok()?;
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())
@@ -111,14 +111,14 @@ fn text(dir: &Path, name: &str) -> Option<String> {
 
 /// See [`Dongle::identity`]. The port is part of it because some makers give every dongle the same
 /// serial number.
-fn identity(vendor: u16, product: u16, usb: &Path) -> Option<Vec<u8>> {
+pub(crate) fn identity(vendor: u16, product: u16, usb: &Path) -> Option<Vec<u8>> {
     let port = usb.file_name()?.to_string_lossy();
     let serial = text(usb, "serial").unwrap_or_default();
     Some(format!("{vendor:04x}:{product:04x} port {port} serial {serial}").into_bytes())
 }
 
 /// The names in a directory, sorted. Empty when it is not there.
-fn names(dir: &Path) -> Vec<String> {
+pub(crate) fn names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -241,7 +241,7 @@ struct RawLink {
 }
 
 /// What an I/O error on a node means.
-fn failure(e: &io::Error) -> HidError {
+pub(crate) fn failure(e: &io::Error) -> HidError {
     match e.raw_os_error().map(Errno::from_raw_os_error) {
         Some(Errno::ACCESS | Errno::PERM) => HidError::PermissionDenied,
         Some(Errno::NODEV | Errno::NXIO | Errno::NOENT | Errno::IO | Errno::SHUTDOWN) => {

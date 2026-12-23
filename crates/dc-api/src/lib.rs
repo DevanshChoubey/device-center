@@ -74,6 +74,7 @@ mod headphones;
 pub mod headsets;
 mod hosts;
 pub mod huawei;
+pub mod input_devices;
 pub mod jabra;
 pub mod jbl;
 pub mod json;

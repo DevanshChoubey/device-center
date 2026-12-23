@@ -390,13 +390,14 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     match p.source {
         Source::System => {}
         Source::HeadsetDongle => bits.push("USB dongle".to_owned()),
+        Source::InputDevice => bits.push("USB".to_owned()),
     }
     let (state, place) = other_standing(p, &charges, now);
     bits.extend(state);
     BatteryRow {
         page: match p.source {
             Source::HeadsetDongle => Some(p.id),
-            Source::System => None,
+            Source::System | Source::InputDevice => None,
         },
         name: other_name(p),
         icon,
