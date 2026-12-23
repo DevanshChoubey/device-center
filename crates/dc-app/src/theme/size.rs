@@ -474,3 +474,22 @@ pub const STATUS_LINE_PAD_X: f32 = 20.0;
 pub const STATUS_LINE_GAP: f32 = 8.0;
 /// `.spin-s width and height` (design/mock/index.html:386).
 pub const STATUS_LINE_SPIN: f32 = 14.0;
+
+/// `.chk-head margin-bottom` ("Check my device", design/mock/index.html).
+pub const CHECK_HEAD_BOTTOM: f32 = 14.0;
+/// `.chk-lead margin`, top.
+pub const CHECK_LEAD_TOP: f32 = 6.0;
+/// `.chk-lead margin`, left and right; `.chk-note`'s too.
+pub const CHECK_LEAD_X: i8 = 6;
+/// `.chk-lead margin`, bottom.
+pub const CHECK_LEAD_BOTTOM: f32 = 12.0;
+/// `.chk-actions margin-top`.
+pub const CHECK_ACTIONS_TOP: f32 = 14.0;
+/// `.chk-actions gap`.
+pub const CHECK_ACTIONS_GAP: f32 = 8.0;
+/// `.chk-note margin-top`.
+pub const CHECK_NOTE_TOP: f32 = 10.0;
+/// `.chk-text padding`, left and right.
+pub const CHECK_TEXT_X: i8 = 16;
+/// `.chk-text padding`, top and bottom.
+pub const CHECK_TEXT_Y: i8 = 14;

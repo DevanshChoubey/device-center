@@ -63,6 +63,8 @@ pub enum Route {
     Input(DeviceId, InputSub),
     /// The app's own settings.
     Settings,
+    /// "Check my device": opened on this device's page, or in Settings (`None`), where the device is chosen.
+    Check(Option<DeviceId>),
     /// The Add a device page: scan and pair.
     AddDevice,
 }

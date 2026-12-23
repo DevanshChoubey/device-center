@@ -21,6 +21,8 @@ pub use dc_transport_windows::attach_parent_console;
 use std::sync::Arc;
 
 #[cfg(target_os = "windows")]
+use dc_core::steps::LinkNotes;
+#[cfg(target_os = "windows")]
 use dc_transport_windows::WinBluetooth;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -99,11 +101,20 @@ impl Transport for WinRtTransport {
         addr: BtAddr,
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        self.open_noted(addr, profile, LinkNotes::none())
+    }
+
+    fn open_noted(
+        &self,
+        addr: BtAddr,
+        profile: LinkProfile,
+        notes: LinkNotes,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
             let service = rfcomm_service(profile)?;
             let raw = self
                 .bt
-                .open_rfcomm(addr.0, service.0)
+                .open_rfcomm(addr.0, service.0, notes)
                 .await
                 .map_err(map_error)?;
             Ok(Link {

@@ -13,6 +13,8 @@ use std::sync::Arc;
 use crate::{BoxFuture, Link, Transport};
 use crate::{LinkProfile, TransportError};
 #[cfg(target_os = "macos")]
+use dc_core::steps::{LinkNotes, Permission, Radio, RadioHealth};
+#[cfg(target_os = "macos")]
 use dc_transport_macos::{EVENT_CAPACITY, MacBluetooth};
 #[cfg(target_os = "macos")]
 use tokio::sync::mpsc;
@@ -52,16 +54,34 @@ impl Transport for MacTransport {
         addr: crate::BtAddr,
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
+        self.open_noted(addr, profile, LinkNotes::none())
+    }
+
+    fn open_noted(
+        &self,
+        addr: crate::BtAddr,
+        profile: LinkProfile,
+        notes: LinkNotes,
+    ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
             let service = rfcomm_service(profile)?;
             let raw = self
                 .bluetooth
-                .open_rfcomm(addr.0, service.0)
+                .open_rfcomm(addr.0, service.0, notes)
                 .await
                 .map_err(map_error)?;
             Ok(Link {
                 rx: raw.rx,
                 tx: raw.tx,
+            })
+        })
+    }
+
+    fn health(&self) -> BoxFuture<'_, RadioHealth> {
+        Box::pin(async move {
+            self.bluetooth.health().await.unwrap_or(RadioHealth {
+                permission: Permission::NotKnown(None),
+                radio: Radio::NotKnown(None),
             })
         })
     }

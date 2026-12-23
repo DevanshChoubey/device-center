@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::{Duration, Instant};
 
+use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
     self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
@@ -50,6 +51,8 @@ pub trait InputService: Send {
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome>;
     /// Says which copy of what its keys did is the original. Nothing is sent to the device.
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()>;
+    /// Checks which step between this computer and a device fails.
+    fn check(&self, id: DeviceId) -> Answer<Report>;
 }
 
 /// The two services of dc-api together.
@@ -116,6 +119,10 @@ impl InputService for Services {
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
         InputService::choose_copy(&self.devices, id, choice)
     }
+
+    fn check(&self, id: DeviceId) -> Answer<Report> {
+        InputService::check(&self.devices, id)
+    }
 }
 
 impl InputService for InputDevices {
@@ -153,6 +160,11 @@ impl InputService for InputDevices {
 
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
         let ticket = self.choose_key_copy(id, choice);
+        Box::new(move || ticket.poll())
+    }
+
+    fn check(&self, id: DeviceId) -> Answer<Report> {
+        let ticket = InputDevices::check(self, id);
         Box::new(move || ticket.poll())
     }
 }
@@ -425,6 +437,12 @@ impl InputHub {
                 self.ended.insert(id, (change, Err(ApiError::NotConnected)));
             }
         }
+    }
+
+    /// Checks a device of this list; `None` when it is not one.
+    pub(crate) fn check(&self, id: DeviceId) -> Option<Answer<Report>> {
+        self.get(id)?;
+        Some(self.service.as_ref()?.check(id))
     }
 
     /// The device of the open dialog, as it is now. `None` when it is gone or off, or nothing is to be put back.

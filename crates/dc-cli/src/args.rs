@@ -92,6 +92,14 @@ pub(crate) enum Command {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
+    /// Check which step between this computer and a device fails, and print a report to send to
+    /// somebody who can help. It takes about 30 seconds at most, changes nothing on the device, and has no names,
+    /// addresses or serial numbers in it. While Device Center runs, it checks on its connection.
+    Check {
+        /// Id prefix (at least 4 hex characters) or exact name: see `dcx list`, and for a mouse or
+        /// keyboard on USB `dcx input list`.
+        device: String,
+    },
     /// Print a line on every change until Ctrl-C.
     Watch {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.

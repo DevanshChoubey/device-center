@@ -83,6 +83,7 @@ pub mod add;
 pub mod add_dialogs;
 mod bar;
 pub mod batteries;
+pub mod check;
 mod chrome;
 pub mod confirm;
 pub mod connection;
@@ -185,6 +186,8 @@ pub enum Intent {
     /// Ask the OS to disconnect the device (the Disconnect row, or Try again after a disconnect
     /// that failed). It stays paired, so nothing is asked first (NOTES.md, New features).
     Disconnect(DeviceId),
+    /// "Check my device": a step of it.
+    Check(check::CheckIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).
     Keys(KeysIntent),
 }

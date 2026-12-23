@@ -1243,3 +1243,31 @@ fn shell_text_specs_match_mock_css() {
     assert_eq!(text::BACK.size, px("body", "font-size"));
     assert_eq!(text::BACK.weight.to_string(), css(".back", "font-weight"));
 }
+
+#[test]
+fn the_check_page_matches_the_mock_css() {
+    // derived-doc: design/mock/index.html, `.chk-*` ("Check my device", approved 2026-12-23).
+    spec_matches(text::CHECK_TEXT, ".chk-text", 400);
+    spec_matches(text::CHECK_NOTE, ".chk-note", 400);
+    assert_eq!(
+        css(".chk-text", "padding"),
+        format!("{}px {}px", size::CHECK_TEXT_Y, size::CHECK_TEXT_X)
+    );
+    assert_eq!(size::CHECK_HEAD_BOTTOM, px(".chk-head", "margin-bottom"));
+    assert_eq!(size::CHECK_ACTIONS_GAP, px(".chk-actions", "gap"));
+    assert_eq!(
+        css(".chk-actions", "margin"),
+        format!("{}px 0 0", size::CHECK_ACTIONS_TOP)
+    );
+    assert_eq!(
+        css(".chk-note", "margin"),
+        format!("{}px {}px 0", size::CHECK_NOTE_TOP, size::CHECK_LEAD_X)
+    );
+    let lead = format!(
+        "{}px {}px {}px",
+        size::CHECK_LEAD_TOP,
+        size::CHECK_LEAD_X,
+        size::CHECK_LEAD_BOTTOM
+    );
+    assert_eq!(css(".chk-lead", "margin"), lead);
+}

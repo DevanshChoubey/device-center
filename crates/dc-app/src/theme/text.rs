@@ -163,6 +163,11 @@ pub const NAV_LABEL_COUNT: TextSpec = spec(11.5, 500, 0.0, None);
 /// `.back`: design/mock/index.html:152 (weight 500; the size is the body's).
 pub const BACK: TextSpec = spec(13.0, 500, 0.0, None);
 
+/// `.chk-text`, the report of "Check my device": design/mock/index.html.
+pub const CHECK_TEXT: TextSpec = spec(12.5, 400, 0.0, Some(1.55));
+/// `.chk-note`: design/mock/index.html.
+pub const CHECK_NOTE: TextSpec = spec(12.5, 400, 0.0, None);
+
 /// `.chip`: design/mock/index.html:376 (12.5 px, weight 600).
 pub const CHIP: TextSpec = spec(12.5, 600, 0.0, None);
 /// `.chip[aria-pressed="true"]::before`, the "✓": design/mock/index.html:378 (11 px).

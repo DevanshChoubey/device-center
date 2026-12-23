@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use clap::Subcommand;
+use dc_api::check::Report;
 use dc_api::input_devices::{
     self, DepthChange, InputDevices, InputField, InputSetting, InputSettings, InputSnapshot,
     InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, field_word, timer_word, zone_word,
@@ -16,7 +17,7 @@ use crate::args_input::InputChange;
 use crate::input_keys::{self, Asked, KeysCommand};
 use crate::render_input::{allowed, line, setting_line};
 use crate::select::MIN_PREFIX;
-use crate::{Failure, NOT_CONFIRMED, USAGE, app, say};
+use crate::{Failure, NOT_CONFIRMED, USAGE, app, check, say};
 
 /// What to do with the mice and keyboards on USB.
 #[derive(Debug, Subcommand)]
@@ -93,6 +94,22 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         }
         InputCommand::Set { device, change } => set(&devices, device, change.as_ref(), cli.json),
     }
+}
+
+/// `dcx check` of a mouse or keyboard on USB; `None` when `query` names none, so it is one on Bluetooth.
+/// What the app itself last changed is only in the report the app writes: this is another program.
+pub(crate) fn check(cli: &Cli, query: &str) -> Option<Result<Report, Failure>> {
+    let devices = start(cli).ok()?;
+    devices.listed().wait().ok()?;
+    let device = find(&devices, query).ok()?;
+    check::announce(&line_name(&device));
+    let report = devices.check(device.peripheral.id).wait();
+    Some(report.map_err(|e| failed(&e)))
+}
+
+fn line_name(device: &InputSnapshot) -> String {
+    let name = device.peripheral.name.as_deref();
+    name.unwrap_or("the device").to_owned()
 }
 
 fn start(cli: &Cli) -> Result<InputDevices, Failure> {

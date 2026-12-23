@@ -11,6 +11,7 @@ use egui::{
     WidgetInfo, WidgetType, pos2, vec2,
 };
 
+use super::check::{CheckIntent, check_row};
 use super::galaxy_sub::{find_banner_of, write_line};
 use super::headphones::{
     FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, busy, disconnect_row, footnote_of,
@@ -716,9 +717,11 @@ fn forget(
     let enabled = !pending;
     let mut clicked = false;
     let mut find = None;
+    let mut check = None;
     let mut disconnect = None;
     group(ui, pal, |ui| {
         find = find_row_of(ui, core, device, svgs, pal);
+        check = check_row(ui, CheckIntent::Open(device.id), svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
@@ -730,7 +733,8 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    find.or(disconnect)
+    find.or(check)
+        .or(disconnect)
         .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }
 
