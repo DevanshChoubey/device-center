@@ -97,6 +97,16 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x73, "pairing", PAIRS),
     never(0x1B, "factory reset", "it erases what the person set"),
     never(0x41, "restart the receiver", UNNEEDED),
+    never(
+        0x91,
+        "restore defaults",
+        "it wipes what the person set and writes the mouse's memory",
+    ),
+    never(
+        0xD1,
+        "restore defaults",
+        "it wipes what the person set and writes the mouse's memory",
+    ),
     never(0x90, "firmware version, by cable", UNNEEDED),
     never(0xD0, "firmware version, by receiver", UNNEEDED),
 ];
