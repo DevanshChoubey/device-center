@@ -1,7 +1,8 @@
-use dc_core::Timestamp;
+use dc_core::{Freshness, LinkState, Part, PartReading, Percent, ReadError, Timestamp};
 use dc_transport::input::RecordedInput;
 
 use super::*;
+use crate::peripherals::{Charge, Kind, PeripheralBattery, Source};
 
 /// The two questions of a Basilisk V3 Pro and their answers (layout: `dc_protocol::input::razer`; the
 /// requests are derived-doc, whisperers26/BatteryInfo a79bf2d).
@@ -446,17 +447,17 @@ fn a_cable_that_does_not_say_whether_it_charges_warns_of_nothing() {
 // docs/research/input/logitech.md, 2026-12-23). The receiver is a Bolt one.
 
 /// The ping of `slot` and the receiver's answer for one that is empty (08) or asleep (09).
-fn refused(slot: u8, code: u8) -> String {
+pub(super) fn refused(slot: u8, code: u8) -> String {
     let mark = 0x50_u8.wrapping_add(slot);
     format!("out 10 {slot:02x} 00 1c 00 00 {mark:02x}\nin 10 {slot:02x} 8f 00 1c {code:02x} 00\n")
 }
 
-fn empty_from(first: u8) -> String {
+pub(super) fn empty_from(first: u8) -> String {
     (first..=6).map(|slot| refused(slot, 8)).collect()
 }
 
 /// A mouse in slot 1 that says it is an MX Master 3 at 70 %.
-fn mouse_in_slot_1() -> String {
+pub(super) fn mouse_in_slot_1() -> String {
     [
         "out 10 01 00 1c 00 00 51\nin 11 01 00 1c 04 05 51 00*13\n",
         "out 10 01 00 0c 00 05 00\nin 11 01 00 0c 03 00*15\n",

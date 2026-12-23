@@ -1,0 +1,482 @@
+//! What `dcx input set` takes. Which values a device takes is known only once it was asked, so a wrong one is
+//! answered with the right ones (`input.rs`).
+
+use clap::{Subcommand, ValueEnum};
+use dc_api::input_devices::{
+    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, Light, LightEffect, LightZone,
+    SleepTimer, WheelMode, field_word, zone_word,
+};
+
+use crate::input::{current, light_of};
+
+/// A setting of a mouse or keyboard to change. `dcx input status <device>` shows which ones the device has and
+/// the values each takes.
+#[derive(Debug, Subcommand)]
+pub(crate) enum InputChange {
+    /// The resolution now.
+    Dpi {
+        /// One number for both axes, or `<x>x<y>`: 1600 or 1600x800.
+        #[arg(value_parser = dpi)]
+        dpi: Dpi,
+    },
+    /// The resolutions the DPI button goes through.
+    DpiStages {
+        /// Every stage in order, with commas: 800,1600,3200. Each as for `dpi`.
+        #[arg(required = true, value_delimiter = ',', value_parser = dpi)]
+        stages: Vec<Dpi>,
+        /// The stage to use now, from 1. Without it, the one with the same number as now.
+        #[arg(long, value_name = "N")]
+        active: Option<u8>,
+    },
+    /// How often it reports to the computer, in Hz.
+    PollingRate {
+        /// Hz, as `status` lists them.
+        hertz: u16,
+    },
+    /// How long without use until it sleeps.
+    SleepAfter {
+        /// `never`, seconds, or minutes with an m: 300 or 5m.
+        #[arg(value_parser = seconds)]
+        time: u16,
+    },
+    /// One of the sleep timers of a keyboard that sleeps in steps.
+    Sleep {
+        /// Which one: when its lights go off or when it sleeps, by its receiver or by Bluetooth.
+        timer: TimerArg,
+        /// As for `sleep-after`.
+        #[arg(value_parser = seconds)]
+        time: u16,
+    },
+    /// Whether W, A, S, D and the arrow keys have changed places.
+    ArrowSwap {
+        /// On or off.
+        state: Switch,
+    },
+    /// How long a key must be quiet before it counts again, in milliseconds.
+    Debounce {
+        /// Milliseconds.
+        ms: u8,
+    },
+    /// How the wheel turns.
+    Wheel {
+        /// In steps or freely.
+        mode: WheelArg,
+    },
+    /// Whether a fast turn of the wheel scrolls further.
+    WheelAcceleration {
+        /// On or off.
+        state: Switch,
+    },
+    /// Whether a fast turn of the wheel frees it.
+    SmartReel {
+        /// On or off.
+        state: Switch,
+    },
+    /// The profile on the device that is used.
+    Profile {
+        /// Its number, from 1.
+        number: u8,
+    },
+    /// What a light does.
+    Light {
+        /// The effect.
+        effect: EffectArg,
+        /// The colour, as rrggbb: ff8000. Without it, the one the light has now.
+        #[arg(long, visible_alias = "color", value_parser = colour)]
+        colour: Option<Colour>,
+        /// How fast, from 0 to the highest `status` shows.
+        #[arg(long)]
+        speed: Option<u8>,
+        /// Which light; needed when the device has more than one.
+        #[arg(long)]
+        zone: Option<ZoneArg>,
+    },
+    /// How bright a light is.
+    Brightness {
+        /// Percent.
+        percent: u8,
+        /// Which light; needed when the device has more than one.
+        #[arg(long)]
+        zone: Option<ZoneArg>,
+    },
+}
+
+/// On or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Switch {
+    /// On.
+    On,
+    /// Off.
+    Off,
+}
+
+/// A sleep timer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum TimerArg {
+    /// The lights go off, by its receiver.
+    LightsReceiver,
+    /// The lights go off, by Bluetooth.
+    LightsBluetooth,
+    /// It sleeps, by its receiver.
+    DeepReceiver,
+    /// It sleeps, by Bluetooth.
+    DeepBluetooth,
+}
+
+impl TimerArg {
+    const fn timer(self) -> SleepTimer {
+        match self {
+            Self::LightsReceiver => SleepTimer::LightsReceiver,
+            Self::LightsBluetooth => SleepTimer::LightsBluetooth,
+            Self::DeepReceiver => SleepTimer::DeepReceiver,
+            Self::DeepBluetooth => SleepTimer::DeepBluetooth,
+        }
+    }
+}
+
+/// How the wheel turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum WheelArg {
+    /// In steps.
+    Steps,
+    /// Freely.
+    Free,
+}
+
+/// What a light does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum EffectArg {
+    /// The light is off.
+    Off,
+    /// One colour.
+    Static,
+    /// One colour, brighter and darker.
+    Breathing,
+    /// Through all colours.
+    Spectrum,
+    /// Colours that move over it.
+    Wave,
+    /// A key or button lights up when pressed.
+    Reactive,
+}
+
+impl EffectArg {
+    const fn effect(self) -> LightEffect {
+        match self {
+            Self::Off => LightEffect::Off,
+            Self::Static => LightEffect::Static,
+            Self::Breathing => LightEffect::Breathing,
+            Self::Spectrum => LightEffect::Spectrum,
+            Self::Wave => LightEffect::Wave,
+            Self::Reactive => LightEffect::Reactive,
+        }
+    }
+}
+
+/// A part of the device with its own light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ZoneArg {
+    /// All of it.
+    Whole,
+    /// The logo.
+    Logo,
+    /// The scroll wheel.
+    Wheel,
+    /// The strip below or around it.
+    Strip,
+    /// The keys.
+    Keys,
+    /// The sides of a keyboard.
+    Sides,
+}
+
+impl ZoneArg {
+    const fn zone(self) -> LightZone {
+        match self {
+            Self::Whole => LightZone::Whole,
+            Self::Logo => LightZone::Logo,
+            Self::Wheel => LightZone::Wheel,
+            Self::Strip => LightZone::Strip,
+            Self::Keys => LightZone::Keys,
+            Self::Sides => LightZone::Sides,
+        }
+    }
+}
+
+fn dpi(text: &str) -> Result<Dpi, String> {
+    let (x, y) = text.split_once('x').unwrap_or((text, text));
+    match (x.trim().parse(), y.trim().parse()) {
+        (Ok(x), Ok(y)) => Ok(Dpi { x, y }),
+        (Ok(_) | Err(_), _) => Err("give a number such as 1600, or 1600x800".to_owned()),
+    }
+}
+
+fn seconds(text: &str) -> Result<u16, String> {
+    let time = match text.strip_suffix('m') {
+        _ if text == "never" => Some(0),
+        // 0 is never, which has its own word.
+        Some(minutes) => minutes.parse().ok().and_then(|m: u16| m.checked_mul(60)),
+        None => text.parse().ok(),
+    };
+    time.filter(|t| *t != 0 || text == "never")
+        .ok_or_else(|| "give \"never\", seconds, or minutes such as 5m".to_owned())
+}
+
+fn colour(text: &str) -> Result<Colour, String> {
+    let hex = text.strip_prefix('#').unwrap_or(text);
+    let digits = hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    let number = u32::from_str_radix(hex, 16).ok().filter(|_| digits);
+    let [_, r, g, b] = number
+        .ok_or_else(|| "give six hex digits, such as ff8000".to_owned())?
+        .to_be_bytes();
+    Ok(Colour { r, g, b })
+}
+
+/// What people count from 1, as the device counts it.
+fn index(number: u8, what: &str) -> Result<u8, String> {
+    number
+        .checked_sub(1)
+        .ok_or_else(|| format!("The first {what} is 1."))
+}
+
+/// The light to change: the one named, or the only one the device has.
+fn zone(
+    asked: Option<ZoneArg>,
+    has: &InputSettings,
+    field: fn(LightZone) -> InputField,
+) -> Result<LightZone, String> {
+    if let Some(zone) = asked {
+        return Ok(zone.zone());
+    }
+    let mut zones = has.offers.iter().filter_map(|o| match o.field {
+        InputField::Light(zone) | InputField::Brightness(zone) if o.field == field(zone) => {
+            Some(zone)
+        }
+        InputField::Light(_)
+        | InputField::Brightness(_)
+        | InputField::Dpi
+        | InputField::DpiStages
+        | InputField::PollingRate
+        | InputField::SleepAfter
+        | InputField::Sleep(_)
+        | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
+        | InputField::Debounce
+        | InputField::Wheel
+        | InputField::WheelAcceleration
+        | InputField::SmartReel
+        | InputField::Profile => None,
+    });
+    let first = zones.next();
+    let others: Vec<&str> = zones.map(zone_word).collect();
+    match first {
+        Some(first) if !others.is_empty() => Err(format!(
+            "This device has more than one light. Give --zone {}, {}.",
+            zone_word(first),
+            others.join(", ")
+        )),
+        // Without any, the device's own answer says that it has none.
+        first => Ok(first.unwrap_or(LightZone::Whole)),
+    }
+}
+
+impl InputChange {
+    /// The setting to ask for, on a device that `has` these.
+    pub(crate) fn setting(&self, has: &InputSettings) -> Result<InputSetting, String> {
+        Ok(match self {
+            Self::Dpi { dpi } => InputSetting::Dpi(*dpi),
+            Self::DpiStages { stages, active } => InputSetting::DpiStages(DpiStages {
+                stages: stages.clone(),
+                active: active_stage(*active, stages.len(), has)?,
+            }),
+            Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
+            Self::SleepAfter { time } => InputSetting::SleepAfter(*time),
+            Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
+            Self::ArrowSwap { state } => InputSetting::ArrowSwap(*state == Switch::On),
+            Self::Debounce { ms } => InputSetting::Debounce(*ms),
+            Self::Wheel { mode } => InputSetting::Wheel(match mode {
+                WheelArg::Steps => WheelMode::Steps,
+                WheelArg::Free => WheelMode::Free,
+            }),
+            Self::WheelAcceleration { state } => {
+                InputSetting::WheelAcceleration(*state == Switch::On)
+            }
+            Self::SmartReel { state } => InputSetting::SmartReel(*state == Switch::On),
+            Self::Profile { number } => InputSetting::Profile(index(*number, "profile")?),
+            Self::Light {
+                effect,
+                colour,
+                speed,
+                zone: asked,
+            } => {
+                let zone = zone(*asked, has, InputField::Light)?;
+                let given = Light {
+                    effect: effect.effect(),
+                    colour: *colour,
+                    speed: *speed,
+                };
+                InputSetting::Light(zone, complete(given, zone, has)?)
+            }
+            Self::Brightness {
+                percent,
+                zone: asked,
+            } => InputSetting::Brightness(zone(*asked, has, InputField::Brightness)?, *percent),
+        })
+    }
+}
+
+fn active_stage(asked: Option<u8>, stages: usize, has: &InputSettings) -> Result<u8, String> {
+    let active = match (asked, current(has, InputField::DpiStages)) {
+        (Some(number), _) => Some(index(number, "stage")?),
+        (None, Some(InputSetting::DpiStages(now))) => Some(now.active),
+        (None, _) => None,
+    };
+    active
+        .filter(|a| usize::from(*a) < stages)
+        .ok_or_else(|| format!("Say which stage to use now: --active 1 to {stages}."))
+}
+
+/// `given` with what was left out taken from the light as it is now, where that still means the same.
+fn complete(given: Light, zone: LightZone, has: &InputSettings) -> Result<Light, String> {
+    let field = InputField::Light(zone);
+    let now = current(has, field).and_then(light_of);
+    let same = now.filter(|n| n.effect == given.effect);
+    let one_colour = given.effect == LightEffect::Static;
+    // Both are one colour, so it stays when only the effect changes.
+    let keeps = one_colour || given.effect == LightEffect::Breathing;
+    let from = if keeps { now } else { same };
+    let light = Light {
+        effect: given.effect,
+        colour: given.colour.or(from.and_then(|n| n.colour)),
+        speed: given.speed.or(same.and_then(|n| n.speed)),
+    };
+    let offered = has.offers.iter().any(|o| o.field == field);
+    if one_colour && offered && light.colour.is_none() {
+        return Err(format!(
+            "Give the colour of the {}: --colour ff8000.",
+            field_word(field)
+        ));
+    }
+    Ok(light)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use dc_api::input_devices::{Limits, Offer, effect_word, timer_word, wheel_word};
+    use dc_core::{Freshness, Reading, Timestamp, WriteState};
+
+    use super::*;
+
+    #[test]
+    fn values_are_read_as_written() {
+        assert_eq!(dpi("1600"), Ok(Dpi { x: 1600, y: 1600 }));
+        assert_eq!(dpi("1600x800"), Ok(Dpi { x: 1600, y: 800 }));
+        assert_eq!(seconds("never"), Ok(0));
+        assert_eq!(seconds("5m"), Ok(300));
+        assert_eq!(seconds("90"), Ok(90));
+        let (r, g, b) = (0xFF, 0x80, 0);
+        assert_eq!(colour("#ff8000"), Ok(Colour { r, g, b }));
+        for wrong in ["", "x", "1600x", "-1", "70000", "1x2x3"] {
+            assert!(dpi(wrong).is_err(), "{wrong}");
+        }
+        for wrong in ["", "0", "0m", "m", "2000m", "-5"] {
+            assert!(seconds(wrong).is_err(), "{wrong}");
+        }
+        for wrong in ["", "ff80", "+f8000", "ff80000", "gggggg"] {
+            assert!(colour(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    // What `status` and the JSON say can be given back.
+    #[test]
+    fn the_words_are_the_ones_that_are_shown() {
+        let word = |v: Option<clap::builder::PossibleValue>| v.unwrap().get_name().to_owned();
+        for e in EffectArg::value_variants() {
+            assert_eq!(word(e.to_possible_value()), effect_word(e.effect()));
+        }
+        for t in TimerArg::value_variants() {
+            assert_eq!(word(t.to_possible_value()), timer_word(t.timer()));
+        }
+        for z in ZoneArg::value_variants() {
+            assert_eq!(word(z.to_possible_value()), zone_word(z.zone()));
+        }
+        assert_eq!(
+            word(WheelArg::Free.to_possible_value()),
+            wheel_word(WheelMode::Free)
+        );
+    }
+
+    fn lights(zones: &[(LightZone, Light)]) -> InputSettings {
+        let offer = |zone| Offer {
+            field: InputField::Light(zone),
+            limits: Limits::Fixed,
+            read_only: None,
+        };
+        let value = |(zone, light): &(LightZone, Light)| {
+            let reading = Reading::Value {
+                value: WriteState::Confirmed(InputSetting::Light(*zone, *light)),
+                freshness: Freshness::Snapshot {
+                    read_at: Timestamp::from_millis(0),
+                },
+            };
+            (InputField::Light(*zone), reading)
+        };
+        InputSettings {
+            offers: zones.iter().map(|z| offer(z.0)).collect(),
+            values: zones.iter().map(value).collect::<BTreeMap<_, _>>(),
+        }
+    }
+
+    #[test]
+    fn what_a_light_was_not_told_comes_from_the_light_or_is_asked_for() {
+        let red = Some(Colour { r: 255, g: 0, b: 0 });
+        let light = |effect, colour, speed| Light {
+            effect,
+            colour,
+            speed,
+        };
+        let change = |effect, speed, zone| InputChange::Light {
+            effect,
+            colour: None,
+            speed,
+            zone,
+        };
+        let breathing = light(LightEffect::Breathing, red, Some(1));
+        let logo = lights(&[(LightZone::Logo, breathing)]);
+        assert_eq!(
+            change(EffectArg::Static, None, None).setting(&logo),
+            Ok(InputSetting::Light(
+                LightZone::Logo,
+                light(LightEffect::Static, red, None)
+            ))
+        );
+        assert_eq!(
+            change(EffectArg::Breathing, Some(2), None).setting(&logo),
+            Ok(InputSetting::Light(
+                LightZone::Logo,
+                light(LightEffect::Breathing, red, Some(2))
+            ))
+        );
+        let off = light(LightEffect::Off, None, None);
+        let two = lights(&[(LightZone::Logo, off), (LightZone::Wheel, off)]);
+        let error = change(EffectArg::Off, None, None).setting(&two);
+        assert!(error.unwrap_err().contains("--zone logo, wheel"));
+        let error = change(EffectArg::Static, None, Some(ZoneArg::Wheel)).setting(&two);
+        assert!(error.unwrap_err().contains("--colour"));
+    }
+
+    #[test]
+    fn the_stage_in_use_must_be_one_of_them() {
+        let none = InputSettings {
+            offers: Vec::new(),
+            values: BTreeMap::new(),
+        };
+        assert_eq!(active_stage(Some(2), 2, &none), Ok(1));
+        for asked in [None, Some(0), Some(3)] {
+            assert!(active_stage(asked, 2, &none).is_err());
+        }
+    }
+}

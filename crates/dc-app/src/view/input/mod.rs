@@ -134,6 +134,7 @@ impl Shown {
             by_cable: false,
             only_ours: false,
             battery_from_system: own.is_some(),
+            keys: None,
             // It offers nothing.
             settings: Some(InputSettings {
                 offers: Vec::new(),

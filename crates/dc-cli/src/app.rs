@@ -284,10 +284,11 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Watch { .. }
         | Command::Batteries { .. }
         | Command::Shortcut { .. } => true,
-        // The app does not run the headsets with a dongle.
+        // The app does not run the headsets with a dongle, and does not answer for the mice and keyboards.
         Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Headset { .. }
+        | Command::Input { .. }
         | Command::Soundfix { .. }
         | Command::Record { .. }
         | Command::Waybar { .. }
