@@ -454,7 +454,8 @@ youmikk/X-Battery 7eec9f8e, `src/backends/readonly_table.rs`; **O** inarisound/O
 `docs/PROTOCOL.md`; **K** alkaiyali/keydous-nj81-linux 9853de72, `keydous/protocol.py`, `README.md`; **Y**
 STACKSKB/byakko b5dfb924, `docs/settings-protocol.md`; **G** GKihlstadius/hallboard e44694eb, `hallboard/`; **V**
 PlayerintheBUG/monsgeek-m1v5-recovery 53ee67e5, `docs/08-usb-protocol.md`; **R** Lightning-13/monsgeek-rgb
-b3f76925, `docs/protocol.md`. All of them worked from the maker's own software; "real" below means that the source
+b3f76925, `docs/protocol.md`; **D** PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux 1f28144e, `ui/PROTOCOLLO.md`,
+`WEBDRIVER-PLAN.md`, commit 473586e. All of them worked from the maker's own software; "real" below means that the source
 also tried it on a keyboard.
 
 Interface 2, usage FFFF:0002, 64-byte feature report without number (F, M, W). Byte 7 of a request is FF minus
@@ -469,6 +470,7 @@ the sum of bytes 0 to 6 (F, M).
 | 3151:402D | RongYuan mouse | T, W | T, W (Attack Shark R3, AJ179 Pro) |
 | 3151:5038 | MonsGeek keyboard | T, W, M | W |
 | 3151:502B | RongYuan keyboard | T, W, M, O | O (MonsGeek FUN60 Ultra) |
+| 3151:5006 | RongYuan keyboard | T, W, M | akko-air01-linux (Akko Air01, 3013) |
 | 3151:5007 | RongYuan mouse | T, W | W (AJAZZ AJ159 APEX on its dock) |
 
 W and T took their lists from the makers' web drivers, so they are one origin for an id they alone give.
@@ -484,6 +486,8 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 | 3151:4010 | K, `README.md` line 132: Keydous NJ81 |
 | 3151:4015 | F: Akko 5075B Plus, model 1042 |
 | 3151:4018 | F: Kwumsy K3, model 1074 |
+| 3151:4035 | hallforge, `docs/hardware-compatibility.md`: Akko MOD007B ISO HE, model 1778 |
+| 3151:5002 | akko-air01-linux, `docs/PROTOCOL.md`: Akko Air01, model 3013 |
 | 3151:5029 | F: Akko MOD68, model 3163 |
 | 3151:502D | F: MonsGeek FUN60 PRO UK, model 2505 |
 | 3151:502F | R, lines 15 to 21: MonsGeek FUN60 Pro; F: model 4258 |
@@ -494,8 +498,9 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 
 **38EE:0040.** Both lists give it to MonsGeek M1 V5 TMR (4212) and M1 V5 TMR ISO (4211), FUN60 PRO ISO (4372), Akko 5098 V5
 HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
-The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). Nobody we know of changed a setting on a keyboard with this id,
-so everything on it is read only.
+The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). It is an RY5088 board (chip AT32F405) of the new set. The owner of
+a 4211 with firmware 5.01 wrote a driver for it and tried it there (D), so 4211 and 4212 can be changed; see "Settings". The others
+with this id are read only.
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 
@@ -526,7 +531,9 @@ For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` i
 | 92 | not sent | sleep timers, from byte 1 | Y (real), F (real) |
 | 04, a change | profile | not sent | O (real), F (real) |
 | 05, a change | not sent | profile | F (real), K (real) |
+| 06, a change | debounce | not sent | D (real), O (real) |
 | 07, a change | main light | the same | F (real), K (real) |
+| 09, a change | options | not sent: it overwrites the keys there | D (real), M (real) |
 | 11, a change | sleep timers | not sent | O (real), M |
 
 The status reply, without the report number: answer waiting, keyboard %, mouse %, keyboard offline, mouse
@@ -557,12 +564,12 @@ same moment can lose its answer.
 **Which command set.** One byte means different things in the two sets: 01 and 02 reset one of them, 11 is sleep in one and
 debounce in the other. A model is asked its settings only when its set is certain:
 
-- 126 models of the new set and 33 of the old: F names the set, and the chip in the maker's board name in M says the same
+- 127 models of the new set and 34 of the old: F names the set, and the chip in the maker's board name in M says the same
   (`rongyuan/boards.rs`).
-- 48 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
+- 49 more, of many makers: their owners had them read, and the answers show the set (`rongyuan/seen.rs`; F, and E for 3417:
   ravileal/epomaker-linux 792cf516, `docs/HARDWARE-LOG.md`).
 
-49 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
+47 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
 The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
 
 **What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
@@ -570,6 +577,12 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 | Model | Profile | Main light | Brightness | Sleep timers | Source |
 |---|---|---|---|---|---|
 | 2307 MonsGeek FUN60 Ultra | 4 | five effects, speed, colour | yes | yes | O |
+| 4211, 4212 MonsGeek M1 V5 TMR (38EE:0040) | 4 | five effects, speed; no colour | yes | yes | D, O; see below |
+| 3123 Attack Shark R85HE | 4 | five effects, speed, colour | yes | - | TarikTopalovic/attackshark-r85he-linux 0a57d208, `README.md` |
+| 3013 Akko Air01 | 4 | static, breathing, wave, colour | - | - | GhadiSaab/akko-air01-linux e70559dc, `docs/PROTOCOL.md` |
+| 983 MonsGeek M1W | 4 | - | - | - | kaskabayev/monsgeek-m1w-switch 5921bc42, `README.md` |
+| 1778 Akko MOD007B ISO HE | - | - | yes | - | Diddlik/hallforge 96198ba4, `docs/` |
+| 1168 Attack Shark K86 | - | static, breathing, wave, colour | yes | - | mehmetnadir/keyboard-studio 0c940d7f, `.claude/docs/feature-parity.md` |
 | 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
 | 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
 | 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
@@ -579,14 +592,24 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 A dash is read only. F without a line is `devices.extra.json`, `_evidence` of that id. F changed the X86 through its receiver; we
 do it by cable only. Every other model is read only. 1478 VGN A75 is left out because its light did not come back.
 
-- **Profiles.** No command says how many there are, and the sources differ for the same model (4211 and 4212: F two, M four).
+Debounce (0 to 10) can be changed on 2307, 4211 and 4212, the swap of W A S D and the arrows on 2949 (M), 4211 and 4212.
+
+**4211 and 4212.** D switched profiles and light effects on a real 4211, and changed debounce and options and read them back.
+It did not try the sleep timers: it read in the firmware of the 4211 what the command does, and O changed them on a 2307, which has the
+same module in the maker's app (F, `led-flags.vendor.json`). 4212 is the same entry as 4211 in F and M but for the key layout and one
+letter of the board name; nobody we know of changed one. No colour can be chosen: D says 7 is one fixed colour, F says 8.
+
+- **1308 MonsGeek M5W** gets no settings: its owner reports that a question to its receiver upsets the keyboard while both are
+  plugged in (TheReaperJay/monsgeek-linux-firmware-driver b75d3406, `.planning/PROJECT.md` line 39).
+- **Profiles.** No command says how many there are. For 4211 F lists two; D read four from the keyboard and from its memory.
 - **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
   someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86 alone. A light that was switched off with a key can still report its effect.
 - **Sleep, old set.** It is set with 12, which overwrites stored pictures on the new set. 12 stays refused for all.
-- **Debounce.** The sources differ on the range (1 to 10, or 0 to 50). Read only.
+- **Debounce.** M takes up to 50; D, F and G end at 10, and so do we.
 - **Report rate.** The FUN60 Ultra stores it and does not use it (O), so it is not shown for it and its sisters. Elsewhere it is
   shown as the stored rate. The old set has no agreed command.
-- **Options.** Only the swap of W A S D and the arrows is shown. On the old set the sources differ on byte 1. Read only.
+- **Options.** Only the swap of W A S D and the arrows is shown. The rest goes back as it was read, and nothing is written when a
+  byte holds something no source knows. On the old set the sources differ on byte 1.
 - **Memory wear.** One change writes once, is never repeated by itself, and is left out when the value is there already.
   0.5 seconds before and 1.5 seconds after it nothing is sent.
 - **Busy.** A keyboard that is saving sends the question back (O, line 18), which looks like 0. It counts only when it came twice

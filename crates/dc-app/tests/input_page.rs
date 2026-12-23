@@ -803,7 +803,12 @@ fn a_device_that_was_never_read_names_no_setting() {
     for (state, title) in [
         (
             InputState::NoAccess,
-            "Linux does not let Device Center open this mouse.",
+            // Elsewhere these are the service's own words.
+            if cfg!(target_os = "linux") {
+                "Linux does not let Device Center open this mouse."
+            } else {
+                NO_ACCESS.split_inclusive('.').next().unwrap()
+            },
         ),
         (InputState::NoAnswer, "The mouse does not answer."),
         (
