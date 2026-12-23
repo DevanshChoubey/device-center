@@ -156,6 +156,15 @@ pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
     models().find(|m| (m.vendor, m.product) == (vendor, product))
 }
 
+/// Why the battery of `model` cannot be read this way; `None` when it can.
+#[must_use]
+pub fn no_battery(model: &Model) -> Option<&'static str> {
+    match (model.family, model.plug) {
+        (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
+        (Family::RongYuan, Plug::Receiver) | (Family::Razer, _) => None,
+    }
+}
+
 /// Starts asking `model` for its battery.
 #[must_use]
 pub fn ask(model: &'static Model) -> Box<dyn Conversation> {

@@ -1,0 +1,640 @@
+//! The settings of a keyboard: reading them by its cable or its receiver, and changing a few by its cable.
+//!
+//! The order is always the same. The keyboard says which model it is (`8F`). Only a model whose command set is
+//! certain is asked more. It then has to answer one command as only a keyboard of that set does, before anything
+//! else is believed or sent.
+//!
+//! A change sends one report that writes the keyboard's memory, never a second, and none when the value is
+//! already there. It is quiet before and after it: fast writes can stall a keyboard until it is plugged in again
+//! (`OpenRGB` a4d6ce27, `RoyuanKeyboardController.cpp` lines 18 to 24).
+//!
+//! A keyboard that is saving sends the question back instead of an answer (`OpenFun60` 2da31a06, `docs/PROTOCOL.md`
+//! line 18). That looks like a value of 0. So it counts as one only when the same came twice, and the keyboard
+//! gave its model id right after each.
+
+use std::time::Duration;
+
+use dc_core::ReadError;
+use dc_core::input::{InputField, InputSetting, LightZone, Limits, Offer};
+
+use super::boards::{Board, Commands, board};
+use super::parse::{self, SPEEDS, TIMERS};
+use super::wire::{self, FETCH, INFO, KEYBOARD, SELECT, STATUS, packet};
+use super::{NEXT, POLL, POLLS, model_id, status};
+use crate::input::guard::Frame;
+use crate::input::settings::{Dialog, Settings};
+use crate::input::{Exchange, Family, Kind, Model, Plug};
+
+/// How often a question is asked before it is given up.
+const TRIES: u8 = 4;
+/// How often a question must come back unchanged to be an answer.
+const SAME: u8 = 2;
+/// The pause before a change.
+const BEFORE: Duration = Duration::from_millis(500);
+/// The pause after it.
+const AFTER: Duration = Duration::from_millis(1500);
+
+const NOT_TRIED: &str = "Nobody has shown yet that this can be changed safely on this model";
+const BY_CABLE: &str = "Connect the keyboard by its cable to change this";
+const DEBOUNCE: &str = "Which values are safe is not known";
+const RATE: &str = "This is the rate stored in the keyboard. Some keyboards do not use it";
+const OPTIONS: &str = "It is stored together with settings that are not fully known";
+
+/// Lights-off times real keyboards of the newer set held (sharkfin 5402ec28, `devices.extra.json`: 3163, 3288 and
+/// 3488).
+const LIGHTS_AFTER: [u16; 3] = [120, 180, 600];
+/// The same for deep sleep (3163, 3488, 3599 and 4258).
+const DEEP_AFTER: [u16; 4] = [600, 1200, 1680, 1800];
+
+/// Starts reading every setting.
+pub(crate) fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
+    talk(model, slot, Goal::Read)
+}
+
+/// Starts one change. The keyboard says again which model it is, so `setting` is checked against that one.
+pub(crate) fn change(
+    model: &'static Model,
+    slot: u8,
+    setting: &InputSetting,
+) -> Option<Box<dyn Dialog>> {
+    talk(model, slot, Goal::Change(setting.clone()))
+}
+
+fn talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Box<dyn Dialog>> {
+    // The second place of a receiver is its mouse.
+    if slot != 0 || model.family != Family::RongYuan || model.kind != Kind::Keyboard {
+        return None;
+    }
+    Some(Box::new(Talk {
+        line: Line::new(model),
+        goal,
+        stage: Stage::Identify,
+        board: None,
+        tries: 0,
+        same: 0,
+        checking: false,
+        values: Vec::new(),
+    }))
+}
+
+/// The settings `board` has, by this way of connecting it.
+fn offers(board: Board, plug: Plug) -> Vec<Offer> {
+    let can = |tried: bool| match (tried, plug) {
+        (false, _) => Some(NOT_TRIED.to_owned()),
+        (true, Plug::Receiver) => Some(BY_CABLE.to_owned()),
+        (true, Plug::Cable) => None,
+    };
+    let shown = |field, limits, why: &str| Offer {
+        field,
+        limits,
+        read_only: Some(why.to_owned()),
+    };
+    let tried = board.tried;
+    let effects = tried.lights.map_or_else(Vec::new, |l| l.effects.to_vec());
+    let lit = !effects.is_empty();
+    let mut offers = vec![
+        Offer {
+            field: InputField::Light(LightZone::Keys),
+            limits: Limits::Light {
+                speeds: if lit { SPEEDS } else { 0 },
+                effects,
+            },
+            read_only: can(lit),
+        },
+        Offer {
+            field: InputField::Brightness(LightZone::Keys),
+            limits: Limits::Range {
+                min: 0,
+                max: 100,
+                step: 25,
+            },
+            read_only: can(lit),
+        },
+        Offer {
+            field: InputField::Profile,
+            limits: Limits::Choices((0..u16::from(tried.profiles)).collect()),
+            read_only: can(tried.profiles > 0),
+        },
+    ];
+    if board.wireless {
+        offers.extend(TIMERS.iter().enumerate().map(|(at, timer)| Offer {
+            field: InputField::Sleep(*timer),
+            limits: Limits::Choices(if at < 2 {
+                LIGHTS_AFTER.to_vec()
+            } else {
+                DEEP_AFTER.to_vec()
+            }),
+            read_only: can(tried.sleep),
+        }));
+    }
+    let none = || Limits::Choices(Vec::new());
+    offers.push(shown(InputField::Debounce, none(), DEBOUNCE));
+    if board.commands == Commands::New {
+        offers.push(shown(InputField::ArrowSwap, Limits::Fixed, OPTIONS));
+        if board.rate {
+            offers.push(shown(InputField::PollingRate, none(), RATE));
+        }
+    }
+    offers
+}
+
+/// The command that reads `field`.
+fn getter(commands: Commands, field: InputField) -> Option<u8> {
+    let new = commands == Commands::New;
+    match field {
+        InputField::Light(LightZone::Keys) | InputField::Brightness(LightZone::Keys) => {
+            Some(wire::GET_LIGHT)
+        }
+        InputField::Profile if new => Some(wire::GET_PROFILE),
+        InputField::Profile => Some(wire::GET_PROFILE_OLD),
+        InputField::Sleep(_) if new => Some(wire::GET_SLEEP),
+        InputField::Sleep(_) => Some(wire::GET_SLEEP_OLD),
+        InputField::Debounce if new => Some(wire::GET_DEBOUNCE),
+        InputField::Debounce => Some(wire::GET_SLEEP),
+        InputField::ArrowSwap => new.then_some(wire::GET_OPTIONS),
+        InputField::PollingRate => new.then_some(wire::GET_RATE),
+        InputField::Light(_)
+        | InputField::Brightness(_)
+        | InputField::Dpi
+        | InputField::DpiStages
+        | InputField::SleepAfter
+        | InputField::Wheel
+        | InputField::WheelAcceleration
+        | InputField::SmartReel => None,
+    }
+}
+
+/// The command only a keyboard of this set answers in the way we check ([`proves`]).
+fn proof(commands: Commands) -> u8 {
+    match commands {
+        Commands::New => wire::GET_OPTIONS,
+        Commands::Old => wire::GET_SLEEP_OLD,
+    }
+}
+
+/// Whether `report`, an answer that starts with [`proof`], is one of this set. On an older board `89` reads keys, and
+/// its answer does not start with 89 at all. A newer board answers `92` with nothing behind it (sharkfin 5402ec28,
+/// `devices.extra.json`, 3163 and others).
+fn proves(commands: Commands, report: &[u8]) -> bool {
+    match commands {
+        Commands::New => true,
+        Commands::Old => wire::timers(report, 1).is_some_and(|t| t != [0; 4]),
+    }
+}
+
+/// Whether the question sent back can be the answer: everything it holds is then 0. Not when a value lies on the
+/// byte that carries the check.
+fn can_be_zero(commands: Commands, command: u8) -> bool {
+    match (commands, command) {
+        (_, wire::GET_LIGHT | INFO) | (Commands::Old, wire::GET_SLEEP_OLD) => false,
+        (Commands::New | Commands::Old, _) => true,
+    }
+}
+
+/// The report that makes `setting` so; `now` is the answer of its getter. `Ok(None)` when it is so already.
+fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
+    let light = || wire::raw_light(now).ok_or(());
+    let (old, new) = match setting {
+        InputSetting::Profile(p) if *p < board.tried.profiles => {
+            return if now.get(1) == Some(p) {
+                Ok(None)
+            } else {
+                wire::set_profile(*p).map(Some).ok_or(())
+            };
+        }
+        InputSetting::Sleep(timer, seconds) if board.tried.sleep => {
+            let old = wire::timers(now, 8).ok_or(())?;
+            let mut new = old;
+            for (value, name) in new.iter_mut().zip(TIMERS) {
+                if name == *timer {
+                    *value = *seconds;
+                }
+            }
+            return if new == old {
+                Ok(None)
+            } else {
+                wire::set_sleep(new).map(Some).ok_or(())
+            };
+        }
+        InputSetting::Light(LightZone::Keys, wanted) => {
+            let old = light()?;
+            (old, parse::with_light(board, old, *wanted).ok_or(())?)
+        }
+        InputSetting::Brightness(LightZone::Keys, percent) if board.tried.lights.is_some() => {
+            let old = light()?;
+            (old, parse::with_brightness(old, *percent).ok_or(())?)
+        }
+        InputSetting::Light(..)
+        | InputSetting::Brightness(..)
+        | InputSetting::Profile(_)
+        | InputSetting::Sleep(..)
+        | InputSetting::SleepAfter(_)
+        | InputSetting::Debounce(_)
+        | InputSetting::PollingRate(_)
+        | InputSetting::ArrowSwap(_)
+        | InputSetting::Dpi(_)
+        | InputSetting::DpiStages(_)
+        | InputSetting::Wheel(_)
+        | InputSetting::WheelAcceleration(_)
+        | InputSetting::SmartReel(_) => return Err(()),
+    };
+    if new == old {
+        Ok(None)
+    } else {
+        wire::set_light(new).map(Some).ok_or(())
+    }
+}
+
+/// Brings one question to the keyboard and its answer back.
+#[derive(Debug)]
+struct Line {
+    model: &'static Model,
+    step: LineStep,
+    polls: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineStep {
+    /// Asking the keyboard on its cable.
+    Cable,
+    /// Waiting until the receiver takes a command.
+    Ready,
+    /// Picking the keyboard.
+    Select,
+    /// Sending the question.
+    Ask,
+    /// Waiting for the answer.
+    Wait,
+    /// Fetching it.
+    Fetch,
+}
+
+/// What came of a question.
+enum Heard {
+    /// Nothing yet.
+    Nothing,
+    /// This.
+    Answer(Vec<u8>),
+    /// The receiver does not reach the keyboard.
+    Away,
+}
+
+impl Line {
+    fn new(model: &'static Model) -> Self {
+        let mut line = Self {
+            model,
+            step: LineStep::Cable,
+            polls: 0,
+        };
+        line.restart();
+        line
+    }
+
+    fn restart(&mut self) {
+        self.go_to(match self.model.plug {
+            Plug::Cable => LineStep::Cable,
+            Plug::Receiver => LineStep::Ready,
+        });
+    }
+
+    fn go_to(&mut self, step: LineStep) {
+        self.step = step;
+        self.polls = 0;
+    }
+
+    /// The next report for the question `command`, the wait after it, and whether an answer is read.
+    fn next(&mut self, command: u8, again: bool) -> (Vec<u8>, Duration, bool) {
+        match self.step {
+            LineStep::Cable => {
+                let wait = if again { POLL } else { self.model.wait };
+                (packet(command, 0), wait, true)
+            }
+            LineStep::Ready | LineStep::Wait => {
+                self.polls = self.polls.saturating_add(1);
+                (packet(STATUS, 0), POLL, true)
+            }
+            LineStep::Select => {
+                self.go_to(LineStep::Ask);
+                (packet(SELECT, KEYBOARD), NEXT, false)
+            }
+            LineStep::Ask => {
+                self.go_to(LineStep::Wait);
+                (packet(command, 0), POLL, false)
+            }
+            LineStep::Fetch => (packet(FETCH, 0), NEXT, true),
+        }
+    }
+
+    fn hear(&mut self, report: &[u8]) -> Heard {
+        match self.step {
+            LineStep::Cable | LineStep::Fetch => {
+                self.restart();
+                Heard::Answer(report.to_vec())
+            }
+            LineStep::Ready | LineStep::Wait => {
+                let state = status(report);
+                if state.is_some_and(|s| !s.keyboard.is_some_and(|k| k.online)) {
+                    return Heard::Away;
+                }
+                let waiting = self.step == LineStep::Wait;
+                match state {
+                    Some(s) if waiting && s.waiting => self.go_to(LineStep::Fetch),
+                    Some(s) if !waiting && s.ready => self.go_to(LineStep::Select),
+                    Some(_) | None if self.polls >= POLLS => {
+                        self.restart();
+                        return Heard::Answer(Vec::new());
+                    }
+                    Some(_) | None => {}
+                }
+                Heard::Nothing
+            }
+            LineStep::Select | LineStep::Ask => Heard::Nothing,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Goal {
+    Read,
+    Change(InputSetting),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stage {
+    /// Asking for the model id.
+    Identify,
+    /// Having it prove its command set.
+    Prove,
+    /// Reading: the commands still to send, the next one last.
+    Read(Vec<u8>),
+    /// Reading what is there before a change.
+    Before(u8),
+    /// Resting before this report.
+    Rest(Vec<u8>),
+    /// Sending it.
+    Write(Vec<u8>),
+    /// Reading the setting again.
+    After(u8),
+    Done,
+}
+
+/// A conversation about the settings of one keyboard.
+#[derive(Debug)]
+struct Talk {
+    line: Line,
+    goal: Goal,
+    stage: Stage,
+    /// The keyboard, once it has proved its command set.
+    board: Option<Board>,
+    /// How often the question of this stage got no usable answer.
+    tries: u8,
+    /// How often it came back unchanged.
+    same: u8,
+    /// Whether the model id is asked in between, to see that it is not busy.
+    checking: bool,
+    values: Vec<parse::Read>,
+}
+
+impl Talk {
+    fn go_to(&mut self, stage: Stage) {
+        self.stage = stage;
+        self.tries = 0;
+        self.same = 0;
+        self.checking = false;
+        self.line.restart();
+    }
+
+    fn command(&self) -> Option<u8> {
+        if self.checking {
+            return Some(INFO);
+        }
+        match &self.stage {
+            Stage::Identify => Some(INFO),
+            Stage::Prove => self.board.map(|b| proof(b.commands)),
+            Stage::Read(left) => left.last().copied(),
+            Stage::Before(command) | Stage::After(command) => Some(*command),
+            Stage::Rest(_) | Stage::Write(_) | Stage::Done => None,
+        }
+    }
+
+    /// Nothing usable came. After a few times the question is given up.
+    fn again(&mut self) {
+        self.tries = self.tries.saturating_add(1);
+        self.same = 0;
+        self.checking = false;
+        if self.tries >= TRIES {
+            self.take(None);
+        }
+    }
+
+    fn weigh(&mut self, report: &[u8]) {
+        let (Some(command), true) = (self.command(), report.len() == super::REPORT) else {
+            return self.again();
+        };
+        if self.stage == Stage::Identify {
+            return match model_id(report) {
+                Some(id) => self.identified(id),
+                None => self.again(),
+            };
+        }
+        let Some(board) = self.board else {
+            return self.go_to(Stage::Done);
+        };
+        if self.checking {
+            if model_id(report) != Some(board.id) {
+                return self.again();
+            }
+            self.checking = false;
+            if self.same >= SAME
+                && let Some(asked) = self.command()
+            {
+                self.take(Some(&packet(asked, 0)));
+            }
+        } else if report.first() != Some(&command) {
+            // The answer of another command, or of another command set.
+            self.again();
+        } else if report == packet(command, 0) {
+            if can_be_zero(board.commands, command) {
+                self.same = self.same.saturating_add(1);
+                self.checking = true;
+            } else {
+                self.again();
+            }
+        } else {
+            self.take(Some(report));
+        }
+    }
+
+    fn identified(&mut self, id: u32) {
+        self.board = board(id);
+        self.go_to(if self.board.is_some() {
+            Stage::Prove
+        } else {
+            Stage::Done
+        });
+    }
+
+    /// The question of this stage has its answer, or none (`None`).
+    fn take(&mut self, report: Option<&[u8]>) {
+        let Some(board) = self.board else {
+            return self.go_to(Stage::Done);
+        };
+        match std::mem::replace(&mut self.stage, Stage::Done) {
+            Stage::Prove if !report.is_some_and(|r| proves(board.commands, r)) => {
+                self.board = None;
+                self.go_to(Stage::Done);
+            }
+            Stage::Prove => self.proved(board),
+            Stage::Read(mut left) => {
+                let command = left.pop();
+                if let (Some(report), Some(command)) = (report, command) {
+                    self.values.extend(parse::read(board, command, report));
+                }
+                self.go_to(if left.is_empty() {
+                    Stage::Done
+                } else {
+                    Stage::Read(left)
+                });
+            }
+            Stage::Before(command) => self.before(board, command, report),
+            Stage::After(command) => {
+                self.keep_changed(board, command, report);
+                self.go_to(Stage::Done);
+            }
+            Stage::Identify | Stage::Rest(_) | Stage::Write(_) | Stage::Done => {
+                self.go_to(Stage::Done);
+            }
+        }
+    }
+
+    fn proved(&mut self, board: Board) {
+        let offers = offers(board, self.line.model.plug);
+        let stage = match &self.goal {
+            Goal::Read => {
+                let mut left: Vec<u8> = Vec::new();
+                for command in offers
+                    .iter()
+                    .filter_map(|o| getter(board.commands, o.field))
+                {
+                    if !left.contains(&command) {
+                        left.push(command);
+                    }
+                }
+                left.reverse();
+                Stage::Read(left)
+            }
+            Goal::Change(setting) => {
+                let takes = offers.iter().any(|o| o.takes(setting));
+                match getter(board.commands, setting.field()).filter(|_| takes) {
+                    Some(command) => Stage::Before(command),
+                    None => Stage::Done,
+                }
+            }
+        };
+        self.go_to(stage);
+    }
+
+    fn before(&mut self, board: Board, command: u8, report: Option<&[u8]>) {
+        let Goal::Change(setting) = &self.goal else {
+            return self.go_to(Stage::Done);
+        };
+        let Some(now) = report else {
+            return self.go_to(Stage::Done);
+        };
+        if let Ok(Some(report)) = write(board, setting, now) {
+            self.go_to(Stage::Rest(report));
+        } else {
+            // It is so already; or it holds something this change must not be mixed with. Then nothing is
+            // written, and what it says it has now is told.
+            self.keep_changed(board, command, Some(now));
+            self.go_to(Stage::Done);
+        }
+    }
+
+    /// Keeps the value of the setting that is changed, and no other.
+    fn keep_changed(&mut self, board: Board, command: u8, report: Option<&[u8]>) {
+        if let (Goal::Change(setting), Some(report)) = (&self.goal, report) {
+            let field = setting.field();
+            let read = parse::read(board, command, report);
+            self.values
+                .extend(read.into_iter().filter(|v| v.0 == field));
+        }
+    }
+
+    /// The settings a value is due for.
+    fn due(&self, offers: &[Offer]) -> Vec<InputField> {
+        match &self.goal {
+            Goal::Read => offers.iter().map(|o| o.field).collect(),
+            Goal::Change(setting) => vec![setting.field()],
+        }
+    }
+}
+
+impl Dialog for Talk {
+    fn next(&mut self) -> Option<Exchange> {
+        let (report, wait, read) = match &self.stage {
+            Stage::Rest(report) => {
+                let report = report.clone();
+                self.go_to(Stage::Write(report));
+                return Some(Exchange {
+                    frame: None,
+                    wait: BEFORE,
+                    read: false,
+                });
+            }
+            Stage::Write(report) => {
+                let report = report.clone();
+                let command = match &self.goal {
+                    Goal::Change(setting) => {
+                        self.board.and_then(|b| getter(b.commands, setting.field()))
+                    }
+                    Goal::Read => None,
+                };
+                self.go_to(command.map_or(Stage::Done, Stage::After));
+                (report, AFTER, false)
+            }
+            Stage::Identify
+            | Stage::Prove
+            | Stage::Read(_)
+            | Stage::Before(_)
+            | Stage::After(_)
+            | Stage::Done => {
+                let command = self.command()?;
+                self.line.next(command, self.tries > 0)
+            }
+        };
+        let frame = Frame::new(Family::RongYuan, report).ok()?;
+        Some(Exchange {
+            frame: Some(frame),
+            wait,
+            read,
+        })
+    }
+
+    fn answer(&mut self, report: &[u8]) {
+        if self.command().is_none() {
+            return;
+        }
+        match self.line.hear(report) {
+            Heard::Nothing => {}
+            Heard::Answer(report) => self.weigh(&report),
+            Heard::Away => self.go_to(Stage::Done),
+        }
+    }
+
+    fn settings(&self) -> Settings {
+        let Some(board) = self.board.filter(|_| self.stage != Stage::Prove) else {
+            return Settings::default();
+        };
+        let offers = offers(board, self.line.model.plug);
+        let values = self
+            .due(&offers)
+            .into_iter()
+            .map(|field| {
+                let read = self.values.iter().find(|v| v.0 == field);
+                read.cloned().unwrap_or((field, Err(ReadError::NoReply)))
+            })
+            .collect();
+        Settings { offers, values }
+    }
+}
