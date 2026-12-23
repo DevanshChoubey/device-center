@@ -101,10 +101,13 @@ impl InputBus for HidrawInput {
             .write(true)
             .custom_flags(i32::try_from(flags.bits()).unwrap_or(0))
             .open(self.dev.join(&interface.node))
-            .map_err(|e| match e.kind() {
+            .map_err(|e| {
                 // It is plugged in, and this program cannot see its node: a sandbox, such as a Flatpak's.
-                io::ErrorKind::NotFound if same(self).is_ok() => HidError::PermissionDenied,
-                _ => failure(&e),
+                if e.kind() == io::ErrorKind::NotFound && same(self).is_ok() {
+                    HidError::PermissionDenied
+                } else {
+                    failure(&e)
+                }
             })?;
         // The number may have gone to another device since: what was opened must be the node that sysfs describes,
         // and that must still be the listed device. Nothing was sent yet.

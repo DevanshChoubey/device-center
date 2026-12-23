@@ -141,6 +141,6 @@ async fn no_control_channel_is_not_connected_once_bluetooth_is_off() {
     *scripted.listing_error.lock().unwrap() = Some(TransportError::AdapterOff);
     scripted.inject(TransportEvent::Adapter).await;
     h.at(60_000).await;
-    let link = h.devices()[0].link.clone();
+    let link = h.devices()[0].link;
     assert!(!matches!(link, LinkState::Connected { .. }), "{link:?}");
 }
