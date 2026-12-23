@@ -223,9 +223,13 @@ fn takes(offer: &Offer) -> Value {
             step,
             stages,
         } => json!({ "min": min, "max": max, "step": step, "stages": stages }),
-        Limits::Light { effects, speeds } => {
+        Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } => {
             let effects: Vec<Value> = effects.iter().map(|e| effect(*e)).collect();
-            json!({ "effects": effects, "speeds": speeds })
+            json!({ "effects": effects, "speeds": speeds, "colours": colours })
         }
     }
 }

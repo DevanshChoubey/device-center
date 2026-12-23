@@ -265,7 +265,7 @@ Each of the `settings` has:
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
-| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, and `speeds`, the highest speed (0: it cannot be chosen) |
+| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 
 ```json
 {

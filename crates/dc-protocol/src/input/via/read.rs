@@ -115,6 +115,7 @@ impl Read {
                 Limits::Light {
                     effects: Vec::new(),
                     speeds: u8::MAX,
+                    colours: true,
                 },
                 InputField::Light(zone),
                 light

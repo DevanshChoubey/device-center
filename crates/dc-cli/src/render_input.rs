@@ -225,13 +225,23 @@ pub(crate) fn allowed(offer: &Offer) -> String {
             };
             format!("{several}{min} to {max}{steps}")
         }
-        Limits::Light { effects, speeds } => {
+        Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } => {
             let effects: Vec<&str> = effects.iter().map(|e| effect_word(*e)).collect();
             let effects = effects.join(", ");
-            match speeds {
-                0 => effects,
-                speeds => format!("{effects}; speed 0 to {speeds}"),
-            }
+            let speeds = match speeds {
+                0 => String::new(),
+                speeds => format!("; speed 0 to {speeds}"),
+            };
+            let colours = if *colours {
+                ""
+            } else {
+                "; no choice of colour"
+            };
+            format!("{effects}{speeds}{colours}")
         }
     }
 }

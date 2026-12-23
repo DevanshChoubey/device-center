@@ -94,6 +94,7 @@ fn answer(values: &[Value]) -> String {
             Limits::Light {
                 effects: vec![LightEffect::Off, LightEffect::Static],
                 speeds: 0,
+                colours: true,
             },
         ),
     ];
