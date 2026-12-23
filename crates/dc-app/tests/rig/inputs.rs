@@ -203,6 +203,43 @@ pub fn mouse() -> InputSnapshot {
     s
 }
 
+/// The mouse with three profiles set up, using the one with this number, counted from 1.
+pub fn mouse_on(profile: u8) -> InputSnapshot {
+    let mut s = mouse();
+    let all = s.settings.as_mut().unwrap();
+    let offer = can(InputField::Profile, Limits::Choices(vec![0, 1, 2]));
+    all.offers.insert(0, offer);
+    let used = WriteState::Confirmed(InputSetting::Profile(profile - 1));
+    all.values.insert(InputField::Profile, read(used));
+    if profile == 1 {
+        return s;
+    }
+    let dpi = InputSetting::Dpi(Dpi { x: 1200, y: 1200 });
+    let s = with(s, InputField::Dpi, read(WriteState::Confirmed(dpi)));
+    let five = stages(&[800, 1200, 1600, 2400, 3200], 1);
+    with(s, InputField::DpiStages, read(WriteState::Confirmed(five)))
+}
+
+/// It uses profile 2, and nothing else is read since.
+pub fn mouse_on_unread_profile() -> InputSnapshot {
+    let mut s = mouse_on(2);
+    for (field, value) in &mut s.settings.as_mut().unwrap().values {
+        if *field != InputField::Profile {
+            *value = Reading::Error(ReadError::NotReadYet);
+        }
+    }
+    s
+}
+
+/// Its profile can only be read, for this reason.
+pub fn mouse_with_one_profile(why: &str) -> InputSnapshot {
+    let mut s = mouse_on(1);
+    let offers = &mut s.settings.as_mut().unwrap().offers;
+    offers[0].limits = Limits::Choices(vec![0]);
+    offers[0].read_only = Some(why.to_owned());
+    s
+}
+
 pub fn keyboard() -> InputSnapshot {
     use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
     let mut s = device(2, KEYBOARD, Kind::Keyboard, true);

@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
-    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
-    KeyWrite,
+    self, InputDevices, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice,
+    KeyRequest, KeyWrite,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
@@ -590,6 +590,18 @@ impl InputHub {
                     && let Some(open) = self.open.as_mut().filter(|o| o.id == id)
                 {
                     open.keys.asked = None;
+                }
+                // Another profile has other settings and keys, and one that was refused may be about old ones.
+                if let Change::Setting(setting) = &change
+                    && let Some(open) = self.open.as_mut().filter(|o| o.id == id)
+                {
+                    let profile = setting.field() == InputField::Profile;
+                    if profile || answer.is_err() {
+                        open.settings.asked = None;
+                    }
+                    if profile {
+                        open.keys.asked = None;
+                    }
                 }
                 self.ended.insert(id, (change, answer));
             }

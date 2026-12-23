@@ -313,6 +313,20 @@ impl InputSnapshot {
         }
     }
 
+    /// It uses the profile `now`. When that is another one, its other settings are not known before they are read: what
+    /// is here belongs to the one before.
+    pub(super) fn profile_is(&mut self, now: &InputSetting) {
+        let before = self.reading(InputField::Profile).and_then(|r| r.value());
+        if before.is_some_and(|b| b.shown() == now) {
+            return;
+        }
+        for (field, reading) in self.settings.iter_mut().flat_map(|s| &mut s.values) {
+            if *field != InputField::Profile {
+                *reading = Reading::Error(ReadError::NotReadYet);
+            }
+        }
+    }
+
     pub(super) fn reading(
         &mut self,
         field: InputField,
@@ -638,6 +652,11 @@ impl Desk<'_> {
             .and_then(|o| o.read_only.as_deref().map(reason));
         if let Some(offer) = offer {
             known.offer_is(slot, offer);
+        }
+        if field == InputField::Profile
+            && let (Some(now), Some(snapshot)) = (&value, known.snapshots.get_mut(&slot))
+        {
+            snapshot.profile_is(now);
         }
         self.settle(known, slot, setting, value.as_ref(), refused);
         if field == InputField::Profile || refused.is_some() {

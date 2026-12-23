@@ -1,7 +1,7 @@
 //! An open page follows what is changed on the device itself. The mouse is the made-up one of `tests_razer.rs`, whose
 //! buttons are pressed by the test.
 
-use dc_core::{Freshness, Timestamp};
+use dc_core::{Freshness, ReadError, Timestamp};
 
 use super::tests_razer::{Mood, Mouse};
 use super::*;
@@ -144,20 +144,17 @@ fn another_profile_chosen_on_the_mouse_shows_by_itself() {
     });
     let second = InputSetting::Profile(1);
     assert_eq!(r.value(InputField::Profile), Some(second));
-    // What was shown first is that nothing is current; never new values beside old ones as current.
+    // What was shown first is the profile alone: the values of the one before are not even shown as old (rule A2).
     let drawn = r.drawn.lock().unwrap();
-    let old = |s: &InputSnapshot| {
-        s.settings.as_ref().unwrap().values.values().all(|v| {
-            matches!(
-                v,
-                Reading::Value {
-                    freshness: Freshness::Stale { .. },
-                    ..
-                }
-            )
-        })
-    };
-    assert!(old(&drawn[0]), "{:?}", drawn[0].settings);
+    let first = &drawn[0].settings.as_ref().unwrap().values;
+    for (field, reading) in first {
+        if *field == InputField::Profile {
+            let used = reading.value().map(|v| v.shown().clone());
+            assert_eq!(used, Some(InputSetting::Profile(1)));
+        } else {
+            assert_eq!(*reading, Reading::Error(ReadError::NotReadYet), "{field:?}");
+        }
+    }
     for s in drawn.iter() {
         if let Reading::Value {
             value,
