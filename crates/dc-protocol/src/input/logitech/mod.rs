@@ -1,5 +1,5 @@
 //! Logitech mice and keyboards, by HID++ 2.0: their name, kind and battery here, their settings in
-//! [`dialog`].
+//! the `dialog` module.
 //!
 //! Layout, facts only (`docs/input-id-audit.md`): report 0x10 (7 bytes) or 0x11 (20 bytes), device index,
 //! feature index, function (high half) and software id (low half), parameters. A receiver passes a report on to
@@ -34,6 +34,13 @@ pub const VENDOR: u16 = 0x046D;
 
 /// How many reports that are not the answer are passed over.
 const READS: u8 = 12;
+
+/// Whether the Linux driver `logitech-djreceiver` has this receiver send what is typed on the very interface that
+/// would be opened: then it must not be. It does so for Unifying receivers only (`docs/input-id-audit.md`).
+#[must_use]
+pub fn sends_typed_input(product: u16) -> bool {
+    matches!(product, 0xC52B | 0xC532)
+}
 
 /// The reports a Logitech interface takes: number, and length without it.
 pub(super) const REPORTS: &[(u8, usize)] = &[(0x10, 6), (0x11, 19)];
@@ -124,9 +131,19 @@ pub struct Battery {
     reads: u8,
     found: Vec<Found>,
     unheard: Vec<u8>,
+    /// Only which devices are there is asked.
+    names_only: bool,
 }
 
 impl Battery {
+    /// Asks which devices are there and what they are called, and not their batteries.
+    pub(super) fn without_battery(model: &'static Model) -> Self {
+        Self {
+            names_only: true,
+            ..Self::new(model)
+        }
+    }
+
     pub(super) fn new(model: &'static Model) -> Self {
         let waiting = match model.plug {
             Plug::Receiver => SLOTS.collect(),
@@ -140,6 +157,7 @@ impl Battery {
             reads: 0,
             found: Vec::new(),
             unheard: Vec::new(),
+            names_only: false,
         };
         this.next_device();
         this
@@ -188,6 +206,11 @@ impl Battery {
     }
 
     fn go_to(&mut self, step: Step, index: u8) {
+        // What comes after the name is the battery.
+        if step == Step::FindLevel && self.names_only {
+            self.finish(Presence::On, None, None);
+            return;
+        }
         self.sent = false;
         self.reads = 0;
         if let Some(asked) = self.asked.as_mut() {

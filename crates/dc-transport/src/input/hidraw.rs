@@ -5,7 +5,6 @@
 //! for its feature reports, or for the input reports of a collection of the maker's own: what is typed or moved is
 //! never read.
 
-use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
@@ -13,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, Family, Frame, find, recognise};
+use dc_protocol::input::{Channel, Family, Frame, find, logitech, recognise};
 use rustix::fs::OFlags;
 
 use super::listed::{answer_with_number, has_the_report, takes};
@@ -58,7 +57,11 @@ impl HidrawInput {
             Some(_) => return None,
             None => (recognise(&descriptor)?, hid_name(&uevent)),
         };
-        if model.family == Family::Logitech && left_to_the_kernel(&hid, interface.parent()?) {
+        // Such a receiver has what is typed arrive on this interface: it is not opened.
+        if model.family == Family::Logitech
+            && logitech::sends_typed_input(product)
+            && driver_of(&hid).as_deref() == Some(SPLITS)
+        {
             return None;
         }
         if !has_the_report(model, &descriptor) {
@@ -74,23 +77,24 @@ impl HidrawInput {
     }
 }
 
-/// Whether the kernel's own Logitech drivers already see to the HID device `hid` of the USB device `usb`. Then
-/// the system's list has its batteries, and it is neither opened nor listed here.
-///
-/// A receiver that `logitech-djreceiver` runs is split into one device per slot, and that driver has it report
-/// what is typed on the very interface we would open, so it must not be. A cabled device is left alone once the
-/// kernel has a battery for it.
-fn left_to_the_kernel(hid: &Path, usb: &Path) -> bool {
-    let driver = fs::read_link(hid.join("driver")).ok();
-    if driver.as_deref().and_then(Path::file_name) == Some(OsStr::new("logitech-djreceiver")) {
-        return true;
-    }
-    names(usb).iter().any(|interface| {
-        let interface = usb.join(interface);
-        names(&interface)
-            .iter()
-            .any(|device| !names(&interface.join(device).join("power_supply")).is_empty())
-    })
+/// The driver of the HID device `hid`.
+fn driver_of(hid: &Path) -> Option<String> {
+    let driver = fs::read_link(hid.join("driver")).ok()?;
+    driver.file_name()?.to_str().map(str::to_owned)
+}
+
+const SPLITS: &str = "logitech-djreceiver";
+
+/// Whether the kernel's Logitech drivers see to the batteries of the HID device `hid` of the USB device `usb`: a
+/// receiver that `logitech-djreceiver` splits into one device per slot, or a device with a battery entry.
+fn kernel_reads_battery(hid: &Path, usb: &Path) -> bool {
+    driver_of(hid).as_deref() == Some(SPLITS)
+        || names(usb).iter().any(|interface| {
+            let interface = usb.join(interface);
+            names(&interface)
+                .iter()
+                .any(|device| !names(&interface.join(device).join("power_supply")).is_empty())
+        })
 }
 
 impl InputBus for HidrawInput {
@@ -108,6 +112,16 @@ impl InputBus for HidrawInput {
             .collect();
         found.sort_by(|a, b| a.identity.cmp(&b.identity));
         Ok(found)
+    }
+
+    fn system_has_battery(&self, interface: &Interface) -> bool {
+        let class = self.sys.join("class/hidraw").join(&interface.node);
+        let Ok(hid) = fs::canonicalize(class.join("device")) else {
+            return false;
+        };
+        let usb = hid.parent().and_then(Path::parent);
+        interface.model.family == Family::Logitech
+            && usb.is_some_and(|usb| kernel_reads_battery(&hid, usb))
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
@@ -299,33 +313,45 @@ mod tests {
         (dir, hid)
     }
 
-    fn listed(dir: &tempfile::TempDir) -> usize {
+    /// Whether the one interface is listed, and if so whether the system reads its battery.
+    fn listed(dir: &tempfile::TempDir) -> Option<bool> {
         let bus = HidrawInput::at(dir.path(), "/nowhere");
-        bus.interfaces().unwrap().len()
+        let found = bus.interfaces().unwrap();
+        found.first().map(|i| bus.system_has_battery(i))
     }
 
+    fn split(hid: &Path) {
+        let driver = "../../bus/hid/drivers/logitech-djreceiver";
+        symlink(driver, hid.join("driver")).unwrap();
+    }
+
+    // What is typed reaches a Unifying receiver's interface while the kernel splits it.
     #[test]
-    fn a_receiver_the_kernel_runs_is_left_to_it() {
+    fn a_unifying_receiver_the_kernel_runs_is_not_opened() {
         let (dir, hid) = logitech(0xC52B);
-        assert_eq!(listed(&dir), 1);
+        assert_eq!(listed(&dir), Some(false));
         symlink("../../bus/hid/drivers/hid-generic", hid.join("driver")).unwrap();
-        assert_eq!(listed(&dir), 1);
+        assert_eq!(listed(&dir), Some(false));
         fs::remove_file(hid.join("driver")).unwrap();
-        symlink(
-            "../../bus/hid/drivers/logitech-djreceiver",
-            hid.join("driver"),
-        )
-        .unwrap();
-        assert_eq!(listed(&dir), 0);
+        split(&hid);
+        assert_eq!(listed(&dir), None);
     }
 
     #[test]
-    fn a_cabled_device_the_kernel_has_a_battery_for_is_left_to_it() {
+    fn a_lightspeed_receiver_the_kernel_runs_is_listed_and_its_batteries_are_the_systems() {
+        let (dir, hid) = logitech(0xC539);
+        assert_eq!(listed(&dir), Some(false));
+        split(&hid);
+        assert_eq!(listed(&dir), Some(true));
+    }
+
+    #[test]
+    fn a_cabled_device_with_a_kernel_battery_keeps_it() {
         let (dir, hid) = logitech(0xC082);
-        assert_eq!(listed(&dir), 1);
+        assert_eq!(listed(&dir), Some(false));
         // The entry may sit on another interface of the same device.
         let other = hid.parent().unwrap().parent().unwrap().join("1-4:1.1");
         fs::create_dir_all(other.join("0003:046D:C082.0002/power_supply/hidpp_battery_0")).unwrap();
-        assert_eq!(listed(&dir), 0);
+        assert_eq!(listed(&dir), Some(true));
     }
 }

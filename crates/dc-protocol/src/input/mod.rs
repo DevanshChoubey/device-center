@@ -1,5 +1,5 @@
 //! Mice and keyboards on USB, by their cable or their own receiver: which ones are known, and what they are
-//! asked. What changes a device is in [`settings`].
+//! asked. What changes a device is in [`settings`] and [`keys`].
 //!
 //! Every family is asked the same way: a report goes out, the device takes a moment, and its answer is read
 //! ([`Channel`]). A [`Conversation`] says what to send next and reads the answers; it
@@ -14,6 +14,7 @@ use crate::headsets::descriptor::Descriptor;
 
 pub mod corsair;
 pub mod guard;
+pub mod keys;
 pub mod logitech;
 pub mod razer;
 pub mod rongyuan;
@@ -211,6 +212,18 @@ pub fn has_battery(model: &Model) -> bool {
 #[must_use]
 pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
     via::recognise(descriptor).then_some(&via::MODEL)
+}
+
+/// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
+/// batteries the system never reads asks as [`ask`] does.
+#[must_use]
+pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
+    match model.family {
+        Family::Logitech => Box::new(logitech::Battery::without_battery(model)),
+        Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::Via => {
+            ask(model)
+        }
+    }
 }
 
 /// Starts asking `model` for its battery.

@@ -697,3 +697,41 @@ fn one_that_comes_back_with_other_firmware_is_not_listed_any_more() {
     assert!(bus.finished());
     assert_eq!(service.snapshots(), []);
 }
+
+// The kernel reads this battery: it is not asked for, and the one entry has the system's.
+#[test]
+fn a_device_whose_battery_the_system_reads_is_listed_once() {
+    // The conversation ends after the kind: nothing of a battery is sent.
+    let lines: Vec<String> = mouse_in_slot_1()
+        .lines()
+        .take(10)
+        .map(str::to_owned)
+        .collect();
+    let named = lines.join("\n") + "\n";
+    let recording = format!("device 046d c539\nsystem\n{named}{}", empty_from(2));
+    let bus = RecordedInput::parse(&recording).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    let mouse = only(&service);
+    assert!(mouse.battery_from_system && !mouse.peripheral.has_current_value());
+    let others = vec![system(1, "Logitech MX Master 3", Kind::Mouse, Some(40))];
+    let list = beside(&service.snapshots(), others);
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].id, mouse.peripheral.id);
+    assert!(list[0].has_current_value());
+}
+
+#[test]
+fn a_device_without_a_name_is_left_to_the_systems_entry() {
+    let recording = format!(
+        "device 046d c539\nsystem\n{}{}",
+        refused(1, 9),
+        empty_from(2)
+    );
+    let bus = RecordedInput::parse(&recording).unwrap();
+    let service = devices(&bus, true);
+    settle(&service);
+    assert!(bus.finished());
+    assert_eq!(service.snapshots(), Vec::new());
+}
