@@ -826,6 +826,11 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// The app's state, to say what the window would.
+    pub fn core_mut(&mut self) -> &mut dc_app::core::AppCore {
+        self.harness.state_mut().core_mut()
+    }
+
     /// Gives the app these mice and keyboards on USB and draws until idle.
     pub fn use_inputs(&mut self, hub: dc_app::input_devices::InputHub) {
         self.harness.state_mut().core_mut().input_devices = hub;

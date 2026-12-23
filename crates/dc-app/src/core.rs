@@ -86,6 +86,18 @@ struct Closing {
     give_up_at: Instant,
 }
 
+/// A mouse or keyboard is not asked any more when nobody did anything in the window for this long.
+const UNUSED: Duration = Duration::from_mins(3);
+
+/// Whether somebody looks at the window, as far as it says so.
+#[derive(Debug, Clone, Copy, Default)]
+struct WindowUse {
+    /// It is minimised or covered.
+    covered: bool,
+    /// When somebody last did something in it: moved the pointer over it, typed, or came back to it.
+    used_at: Option<Instant>,
+}
+
 /// Whether the window is on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OnScreen {
@@ -110,6 +122,7 @@ pub struct AppCore {
     /// The window is on screen (not closed, not hidden in the tray): pages read the
     /// microphone only then.
     window: OnScreen,
+    window_use: WindowUse,
     /// When the devices stopped being live (a close began, or the manager shut down).
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
@@ -188,6 +201,7 @@ impl AppCore {
             stream_ended: false,
             closing: None,
             window: OnScreen::Shown,
+            window_use: WindowUse::default(),
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
@@ -419,7 +433,16 @@ impl AppCore {
 
     /// Has the settings of the mouse or keyboard read whose page is on screen; when they are due again.
     fn show_input(&mut self) -> Option<Duration> {
-        let seen = self.window == OnScreen::Shown && self.closing.is_none();
+        let now = Instant::now();
+        // Each reading asks the device, which may keep it awake: not for a page nobody looks at.
+        let idle = self
+            .window_use
+            .used_at
+            .map(|at| UNUSED.saturating_sub(now.saturating_duration_since(at)));
+        let seen = self.window == OnScreen::Shown
+            && self.closing.is_none()
+            && !self.window_use.covered
+            && idle.is_none_or(|left| !left.is_zero());
         let shown = match self.route {
             Route::Device(id) if seen => Some((id, Part::Settings)),
             Route::Input(id, _) if seen => Some((id, Part::Keys)),
@@ -431,7 +454,10 @@ impl AppCore {
             | Route::Settings
             | Route::AddDevice => None,
         };
-        self.input_devices.show(shown, Instant::now())
+        let due = self.input_devices.show(shown, now);
+        // To stop in time.
+        let idle = idle.filter(|_| shown.is_some());
+        due.into_iter().chain(idle).min()
     }
 
     /// The desktop's part of a tick: its events, the tray's clicks, the alerts when the devices
@@ -808,6 +834,15 @@ impl AppCore {
             self.shown_address = None;
             OnScreen::Away
         };
+    }
+
+    /// Tells the core how the window stands, each frame: whether it is minimised or covered, and whether somebody did
+    /// something in it since the frame before. Without it, the window counts as in use.
+    pub fn set_window_use(&mut self, covered: bool, used: bool, now: Instant) {
+        self.window_use.covered = covered;
+        if used || self.window_use.used_at.is_none() {
+            self.window_use.used_at = Some(now);
+        }
     }
 
     /// The Microphone page of `device`.

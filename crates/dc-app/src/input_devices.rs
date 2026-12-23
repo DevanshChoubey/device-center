@@ -2,7 +2,8 @@
 //!
 //! `dc_api::input_devices` finds, reads and changes them on a thread of its own; this type keeps the last
 //! list it gave, one change in flight per device, and how the last one ended. The settings of the device
-//! whose page is open are read when it opens, when the device is back, and once a minute. Nothing here
+//! whose page is open are read when it opens, when the device is back, and once a minute; between those the
+//! service follows what is changed on the device itself, while somebody looks at the page. Nothing here
 //! waits: `InputHub::tick` looks at what is there. A change shows as made only when the device's reading
 //! says so (rule A5).
 //!
@@ -46,6 +47,8 @@ pub trait InputService: Send {
     fn read_keys(&self, id: DeviceId) -> Answer<()>;
     /// Changes what a key does, or puts every key back.
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome>;
+    /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
+    fn follow(&self, _id: Option<DeviceId>) {}
 }
 
 /// The two services of dc-api together.
@@ -108,6 +111,10 @@ impl InputService for Services {
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome> {
         InputService::set_keys(&self.devices, id, requested)
     }
+
+    fn follow(&self, id: Option<DeviceId>) {
+        self.devices.follow(id);
+    }
 }
 
 impl InputService for InputDevices {
@@ -141,6 +148,10 @@ impl InputService for InputDevices {
             KeyRequest::PutAllBack => self.restore_keys(id),
         };
         Box::new(move || ticket.poll())
+    }
+
+    fn follow(&self, id: Option<DeviceId>) {
+        InputDevices::follow(self, id);
     }
 }
 
@@ -193,6 +204,8 @@ pub struct InputHub {
     list: Vec<InputSnapshot>,
     each: Vec<Shown>,
     open: Option<Open>,
+    /// The device the service follows.
+    followed: Option<DeviceId>,
     /// How the last reading of each device's settings ended.
     read: BTreeMap<DeviceId, Result<(), ApiError>>,
     /// The same for what its keys do.
@@ -415,7 +428,16 @@ impl InputHub {
         let device = page
             .and_then(|(id, _)| self.get(id))
             .filter(|s| s.way.is_none());
-        let Some((id, on)) = device.map(|s| (s.peripheral.id, s.state == InputState::On)) else {
+        let device = device.map(|s| (s.peripheral.id, s.state == InputState::On));
+        // Before it is read, so that a change while it is read is seen too.
+        let shown = device.map(|(id, _)| id);
+        if let Some(service) = &self.service
+            && self.followed != shown
+        {
+            service.follow(shown);
+            self.followed = shown;
+        }
+        let Some((id, on)) = device else {
             self.open = None;
             return None;
         };

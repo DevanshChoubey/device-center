@@ -12,24 +12,26 @@ const WHEEL_LIGHT: InputField = InputField::Light(LightZone::Wheel);
 
 /// How the made-up mouse behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mood {
+pub(super) enum Mood {
     Well,
     Asleep,
     /// It takes a change and does not keep it.
     Forgetful,
 }
 
-struct State {
-    mood: Mood,
+pub(super) struct State {
+    pub(super) mood: Mood,
     /// The stored profile it uses.
-    profile: u8,
+    pub(super) profile: u8,
     /// The arguments of its answers, by question, profile and light.
-    says: BTreeMap<(u16, u8, u8), Vec<u8>>,
-    writes: usize,
+    pub(super) says: BTreeMap<(u16, u8, u8), Vec<u8>>,
+    pub(super) writes: usize,
+    /// The commands it got.
+    pub(super) got: Vec<u16>,
 }
 
 #[derive(Clone)]
-struct Mouse(Arc<Mutex<State>>);
+pub(super) struct Mouse(Arc<Mutex<State>>);
 
 /// Which value a question or change is about.
 fn place(question: u16, a: &[u8]) -> (u16, u8, u8) {
@@ -41,7 +43,7 @@ fn place(question: u16, a: &[u8]) -> (u16, u8, u8) {
 }
 
 impl Mouse {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut says = BTreeMap::new();
         says.insert((0x0085, 0, 0), vec![1]);
         says.insert((0x0783, 0, 0), vec![0x01, 0x2C]);
@@ -64,10 +66,11 @@ impl Mouse {
             profile: 1,
             says,
             writes: 0,
+            got: Vec::new(),
         })))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.0.lock().unwrap())
     }
 }
@@ -75,6 +78,7 @@ impl Mouse {
 impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
         let command = u16::from_be_bytes([frame[6], frame[7]]);
+        self.got.push(command);
         let a = frame[8..88].to_vec();
         let mut answer = frame.to_vec();
         answer[0] = if self.mood == Mood::Asleep { 4 } else { 2 };
@@ -89,6 +93,14 @@ impl State {
             0x0780 => say(&[0, 0xD9]),
             0x0784 => say(&[0, 0]),
             0x0584 => say(&[self.profile]),
+            // What a button does: a click with its number, and on every profile but the first the back button nothing.
+            0x028C => {
+                let (profile, button) = (a[0], a[1]);
+                let click = [1, 1, button, 0, 0, 0, 0];
+                let off = profile > 1 && button == 4;
+                let does = if off { [0; 7] } else { click };
+                say(&[&a[..3], &does].concat());
+            }
             _ if command & 0x80 == 0 => {
                 self.writes = self.writes.saturating_add(1);
                 if self.mood == Mood::Well {

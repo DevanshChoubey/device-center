@@ -13,6 +13,7 @@ use settings::Command;
 
 pub mod buttons;
 pub(super) mod dialog;
+pub(super) mod glance;
 mod has;
 pub mod keyboards;
 mod lighting;

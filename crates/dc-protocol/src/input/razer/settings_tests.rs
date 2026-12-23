@@ -11,7 +11,7 @@ use super::offers::Polling;
 use super::settings::{self as wire, Command, command_of as setting_command_of};
 use super::*;
 use crate::input::find;
-use crate::input::settings::{Dialog, Settings, change, read as read_settings};
+use crate::input::settings::{Dialog, InUse, Settings, change, glance, read as read_settings};
 
 pub(super) const V3_PRO: u16 = 0x00AB;
 
@@ -784,5 +784,66 @@ proptest! {
             }
             prop_assert!(writes.len() <= 1);
         }
+    }
+}
+
+/// Has a short look at what the mouse uses, whose first `presses` answers come before its profile button is pressed.
+fn look_at(mouse: &mut Mouse, before: &InUse, press_after: usize) -> Option<InUse> {
+    let mut look = glance(model(V3_PRO), 0, before, &[]).unwrap();
+    let mut last = Vec::new();
+    for asked in 0..50 {
+        let Some(next) = look.next() else {
+            return look.in_use();
+        };
+        if asked == press_after {
+            mouse.used = 2;
+            let dpi = vec![0, 0x03, 0x20, 0x03, 0x20];
+            mouse.says.insert((wire::DPI, 0, 0), dpi);
+        }
+        if let Some(frame) = next.frame {
+            last = mouse.reply(frame.bytes());
+        }
+        look.answer(&last);
+    }
+    panic!("the look does not end");
+}
+
+#[test]
+fn a_look_asks_two_questions_and_sees_a_button_that_was_pressed() {
+    let dpi = |v| InputSetting::Dpi(Dpi { x: v, y: v });
+    let before = InUse {
+        profile: Some(1),
+        values: vec![dpi(1600)],
+    };
+    let mut mouse = Mouse::new(Mood::Well, 1);
+    assert_eq!(look_at(&mut mouse, &before, 99), Some(before.clone()));
+    assert_eq!(mouse.got, [wire::PROFILE, wire::DPI]);
+    // Before the look, and between its two questions: the resolution is then not taken for one of profile 1.
+    for press_after in [0, 1] {
+        let mut mouse = Mouse::new(Mood::Well, 1);
+        let now = look_at(&mut mouse, &before, press_after).unwrap();
+        assert_eq!(now.profile, Some(2), "{press_after}");
+    }
+    for mood in [Mood::Asleep, Mood::Silent] {
+        assert_eq!(look_at(&mut Mouse::new(mood, 1), &before, 99), None);
+    }
+}
+
+#[test]
+fn a_look_sends_only_questions_to_every_model() {
+    for m in crate::input::models() {
+        let Some(mut look) = glance(m, 0, &InUse::default(), &[]) else {
+            continue;
+        };
+        let mut asked = 0;
+        while let Some(next) = look.next() {
+            asked += 1;
+            assert!(asked < 100, "{}", m.name);
+            if let Some(frame) = next.frame {
+                assert_eq!(frame.bytes()[ID] & 0x80, 0x80, "{}", m.name);
+            }
+            look.answer(&[]);
+        }
+        assert_eq!(look.in_use(), None);
     }
 }

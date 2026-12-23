@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::input::settings::{self, Dialog, Settings};
+use dc_protocol::input::settings::{self, Dialog, Glance, InUse, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
@@ -42,21 +42,28 @@ const READ_ONLY: &str = "this setting can only be read";
 
 type Change = fn(&'static Model, u8, &Settings, &InputSetting) -> Option<Box<dyn Dialog>>;
 
+type ShortLook = fn(&'static Model, u8, &InUse, &[Offer]) -> Option<Box<dyn Glance>>;
+
 /// Where the conversations about settings come from. Whatever they are, they can send only frames that the guard
 /// made. In a build that ships it is always [`Dialogs::REAL`] for a real device.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Dialogs {
     pub(super) read: fn(&'static Model, u8) -> Option<Box<dyn Dialog>>,
     pub(super) change: Change,
+    pub(super) glance: ShortLook,
     /// How long an answer may be used for a change.
     pub(super) fresh: Duration,
+    /// How often a followed device is looked at (`live.rs`).
+    pub(super) pace: [Duration; 3],
 }
 
 impl Dialogs {
     pub(super) const REAL: Self = Self {
         read: settings::read,
         change: settings::change,
+        glance: settings::glance,
         fresh: FRESH,
+        pace: super::live::PACE,
     };
 }
 
@@ -285,7 +292,10 @@ impl InputSnapshot {
         }
     }
 
-    fn reading(&mut self, field: InputField) -> Option<&mut Reading<WriteState<InputSetting>>> {
+    pub(super) fn reading(
+        &mut self,
+        field: InputField,
+    ) -> Option<&mut Reading<WriteState<InputSetting>>> {
         self.settings.as_mut()?.values.get_mut(&field)
     }
 }
@@ -322,10 +332,14 @@ impl Known {
 /// What the talk with one device needs.
 pub(super) struct Desk<'a> {
     pub(super) bus: &'a dyn InputBus,
-    key: &'a [u8; 32],
+    pub(super) key: &'a [u8; 32],
     pub(super) clock: &'a Clock,
     pub(super) shared: &'a Shared,
-    dialogs: Dialogs,
+    pub(super) dialogs: Dialogs,
+    /// Its page is open.
+    pub(super) follows: bool,
+    /// An order goes before what is done here.
+    pub(super) yields: bool,
 }
 
 impl Worker {
@@ -355,6 +369,8 @@ impl Worker {
             clock: &self.clock,
             shared: &self.shared,
             dialogs: self.dialogs,
+            follows: self.follow.as_ref().is_some_and(|f| f.is(id)),
+            yields: false,
         };
         Ok((desk, known))
     }
@@ -394,6 +410,11 @@ impl Desk<'_> {
         self.stop().load(Ordering::Relaxed)
     }
 
+    /// Whether to break off between two reports.
+    pub(super) fn pausing(&self) -> bool {
+        self.stopping() || (self.yields && self.shared.busy())
+    }
+
     /// The slot of `id`, once the device is known to be on. One that was not is asked for its battery first.
     pub(super) fn awake(&self, known: &mut Known, id: DeviceId) -> Result<u8, ApiError> {
         if known
@@ -417,7 +438,7 @@ impl Desk<'_> {
         match self.bus.open(interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
-                while !self.stopping()
+                while !self.pausing()
                     && let Some(next) = dialog.next()
                 {
                     // Also when sending fails: nobody knows how far it came.
@@ -437,12 +458,13 @@ impl Desk<'_> {
             settings: dialog.settings(),
             sent,
             error,
-            stopped: self.stopping(),
+            stopped: self.pausing(),
         }
     }
 
     /// Reads all settings of the device in `slot` and publishes them.
-    fn read(&self, known: &mut Known, slot: u8) -> Result<(), ApiError> {
+    pub(super) fn read(&self, known: &mut Known, slot: u8) -> Result<(), ApiError> {
+        self.note_profile(known, slot);
         let Some(dialog) = (self.dialogs.read)(known.interface.model, slot) else {
             return Err(ApiError::NotSupported {
                 reason: NO_SETTINGS,
@@ -645,7 +667,7 @@ impl Read {
         value.as_ref().ok().filter(|v| v.field() == field).cloned()
     }
 
-    fn put(&mut self, value: InputSetting) {
+    pub(super) fn put(&mut self, value: InputSetting) {
         let field = value.field();
         self.settings.values.retain(|(f, _)| *f != field);
         self.settings.values.push((field, Ok(value)));
