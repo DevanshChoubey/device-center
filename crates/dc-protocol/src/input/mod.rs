@@ -9,10 +9,12 @@
 
 use std::time::Duration;
 
+pub mod corsair;
 pub mod guard;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
+pub mod steelseries;
 
 pub use guard::Frame;
 
@@ -32,6 +34,10 @@ pub enum Family {
     Razer,
     /// Keyboards and mice on `RongYuan` hardware: `MonsGeek`, Akko and others ([`rongyuan`]).
     RongYuan,
+    /// `SteelSeries` wireless mice ([`steelseries`]).
+    SteelSeries,
+    /// Corsair's Bragi protocol ([`corsair`]).
+    Corsair,
 }
 
 /// How it is plugged in.
@@ -148,6 +154,8 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .iter()
         .chain(razer::keyboards::MODELS)
         .chain(rongyuan::MODELS)
+        .chain(steelseries::MODELS)
+        .chain(corsair::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -162,6 +170,8 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Razer => Box::new(razer::Battery::new(model)),
         Family::RongYuan => Box::new(rongyuan::Battery::new(model)),
+        Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
+        Family::Corsair => Box::new(corsair::Battery::new(model)),
     }
 }
 

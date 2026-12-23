@@ -34,7 +34,7 @@ pub trait Dialog: Send {
 #[must_use]
 pub fn read(model: &'static Model, _slot: u8) -> Option<Box<dyn Dialog>> {
     match model.family {
-        Family::Razer | Family::RongYuan => None,
+        Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair => None,
     }
 }
 
@@ -51,6 +51,6 @@ pub fn change(
         return None;
     }
     match model.family {
-        Family::Razer | Family::RongYuan => None,
+        Family::Razer | Family::RongYuan | Family::SteelSeries | Family::Corsair => None,
     }
 }
