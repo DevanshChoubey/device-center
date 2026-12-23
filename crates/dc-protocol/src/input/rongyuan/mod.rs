@@ -8,6 +8,7 @@
 //! None of the sources has a battery command for a keyboard on its cable, so no cable id is listed.
 //! Layout and sources: `docs/input-id-audit.md`.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use super::guard::{Frame, Proof, Purpose, Sent};
@@ -188,6 +189,7 @@ fn family_name(model: &Model, kind: Kind) -> &'static str {
         (0x3151, 0x5038, Kind::Keyboard) => "MonsGeek keyboard",
         (_, _, Kind::Keyboard) => "RongYuan keyboard",
         (_, _, Kind::Mouse) => "RongYuan mouse",
+        (_, _, Kind::Other) => "RongYuan device",
     }
 }
 
@@ -282,12 +284,12 @@ impl Battery {
             Kind::Keyboard if state.online && self.name.is_some() => self.name,
             // Its own receiver: what it said of its model before stays, else it has the receiver's name.
             Kind::Keyboard if self.model.kind == Kind::Keyboard => None,
-            Kind::Keyboard | Kind::Mouse => Some(family),
+            Kind::Keyboard | Kind::Mouse | Kind::Other => Some(family),
         };
         Found {
             slot,
             kind,
-            name,
+            name: name.map(Cow::Borrowed),
             presence: if state.online {
                 Presence::On
             } else {

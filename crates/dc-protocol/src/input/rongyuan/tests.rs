@@ -68,7 +68,7 @@ fn a_level_and_the_model_of_the_keyboard() {
         ]
     );
     assert_eq!(found.len(), 1, "the receiver has no mouse");
-    assert_eq!(found[0].name, Some("MonsGeek M1 V5 TMR"));
+    assert_eq!(found[0].name.as_deref(), Some("MonsGeek M1 V5 TMR"));
     assert_eq!(
         (found[0].presence, found[0].percent),
         (Presence::On, Some(96))
@@ -86,7 +86,7 @@ fn a_keyboard_and_a_mouse_have_a_slot_each() {
     );
     let short: Vec<_> = found
         .iter()
-        .map(|f| (f.slot, f.kind, f.name, f.percent))
+        .map(|f| (f.slot, f.kind, f.name.as_deref(), f.percent))
         .collect();
     assert_eq!(
         short,

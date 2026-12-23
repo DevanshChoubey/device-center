@@ -1,0 +1,443 @@
+//! Every report here is synthetic, laid out as `docs/research/input/logitech.md` describes (derived-doc,
+//! 2026-12-23: Solaar e7304c4c, Linux 204d9a62). None was captured from a device.
+
+use proptest::prelude::*;
+
+use super::*;
+use crate::input::{ask, find, guard};
+
+/// A device as the fake answers for it.
+#[derive(Debug, Clone)]
+struct Device {
+    slot: u8,
+    name: Vec<u8>,
+    kind: u8,
+    /// Feature id and the three first bytes of its battery answer.
+    battery: Option<(u16, [u8; 3])>,
+    /// The flags of feature 1004's capabilities.
+    flags: u8,
+}
+
+fn mouse(slot: u8) -> Device {
+    Device {
+        slot,
+        name: b"MX Master 3".to_vec(),
+        kind: 3,
+        battery: Some((BATTERY_STATUS, [70, 50, 0])),
+        flags: 2,
+    }
+}
+
+fn long(device: u8, index: u8, byte: u8, params: &[u8]) -> Vec<u8> {
+    let mut report = vec![LONG, device, index, byte];
+    report.extend(params.iter().take(16));
+    report.resize(LONG_LENGTH, 0);
+    report
+}
+
+fn error10(device: u8, index: u8, byte: u8, code: u8) -> Vec<u8> {
+    vec![SHORT, device, 0x8F, index, byte, code, 0]
+}
+
+/// Feature indices of the fake: name at 3, battery at 8.
+#[expect(clippy::many_single_char_names, reason = "the bytes of a report")]
+fn reply(devices: &[Device], question: &[u8]) -> Vec<u8> {
+    let &[_, slot, index, byte, a, b, c] = question else {
+        panic!("not a short report");
+    };
+    let Some(d) = devices.iter().find(|d| d.slot == slot) else {
+        return error10(slot, index, byte, UNKNOWN_DEVICE);
+    };
+    let number = byte >> 4;
+    let params = match (index, number) {
+        (ROOT, 1) => vec![4, 5, c],
+        (ROOT, 0) => {
+            let feature = u16::from_be_bytes([a, b]);
+            match (feature, d.battery) {
+                (DEVICE_NAME, _) => vec![3],
+                (f, Some((has, _))) if f == has => vec![8],
+                _ => vec![0],
+            }
+        }
+        (3, 0) => vec![u8::try_from(d.name.len()).unwrap()],
+        (3, 1) => d.name[usize::from(a)..].to_vec(),
+        (3, 2) => vec![d.kind],
+        (8, 0) if d.battery.is_some_and(|b| b.0 == UNIFIED_BATTERY) => vec![0x0F, d.flags],
+        (8, _) => d.battery.unwrap().1.to_vec(),
+        _ => panic!("asked what was not looked up"),
+    };
+    long(slot, index, byte, &params)
+}
+
+fn model(product: u16) -> &'static Model {
+    find(VENDOR, product).unwrap()
+}
+
+/// Runs a whole conversation; `answer` gets each question and says what is read, one report per read.
+fn run(
+    product: u16,
+    mut answer: impl FnMut(&[u8]) -> Vec<Vec<u8>>,
+) -> (Vec<Found>, Vec<u8>, Vec<Vec<u8>>) {
+    let mut talk = ask(model(product));
+    let mut queue = VecDeque::new();
+    let mut sent = Vec::new();
+    let mut exchanges: u32 = 0;
+    while let Some(next) = talk.next() {
+        exchanges = exchanges.saturating_add(1);
+        assert!(exchanges < 200, "never ends");
+        if let Some(frame) = next.frame {
+            assert!(guard::allowed(Family::Logitech, frame.bytes()));
+            sent.push(frame.bytes().to_vec());
+            queue = answer(frame.bytes()).into();
+        }
+        talk.answer(&queue.pop_front().unwrap_or_default());
+    }
+    (talk.found(), talk.unheard(), sent)
+}
+
+fn with(devices: &[Device]) -> (Vec<Found>, Vec<u8>, Vec<Vec<u8>>) {
+    run(0xC548, |q| vec![reply(devices, q)])
+}
+
+#[test]
+fn a_receiver_with_none_names_nothing() {
+    let (found, unheard, sent) = with(&[]);
+    assert_eq!((found, unheard), (Vec::new(), Vec::new()));
+    // One ping for each slot.
+    assert_eq!(sent.len(), 6);
+}
+
+#[test]
+fn several_devices_keep_their_slots() {
+    let mut keys = mouse(4);
+    keys.name = b"Logitech MX Keys S with a long name".to_vec();
+    keys.kind = 0;
+    keys.battery = Some((UNIFIED_BATTERY, [95, 8, 1]));
+    let (found, unheard, _) = with(&[mouse(2), keys]);
+    assert_eq!(unheard, Vec::<u8>::new());
+    let seen: Vec<_> = found
+        .iter()
+        .map(|f| (f.slot, f.kind, f.name.as_deref(), f.percent, f.charging))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (
+                2,
+                Kind::Mouse,
+                Some("Logitech MX Master 3"),
+                Some(70),
+                Some(false)
+            ),
+            (
+                4,
+                Kind::Keyboard,
+                Some("Logitech MX Keys S with a long name"),
+                Some(95),
+                Some(true)
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_cabled_device_may_answer_as_index_0() {
+    let (found, _, sent) = run(0xC082, |q| {
+        let mut r = reply(&[mouse(DIRECT)], q);
+        r[1] = 0;
+        vec![r]
+    });
+    assert!(sent.iter().all(|s| s[1] == DIRECT));
+    assert_eq!((found[0].slot, found[0].percent), (0, Some(70)));
+}
+
+#[test]
+fn a_level_that_is_not_known_is_never_zero() {
+    for (battery, flags, percent, charging) in [
+        // Level 0 while it charges.
+        ((BATTERY_STATUS, [0, 0, 1]), 2, None, Some(true)),
+        // Full: said so, without a number of our own.
+        ((BATTERY_STATUS, [0, 0, 3]), 2, None, Some(false)),
+        ((BATTERY_STATUS, [200, 0, 5]), 2, None, None),
+        // Levels only: the percentage means nothing.
+        ((UNIFIED_BATTERY, [50, 4, 0]), 1, None, None),
+        // A charging state the sources disagree on.
+        ((UNIFIED_BATTERY, [50, 4, 2]), 2, Some(50), None),
+        ((UNIFIED_BATTERY, [0, 8, 3]), 2, None, Some(false)),
+    ] {
+        let mut device = mouse(1);
+        (device.battery, device.flags) = (Some(battery), flags);
+        let (found, _, _) = with(&[device]);
+        assert_eq!(found[0].presence, Presence::On);
+        assert_eq!(
+            (found[0].percent, found[0].charging),
+            (percent, charging),
+            "{battery:?}"
+        );
+    }
+}
+
+#[test]
+fn another_programs_answers_are_not_taken() {
+    let devices = [mouse(1)];
+    let (found, _, _) = run(0xC548, |q| {
+        let right = reply(&devices, q);
+        let mut other_software = right.clone();
+        other_software[3] = (other_software[3] & 0xF0) | 0x01;
+        let mut other_slot = right.clone();
+        other_slot[1] = 5;
+        let mut other_feature = right.clone();
+        other_feature[2] ^= 0x10;
+        let mut other_function = right.clone();
+        other_function[3] ^= 0x70;
+        let other_error = error10(q[1], q[2], (q[3] & 0xF0) | 0x0B, RESOURCE_ERROR);
+        let mut cut = right.clone();
+        cut.pop();
+        vec![
+            other_software,
+            other_slot,
+            other_feature,
+            other_function,
+            other_error,
+            cut,
+            right,
+        ]
+    });
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].percent, Some(70));
+}
+
+#[test]
+fn a_ping_that_gives_another_mark_back_is_not_ours() {
+    let (found, unheard, _) = run(0xC548, |q| {
+        let mut r = reply(&[mouse(1)], q);
+        if q[2] == ROOT && q[3] >> 4 == 1 {
+            r[6] ^= 1;
+        }
+        vec![r]
+    });
+    // The five empty slots are refused by the receiver, the first one is not heard.
+    assert_eq!((found, unheard), (Vec::new(), vec![1]));
+}
+
+#[test]
+fn a_device_that_is_asleep_is_off_and_asked_once() {
+    for code in [CONNECT_FAILED, RESOURCE_ERROR] {
+        let (found, _, sent) = run(0xC548, |q| {
+            let code = if q[1] == 3 { code } else { UNKNOWN_DEVICE };
+            vec![error10(q[1], q[2], q[3], code)]
+        });
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].slot, found[0].presence), (3, Presence::Off));
+        assert_eq!(found[0].percent, None);
+        assert_eq!(sent.iter().filter(|s| s[1] == 3).count(), 1);
+    }
+}
+
+#[test]
+fn a_device_that_falls_asleep_on_the_way_is_off() {
+    for after in 1..8 {
+        let mut asked = 0;
+        let (found, unheard, sent) = run(0xC548, |q| {
+            if q[1] != 1 {
+                return vec![error10(q[1], q[2], q[3], UNKNOWN_DEVICE)];
+            }
+            asked += 1;
+            if asked > after {
+                vec![error10(1, q[2], q[3], RESOURCE_ERROR)]
+            } else {
+                vec![reply(&[mouse(1)], q)]
+            }
+        });
+        if after < sent.iter().filter(|s| s[1] == 1).count() {
+            assert_eq!(found[0].presence, Presence::Off);
+            assert_eq!(found[0].percent, None);
+        }
+        assert_eq!(unheard, Vec::<u8>::new());
+    }
+}
+
+#[test]
+fn silence_says_nothing_of_a_slot() {
+    let (found, unheard, sent) = run(0xC548, |_| Vec::new());
+    assert_eq!(found, Vec::new());
+    assert_eq!(unheard, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(sent.len(), 6, "nothing is asked twice");
+    // Silent after the ping: no level, and not listed as on.
+    let (found, unheard, _) = run(0xC082, |q| {
+        if q[2] == ROOT && q[3] >> 4 == 1 {
+            vec![reply(&[mouse(DIRECT)], q)]
+        } else {
+            Vec::new()
+        }
+    });
+    assert_eq!((found, unheard), (Vec::new(), vec![0]));
+}
+
+#[test]
+fn what_is_not_asked_yet_is_unheard() {
+    let talk = ask(model(0xC548));
+    assert_eq!(talk.unheard(), [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn an_old_device_is_there_without_a_level() {
+    let (found, _, sent) = run(0xC52B, |q| {
+        let code = if q[1] == 1 {
+            INVALID_SUB_ID
+        } else {
+            UNKNOWN_DEVICE
+        };
+        vec![error10(q[1], q[2], q[3], code)]
+    });
+    assert_eq!((found[0].presence, found[0].percent), (Presence::On, None));
+    assert_eq!(found[0].name, None);
+    assert_eq!(sent.len(), 6);
+}
+
+#[test]
+fn a_refused_name_still_reads_the_battery() {
+    let (found, _, _) = run(0xC548, |q| {
+        if q[2] == 3 {
+            vec![long(q[1], 0xFF, q[2], &[q[3], 8])]
+        } else {
+            vec![reply(&[mouse(1)], q)]
+        }
+    });
+    assert_eq!(
+        (found[0].name.as_deref(), found[0].percent),
+        (None, Some(70))
+    );
+    assert_eq!(found[0].kind, Kind::Other);
+}
+
+#[test]
+fn a_refused_battery_is_no_level() {
+    let (found, _, _) = run(0xC548, |q| {
+        if q[2] == 8 {
+            vec![long(q[1], 0xFF, q[2], &[q[3], 6])]
+        } else {
+            vec![reply(&[mouse(1)], q)]
+        }
+    });
+    assert_eq!((found[0].presence, found[0].percent), (Presence::On, None));
+}
+
+#[test]
+fn an_index_no_device_has_is_not_asked() {
+    for index in [0x40, 0x80, 0x82, 0xFF] {
+        let (_, _, sent) = run(0xC548, |q| {
+            if q[2] == ROOT && q[3] >> 4 == 0 {
+                vec![long(q[1], ROOT, q[3], &[index])]
+            } else {
+                vec![reply(&[mouse(1)], q)]
+            }
+        });
+        assert!(sent.iter().all(|s| s[2] == ROOT));
+    }
+}
+
+#[test]
+fn a_name_with_bad_bytes_is_cleaned() {
+    let raw = b"  MX\x1b[31m \xff\xfe Keys\xe2\x80\xae\r\n  S \x00 hidden";
+    assert_eq!(clean(raw).as_deref(), Some("MX[31m Keys S"));
+    assert_eq!(clean(b"\x00abc"), None);
+    assert_eq!(clean(b" \x07\xff "), None);
+}
+
+#[test]
+fn a_name_is_never_longer_than_is_asked_for() {
+    let mut device = mouse(1);
+    device.name = vec![b'a'; 200];
+    let (found, _, sent) = with(&[device]);
+    assert_eq!(
+        found[0].name.as_ref().unwrap().len(),
+        "Logitech ".len() + 64
+    );
+    assert_eq!(
+        sent.iter().filter(|s| s[2] == 3 && s[3] >> 4 == 1).count(),
+        4
+    );
+}
+
+#[test]
+fn no_register_and_no_other_function_can_be_built() {
+    for never in NEVER_SENT {
+        assert!(
+            SENT.iter().all(|s| s.command != never.command),
+            "{}",
+            never.name
+        );
+    }
+    for sub_id in [0x80, 0x81, 0x82, 0x83] {
+        for device in [1, DIRECT] {
+            assert_eq!(command_of(&short(device, sub_id, 0, [0; 3])), None);
+        }
+    }
+    // Functions 3 and up, and values where a read has none: no setting can be written this way.
+    for report in [
+        short(1, 8, 3, [0; 3]),
+        short(1, 8, 1, [1, 0, 0]),
+        short(1, 8, 0, [1, 0, 0]),
+        short(1, 8, 1, [0, 1, 0]),
+        short(1, ROOT, 0, [0x18, 0x14, 0]),
+        short(1, ROOT, 2, [0; 3]),
+        short(7, 8, 0, [0; 3]),
+    ] {
+        assert_eq!(command_of(&report), None, "{report:?}");
+    }
+}
+
+proptest! {
+    #[test]
+    fn any_reports_end_the_conversation_without_a_wrong_level(
+        reports in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..24), 0..40),
+    ) {
+        let mut at = 0;
+        let (found, _, _) = run(0xC548, |_| {
+            at = usize::wrapping_add(at, 1);
+            vec![reports.get(at.checked_rem(reports.len()).unwrap_or(0)).cloned().unwrap_or_default()]
+        });
+        prop_assert!(found.iter().all(|f| f.percent != Some(0)));
+    }
+
+    // Reports that look like ours, so that every step is reached.
+    #[test]
+    fn any_parameters_give_no_wrong_value(
+        params in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..16), 1..20),
+    ) {
+        let mut at = 0;
+        let (found, _, _) = run(0xC548, |q| {
+            at = usize::wrapping_add(at, 1);
+            let mut p = params.iter().cycle().nth(at).cloned().unwrap_or_default();
+            p.resize(16, 0);
+            if q[2] == ROOT && q[3] >> 4 == 1 {
+                p[2] = q[6];
+            }
+            vec![long(q[1], q[2], q[3], &p)]
+        });
+        prop_assert!(found.iter().all(|f| f.percent.is_none_or(|v| (1..=100).contains(&v))));
+        let clean_names = found.iter().filter_map(|f| f.name.as_ref()).all(|n| {
+            n.chars().all(|c| !c.is_control()) && n.chars().count() <= 200
+        });
+        prop_assert!(clean_names);
+    }
+
+    #[test]
+    fn any_bytes_make_a_clean_name(bytes in prop::collection::vec(any::<u8>(), 0..80)) {
+        if let Some(name) = clean(&bytes) {
+            prop_assert!(!name.is_empty());
+            let clean = name.chars().all(|c| !c.is_control() && c != char::REPLACEMENT_CHARACTER);
+            prop_assert!(clean);
+        }
+    }
+
+    #[test]
+    fn any_report_is_read_without_a_panic(
+        report in prop::collection::vec(any::<u8>(), 0..24),
+        device in any::<u8>(), index in any::<u8>(), byte in any::<u8>(),
+    ) {
+        let _ = read(&report, device, index, byte);
+        let _ = command_of(&report);
+    }
+}

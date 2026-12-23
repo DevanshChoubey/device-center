@@ -257,3 +257,94 @@ same moment can lose its answer.
 
 `rongyuan/names.rs`: the ids of Akko, MonsGeek and Attack Shark keyboards for which F and M agree on USB ids,
 maker and name. An id that is not there gives the family name.
+
+## Logitech
+
+HID++ 2.0, read only: name, kind and battery. Code: `crates/dc-protocol/src/input/logitech/`. Sources, all read
+2026-12-23:
+
+- **S** pwr-Solaar/Solaar e7304c4c: `lib/logitech_receiver/base_usb.py`, `base.py`, `descriptors.py`, `hidpp20.py`,
+  and `docs/devices/` (output of real devices).
+- **K** torvalds/linux 204d9a62: `drivers/hid/hid-logitech-hidpp.c`, `hid-logitech-dj.c`, `hid-ids.h`,
+  `hid-core.c`.
+- **R** libratbag/libratbag f77322f9: `src/hidpp20.c`, `data/devices/`. It shares an author with K's HID++ code.
+- **B** SuchAFuriousDeath/bolt-uhid 7d836c6f: README run on a real Bolt receiver with an MX Keys S.
+
+Nothing was tried on a device by us. No report descriptor was read.
+
+### Receivers
+
+USB interface 2 (S `base_usb.py`), collection FF00:0001, output reports 0x10 (6 bytes) and 0x11 (19 bytes). If an
+interface has no such collection or reports, the receiver is not found and nothing is sent.
+
+| Id | Receiver | Ids from | The kernel runs it |
+|---|---|---|---|
+| 046D:C52B, C532 | Unifying | S, K | yes |
+| 046D:C539, C53A, C53F, C541, C545, C547, C54D | Lightspeed | S, K | yes |
+| 046D:C548 | Bolt | S, K | no |
+
+Slots 1 to 6 are asked, each with one ping. A receiver answers for an empty slot (error 08: not listed) and for a
+device that sleeps or is off (09, 04: shown as off, asked nothing more). The split between 08 and 09 is from S
+only (`base.py`). A device keeps its name while it sleeps; one that never answered has the receiver's name.
+
+### Cabled devices
+
+Id in K's `hidpp_devices` list; interface 2 from S (`descriptors.py`, `base.py` L170-L173). Collection FF00:0001 is
+assumed. No source used here saw these USB ids on a real device.
+
+046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
+Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
+
+### Linux: what the kernel does is left to it
+
+The kernel's `hid-logitech-hidpp` already gives the batteries of most of these, and the app lists the system's
+entries. So a Logitech interface is neither opened nor listed when (`dc_transport::input`):
+
+- the driver `logitech-djreceiver` runs it. That driver has the receiver send what is typed as input reports on
+  the same interface (K `hid-logitech-dj.c`, `logi_dj_raw_event`), and they reach `hidraw` (K `hid-core.c`). So
+  the node must not be read, and the udev rule gives no access to it; or
+- a cabled device already has a `power_supply` entry.
+
+We then ask only Bolt receivers, receivers and cabled devices without that driver, and nothing twice. It is
+decided from `sysfs` at run time, not from a kernel version. Because such a device is never asked, our entry and a
+system entry of the same name are never merged: it can be the same model over Bluetooth.
+
+One gap: a device that the kernel's driver lists but reads no battery from is not asked by us either.
+
+### Commands
+
+Software id 0x0C. An answer is taken only when report length, device index, feature index, function and software
+id match, and for a ping the mark byte. The index of a feature is looked up first (root function 0).
+
+| Command | What | Real device | Second source |
+|---|---|---|---|
+| root f1 | ping, protocol version | S dump MX Keys S | K |
+| root f0 | index of 0005, 1000 or 1004 | S dump MX Keys S | K |
+| 0005 f0, f1 | name | S dump MX Keys S | K |
+| 0005 f2 | kind | S dump MX Keys S | B |
+| 1000 f0 | level, status | S dump MX Master 3 | K |
+| 1004 f0 | whether it has a percentage | B | K |
+| 1004 f1 | percentage, charging | S dump MX Keys S | K |
+
+The dumps are decoded output, not captured bytes: they show that the device has the feature and answers it.
+
+A level of 0 or above 100 is not known, never shown as 0%. 1000 is tried before 1004, as K does. 1004 charging
+values 2 and 4 say nothing (the sources disagree). A device with levels only shows no level.
+
+**Limit of the guard.** A report carries a feature's index, not its id. The guard therefore checks the shape: only
+functions 0 to 2 with the parameters above, an index of at most 0x3F (so no receiver register command can be
+built), and at the root only the three listed features. That an index belongs to a listed feature is up to the
+conversation, which uses only what the device answered to the lookup.
+
+### Left out
+
+| What | Why |
+|---|---|
+| 046D:C53D, C543 | One source each (S; K) |
+| Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
+| 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface |
+| Cabled devices not in K's list | One source for the id, or no battery |
+| Bluetooth devices | Another path; the system lists their batteries |
+| HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
+| 0x1001, 0x1F20 (voltage) | No percentage from the device |
+| Every setting, register write and pairing | Read only; on `NEVER_SENT` |
