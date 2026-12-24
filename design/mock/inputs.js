@@ -15,7 +15,8 @@ const INP = (() => {
     inmouse: { name: "Razer Basilisk V3 Pro", kind: "mouse", by: "receiver", tone: "#4caf50", pct: 56,
       dpi: { min: 100, max: 30000, step: 50, stages: 5 }, zones: { logo: ["static", "34d058", 0], wheel: ["spectrum", "", 2], strip: ["reactive", "2f6bff", 2] },
       effects: ["off", "static", "breathing", "spectrum", "reactive"], speeds: 4,
-      vals: { dpi: "1600", stages: "400,800,1600,3200@2", poll: "1000", sleep: "300", wheel: "steps", reel: "on", accel: "off", "bri.logo": "80", "bri.wheel": "60", "bri.strip": "80", map: "tiltl=Volume down~tiltr=Volume up" } },
+      profiles: [1, 2, 3],
+      vals: { profile: "1", dpi: "1600", stages: "400,800,1600,3200@2", poll: "1000", sleep: "300", wheel: "steps", reel: "on", accel: "off", "bri.logo": "80", "bri.wheel": "60", "bri.strip": "80", map: "tiltl=Volume down~tiltr=Volume up" } },
     inkeys: { name: "MonsGeek M1 V5 HE", kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.",
       zones: { keys: ["breathing", "ff9500", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4,
       vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "-", depth: "w=0.4,a=0.4,s=0.4,d=0.4" } },
@@ -113,6 +114,15 @@ const INP = (() => {
     }
     return [fr("DPI now", sub, stepper("DPI now", v.now, n => fto(k, v.now, n), x, c.lock)), dpiSlider("DPI now", k, v.now, v.now, x, c.lock, "@"), status(d, "dpi", say, c)];
   };
+  /* The profiles stored in a mouse. Its light under the mouse has the colour of the one in use; a button there changes it too. */
+  const LIGHTS = { 1: ["white", "ffffff"], 2: ["red", "ff3b30"], 3: ["green", "34d058"], 4: ["blue", "2f6bff"], 5: ["cyan", "32d5e6"] };
+  const profileRows = (d, c) => {
+    const v = val(d, "profile"), k = `${d.id}.profile`, why = fv("in.oneprofile", ""), all = why ? [+v.now] : X(d).profiles;
+    if (why) return [fr("Profile in use", why, `<span class="row-value">Profile ${v.now}${why.startsWith("It did not say") ? "" : ` · ${LIGHTS[v.now][0]} light`}</span>`)];
+    return [fr("Profile in use", "Each profile has its own settings, such as DPI and lights. This page shows the one in use."),
+      `<div class="f-pick"><span class="chips">${all.map(n => { const on = String(n) === v.now, t = `Profile ${n} · ${LIGHTS[n][0]} light`; return `<button class="chip in-prof ${v.wait === String(n) ? "pending" : ""}" aria-label="Profile in use: ${t}" aria-pressed="${on}" ${on ? "" : `data-fx="${fto(k, v.now, String(n))}"`} ${c.lock ? "disabled" : ""}><i style="background:#${LIGHTS[n][1]}"></i>${t}</button>`; }).join("")}</span></div>`,
+      status(d, "profile", t => `profile ${t}`, c)];
+  };
   const stages = t => { const [l, a] = t.split("@"); return { list: l.split(","), at: +a }; };
   const stagesRows = (d, c) => {
     const x = X(d).dpi, v = val(d, "stages"), k = `${d.id}.stages`, now = stages(v.now), wait = v.wait && stages(v.wait);
@@ -123,12 +133,12 @@ const INP = (() => {
     if (edit) {
       const e = stages(edit), put = (l, a) => ui("edit", `${l.join(",")}@${Math.min(a, l.length - 1)}`), same = edit === v.now;
       const rows = e.list.map((n, i) => `<div class="in-edit"><span class="in-stno">${i + 1}</span>${dpiSlider(`Stage ${i + 1}`, "in.edit", "", n, x, 0, `${e.list.map((y, j) => j === i ? "@" : y).join(",")}#${e.at}`).replace("in-slide", "in-slide bare")}${stepper(`Stage ${i + 1}`, n, m => put(e.list.map((y, j) => j === i ? m : y), e.at), x)}
-        <button class="f-ico" aria-label="Remove stage ${i + 1}" title="${e.list.length === 1 ? "The mouse needs at least one stage" : `Remove stage ${i + 1}`}" ${e.list.length === 1 ? "disabled" : ""} data-fx="${put(e.list.filter((_, j) => j !== i), e.at > i ? e.at - 1 : e.at)}">${I.trash}</button></div>`).join("");
-      const full = e.list.length >= x.stages, next = Math.min(x.max, +e.list.at(-1) * 2);
-      return [fr("DPI stages", `The DPI button goes through these. This mouse holds up to ${x.stages}.`, `<button class="btn small" ${full ? "disabled" : ""} data-fx="${put([...e.list, next], e.at)}">Add a stage</button>`), rows,
+        <button class="f-ico" aria-label="Remove stage ${i + 1}" title="${+val(d, "profile").now > 1 ? "This profile always has five stages" : e.list.length === 1 ? "The mouse needs at least one stage" : `Remove stage ${i + 1}`}" ${e.list.length === 1 || +val(d, "profile").now > 1 ? "disabled" : ""} data-fx="${put(e.list.filter((_, j) => j !== i), e.at > i ? e.at - 1 : e.at)}">${I.trash}</button></div>`).join("");
+      const five = +val(d, "profile").now > 1, full = e.list.length >= x.stages, next = Math.min(x.max, +e.list.at(-1) * 2);
+      return [fr("DPI stages", five ? `The DPI button goes through these. Profile ${val(d, "profile").now} always has five: their values can be changed, and none added or removed.` : `The DPI button goes through these. This mouse holds up to ${x.stages}.`, `<button class="btn small" ${full || five ? "disabled" : ""} data-fx="${put([...e.list, next], e.at)}">Add a stage</button>`), rows,
         `<div class="in-foot"><span>${same ? "Nothing is changed yet." : "Not sent yet. The mouse gets the whole list when you save."}</span><button class="btn small" data-fx="in.edit:::">Cancel</button><button class="btn small primary" ${same ? "disabled" : ""} data-insave="${k}:${v.now}:${edit}">Save</button></div>`];
     }
-    return [fr("DPI stages", "The DPI button goes through these. Choose one to use it now.", `<button class="btn small" ${c.lock ? "disabled" : ""} data-fx="${ui("edit", v.now)}">Add or change…</button>`),
+    return [fr("DPI stages", "The DPI button goes through these. Choose one to use it now.", `<button class="btn small" ${c.lock ? "disabled" : ""} data-fx="${ui("edit", v.now)}">${+val(d, "profile").now > 1 ? "Change…" : "Add or change…"}</button>`),
       `<div class="in-stages" role="group" aria-label="DPI stages">${now.list.map((n, i) => { const cur = i === now.at, pend = wait && wait.at === i && !cur && wait.list.join() === now.list.join();
         return `<button class="in-stage ${pend ? "pending" : ""}" aria-pressed="${cur}" aria-label="Stage ${i + 1}, ${n} DPI" ${c.lock ? "disabled" : cur ? "" : `data-fx="${fto(k, v.now, `${now.list.join(",")}@${i}`)}"`}><small>${cur ? "✓ " : ""}Stage ${i + 1}</small><b>${n}</b></button>`; }).join("")}</div>`, line];
   };
@@ -318,7 +328,9 @@ const INP = (() => {
     const deep = [...new Set([...(d.id === "inkeys60" ? ROWS60 : ROWS).flat().map(q => depthOf(val(d, "depth").now)(q.id))])].sort(), nMap = Object.keys(parse(val(d, "map").now, "~")).length, foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : `Every setting shows what the ${w} last confirmed.`;
     const more = (go, icon, title, sub) => row({ icon, color: d.tone, title, sub, link: true, go: "sub:" + go });
     const light = fgrp("Lighting", lightRows(d, c));
-    if (w === "mouse") return out(`${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)])}
+    const prof = w === "mouse" && x.profiles ? fgrp("Profile", profileRows(d, c), fv("in.oneprofile", "") ? "" : "The button under the mouse changes it too.") : "";
+    if (fv("in.profread", "")) return out(`${prof}<div class="group-title">Settings of profile ${val(d, "profile").now}</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Reading…</p>`);
+    if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)])}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
       ${fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
@@ -355,6 +367,9 @@ const INP = (() => {
     "Mice and keyboards: mouse": {
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
       "in-mouse-stages": ["Stages: add, change, remove", sc(M, { "in.edit": "400,800,1600,3200,6400@2" })], "in-mouse-axes": ["Two DPI values", sc(M, { [M + ".dpi"]: "1600x800" })],
+      "in-mouse-profile": ["Profile 2 in use", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1" })], "in-mouse-profile-wait": ["Profile waiting", sc(M, { [M + ".profile"]: "1>2" })], "in-mouse-profile-failed": ["Profile not confirmed", sc(M, { [M + ".profile"]: "1!2" })],
+      "in-mouse-profile-reading": ["Another profile, its values not read yet", sc(M, { [M + ".profile"]: "2", "in.profread": "1" })], "in-mouse-profile-one": ["Only one profile is set up", sc(M, { "in.oneprofile": "It has only this profile. The maker's app can add more." })], "in-mouse-profile-unsaid": ["It did not say which profiles it has", sc(M, { "in.oneprofile": "It did not say which profiles it has." })],
+      "in-mouse-profile-stages": ["Stages of profile 2: always five", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1", "in.edit": "800,1200,1600,2400,3200@1" })],
       "in-mouse-wait": ["Waiting for the mouse to confirm", sc(M, { [M + ".stages"]: "400,800,1600,3200@2>400,800,1600,3200@3" })], "in-mouse-failed": ["Did not confirm", sc(M, { [M + ".stages"]: "400,800,1600,3200@2!400,800,1600,3200@3" })],
       "in-mouse-poll-wait": ["Polling rate waiting", sc(M, { [M + ".poll"]: "1000>500" })], "in-mouse-poll-failed": ["Polling rate not confirmed", sc(M, { [M + ".poll"]: "1000!500" })],
       "in-mouse-reading": ["Waiting for the first answer", sc(M, { "in.state": "reading" })], "in-mouse-asleep": ["Asleep", sc(M, { "in.state": "asleep" })], "in-mouse-unplugged": ["Receiver unplugged", sc(M, { "in.state": "unplugged" })], "in-mouse-noaccess": ["No permission", sc(M, { "in.state": "noaccess" })],

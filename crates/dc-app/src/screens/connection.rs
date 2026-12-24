@@ -61,6 +61,7 @@ pub fn show(
                     // None takes a click while a switch waits (`disabled`); a click on the codec
                     // in use asks for nothing (the mock gives it no action).
                     enabled: !*waiting,
+                    dot: None,
                 })
                 .collect();
             let spec = RowSpec {

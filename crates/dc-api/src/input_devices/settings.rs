@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::input::settings::{self, Dialog, Settings};
+use dc_protocol::input::settings::{self, Dialog, Glance, InUse, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
 use super::check::{ChangeNote, changes_something};
 use super::{
-    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect,
+    InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
     NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
 };
 use crate::session::reading::{fail, observe, observe_as, update};
@@ -43,21 +43,28 @@ const READ_ONLY: &str = "this setting can only be read";
 
 type Change = fn(&'static Model, u8, &Settings, &InputSetting) -> Option<Box<dyn Dialog>>;
 
+type ShortLook = fn(&'static Model, u8, &InUse, &[Offer]) -> Option<Box<dyn Glance>>;
+
 /// Where the conversations about settings come from. Whatever they are, they can send only frames that the guard
 /// made. In a build that ships it is always [`Dialogs::REAL`] for a real device.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Dialogs {
     pub(super) read: fn(&'static Model, u8) -> Option<Box<dyn Dialog>>,
     pub(super) change: Change,
+    pub(super) glance: ShortLook,
     /// How long an answer may be used for a change.
     pub(super) fresh: Duration,
+    /// How often a followed device is looked at (`live.rs`).
+    pub(super) pace: [Duration; 3],
 }
 
 impl Dialogs {
     pub(super) const REAL: Self = Self {
         read: settings::read,
         change: settings::change,
+        glance: settings::glance,
         fresh: FRESH,
+        pace: super::live::PACE,
     };
 }
 
@@ -242,6 +249,21 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
     ApiError::Refused { reason }
 }
 
+/// The lights of the profiles that `offers` has.
+fn profile_lights(offers: &[Offer], model: &Model) -> BTreeMap<u8, &'static str> {
+    let offer = offers.iter().find(|o| o.field == InputField::Profile);
+    let numbers = match offer.map(|o| &o.limits) {
+        Some(Limits::Choices(all)) => all.as_slice(),
+        Some(Limits::Fixed | Limits::Range { .. } | Limits::Dpi { .. } | Limits::Light { .. })
+        | None => &[],
+    };
+    let light = |n: &u16| {
+        let number = u8::try_from(*n).ok()?;
+        Some((number, dc_protocol::input::profile_light(model, number)?))
+    };
+    numbers.iter().filter_map(light).collect()
+}
+
 impl InputSettings {
     /// The device cannot be asked as of `now`: nothing here is current any more (rule A2).
     pub(super) fn are_old(&mut self, now: Timestamp) {
@@ -251,7 +273,7 @@ impl InputSettings {
     }
 
     /// The device answered: `said` at `now`.
-    fn take_in(old: Option<Self>, said: &Settings, now: Timestamp) -> Self {
+    fn take_in(old: Option<Self>, said: &Settings, model: &Model, now: Timestamp) -> Self {
         let mut before = old.map_or_else(BTreeMap::new, |s| s.values);
         let mut values = BTreeMap::new();
         for offer in &said.offers {
@@ -275,6 +297,7 @@ impl InputSettings {
         Self {
             offers: said.offers.clone(),
             values,
+            profile_lights: profile_lights(&said.offers, model),
         }
     }
 }
@@ -290,7 +313,24 @@ impl InputSnapshot {
         }
     }
 
-    fn reading(&mut self, field: InputField) -> Option<&mut Reading<WriteState<InputSetting>>> {
+    /// It uses the profile `now`. When that is another one, its other settings are not known before they are read: what
+    /// is here belongs to the one before.
+    pub(super) fn profile_is(&mut self, now: &InputSetting) {
+        let before = self.reading(InputField::Profile).and_then(|r| r.value());
+        if before.is_some_and(|b| b.shown() == now) {
+            return;
+        }
+        for (field, reading) in self.settings.iter_mut().flat_map(|s| &mut s.values) {
+            if *field != InputField::Profile {
+                *reading = Reading::Error(ReadError::NotReadYet);
+            }
+        }
+    }
+
+    pub(super) fn reading(
+        &mut self,
+        field: InputField,
+    ) -> Option<&mut Reading<WriteState<InputSetting>>> {
         self.settings.as_mut()?.values.get_mut(&field)
     }
 }
@@ -327,10 +367,14 @@ impl Known {
 /// What the talk with one device needs.
 pub(super) struct Desk<'a> {
     pub(super) bus: &'a dyn InputBus,
-    key: &'a [u8; 32],
+    pub(super) key: &'a [u8; 32],
     pub(super) clock: &'a Clock,
     pub(super) shared: &'a Shared,
-    dialogs: Dialogs,
+    pub(super) dialogs: Dialogs,
+    /// Its page is open.
+    pub(super) follows: bool,
+    /// An order goes before what is done here.
+    pub(super) yields: bool,
 }
 
 impl Worker {
@@ -360,6 +404,8 @@ impl Worker {
             clock: &self.clock,
             shared: &self.shared,
             dialogs: self.dialogs,
+            follows: self.follow.as_ref().is_some_and(|f| f.is(id)),
+            yields: false,
         };
         Ok((desk, known))
     }
@@ -412,6 +458,11 @@ impl Desk<'_> {
         self.stop().load(Ordering::Relaxed)
     }
 
+    /// Whether to break off between two reports.
+    pub(super) fn pausing(&self) -> bool {
+        self.stopping() || (self.yields && self.shared.busy())
+    }
+
     /// The slot of `id`, once the device is known to be on. One that was not is asked for its battery first.
     pub(super) fn awake(&self, known: &mut Known, id: DeviceId) -> Result<u8, ApiError> {
         if known
@@ -436,7 +487,7 @@ impl Desk<'_> {
         match self.bus.open(interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
-                while !self.stopping()
+                while !self.pausing()
                     && let Some(next) = dialog.next()
                 {
                     // Also when sending fails: nobody knows how far it came.
@@ -459,12 +510,13 @@ impl Desk<'_> {
             sent,
             changes,
             error,
-            stopped: self.stopping(),
+            stopped: self.pausing(),
         }
     }
 
     /// Reads all settings of the device in `slot` and publishes them.
-    fn read(&self, known: &mut Known, slot: u8) -> Result<(), ApiError> {
+    pub(super) fn read(&self, known: &mut Known, slot: u8) -> Result<(), ApiError> {
+        self.note_profile(known, slot);
         let Some(dialog) = (self.dialogs.read)(known.interface.model, slot) else {
             return Err(ApiError::NotSupported {
                 reason: NO_SETTINGS,
@@ -494,7 +546,12 @@ impl Desk<'_> {
                 if let Some(snapshot) = known.snapshots.get_mut(&slot) {
                     let old = snapshot.settings.take();
                     let now = self.clock.now();
-                    snapshot.settings = Some(InputSettings::take_in(old, &heard.settings, now));
+                    snapshot.settings = Some(InputSettings::take_in(
+                        old,
+                        &heard.settings,
+                        known.interface.model,
+                        now,
+                    ));
                 }
                 let read = Read {
                     settings: heard.settings,
@@ -596,15 +653,20 @@ impl Desk<'_> {
         if let Some(offer) = offer {
             known.offer_is(slot, offer);
         }
+        if field == InputField::Profile
+            && let (Some(now), Some(snapshot)) = (&value, known.snapshots.get_mut(&slot))
+        {
+            snapshot.profile_is(now);
+        }
         self.settle(known, slot, setting, value.as_ref(), refused);
-        if field == InputField::Profile {
-            // Each profile has keys of its own.
+        if field == InputField::Profile || refused.is_some() {
+            // Each profile has keys of its own, and one that was refused can be for another profile than was shown.
             known.keys_are_old(slot, self.clock.now());
         }
         let fault = heard.usable().err();
         // One that did not answer may still have taken it, and then the others may be different too.
         let there = matches!(fault, None | Some(Fault::Silent));
-        if there && alters_others(field) {
+        if there && (alters_others(field) || refused.is_some()) {
             if self.read(known, slot).is_ok()
                 && let Some(now) = known.read.get(&slot).and_then(|r| r.value(field))
             {
@@ -674,7 +736,7 @@ impl Read {
         value.as_ref().ok().filter(|v| v.field() == field).cloned()
     }
 
-    fn put(&mut self, value: InputSetting) {
+    pub(super) fn put(&mut self, value: InputSetting) {
         let field = value.field();
         self.settings.values.retain(|(f, _)| *f != field);
         self.settings.values.push((field, Ok(value)));

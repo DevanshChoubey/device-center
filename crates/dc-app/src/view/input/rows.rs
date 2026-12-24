@@ -7,13 +7,15 @@ use dc_core::input::SleepTimer;
 
 use crate::route::InputSub;
 use crate::view::galaxy::WriteLine;
-use crate::view::kit::{Row, on_off};
+use crate::view::kit::{Choice, Row, on_off};
 
 /// One row of the page, or one control with its line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputRow {
     /// A row of the page kit.
     Kit(Row<InputSetting>),
+    /// The profiles stored in a mouse, and the colour of the light under it for each, where that is known.
+    Profiles(Choice<InputSetting>, Vec<Option<Colour>>),
     /// The resolution now.
     Dpi(DpiRow),
     /// The stages of the DPI button.
@@ -184,6 +186,8 @@ pub struct StagesRow {
     pub takes: Resolutions,
     /// The most stages.
     pub most: u8,
+    /// The profile in use, counted from 1, when it always has the most: no stage can be added or removed then.
+    pub always: Option<u16>,
     /// Whether it can be changed now.
     pub enabled: bool,
     /// The line about a write.
@@ -216,7 +220,7 @@ impl StagesRow {
     #[must_use]
     pub fn added(&self, list: &DpiStages) -> Option<DpiStages> {
         let fastest = list.stages.last()?;
-        if list.stages.len() >= usize::from(self.most) {
+        if self.always.is_some() || list.stages.len() >= usize::from(self.most) {
             return None;
         }
         let next = self.takes.round(fastest.x.saturating_mul(2));
@@ -228,7 +232,7 @@ impl StagesRow {
     /// `list` without stage `index`; `None` for the last one there is.
     #[must_use]
     pub fn removed(&self, list: &DpiStages, index: usize) -> Option<DpiStages> {
-        if list.stages.len() < 2 || index >= list.stages.len() {
+        if self.always.is_some() || list.stages.len() < 2 || index >= list.stages.len() {
             return None;
         }
         let mut list = list.clone();
@@ -327,6 +331,20 @@ pub fn hex(c: Colour) -> String {
 pub fn colour_name(c: Colour) -> String {
     let known = COLOURS.iter().find(|(colour, _)| *colour == c);
     known.map_or_else(|| hex(c), |(_, name)| (*name).to_owned())
+}
+
+/// A profile stored in a mouse, `number` counted from 1: "Profile 2 · red light", or only "Profile 2".
+pub(super) fn profile_label(number: u16, light: Option<&str>) -> String {
+    match light {
+        Some(colour) => format!("Profile {number} \u{b7} {colour} light"),
+        None => format!("Profile {number}"),
+    }
+}
+
+/// The colour with this name.
+pub(super) fn named(name: &str) -> Option<Colour> {
+    let known = COLOURS.iter().find(|(_, n)| n.eq_ignore_ascii_case(name));
+    known.map(|(colour, _)| *colour)
 }
 
 /// The name of an effect.

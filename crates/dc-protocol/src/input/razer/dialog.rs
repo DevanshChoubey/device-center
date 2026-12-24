@@ -26,7 +26,7 @@ const CHECKS: u8 = 2;
 
 /// How one command ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Outcome {
+pub(super) enum Outcome {
     /// The arguments of the answer.
     Said(Vec<u8>),
     /// The receiver could not reach the mouse.
@@ -40,7 +40,7 @@ enum Outcome {
 }
 
 impl Outcome {
-    fn arguments(self) -> Result<Vec<u8>, ReadError> {
+    pub(super) fn arguments(self) -> Result<Vec<u8>, ReadError> {
         match self {
             Self::Said(arguments) => Ok(arguments),
             Self::Asleep | Self::Silent => Err(ReadError::NoReply),
@@ -52,7 +52,7 @@ impl Outcome {
 
 /// One command and the wait for its answer.
 #[derive(Debug)]
-struct Turn {
+pub(super) struct Turn {
     command: Command,
     transaction: u8,
     frame: Frame,
@@ -64,7 +64,7 @@ struct Turn {
 }
 
 impl Turn {
-    fn new(has: &Has, command: Command, sends: u8) -> Option<Self> {
+    pub(super) fn new(has: &Has, command: Command, sends: u8) -> Option<Self> {
         let transaction = has.id_for(&command);
         let frame = Frame::new(Family::Razer, report(transaction, &command)).ok()?;
         Some(Self {
@@ -77,7 +77,7 @@ impl Turn {
         })
     }
 
-    fn next(&mut self, wait: Duration) -> Exchange {
+    pub(super) fn next(&mut self, wait: Duration) -> Exchange {
         let frame = (!self.sent).then(|| self.frame.clone());
         let wait = if self.sent { AGAIN } else { wait };
         if !self.sent {
@@ -98,7 +98,7 @@ impl Turn {
         (self.sends == 0).then_some(outcome)
     }
 
-    fn answer(&mut self, bytes: &[u8]) -> Option<Outcome> {
+    pub(super) fn answer(&mut self, bytes: &[u8]) -> Option<Outcome> {
         match read(bytes, self.transaction, &self.command) {
             Answer::Said(arguments) => Some(Outcome::Said(arguments)),
             Answer::Refused => Some(Outcome::Refused),
@@ -117,10 +117,10 @@ impl Turn {
 
 /// The profile the mouse uses, as far as it is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Used(Result<u8, ReadError>);
+pub(super) struct Used(Result<u8, ReadError>);
 
 impl Used {
-    fn before_asking(has: &Has) -> Self {
+    pub(super) fn before_asking(has: &Has) -> Self {
         Self(match has.profiles {
             Profiles::One => Ok(FIRST),
             Profiles::Several | Profiles::Perhaps => Err(ReadError::NotReadYet),
@@ -128,7 +128,7 @@ impl Used {
     }
 
     /// From the answer to the profile question.
-    fn said(has: &Has, outcome: Outcome) -> Self {
+    pub(super) fn said(has: &Has, outcome: Outcome) -> Self {
         Self(match (outcome, has.profiles) {
             // It has no profiles to choose from.
             (Outcome::Unsupported, Profiles::Perhaps) => Ok(FIRST),
@@ -140,12 +140,12 @@ impl Used {
         })
     }
 
-    fn number(&self) -> Option<u8> {
+    pub(super) fn number(&self) -> Option<u8> {
         self.0.as_ref().ok().copied()
     }
 
     /// The question for `field`, or why it cannot be asked.
-    fn ask(&self, has: &Has, field: InputField) -> Result<Command, ReadError> {
+    pub(super) fn ask(&self, has: &Has, field: InputField) -> Result<Command, ReadError> {
         let profile = if !has.per_profile(field) || has.reads_live(field) {
             LIVE
         } else {

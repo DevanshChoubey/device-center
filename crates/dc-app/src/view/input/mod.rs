@@ -17,7 +17,7 @@ pub use keys::{
     depth_mark, depth_page, has_depths, has_keys, keys_page, keys_title, part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed};
-pub use page::{InputGroup, InputPage, KeysRead, page};
+pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
 pub use rows::{
     COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, ZoneLights, colour_name,
     dpi_words, hex, stage_words,
@@ -159,6 +159,7 @@ impl Shown {
             settings: Some(InputSettings {
                 offers: Vec::new(),
                 values: BTreeMap::new(),
+                profile_lights: BTreeMap::new(),
             }),
         };
         Some(Self {

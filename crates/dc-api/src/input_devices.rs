@@ -12,7 +12,7 @@
 //! Which models: `docs/input-id-audit.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -53,6 +53,7 @@ mod key_words;
 mod keys;
 mod known;
 mod list;
+mod live;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
 mod settings;
@@ -63,6 +64,7 @@ use backups::Backups;
 use check::ChangeNote;
 use keys::KeysRead;
 pub(crate) use known::{kind_of, plugged_id};
+use live::Follow;
 use settings::{Dialogs, Read};
 use talk::exchange;
 
@@ -130,12 +132,17 @@ pub struct InputSettings {
     pub offers: Vec<Offer>,
     /// The value of each offer.
     pub values: BTreeMap<InputField, Reading<WriteState<InputSetting>>>,
+    /// The colour of the light the device shows for a profile, such as "red", by the number of
+    /// [`InputSetting::Profile`]. Only the profiles that can be chosen, and only where the colours are known.
+    pub profile_lights: BTreeMap<u8, &'static str>,
 }
 
 enum Order {
     Listed(Completer<()>),
     Refresh,
     Open(bool),
+    /// Another device is followed, or none.
+    Follow,
     ReadSettings {
         id: DeviceId,
         done: Completer<()>,
@@ -171,6 +178,10 @@ struct Shared {
     changing: Mutex<BTreeSet<DeviceId>>,
     /// Where copies of key maps are kept; `None` until somebody says it.
     backups: Mutex<Option<Backups>>,
+    /// The device whose page is open.
+    followed: Mutex<Option<DeviceId>>,
+    /// How many orders wait for the thread.
+    waiting: AtomicUsize,
     stop: AtomicBool,
     repaint: Repaint,
 }
@@ -267,6 +278,8 @@ impl InputDevices {
             snapshots: Mutex::default(),
             changing: Mutex::default(),
             backups: Mutex::default(),
+            followed: Mutex::default(),
+            waiting: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
             repaint,
         });
@@ -280,6 +293,7 @@ impl InputDevices {
             open,
             dialogs,
             changes: BTreeMap::new(),
+            follow: None,
         };
         let thread = std::thread::Builder::new()
             .name("input-devices".to_owned())
@@ -369,12 +383,17 @@ impl InputDevices {
 
     fn order(&self, order: Order) {
         let Some(orders) = &self.orders else { return };
-        let Err(TrySendError::Full(order)) = orders.try_send(order) else {
+        self.shared.waiting.fetch_add(1, Ordering::Relaxed);
+        let Err(failed) = orders.try_send(order) else {
+            return;
+        };
+        self.shared.waiting.fetch_sub(1, Ordering::Relaxed);
+        let TrySendError::Full(order) = failed else {
             return;
         };
         match order {
             // A full queue has a look at every device in it already.
-            Order::Listed(_) | Order::Refresh | Order::Open(_) => {}
+            Order::Listed(_) | Order::Refresh | Order::Open(_) | Order::Follow => {}
             Order::ReadSettings { done, .. }
             | Order::ReadKeys { done, .. }
             | Order::ChooseKeyCopy { done, .. } => {
@@ -427,6 +446,8 @@ struct Known {
     read: BTreeMap<u8, Read>,
     /// The same of their keys.
     keys_read: BTreeMap<u8, KeysRead>,
+    /// The profile each used when everything was last read, or when it was last looked at (`live.rs`).
+    in_use: BTreeMap<u8, u8>,
     /// A driver of the system reads the batteries here.
     system_battery: bool,
 }
@@ -441,6 +462,7 @@ struct Worker {
     dialogs: Dialogs,
     /// The last change asked of each device, for [`InputDevices::check`].
     changes: BTreeMap<DeviceId, ChangeNote>,
+    follow: Option<Follow>,
 }
 
 impl Worker {
@@ -455,46 +477,87 @@ impl Worker {
                     return;
                 }
                 let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
-                match inbox.recv_timeout(left) {
-                    Ok(Order::Listed(done)) => done.complete(Ok(())),
-                    Ok(Order::Refresh) => {
-                        self.rescan();
-                        self.ask_due(true);
-                    }
-                    Ok(Order::Open(open)) => {
-                        if self.open != open {
-                            self.open = open;
-                            self.rescan();
-                            self.ask_due(true);
+                let wait = self.look_in().map_or(left, |look| look.min(left));
+                match inbox.recv_timeout(wait) {
+                    Ok(order) => {
+                        self.shared.waiting.fetch_sub(1, Ordering::Relaxed);
+                        if self.serve(order) {
+                            break;
                         }
-                        break;
                     }
-                    Ok(Order::ReadSettings { id, done }) => done.complete(self.read_settings(id)),
-                    Ok(Order::Set { id, setting, done }) => {
-                        let outcome = self.set(id, &setting);
-                        // Before the answer, which may bring the next change at once.
-                        self.shared.changing().remove(&id);
-                        done.complete(outcome);
+                    // The batteries come before a look at the open page.
+                    Err(RecvTimeoutError::Timeout) if wait == left => break,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if self.look() {
+                            break;
+                        }
                     }
-                    Ok(Order::Check { id, done }) => done.complete(Ok(self.check(id))),
-                    Ok(Order::ReadKeys { id, done }) => done.complete(self.read_keys(id)),
-                    Ok(Order::ChooseKeyCopy { id, choice, done }) => {
-                        done.complete(self.choose_key_copy(id, choice));
-                    }
-                    Ok(Order::ChangeKeys {
-                        id,
-                        requested,
-                        done,
-                    }) => {
-                        let outcome = self.change_keys(id, requested);
-                        self.shared.changing().remove(&id);
-                        done.complete(outcome);
-                    }
-                    Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             }
         }
+    }
+
+    /// Does one order. Whether to look at what is plugged in and at the batteries now.
+    fn serve(&mut self, order: Order) -> bool {
+        match order {
+            Order::Listed(done) => done.complete(Ok(())),
+            Order::Refresh => {
+                self.rescan();
+                self.ask_due(true);
+            }
+            Order::Open(open) => {
+                if self.open != open {
+                    self.open = open;
+                    self.rescan();
+                    self.ask_due(true);
+                }
+                return true;
+            }
+            Order::Follow => self.follow_page(),
+            Order::ReadSettings { id, done } => {
+                let read = self.read_settings(id);
+                if read.is_ok() {
+                    self.was_read(id, false);
+                }
+                done.complete(read);
+            }
+            Order::Set { id, setting, done } => {
+                let outcome = self.set(id, &setting);
+                // Refused can mean that another profile is in use.
+                let refused = matches!(outcome, Err(ApiError::Refused { .. }));
+                if setting.field() == InputField::Profile || refused {
+                    self.profile_was_set(id);
+                }
+                // Before the answer, which may bring the next change at once.
+                self.shared.changing().remove(&id);
+                done.complete(outcome);
+            }
+            Order::Check { id, done } => {
+                let report = self.check(id);
+                done.complete(Ok(report));
+            }
+            Order::ReadKeys { id, done } => {
+                let read = self.read_keys(id);
+                if read.is_ok() {
+                    self.was_read(id, true);
+                }
+                done.complete(read);
+            }
+            Order::ChooseKeyCopy { id, choice, done } => {
+                done.complete(self.choose_key_copy(id, choice));
+            }
+            Order::ChangeKeys {
+                id,
+                requested,
+                done,
+            } => {
+                let outcome = self.change_keys(id, requested);
+                self.shared.changing().remove(&id);
+                done.complete(outcome);
+            }
+        }
+        false
     }
 
     /// Reads which devices are plugged in.
@@ -538,6 +601,7 @@ impl Worker {
                     settling: false,
                     read: BTreeMap::new(),
                     keys_read: BTreeMap::new(),
+                    in_use: BTreeMap::new(),
                     system_battery: false,
                 });
             }
@@ -619,6 +683,8 @@ mod tests;
 mod tests_depth;
 #[cfg(test)]
 mod tests_keys;
+#[cfg(test)]
+mod tests_live;
 #[cfg(test)]
 mod tests_razer;
 #[cfg(test)]

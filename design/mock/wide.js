@@ -29,7 +29,7 @@ const WIDE = (() => {
   const columnsOf = (parts, n) => {
     const out = Array.from({ length: n }, () => []); let at = -1;
     for (const p of parts) {
-      const place = (PLACE[p[0].textContent.trim()] || LAST)[n - 2];
+      const title = p[0].textContent.trim(), place = (PLACE[title] || (title.startsWith("Settings of profile ") ? [0, 0] : LAST))[n - 2];
       at = at < 0 ? 0 : clampW(place, at, Math.min(at + 1, n - 1)); out[at].push(...p);
     }
     return out;

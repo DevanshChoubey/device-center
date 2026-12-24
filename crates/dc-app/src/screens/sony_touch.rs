@@ -208,6 +208,7 @@ pub(crate) fn pick<V>(
             on: c.on,
             pending: c.pending,
             enabled,
+            dot: None,
         })
         .collect();
     pick_specs(ui, &specs, names, tone, pal)

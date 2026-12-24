@@ -22,6 +22,8 @@ Nothing in this section was checked on a real device by us.
   serial numbers in it, and the app sends it to nobody. For a mouse or keyboard on USB it also says whether the last change was
   sent at all.
 - `dcx check <device>` prints the same report.
+- Razer mice with several stored profiles: the page shows which one is in use, with the colour of its light, and lets you choose another.
+  When the profile or the DPI is changed on the mouse itself, the open page follows within a few seconds.
 
 ### Changed
 

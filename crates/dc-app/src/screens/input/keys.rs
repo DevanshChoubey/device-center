@@ -602,6 +602,7 @@ impl Page<'_> {
                 on: c.on,
                 pending: c.pending,
                 enabled: view.enabled,
+                dot: None,
             })
             .collect();
         let picked = pick_specs(ui, &specs, &names, self.tone, pal);

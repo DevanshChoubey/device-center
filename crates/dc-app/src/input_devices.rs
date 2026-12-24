@@ -2,7 +2,8 @@
 //!
 //! `dc_api::input_devices` finds, reads and changes them on a thread of its own; this type keeps the last
 //! list it gave, one change in flight per device, and how the last one ended. The settings of the device
-//! whose page is open are read when it opens, when the device is back, and once a minute. Nothing here
+//! whose page is open are read when it opens, when the device is back, and once a minute; between those the
+//! service follows what is changed on the device itself, while somebody looks at the page. Nothing here
 //! waits: `InputHub::tick` looks at what is there. A change shows as made only when the device's reading
 //! says so (rule A5).
 //!
@@ -24,7 +25,7 @@ use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 
-use crate::view::input::{Ask, KeyAsks, Shown, put_back};
+use crate::view::input::{Ask, KeyAsks, Shown, profile_is_unread, put_back};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
 const READ_AGAIN: Duration = Duration::from_mins(1);
@@ -49,6 +50,8 @@ pub trait InputService: Send {
     fn read_keys(&self, id: DeviceId) -> Answer<()>;
     /// Changes what a key does, or puts every key back.
     fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome>;
+    /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
+    fn follow(&self, _id: Option<DeviceId>) {}
     /// Says which copy of what its keys did is the original. Nothing is sent to the device.
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()>;
     /// Checks which step between this computer and a device fails.
@@ -116,6 +119,10 @@ impl InputService for Services {
         InputService::set_keys(&self.devices, id, requested)
     }
 
+    fn follow(&self, id: Option<DeviceId>) {
+        self.devices.follow(id);
+    }
+
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
         InputService::choose_copy(&self.devices, id, choice)
     }
@@ -156,6 +163,10 @@ impl InputService for InputDevices {
             KeyRequest::PutAllBack => self.restore_keys(id),
         };
         Box::new(move || ticket.poll())
+    }
+
+    fn follow(&self, id: Option<DeviceId>) {
+        InputDevices::follow(self, id);
     }
 
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
@@ -220,6 +231,8 @@ pub struct InputHub {
     list: Vec<InputSnapshot>,
     each: Vec<Shown>,
     open: Option<Open>,
+    /// The device the service follows.
+    followed: Option<DeviceId>,
     /// How the last reading of each device's settings ended.
     read: BTreeMap<DeviceId, Result<(), ApiError>>,
     /// The same for what its keys do.
@@ -477,7 +490,16 @@ impl InputHub {
         let device = page
             .and_then(|(id, _)| self.get(id))
             .filter(|s| s.way.is_none());
-        let Some((id, on)) = device.map(|s| (s.peripheral.id, s.state == InputState::On)) else {
+        let device = device.map(|s| (s.peripheral.id, s.state == InputState::On));
+        // Before it is read, so that a change while it is read is seen too.
+        let shown = device.map(|(id, _)| id);
+        if let Some(service) = &self.service
+            && self.followed != shown
+        {
+            service.follow(shown);
+            self.followed = shown;
+        }
+        let Some((id, on)) = device else {
             self.open = None;
             return None;
         };
@@ -560,6 +582,8 @@ impl InputHub {
             .filter_map(|(id, (_, answer))| Some((*id, answer()?)))
             .collect();
         let mut changed = !answered.is_empty();
+        // The devices of which another profile was chosen.
+        let mut chosen = Vec::new();
         for (id, answer) in answered {
             if let Some((change, _)) = self.asked.remove(&id) {
                 // What the keys do now is not known then: they are read again.
@@ -569,6 +593,9 @@ impl InputHub {
                 {
                     open.keys.asked = None;
                 }
+                chosen.extend(
+                    matches!(change, Change::Setting(InputSetting::Profile(_))).then_some(id),
+                );
                 self.ended.insert(id, (change, answer));
             }
         }
@@ -597,6 +624,13 @@ impl InputHub {
                 self.each = each;
                 changed = true;
             }
+        }
+        // The settings of another profile that could not be read with it are asked for at once.
+        if let Some(open) = self.open.as_mut().filter(|o| chosen.contains(&o.id))
+            && let Some(device) = self.list.iter().find(|s| s.peripheral.id == open.id)
+            && profile_is_unread(device)
+        {
+            open.settings.asked = None;
         }
         // How a change ended belongs to the time the device was on.
         let list = &self.list;

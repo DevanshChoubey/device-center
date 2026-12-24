@@ -12,24 +12,28 @@ const WHEEL_LIGHT: InputField = InputField::Light(LightZone::Wheel);
 
 /// How the made-up mouse behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mood {
+pub(super) enum Mood {
     Well,
     Asleep,
     /// It takes a change and does not keep it.
     Forgetful,
+    /// It takes a change of the profile, answers this many questions about that, and then falls asleep.
+    AsleepAfter(u8),
 }
 
-struct State {
-    mood: Mood,
+pub(super) struct State {
+    pub(super) mood: Mood,
     /// The stored profile it uses.
-    profile: u8,
+    pub(super) profile: u8,
     /// The arguments of its answers, by question, profile and light.
-    says: BTreeMap<(u16, u8, u8), Vec<u8>>,
-    writes: usize,
+    pub(super) says: BTreeMap<(u16, u8, u8), Vec<u8>>,
+    pub(super) writes: usize,
+    /// The commands it got.
+    pub(super) got: Vec<u16>,
 }
 
 #[derive(Clone)]
-struct Mouse(Arc<Mutex<State>>);
+pub(super) struct Mouse(Arc<Mutex<State>>);
 
 /// Which value a question or change is about.
 fn place(question: u16, a: &[u8]) -> (u16, u8, u8) {
@@ -41,7 +45,7 @@ fn place(question: u16, a: &[u8]) -> (u16, u8, u8) {
 }
 
 impl Mouse {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut says = BTreeMap::new();
         says.insert((0x0085, 0, 0), vec![1]);
         says.insert((0x0783, 0, 0), vec![0x01, 0x2C]);
@@ -64,10 +68,11 @@ impl Mouse {
             profile: 1,
             says,
             writes: 0,
+            got: Vec::new(),
         })))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.0.lock().unwrap())
     }
 }
@@ -75,8 +80,14 @@ impl Mouse {
 impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
         let command = u16::from_be_bytes([frame[6], frame[7]]);
+        self.got.push(command);
         let a = frame[8..88].to_vec();
         let mut answer = frame.to_vec();
+        if let Mood::AsleepAfter(left) = self.mood
+            && self.profile != 1
+        {
+            self.mood = left.checked_sub(1).map_or(Mood::Asleep, Mood::AsleepAfter);
+        }
         answer[0] = if self.mood == Mood::Asleep { 4 } else { 2 };
         let mut say = |said: &[u8]| {
             answer[8..88].fill(0);
@@ -89,6 +100,14 @@ impl State {
             0x0780 => say(&[0, 0xD9]),
             0x0784 => say(&[0, 0]),
             0x0584 => say(&[self.profile]),
+            // What a button does: a click with its number, and on every profile but the first the back button nothing.
+            0x028C => {
+                let (profile, button) = (a[0], a[1]);
+                let click = [1, 1, button, 0, 0, 0, 0];
+                let off = profile > 1 && button == 4;
+                let does = if off { [0; 7] } else { click };
+                say(&[&a[..3], &does].concat());
+            }
             0x0581 => say(&[5, 1, 2, 3]),
             0x0504 => {
                 self.writes = self.writes.saturating_add(1);
@@ -246,9 +265,33 @@ fn another_profile_is_chosen_and_its_settings_are_changed() {
     });
 }
 
+// Rule A2: the settings of one profile are never shown as those of another, not even as old ones.
+#[test]
+fn without_an_answer_the_settings_of_another_profile_are_not_known() {
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    // It confirms the change, and is gone when its settings are asked for.
+    r.0.with(|m| m.mood = Mood::AsleepAfter(1));
+    let second = InputSetting::Profile(1);
+    assert_eq!(r.set(second.clone()), Ok(WriteOutcome::Confirmed));
+    let confirmed = Some(WriteState::Confirmed(second));
+    assert_eq!(r.value(InputField::Profile), confirmed);
+    let not_shown = |r: &Rig| {
+        let values = r.settings().values;
+        let mut others = values.iter().filter(|(f, _)| **f != InputField::Profile);
+        others.all(|(_, v)| v.value().is_none())
+    };
+    assert!(not_shown(&r), "{:?}", r.settings());
+    // A change that nobody confirmed leaves them as they were.
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    assert_eq!(r.set(InputSetting::Profile(0)), Ok(WriteOutcome::Confirmed));
+    assert!(!not_shown(&r));
+}
+
 #[test]
 fn on_another_profile_nothing_is_written_and_the_reason_is_shown() {
-    // One that everything is read again for, and one that nothing is.
+    // One that alters others, and one that does not.
     for setting in [
         InputSetting::Dpi(Dpi { x: 1200, y: 800 }),
         InputSetting::WheelAcceleration(true),
@@ -265,15 +308,10 @@ fn on_another_profile_nothing_is_written_and_the_reason_is_shown() {
         let settings = r.settings();
         assert_eq!(settings.offers.len(), 14);
         let offer = settings.offers.iter().find(|o| o.field == setting.field());
-        let why = offer.unwrap().read_only.as_ref();
-        if setting.field() == InputField::Dpi {
-            // Read again: the page is about that profile now, and its settings can be changed.
-            assert_eq!(why, None);
-            let third = WriteState::Confirmed(InputSetting::Profile(2));
-            assert_eq!(r.value(InputField::Profile), Some(third));
-        } else {
-            assert!(why.unwrap().contains("stored profile 3"), "{why:?}");
-        }
+        // Read again, whatever was refused: the page is about that profile now, and its settings can be changed.
+        assert_eq!(offer.unwrap().read_only, None);
+        let third = WriteState::Confirmed(InputSetting::Profile(2));
+        assert_eq!(r.value(InputField::Profile), Some(third));
     }
 }
 

@@ -389,6 +389,8 @@ fn column_of(title: &str) -> (usize, usize) {
         "Sound" | "Equalizer" | "Custom curve" | "Game and chat" => (0, 1),
         "Controls" | "Touch controls" | "JBL controls" | "Lighting" | "Shortcuts"
         | "Other devices" => (1, 1),
+        // Those of a profile that is being read: DPI, the first of them, comes in its place.
+        _ if title.starts_with("Settings of profile ") => (0, 0),
         _ => (1, 2),
     }
 }
@@ -522,5 +524,9 @@ mod tests {
         ];
         assert_eq!(columns_of(&titles, 2232.0), [0, 0, 0, 0, 1, 2]);
         assert_eq!(columns_of(&titles, 1272.0), [0, 0, 0, 0, 1, 1]);
+        assert_eq!(
+            columns_of(&["Profile", "Settings of profile 2"], 2232.0),
+            [0, 0]
+        );
     }
 }

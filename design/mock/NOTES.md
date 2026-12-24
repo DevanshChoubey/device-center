@@ -1271,7 +1271,7 @@ device's name, Trail Buds; in the app the name is the same everywhere.
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
-`inputs.js`, 59 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+`inputs.js`, 66 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
 changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
@@ -1282,6 +1282,7 @@ shown. The page that sets several keys at once is approved and is **for later**.
 | Page | Scenes |
 |---|---|
 | Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
+| Its profiles | `in-mouse-profile`, `-wait`, `-failed`, `-reading`, `-one`, `-unsaid`, `-stages` |
 | Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
 | Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
 | What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro` |
@@ -1311,8 +1312,12 @@ shown. The page that sets several keys at once is approved and is **for later**.
 - **Key depth:** choose a key, then move the slider; it asks once, where it is let go. "Put every original back…" is one for what the keys do and how deep they go.
   Whether a key reacts to a change of direction (rapid trigger) is only shown. Where depths are only read, the page says so and has no slider.
 - **Which ones are the original?** When a copy of the keys is there under another name (another USB port, or another keyboard of the model) and differs, nothing can be
-  changed before one is chosen. No button is the first choice, and no copy is deleted. (Approved 2026-12-23 by the coordinator.)
+  changed before one is chosen. No button is the first choice, and no copy is deleted.
 - **Layers:** a keyboard with several shows one at a time.
+- **Profiles of a mouse:** the first group. Each profile has the colour of the light under the mouse, in words and as a dot, where the sources tell it for the model;
+  otherwise only its number. Choosing asks nothing first and waits for the mouse. Then the page shows the values of that profile, and "Reading…" while they are not
+  read, never those of the profile before. With one profile, or when the mouse did not say, there is the reason and no choice. Profiles 2 to 5 always have five DPI
+  stages: in their list a value can be changed, and none added or removed.
 - **Depth of several keys (for later):** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb.
 - **An effect the device has and the app does not know** is "Another effect": it can be read, never chosen, and no option is marked.
 - **Sleep per connection:** a keyboard with a timer for each step and way of connecting has a group "Sleep" with one row each; one with a single timer has one row.
@@ -1326,6 +1331,9 @@ shown. The page that sets several keys at once is approved and is **for later**.
 service; the keyboard on the pages about keys is the FUN60 Ultra, whose keys can be changed; "DPI and wheel" is no list to choose from, and a keyboard
 has no list of mouse buttons, because the service takes neither; "Super" is "Left Win" and Fn cannot be chosen; a depth is set for one key at a time.
 
+**Approved 2026-12-23 by the coordinator, under the owner's delegation, as the coordinator says:** the slider for the depth of one key, the choice between older copies,
+the layers, and the profiles of a mouse.
+
 **Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
 is under "Not connected".
 
@@ -1335,6 +1343,7 @@ how deep each key must go (`view/input/keys.rs` and `names.rs`, `screens/input/k
 `input_depth*`). In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
 listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
 mean differs from model to model. The settings are read when the page opens and then once a minute.
+The profiles of a mouse too (snapshots `input_profile*`): when its settings could not be read with the profile that was chosen, they are asked for again at once.
 What the keys do is read once when the page of the device opens, for the rows that lead there, after the settings, and once a minute on the pages about keys. Until then the row says "Reading…"; a change goes before the rest of that reading. A row leads there only when the
 device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
 keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order

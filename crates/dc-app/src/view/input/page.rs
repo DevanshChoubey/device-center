@@ -1,8 +1,8 @@
 //! The settings part of the page of a mouse or keyboard, as plain data.
 
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite, Light,
-    LightEffect, LightZone, Limits, Offer, WheelMode,
+    Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite,
+    Light, LightEffect, LightZone, Limits, Offer, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -16,7 +16,8 @@ use crate::route::InputSub;
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
 use crate::view::kit::{
-    Choice, Opt, Range, Row, Slider, Switch, Value, on_off, read_error_words, sentence,
+    Choice, Opt, Range, Row, SETTINGS_GROUP, Slider, Switch, Value, on_off, read_error_words,
+    sentence,
 };
 use crate::view::time::{Now, day_time};
 
@@ -33,8 +34,20 @@ const FORGETS_DPI: [&str; 2] = ["Corsair Ironclaw RGB", "Corsair Nightsword RGB"
 pub enum InputPage {
     /// One banner in place of the settings: it cannot be controlled, or its settings were not read.
     Notice(Banner),
-    /// The first read is in flight. Which settings it has is not known yet, so none is named.
-    Loading(String),
+    /// They are being read. Which there are, or what they are, is not known yet, so none is named.
+    Loading {
+        /// The title over the empty rows.
+        title: String,
+        /// The line under them.
+        note: String,
+    },
+    /// It uses a profile whose settings were not read yet: nothing of the profile before is shown.
+    Profile {
+        /// The profiles.
+        group: InputGroup,
+        /// What stands in place of the settings: [`Self::Loading`], [`Self::Notice`] or [`Self::Nothing`].
+        rest: Box<InputPage>,
+    },
     /// Nothing: the banner of the page says why.
     Nothing,
     /// The groups.
@@ -103,6 +116,17 @@ pub fn page(
         on,
         enabled: !old && !waits,
     };
+    if let Some(number) = unread_profile(settings) {
+        let mut rest = without_settings(s, read);
+        if let InputPage::Loading { title, note } = &mut rest {
+            *title = format!("Settings of profile {number}");
+            "Reading\u{2026}".clone_into(note);
+        }
+        return InputPage::Profile {
+            group: rows.profiles(),
+            rest: Box::new(rest),
+        };
+    }
     let note = off_note(s);
     InputPage::Groups {
         groups: rows.groups(),
@@ -112,6 +136,34 @@ pub fn page(
             Some(_) | None => format!("Every setting shows what the {it} last confirmed."),
         },
     }
+}
+
+/// The profile in use, counted from 1, when it is all that is known: the others are to be read.
+pub(super) fn unread_profile(settings: &InputSettings) -> Option<u16> {
+    let all = &settings.values;
+    let mut others = all.iter().filter(|(f, _)| **f != InputField::Profile);
+    let unread = |(_, r): (_, &Reading<_>)| matches!(r, Reading::Error(ReadError::NotReadYet));
+    if all.len() < 2 || !others.all(unread) {
+        return None;
+    }
+    profile_in_use(settings)
+}
+
+/// Whether nothing but the profile is known of its settings, since that was chosen.
+#[must_use]
+pub fn profile_is_unread(s: &InputSnapshot) -> bool {
+    s.settings
+        .as_ref()
+        .is_some_and(|s| unread_profile(s).is_some())
+}
+
+/// The profile in use, counted from 1.
+fn profile_in_use(settings: &InputSettings) -> Option<u16> {
+    let used = settings.values.get(&InputField::Profile)?.value()?.shown();
+    let InputSetting::Profile(number) = used else {
+        return None;
+    };
+    Some(u16::from(*number).saturating_add(1))
 }
 
 /// The rows that lead to the pages about keys.
@@ -165,9 +217,10 @@ fn without_settings(s: &InputSnapshot, read: ReadEnd<'_>) -> InputPage {
                 sentence(&error.to_string())
             ),
         }),
-        (InputState::On | InputState::NotReadYet, _) => InputPage::Loading(format!(
-            "Waiting for the {it} to say which settings it has."
-        )),
+        (InputState::On | InputState::NotReadYet, _) => InputPage::Loading {
+            title: SETTINGS_GROUP.to_owned(),
+            note: format!("Waiting for the {it} to say which settings it has."),
+        },
         (
             InputState::Off
             | InputState::NoAnswer
@@ -274,7 +327,6 @@ impl Rows<'_> {
         };
         let keys = if keyboard { "Keys" } else { "Buttons" };
         let groups = [
-            ("Profile", all(&[InputField::Profile]), None),
             (
                 "DPI",
                 all(&[InputField::Dpi, InputField::DpiStages]),
@@ -316,7 +368,49 @@ impl Rows<'_> {
         let group = |(title, rows, note): (&'static str, Vec<InputRow>, _)| {
             (!rows.is_empty()).then_some(InputGroup { title, rows, note })
         };
-        groups.into_iter().filter_map(group).collect()
+        let profiles = self.profiles();
+        let profiles = (!profiles.rows.is_empty()).then_some(profiles);
+        let others = groups.into_iter().filter_map(group);
+        profiles.into_iter().chain(others).collect()
+    }
+
+    // ---- The profile
+
+    /// The group of the profile; without a row when the device does not offer it.
+    fn profiles(&self) -> InputGroup {
+        let rows = self.rows(InputField::Profile);
+        let can = matches!(rows.first(), Some(InputRow::Profiles(..)));
+        InputGroup {
+            title: "Profile",
+            rows,
+            note: can.then_some("The button under the mouse changes it too."),
+        }
+    }
+
+    /// The profile `number` of a mouse, counted from 1, with its light.
+    fn profile_label(&self, number: u16) -> (String, Option<Colour>) {
+        // Counted from 0 there.
+        let index = u8::try_from(number.saturating_sub(1)).ok();
+        let light = index.and_then(|n| self.settings.profile_lights.get(&n).copied());
+        (
+            rows::profile_label(number, light),
+            light.and_then(rows::named),
+        )
+    }
+
+    /// The profiles of a mouse. A keyboard has only their numbers.
+    fn mouse_profiles(&self, limits: &Limits, title: String) -> Option<InputRow> {
+        let Limits::Choices(all) = limits else {
+            return None;
+        };
+        let of = |value: &u16| {
+            let setting = of_number(InputField::Profile, *value)?;
+            let (label, colour) = self.profile_label(value.saturating_add(1));
+            Some(((setting, label), colour))
+        };
+        let (options, colours) = all.iter().filter_map(of).unzip();
+        let choice = self.choices(InputField::Profile, title, options);
+        Some(InputRow::Profiles(choice, colours))
     }
 
     /// The line under the title: what a setting is for.
@@ -339,6 +433,10 @@ impl Rows<'_> {
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",
             InputField::ArrowSwap => "Each does what the other did",
+            InputField::Profile if self.word == "mouse" => {
+                "Each profile has its own settings, such as DPI and lights. This page shows the \
+                 one in use."
+            }
             InputField::Profile => {
                 return Some(format!(
                     "The {} keeps its settings per profile. This page shows the one in use.",
@@ -382,6 +480,9 @@ impl Rows<'_> {
                 self.switch(field, title, InputSetting::WheelAcceleration)
             }
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
+            InputField::Profile if self.word == "mouse" => self
+                .mouse_profiles(&offer.limits, title.clone())
+                .unwrap_or_else(|| self.number(offer, title)),
             InputField::PollingRate
             | InputField::SleepAfter
             | InputField::Sleep(_)
@@ -413,7 +514,12 @@ impl Rows<'_> {
     /// The row of a setting that has no control: one that is only read, or has no value.
     fn only_shown(&self, offer: &Offer, title: &str) -> Option<InputRow> {
         let field = offer.field;
-        let value = self.shown(field).map(rows::words);
+        let value = match profile_in_use(self.settings) {
+            Some(number) if field == InputField::Profile && self.word == "mouse" => {
+                Some(self.profile_label(number).0)
+            }
+            Some(_) | None => self.shown(field).map(rows::words),
+        };
         let choosable = match field {
             InputField::Wheel
             | InputField::PollingRate
@@ -544,6 +650,15 @@ impl Rows<'_> {
     }
 
     fn choice(&self, field: InputField, title: String, options: Vec<Option_>) -> InputRow {
+        InputRow::Kit(Row::Choice(self.choices(field, title, options)))
+    }
+
+    fn choices(
+        &self,
+        field: InputField,
+        title: String,
+        options: Vec<Option_>,
+    ) -> Choice<InputSetting> {
         let stand = self.stand(field, Names::Nothing);
         let known = options
             .iter()
@@ -560,7 +675,7 @@ impl Rows<'_> {
         } else {
             vec![format!("{title}: {now}. No option is selected.")]
         };
-        InputRow::Kit(Row::Choice(Choice {
+        Choice {
             title,
             sub: self.sub(field),
             options: options
@@ -579,7 +694,7 @@ impl Rows<'_> {
             notes,
             line: stand.line,
             retry: stand.retry,
-        }))
+        }
     }
 
     fn slider(
@@ -656,6 +771,10 @@ impl Rows<'_> {
             waits,
             takes,
             most,
+            // docs/input-id-audit.md: only profile 1 of these mice can have fewer. Only they offer a profile.
+            always: profile_in_use(self.settings).filter(|n| {
+                *n > 1 && most == 5 && self.word == "mouse" && self.has(InputField::Profile)
+            }),
             enabled: self.enabled,
             line: stand.line,
             retry: stand.retry,
