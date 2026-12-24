@@ -749,7 +749,8 @@ knows it reads the battery and the settings, and it changes a setting when you d
   battery and settings on Linux and Windows, without a receiver and, on Linux, without a rule file. Bluetooth Low Energy only, so not a K380. Not on macOS yet.
   Not tried on a device by us: every setting says so.
 - **What these have,** by Bluetooth and at a Bolt or Lightspeed receiver, where the device lists it: DPI or the pointer speed, the wheel in steps or free, how fast a turn frees it, the direction of the
-  wheel and of the thumb wheel, and whether F1 to F12 need Fn. Not yet: the light of the keyboards, and what the buttons do. At a Unifying receiver under Linux there are no settings: what is typed would pass through
+  wheel and of the thumb wheel, and whether F1 to F12 need Fn. Not yet: the light of the keyboards, and what the buttons do
+  ([what that needs](research/input/logitech-buttons-live.md)). At a Unifying receiver under Linux there are no settings: what is typed would pass through
   ([why](input-id-audit.md#linux-the-kernels-part)).
 - **Logitech mice with profiles in their memory** (such as the G502 X Lightspeed): DPI, DPI stages, polling rate and buttons are stored in the
   profile in use, after a copy of it was made. Not tested by us.
