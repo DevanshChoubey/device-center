@@ -381,8 +381,11 @@ fn a_gesture_is_changed_only_to_what_the_model_offers() {
         ]
     );
     assert!(changes(air5, left_triple(GestureAction::GameMode)));
+    // An owner changed a Buds 4's (pacceka-buddha/BudsControl 7a93986, docs/TESTING.md L39).
     let buds4 = model_by_product_id(0x06_5414).unwrap();
-    assert!(!changes_gesture(buds4, Side::Left, Gesture::DoubleTap));
+    assert!(changes_gesture(buds4, Side::Left, Gesture::DoubleTap));
+    let t200_lite = model_by_product_id(0x06_5052).unwrap();
+    assert!(!changes_gesture(t200_lite, Side::Left, Gesture::DoubleTap));
     let ace3 = model_by_product_id(0x06_6414).unwrap();
     assert!(!changes_gesture(ace3, Side::Left, Gesture::DoubleTap));
     // Gestures do not make a model writable on the app's page.
