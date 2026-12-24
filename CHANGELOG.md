@@ -3,7 +3,9 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## 0.1.21
+## 0.1.22
+
+0.1.21 was never published; its changes are here.
 
 Checked on real devices by the owner, on Ubuntu 26.10, with test builds of this work: the settings, profiles and lights of a Razer Basilisk
 V3 Pro by its receiver, and the lights of a MonsGeek M1 V5 TMR. Everything else in this section was not checked on a real device by us.
