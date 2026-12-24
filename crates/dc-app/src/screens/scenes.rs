@@ -30,6 +30,7 @@ use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
 pub mod import;
 pub mod make;
+pub mod programs;
 pub mod shortcut;
 
 /// The page's head, the row's title in Settings and the line on Home.
@@ -116,6 +117,8 @@ pub enum SceneIntent {
     TakeShown,
     /// Give the open one a shortcut, or take it away.
     Shortcut(bool),
+    /// Something about switching by program.
+    Programs(programs::ProgramIntent),
 }
 
 /// The intent of the shell for `intent`.
@@ -399,6 +402,7 @@ fn list(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<I
         intent = sets(ui, core, &others, &places, svgs, pal).or(intent);
         footnote_of(ui, BY_HAND_NOTE, pal);
     }
+    intent = programs::switch_group(ui, core, svgs, pal).or(intent);
     group_title(ui, FILE, pal);
     group(ui, pal, |ui| {
         let any = Group::ALL.iter().any(|g| !library.group(*g).is_empty());
@@ -525,6 +529,19 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
         footnote_of(ui, KEYS_NOTE, pal);
     }
     if kind == Group::Scenes {
+        // One that is away, or is being read, has not said what it stores.
+        let switches = scene.parts.iter().any(|part| match meant(part, &places) {
+            Meant::One(place) => {
+                place.away.is_some()
+                    || core.reads_for_scene(place)
+                    || part
+                        .items
+                        .iter()
+                        .any(|i| memory(i, Some(place)).by_program())
+            }
+            Meant::None | Meant::Several => true,
+        });
+        intent = programs::of_scene(ui, core, scene, switches, svgs, pal).or(intent);
         intent = shortcut::show(ui, core, scene, svgs, pal).or(intent);
     }
     intent
@@ -551,15 +568,20 @@ fn item_row(
     let title = item_title(item, place);
     let value = dc_api::scenes::value(item);
     // Only a scene can go by program; the keys say it once for all of them.
-    let found = place.and_then(|p| p.found.iter().find(|f| f.title == title));
-    let sub = (kind == Group::Scenes
-        && item.memory(found.and_then(|f| f.kept)) == Memory::MayBeStored)
-        .then_some(BY_HAND);
+    let sub =
+        (kind == Group::Scenes && memory(item, place) == Memory::MayBeStored).then_some(BY_HAND);
     let line = RowSpec {
         value: Some(&value),
         ..spec(&title, sub)
     };
     row(ui, svgs, &line, pal);
+}
+
+/// Whether setting `item` there wears the device's memory, by what the device says of it.
+fn memory(item: &Item, place: Option<&Place>) -> Memory {
+    let title = item_title(item, place);
+    let found = place.and_then(|p| p.found.iter().find(|f| f.title == title));
+    item.memory(found.and_then(|f| f.kept))
 }
 
 /// What an item is called on its device.

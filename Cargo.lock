@@ -1223,15 +1223,19 @@ dependencies = [
  "ksni",
  "notify-rust",
  "proptest",
+ "rustix 1.1.6",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "tray-icon",
+ "wayland-client",
+ "wayland-protocols-wlr",
  "windows",
  "windows-core",
  "windows-future",
  "winreg",
+ "x11rb",
  "zbus",
 ]
 
@@ -1239,6 +1243,10 @@ dependencies = [
 name = "dc-desktop-macos"
 version = "0.1.25"
 dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "thiserror 2.0.21",
 ]
 

@@ -168,6 +168,8 @@ pub struct SceneHub {
     pub(crate) open: Option<(Group, String)>,
     /// "Delete …?" is asked on its page.
     pub(crate) deleting: bool,
+    /// The scene that the next program in front is added to.
+    pub(crate) adding: Option<String>,
     pub(crate) draft: Option<Draft>,
     pub(crate) import: Option<Import>,
     pub(crate) note: Option<Note>,
@@ -186,6 +188,7 @@ impl Default for SceneHub {
             library: Library::default(),
             open: None,
             deleting: false,
+            adding: None,
             draft: None,
             import: None,
             note: None,
@@ -330,6 +333,12 @@ impl SceneHub {
     #[must_use]
     pub fn asks_to_delete(&self) -> bool {
         self.deleting
+    }
+
+    /// Whether the next program in front is added to the open scene.
+    #[must_use]
+    pub fn adds_program(&self) -> bool {
+        self.adding.is_some()
     }
 
     /// The scene that is being made.

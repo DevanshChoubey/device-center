@@ -24,8 +24,17 @@ const SCN = (() => {
     off: ["Switch by the program in front", "Off. Device Center does not look at which program is in front.", false],
     on: ["Switch by the program in front", "Puts a scene on when one of its programs comes to the front.", true]
   };
+  // Why a desktop has no way. The last is no "never": turning the switch off and on tries again.
+  const WHY = {
+    gnome: "Not possible on this desktop: GNOME on Wayland does not tell other programs which one is in front. In a GNOME session on X11, where there is one, it works.",
+    desktop: "Not possible on this desktop: it does not tell other programs which one is in front.",
+    sandbox: "Not possible in this Flatpak: it would need one more permission to ask Plasma which program is in front.",
+    failed: "The desktop did not say which program is in front. Turn it off and on to try again.",
+    // Under the programs of a scene in which nothing may be switched that way.
+    nothing: "A program changes nothing in this scene: its devices may store all of it. Put it on by hand, from the tray or by a shortcut."
+  };
   const byProgram = k => {
-    if (k === "gnome") return grp("By program", [line("Switch by the program in front", "Not possible on this desktop: GNOME on Wayland does not tell other programs which one is in front. In a GNOME session on X11 it works.", `<span class="row-value">—</span>`, { dim: true })]);
+    if (k === "gnome") return grp("By program", [line("Switch by the program in front", WHY.gnome, `<span class="row-value">—</span>`)]);
     const [t, s, on] = PROG[k];
     return grp("By program", [line(t, s, tick(on, t)), on && `<div class="row noicon side"><span class="row-main"><span class="row-title">When none of them is in front</span></span></div><div class="f-pick"><span class="chips"><button class="chip" aria-pressed="true">Change nothing</button><button class="chip" aria-pressed="false">Office</button><button class="chip" aria-pressed="false">Game</button></span></div>`],
       on ? "The name of the program in front is compared with your lists and forgotten. It is never stored or logged. What a device stores in its memory is not changed this way, because that memory wears out." : "");
@@ -43,7 +52,7 @@ const SCN = (() => {
     ${o.del ? `<div class="group" style="margin-top:14px">${line("Delete Office?", "Your devices stay as they are.", `<span class="row-actions">${go("one", "Keep")}${go("list", "Delete")}</span>`)}</div>` : ""}
     ${grp("Studio Cans", [line("Noise control", "", val("Noise cancelling"))])}
     ${grp("Basilisk V3 Pro", [line("DPI now", "By hand only: the device may store this", val("1000")), line("Light: logo", "By hand only: the device may store this", val("One colour, white"))])}
-    ${o.prog === "gnome" ? grp("Programs", [line("Not possible on this desktop", "GNOME on Wayland does not tell other programs which one is in front.", "", { dim: true })])
+    ${o.prog === "gnome" ? grp("Programs", [line("Programs", WHY.gnome, val("—"))])
       : grp("Programs", [...(o.prog === "none" ? [line("No programs", "The scene is put on by hand, from the tray or by a shortcut.", "")] : [line("steam_app_1086940", "", go("one", "Remove", "small", "Remove steam_app_1086940")), line("Blender", "", go("one", "Remove", "small", "Remove Blender"))]),
         o.prog === "pick" ? line("Bring the program to the front now", "The next one in front is added", go("one", "Cancel")) : line("Add a program", "Then bring it to the front once", go("pick", "Add…"))], o.prog === "none" ? "" : "Switching by program is off. Turn it on under Scenes.")}
     ${grp("Shortcut", [o.prog === "gnome" ? line("Put on Office", "This desktop does not offer global shortcuts to apps. In its keyboard settings, you can bind this command instead: dcx scene use Office", val("—")) : line("Put on Office", o.keys || "Not set", go("one", o.keys ? "Change…" : "Set…"))], "Up to three scenes can have a shortcut.")}`;

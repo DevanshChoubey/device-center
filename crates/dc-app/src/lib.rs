@@ -600,6 +600,17 @@ fn login_env(sandboxed: bool) -> dc_api::desktop::login::LoginEnv {
     }
 }
 
+/// Has the scenes read, and lets them follow the program in front once the person wants that.
+fn start_scenes(core: &mut AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) {
+    let changed = waker.repaint();
+    core.watch_programs_with(Box::new(move || {
+        dc_api::desktop::front::Front::start(std::sync::Arc::clone(&changed))
+    }));
+    if let Some(dir) = dir {
+        core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
+    }
+}
+
 /// Runs the app until it quits. When it already runs, brings that window to the front instead.
 /// With `--tray` (open at login) it starts in the tray, with no window, when the tray switch is
 /// on.
@@ -664,9 +675,7 @@ pub fn run(args: &Args) -> eframe::Result {
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
         let theirs = dir.clone();
         core.input_devices = InputHub::start(id_key, theirs, clock_of_inputs, waker.repaint());
-        if let Some(dir) = dir {
-            core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
-        }
+        start_scenes(&mut core, dir, &waker);
     }
     let in_tray = args.tray && stored.tray && !args.is_replay();
     let mode = CloseMode::for_this_system();

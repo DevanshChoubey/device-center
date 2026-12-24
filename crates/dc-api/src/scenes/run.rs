@@ -291,6 +291,12 @@ impl Run {
         set == of
     }
 
+    /// Whether the program that asked for it could change nothing: all of it is for the person to put on.
+    #[must_use]
+    pub fn nothing_to_do(&self) -> bool {
+        self.by == By::Program && self.count().1 == 0
+    }
+
     /// "4 of 5 set".
     #[must_use]
     pub fn line(&self) -> String {

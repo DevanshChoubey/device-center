@@ -47,6 +47,7 @@ const MINUTE_MS: i64 = 60_000;
 mod batteries;
 mod find;
 mod notices;
+mod programs;
 mod scenes;
 
 use batteries::Batteries;
@@ -150,6 +151,7 @@ pub struct AppCore {
     pub scenes: SceneHub,
     /// What the scene that is being put on sent.
     putting: scenes::Putting,
+    programs: programs::Programs,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
@@ -232,6 +234,7 @@ impl AppCore {
             checks: Checks::default(),
             scenes: SceneHub::default(),
             putting: scenes::Putting::default(),
+            programs: programs::Programs::default(),
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
@@ -436,12 +439,16 @@ impl AppCore {
         );
         let desktop_changed = self.tick_desktop(changed)
             | self.tick_shortcuts(&writes, &links)
+            | self.tick_programs()
             | self.tick_scenes(&writes)
             | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = self.programs_due_in() {
+            repaint_after = repaint_after.min(due.max(MIN_IDLE));
         }
         if let Some(due) = input_due {
             repaint_after = repaint_after.min(due.max(MIN_IDLE));
@@ -1210,6 +1217,7 @@ impl AppCore {
                 self.scenes.leave();
             }
             self.scenes.deleting = false;
+            self.scenes.adding = None;
             if route == Route::AddDevice {
                 self.add.enter(self.manager.as_ref());
             }

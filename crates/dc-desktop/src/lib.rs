@@ -21,6 +21,7 @@ pub mod codec;
 mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
+pub mod front;
 pub mod login;
 pub mod mic;
 pub mod notify;

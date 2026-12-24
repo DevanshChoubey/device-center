@@ -13,6 +13,7 @@ mod models;
 mod place;
 mod run;
 mod store;
+mod switch;
 mod words;
 
 pub use file::{Effect, FileError, Incoming, Kind, MAX_BYTES, VERSION, lines, parse};
@@ -25,6 +26,7 @@ pub use library::{
 pub use place::{Meant, Place, meant, places};
 pub use run::{By, Do, Run, State, Step, Why, read_first};
 pub use store::{FILE, StoreError, export, export_into, import, load, save};
+pub use switch::{SETTLES_AFTER_MS, Switcher};
 pub use words::{title, value};
 
 #[cfg(test)]

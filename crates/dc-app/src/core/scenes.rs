@@ -57,6 +57,9 @@ impl AppCore {
         let Some(scene) = self.scenes.library().get(group, name).cloned() else {
             return false;
         };
+        if by == By::Hand {
+            self.put_on_by_hand();
+        }
         self.scenes.run = Some(Run::new(&scene, &self.scene_places(), by));
         self.scenes.ended = None;
         self.putting = Putting {
@@ -103,6 +106,9 @@ impl AppCore {
             self.desktop.notify(ended(&run));
         }
         self.putting = Putting::default();
+        if run.nothing_to_do() {
+            return true;
+        }
         self.scenes.ended = Some(Ended {
             run,
             at: self.clock.now(),
@@ -225,6 +231,8 @@ impl AppCore {
             }
             SceneIntent::Open(group, name) => {
                 self.scenes.open = Some((group, name));
+                // What a mouse says of its memory is only known once its settings are read.
+                self.read_for_draft(group);
                 return page(ScenesPage::One);
             }
             SceneIntent::AskDelete(asks) => self.scenes.deleting = asks,
@@ -287,6 +295,7 @@ impl AppCore {
                 }
             }
             SceneIntent::Shortcut(on) => self.set_shortcut(on),
+            SceneIntent::Programs(intent) => self.apply_program(intent),
         }
         None
     }
