@@ -5,7 +5,7 @@
 
 use crate::input::keys::Layout;
 
-use super::tables::{Button, Kind, Mouse, Profile, YES};
+use super::tables::{Button, Kind, Mouse, NOT_TRIED, Profile, TRIED, YES};
 
 const FN: Option<&str> = Some("the Fn key always stays the Fn key");
 
@@ -31,6 +31,47 @@ macro_rules! keys {
     };
 }
 
+/// The keys of the smallest ones: no function keys, nothing right of Enter.
+macro_rules! small {
+    ($($more:tt)*) => {
+        &[
+        (110, "Esc", YES), (2, "1", YES), (3, "2", YES), (4, "3", YES), (5, "4", YES), (6, "5", YES), (7, "6", YES),
+        (8, "7", YES), (9, "8", YES), (10, "9", YES), (11, "0", YES), (12, "-", YES), (13, "=", YES),
+        (15, "Backspace", YES), (16, "Tab", YES), (17, "Q", YES), (18, "W", YES), (19, "E", YES), (20, "R", YES),
+        (21, "T", YES), (22, "Y", YES), (23, "U", YES), (24, "I", YES), (25, "O", YES), (26, "P", YES), (27, "[", YES),
+        (28, "]", YES), (29, "\\", YES), (30, "Caps Lock", YES), (31, "A", YES), (32, "S", YES), (33, "D", YES),
+        (34, "F", YES), (35, "G", YES), (36, "H", YES), (37, "J", YES), (38, "K", YES), (39, "L", YES), (40, ";", YES),
+        (41, "'", YES), (43, "Enter", YES), (44, "Left Shift", YES), (46, "Z", YES), (47, "X", YES), (48, "C", YES),
+        (49, "V", YES), (50, "B", YES), (51, "N", YES), (52, "M", YES), (53, ",", YES), (54, ".", YES), (55, "/", YES),
+        (57, "Right Shift", YES), (58, "Left Ctrl", YES), (60, "Left Alt", YES), (61, "Space", YES),
+        (62, "Right Alt", YES), (64, "Right Ctrl", YES),
+            $($more)*
+        ]
+    };
+}
+
+#[rustfmt::skip]
+const HUNTSMAN_MINI: &[Button] = small![(129, "Menu", YES)];
+#[rustfmt::skip]
+const BLACKWIDOW_MINI: &[Button] = small![
+    (75, "Insert", YES), (76, "Delete", YES), (79, "Left", YES), (83, "Up", YES), (84, "Down", YES),
+    (85, "Page Up", YES), (86, "Page Down", YES), (89, "Right", YES),
+];
+#[rustfmt::skip]
+const NO_NUMBERS: &[Button] = keys![(80, "Home", YES), (81, "End", YES), (129, "Menu", YES)];
+#[rustfmt::skip]
+const LOW_NO_NUMBERS: &[Button] = keys![(80, "Home", YES), (81, "End", YES)];
+/// Its left Win key and its Fn key have no number in the maker's list.
+#[rustfmt::skip]
+const FULL: &[Button] = keys![
+    (124, "Print Screen", YES), (125, "Scroll Lock", YES), (126, "Pause", YES), (129, "Menu", YES),
+    (80, "Home", YES), (81, "End", YES), (90, "Num Lock", YES),
+    (91, "Num 7", YES), (92, "Num 4", YES), (93, "Num 1", YES), (95, "Num /", YES), (96, "Num 8", YES),
+    (97, "Num 5", YES), (98, "Num 2", YES), (99, "Num 0", YES), (100, "Num *", YES), (101, "Num 9", YES),
+    (102, "Num 6", YES), (103, "Num 3", YES), (104, "Num .", YES), (105, "Num -", YES), (106, "Num +", YES),
+    (108, "Num Enter", YES),
+];
+
 #[rustfmt::skip]
 const HUNTSMAN: &[Button] = keys![
     (124, "Print Screen", YES), (125, "Scroll Lock", YES), (126, "Pause", YES), (127, "Left Win", YES),
@@ -41,12 +82,23 @@ const HUNTSMAN: &[Button] = keys![
     (108, "Num Enter", YES),
 ];
 
+/// Another keyboard: the first of its ids is what its backups are called.
+const fn keyboard(
+    products: &'static [u16],
+    length: u8,
+    tried: bool,
+    keys: &'static [Button],
+) -> Mouse {
+    Mouse::new(products, tried, keys).with_keys(length)
+}
+
 pub(super) static KEYBOARDS: &[Mouse] = &[
     Mouse {
         products: &[0x026C],
         layout: Some(Layout::HuntsmanV2),
         profile: Profile::Asked(1),
         kind: Kind::Keyboard(10),
+        tried: true,
         buttons: HUNTSMAN,
     },
     Mouse {
@@ -54,6 +106,19 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
         layout: Some(Layout::BlackWidowV4Pro75),
         profile: Profile::Asked(1),
         kind: Kind::Keyboard(80),
+        tried: true,
         buttons: keys![],
     },
+    // Huntsman Mini. BlackWidow V3 Mini HyperSpeed: cable, receiver.
+    keyboard(&[0x0257], 10, NOT_TRIED, HUNTSMAN_MINI),
+    keyboard(&[0x0258, 0x0271], 10, NOT_TRIED, BLACKWIDOW_MINI),
+    // BlackWidow V3 Pro, cable.
+    keyboard(&[0x025A], 10, TRIED, FULL),
+    // DeathStalker V2 Pro and its Tenkeyless: cable, receiver.
+    keyboard(&[0x0292, 0x0290], 10, NOT_TRIED, FULL),
+    keyboard(&[0x0298, 0x0296], 10, NOT_TRIED, NO_NUMBERS),
+    // BlackWidow V4 Low-profile HyperSpeed, its Tenkeyless, BlackWidow V4 Tenkeyless HyperSpeed.
+    keyboard(&[0x02C9], 80, NOT_TRIED, FULL),
+    keyboard(&[0x02D4, 0x02D2], 80, TRIED, LOW_NO_NUMBERS),
+    keyboard(&[0x02D7, 0x02D5], 80, NOT_TRIED, NO_NUMBERS),
 ];

@@ -5,7 +5,10 @@ use super::*;
 use crate::input::find;
 use crate::input::keys::{back_up, change, change_depth, read, restore};
 
-const PRODUCTS: [u16; 2] = [0x026C, 0x02B3];
+/// Every keyboard, on each of its ids.
+fn products() -> impl Iterator<Item = u16> {
+    KEYBOARDS.iter().flat_map(|k| k.products).copied()
+}
 
 fn model(product: u16) -> &'static Model {
     find(VENDOR, product).unwrap()
@@ -123,7 +126,7 @@ fn a_change_is_the_one_of_the_sources() {
 
 #[test]
 fn a_key_is_changed_and_put_back_to_the_exact_bytes() {
-    for product in PRODUCTS {
+    for product in products() {
         let mut keyboard = Keyboard::new(product);
         keyboard.profile = 3;
         let before = keyboard.keys.clone();
@@ -137,7 +140,7 @@ fn a_key_is_changed_and_put_back_to_the_exact_bytes() {
         .enumerate()
         {
             let now = at(i64::try_from(n).unwrap() * 2_000);
-            let place = KeyPosition([30, 1, 44][n]);
+            let place = KeyPosition([30, 2, 44][n]);
             let talk = change(keyboard.model, &mut backup, place, wish, now).unwrap();
             let KeyOutcome::Confirmed(reading) = keyboard.run(talk) else {
                 panic!("not confirmed");
@@ -263,7 +266,7 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
         (10, args(1, 59, 0, a)),
         (10, args(1, 30, 1, a)),
         (11, args(1, 30, 0, a)),
-        (80, args(1, 90, 0, a)),
+        (80, args(1, 127, 0, a)),
     ] {
         assert!(!passes(SET_KEY, length, wrong), "{length} {wrong:?}");
     }
@@ -279,6 +282,38 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
     }
     // The commands of a mouse do not reach a key that only keyboards have.
     assert!(!passes(SET, 10, args(1, 30, 0, a)));
+}
+
+// openrazer d2ef6275 and Couiz/rztray 6518c4db: a keyboard behind its receiver answers ids with the top bit set.
+#[test]
+fn a_keyboard_behind_its_receiver_gets_the_id_of_its_receiver() {
+    for (product, id) in [(0x0292, 0x1F), (0x0290, 0x9F), (0x02D2, 0x9F)] {
+        let mut talk = Buttons::read(model(product)).unwrap();
+        let frame = talk.next().unwrap().frame.unwrap();
+        assert_eq!(frame.bytes()[TRANSACTION], id, "{product:04X}");
+    }
+    let bytes = report(0x3F, &Command::new(GET_KEY, 10, vec![1, 30]));
+    assert!(Frame::new(Family::Razer, bytes).is_err());
+}
+
+// infinityInfinite/secbird 9353e237, CHANGELOG.md line 256: the Ornata V3 X does not take these commands. The maker's
+// own list has no keys to store for the others.
+#[test]
+fn keyboards_that_store_no_keys_are_not_asked() {
+    for product in [0x022A, 0x023F, 0x0244, 0x028F, 0x02A1, 0x02A2, 0x02A3] {
+        assert!(Buttons::read(model(product)).is_none(), "{product:04X}");
+    }
+}
+
+#[test]
+fn a_keyboard_that_does_not_know_the_question_shows_no_keys() {
+    let mut keyboard = Keyboard::new(0x0296);
+    for block in keyboard.keys.values_mut() {
+        *block = [0; 7];
+    }
+    let outcome = keyboard.run(read(keyboard.model, (0, 0)).unwrap());
+    let unknown = KeyOutcome::NotRead(ReadError::ModelNotRecognised);
+    assert_eq!(outcome, unknown);
 }
 
 #[test]
