@@ -83,8 +83,10 @@ fn only_the_listed_messages_become_a_frame() {
     for command in 0..=u8::MAX {
         for argument in 0..=u8::MAX {
             for value in 0..6 {
-                // Keys and the map have tests of their own.
-                if !matches!(command, 4 | 5 | 0x12) && allowed(&[command, argument, value]) {
+                // Keys and the map have tests of their own, and so has the light before version 11, whose third byte is a value.
+                let own =
+                    matches!(command, 4 | 5 | 0x12) || (command, argument & 0xF0) == (7, 0x80);
+                if !own && allowed(&[command, argument, value]) {
                     allowed_ones.push([command, argument, value]);
                 }
             }
@@ -97,22 +99,39 @@ fn only_the_listed_messages_become_a_frame() {
             [0x02, 0x02, 0],
             [0x07, 0x01, 1],
             [0x07, 0x01, 2],
+            [0x07, 0x02, 1],
+            [0x07, 0x02, 2],
+            [0x07, 0x02, 3],
+            [0x07, 0x02, 4],
             [0x07, 0x03, 1],
             [0x07, 0x03, 2],
             [0x07, 0x03, 3],
             [0x07, 0x03, 4],
+            [0x07, 0x05, 1],
+            [0x07, 0x05, 2],
+            [0x07, 0x05, 3],
             [0x08, 0x01, 1],
             [0x08, 0x01, 2],
+            [0x08, 0x02, 1],
+            [0x08, 0x02, 2],
+            [0x08, 0x02, 3],
+            [0x08, 0x02, 4],
             [0x08, 0x03, 1],
             [0x08, 0x03, 2],
             [0x08, 0x03, 3],
             [0x08, 0x03, 4],
+            [0x08, 0x05, 1],
+            [0x08, 0x05, 2],
+            [0x08, 0x05, 3],
             [0x08, 0x80, 0],
             [0x08, 0x81, 0],
             [0x08, 0x82, 0],
             [0x08, 0x83, 0],
+            [0x09, 0, 0],
             [0x09, 0x01, 0],
+            [0x09, 0x02, 0],
             [0x09, 0x03, 0],
+            [0x09, 0x05, 0],
             [0x11, 0, 0],
             [0xFE, 0, 0],
             [0xFE, 1, 0],
@@ -137,8 +156,18 @@ fn a_change_has_only_its_own_bytes() {
         [7, 3, 1, 200, 1, 0],
         [7, 3, 4, 10, 20, 1],
         [9, 3, 0, 1, 0, 0],
+        [7, 5, 1, 200, 1, 0],
+        [7, 0x80, 200, 1, 0, 0],
+        [7, 0x83, 10, 20, 1, 0],
+        [9, 0, 1, 0, 0, 0],
+        [9, 5, 1, 0, 0, 0],
     ] {
         assert!(!allowed(&more), "{more:?}");
+    }
+    // Before version 11 the value comes right after the name.
+    assert!(allowed(&[7, 0x80, 200]) && allowed(&[7, 0x83, 10, 20]));
+    for id in (0x84..=0xFF).chain(6..0x80) {
+        assert!((0..=u8::MAX).all(|v| !allowed(&[7, id, v]) && !allowed(&[9, id, v])));
     }
     assert!(allowed(&[5, 31, 31, 31, 0, 4]) && allowed(&[4, 31, 31, 31]));
     for wrong in [
@@ -194,17 +223,9 @@ fn what_erases_or_unlocks_is_never_a_frame() {
     for code in [[0x7C, 0], [0x7C, 3], [0x5C, 0], [0x5C, 0xDF]] {
         assert!(!allowed(&[5, 0, 0, 0, code[0], code[1]]));
     }
-    // Lights that no second source shows, or that do not keep a change.
-    for start in [
-        [7, 0],
-        [7, 2],
-        [7, 4],
-        [7, 5],
-        [7, 0x80],
-        [7, 0x83],
-        [9, 0],
-        [9, 2],
-    ] {
+    // What a maker made of its own, and the sound. The light below, the LED matrix and the light before version 11 left
+    // this list on 2026-12-24, when the owner allowed them where two sources agree.
+    for start in [[7, 0], [7, 4], [9, 4]] {
         assert!((0..=u8::MAX).all(|v| !allowed(&[start[0], start[1], v, 1])));
         assert!(!allowed(&start));
     }
@@ -265,7 +286,8 @@ fn a_new_keyboard_tells_its_light_layers_and_layout() {
             _ => &[0xFF],
         }))
     });
-    assert_eq!(asked.len(), 7);
+    // The last one is whether it has a light below the keys, too.
+    assert_eq!(asked.len(), 9);
     let zone = LightZone::Keys;
     let light = Light {
         effect: LightEffect::Unknown(7),
@@ -312,8 +334,10 @@ fn an_older_one_is_asked_in_its_own_form_and_may_have_its_light_off() {
     assert_eq!(asked[3..], [[8, 0x80], [8, 0x81], [8, 0x82], [8, 0x83]]);
     let zone = LightZone::Whole;
     let off = InputSetting::Brightness(zone, 0);
-    assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
-    assert!(settings::change(&MODEL, 0, &settings, &off).is_none());
+    // It can be changed since 2026-12-24, and nobody was seen to keep a change.
+    assert!(settings::change(&MODEL, 0, &settings, &off).is_some());
+    let light = [InputField::Brightness(zone), InputField::Light(zone)];
+    assert_eq!(settings.not_tried, light);
     let brightness = value(&settings, InputField::Brightness(zone));
     assert_eq!(brightness, Some(Ok(InputSetting::Brightness(zone, 1))));
     let Some(Ok(InputSetting::Light(_, light))) = value(&settings, InputField::Light(zone)) else {
@@ -347,8 +371,8 @@ fn what_is_refused_or_not_answered_has_no_value() {
         2 => None,
         _ => Some(refused(sent)),
     });
-    // The version, the layers, the layout twice, and each of the two lights once.
-    assert_eq!(asked.len(), 6);
+    // The version, the layers, the layout twice, and each of the four lights once.
+    assert_eq!(asked.len(), 8);
     let layers = value(&settings, InputField::Layers);
     assert_eq!(layers, Some(Err(ReadError::NotReported)));
     let layout = value(&settings, InputField::LayoutOptions);
@@ -366,7 +390,10 @@ fn a_keyboard_with_a_backlight_only_tells_that_one() {
             _ => refused(sent),
         })
     });
-    assert_eq!(asked[3..], [vec![8, 3, 1], vec![8, 1, 1], vec![8, 1, 2]]);
+    assert_eq!(
+        asked[3..],
+        [vec![8, 3, 1], vec![8, 1, 1], vec![8, 1, 2], vec![8, 2, 1]]
+    );
     let zone = LightZone::Keys;
     let light = Light {
         effect: LightEffect::Breathing,

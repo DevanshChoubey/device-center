@@ -97,21 +97,36 @@ impl LightValue {
 /// Which light, and how it is asked for, which changed with version 11.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LightForm {
-    /// Up to version 10: whichever light the firmware has. It is only read.
+    /// Up to version 10: whichever light the firmware has.
     One,
     /// From version 11: channel 3, the RGB matrix.
     Matrix,
     /// From version 11: channel 1, a light of one colour.
     Backlight,
+    /// From version 11: channel 5, the LED matrix: a light for each key, all of one colour.
+    Leds,
+    /// From version 11: channel 2, the light below the keys.
+    Below,
 }
 
 impl LightForm {
-    const ALL: [Self; 3] = [Self::One, Self::Matrix, Self::Backlight];
+    const ALL: [Self; 5] = [
+        Self::One,
+        Self::Matrix,
+        Self::Backlight,
+        Self::Leds,
+        Self::Below,
+    ];
 
     /// The values it has.
     fn values(self) -> &'static [LightValue] {
         match self {
-            Self::One | Self::Matrix => &LightValue::ALL,
+            Self::One | Self::Matrix | Self::Below => &LightValue::ALL,
+            Self::Leds => &[
+                LightValue::Brightness,
+                LightValue::Effect,
+                LightValue::Speed,
+            ],
             Self::Backlight => &[LightValue::Brightness, LightValue::Effect],
         }
     }
@@ -122,6 +137,35 @@ impl LightForm {
             Self::One => None,
             Self::Matrix => Some(3),
             Self::Backlight => Some(1),
+            Self::Leds => Some(5),
+            Self::Below => Some(2),
+        }
+    }
+
+    /// Whether a keyboard of this version is asked in this form. Another one may take the same bytes for something else.
+    fn is_of(self, version: u8) -> bool {
+        match self {
+            Self::One => version < read::CHANNELS,
+            Self::Matrix | Self::Backlight | Self::Below => version >= read::CHANNELS,
+            // It came to QMK with commit 2264e6d2, after version 12.
+            Self::Leds => version > read::CHANNELS,
+        }
+    }
+
+    /// Whether nobody was seen to change such a light on a real keyboard and to keep the change.
+    fn not_tried(self) -> bool {
+        match self {
+            // Changes were read back on two keyboards; that one was kept, nobody says.
+            Self::One | Self::Leds => true,
+            Self::Matrix | Self::Backlight | Self::Below => false,
+        }
+    }
+
+    /// Whether what was read before is set again when a change became something else.
+    fn is_put_back(self) -> bool {
+        match self {
+            Self::One | Self::Leds | Self::Below => true,
+            Self::Matrix | Self::Backlight => false,
         }
     }
 
@@ -246,19 +290,23 @@ impl Ask {
                 (inside && keycode::can_write(code)).then_some(Self::SetKey(at, code))
             }
             0x07 => lights()
-                .filter(|(form, _)| form.channel().is_some())
-                .map(|(form, value)| match value {
-                    LightValue::Colour => Self::SetLight(form, value, [args[2], args[3]]),
-                    LightValue::Brightness | LightValue::Effect | LightValue::Speed => {
-                        Self::SetLight(form, value, [args[2], 0])
-                    }
+                .map(|(form, value)| {
+                    // Behind the bytes that name it.
+                    let [first, second] = if form.channel().is_some() {
+                        [args[2], args[3]]
+                    } else {
+                        [args[1], args[2]]
+                    };
+                    let second = if value == LightValue::Colour {
+                        second
+                    } else {
+                        0
+                    };
+                    Self::SetLight(form, value, [first, second])
                 })
                 .find(same),
             0x08 => lights().map(|(f, value)| Self::Light(f, value)).find(same),
-            0x09 => [LightForm::Matrix, LightForm::Backlight]
-                .map(Self::SaveLight)
-                .into_iter()
-                .find(same),
+            0x09 => LightForm::ALL.map(Self::SaveLight).into_iter().find(same),
             0x11 => Some(Self::Layers),
             0x12 => {
                 let (from, count) = (u16::from_be_bytes([args[0], args[1]]), args[2]);
