@@ -132,8 +132,8 @@ search. So on Linux and Macs we compete with little.
 | A colour for each key [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | on the never-sent list |
 | Lights that follow sound [AK3: named there as missing on Mac] | low | no; `protocol/input/rongyuan/never.rs` | app | not built |
 | Press depth [AK1] | high on magnetic keyboards | yes on about 120 models; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us |
-| Rapid Trigger on and off, and how fine [AK1, AK2] | high on magnetic keyboards | read only (on or off); `app/screens/input/depth.rs` | device | not built |
-| SOCD (Snap Key), DKS, mod-tap, toggle keys [AK1, AK2] | medium | no; `protocol/input/rongyuan/never.rs` | device | "set key trigger" is on the never-sent list |
+| Rapid Trigger on and off, and how fine [AK1, AK2] | high on magnetic keyboards | read only (on or off); `app/screens/input/depth.rs` | device | not built; the sources are there, see section 4 |
+| SOCD (Snap Key), DKS, mod-tap, toggle keys [AK1, AK2] | medium | no; `protocol/input/rongyuan/magnetic.rs` | device | the tables are known; nobody confirmed by hand what they do |
 | Macros [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | would overwrite stored ones; needs a copy first |
 | Profiles, debounce, sleep | medium | yes, sleep on newer boards only; `protocol/input/rongyuan/settings.rs` | device | the older boards' sleep command erases pictures on others |
 | Polling rate | medium | mice yes; keyboards read only; `protocol/input/rongyuan/mouse.rs` | device | one model stores it and does not use it |
@@ -339,7 +339,7 @@ Before all ten: **settings that were never tried.** A person uninstalls only wha
 | 4 | Corsair: change anything at all | iCUE | L | the owner's decision on software mode; if yes, we must play all buttons ourselves while it lasts |
 | 5 | Lights: more effects, a colour for each key, all devices together | Synapse and Chroma, iCUE, G HUB, GG, Akko | M for one colour everywhere; L for the rest | a colour command for whole devices first; for live effects a rule for lights that cannot be read back |
 | 6 | Headphone equalizer that works everywhere: eight Galaxy models, Soundcore, JBL, Jabra, Sennheiser, OPPO own bands | most headphone apps | M per brand; L for our own on Windows and macOS | recordings; or our sound correction, which today is Linux only |
-| 7 | Rapid Trigger, SOCD, DKS on magnetic keyboards | Akko, GG, Synapse, iCUE | M for Akko and MonsGeek; L for the others | two sources that agree for the settings of one key; the "set key trigger" command off the never-sent list; a real keyboard |
+| 7 | Rapid Trigger, SOCD, DKS on magnetic keyboards | Akko, GG, Synapse, iCUE | M for Akko and MonsGeek; L for the others | Akko and MonsGeek: Rapid Trigger has its sources and can be built; for SOCD and DKS a real keyboard must show what they do. The others: two sources first |
 | 8 | Two devices at once: on and off, choose, forget | Sony, Bose, Sennheiser, Soundcore, Nothing | M | a rule for a change that ends our own link: ask first, reconnect, read, then say it worked |
 | 9 | Touch controls and shortcuts on Bose, JBL, Jabra, Sennheiser, AirPods and the newest Galaxy Buds | their apps | M per brand | recordings of real devices; AirPods: proof by connecting again |
 | 10 | Game sound: equalizer, balance of game and chat, microphone cleaning | GG Sonar, G HUB, Synapse | L | a sound engine on each system; much of it can be left to the system's tools |
@@ -402,6 +402,216 @@ What each needs per system. Where no source is named, it is from memory and **no
 | Anything a game forbids | Razer itself says that some games may prohibit Snap Tap [RZ8] | only what the keyboard does itself, with that note |
 
 This leaves one honest hole in the goal: **a person who wants firmware updates installs the maker's app once in a while.** With gaps 1 to 9 closed it need not run on any other day.
+
+## 4. Still closed, and why
+
+Added 2026-12-24 at the owner's request. Most closed things lack **one recording from one real device**, not new research. **Twelve lines need no new recording to start:** by our audits the evidence is there,
+and a decision or the building is missing. They come first.
+
+Reasons: **(a)** only one source. **(b)** the sources disagree. **(c)** two sources, but none from real hardware (the earbuds rule, `docs/engineering-rules.md`, H2). **(d)** the sources agree, but the
+command is on the never-sent list: the owner decides. **(e)** known harm, or known not to work. **(f)** the device cannot confirm it. **(g)** something else, said in the line.
+
+### Open these first
+
+| # | Feature | Brand, models | Evidence we have | What is missing |
+|---|---|---|---|---|
+| 1 | Rapid Trigger on and off, and its two depths | MonsGeek, Akko and others, newer magnetic keyboards | the tables 2, 3 and 7 of `65` and `E5`, from several projects with real keyboards (`docs/research/input/rongyuan-settings.md`, section 7) | building; a safe range for the two depths has one source. The owner has such a keyboard, an M1 V5 TMR, to try it on |
+| 2 | A colour for each key | the same, newer boards | `0C`, two real (the same file, section 5) | the owner (d); reading it back is disputed (`8C`), so it may never be confirmed |
+| 3 | What the Fn layer does | the same | `90` and `10`, two real (section 6) | the owner (d). One source says that writing the wrong one of its layers overwrites the other |
+| 4 | Mouse buttons | Attack Shark, AJAZZ and others | `50` and `D0`, two projects on real mice ([input-id-audit.md](input-id-audit.md), "Not supported") | the owner (d): the same number writes the model number on keyboards |
+| 5 | Light below the keys; LED matrix | VIA, version 11 and up | `07 02` and `07 05`, two programs each, none on a real keyboard (`docs/research/input/via.md`) | the owner (d) |
+| 6 | Light up to version 10 | VIA, older Keychron and others | `07 80` to `83`, one real (Keychron K8 Pro) | the owner (d). That it is kept after unplugging has one source |
+| 7 | Knobs | **Vial** keyboards | **new second source, see below** | the owner (d) |
+| 8 | Voice prompts, power-off time, balance, VoiceAware | JBL Live 770NC | jbl-ctl on a real one, PairFree from the maker's app ([jbl-id-audit.md](jbl-id-audit.md), "Left out") | building |
+| 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one ([jabra-id-audit.md](jabra-id-audit.md), "Left out") | building, with the second source named for each command |
+| 10 | Two devices at once | Bose QuietComfort 45 | the maker's app changes it and the headphones answer (xinutec/volume `db0bd5a`, `docs/bose-settings.md`) | building. The audit says that this settles it |
+| 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | a decision against BudsLink's `04` |
+| 12 | Battery, reading only | SteelSeries Arctis 1, 7, 9, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md), "Not offered") | building |
+
+**The new second source (line 7).** A Vial keyboard changes a knob with `FE 04`, layer, knob, direction, key (two bytes, high first), and reads it with `FE 03`, layer, knob; the answer is
+the key for turning left, then the one for turning right. The numbers and the order agree in two projects:
+
+- bskaplou/vitaly, version 0.1.8 as published on crates.io, commit `0c1fe81f` (the package says that it was made with uncommitted changes), `src/protocol/encoder.rs` lines 15 to 55 and
+  `src/protocol.rs` lines 100 and 101. `README.md` lines 853 to 875 shows a read and a change on a real Corne v4. It does not show a read after the change.
+- HaoboGu/rmk, a firmware of its own, version 0.8.3 on crates.io, commit `8557c8f6`, `rmk/src/host/via/vial.rs` lines 484 to 540: it answers and stores in this layout. The numbers themselves are in its version 0.1.3,
+  `src/via/vial.rs` lines 13 and 14.
+
+It is about Vial only. For plain VIA keyboards (`14`, `15`) the same rmk says "not supported" (`rmk/src/host/via/mod.rs` lines 350 to 355), so there it is **not** a second source.
+We searched for no others in a systematic way: two more searches (Buds FE equalizer, AirPods Adaptive) found nothing.
+
+### How an owner makes a recording
+
+- **Headphones:** the log of an Android phone's Bluetooth traffic ("HCI snoop log", in the developer settings) while the maker's app changes the one setting, each value once; then disconnect, connect again, and open
+  the app once more. Note model, firmware, and what was chosen when. **Such a log holds addresses, names, and perhaps more: do not post it in public.** Send only the frames named below.
+- **Mice and keyboards:** on Windows, a USB recording (USBPcap) while the maker's app changes it. **Everything typed on that keyboard meanwhile is in it.** Use another keyboard, type nothing private.
+- **For us,** `dcx record <device> --out <file>` masks addresses and names. It shows only what we ask, so it helps to settle a reading, not an unknown change.
+
+"The usual recording" below means: the maker's app changes this setting on this model, each value once, and the value is seen again after a new connection.
+
+### Headphones
+
+"Closed in" is below `crates/dc-protocol/src/`.
+
+| Feature | Brand, models | Why | What opens it | Closed in |
+|---|---|---|---|---|
+| Equalizer presets | Galaxy Buds+, Live, FE, Core, Buds3, Buds3 FE | (a) GalaxyBudsClient | from one of them: `86` with the values 0 to 5, each answered by `42 86` and the value; byte 9 of the next long status shows the last one | `galaxy/messages/send_gate.rs` |
+| Equalizer presets | Galaxy Buds Pro | (a), with extra care: the wrong command was once sent here | **the owner has these.** Record Samsung's app choosing each preset; the earbuds must keep their name and their link | the same |
+| Equalizer | Galaxy Buds (2019) | (a) two bytes, with Dolby variants; whether the two projects are independent is not known | the usual recording, with Dolby on and off | the same |
+| Own equalizer curve | Galaxy, all | (g) not built, and not looked into | a look at the sources first | `galaxy/guard.rs` |
+| Order of the modes that touch and hold goes through | Galaxy Buds Pro, Buds2, Buds2 Pro, Buds Core (part of the choices is closed) | (b) which end is "off" | **the owner can settle this:** on the Buds Pro with version 0.1.17 choose ambient and off for both, disconnect, connect, read. Byte 21 is `33`: our order is right. `66`: it is reversed | `galaxy/messages/send_gate.rs` |
+| The same | Galaxy Buds3, Buds3 Pro, Buds3 FE | (b) | in Samsung's app: left ambient and off, right noise cancelling and ambient; the `79` it sends and the long status after it (`59` or `36`) | the same |
+| Touch and hold | Galaxy Buds3, Buds3 FE, Buds4, Buds4 Pro | (b) two bytes or four, other numbers | the usual recording (`92`) | the same |
+| Noise cancelling level | Galaxy Buds FE, Core, Buds3 FE | (b) | the usual recording: `83` with each step | the same |
+| The same | Galaxy Buds3 Pro | (b); an owner reports that it works | one recording of `83` and a level, and `42 83` with it | the same |
+| Ambient level | Galaxy Buds Live, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4 | (b) on the highest step | move the slider in Samsung's app through every step: `84` and its answers | the same |
+| Adaptive | Galaxy Buds3, Buds3 FE | (b) | choose Adaptive in Samsung's app, if it is there: `78 03` and `42 78 03` | the same |
+| Ambient mode | Galaxy Buds3 | (b); an owner says that it does nothing | the same with `78` for ambient | the same |
+| Voice Detect (Buds3 FE); one earbud (Buds2, Buds3); sidetone (Buds3); own ambient sound (Buds3, Buds3 FE, Buds4, Buds4 Pro); double tap for volume (Buds FE, Buds4 Pro) | Galaxy | (b) | the usual recording for each | the same |
+| Double tap for volume | Galaxy Buds4 | (b); one source found no such command in the firmware | `95`, byte 32 of the next long status, and the volume really changing on a double tap | the same |
+| Low latency | Galaxy Buds Pro, FE, Core, Buds4, Buds4 Pro | (a) | `85` with 1 and 0, and the switch in the next status. The Buds Pro: the owner has them | the same |
+| Ringing the earbuds | Galaxy Buds FE, Core, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro | (e) the start two sources agree on also rings in the ear | what `A0` does while an earbud is worn, and that "worn" is reported at once | `galaxy/guard.rs` |
+| The same | Galaxy Buds+ | (a) the sources may come from each other | `A0` and `A1` recorded | `galaxy/messages/find.rs` |
+| Voice messages, newer models | Sony, protocol v2 | (g) the form `01` has two sources and real answers (WF-1000XM5, LinkBuds Clip); which form a device takes is not decided. The form `03`: (b) | building the choice; for `03` a device that lists only on and off | `sony/guard/lists.rs` |
+| Power-off timer | Sony WF-C700N, WH-CH720N | (a) mos9527 | Sony's app changing the timer: `28 04` | [sony-id-audit.md](sony-id-audit.md) |
+| Choosing a preset of the ten-band equalizer | Sony WH-1000XM6 | (a) mos9527, on a real one | Sony's app choosing Heavy, Clear, Hard, Soft: `58` with `00` or `04` | the same |
+| Own ten bands | Sony WF-1000XM6 | (a) | the usual recording: `58 04 A0` | `sony/models.rs` |
+| Noise control | Sony WF-1000XM6 | (c); it is not shown that the two are independent | one change of each mode: `68 19` and the reading after it | `sony/models.rs` |
+| The same | Sony LinkBuds Fit | (a) BudsLink | the same | the same |
+| Noise control | Sony WH-1000XM4C | (b) what one byte means | noise cancelling, wind, ambient and off, each once: `68 16` | the same |
+| Every other setting | Sony WH-1000XM4C, LinkBuds Clip | (a) | the usual recording, or a second program | the same |
+| Noise control | Sony WF-C700N, firmware 2.0.5 | (e) confirmed and not done | update to 2.0.7 in Sony's app | `sony/firmware.rs` |
+| Older equalizer forms, ambient only on and off | Sony devices that list them | (b) and (a) | a model that lists type `01`, `02` or `31` (`56`, `58`) or `21` (`66`, `68`), and the usual recording | `sony/guard/lists.rs` |
+| Two devices at once: on and off, choose, forget | Sony, all | (a) for each command, and on the never-sent list; it can cut our link | Sony's app switching it on a WH-1000XM4: the owner has one. Then the owner decides | the same |
+| Adaptive | AirPods | (b) the packet it needs (`4D`) has other bytes in each source | an iPhone's or Mac's traffic at connecting and at choosing Adaptive | `airpods/guard.rs` |
+| Conversation Awareness, level of Adaptive, one earbud, press speed and hold time, the cycle of modes | AirPods | (f) no report after a change | a test: change, connect again, read what the earbuds send at the start. It must hold on real ones | the same |
+| What pressing and holding does | AirPods | (b) and (f) | the same test, with Siri and noise control chosen on an iPhone | the same |
+| Rename; case sounds, hearing, head tracking | AirPods | (g) our decision; hearing is health | | the same |
+| Anything | AirPods on Windows and macOS | (g) Windows gives apps no such link; on macOS it is not built | | [brands.md](brands.md) |
+| Equalizer | Bose QC45 | (b) works in one place, error 6 in another; another project saw the maker's app do it | the same recording with firmware noted. Close: see line 10 above | `bose/guard/lists.rs` |
+| Equalizer, sidetone, prompts and more | Bose QC Earbuds II, Sport Earbuds, QC Earbuds (2020), QC Ultra Earbuds 2 | (a) for the change on that model | the usual recording with the Bose app | the same |
+| Two devices at once | Bose QC Ultra Earbuds, both generations | (b) on the byte | the Bose app switching it off and on: `01 0A` | the same |
+| The same | Bose QC Earbuds (2020), Ultra Open Earbuds | (a) | the same | the same |
+| Sidetone, voice prompts | Bose QC Ultra Earbuds | (c) nobody saw a pair take it | the usual recording | the same |
+| Voice prompts | Bose QC45, QC Headphones | (f), and (e): on a QC45 one bit was lost for good | nothing: leave closed | the same |
+| Noise cancelling level | Bose QC Ultra models, QC45, QC Headphones | (e) no effect, or refused without the maker's key | nothing: the mode sets it | the same |
+| Immersive Audio | Bose QC Ultra Headphones | (a) seen only as the mode changed | the Bose app changing it alone: `05 0F` | the same |
+| Making and changing modes | Bose | (g) on the never-sent list with deleting modes; BudsLink changed its way since | a new look at the sources, then the owner | the same |
+| Any change | JBL Tune Buds | (a) reading only | the usual recording: noise control first | `jbl/models.rs` |
+| Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
+| Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
+| Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
+| HearThrough level | Jabra Elite 10 | (a) for this model | the usual recording | `jabra/models.rs` |
+| Any change | Jabra Elite Active 75t, Elite 7 Active | (a) readings only | the usual recording | the same |
+| Anything | Jabra, 29 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
+| Buttons | Jabra | (a), on the never-sent list | the usual recording | `jabra/guard.rs` |
+| Equalizer | Sennheiser Momentum 5, HDB 630 | (f) it reads back as zeros | a reading that follows a change, from any program | `sennheiser/models.rs` |
+| The same | Sennheiser Momentum True Wireless 4 | (g) its reading command changes older firmware | a real one that answers `1003` with its curve | the same |
+| Equalizer, bass boost, power-off time | Sennheiser Accentum (Plus: the equalizer) | (a), not read back | the usual recording | the same |
+| Any change | Sennheiser Momentum True Wireless 3, Accentum True Wireless, Momentum Sport | (a) | noise control first | the same |
+| Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, Space One Pro, Space 2, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
+| Anything | Soundcore, 25 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
+| Anything | Soundcore Liberty 5 Pro | (b) | a status with firmware 03.52 or newer, and one change | the same |
+| Kind of place, 22 presets (Life Q30); wind (Liberty 4) | Soundcore | (c) for the presets and the wind; one byte of the Q30 is stored unchecked | one change of each on a real one, read back | `soundcore/guard.rs` |
+| Equalizer with a hearing test stored | Soundcore Space A40 | (b) on one byte (gender) | the app changing the equalizer on earbuds **with** a HearID result | the same |
+| Surround sound | Soundcore Space A40 | (f) where it is reported is not known | two statuses, with it on and off | the same |
+| Kind and level of noise cancelling, power-off time | Soundcore Space A40 | (a) OpenSCQ30 | the usual recording | the same |
+| Preset Rock; touch lock (Liberty 4 NC); 60 minutes (P30i) | Soundcore | (b); (b); (b) | the app choosing each once | the same |
+| Two devices at once, LDAC, volume limit | Soundcore | (g) the owner's decision of 2026-11-30 | the owner | `soundcore/guard/lists.rs` |
+| Ringing the earbuds | Soundcore P30i | (a) one recording; a loud sound | a second source, and a safe check that they are not worn | the same |
+| Noise control | Nothing Ear (Stick) (B157) | (b) | Nothing X: each mode once (`F0 0F`) | `nothing/guard/lists.rs` |
+| Noise control, equalizer, bass, spatial audio, two devices | CMF Buds Neo (B193) | (a) | the usual recording for each | the same |
+| Enhanced bass | CMF Buds 2a (B185), Nothing Headphone (a) | (b) three scales | the app at each of its levels (`F0 51`) | the same |
+| Enhanced bass, in-ear detection | CMF Headphone Pro (B175) | (e) an owner saw the bass command do nothing; in-ear: (b) | nothing for the bass | the same |
+| Spatial audio | Nothing Ear (3), Ear (3a), CMF Buds Pro 2, Neckband Pro | (b) one byte or two | on and off once (`F0 52`) | the same |
+| Personal noise cancelling | Nothing Ear, Ear (3) | (b); a real Ear does not answer | nothing for the Ear | the same |
+| Presets Voice, More bass | Nothing and CMF, 12 ids | (b) which is which | choose each in the app and note its name (`F0 10`) | the same |
+| Gestures | Nothing Ear (2), Ear, CMF Buds 2 Plus and others | (a) for writing | the app changing one press, and the table before and after (`C0 18`) | the same |
+| Own equalizer | Nothing Headphone (1), Ear | (b) on the middle frequencies | one curve saved in the app, and read again (`C0 44`) | the same |
+| Ringing the earbuds | Nothing | (b), never sent | the app ringing one side, and what `C0 0A` says when it is worn | the same |
+| Most settings | Google Pixel Buds 2a | (a) | the usual recording, or the web app's traffic | `pixel/models.rs` |
+| Case sounds, head gestures | Google Pixel Buds Pro | (e) firmware 575 does not know them | nothing | the same |
+| Loud volume notice | Google Pixel Buds | (g) protects the hearing | nothing | `pixel/guard/lists.rs` |
+| Every change | OPPO, OnePlus, Realme, DIZO: 83 models | (g) no owner has confirmed the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |
+| Bass, voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
+| Own equalizer | the same | (b) whether saving also selects it | HeyMelody saving a curve while another preset is on (`04 18`) | the same |
+| Hi-Res sound | the same | (f) it restarts the link | a reading after the restart that shows it, on a real pair | the same |
+| Game mode where the capabilities are unclear | the same, Buds 4 among them | (b) which bit counts | the answer to the capabilities question, and what the app sends | `oppo/guard.rs` |
+| "Voice assistant" as an action | the same | (b) `03` or `04` | the app choosing it once | `oppo/gestures.rs` |
+| Ringing the earbuds | Realme Buds T200 | (e) no sound comes | nothing | `oppo/guard/lists.rs` |
+| Every change | Xiaomi and Redmi, the models that only show settings | (a) the maker's list | the Xiaomi app changing noise control once | `xiaomi/models.rs` |
+| What touch and hold does | Xiaomi and Redmi, all but the 6 Play | (b) two values swapped | the app choosing "none" and "voice assistant" once | the same |
+| Own equalizer curve | Xiaomi and Redmi | (b) what `37` is | the app saving one curve | `xiaomi/guard.rs` |
+| Noise control stored by `000B` | Redmi Buds 6 Lite | (e) stored, and the sound stays | nothing: another command does it | the same |
+| Noise cancelling level (Pro 3, Honor), presets (Pro 3) | Huawei, Honor | (b) | each level once (`2B 04`) | `huawei/models.rs` |
+| Level | Huawei FreeBuds 5i | (e) tried and failed | nothing | the same |
+| Low latency | Huawei FreeBuds Pro 4 | (b) one saw head control there | the app switching it once (`2B 6C`) | the same |
+| In-ear detection | Honor | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
+| Everything | Huawei and Honor 21, vivo and iQOO 38 models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs`, `vivo/models.rs` |
+| Touch, spatial audio | vivo | (b), and (e) on the TWS 4 | the usual recording | `vivo/guard.rs` |
+| Levels, equalizer, game mode | vivo TWS 5 | (a) | the same | `vivo/models.rs` |
+| Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
+| Noise control | Edifier NeoBuds Pro 3; FitClip Ultra | (g) modes nobody explains; (e) the question drops the link | each mode once; nothing for the FitClip | the same |
+| Everything | Edifier, 28 models by name only | (a) or none | battery and one change of noise control | the same |
+| Mode in use, equalizer, gaming mode | Cambridge Audio A100 | (a), or one origin | `00 0D` answered in all three modes; the usual recording for the others | `cambridge/guard.rs` |
+| Noise control | any other device with Fast Pair | (g) the device must list its modes; only Pixel Buds were seen answering | a device's answer to `08 11` | `gfps/guard/lists.rs` |
+
+### Mice, keyboards, gaming headsets
+
+Here two agreeing sources are enough, also without hardware, so (c) does not occur.
+
+| Feature | Brand, models | Why | What opens it | Closed in |
+|---|---|---|---|---|
+| Any setting | Logitech on a Unifying receiver, Linux | (g) what is typed can pass the interface we would open | a way through the kernel's driver | `input/logitech/mod.rs` |
+| Buttons, gestures | Logitech office mice (`1B04`) | (d); it needs a program that runs all the time | the owner, then piece C above | `input/logitech/never.rs` |
+| Keys kept in the keyboard (`1C00`) | Logitech Craft, K600 TV, K780, K850 | (a) Solaar; and (d) | one key changed with Solaar and read back after switching off | the same |
+| Second set of buttons (G-Shift) | Logitech G mice with profiles | (g) the place is known from three projects; not built | building | `input/logitech/sector.rs` |
+| Lights taken over by a program (`8071`) | newer Logitech G | (f), and (d) | the owner: whether a light may be changed that cannot be read back | `input/logitech/never.rs` |
+| Light of the keys (`1982`) | Logitech office keyboards | (b) on two fields | Options+ changing brightness and time once, recorded over the Bolt receiver | [input-id-audit.md](input-id-audit.md) |
+| When the wheel frees itself: "never" | Logitech (`2110`, `2111`) | (a) Solaar | Options+ setting it to off, recorded | the same |
+| Profiles of formats 6 to 8 | newest Logitech G mice | (a) and unknown layout | a whole profile sector, before and after one change in G HUB | the same |
+| Switching the mouse's own profiles off | Logitech mice that have some | (e) a mouse then refused them; another lost its buttons | nothing | the same |
+| Changing the computer (Easy-Switch) | Logitech | (d) the device leaves this computer | the owner | `input/logitech/never.rs` |
+| Low battery threshold | Razer | (b) share of 255 or percent | in Synapse choose 15 % and 30 %, recorded: `07 01` | `input/razer/lists.rs` |
+| Lift-off, calibration | Razer | (e) a wrong value spoils the tracking | nothing for now | the same |
+| Second set of buttons (Hypershift) | Razer | (a) for writing it | one button of the second layer changed on a Basilisk V3 Pro and read back: **the owner has this mouse** | `input/razer/buttons.rs` |
+| Macros, new and deleted profiles | Razer | (e) a half-written name damaged a profile | a design of its own | `input/razer/lists.rs` |
+| Wave, reactive | Razer | (a) for reactive; the V3 Pro does not list wave | Synapse choosing each once on a model that has it (`0F 02`) | `input/razer/lighting.rs` |
+| Live effects, a colour for each key | Razer | (b) and (f) | Synapse's custom effect, recorded, on one keyboard | the same |
+| Polling rate | Razer Viper Mini SE (009F), DeathAdder V4 Pro, two ids of the DeathAdder V3 Pro (00C2, 00C3) | (b) which command counts | change it in Synapse and measure the real rate with a mouse-rate page | [input-id-audit.md](input-id-audit.md), "Left out" |
+| Buttons; DPI steps | Razer DeathAdder V4 Pro, Naga Trinity | (e) accepted and not used | nothing | `input/razer/buttons.rs` |
+| Two buttons (`60`, `6A`) and the profile button (`0E`) | Razer Basilisk V3 35K, V3 Pro 35K, V3 Pro and others | (b); a V3 Pro stopped answering after a write to `6A` | press each and note what the map says | `input/razer/buttons/tables.rs` |
+| SOCD, DKS, tap and hold, toggle keys | MonsGeek, Akko, newer magnetic | (a) for what they really do; the tables are known | on a real one: set one in the maker's driver, read table 7 and its partner table, and press the keys | `input/rongyuan/magnetic.rs` |
+| Any depth | the same, older magnetic boards | (a), another scale; some cannot be read back | the maker's driver changing one key, recorded | the same |
+| Macros | MonsGeek, Akko | (b) on the slots, and (e): a wrong slot can run code on the keyboard | nothing until the firmware checks it | `input/rongyuan/never.rs` |
+| Side light | MonsGeek, Akko | (a) | the maker's driver changing it once: `08` | the same |
+| Sleep of the older boards | the same | (d) and (e): two sources set it with `12`, which erases pictures on newer boards | the owner, for boards whose set is certain | the same |
+| Polling rate | MonsGeek, Akko keyboards | (e) stored and not used on the FUN60 Ultra; older boards: (b) | the rate measured before and after, on another model | the same |
+| Keys | 51 boards | (g) no list says where the keys are | the board's own map read once, and a picture of the keyboard | `docs/research/input/remapping.md` |
+| Keys | Akko 3098B and six more old boards | (e) the firmware drops the command | nothing | the same |
+| Pictures on the screen | MonsGeek, Akko | (e) can leave the screen without firmware | nothing | `input/rongyuan/never.rs` |
+| Any change | Corsair wireless ("Bragi") | (e) refused in hardware mode; software mode takes the buttons away | with no Corsair program running, send `09 01 02 00 2C 01` and note the status: 0 opens brightness and polling rate. Else the owner decides on software mode | `input/corsair/never.rs` |
+| Lights | Corsair, older cabled mice | (g) every source takes the lights over first | nothing | the same |
+| Battery | Corsair M75, Scimitar SE, Sabre v3 Pro, VANGUARD 96 | (a) OpenLinkHub; each has users who confirm it | whether a user's record counts as the second source: the owner | [input-id-audit.md](input-id-audit.md) |
+| Any change | SteelSeries Aerox 3 and 5 Wireless, Prime Wireless, Prime Mini Wireless | (f) two sources agree on nine changes, nothing reads them | the owner: a "Send" button that shows no state (`docs/research/input/steelseries.md`) | `input/steelseries/models.rs` |
+| DPI, brightness, buttons | SteelSeries Rival 3 Gen 2 | (a) for reading | send `B4` and `A3`, change both in GG, close it, send them again | the same |
+| DPI | SteelSeries Rival 3 Wireless Gen 2 | (e) a wrong write made the mouse unusable | nothing | the same |
+| Press depth, Rapid Trigger, keys | SteelSeries Apex Pro Mini Wireless, TKL Wireless Gen 3 | (f) | GG changing one key's depth, recorded with every answer | the same |
+| Keys, colours | SteelSeries Apex 3 TKL | (a); (f) | a second program that writes one key, and a reading after it | the same |
+| Macros | VIA | (g) reading them can show passwords | the owner, with a page that hides them | `input/via/never.rs` |
+| Knobs | VIA, not Vial | (a) one program, on a DOIO KB03-01 | read with `14`, set with `15`, read again, turn it, on another keyboard | the same |
+| Layout options | VIA | (a) | the VIA app changing one, recorded: `03 02` | the same |
+| Any change | Razer Huntsman V3 Pro and other analog keyboards | (a), another command (`02 12`) | Synapse changing one key's depth, recorded | not in our list |
+| Sidetone, power-off time | SteelSeries Arctis Nova 7, 7X, 7+; Arctis 1, 7, 9, Pro | (f) no answer after a change | `20` or `A0` answered by one of them after a change | `headsets/models.rs` |
+| Sidetone | Corsair Void; Logitech G533 | (b), the Void also (f) | the maker's app moving the slider once, recorded | `headsets/guard.rs` |
+| Power-off time | Logitech G535, G935; PRO X Wireless | (a); (b) | G HUB changing it once, recorded | `headsets/models.rs` |
+| Anything | HyperX Cloud Alpha, Cloud Flight, Cloud III; Corsair Virtuoso, HS80, HS70 | (a), or the interface is not named | the dongle's report descriptor, and one battery answer | [headset-id-audit.md](headset-id-audit.md) |
+
+### What this list does not claim
+
+- It was made from our audit files and looked up in the lists named under "Closed in". Models that share a reason are in one line; the audit has each by itself.
+- OPPO's reasons rest on private notes that could not be opened here; only what the audit says of them was used.
+- Not listed: firmware, factory reset, pairing, serial numbers, test modes. They stay closed for good.
+- A line opens only by a change of its own, with the source named beside the command (`docs/engineering-rules.md`, H4). This list opens nothing.
 
 ## What could not be verified
 
