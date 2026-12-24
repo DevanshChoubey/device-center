@@ -345,7 +345,13 @@ const W860NB_PRO: Protocol = Protocol {
 
 /// The W820NB Plus: edifier-control `README.md` L58-L70 and portal-anc `portal-anc.ps1` L106-L248,
 /// each with real headphones. They disagree about noise control mode 3 (wind, or a mode during a
-/// call), so it has no meaning here. The sound mode and the equalizer are in the first one only.
+/// call), so it has no meaning here.
+///
+/// The sound mode and the equalizer: edifier-control sets each and reads it back on its owner's
+/// headphones (`README.md` L65-L68, `tests/smoke.py` L45-L48, 08a4f96); Edifier's app has the same
+/// numbers (Blackcat-guo/edifier-connect-next 59cf291, `core/src/tables.rs` L264-L271, group 55), and
+/// a third owner's headphones say group 55 (tiagoxbl/edifier-control 2e251d1, `README.md` L40). The
+/// two name preset 5 differently (custom, or "enthusiast"), so it is only read.
 const W820NB_PLUS: Protocol = Protocol {
     noise: Some(NoiseControl {
         group: 0x10,
@@ -364,7 +370,11 @@ const W820NB_PLUS: Protocol = Protocol {
             ],
         },
     }),
-    sound_modes: Some(scenes(&[])),
+    sound_modes: Some(scenes(&[
+        SoundMode::Music,
+        SoundMode::Game,
+        SoundMode::Spatial,
+    ])),
     equalizer: Some(Choices {
         known: &[
             (0x00, EqPreset::Classic),
@@ -374,7 +384,13 @@ const W820NB_PLUS: Protocol = Protocol {
             (0x04, EqPreset::Treble),
             (0x05, EqPreset::Custom),
         ],
-        settable: &[],
+        settable: &[
+            EqPreset::Classic,
+            EqPreset::Dynamic,
+            EqPreset::Vocal,
+            EqPreset::Bass,
+            EqPreset::Treble,
+        ],
     }),
     ..W860NB_PRO
 };
@@ -382,6 +398,10 @@ const W820NB_PLUS: Protocol = Protocol {
 /// The W830NB: the framing is in devicePEQ `EDIFIER_W830NB_FINDINGS.md` L46-L96 (a capture), noise
 /// control and the scenes in the recordings `EncoDeck` `EdifierSettings.cs` L75-L190 describes. The
 /// two sources disagree about the ambient payload (with or without a level), so ambient is only read.
+///
+/// The scenes: `EncoDeck` (8ee8018) `EdifierSettings.cs` L182-L186 and
+/// `EdifierDeviceController.cs` L423-L430, set and read back by an owner, and the capture of a
+/// `Fit900NB` below, with the same three numbers.
 const W830NB: Protocol = Protocol {
     version: false,
     noise: Some(group_1b(&[
@@ -391,14 +411,28 @@ const W830NB: Protocol = Protocol {
         NoiseMode::Wind,
         NoiseMode::Off,
     ])),
-    sound_modes: Some(scenes(&[])),
+    sound_modes: Some(scenes(&[
+        SoundMode::Music,
+        SoundMode::Game,
+        SoundMode::Spatial,
+    ])),
     ..W860NB_PRO
 };
 
 /// The `Fit900NB`: edifier-fit900nb `docs/fit900nb-protocol.md` L115-L260 (a capture of 2026-11-08;
 /// each scene set and read back). Its mode table is the one `HyperEars` saw live for group `10`.
+///
+/// The equalizer: another owner's capture, `QuietFlow` (f861e06) `docs/protocol-fit900nb.md` L54-L56, and
+/// Edifier's app (edifier-connect-next 59cf291, `core/src/tables.rs` L152, the group the capture
+/// names). It answers `FF` in game or spatial mode, which is no preset.
 const FIT900NB: Protocol = Protocol {
     dialect: Dialect::V2Plain,
+    equalizer: Some(v1_equalizer(&[
+        EqPreset::Classic,
+        EqPreset::Pop,
+        EqPreset::Classical,
+        EqPreset::Rock,
+    ])),
     sound_modes: Some(scenes(&[
         SoundMode::Music,
         SoundMode::Game,
