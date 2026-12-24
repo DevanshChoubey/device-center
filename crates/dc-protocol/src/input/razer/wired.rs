@@ -17,6 +17,8 @@ enum At {
     Third,
     /// Interface 3, the one with the media keys.
     Fourth,
+    /// Interface 3, whose usage has no name.
+    FourthUnnamed,
 }
 
 const fn device(product: u16, name: &'static str, kind: Kind, at: At) -> Model {
@@ -24,6 +26,7 @@ const fn device(product: u16, name: &'static str, kind: Kind, at: At) -> Model {
         At::First => (0, (0x0001, 0x0002)),
         At::Third => (2, (0x0001, 0x0002)),
         At::Fourth => (3, (0x000C, 0x0001)),
+        At::FourthUnnamed => (3, (0x0001, 0x0000)),
     };
     Model {
         vendor: VENDOR,
@@ -63,6 +66,8 @@ pub static MODELS: &[Model] = &[
     mouse(0x0064, "Basilisk"),
     mouse(0x0065, "Basilisk Essential"),
     mouse(0x0067, "Naga Trinity"),
+    mouse(0x0068, "Mamba HyperFlux"),
+    mouse(0x006A, "Abyssus Elite D.Va Edition"),
     mouse(0x006B, "Abyssus Essential"),
     mouse(0x006C, "Mamba Elite"),
     mouse(0x006E, "DeathAdder Essential (2018)"),
@@ -74,8 +79,11 @@ pub static MODELS: &[Model] = &[
     mouse(0x008C, "DeathAdder V2 Mini"),
     mouse(0x008D, "Naga Left Handed Edition"),
     mouse(0x0091, "Viper 8KHz"),
+    mouse(0x0093, "Naga Classic Edition"),
+    device(0x0096, "Naga X", Kind::Mouse, At::Fourth),
     mouse(0x0098, "DeathAdder Essential"),
     device(0x0099, "Basilisk V3", Kind::Mouse, At::Fourth),
+    mouse(0x00A1, "DeathAdder V2 Lite"),
     mouse(0x00A3, "Cobra"),
     mouse(0x00B2, "DeathAdder V3"),
     device(0x00CB, "Basilisk V3 35K", Kind::Mouse, At::Fourth),
@@ -89,6 +97,31 @@ pub static MODELS: &[Model] = &[
     device(0x02A2, "Ornata V3 X", Kind::Keyboard, At::Third),
     device(0x02A3, "Ornata V3 Tenkeyless", Kind::Keyboard, At::Third),
     device(0x02B3, "BlackWidow V4 Pro 75%", Kind::Keyboard, At::Fourth),
+    device(0x021E, "Ornata Chroma", Kind::Keyboard, At::Third),
+    device(0x0226, "Huntsman Elite", Kind::Keyboard, At::Third),
+    device(0x0227, "Huntsman", Kind::Keyboard, At::Third),
+    device(0x0228, "BlackWidow Elite", Kind::Keyboard, At::Third),
+    device(0x022B, "Tartarus V2", Kind::Keyboard, At::Third),
+    device(0x0241, "BlackWidow (2019)", Kind::Keyboard, At::Third),
+    device(0x0243, "Huntsman Tournament Edition", Kind::Keyboard, At::Third),
+    device(0x024E, "BlackWidow V3", Kind::Keyboard, At::Fourth),
+    device(0x025D, "Ornata V2", Kind::Keyboard, At::Third),
+    device(0x025E, "Cynosa V2", Kind::Keyboard, At::Third),
+    device(0x0266, "Huntsman V2 Analog", Kind::Keyboard, At::Fourth),
+    device(0x026B, "Huntsman V2 Tenkeyless", Kind::Keyboard, At::Fourth),
+    device(0x0282, "Huntsman Mini Analog", Kind::Keyboard, At::Fourth),
+    // With firmware from 1.5 on these two say 000C:0001 (OpenRGB a4d6ce27); that form is not found here.
+    device(0x0287, "BlackWidow V4", Kind::Keyboard, At::FourthUnnamed),
+    device(0x028D, "BlackWidow V4 Pro", Kind::Keyboard, At::FourthUnnamed),
+    device(0x0293, "BlackWidow V4 X", Kind::Keyboard, At::Third),
+    device(0x0294, "Ornata V3 X", Kind::Keyboard, At::Third),
+    device(0x0295, "DeathStalker V2", Kind::Keyboard, At::Fourth),
+    device(0x02A5, "BlackWidow V4 75%", Kind::Keyboard, At::FourthUnnamed),
+    device(0x02A6, "Huntsman V3 Pro", Kind::Keyboard, At::Fourth),
+    device(0x02A7, "Huntsman V3 Pro Tenkeyless", Kind::Keyboard, At::Fourth),
+    device(0x02E3, "Reclusa X Mini 65%", Kind::Keyboard, At::Third),
+    device(0x02EA, "Huntsman V3 HE Magnetic Tenkeyless", Kind::Keyboard, At::Fourth),
+    device(0x0A24, "BlackWidow V3 Tenkeyless", Kind::Keyboard, At::Third),
 ];
 
 /// Whether `model` is one of these.

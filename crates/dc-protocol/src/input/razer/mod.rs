@@ -87,6 +87,12 @@ fn question(id: u16) -> Command {
     Command::new(id, 2, Vec::new())
 }
 
+/// The change of a light that the mouse with this product id takes by the number 0 ([`super::guard::Frame::razer_light`]).
+pub(super) fn light_of(product: u16, bytes: &[u8]) -> Option<u16> {
+    has::of(product).filter(|h| h.by_zero)?;
+    settings::command_by_zero(bytes)
+}
+
 /// The command of `bytes`, when it is exactly a report we build, with every value inside its limits.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {

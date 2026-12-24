@@ -88,6 +88,17 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a change of the one light of a Razer mouse that takes it by the number 0. [`Self::new`] refuses that number, for
+    /// every other device and as a question.
+    ///
+    /// # Errors
+    /// [`Refused`] for another mouse, or when it is no such change.
+    pub fn razer_light(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = razer::light_of(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// The command it is, with what it is for.
     #[must_use]
     pub fn command(&self) -> &'static Sent {

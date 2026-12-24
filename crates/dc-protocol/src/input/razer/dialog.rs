@@ -66,7 +66,14 @@ pub(super) struct Turn {
 impl Turn {
     pub(super) fn new(has: &Has, command: Command, sends: u8) -> Option<Self> {
         let transaction = has.id_for(&command);
-        let frame = Frame::new(Family::Razer, report(transaction, &command)).ok()?;
+        let bytes = report(transaction, &command);
+        let by_zero = has.by_zero && command.id & 0x80 == 0 && command.arguments.get(1) == Some(&0);
+        let frame = if by_zero {
+            Frame::razer_light(*has.products.first()?, bytes)
+        } else {
+            Frame::new(Family::Razer, bytes)
+        };
+        let frame = frame.ok()?;
         Some(Self {
             command,
             transaction,
@@ -538,6 +545,7 @@ impl Change {
             Step::Write(first, sent) => {
                 wire::set(self.has.polling, &self.setting, self.target(), first)
                     .and_then(|all| all.into_iter().nth(sent))
+                    .map(|command| self.has.addressed(command))
                     .ok_or(ReadError::FeatureNotOnModel)
             }
             Step::Check => self.used.ask(self.has, self.field()),

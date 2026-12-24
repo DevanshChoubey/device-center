@@ -17,6 +17,9 @@ const LEDS: [(LightZone, u8); 4] = [
     (LightZone::Strip, 0x0A),
 ];
 
+/// The number by which a mouse with one light takes a change of it. No answer is about it.
+pub(super) const ANY_LED: u8 = 0;
+
 const OFF: u8 = 0;
 const STATIC: u8 = 1;
 const BREATHING: u8 = 2;

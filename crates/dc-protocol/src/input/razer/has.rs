@@ -34,6 +34,8 @@ const NEW_WITH_LIGHTS: &[InputField] = &[
 ];
 const NEW_KEYS: &[InputField] = &[Light(Keys), Brightness(Keys)];
 const NEW_KEYS_RATE: &[InputField] = &[PollingRate, Light(Keys), Brightness(Keys)];
+/// What two sources agree on for the mice with the newer polling rate that were added on 2026-12-24.
+const TO_8000: &[u16] = &[125, 500, 1000, 2000, 4000, 8000];
 /// What two sources agree on for the keyboards with the newer polling rate.
 const TO_1000: &[u16] = &[125, 250, 500, 1000];
 const WHEEL: &[InputField] = &[
@@ -66,6 +68,7 @@ const KEYS: &[LightZone] = &[Keys];
 /// For lights that do not breathe, or where nobody says that they do.
 const NO_BREATHING: &[LightEffect] = &[Off, Static, Spectrum];
 const ONE_COLOUR: &[LightEffect] = &[Off, Static];
+const STATIC_ONLY: &[LightEffect] = &[Static];
 
 #[rustfmt::skip]
 static BASILISKS: &[Has] = &[
@@ -109,9 +112,11 @@ static BASILISKS: &[Has] = &[
     // Basilisk V4 Pro.
     Has::new(&[0x00E2, 0x00E3], 0x1F, 50_000).profiles(Profiles::Several).polling(Polling::High)
         .change(ALL_BUT_WHEEL).lights(LOGO_WHEEL_STRIP).effects(NO_BREATHING),
-    // Basilisk V4 HyperSpeed, receiver.
+    // Basilisk V4 HyperSpeed: receiver, cable.
     Has::new(&[0x00EA], 0x1F, 33_000).profiles(Profiles::Several).polling(Polling::PerProfile)
-        .change(ALL_BUT_WHEEL).read(&[Brightness(Strip)]),
+        .change(ALL_BUT_WHEEL).lights(&[Strip]).lit_by_zero(),
+    Has::new(&[0x00EB], 0x1F, 33_000).profiles(Profiles::Several).polling(Polling::High).rates(TO_1000)
+        .change(&[PollingRate, SleepAfter]).untried(&[Dpi, DpiStages]).lights(&[Strip]).lit_by_zero(),
 ];
 
 #[rustfmt::skip]
@@ -130,6 +135,9 @@ static DEATHADDERS: &[Has] = &[
     // DeathAdder V2 Pro: cable, receiver.
     Has::new(&[0x007C], 0x1F, 20_000).change(DPI_RATE).sleep_id(0xFF).untried(STAGES_SLEEP).lights(LOGO),
     Has::new(&[0x007D], 0x1F, 20_000).change(ALL_BUT_WHEEL).lights(LOGO),
+    // DeathAdder V2 Lite.
+    Has::new(&[0x00A1], 0x1F, 8_500).stages_id(0xFF)
+        .untried(&[Dpi, DpiStages, PollingRate, Light(Logo), Brightness(Logo)]).effects(NO_BREATHING),
     // DeathAdder V2.
     Has::new(&[0x0084], 0x1F, 20_000).change(&[Dpi, DpiStages, PollingRate]).lights(LOGO_WHEEL),
     // DeathAdder V2 Mini.
@@ -145,7 +153,7 @@ static DEATHADDERS: &[Has] = &[
     // DeathAdder V3 HyperSpeed.
     Has::new(&[0x00C4, 0x00C5], 0x1F, 26_000).profiles(Profiles::Single).change(DPI_RATE).untried(STAGES_SLEEP),
     // DeathAdder V4 Pro.
-    Has::new(&[0x00BE, 0x00BF], 0x1F, 45_000).change(DPI).read(STAGES),
+    Has::new(&[0x00BE, 0x00BF], 0x1F, 45_000).polling(Polling::High).rates(TO_8000).change(DPI_RATE).read(STAGES),
 ];
 
 #[rustfmt::skip]
@@ -162,7 +170,8 @@ static VIPERS_AND_COBRAS: &[Has] = &[
     Has::new(&[0x0091], 0x1F, 20_000).polling(Polling::High).change(DPI_STAGES_RATE).lights(LOGO),
     // Viper Mini Signature Edition.
     Has::new(&[0x009E], 0x1F, 30_000).profiles(Profiles::Single).change(DPI_RATE).untried(STAGES_SLEEP),
-    Has::new(&[0x009F], 0x1F, 30_000).profiles(Profiles::Single).change(DPI).untried(STAGES_SLEEP),
+    Has::new(&[0x009F], 0x1F, 30_000).profiles(Profiles::Single).polling(Polling::High).rates(TO_8000)
+        .change(DPI).untried(&[DpiStages, PollingRate, SleepAfter]),
     // Viper V3 HyperSpeed.
     Has::new(&[0x00B8], 0x1F, 26_000).profiles(Profiles::Single).change(DPI_RATE_SLEEP).untried(STAGES),
     // Viper V2 Pro: cable, receiver.
@@ -199,6 +208,10 @@ static NAGAS: &[Has] = &[
     Has::new(&[0x0050, 0x0053], 0x1F, 16_000).profiles(Profiles::Single).change(DPI_RATE),
     // Naga Trinity.
     Has::new(&[0x0067], 0x1F, 16_000).profiles(Profiles::Several).change(DPI_RATE),
+    // Naga Classic Edition: a colour and its brightness were seen, the other effects have one source.
+    Has::new(&[0x0093], 0x1F, 16_000).change(DPI_STAGES_RATE).lights(LOGO_WHEEL).effects(STATIC_ONLY),
+    // Naga X. The light of its side has a number that no other model here has.
+    Has::new(&[0x0096], 0x1F, 18_000).change(DPI_STAGES_RATE).lights(&[WheelLight]).effects(NO_BREATHING),
     // Naga Left Handed Edition.
     Has::new(&[0x008D], 0x1F, 20_000).change(DPI_RATE).untried(STAGES).lights(LOGO_WHEEL),
     // Naga Pro.
@@ -231,6 +244,8 @@ static OTHER_MICE: &[Has] = &[
     Has::new(&[0x0046], 0x1F, 16_000).profiles(Profiles::Single).change(DPI_RATE),
     // Mamba Elite.
     Has::new(&[0x006C], 0x1F, 16_000).change(DPI_RATE).untried(STAGES).lights(LOGO_WHEEL),
+    // Mamba HyperFlux. Its mat has the same number, so its lights are left alone.
+    Has::new(&[0x0068], 0x1F, 16_000).change(DPI_STAGES_RATE),
     // Mamba Wireless: receiver, cable.
     Has::new(&[0x0072], 0x3F, 16_000).profiles(Profiles::Several).change(DPI_RATE)
         .sleep_id(0xFF).untried(STAGES_SLEEP).lights(LOGO_WHEEL),
@@ -248,6 +263,9 @@ static OTHER_MICE: &[Has] = &[
     // Abyssus Essential.
     Has::new(&[0x006B], 0x1F, 7_200).profiles(Profiles::Single)
         .change(&[Dpi, PollingRate, Brightness(Logo), Brightness(WheelLight)]),
+    // Abyssus Elite D.Va Edition.
+    Has::new(&[0x006A], 0xFF, 7_200).lights_id(0x3F)
+        .untried(&[Dpi, PollingRate, Light(Logo), Brightness(Logo)]).effects(NO_BREATHING),
     // Pro Click, Pro Click Mini.
     Has::new(&[0x0077, 0x0080], 0x1F, 16_000).profiles(Profiles::Single).change(DPI_RATE)
         .sleep_id(0xFF).untried(STAGES_SLEEP),
@@ -258,7 +276,7 @@ static OTHER_MICE: &[Has] = &[
     Has::new(&[0x00C8], 0x1F, 30_000).profiles(Profiles::Single)
         .change(&[Dpi, PollingRate, SleepAfter, Light(Strip)]).untried(STAGES).effects(NO_BREATHING),
     Has::new(&[0x00D0, 0x00D1], 0x1F, 30_000).profiles(Profiles::Single)
-        .change(&[Dpi, PollingRate, Light(Strip)]).untried(STAGES).effects(NO_BREATHING),
+        .change(&[Dpi, PollingRate, Light(Strip)]).untried(STAGES_SLEEP).effects(NO_BREATHING),
 ];
 
 #[rustfmt::skip]
@@ -277,13 +295,20 @@ static KEYBOARDS: &[Has] = &[
     // DeathStalker V2 Pro Tenkeyless: receiver, cable.
     Has::new(&[0x0296], 0xFF, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]),
     Has::new(&[0x0298], 0x1F, 0).change(&[Brightness(Keys)]).untried(&[Light(Keys)]),
-    // BlackWidow V3 Pro, cable.
-    Has::new(&[0x025A], 0x3F, 0).read(NEW_KEYS),
+    // BlackWidow V3 Pro: cable, receiver.
+    Has::new(&[0x025A], 0x3F, 0).untried(NEW_KEYS),
+    Has::new(&[0x025C], 0x9F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]),
     // BlackWidow V3 Mini HyperSpeed: cable, receiver.
     Has::new(&[0x0258], 0x1F, 0).untried(NEW_KEYS),
     Has::new(&[0x0271], 0x9F, 0).untried(NEW_KEYS),
-    // BlackWidow V4 Low-profile HyperSpeed, receiver.
+    // BlackWidow V4 Low-profile HyperSpeed: receiver, cable.
     Has::new(&[0x02C9], 0xFF, 0).lights(KEYS),
+    Has::new(&[0x02CC], 0x1F, 0).untried(NEW_KEYS),
+    // BlackWidow V4 Mini HyperSpeed: receiver, cable.
+    Has::new(&[0x02BA], 0x9F, 0).untried(NEW_KEYS),
+    Has::new(&[0x02B9], 0x1F, 0).untried(NEW_KEYS),
+    // Joro.
+    Has::new(&[0x02CD], 0x1F, 0).untried(NEW_KEYS),
     // BlackWidow V4 Low-profile Tenkeyless HyperSpeed: receiver, cable.
     Has::new(&[0x02D2], 0xFF, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
     Has::new(&[0x02D4], 0x1F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
@@ -291,10 +316,21 @@ static KEYBOARDS: &[Has] = &[
     Has::new(&[0x02D5], 0x9F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
     Has::new(&[0x02D7], 0x1F, 0).polling(Polling::High).rates(TO_1000).untried(NEW_KEYS_RATE),
     // BlackWidow V4 Pro 75%, cable.
-    Has::new(&[0x02B3], 0x1F, 0).change(&[Light(Keys)]).read(&[Brightness(Keys)]),
+    Has::new(&[0x02B3], 0x1F, 0).change(&[Light(Keys)]).untried(&[Brightness(Keys)]),
     // Huntsman V2.
     Has::new(&[0x026C], 0x1F, 0).polling(Polling::High)
         .change(&[PollingRate, Light(Keys)]).untried(&[Brightness(Keys)]),
+    // Huntsman V2 Tenkeyless, BlackWidow V4, BlackWidow V4 Pro, BlackWidow V4 75%.
+    Has::new(&[0x026B, 0x0287, 0x028D, 0x02A5], 0x1F, 0).polling(Polling::High).untried(NEW_KEYS_RATE),
+    // Those that real ones answered with this id: Huntsman Elite, BlackWidow (2019), Cynosa V2, Huntsman V2 Analog,
+    // Huntsman V3 Pro and its Tenkeyless, Huntsman V3 HE Magnetic Tenkeyless, Reclusa X Mini 65%.
+    Has::new(&[0x0226, 0x0241, 0x025E, 0x0266, 0x02A6, 0x02A7, 0x02EA, 0x02E3], 0x1F, 0).untried(NEW_KEYS),
+    // And those that two sources describe: BlackWidow Elite, Ornata V2, Huntsman Mini Analog, BlackWidow V4 X, Ornata V3 X.
+    Has::new(&[0x0228, 0x025D, 0x0282, 0x0293, 0x0294], 0x1F, 0).untried(NEW_KEYS),
+    // Ornata Chroma, Huntsman, Huntsman Tournament Edition, BlackWidow V3, DeathStalker V2, BlackWidow V3 Tenkeyless.
+    Has::new(&[0x021E, 0x0227, 0x0243, 0x024E, 0x0295, 0x0A24], 0x3F, 0).untried(NEW_KEYS),
+    // Tartarus V2. The sources dim it by two different numbers.
+    Has::new(&[0x022B], 0x1F, 0).untried(&[Light(Keys)]).read(&[Brightness(Keys)]),
 ];
 
 /// Everything that is known.
