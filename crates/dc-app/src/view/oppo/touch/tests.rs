@@ -263,3 +263,49 @@ fn a_gesture_not_read_is_a_skeleton_then_a_reason() {
     let p = page_of(&s);
     assert!(matches!(body_of(&p, 0, Gesture::SingleTap), Body::Dash(_)));
 }
+
+// Scenes `oppo-byname-touch` and `oppo-byname-ro-touch` (approved 2026-12-24 and 2026-12-23 by the
+// coordinator, under the owner's delegation, G156).
+#[test]
+fn earbuds_known_by_name_have_the_chips_of_a_confirmed_model_only() {
+    let by_name = |id| {
+        let mut s = buds();
+        let named = super::super::tests::named_only();
+        (s.model, s.brand) = (named.model, named.brand);
+        readings(&mut s).product_id = None;
+        readings(&mut s).by_name = Some(id);
+        s
+    };
+    assert_eq!(page_of(&by_name(0x06_7014)), page_of(&buds()));
+
+    // An action the model does not have: shown, and off with its reason.
+    let mut s = by_name(0x06_7014);
+    readings(&mut s).gestures.left.double_tap = live(GestureAction::Unknown(0x0D));
+    let p = page_of(&s);
+    let c = chips_of(&p, 0, Gesture::DoubleTap);
+    assert!(!c.enabled);
+    assert_eq!(
+        c.notice.as_deref(),
+        Some(
+            "Double tap: unrecognised value (0x0D). It can be changed once the earbuds say which model they are."
+        )
+    );
+    assert!(chips_of(&p, 1, Gesture::DoubleTap).enabled);
+
+    // OnePlus Buds Ace 3: no owner has confirmed it.
+    let s = by_name(0x06_6414);
+    if let Some(p) = page(&s, &Writes::new(), &now()) {
+        assert!(
+            p.sides
+                .iter()
+                .flat_map(|g| &g.rows)
+                .all(|r| !matches!(r.body, Body::Chips(_)))
+        );
+        assert_eq!(
+            p.note.as_deref(),
+            Some(
+                "These earbuds are recognised by their name, so changes are off until they say which model they are."
+            )
+        );
+    }
+}

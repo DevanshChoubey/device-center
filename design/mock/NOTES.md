@@ -1252,22 +1252,34 @@ until it knows the model." while they are being asked or are not connected. New 
 once the first read is over, and "Device Center does not know this model yet, so it shows no controls" for a product id that is not in
 the table. The battery they send is shown, with the parts it names. No scene of its own.
 
-## OPPO-family earbuds recognised by their name (approved 2026-12-23 by the coordinator, under the owner's delegation, gap G156)
+## OPPO-family earbuds recognised by their name (approved 2026-12-23, changed 2026-12-24, both by the coordinator, under the owner's delegation, gap G156)
 
 Some earbuds never say which model they are (issue 207). When they are on the family's service and their Bluetooth name is, letter for
-letter, the full name of one model, they have that model's page, **read only**: the values-only page of `oppo-unconf`, for each setting a
-value or a dash, no control, no "Find My Buds…". New copy, one sentence, in an info banner right under the hero
-(changed from a footnote on 2026-12-23 by the coordinator, under the owner's delegation, so that it is seen) and as the footnote of Touch Controls: "These earbuds are recognised by their
-name, so changes are off until they say which model they are."
-- A value is what the earbuds reported. Everything else is a dash with the approved line "{name} did not report this setting."
+letter, the full name of one model, they have that model's page under an info banner, right below the hero. There are two cases:
+
+- **A model an owner has confirmed** (approved 2026-12-24 by the coordinator, under the owner's delegation): the model's usual page, with
+  its controls. Banner: "These earbuds are recognised by their name. Only settings they have reported can be changed." What the earbuds
+  did not report has a dash with "{name} did not report this setting."; a value that cannot be read has the usual line and its control is
+  off; what is only read on the model is read only here too, with the usual reason. No "Find My Buds…": it has no value the
+  earbuds could report first. Touch Controls is the usual page; a gesture with an action the model does not offer has its chips off and
+  the line "{gesture}: unrecognised value (0x0D). It can be changed once the earbuds say which model they are."
+- **Any other model** (approved 2026-12-23): read only, the values-only page of `oppo-unconf`, for each setting a value or a dash, no
+  control. Banner, and footnote of Touch Controls: "These earbuds are recognised by their name, so changes are off until they say which
+  model they are."
+
+In both:
+
+- A value is what the earbuds reported, never a guess from the name.
 - The line under the name stays "OPPO, OnePlus, Realme or DIZO earbuds": the earbuds have named no model.
-- Once they do, the page is the model's usual one, without a restart.
+- Once they do, the page is the model's usual one, without a restart. If it is another model than the name says, a change that still
+  waited is not sent.
 - Renamed earbuds, and a name two models share, are not guessed: G155's line stays.
 - Earbuds that are connected and send nothing at all have the approved "Not responding…" banner until a byte comes; the link is
   opened again meanwhile.
 
-Scenes: `oppo-byname`, `oppo-byname-none`, `oppo-byname-touch`. Pictures: `review/oppo-byname*.png`. The mock's sidebar and back button keep its
-device's name, Trail Buds; in the app the name is the same everywhere.
+Scenes: `oppo-byname`, `oppo-byname-unread` (noise control sent a value this app cannot name), `oppo-byname-none`, `oppo-byname-touch`, and
+for the second case `oppo-byname-ro`, `oppo-byname-ro-touch`. Pictures: `review/oppo-byname*.png`. The mock's sidebar and back button keep
+its device's name, Trail Buds; in the app the name is the same everywhere.
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 

@@ -1993,7 +1993,7 @@ const OP_DEF = { "op.nc": "nc-auto", "op.eq": "Balanced", "op.spatial": "off", "
 const opWaiting = () => OP_KEYS.some(k => fval(k, OP_DEF[k]).wait) || (oxOn() && Object.keys(OX_DEF).some(k => fval(k, OX_DEF[k]).wait));
 const opFam = v => v && v.startsWith("nc-") ? "nc" : v;
 function opNoise(d, lock) {
-  const st = fv("op"), v = fval("op.nc", OP_DEF["op.nc"]), unrec = st === "unrec", now = unrec ? null : v.now;
+  const st = fv("op"), v = fval("op.nc", OP_DEF["op.nc"]), unrec = st === "unrec" || st === "byname-unread", now = unrec ? null : v.now;
   const fam = opFam(now), waitFam = opFam(v.wait);
   const strip = [["off", I.off, "Off"], ["transparency", I.ambient, "Transparency"], ["nc", I.nc, "Noise Cancelling"]].map(([k, icon, label]) => {
     const target = k === "nc" ? (fam === "nc" ? now : "nc-auto") : k, on = fam === k, pend = waitFam === k && !on;
@@ -2108,31 +2108,38 @@ function pageOppoMore(d0, m0) {
     ${controlRows.length ? fgrp("Controls", controlRows, NOTE) : ""}${m.battery ? `<p class="footnote">Device Center reads only the battery and the firmware version of these earbuds.</p>` : ""}
     ${tail}`;
 }
-/* Earbuds that have not said which model they are and whose Bluetooth name is a model's full name (issue 207): that model's page, read
-   only. Approved 2026-12-23 by the coordinator, under the owner's delegation. The model line stays the family's: the earbuds named none. */
-const BY_NAME = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
-const byName = () => ["byname", "byname-none"].includes(fv("op"));
-function pageOppoByName(d0) {
-  const d = { ...d0, name: "OnePlus Nord Buds 4", model: "OPPO, OnePlus, Realme or DIZO earbuds" }, none = `${d.name} did not report this setting.`;
+/* Earbuds that have not said which model they are and whose Bluetooth name is a model's full name (issue 207): that model's page. The model
+   line stays the family's: the earbuds named none. On a model an owner has confirmed (byname, byname-unread, byname-none) it is the usual
+   page under a banner, without "Find My Buds…"; approved 2026-12-24 by the coordinator, under the owner's delegation. On every other model
+   (byname-ro) it is read only; approved 2026-12-23 by the coordinator, under the owner's delegation. */
+const BY_NAME = "These earbuds are recognised by their name. Only settings they have reported can be changed.";
+const BY_NAME_RO = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
+const byName = () => ["byname", "byname-unread", "byname-none"].includes(fv("op"));
+const byNameRo = () => fv("op") === "byname-ro";
+const nameOnly = d => byName() || byNameRo() ? { ...d, name: byNameRo() ? "OnePlus Buds Ace 3" : "OnePlus Nord Buds 4", model: "OPPO, OnePlus, Realme or DIZO earbuds" } : d;
+const byNameBanner = () => byName() || byNameRo() ? `<div class="banner info">${I.info}<span class="grow">${byName() ? BY_NAME : BY_NAME_RO}</span></div>` : "";
+function pageOppoByName(d) {
+  const none = `${d.name} did not report this setting.`;
   const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`), dash = t => fr(t, none, fdash);
   const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: "Single tap, double tap, triple tap, touch and hold", link: true, go: "sub:o-touch" })}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
-  const why = `<div class="banner info">${I.info}<span class="grow">${BY_NAME}</span></div>`;
+  const why = byNameBanner();
   const extra = hear => fgrp("Hearing", [hear]) + fgrp("Custom EQ", [dash("Custom presets")]) + fgrp("Connected devices", [dash("Connected devices")]);
   if (fv("op") === "byname-none") return `${hero(d)}${linkBanner(d)}${why}${fgrp("Settings", ["Noise control", "EQ preset", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"].map(dash))}${extra(dash("Hearing profile"))}${tail}`;
   return `${hero(d)}${linkBanner(d)}${why}${fgrp("Noise control", [val("Noise control", "Noise cancelling, auto")])}
     ${fgrp("Sound", [val("EQ preset", "Balanced"), val("Spatial audio", "Off"), val("Dynamic bass", "Off")])}
     ${fgrp("Controls", [val("In-ear detection", "On"), val("Dual connection", "On")])}${extra(val("Hearing profile", "Off"))}${tail}`;
 }
-function pageOppo(d) {
-  if (byName()) return pageOppoByName(d);
+function pageOppo(d0) {
+  const d = nameOnly(d0);
+  if (byNameRo() || fv("op") === "byname-none") return pageOppoByName(d);
   const om = fv("op.model", "nord4");
   if (OP_MODELS[om]) return pageOppoMore(d, OP_MODELS[om]);
   const st = fv("op"), live = isLiveish(d), why = ST_LINE[st], earlier = st === "earlier";
   const lock = opWaiting() || earlier;
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : ""; /* G40 (h), regular weight */
   const tail = `${oxGroups(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
-    <div class="group-title"> </div><div class="group">${oxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+    <div class="group-title"> </div><div class="group">${byName() ? "" : oxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const rows = ["Noise control", "EQ preset", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"];
   if (!live) return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Settings", rows.map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
   if (st === "reading") return `${hero(d)}${linkBanner(d)}${oxBanner(d)}<div class="group-title">Noise control</div><div class="group"><div class="modes sk-modes" style="--n:3" aria-busy="true">${Array.from({ length: 3 }, () => sk("100%", 46, 999)).join("")}${vh("Noise control: not read yet")}</div><div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div></div>${fgrp("Sound", [skValueRow("EQ preset", 120), skValueRow("Spatial audio", 40), skValueRow("Dynamic bass", 40)])}${fgrp("Controls", [skValueRow("In-ear detection", 40), skValueRow("Dual connection", 40)])}<p class="footnote">Changes are off until the earbuds answer.</p>${tail}`;
@@ -2141,7 +2148,7 @@ function pageOppo(d) {
   const eqRows = [`<div class="row noicon side"><span class="row-main"><span class="row-title">EQ preset</span></span></div><div class="f-pick"><span class="chips">${OP_EQ.map(x => `<button class="chip ${eq.wait === x ? "pending" : ""}" aria-pressed="${!eqUnknown && x === eq.now}" ${!eqUnknown && x === eq.now ? "" : `data-fx="${fto("op.eq", eq.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`,
     eqUnknown && `<div class="status-line">The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OnePlus app). No option is selected.</div>`,
     fmsg("op.eq", OP_DEF["op.eq"], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
-  return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${top}${opNoise(d, lock)}
+  return `${hero(d)}${linkBanner(d)}${byNameBanner()}${oxBanner(d)}${top}${opNoise(d, lock)}
     ${fgrp("Sound", [...eqRows, ...opTog(d, "op.spatial", "Spatial audio", "", lock),
       opRO("Dynamic bass", "Off", "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.")])}
     ${fgrp("Controls", [...opTog(d, "op.ear", "In-ear detection", "The earbuds pause music when one comes out", lock),
@@ -2293,7 +2300,8 @@ function oxGroups(d) {
 const opTogOx = (d, k, title, sub) => [fr(title, sub, (() => { const v = fval(k, OX_DEF[k]), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: opWaiting() && !v.wait }); })()),
   fmsg(k, OX_DEF[k], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
 const oxMore = d => oxOn() ? row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: isLiveish(d) ? "Single tap, double tap, triple tap, touch and hold" : "Not connected", link: true, go: "sub:o-touch" }) : "";
-function pageOppoTouch(d) {
+function pageOppoTouch(d0) {
+  const d = nameOnly(d0);
   const st = fv("ox"), b = oxBrand(d), live = isLiveish(d), earlier = st === "earlier", lock = opWaiting() || earlier;
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : "";
   const why = !live ? "Not connected" : st === "noanswer" ? `${d.name} did not answer.` : "";
@@ -2301,13 +2309,13 @@ function pageOppoTouch(d) {
     const k = `ox.${s}.${g}`, v = fval(k, OX_DEF[k]), unrec = st === "unrec" && s === "r" && g === "double";
     if (why) return fr(title, why, fdash);
     if (st === "reading") return skValueRow(title, 110);
-    if (st === "ro" || byName()) return fr(title, "", oxVal(v.now));
+    if (st === "ro" || byNameRo()) return fr(title, "", oxVal(v.now));
     const list = unrec || acts.includes(v.now) ? acts : [...acts, v.now];
     return `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span></span></div><div class="f-pick"><span class="chips">${list.map(x => `<button class="chip ${v.wait === x ? "pending" : ""}" aria-label="${name}, ${title.toLowerCase()}: ${x}" aria-pressed="${!unrec && x === v.now}" ${!unrec && x === v.now ? "" : `data-fx="${fto(k, v.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`
       + (unrec ? `<div class="status-line">${title}: unrecognised value (0x0D). No option is selected.</div>` : list.length > acts.length ? `<div class="status-line">Device Center cannot set ${v.now} on these earbuds. After a change, set it again in the ${b} app.</div>` : "")
       + fmsg(k, OX_DEF[k], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`);
   }));
-  const note = !live ? "Changes are off while not connected." : st === "reading" ? "Changes are off until the earbuds answer." : earlier ? "Changes are off until the earbuds send current values." : st === "noanswer" ? "" : byName() ? BY_NAME : st === "ro" ? `These settings are not confirmed on the ${oxShort(d)} yet, so Device Center only shows them. Change them in the ${b} app.` : "Every setting shows what the earbuds last confirmed.";
+  const note = !live ? "Changes are off while not connected." : st === "reading" ? "Changes are off until the earbuds answer." : earlier ? "Changes are off until the earbuds send current values." : st === "noanswer" ? "" : byNameRo() ? BY_NAME_RO : st === "ro" ? `These settings are not confirmed on the ${oxShort(d)} yet, so Device Center only shows them. Change them in the ${b} app.` : "Every setting shows what the earbuds last confirmed.";
   return top + side("l", "Left earbud") + side("r", "Right earbud") + (note ? `<p class="footnote">${note}</p>` : "");
 }
 /* Find my earbuds: the Galaxy proposal's row, states and copy (G129). Both earbuds always ring together, and this app does not read
@@ -2655,8 +2663,9 @@ const SCENES = {
     "oppo-eq-unknown": ["Preset not in the model's list", { ...OP, f: { op: "eq-unknown" } }], "oppo-reading": ["Not read yet", { ...OP, f: { op: "reading" } }],
     "oppo-noanswer": ["No answer", { ...OP, f: { op: "noanswer" } }], "oppo-busy": ["Another app holds the channel", { ...OP, f: { op: "busy" } }], "oppo-bad": ["Value not readable", { ...OP, f: { op: "bad" } }],
     "oppo-earlier": ["Values from an earlier link", { ...OP, f: { op: "earlier" } }],
-    "oppo-byname": ["Recognised by their name: read only", { ...OP, f: { op: "byname" } }], "oppo-byname-none": ["Recognised by their name, nothing reported but the battery", { ...OP, f: { op: "byname-none" } }],
-    "oppo-byname-touch": ["Recognised by their name: gestures, read only", { ...OP, sub: "o-touch", f: { op: "byname", "ox.on": "1" } }], "oppo-nc": ["Not connected", { ...OP, f: { "conn.oppo": "down" } }] },
+    "oppo-byname": ["Recognised by their name", { ...OP, f: { op: "byname", "ox.on": "1", ox: "empty" } }], "oppo-byname-unread": ["Recognised by their name, noise control not readable", { ...OP, f: { op: "byname-unread", "ox.on": "1", ox: "empty" } }], "oppo-byname-none": ["Recognised by their name, nothing reported but the battery", { ...OP, f: { op: "byname-none" } }],
+    "oppo-byname-touch": ["Recognised by their name: gestures", { ...OP, sub: "o-touch", f: { op: "byname", "ox.on": "1" } }],
+    "oppo-byname-ro": ["Recognised by their name, a model no owner has confirmed: read only", { ...OP, f: { op: "byname-ro" } }], "oppo-byname-ro-touch": ["Recognised by their name, not confirmed: gestures, read only", { ...OP, sub: "o-touch", f: { op: "byname-ro", "ox.on": "1" } }], "oppo-nc": ["Not connected", { ...OP, f: { "conn.oppo": "down" } }] },
   "OnePlus and Realme, the other models (approved, G105)": { "oppo-buds4": ["Buds 4: Adaptive, bass level, game mode", { ...OP, f: { "op.model": "buds4" } }],
     "oppo-buds4-adaptive-wait": ["Buds 4: Adaptive waiting", { ...OP, f: { "op.model": "buds4", "op.nc": "nc-auto>adaptive" } }],
     "oppo-buds4-adaptive": ["Buds 4: Adaptive on", { ...OP, f: { "op.model": "buds4", "op.nc": "adaptive" } }],

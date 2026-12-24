@@ -11,16 +11,18 @@ use dc_core::{Freshness, Reading, WriteState};
 use crate::render::{printable, reading, switch, write_state};
 
 /// The line of earbuds that have not said which model they are and are recognised by their name: the
-/// model, and that nothing is changed. None for every other device.
+/// model, and what can be changed. None for every other device.
 pub(crate) fn by_name(s: &DeviceSnapshot) -> Vec<(String, String)> {
     dc_api::oppo::recognised_by_name(s)
         .map(|model| {
+            let what = if dc_api::oppo::changed_by_name(s).is_some() {
+                "only settings the earbuds have reported can be changed"
+            } else {
+                "changes are off until the earbuds say which model they are"
+            };
             (
                 "Recognised by name".to_owned(),
-                format!(
-                    "{}; changes are off until the earbuds say which model they are",
-                    model.label()
-                ),
+                format!("{}; {what}", model.label()),
             )
         })
         .into_iter()
@@ -60,6 +62,17 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
             reading(&o.custom_eq, |presets| custom_count(presets.len())),
         ),
     ];
+    // What a person has to send us so that the mode can be added.
+    if !o.noise_unread.is_empty() {
+        let bytes: Vec<String> = o.noise_unread.iter().map(|b| format!("{b:02x}")).collect();
+        lines.insert(
+            1,
+            setting(
+                "Noise control, as sent",
+                format!("{} (hex)", bytes.join(" ")),
+            ),
+        );
+    }
     // One line per preset the earbuds reported, with the list's freshness.
     if let Reading::Value { value, freshness } = &o.custom_eq {
         for preset in value {
@@ -254,6 +267,7 @@ mod tests {
             product_id: None,
             by_name: None,
             silent_link: false,
+            noise_unread: Vec::new(),
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
         }
@@ -654,6 +668,7 @@ mod tests {
             product_id: None,
             by_name: None,
             silent_link: false,
+            noise_unread: Vec::new(),
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
         });
@@ -670,7 +685,7 @@ mod tests {
 
     // Issue 207: the CLI says what the app's page says, once, and only while it is so.
     #[test]
-    fn earbuds_known_by_name_say_that_changes_are_off() {
+    fn earbuds_known_by_name_say_what_can_be_changed() {
         use dc_core::DeviceId;
         let mut s = dc_api::DeviceSnapshot::not_connected(
             DeviceId::from_bytes([0xab; 16]),
@@ -692,11 +707,31 @@ mod tests {
         s.oppo = Some(o);
         assert_eq!(
             line(&s).as_deref(),
-            Some("OnePlus Nord Buds 4; changes are off until the earbuds say which model they are")
+            Some("OnePlus Nord Buds 4; only settings the earbuds have reported can be changed")
         );
+        // A model no owner has confirmed (docs/oppo-id-audit.md: OnePlus Buds Ace 3, 066414).
+        s.oppo.as_mut().unwrap().by_name = Some(0x06_6414);
+        assert_eq!(
+            line(&s).as_deref(),
+            Some("OnePlus Buds Ace 3; changes are off until the earbuds say which model they are")
+        );
+        s.oppo.as_mut().unwrap().by_name = Some(0x06_7014);
         s.brand = Some(dc_core::Brand::OnePlus);
         s.model = Some("Nord Buds 4");
         assert_eq!(line(&s), None);
+    }
+
+    // A mode this app does not know: the bytes as they came, for the person to send us.
+    #[test]
+    fn a_noise_report_that_cannot_be_read_is_shown_as_sent() {
+        let mut o = all_not_connected();
+        let label = "Noise control, as sent";
+        assert!(lines(&o).iter().all(|(l, _)| l != label));
+        o.noise_unread = vec![0x00, 0x01, 0x01, 0x01];
+        assert_eq!(
+            lines(&o)[1],
+            (label.to_owned(), "00 01 01 01 (hex)".to_owned())
+        );
     }
 
     #[test]

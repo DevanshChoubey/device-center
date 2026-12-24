@@ -18,8 +18,8 @@ use dc_protocol::oppo::models::{
 use crate::DeviceSnapshot;
 use crate::oppo::{
     CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, GESTURES_NOT_LISTED, HOSTS_CAPS_NOT_READ,
-    HOSTS_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
-    put_readings,
+    HOSTS_NOT_LISTED, MAX_UNREAD_NOISE, OppoReadings, fill_sony_fields, oppo_unreadable, parts,
+    parts_carried, put_readings,
 };
 use crate::session::reading::{observe, time_out, update};
 use crate::snapshot::SettingsSupport;
@@ -169,6 +169,7 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
     if let Some(o) = s.oppo.as_mut() {
         // An earlier link's capabilities say nothing about this one's.
         o.link_switches.clear();
+        o.noise_unread.clear();
         // A sound an earlier link left behind can still be stopped.
         o.find = o.find.link_ended();
         restart_write(&mut o.noise_control, now);
@@ -468,6 +469,20 @@ pub(super) fn noise_seen(s: &mut DeviceSnapshot, mode: NoiseMode, freshness: Fre
 
 fn invalid<T>(reading: &mut Reading<T>, what: &'static str, raw: u32) {
     put(reading, &ReadError::InvalidValue { what, raw });
+}
+
+/// Keeps the start of the noise report `payload` while the reading has no mode, and drops it once it has.
+pub(super) fn keep_unread_noise(s: &mut DeviceSnapshot, payload: &[u8]) -> bool {
+    let Some(o) = s.oppo.as_mut() else {
+        return false;
+    };
+    let unread = match o.noise_control {
+        Reading::Error(_) => payload.iter().copied().take(MAX_UNREAD_NOISE).collect(),
+        Reading::Value { .. } | Reading::Unsupported { .. } => Vec::new(),
+    };
+    let changed = o.noise_unread != unread;
+    o.noise_unread = unread;
+    changed
 }
 
 /// The bytes of an event as one number, for an error.

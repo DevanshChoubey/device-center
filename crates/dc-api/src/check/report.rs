@@ -249,6 +249,16 @@ fn readings(text: &mut String, facts: &Facts, device: &DeviceFacts) {
     for (why, names) in groups {
         let _ = writeln!(text, " {}: {why}", names.join(", "));
     }
+    // A mode this app does not know. It is also among the messages, but those are cut in the middle.
+    let unread = device.snapshot.oppo.as_ref().map(|o| &o.noise_unread);
+    if let Some(bytes) = unread.filter(|b| !b.is_empty()) {
+        let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let _ = writeln!(
+            text,
+            " The last noise control report, as the device sent it: {}",
+            hex.join(" ")
+        );
+    }
 }
 
 /// How long before the check a moment was, or how long after it began.

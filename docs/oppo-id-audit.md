@@ -718,8 +718,33 @@ That client asks `0100` and `0105`, then the battery, noise control, equalizer a
 never asks `0103` and never sends `012F`, and it opens the link again when nothing answers. So these earbuds can be read by single requests
 without a product id. Section "Earbuds that never name their model" says what this app does with that.
 
-Needed: a recording of the app with a Nord Buds 4, from the open of the link, with a change of each noise mode. It would also show
-whether these earbuds answer `0100` and `0103` once their time request is answered, and `012F` at all.
+A third report (a user's screenshot of 0.1.22 on macOS, 2026-12-24; no frame) shows a Nord Buds 4 that does not name its model and is known
+by its name. It answers the reads of the battery (80%), the equalizer (Balanced), spatial audio (off), dynamic bass (on), in-ear detection
+(on), dual connection (on), the hearing profile (off), the custom presets (none) and the connected devices. The last two are asked for only
+where the bitmap lists them, so it answered `0100` too. One card above "Sound", most likely noise control, has "a value Device Center could not read" in it. No change has been seen
+on a real Nord Buds 4 yet.
+
+**How a Nord Buds 4 reports its noise mode is not settled.** Our row takes Off as `08`, Transparency as `00 01`, Auto `80`, High `10`, Mid
+`20`, Low `40`, with zero bytes after them (PN-OPPO-27). Anything else is an error with the value: the model's own set bits `01` (Off), `04`
+(Transparency) and `02`, a second Transparency `00 02`, several bits at once, more than four bytes; and so is an answer with another action
+byte than `01`, a status that is not 0, or one that is too short. Read 2026-12-24, all without a captured noise report of this model:
+
+| Source | What it takes | Proof |
+| :--- | :--- | :--- |
+| akashlr92/NordBudsWidget `a40d341` (its author has a Nord Buds 4) | `01` or `08` as Off, `04` or `00 01` as Transparency, `02`, `10`, `20`, `40`, `80` as noise cancelling; keeps the old mode in silence on anything else | None: nothing says which form these earbuds sent |
+| drhack999/nord-buds-4-pro-control `270ac5f`, nirajkhetre/earmark `c51f291` | Both forms too, and `00 02` as Transparency | Another model, the Nord Buds 4 Pro |
+| S1M0N38/opnb3p `c034d1b` | `01`, `04` | Recorded, on another model, the Nord Buds 3 Pro: `01` also while no earbud is in an ear |
+
+So `01` is the likely answer and a guess, and the row stays as it is. What the earbuds sent is kept as bytes instead (`OppoReadings::noise_unread`): it is
+in the text of "Check my device" and a line of `dcx status`. The first such text of each mode settles it.
+
+**`0103`.** No client of a real Nord Buds 4 was found that gets a product id. The one above has the command in its list and never sends it. The
+Nord Buds 4 Pro client of nirajkhetre asks as we do: `0100` first, then `0103` with no payload. With no other form or order in any source, what this app
+sends stays as it is.
+
+Needed: the text of "Check my device" from a Nord Buds 4 with each noise mode set on the earbuds or the phone (Off, Transparency, each
+level), an earbud in the ear, and Off once more with none in an ear; and a recording from the open of the link, with a change of each noise
+mode. It would also show whether these earbuds answer `0103` once their time request is answered, and `012F` at all.
 
 ## Earbuds that never name their model
 
@@ -730,8 +755,9 @@ read depends on the model, and no model was known. No command, payload or guard 
 | :--- | :--- |
 | Asking again | `0103` goes out twice in the init, then 15 s and 45 s later on the idle link, then only on a refresh. Never once the model is known |
 | A late answer | `8103` counts whenever it comes on the link it was asked on, with the number of one of those questions: it says what the earbuds are, which a wait does not change. Everything is then read as that model's. Not on the shared service, where nothing may go out before an answer in time |
-| By name | On the family's own service, a Bluetooth name that is letter for letter the full name of exactly one row (`models::model_by_full_name`) lets the readings be *read* as that row's. The model is not named in the snapshot, every change is refused before a byte, and the app and `dcx` say so. A name two rows share, a speaker's, a renamed device or a part of a name finds nothing |
-| Another model after all | A product id that names another row than the name did drops what was read and reads again |
+| By name | On the family's own service, a Bluetooth name that is letter for letter the full name of exactly one row (`models::model_by_full_name`) lets the readings be *read* as that row's. The model is not named in the snapshot, and the app and `dcx` say so. A name two rows share, a speaker's, a renamed device or a part of a name finds nothing |
+| Changes by name | Since 2026-12-24. Only on a confirmed row, and only a setting whose read these earbuds answered on this very link with a value of that row: the name and the answer then agree. `guard::write_off_on_link`, the allowlists at encode and the read-back are those of a model that named itself, so no byte goes out that its own session would not send. A gesture whose reported action the row does not offer stays off, and so does find my earbuds, which has no read. A row no owner has confirmed is only read, as before |
+| Another model after all | A product id that names another row than the name did drops what was read and reads again. A change that still waits is refused and not sent; one that is on its way ends as not confirmed |
 | Silent link | A link with no byte at all is ended and opened again: after 8 s on the rows known for it (by an earlier link or the name), and on earbuds nothing names a model of, renamed ones among them, when no question of the init was answered (about 21 s). The next link shows "Not responding" until a byte comes |
 
 **The other rows, looked at for the same trap.** Three missing answers could hide a page:

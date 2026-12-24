@@ -71,10 +71,13 @@ pub const READING_NOTE: &str = "Changes are off until the earbuds answer.";
 /// The footnote of a model with no setting this app reads or changes (`oppo-battery`).
 pub const BATTERY_ONLY_NOTE: &str =
     "Device Center reads only the battery and the firmware version of these earbuds.";
-/// What is said of earbuds that have not said which model they are and are recognised by their name
-/// (`oppo-byname`, gap G156): the banner under the hero of their page ([`by_name_banner`]), and the
-/// footnote of Touch Controls.
-pub const BY_NAME_NOTE: &str = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
+/// The banner under the hero of earbuds that have not said which model they are and are recognised by
+/// their name, on a model whose settings can be changed then (`oppo-byname`, gap G156;
+/// [`by_name_banner`]).
+pub const BY_NAME_NOTE: &str =
+    "These earbuds are recognised by their name. Only settings they have reported can be changed.";
+/// The same on every other model (`oppo-byname-ro`), and the footnote of its Touch Controls.
+pub const BY_NAME_READ_ONLY: &str = "These earbuds are recognised by their name, so changes are off until they say which model they are.";
 /// The width of a switch row's value skeleton (`skValueRow(.., 40)`).
 pub const SWITCH_SKELETON: f32 = 40.0;
 /// The width of the EQ preset row's value skeleton (`skValueRow("EQ preset", 120)`).
@@ -304,16 +307,21 @@ fn read_only_noise(model: &OppoModel) -> Option<OppoSetting> {
 }
 
 /// The model of a device whose page has the OPPO settings, with its brand's name: the one the
-/// earbuds said they are, or the one of their name, whose page is read only ([`by_name`]). `None`
-/// for every other device, and before either is known.
+/// earbuds said they are, or the one of their name ([`by_name`]). `None` for every other device, and
+/// before either is known.
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
     let model = dc_api::oppo::model(s).or_else(|| dc_api::oppo::recognised_by_name(s))?;
     Some((model, brand_label(model.brand)))
 }
 
-/// Whether only their name says which model the earbuds are: nothing is changed then.
+/// Whether only their name says which model the earbuds are.
 fn by_name(s: &DeviceSnapshot) -> bool {
     dc_api::oppo::recognised_by_name(s).is_some()
+}
+
+/// Whether nothing is changed for that ([`by_name`]).
+fn read_only_by_name(s: &DeviceSnapshot) -> bool {
+    by_name(s) && dc_api::oppo::changed_by_name(s).is_none()
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
@@ -323,13 +331,18 @@ pub fn has_page(s: &DeviceSnapshot) -> bool {
 }
 
 /// The banner under the hero while only their name says which model connected earbuds are, once their
-/// first read is over: why nothing can be changed. `None` for every other page.
+/// first read is over: what can be changed. `None` for every other page.
 pub fn by_name_banner(s: &DeviceSnapshot, page: &OppoPage) -> Option<&'static str> {
     let read = match page {
         OppoPage::Groups(_) | OppoPage::Lines { .. } => true,
         OppoPage::Reading(_) => false,
     };
-    (read && link_is_connected(s) && by_name(s)).then_some(BY_NAME_NOTE)
+    let text = if read_only_by_name(s) {
+        BY_NAME_READ_ONLY
+    } else {
+        BY_NAME_NOTE
+    };
+    (read && link_is_connected(s) && by_name(s)).then_some(text)
 }
 
 /// The page under the hero and the banners.
@@ -738,8 +751,9 @@ struct Ctx<'a> {
     name: String,
     /// No write waits, here or in the manager (one write at a time).
     free: bool,
-    /// Only their name says which model the earbuds are: every setting is its value alone.
-    by_name: bool,
+    /// Only their name says which model the earbuds are, and it is one nothing is changed on by its name:
+    /// every setting is its value alone.
+    by_name_only_read: bool,
 }
 
 impl<'a> Ctx<'a> {
@@ -759,7 +773,7 @@ impl<'a> Ctx<'a> {
             // One write at a time: anything waiting, here or in the manager, and on either of the
             // device's pages, turns every control off.
             free: !writes.pending(s.id) && !any_waits(readings),
-            by_name: by_name(s),
+            by_name_only_read: read_only_by_name(s),
         }
     }
 }
@@ -796,7 +810,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
     }
     let ctx = Ctx::of(s, model, brand, writes, readings);
     let stale = drawn.any(|r| r.stale());
-    if ctx.by_name {
+    if ctx.by_name_only_read {
         return Some(OppoPage::Groups(values_only(&ctx, &drawn, String::new())));
     }
     if model.is_unconfirmed() {

@@ -114,6 +114,7 @@ fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
         product_id: Some(m.product_id),
         by_name: None,
         silent_link: false,
+        noise_unread: Vec::new(),
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
     });
@@ -336,6 +337,7 @@ fn not_connected(m: &OppoModel) -> OppoReadings {
         product_id: Some(m.product_id),
         by_name: None,
         silent_link: false,
+        noise_unread: Vec::new(),
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
     }

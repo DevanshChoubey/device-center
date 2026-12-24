@@ -500,6 +500,10 @@ model by model, and why it is changed or only read:
   names.
 - **Equalizer presets shown by number:** preset 4 of the Nord Buds 3 Pro and every preset of the realme Buds T01, because
   the sources give them different names. The Nord Buds 3 Pro's can be changed, the T01's not.
+- **Nord Buds 4, seen on real earbuds** (a user's screenshot of 0.1.22 on macOS, 2026-12-24; firmware not known): earbuds that never
+  named their model answered the reads of the battery, equalizer preset, spatial audio, dynamic bass, in-ear detection, dual
+  connection, hearing profile, custom presets and connected devices, with plausible values. One card, most likely noise control, came
+  as a value the app cannot read. No change has been seen on real ones yet, so the row stays Untested.
 - **Nord Buds 4** dynamic bass is read only: only the maker's app data lists it, and its owner's
   report does not name it.
 - **Two product ids, one row.** The OnePlus Buds, the OnePlus Buds Z and the Realme Buds T100 each
@@ -935,11 +939,12 @@ fixture.
 - Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected. A drop a few
   seconds after connecting would mean that the model does not take our answer to its time request (`0500`).
 - Nord Buds 4 and Nord Buds 4 Pro: does `dcx status` show the noise mode, or "invalid noise control" with a
-  raw value? The report width is not in the source; the raw value settles it. Does `dcx set <id> oppo
+  raw value? The report width is not in the source; the line "Noise control, as sent" settles it: record it with each mode set on
+  the earbuds, and which mode it was. Does `dcx set <id> oppo
   eq-preset bass` select Bass (id 2 on the Nord Buds 4, id 1 on the Pro) and confirm?
 - Nord Buds 4 (issue 207): does `dcx --trace-frames status` show an answer to `0100` and to `0103` now that the time request is
   answered? If `dcx status` has the line "Recognised by name", they still do not name their model: are the values below it
-  right, compared with the maker's app? Is `012F` ever sent, and answered? Remove device names from a trace before posting it.
+  right, compared with the maker's app, and does a change of each confirm? Is `012F` ever sent, and answered? Remove device names from a trace before posting it.
 - Gestures (a model whose owner names them): does `dcx status` show each bud's taps and hold as the maker's app
   does, with no "not read yet" left? Does the handshake answer set bit 3? Does `dcx set <id> oppo gesture left
   double-tap play-pause` confirm within 5 s (voice assistant is refused on purpose: its byte is disputed), and does a double tap on the left bud then play or pause? Set it back

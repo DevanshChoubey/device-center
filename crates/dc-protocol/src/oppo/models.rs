@@ -728,7 +728,8 @@ pub fn model_by_label(brand: Brand, name: &str) -> Option<&'static OppoModel> {
 /// The one model whose full name ([`OppoModel::label`]) a device's Bluetooth name is, letter for
 /// letter. `None` for a renamed device, for a name two rows share and for one a speaker has too: a
 /// name is only what somebody wrote, so nothing is guessed from a part of it. The earbuds have not
-/// said that they are this model: what is taken from here is only shown, never changed.
+/// said that they are this model: the caller must not name it as theirs, and may change only what they
+/// answered themselves, on a model an owner has confirmed (`dc-api`, `oppo::changed_by_name`).
 #[must_use]
 pub fn model_by_full_name(name: &str) -> Option<&'static OppoModel> {
     if SPEAKERS.iter().any(|s| s.label == name) {

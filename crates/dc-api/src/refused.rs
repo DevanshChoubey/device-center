@@ -393,8 +393,10 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         product_id: _,
         by_name: _,
         silent_link: _,
+        noise_unread,
         link_switches,
     } = r;
+    noise_unread.clear();
     link_switches.clear();
     one(hearing_profile, reason);
     one(custom_eq, reason);
