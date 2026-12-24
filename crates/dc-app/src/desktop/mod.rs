@@ -427,6 +427,11 @@ impl DesktopHub {
         self.mics.current(now)?.as_ref().ok()
     }
 
+    /// Whether this app has to hold Keep music quality (a Mac) with readings, on any page.
+    pub(crate) fn holds_music(&self) -> bool {
+        dc_api::desktop::mic::HELD_BY_THE_APP && self.mics.kept()
+    }
+
     /// Whether a microphone change waits for the sound system's answer.
     pub fn mic_write_pending(&self) -> bool {
         self.mics.write_pending()

@@ -70,12 +70,21 @@ impl Others {
 
 impl AppCore {
     /// How often the sound system is read now: as [`AppCore::mic_read_every`] says for the
-    /// microphone's page and the tray, and while a window is shown with headphones connected,
-    /// because Home's cards say when they are in call quality, and on a Mac the readings hold
-    /// Keep music quality.
+    /// microphone's page and the tray, and, with headphones connected, while a page of theirs or
+    /// Home is shown, which say when they are in call quality, and while this app holds Keep music
+    /// quality (a Mac).
     pub fn sound_read_every(&self) -> Option<Duration> {
         self.mic_read_every().or_else(|| {
-            let seen = self.window != OnScreen::Away || self.desktop.keeps_running();
+            let page = match self.route {
+                Route::Home | Route::Device(_) => self.window != OnScreen::Away,
+                Route::Sub(..)
+                | Route::Input(..)
+                | Route::Check(_)
+                | Route::Batteries
+                | Route::Settings
+                | Route::AddDevice => false,
+            };
+            let seen = page || self.desktop.keeps_running() || self.desktop.holds_music();
             (seen && self.closing.is_none() && self.devices.iter().any(music::connected))
                 .then_some(TRAY_READ_EVERY)
         })

@@ -404,7 +404,8 @@ pub fn tray_line(device: &DeviceSnapshot, state: MicState<'_>) -> Option<TrayMic
             | DesktopError::Blocked
             | DesktopError::Io(_),
         )) => unknown,
-        Some(Ok(r)) if is_off(r, device) => None,
+        // In call quality all the same, the line "In call quality: …" is there instead.
+        Some(Ok(r)) if r.keep == Keep::On => None,
         Some(Ok(r)) => r.headsets.get(&device.id).map(|h| TrayMic {
             muted: h.muted,
             enabled: state.waiting.is_none(),

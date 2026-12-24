@@ -35,7 +35,7 @@ const MUS = (() => {
       s === "mac" || s === "macnomic" ? "On a Mac this works while Device Center is running." : "") +
       (s === "silent" ? banner(["warn", ...SILENT]) : "");
   };
-  const ask = d => `<div class="scrim"><div class="dialog"><div class="dialog-icon" style="color:var(--orange)">${IF.micoff}</div><h2>Keep music quality without a microphone?</h2>
+  const ask = d => `<div class="scrim"><div class="dialog"><div class="dialog-icon" style="color:var(--orange)">${IF.mic}</div><h2>Keep music quality without a microphone?</h2>
     <p>This computer has no other microphone. <b>Apps and calls hear nothing from you</b> while music quality is kept. You can turn it off at any time.</p>
     <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Part</span><b>Microphone</b></div><div><span>Effect</span><b>Off for apps on this computer</b></div></div>
     <div class="dialog-actions"><button class="btn" data-fx="mus::mq-nomic">Cancel</button><button class="btn primary" data-fx="mus:mq-wait:mq-nomic-kept:mq-failed">${KEEP}</button></div></div></div>`;

@@ -66,6 +66,9 @@ with A2DP and the hands-free profile, no radio and no sound. **No real headset, 
   profile together with the one that switches it. This is why Device Center puts the music profile back itself.
 - After `wpctl set-profile` the device's `Profile` was sometimes one change behind, for as long as we waited, while the audio nodes'
   `api.bluez5.profile` was right each time. Device Center reads the nodes first.
+- `dcx music on` during a recording: the headset was back on its music profile, and `pw-record`, still running, was linked to the other microphone
+  within a second. `dcx music off` during the same recording linked it to the headset again, in call quality, and that ended with the recording.
+- With two headsets, one set to its call profile by hand while music quality was kept: `dcx music show` said so, and `dcx music on` put it back.
 - The setting stayed off over a reconnect of the headset and a restart of WirePlumber.
 - While WirePlumber was down its settings were missing. That is now "The sound system did not answer", not "This computer uses PulseAudio".
 

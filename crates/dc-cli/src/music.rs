@@ -36,7 +36,7 @@ const WINDOWS: &str = "Windows does not let apps choose the microphone for other
 fn failure(error: &DesktopError) -> Failure {
     let why = match error {
         DesktopError::NoService => {
-            "it needs WirePlumber 0.5 or later, which this computer does not run"
+            "it needs WirePlumber 0.5 or later, and it is not running on this computer now"
         }
         DesktopError::NotOnThisSystem => "it is not available on this system",
         DesktopError::NoBus(_)

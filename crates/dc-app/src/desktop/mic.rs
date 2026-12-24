@@ -108,6 +108,11 @@ impl Mics {
             .map(|(reading, _)| reading)
     }
 
+    /// Whether music quality was kept at the last reading, however old.
+    pub fn kept(&self) -> bool {
+        matches!(&self.reading, Some((Ok(r), _)) if r.keep == Keep::On)
+    }
+
     /// Whether a change waits for the sound system's answer.
     pub fn write_pending(&self) -> bool {
         self.sent.is_some()
