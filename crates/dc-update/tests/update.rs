@@ -18,13 +18,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dc_core::{Clock, Timestamp};
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, unix))]
 use dc_update::Restart;
 use dc_update::{
     Channel, Config, Engine, Http, Launcher, NetError, Output, Phase, Problem, Reply, Version,
 };
 use minisign::KeyPair;
 use sha2::{Digest, Sha256};
+
+#[cfg(unix)]
+#[path = "update/mac_app.rs"]
+mod mac_app;
 
 const API: &str = "https://api.github.com/repos/DevanshChoubey/device-center/releases/latest";
 const DL: &str = "https://github.com/DevanshChoubey/device-center/releases/download";

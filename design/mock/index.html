@@ -1196,22 +1196,23 @@ function pageSub(d) {
 }
 const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient": "Ambient Sound", "g-controls": "Controls & Gestures", "g-about": "About", sound: "Sound", controls: "Controls & Gestures", battery: "Battery", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
 
-/* ---------- Updates (approved 2026-12-23 by the coordinator, under the owner's delegation) ----------
+/* ---------- Updates (approved 2026-12-23, and macOS "Install and restart" 2026-12-24, by the coordinator, under the owner's delegation) ----------
    "upd": uptodate (default), never, checking, failed, available (downloads itself or on click), page (no signing key yet, or a copy
-   that cannot install: Update opens the download page), downloading, ready, macready, opened, installing, dlfailed, badfile,
-   installfailed, managed (Flatpak, AUR, a distribution's package). "upd.auto": on (default) or off. */
+   that cannot install: Update opens the download page), downloading, ready, macdrag (macOS, an app that cannot replace itself: its
+   folder is not the user's to change, or it runs from the disk image), opened (macOS: from macdrag, or when the replacing did not
+   work), installing, dlfailed, badfile, installfailed, managed (Flatpak, AUR, a distribution's package). "upd.auto": on (default) or off. */
 const UPD_V = "0.1.21", UPD_AT = "Last checked at 14:32";
 const updState = () => fv("upd", "uptodate");
 function updRow() {
   const u = updState(), b = (label, to) => `<button class="btn small" data-fx="upd::${to}:">${label}</button>`;
   const check = b("Check now", "checking"), update = b("Update", "downloading"), install = b("Install and restart", "installing"), page = b("Open download page", u);
   const title = u === "never" ? "Not checked yet" : u === "checking" ? "Checking…" : u === "uptodate" ? "Up to date" : u === "failed" ? "Could not check"
-    : u === "downloading" ? `Downloading version ${UPD_V}…` : u === "ready" || u === "macready" || u === "installfailed" ? `Version ${UPD_V} is ready to install`
+    : u === "downloading" ? `Downloading version ${UPD_V}…` : u === "ready" || u === "macdrag" || u === "installfailed" ? `Version ${UPD_V} is ready to install`
     : u === "opened" ? "Drag Device Center from the download to Applications" : u === "installing" ? `Installing version ${UPD_V}…` : `Version ${UPD_V} is available`;
   const note = u === "page" ? "Update opens the download page. " : u === "dlfailed" ? "Could not download it. " : u === "badfile" ? "The download did not pass its check, so it was deleted. "
     : u === "installfailed" ? "It could not be installed. " : "";
   const buttons = u === "checking" || u === "downloading" || u === "installing" ? "" : u === "available" || u === "dlfailed" || u === "badfile" ? update + check
-    : u === "page" ? update + check : u === "ready" ? install + check : u === "macready" ? b("Open download", "opened") + check : u === "installfailed" ? install + page : check;
+    : u === "page" ? update + check : u === "ready" ? install + check : u === "macdrag" ? b("Open download", "opened") + check : u === "installfailed" ? install + page : check;
   return fr(title, u === "never" ? "" : note + UPD_AT, buttons && `<span class="row-actions">${buttons}</span>`);
 }
 function fUpdates() {
@@ -1225,7 +1226,7 @@ function updHome() {
   const u = updState(), b = (label, to) => `<button class="btn small" data-fx="upd::${to}:">${label}</button>`;
   const line = u === "available" || u === "page" || u === "dlfailed" || u === "badfile" ? [`Device Center ${UPD_V} is available`, b("Update", "downloading")]
     : u === "downloading" ? [`Downloading Device Center ${UPD_V}…`, ""] : u === "ready" || u === "installfailed" ? [`Device Center ${UPD_V} is ready to install`, b("Install and restart", "installing")]
-    : u === "macready" ? [`Device Center ${UPD_V} is ready to install`, b("Open download", "opened")] : u === "installing" ? [`Installing Device Center ${UPD_V}…`, ""] : null;
+    : u === "macdrag" ? [`Device Center ${UPD_V} is ready to install`, b("Open download", "opened")] : u === "installing" ? [`Installing Device Center ${UPD_V}…`, ""] : null;
   return line ? `<div class="group">${fr(line[0], "", line[1])}</div>` : "";
 }
 
@@ -2632,7 +2633,7 @@ const SCENES = {
     "alerts-blocked": ["Alerts blocked by the system", { ...SET, f: { alerts: "blocked" } }], "alerts-none": ["No notification service", { ...SET, f: { alerts: "none" } }],
     "tray-os": ["No tray on this system yet", { ...SET, f: { tray: "os" } }], "login-os": ["No open at login on this system yet", { ...SET, f: { "login.os": "os" } }], "alerts-os": ["No notifications on this system yet", { ...SET, f: { alerts: "os" } }] },
   "Updates": Object.fromEntries([["upd-uptodate", "Up to date", {}], ["upd-never", "Not checked yet", { upd: "never" }], ["upd-checking", "Checking", { upd: "checking" }], ["upd-failed", "Could not check", { upd: "failed" }], ["upd-off", "Automatic check off", { "upd.auto": "off" }],
-    ["upd-available", "A new version", { upd: "available" }], ["upd-page", "A new version, download page only", { upd: "page" }], ["upd-downloading", "Downloading", { upd: "downloading" }], ["upd-ready", "Ready to install", { upd: "ready" }], ["upd-macready", "macOS: ready", { upd: "macready" }], ["upd-opened", "macOS: disk image opened", { upd: "opened" }], ["upd-installing", "Installing", { upd: "installing" }],
+    ["upd-available", "A new version", { upd: "available" }], ["upd-page", "A new version, download page only", { upd: "page" }], ["upd-downloading", "Downloading", { upd: "downloading" }], ["upd-ready", "Ready to install", { upd: "ready" }], ["upd-macready", "macOS: ready", { upd: "ready" }], ["upd-macdrag", "macOS: ready, the app cannot replace itself", { upd: "macdrag" }], ["upd-opened", "macOS: disk image opened, to drag the app from", { upd: "opened" }], ["upd-installing", "Installing", { upd: "installing" }],
     ["upd-dlfailed", "Download failed", { upd: "dlfailed" }], ["upd-badfile", "Download refused", { upd: "badfile" }], ["upd-installfailed", "Install failed", { upd: "installfailed" }], ["upd-managed", "Flatpak and distribution packages", { upd: "managed" }]]
     .map(([id, l, f]) => [id, [l, { ...SET, f }]]).concat([["upd-home", ["Home: a new version", { view: "home", f: { upd: "available" } }]], ["upd-home-ready", ["Home: ready to install", { view: "home", f: { upd: "ready" } }]]])),
   "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }], ["mic-keep-os", "Windows: mute only", { mic: "nokeep" }], ["mic-reading", "Reading the sound system", { mic: "reading" }], ["mic-noanswer", "Sound system did not answer", { mic: "noanswer" }], ["mic-notlisted", "Headset not listed", { mic: "notlisted" }], ["mic-nobackend", "No sound system backend", { mic: "nobackend" }]]

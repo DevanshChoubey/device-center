@@ -4,6 +4,8 @@
 //! GET of the latest release of this repository from GitHub, and of that release's files.
 //! Nothing about the user, the computer or a device is sent.
 
+#[cfg(unix)]
+mod bundle;
 mod channel;
 mod engine;
 mod http;
@@ -15,7 +17,7 @@ mod system;
 mod verify;
 mod version;
 
-pub use channel::{Channel, DEB_MARKER, DEB_MARKER_TEXT, Facts, Os, channel, facts};
+pub use channel::{Channel, DEB_MARKER, DEB_MARKER_TEXT, Facts, Os, app_bundle, channel, facts};
 pub use engine::{Changed, Config, Engine, Phase, Problem, Restart, Status};
 #[cfg(feature = "network")]
 pub use http::GitHub;

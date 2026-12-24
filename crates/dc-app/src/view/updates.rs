@@ -1,6 +1,6 @@
 //! Every word about updates: the rows of Settings, the line on Home and the notification
-//! (design/mock/index.html `updRow`, `fUpdates`, `updHome`; approved 2026-12-23 by the
-//! coordinator, under the owner's delegation).
+//! (design/mock/index.html `updRow`, `fUpdates`, `updHome`; approved 2026-12-23,
+//! and for macOS 2026-12-24, by the coordinator, under the owner's delegation).
 
 use dc_api::desktop::notify::Notice;
 use dc_api::update::{Channel, Command, Phase, Problem, Status, Version};
@@ -34,7 +34,7 @@ const INSTALL: Button = Button {
     label: "Install and restart",
     command: Command::Install,
 };
-/// macOS: the disk image is opened and the user drags the app.
+/// macOS, where the app cannot replace itself: the disk image is opened and the user drags it.
 const OPEN: Button = Button {
     label: "Open download",
     command: Command::Install,
@@ -57,7 +57,7 @@ fn update_button(status: &Status) -> Button {
 }
 
 fn install_button(status: &Status) -> Button {
-    if status.channel == Some(Channel::MacApp) {
+    if status.channel == Some(Channel::MacDrag) {
         OPEN
     } else {
         INSTALL

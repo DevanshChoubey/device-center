@@ -32,7 +32,7 @@ Nothing is installed without a click.
 | Installed with | What happens |
 | --- | --- |
 | Windows setup `.exe` | "Install and restart" runs the new setup, which closes the app and starts it again |
-| macOS `.dmg` | "Open download" opens the disk image; you drag the app to Applications. The image is marked as downloaded, so Gatekeeper asks as it does for a browser's download |
+| macOS `.dmg` | "Install and restart" puts the new app in the place of the old one and starts it. Where that is not possible, "Open download" opens the disk image and you drag the app to Applications ([below](#macos)) |
 | Linux `.deb` from the releases page | "Install and restart" asks for your password (`pkexec dpkg --install`) and starts the app again |
 | `.tar.gz`, `.zip`, a build from source | Only told; "Update" opens the release page |
 | Flatpak, Snap, AUR, RPM, a distribution's package, Homebrew | Nothing is ever asked: "Updates come from your software centre" |
@@ -40,6 +40,40 @@ Nothing is installed without a click.
 A `.deb` install is recognised by dpkg's own file list and by `/usr/share/device-center/installed-from`, which the
 release's `.deb` carries. When in doubt, the app only tells. If a new `.deb` needs packages that are not
 installed, the app does not install it.
+
+### macOS
+
+"Install and restart" does this, all of it after the checks above:
+
+1. Next to the installed app it makes a hidden folder that only you can open, `.device-center-update`. What a crashed
+   update left there is removed first.
+2. It attaches the disk image there, read-only and out of sight, copies the app out of it and detaches it.
+3. It checks the copy: its code signature is whole, it is Device Center, and it is the wanted version. The installed
+   app must still be the version that is running, so one you put there yourself meanwhile is not replaced.
+4. The old and the new app change places in one step, so there is always an app. It keeps the name you gave it.
+5. The folder with the old app is deleted, and macOS starts the new one.
+
+If anything fails before step 4, the installed app is as it was, and the disk image is opened for you to drag the app
+yourself. One known reason: macOS protects apps from being changed by other apps ("App Management" in System
+Settings, Privacy & Security), and may refuse this one, which has no Apple Developer ID. The app cannot know that
+before it tries.
+
+The button is "Open download" from the start when the app belongs to another user, when you may not change the folder
+it is in, when it runs from the disk image, or when macOS runs it from a temporary place because it was never moved
+after the download.
+
+**The quarantine mark.** A disk image you drag from is marked as downloaded, so Gatekeeper asks as it does for a
+browser's download. "Install and restart" sets no mark, so Gatekeeper does not ask again: the project's own signature
+over the file was checked just before.
+
+Good to know:
+
+- 0.1.22 cannot do this yet. From there you drag the app one last time.
+- The `dcx` you copied out of a disk image is not updated. Copy it again from the new one.
+- After an update macOS may ask again for the permissions you gave, Bluetooth or Input Monitoring, because the app is
+  not signed with an Apple Developer ID.
+- We have not checked any of this on a real Mac. The swap is tested automatically on a hosted one, with a small
+  made-up app.
 
 A copy built without a key (0.1.20 and older check for nothing at all) **only tells about a new version and opens
 its page**. It downloads and installs nothing.

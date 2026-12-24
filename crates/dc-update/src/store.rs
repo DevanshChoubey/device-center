@@ -89,8 +89,9 @@ pub(crate) fn downloads(state_dir: &Path) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// Makes folders closed to other users.
 #[cfg(unix)]
-fn private_builder() -> fs::DirBuilder {
+pub(crate) fn private_builder() -> fs::DirBuilder {
     use std::os::unix::fs::DirBuilderExt as _;
     let mut builder = fs::DirBuilder::new();
     builder.mode(0o700);

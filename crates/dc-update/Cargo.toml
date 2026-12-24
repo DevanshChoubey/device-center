@@ -30,7 +30,11 @@ sha2 = "0.10"
 [target.'cfg(target_os = "linux")'.dependencies]
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
-# The sealed in-memory copy the package manager installs from, and the folder's owner.
+
+# Linux: the sealed in-memory copy the package manager installs from, and the folder's owner.
+# macOS: old and new app change places in one step (`renamex_np`), and whether they may. The code
+# of macOS is tested on Linux too.
+[target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 
 # Windows and macOS: the system's own TLS (SChannel, Security framework). `ring` compiles C, which

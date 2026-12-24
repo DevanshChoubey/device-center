@@ -52,7 +52,8 @@ pub enum Phase {
     Installing(Version),
     /// Installed: it runs after a restart.
     Installed(Version),
-    /// The disk image was opened for the user to drag from (macOS).
+    /// The disk image was opened for the user to drag from (macOS, where the app could not
+    /// replace itself).
     Opened(Version),
 }
 

@@ -1,6 +1,7 @@
 //! Updates on Settings and Home, and what the app does with the updater's status. Expected words
 //! and buttons come from the mock (`derived-doc: design/mock/index.html` `updRow`, `fUpdates`,
-//! `updHome`, approved 2026-12-23 by the coordinator, under the owner's delegation).
+//! `updHome`, approved 2026-12-23, and for macOS 2026-12-24, by the coordinator, under the owner's
+//! delegation).
 
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
 #![allow(clippy::unwrap_used, reason = "integration-test helpers may panic")]
@@ -71,7 +72,7 @@ fn a_build_that_cannot_check_shows_no_update_rows() {
 
 #[test]
 fn the_rows_say_where_the_update_stands_and_offer_what_can_be_done() {
-    let cases: [(Status, &str, &[&str]); 9] = [
+    let cases: [(Status, &str, &[&str]); 11] = [
         (status(Phase::NotChecked), "Not checked yet", &["Check now"]),
         (status(Phase::Checking), "Checking…", &[]),
         (status(Phase::UpToDate), "Up to date", &["Check now"]),
@@ -106,7 +107,23 @@ fn the_rows_say_where_the_update_stands_and_offer_what_can_be_done() {
                 ..status(Phase::Ready(v()))
             },
             "Version 0.1.21 is ready to install",
+            &["Install and restart", "Check now"],
+        ),
+        (
+            Status {
+                channel: Some(Channel::MacDrag),
+                ..status(Phase::Ready(v()))
+            },
+            "Version 0.1.21 is ready to install",
             &["Open download", "Check now"],
+        ),
+        (
+            Status {
+                channel: Some(Channel::MacApp),
+                ..status(Phase::Opened(v()))
+            },
+            "Drag Device Center from the download to Applications",
+            &["Check now"],
         ),
     ];
     for (now, title, buttons) in cases {

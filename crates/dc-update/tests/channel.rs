@@ -21,6 +21,7 @@ fn facts(os: Os, exe: &str) -> Facts {
         deb_marker: false,
         uninstaller: false,
         cask: false,
+        replaceable: true,
     }
 }
 
@@ -61,6 +62,52 @@ fn windows_and_macos() {
 }
 
 #[test]
+fn a_mac_app_that_cannot_replace_itself_is_dragged_by_the_user() {
+    const EXE: &str = "Device Center.app/Contents/MacOS/device-center";
+    let mut mac = facts(Os::Mac, &format!("/Applications/{EXE}"));
+    mac.replaceable = false;
+    assert_eq!(channel(&mac), Channel::MacDrag, "another user's app");
+    mac.cask = true;
+    assert_eq!(channel(&mac), Channel::Managed);
+    for folder in [
+        "/Volumes/Device Center 0.1.21",
+        "/private/var/folders/ab/T/AppTranslocation/1F2E-3D/d",
+    ] {
+        let mac = facts(Os::Mac, &format!("{folder}/{EXE}"));
+        assert_eq!(channel(&mac), Channel::MacDrag, "{folder}");
+    }
+    let mac = facts(Os::Mac, &format!("/Users/a/Applications/{EXE}"));
+    assert_eq!(channel(&mac), Channel::MacApp);
+    assert!(Channel::MacDrag.may_check());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bundle_is_replaceable_when_its_folder_can_be_written() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let programs = dir.path().join("Device Center.app/Contents/MacOS");
+    std::fs::create_dir_all(&programs).unwrap();
+    let exe = programs.join("device-center");
+    std::fs::write(&exe, "x").unwrap();
+    assert!(dc_update::facts(&exe).replaceable);
+    let outside = dir.path().join("device-center");
+    std::fs::write(&outside, "x").unwrap();
+    assert!(!dc_update::facts(&outside).replaceable, "not in a bundle");
+
+    let mode = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(dir.path(), mode).unwrap();
+    };
+    mode(0o555);
+    // Root may write anywhere, so this half says something only for other users.
+    let closed = std::fs::write(dir.path().join("probe"), "x").is_err();
+    assert_eq!(dc_update::facts(&exe).replaceable, !closed);
+    mode(0o755);
+}
+
+#[test]
 fn the_file_names_are_the_releases_own() {
     let v = Version::parse("0.1.21").unwrap();
     let name = |c: Channel, arch| c.file_name(v, arch);
@@ -76,6 +123,11 @@ fn the_file_names_are_the_releases_own() {
         name(Channel::MacApp, "aarch64").as_deref(),
         Some("device-center-0.1.21-aarch64-apple-darwin.dmg")
     );
+    assert_eq!(
+        name(Channel::MacDrag, "x86_64").as_deref(),
+        Some("device-center-0.1.21-x86_64-apple-darwin.dmg")
+    );
+    assert_eq!(name(Channel::MacDrag, "riscv64"), None);
     assert_eq!(name(Channel::Manual, "x86_64"), None);
     assert_eq!(name(Channel::Managed, "x86_64"), None);
     assert_eq!(name(Channel::Deb, "riscv64"), None);

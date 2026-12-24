@@ -1366,13 +1366,17 @@ change made here has the colour.
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row
-  with where the update stands, when GitHub was last asked and the buttons ("Check now", "Update", "Install and restart", on macOS
-  "Open download"). A Flatpak or a distribution's package has one row, "Updates come from your software centre".
+  with where the update stands, when GitHub was last asked and the buttons ("Check now", "Update", "Install and restart"). A Flatpak or a
+  distribution's package has one row, "Updates come from your software centre".
 - **Privacy:** the "Check for updates" row is gone; "Network" says "Only to check for updates", "Only when you check for updates" (switch off) or
   "None · works fully offline" (software centre).
 - **Home:** one quiet row above the groups when there is a newer version, with "Update" or "Install and restart". Nothing otherwise.
 - **First run:** "fully offline" became "No account, no cloud."
 - **Notification:** once per new version, when low-battery alerts are on: "Device Center 0.1.21 is available" / "Open Device Center to update."
+- **macOS (approved 2026-12-24 by the coordinator, under the owner's delegation):** "Install and restart" as on the other systems
+  (`upd-macready`). Where the app cannot replace itself, because its folder is not the user's to change or it runs from the disk image, the
+  button is "Open download" (`upd-macdrag`). That opens the disk image, and the row says "Drag Device Center from the download to
+  Applications" (`upd-opened`). The same row follows "Install and restart" when macOS did not let the app replace itself.
 - Scenes: group "Updates" (upd-*).
 
 ## Check my device (approved 2026-12-23 by the coordinator, under the owner's delegation)
