@@ -3,11 +3,10 @@
 //!
 //! The page draws the view model of [`crate::view::oppo`] and returns one [`Intent::Write`] built
 //! from it. A click never moves a control: the page shows what the earbuds last confirmed (rule
-//! A5). The groups under the approved ones, the Touch Controls page and find my earbuds are in
-//! [`extras`], [`touch`] and [`find`] (gap G142). The hero, the link banner, More and Forget are drawn by
+//! A5). The groups under noise control are [`crate::view::oppo::sections`]' (mock `opSections`); the
+//! Touch Controls page and find my earbuds are in [`touch`] and [`find`] (gap G142). The hero, the link banner, More and Forget are drawn by
 //! `screens::headphones` around this.
 
-pub mod extras;
 pub mod find;
 pub mod touch;
 
@@ -22,11 +21,11 @@ use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
-use crate::view::oppo::extras::groups;
+use crate::view::oppo::extras::{ExtraRow, groups};
+use crate::view::oppo::sections::{Section, sections};
 use crate::view::oppo::{
-    BASS_RANGE, BASS_ROW, BassRow, CONTROLS_GROUP, Control, EQ_ROW, EqChips, Groups, LEVEL_ROW,
-    Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage, READING_NOTE, SETTINGS_GROUP, SOUND_GROUP,
-    Skeleton, SwitchRow, bass_words, by_name_banner, page,
+    BASS_RANGE, BASS_ROW, BassRow, Control, EQ_ROW, EqChips, LEVEL_ROW, Levels, NOISE_GROUP, Noise,
+    NoiseStrip, OppoPage, SwitchRow, bass_words, by_name_banner, page,
 };
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -70,68 +69,35 @@ pub fn show(
         .push_id(("oppo", device.id), |ui| {
             let write = match &model {
                 OppoPage::Reading(skeleton) => {
-                    reading(ui, skeleton, svgs, pal);
+                    noise_reading(ui, skeleton.segments, pal);
                     None
                 }
-                OppoPage::Lines { rows, note } => {
-                    // A model with no data has no row (G125).
-                    if !rows.is_empty() {
-                        group_title(ui, SETTINGS_GROUP, pal);
-                        group(ui, pal, |ui| {
-                            for (title, line) in rows {
-                                row(ui, svgs, &spec(title, Some(line.as_str()), Some(DASH)), pal);
-                            }
-                        });
-                    }
-                    if let Some(note) = note {
-                        footnote_of(ui, note, pal);
-                    }
-                    None
+                OppoPage::Lines { .. } => None,
+                OppoPage::Groups(groups) => {
+                    noise_group(ui, device, groups.noise.as_ref(), tone, svgs, pal)
                 }
-                OppoPage::Groups(groups) => groups_of(ui, device, groups, tone, svgs, pal),
             };
-            let more = extras::groups_of(ui, &groups(device, &core.writes, &now), tone, svgs, pal);
+            let extras = groups(device, &core.writes, &now);
+            let more = sections_of(ui, &sections(&model, extras), tone, svgs, pal);
             write.or(more)
         })
         .inner;
     write.map(|w| Intent::Write(device.id, w))
 }
 
-/// `oppo-reading`: the strip and each row's value are skeletons; changes are off.
-fn reading(ui: &mut Ui, skeleton: &Skeleton, svgs: &mut Svgs, pal: &Palette) {
-    if skeleton.segments > 0 {
+/// `oppo-reading`: the strip is a skeleton.
+fn noise_reading(ui: &mut Ui, segments: usize, pal: &Palette) {
+    if segments > 0 {
         group_title(ui, NOISE_GROUP, pal);
-        group(ui, pal, |ui| {
-            modes_loading(ui, skeleton.segments, false, pal);
-        });
+        group(ui, pal, |ui| modes_loading(ui, segments, false, pal));
     }
-    for (title, rows) in [
-        (SOUND_GROUP, &skeleton.sound),
-        (CONTROLS_GROUP, &skeleton.controls),
-    ] {
-        if rows.is_empty() {
-            continue;
-        }
-        group_title(ui, title, pal);
-        group(ui, pal, |ui| {
-            for (row_title, width) in rows {
-                row_loading(
-                    ui,
-                    svgs,
-                    &spec(row_title, None, None),
-                    RowLoading::Value(*width),
-                    pal,
-                );
-            }
-        });
-    }
-    footnote_of(ui, READING_NOTE, pal);
 }
 
-fn groups_of(
+/// The "Noise control" group.
+fn noise_group(
     ui: &mut Ui,
     device: &DeviceSnapshot,
-    groups: &Groups,
+    noise_control: Option<&Noise>,
     tone: Color32,
     svgs: &mut Svgs,
     pal: &Palette,
@@ -141,7 +107,7 @@ fn groups_of(
     crate::testing::clear_mode_status(ui.ctx());
     let mut write = None;
     // A model no owner has confirmed whose noise control is not read has no such group (G125).
-    if let Some(noise_control) = &groups.noise {
+    if let Some(noise_control) = noise_control {
         group_title(ui, NOISE_GROUP, pal);
         group(ui, pal, |ui| match noise_control {
             Noise::Strip(strip) => write = noise(ui, device, strip, tone, svgs, pal),
@@ -171,26 +137,59 @@ fn groups_of(
             }
         });
     }
-    for (title, controls) in [
-        (SOUND_GROUP, &groups.sound),
-        (CONTROLS_GROUP, &groups.controls),
-    ] {
-        if controls.is_empty() {
-            continue;
-        }
-        group_title(ui, title, pal);
-        group(ui, pal, |ui| {
-            for c in controls {
-                if let Some(w) = control(ui, c, tone, svgs, pal) {
-                    write = Some(w);
+    write
+}
+
+/// The groups under noise control, each with its footnote.
+fn sections_of(
+    ui: &mut Ui,
+    sections: &[Section],
+    tone: Color32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Setting> {
+    let mut write = None;
+    for section in sections {
+        // A model with no data has no row (G125).
+        if !section.rows.is_empty() {
+            group_title(ui, section.title, pal);
+            group(ui, pal, |ui| {
+                for r in &section.rows {
+                    if let Some(w) = section_row(ui, r, tone, svgs, pal) {
+                        write = Some(w);
+                    }
                 }
-            }
-        });
-    }
-    if !groups.note.is_empty() {
-        footnote_of(ui, &groups.note, pal);
+            });
+        }
+        if let Some(note) = &section.note {
+            footnote_of(ui, note, pal);
+        }
     }
     write
+}
+
+fn section_row(
+    ui: &mut Ui,
+    r: &ExtraRow,
+    tone: Color32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Setting> {
+    match r {
+        ExtraRow::Reading(title, width) => {
+            let spec = spec(title, None, None);
+            row_loading(ui, svgs, &spec, RowLoading::Value(*width), pal);
+        }
+        ExtraRow::Control(c) => return control(ui, c, tone, svgs, pal),
+        ExtraRow::Item { name, line, value } => {
+            row(ui, svgs, &spec(name, line.as_deref(), Some(value)), pal);
+        }
+        ExtraRow::Heading(title, line) => {
+            row(ui, svgs, &spec(title, line.as_deref(), None), pal);
+        }
+        ExtraRow::Note(line) => note_line(ui, line, pal),
+    }
+    None
 }
 
 /// The strip, its status line, and the level row and chips (`opNoise`).

@@ -1,4 +1,4 @@
-//! Every expected text is the mock's (design/mock/index.html `oxGroups`, scenes `oppo-extra…`,
+//! Every expected text is the mock's (design/mock/index.html `oxCustom`, `oxHear`, `oxDevices`, scenes `oppo-extra…`,
 //! approved 2026-12-21 by the coordinator, under the owner's delegation). The presets and devices
 //! are synthetic. Which model has or changes what is dc-protocol's table and guard lists.
 
@@ -75,12 +75,15 @@ fn group<'a>(groups: &'a [Extra], title: &str) -> &'a Extra {
 fn item(row: &ExtraRow) -> (&str, Option<&str>, &str) {
     match row {
         ExtraRow::Item { name, line, value } => (name, line.as_deref(), value),
-        ExtraRow::Reading(..) | ExtraRow::Control(_) => panic!("an item expected, got {row:?}"),
+        ExtraRow::Reading(..)
+        | ExtraRow::Control(_)
+        | ExtraRow::Heading(..)
+        | ExtraRow::Note(_) => panic!("an item expected, got {row:?}"),
     }
 }
 
 fn hearing_switch(groups: &[Extra]) -> &super::super::SwitchRow {
-    match &group(groups, HEARING_GROUP).rows[..] {
+    match &group(groups, HEARING_ROW).rows[..] {
         [ExtraRow::Control(Control::Switch(s))] => s,
         rows => panic!("a switch expected, got {rows:?}"),
     }
@@ -90,8 +93,11 @@ fn hearing_switch(groups: &[Extra]) -> &super::super::SwitchRow {
 fn the_groups_show_what_the_earbuds_report() {
     let all = groups_of(&buds());
     let titles: Vec<&str> = all.iter().map(|g| g.title).collect();
-    assert_eq!(titles, ["Hearing", "Custom EQ", "Connected devices"]);
-    let custom = group(&all, CUSTOM_GROUP);
+    assert_eq!(
+        titles,
+        ["Custom presets", "Hearing profile", "Connected devices"]
+    );
+    let custom = group(&all, CUSTOM_ROW);
     assert_eq!(
         custom.rows.iter().map(item).collect::<Vec<_>>(),
         [
@@ -158,7 +164,7 @@ fn a_model_not_named_only_shows_the_hearing_profile() {
     readings(&mut s).hearing_profile = live(true);
     let all = groups_of(&s);
     let [ExtraRow::Control(Control::ReadOnly { value, line, .. })] =
-        &group(&all, HEARING_GROUP).rows[..]
+        &group(&all, HEARING_ROW).rows[..]
     else {
         panic!("a read-only row expected");
     };
@@ -179,7 +185,7 @@ fn an_empty_list_says_so() {
     o.hosts = list_of(Vec::new());
     let all = groups_of(&s);
     for (title, row, line) in [
-        (CUSTOM_GROUP, CUSTOM_ROW, NO_CUSTOM),
+        (CUSTOM_ROW, CUSTOM_ROW, NO_CUSTOM),
         (DEVICES_GROUP, DEVICES_GROUP, NO_DEVICES),
     ] {
         let g = group(&all, title);
@@ -196,7 +202,7 @@ fn a_list_not_read_is_a_skeleton_then_a_reason() {
     s.link = LinkState::Connected { since: now().at };
     let all = groups_of(&s);
     assert!(matches!(
-        group(&all, CUSTOM_GROUP).rows[..],
+        group(&all, CUSTOM_ROW).rows[..],
         [ExtraRow::Reading(CUSTOM_ROW, _)]
     ));
     s.link = LinkState::Connected {
@@ -204,7 +210,7 @@ fn a_list_not_read_is_a_skeleton_then_a_reason() {
     };
     let all = groups_of(&s);
     assert!(matches!(
-        &group(&all, CUSTOM_GROUP).rows[..],
+        &group(&all, CUSTOM_ROW).rows[..],
         [ExtraRow::Control(Control::Dash {
             title: CUSTOM_ROW,
             ..
@@ -225,8 +231,8 @@ fn nothing_is_drawn_while_not_connected_or_for_what_the_model_lacks() {
         let (model, _) = drawn_model(&s).unwrap();
         let titles: Vec<&str> = groups_of(&s).iter().map(|g| g.title).collect();
         for (title, has) in [
-            (HEARING_GROUP, model.has(Feature::HearingProfile)),
-            (CUSTOM_GROUP, model.has_custom_eq()),
+            (HEARING_ROW, model.has(Feature::HearingProfile)),
+            (CUSTOM_ROW, model.has_custom_eq()),
             (DEVICES_GROUP, model.has(Feature::DualConnection)),
         ] {
             assert_eq!(titles.contains(&title), has, "{label}: {title}");
@@ -273,8 +279,5 @@ fn values_of_an_earlier_link_are_dated_and_locked() {
     };
     let all = groups_of(&s);
     assert!(!hearing_switch(&all).enabled);
-    assert_eq!(
-        group(&all, HEARING_GROUP).note.as_deref(),
-        Some(EARLIER_NOTE)
-    );
+    assert_eq!(group(&all, HEARING_ROW).note.as_deref(), Some(EARLIER_NOTE));
 }
