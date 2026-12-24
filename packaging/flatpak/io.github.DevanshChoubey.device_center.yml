@@ -26,8 +26,9 @@ finish-args:
   # Not covered (docs/m2-mock-gaps.md, G112 (d)): open at login, which Settings shows as
   # not available; one running copy at a time, and dcx reaching the app; the headset microphone,
   # codec and default output, which need pw-dump and wpctl in the runtime and the host's PipeWire.
-  # Nor the headsets with a USB dongle: they need the host's /dev/hidraw* (--device=all, which is every
-  # device) and a udev rule on the host, which a Flatpak cannot install.
+  # Nor the headsets with a USB dongle, and the mice and keyboards asked by USB (since 0.1.20): they need
+  # the host's /dev/hidraw* (--device=all, which is every device) and a udev rule on the host, which a
+  # Flatpak cannot install.
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
@@ -41,13 +42,13 @@ modules:
     sources:
       - type: file
         only-arches: [x86_64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.19/device-center_0.1.19_amd64.deb
-        sha256: 700b3ca34fe5b1c7628a1630f04da588ce7f32e8c559ce0f5c22110da88417fa
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.20/device-center_0.1.20_amd64.deb
+        sha256: 546bc1dd25a4907444a69236239a9ff9fd69c2b28c3e168efbac2eb5878592d3
         dest-filename: device-center.deb
       - type: file
         only-arches: [aarch64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.19/device-center_0.1.19_arm64.deb
-        sha256: aa45c4c547218e165cf1a8658f1ac4815f20bd4c7d3b8318a9db35834ad6f37e
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.20/device-center_0.1.20_arm64.deb
+        sha256: 3c4bc68a5d81f8865ca0a6ec39eb6ad10f6ab12d8d479629b64ad888d357cff8
         dest-filename: device-center.deb
       - type: file
         path: io.github.DevanshChoubey.device_center.metainfo.xml

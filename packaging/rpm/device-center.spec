@@ -1,7 +1,7 @@
 # Repackages the published .deb files. Not submitted anywhere.
 # Checksums: packaging/published/SHA256SUMS (checked by scripts/package_manifests.py).
-%global sha256_amd64 700b3ca34fe5b1c7628a1630f04da588ce7f32e8c559ce0f5c22110da88417fa
-%global sha256_arm64 aa45c4c547218e165cf1a8658f1ac4815f20bd4c7d3b8318a9db35834ad6f37e
+%global sha256_amd64 546bc1dd25a4907444a69236239a9ff9fd69c2b28c3e168efbac2eb5878592d3
+%global sha256_arm64 3c4bc68a5d81f8865ca0a6ec39eb6ad10f6ab12d8d479629b64ad888d357cff8
 %ifarch x86_64
 %global deb_sha256 %{sha256_amd64}
 %endif
@@ -13,7 +13,7 @@
 %global __strip /bin/true
 
 Name:           device-center
-Version:        0.1.19
+Version:        0.1.20
 Release:        1%{?dist}
 Summary:        Desktop app and command line for Bluetooth headphones
 License:        AGPL-3.0-or-later
@@ -73,7 +73,7 @@ mv LICENSE LICENSING.md NOTICE THIRD-PARTY-LICENSES.md licenses %{buildroot}%{_d
 %{_bindir}/dcx
 %{_datadir}/applications/device-center.desktop
 # Access to the listed USB devices, for the logged-in user: headset dongles (since 0.1.19), mice and
-# keyboards (releases after 0.1.19). A pattern, so that the .deb of 0.1.19, without the second, still builds.
+# keyboards (since 0.1.20).
 /usr/lib/udev/rules.d/60-device-center-*.rules
 %{_datadir}/icons/hicolor/*/apps/device-center.*
 %license %{_defaultlicensedir}/device-center/
