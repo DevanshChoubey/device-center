@@ -104,7 +104,7 @@ printed again.
 
 ### Mice and keyboards on USB
 
-`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. On Linux, Windows and macOS.
+`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable, or a Logitech one by Bluetooth. On Linux, Windows and macOS.
 Asking for the battery changes nothing on it; for its settings see [below](#settings-of-mice-and-keyboards). One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
 as `MonsGeek or Akko keyboard`.
 
@@ -116,7 +116,7 @@ as `MonsGeek or Akko keyboard`.
 | Plugged in, no usable answer | `not-connected` | `stale` with the level from before, else the error `no-reply` |
 | The system does not let this user open it | `connected` | `unsupported`, with what to do as `reason` |
 
-A device that is plugged in by its cable and whose receiver is plugged in too is listed once, by the one that reaches it.
+A device that is plugged in by its cable and whose receiver is plugged in too is listed once, by the one that reaches it. So is a Logitech device that is off at its receiver and connected by Bluetooth.
 
 A device is asked every 5 minutes, or every minute while it is asleep or gives no answer.
 
@@ -253,7 +253,7 @@ battery: `dcx input` lists it, `dcx batteries` does not. A battery that the syst
 | Field | Meaning |
 | --- | --- |
 | `state` | `on`, `off` (asleep, off or out of reach), `no-answer`, `no-access` (the system does not let this user open it), `unplugged`, `failed` or `not-read-yet` |
-| `by` | `cable` or `receiver` |
+| `by` | `cable`, `receiver` or `bluetooth` |
 | `keys` | [What its keys do](#keys), only in the answers of `keys` and `key` |
 | `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
 
@@ -287,6 +287,10 @@ Each of the `settings` has:
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
+| `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
+| `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |
+| `pointer-speed` | Percent of the usual speed | `min`, `max` and `step` |
+| `fn-keys-first` | `true`: F1 to F12 are those keys without Fn. `false`: they do what is printed beside it | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 

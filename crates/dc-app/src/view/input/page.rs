@@ -266,6 +266,9 @@ fn is_old(r: &Reading<WriteState<InputSetting>>) -> bool {
 pub(super) fn off_note(s: &InputSnapshot) -> String {
     let it = word(s);
     match &s.state {
+        InputState::Unplugged if s.by_bluetooth => {
+            format!("Changes are off until the {it} is connected.")
+        }
         InputState::Unplugged if !s.by_cable => {
             "Changes are off until the receiver is plugged in.".to_owned()
         }
@@ -314,6 +317,24 @@ struct Rows<'a> {
     /// It is on, its values are current and nothing waits.
     enabled: bool,
 }
+
+/// The rows about the resolution, in their order.
+const RESOLUTION: [InputField; 5] = [
+    InputField::Dpi,
+    InputField::DpiStages,
+    InputField::DpiShift,
+    InputField::DpiStart,
+    InputField::LiftOff,
+];
+/// The rows about the wheel, in their order.
+const WHEEL: [InputField; 6] = [
+    InputField::Wheel,
+    InputField::WheelRelease,
+    InputField::SmartReel,
+    InputField::WheelAcceleration,
+    InputField::ScrollReversed,
+    InputField::ThumbWheelReversed,
+];
 
 fn is_dpi(field: InputField) -> bool {
     matches!(
@@ -377,15 +398,10 @@ impl Rows<'_> {
             })
         };
         let groups = [
+            ("Pointer", all(&[InputField::PointerSpeed]), None),
             (
                 "DPI",
-                all(&[
-                    InputField::Dpi,
-                    InputField::DpiStages,
-                    InputField::DpiShift,
-                    InputField::DpiStart,
-                    InputField::LiftOff,
-                ]),
+                all(&RESOLUTION),
                 self.forgets(is_dpi).then_some(if self.by_cable_only {
                     "A change of the DPI is lost when this mouse is unplugged."
                 } else {
@@ -399,6 +415,7 @@ impl Rows<'_> {
                     self.open.clone(),
                     all(&[
                         InputField::Debounce,
+                        InputField::FnKeysFirst,
                         InputField::ArrowSwap,
                         InputField::Layers,
                     ]),
@@ -408,12 +425,8 @@ impl Rows<'_> {
             ),
             (
                 "Wheel",
-                all(&[
-                    InputField::Wheel,
-                    InputField::SmartReel,
-                    InputField::WheelAcceleration,
-                ]),
-                None,
+                all(&WHEEL),
+                lost(|f| f == InputField::ScrollReversed),
             ),
             ("Lighting", self.lights(), lost(is_light)),
             ("Sleep", all(&sleep), Some("In minutes without use.")),
@@ -508,6 +521,20 @@ impl Rows<'_> {
             }
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",
+            InputField::WheelRelease => {
+                "How fast it must be. The wheel then turns freely until it stops."
+            }
+            InputField::ScrollReversed => {
+                "A page moves the other way when the wheel turns. Your system can have a setting for it, too."
+            }
+            InputField::ThumbWheelReversed => "The same for the wheel at the thumb",
+            InputField::PointerSpeed => {
+                "How far the pointer goes when your hand moves. 100% is the usual speed."
+            }
+            InputField::FnKeysFirst => {
+                "Off: these keys do what is printed beside F1 to F12, and Fn makes them F1 to F12. On: the other \
+                 way round."
+            }
             InputField::ArrowSwap => "Each does what the other did",
             InputField::Profile if self.word == "mouse" => {
                 "Each profile has its own settings, such as DPI and lights. This page shows the \
@@ -580,6 +607,12 @@ impl Rows<'_> {
                 self.switch(field, title, InputSetting::WheelAcceleration)
             }
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
+            InputField::WheelRelease => self.release(offer, title),
+            InputField::ScrollReversed => self.switch(field, title, InputSetting::ScrollReversed),
+            InputField::ThumbWheelReversed => {
+                self.switch(field, title, InputSetting::ThumbWheelReversed)
+            }
+            InputField::FnKeysFirst => self.switch(field, title, InputSetting::FnKeysFirst),
             InputField::OnboardProfiles => self.switch(field, title, InputSetting::OnboardProfiles),
             InputField::Profile if self.word == "mouse" => self
                 .mouse_profiles(&offer.limits, title.clone())
@@ -592,6 +625,7 @@ impl Rows<'_> {
             | InputField::Light(_)
             | InputField::Layers
             | InputField::LayoutOptions
+            | InputField::PointerSpeed
             | InputField::Brightness(_) => self.number(offer, title),
         }]
     }
@@ -637,6 +671,11 @@ impl Rows<'_> {
             | InputField::DpiStart
             | InputField::LiftOff
             | InputField::SmartReel
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::WheelAcceleration
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
@@ -835,6 +874,32 @@ impl Rows<'_> {
             value: i32::from(value),
             words: stand.shown.as_ref().map_or_else(String::new, rows::words),
             range,
+            enabled: self.enabled,
+            notes: Vec::new(),
+            targets,
+            line: stand.line,
+            retry: stand.retry,
+        }))
+    }
+
+    /// The turn that frees the wheel: one place of the slider for each speed, and "never" at its end.
+    fn release(&self, offer: &Offer, title: String) -> InputRow {
+        let field = offer.field;
+        let Limits::Choices(all) = &offer.limits else {
+            return self.number(offer, title);
+        };
+        let targets: Vec<_> = all.iter().filter_map(|v| of_number(field, *v)).collect();
+        let stand = self.stand(field, Names::Waiting);
+        // The place of the highest speed that is not above the one now, which can lie between two places.
+        let speed = stand.shown.as_ref().and_then(number_of).unwrap_or(0);
+        let place = all.iter().filter(|v| **v <= speed).count();
+        let of = |n: usize| i32::try_from(n.saturating_sub(1)).unwrap_or(0);
+        InputRow::Kit(Row::Slider(Slider {
+            title,
+            sub: self.sub(field),
+            value: of(place),
+            words: stand.shown.as_ref().map_or_else(String::new, rows::words),
+            range: Range::new(0, of(targets.len())),
             enabled: self.enabled,
             notes: Vec::new(),
             targets,
@@ -1173,7 +1238,9 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::PollingRate => Some(InputSetting::PollingRate(value)),
         InputField::SleepAfter => Some(InputSetting::SleepAfter(value)),
         InputField::Sleep(timer) => Some(InputSetting::Sleep(timer, value)),
+        InputField::PointerSpeed => Some(InputSetting::PointerSpeed(value)),
         InputField::Debounce => small().map(InputSetting::Debounce),
+        InputField::WheelRelease => small().map(InputSetting::WheelRelease),
         InputField::Profile => small().map(InputSetting::Profile),
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
         InputField::Dpi
@@ -1184,6 +1251,9 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::FnKeysFirst
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -1194,12 +1264,14 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
 
 fn number_of(setting: &InputSetting) -> Option<u16> {
     match setting {
-        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
-            Some(*v)
-        }
-        InputSetting::Debounce(v) | InputSetting::Profile(v) | InputSetting::Brightness(_, v) => {
-            Some(u16::from(*v))
-        }
+        InputSetting::PollingRate(v)
+        | InputSetting::PointerSpeed(v)
+        | InputSetting::SleepAfter(v)
+        | InputSetting::Sleep(_, v) => Some(*v),
+        InputSetting::Debounce(v)
+        | InputSetting::WheelRelease(v)
+        | InputSetting::Profile(v)
+        | InputSetting::Brightness(_, v) => Some(u16::from(*v)),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::DpiShift(_)
@@ -1208,6 +1280,9 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
@@ -1225,6 +1300,9 @@ fn label(setting: &InputSetting) -> String {
         InputSetting::Sleep(_, s) => rows::time_label(*s),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::ScrollReversed(on)
+        | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Dpi(_)
@@ -1233,6 +1311,8 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
         | InputSetting::Debounce(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::PointerSpeed(_)
         | InputSetting::Wheel(_)
         | InputSetting::Light(..)
         | InputSetting::Layers(_)

@@ -1279,10 +1279,12 @@ dependencies = [
  "dc-transport-windows",
  "futures-util",
  "rustix 1.1.6",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "zbus",
 ]
 
 [[package]]

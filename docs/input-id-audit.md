@@ -823,6 +823,67 @@ kind is listed.
 046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
 Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
 
+### On Bluetooth
+
+Added 2026-12-24. The same HID++ 2.0, with the device index 0xFF and long reports (0x11) only. Low Energy only. More sources, all read 2026-12-24:
+
+- **FW** fwupd/fwupd f35a5096: `plugins/logitech-hidpp/README.md` L142-L144, `logitech-hidpp.quirk`, `fu-logitech-hidpp-common.c` L92-L96: devices on Bluetooth
+  "require all the reports to be long".
+- **CS** MikalaiBarysevich/CleverSwitch: `docs/architecture/macos-ble.md`, `src/cleverswitch/gateway/gatt_channel.py`. Used with real keyboards and mice.
+- **MS** mironiasty/mac-mx-switch: `README.md`, "How it works" (MX Keys, MX Master 4).
+- **MXC** spenceriam/MXControl: `docs/BLE_STATUS.md`, an MX Master 2S on Linux through BlueZ.
+- **ME** sorrynofocus/MxErgoProbe: `docs/start-chat-with-chat-gippity.md`, the HID collections of a real MX Ergo on Windows.
+- **RM** report maps of real devices: hifihedgehog/HIDMaestro `profiles/logitech/mx-master-3s.json`, `mx-anywhere-3s.json` (from libinput recordings);
+  darthcloud/bt_traces `hid_descriptors/MXS2_mouse.txt`, `K600_KBM.txt`.
+
+The files of CS, MS, MXC, ME and RM were read at the head of their main branch; the commit was not noted.
+
+**What is typed is never read.** This decides the way on each system:
+
+| System | Way | Why what is typed cannot arrive |
+|---|---|---|
+| Linux | the maker's GATT characteristic, through BlueZ | It is another service than the HID service with the keys. One characteristic is asked for by its UUID, and its notifications come through a socket of their own (`AcquireNotify`). No signal of the bus is subscribed to |
+| Windows | the HID collection FF43:0202 | Windows makes a device of every top-level collection. The one of the keys is another device, and is not opened |
+| macOS | none yet | IOKit has one device for all collections, as Linux has: OL `crates/openlogi-hid/src/transport.rs` L73-L83 |
+
+**macOS is left out**, for two reasons. `CoreBluetooth` could reach the same characteristic (CS, MS do), but it is a new binding that nobody here can run. And harm is known there: on
+macOS 26.6 HID++ questions to an MX Master 3 and an MX Mechanical by Bluetooth, sent while the radio was busy with another device, left both without any input until a system process was
+ended; Bluetooth off and on did not help (OL `docs/DECISIONS.md` L36-L50). A system's battery entry is still listed. It needs a Mac and one of these devices.
+
+On Linux `hidraw` is **not** used: a device on Bluetooth has one node for all its reports, for a keyboard also what is typed (P `crates/perihub-core/src/hidpp/direct.rs`
+L38-L55; RM: keyboard, mouse and FF43:0202 in one report map), and `hidraw` hands every report to everyone who has it open (K `hidraw.c`,
+`hidraw_report_event`). So there is **no udev rule** for these devices, and a test sees to it that none is made.
+
+| Part | Value | Sources |
+|---|---|---|
+| Service, characteristic | `00010000-0000-1000-8000-011f2000046d`, `00010001-…` | CS, MS, MXC |
+| Bytes | 18: feature index, function and software id, 16 parameters. Not 0x11 and 0xFF | CS, MS. MXC sent another layout; read as this one, its answers fit: index 2, function 0 gives the ids B019 and 4069 of that mouse |
+| An answer comes the way its question went | | CS |
+| Written with response | without it, writes were lost | CS |
+| On HID: collection FF43:0202, report 0x11 of 19 bytes | | OL `transport.rs` L239-L279, ME, RM |
+
+The Linux way was seen to work by MXC only, and the steps were tried here only against a BlueZ of our own (`bluetooth.rs`, tests).
+A device is never connected, disconnected or paired by us. One that is not connected is not asked.
+
+**Which devices.** The id on Bluetooth has a kind and a name in one of these, most in two: S `docs/devices/` ("btleid"), K `hid-logitech-hidpp.c` L4984-L5030, R
+`data/devices/`, FW. An id on "btid" (classic Bluetooth) is not taken.
+
+- Mice: B012, B017, B01E MX Master; B013, B018, B01F MX Anywhere 2; B015 M720; B019 MX Master 2S; B01A MX Anywhere 2S; B01B M585/M590; B01D MX Ergo; B020 MX
+  Vertical; B021 M350; B023 MX Master 3; B025 MX Anywhere 3; B027 M575; B028 MX Master 3 for Business; B02A, B02B, B02C, B032 Signature M650, M550, M750, M650 for
+  Business; B02D MX Anywhere 3 for Business; B031, B033 Lift; B034, B035 MX Master 3S; B037, B038 MX Anywhere 3S; B042 MX Master 4.
+- Keyboards: B33B K780; B34D K850; B350 Craft; B353 K600 TV; B35B, B363 MX Keys; B365 POP Keys; B366, B367 MX Mechanical; B369 MX Keys Mini; B36F, B370 K650; B377
+  K380s; B378 MX Keys S; B383 Wave Keys; B391 K980.
+
+**One device, one entry.** On Linux the kernel has the address of the device (`HID_UNIQ`), and so has the system's entry of its battery: that joins them, not the name. The same
+device at its receiver is another entry, off while it is connected by Bluetooth: of two with one name, the one that is on is listed. Nothing else ties them together, because
+the number that would is with feature 0003, which is never asked. With two devices of one model, the one that is off is then not listed for each that is on.
+
+**Not read:** the firmware version. It is feature 0003, on `NEVER_SENT` because it carries serial numbers.
+
+**Known to do harm:** a K380 (046D:B362, classic Bluetooth) ends its link when it is sent a HID++ ping
+([patatabollente/k380-mac-linux-fix](https://github.com/patatabollente/k380-mac-linux-fix), README, "Solaar Conflict"). It and B342 are not on the list. Left out too: gaming
+devices on Bluetooth (B024, B354, B35F, B389 and others), and B34E, which FW calls MX Mechanical and S does not.
+
 ### Linux: the kernel's part
 
 The kernel's `hid-logitech-hidpp` already gives the batteries of most of these, and the app lists the system's
@@ -839,6 +900,19 @@ A Unifying receiver is left alone because the driver switches it, and only it, t
 arrives as input reports on the interface we would read (K `hid-logitech-dj.c`, `logi_dj_recv_switch_to_dj_mode`
 for `recvr_type_dj`, and `logi_dj_raw_event`; they reach `hidraw`, K `hid-core.c`). So its devices have **no
 settings on Linux**.
+
+**Can a Unifying receiver be opened without what is typed? No** (asked again 2026-12-24, K at the same commit).
+
+1. The driver puts the receiver into that mode with a report to the same interface as HID++ (`hid-logitech-dj.c` L1364-L1434). From then on what is typed at every keyboard behind it comes there as
+   reports 0x20 and 0x21 (`logi_dj_raw_event`, L1793 on).
+2. The driver passes them on and does not stop them: only a negative answer would (`hid-core.c`, `__hid_input_report`), so `hidraw` gets them as well (`hid_report_raw_event`).
+3. `hidraw` copies each report to everyone who has the node open (`hidraw.c`, `hidraw_report_event`, L667 on). There is no way to ask for some reports only, and a report leaves the queue only by
+   being read. A program that waits for an answer reads what is typed meanwhile. Dropping it afterwards is not "never read".
+
+So it stays closed, and the udev rule gives no access. **What would be possible for a mouse, and is not built:** the driver makes a HID device, with a node of its own, for each device behind the receiver, and sends
+HID++ through it with the right slot (`logi_dj_ll_raw_request`, L1456 on). The node of a mouse gets the reports of that mouse only (`logi_dj_recv_forward_dj`, L1216 on), and its report descriptor says
+whether it can type. But each of its movements and clicks would be read, and `docs/devices.md` promises that what is moved is not read either. That is for the owner to decide. OL
+passes these nodes over, because asking them ran into long waits (`transport.rs`, `is_receiver_child_node`).
 
 Where the system reads the battery we ask no battery, list only devices that said their name, and show one entry
 with the system's battery (`dc_api::input_devices::beside`). Where we read it, our entry is never merged with a system entry of the same name: it can be the same
@@ -861,7 +935,7 @@ decide. If another device is in the slot than before, the old name is dropped an
 same USB device count, for every maker.
 
 Still listed twice, because nothing ties them together: a device whose receiver the kernel does not split, by another name than
-the system's (Bolt over Bluetooth at the same time, receivers of other makers); a mouse on a cable that we do not list (G502 X) while its receiver is in.
+the system's (receivers of other makers); a mouse on a cable that we do not list (G502 X) while its receiver is in.
 
 **Kind.** At a Lightspeed receiver the kernel gives every device a keyboard with lights, for the macros of a mouse, but a pointer only to mice and to
 the keyboards B309 and B30C (K `logi_hidpp_recv_queue_notif`, `logi_hidpp_dev_conn_notif_equad`, `kbd_builtin_touchpad_ids`). So there one with
@@ -908,6 +982,12 @@ the lookup.
 | Report rate | 8060 | f0 list, f1 | f2 | S dump G502 LS | R |
 | Wheel: steps or free | 2110; 2111 | f0; f1 | f1; f2 | S dumps MX Master 3S, MX Anywhere 3 | logiops |
 | Light effect | 8070 | f0, f1, f2, f14 | f3 | S dumps G733, G502 LS | R |
+| The turn that frees the wheel | 2110; 2111 | f0; f1 | f1 `00 v 00`; f2 `00 v 00` | S dumps MX Master 3, MX Anywhere 3 | logiops; OL |
+| Scroll direction | 2121 | f0, f1 | f2 `mode 00 00` | S dump MX Master 3 | K, logiops, OL |
+| Direction of the thumb wheel | 2150 | f1 | f2 `00 i 00` | S dump MX Master 3 | logiops, OL |
+| Pointer speed | 2205 | f0 | f1 `hi lo 00` | S dump MX Ergo | OL |
+| What F1 to F12 do | 40A0; 40A2; 40A3 | f0 | f1 `s 00 00`; the same; `host s 00` | S dumps K360, K380, MX Keys S | OL |
+| Which computer it is with, for 40A3 | 1815 | f0 | never | S dump MX Keys S | OL |
 
 **logiops**: PixlOne/logiops d3a6685e, `src/logid/backend/hidpp20/features/SmartShift.cpp`, GPL-3.0, read
 2026-12-23. The dumps are decoded text: they show the value the device gave, and that S set it.
@@ -924,6 +1004,21 @@ What a device offers is built from what it says:
   in the zone, **R** its id, so an effect is offered only where the two are equal. A light can be changed only on a
   device without onboard profiles (R writes them into the profile otherwise). The last byte is 0: not stored (S;
   R writes 1, to flash). Period: the one the device names, else 5 s. No speed is chosen.
+
+Added 2026-12-24, for mice and keyboards of offices, by Bluetooth and at every receiver we open. Code: `logitech/office.rs`; how each source writes them: S
+`settings_templates.py` L272-L297, L471-L476, L504-L531, L698-L742. "Nobody has tried it" is said of all of them, and of every setting over Bluetooth.
+
+- **The turn that frees the wheel:** quarter turns a second (OL `smartshift.rs` L33-L37). S sends 1 to 49 and 255 for "never", OL any but 0, and calls 255 "permanent ratchet": 2 to 49 and
+  255 are offered. 1 is left out: S shows it for a wheel that turns freely, too. The first and third byte are 0, "as it is". A wheel set to another speed can only be read: it
+  could not be put back.
+- **Scroll direction:** offered when the wheel says it can (f0, second byte, bit 3). Bit 2 is written, bit 1 (how finely it counts, which the kernel uses) goes back as it was. Bit 0 would send the
+  turns to a program: never written. If it is set, or anything the sources do not agree on, the wheel can only be read. The kernel sets the usual direction again whenever the device connects
+  (K `hid-logitech-hidpp.c` L3915-L3921), so the page says that the change can be lost.
+- **Thumb wheel:** the first byte would send its turns to a program: always 0, and only read while it is 1.
+- **Pointer speed:** 256 is the usual one. S takes 46 to 511; 20% to 195% is offered.
+- **F1 to F12:** 1 is what is printed beside them first, 0 is F1 to F12 (S, OL `write/fn_lock.rs` L1-L22). 40A3 keeps it for each computer. An MX Keys S ignores a change for "this one" (0xFF), so the
+  real number comes from 1815 (S, OL), and an answer must name the same one. Without 1815 it is 0xFF, as in both.
+- **The light of these keyboards** (1982, 1983) and their other keys (1B04) are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
 
 **Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
@@ -994,15 +1089,14 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
 | 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface. They work through the receiver |
 | Cabled devices not in K's list | One source for the id, or no battery |
-| Bluetooth devices | Another path; the system lists their batteries |
+| Classic Bluetooth (K380, K480 and older) | No channel of its own beside what is typed; a K380 is harmed ([On Bluetooth](#on-bluetooth)) |
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
 | Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
 | 0x1982 keyboard backlight | S and OL disagree on the fourth fade time and the width of the mode |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
-| 0x2121 fine wheel | Not the meaning of `WheelMode`; the kernel sets it |
-| SmartReel on or off (the "never free" value) | One source (S) |
+| 0x2121 how finely the wheel counts | The kernel sets it |
 | Firmware, reset, change host, key changes, pairing, register writes | Never; on `NEVER_SENT` |
 
 ## SteelSeries

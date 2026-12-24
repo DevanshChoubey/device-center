@@ -3,7 +3,7 @@
 
 use proptest::prelude::*;
 
-use super::wire::{LONG_LENGTH, command_of, long};
+use super::wire::{LONG_LENGTH, command_of, command_of_feature, long};
 use super::*;
 use crate::input::Frame;
 use crate::input::{Family, ask, find, guard};
@@ -380,12 +380,18 @@ fn no_register_and_no_other_function_can_be_built() {
     for report in [
         short(1, 8, 4, [1, 0, 0]),
         short(1, 8, 0, [1, 0, 0]),
-        short(1, 8, 1, [0, 1, 0]),
+        short(1, 8, 1, [0, 1, 1]),
         short(1, ROOT, 0, [0x18, 0x14, 0]),
         short(1, ROOT, 2, [0; 3]),
         short(7, 8, 0, [0; 3]),
     ] {
         assert_eq!(command_of(&report), None, "{report:?}");
+    }
+    // These bytes are a report to one feature alone, 40A3: what F1 to F12 do for the first computer.
+    let report = short(1, 8, 1, [0, 1, 0]);
+    for feature in 0..=u16::MAX {
+        let sent = command_of_feature(feature, &report).is_some();
+        assert_eq!(sent, feature == 0x40A3, "{feature:#06x}");
     }
 }
 
@@ -535,4 +541,70 @@ fn a_mouse_that_has_only_a_cable_is_asked_on_its_second_interface_and_not_for_a_
         assert_eq!(talk.found()[0].presence, Presence::On);
     }
     assert!(crate::input::has_battery(find(0x046D, 0xC08D).unwrap()));
+}
+
+/// The question that `long`, a report to a device on Bluetooth, asks.
+fn asked_by(long: &[u8]) -> Vec<u8> {
+    assert_eq!((long[0], long[1], long.len()), (0x11, DIRECT, LONG_LENGTH));
+    assert!(long[7..].iter().all(|b| *b == 0));
+    [&[0x10], &long[1..7]].concat()
+}
+
+// Bluetooth has the long report only (derived-upstream: OpenLogi 7e4aa67d crates/openlogi-hid/src/transport.rs
+// L250-L257; fwupd f35a5096 plugins/logitech-hidpp/README.md L142-L144).
+#[test]
+fn a_device_on_bluetooth_is_asked_in_long_reports() {
+    let mut device = mouse(DIRECT);
+    device.battery = Some((UNIFIED_BATTERY, [25, 4, 0]));
+    let (found, unheard, sent) = run(0xB034, |q| vec![reply(&[device.clone()], &asked_by(q))]);
+    assert_eq!(unheard, Vec::<u8>::new());
+    assert_eq!(sent.first().map(Vec::len), Some(LONG_LENGTH));
+    let [one] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(
+        (one.slot, one.kind, one.percent),
+        (0, Kind::Mouse, Some(25))
+    );
+    assert_eq!(one.name.as_deref(), Some("Logitech MX Master 3"));
+}
+
+#[test]
+fn a_device_on_bluetooth_that_does_not_answer_says_nothing() {
+    let (found, unheard, sent) = run(0xB378, |_| Vec::new());
+    assert_eq!((found, unheard), (Vec::new(), vec![0]));
+    assert_eq!(sent.len(), 1);
+}
+
+#[test]
+fn a_long_form_must_be_one_of_ours_and_say_nothing_more() {
+    let ping = |device: u8| long(device, ROOT, 1, &[0, 0, MARK.wrapping_add(device)]);
+    let command = command_of_feature(ROOT_FEATURE, &short(DIRECT, ROOT, 1, [0, 0, 0x4F]));
+    assert!(command.is_some());
+    assert_eq!(command_of_feature(ROOT_FEATURE, &ping(DIRECT)), command);
+    // Behind a receiver the short form is the only one.
+    assert_eq!(command_of_feature(ROOT_FEATURE, &ping(1)), None);
+    let mut more = ping(DIRECT);
+    more[12] = 1;
+    assert_eq!(command_of_feature(ROOT_FEATURE, &more), None);
+    // Change host, reset, firmware, and what the buttons do: their features cannot be looked up in either form.
+    for feature in [0x1814_u16, 0x1802, 0x00D0, 0x0003, 0x1B04] {
+        let [high, low] = feature.to_be_bytes();
+        let look_up = long(DIRECT, ROOT, 0, &[high, low, 0]);
+        assert_eq!(command_of(&look_up), None, "{feature:04x}");
+    }
+}
+
+#[test]
+fn every_device_on_bluetooth_has_a_kind_and_a_collection_of_its_own() {
+    let mut count = 0_u32;
+    for m in MODELS.iter().filter(|m| m.plug == Plug::Bluetooth) {
+        count = count.saturating_add(1);
+        assert_ne!(m.kind, Kind::Other, "{}", m.name);
+        assert_eq!(m.usage, (0xFF43, 0x0202), "{}", m.name);
+        assert_eq!(m.product >> 12, 0xB, "{}", m.name);
+        // A K380 on classic Bluetooth ends the link when it is asked (`docs/input-id-audit.md`).
+        assert!(![0xB342, 0xB362].contains(&m.product), "{}", m.name);
+    }
+    assert_eq!(count, 45);
 }

@@ -128,7 +128,7 @@ fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
 fn offers(board: Board, plug: Plug) -> Vec<Offer> {
     let can = |known: bool| match (known, plug) {
         (false, _) => Some(ONE_SOURCE.to_owned()),
-        (true, Plug::Receiver) => Some(BY_CABLE.to_owned()),
+        (true, Plug::Receiver | Plug::Bluetooth) => Some(BY_CABLE.to_owned()),
         (true, Plug::Cable) => None,
     };
     let may = board.may;
@@ -230,7 +230,12 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::LayoutOptions
-        | InputField::SmartReel => false,
+        | InputField::SmartReel
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst => false,
     }
 }
 
@@ -270,7 +275,12 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
-        | InputField::SmartReel => None,
+        | InputField::SmartReel
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst => None,
     }
 }
 
@@ -381,7 +391,12 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::WheelAcceleration(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
-        | InputSetting::SmartReel(_) => return Err(()),
+        | InputSetting::SmartReel(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_) => return Err(()),
     };
     unless(new == old, wire::set_light(new))
 }

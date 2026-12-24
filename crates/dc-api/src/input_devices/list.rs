@@ -14,7 +14,7 @@ use crate::peripherals::{Kind, Peripheral, Source};
 /// one of ours only by its kind and name, and only when there is exactly one of each. When it is not certain, both
 /// are listed: one device twice is better than another device left out.
 ///
-/// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
+/// One that is known in two ways (its cable, its receiver, Bluetooth) is listed once, by the one that reaches it.
 ///
 /// A Logitech entry whose battery is asked here is never paired: the kernel does not read it, so a system entry of
 /// the same name is another device, or another way to it such as Bluetooth. One whose battery the kernel reads is
@@ -120,7 +120,7 @@ pub fn for_alerts(inputs: &[InputSnapshot], mut shown: Vec<Peripheral>) -> Vec<P
     shown
 }
 
-/// The devices once each: without those that are the same model by its other way, cable or receiver, when that one
+/// The devices once each: without those that are the same model by another way (cable, receiver, Bluetooth), when that one
 /// says more. An entry stands for one other at most: a second mouse of the same model is not hidden.
 #[must_use]
 pub fn once_each(inputs: &[InputSnapshot]) -> Vec<InputSnapshot> {
@@ -138,15 +138,18 @@ pub fn once_each(inputs: &[InputSnapshot]) -> Vec<InputSnapshot> {
     shown
 }
 
-/// Whether `other` is the same model by its other way, cable or receiver, and says more than `input`: a mouse that
-/// charges on its cable is away for its receiver, and a cable that was pulled out leaves the receiver.
+/// Whether `other` is the same model by another way (cable, receiver, Bluetooth), and says more than `input`: a mouse
+/// that charges on its cable, or that is connected by Bluetooth, is away for its receiver, and a cable that was pulled
+/// out leaves the receiver.
 fn other_way(input: &InputSnapshot, other: &InputSnapshot) -> bool {
     let gone = |i: &InputSnapshot| i.state == InputState::Unplugged;
-    input.by_cable != other.by_cable
+    // Of two that are gone, the receiver's is kept, then the one by Bluetooth.
+    let rank = |i: &InputSnapshot| (i.by_cable, i.by_bluetooth);
+    !input.connected_like(other)
         && same_device(&input.peripheral, &other.peripheral)
         && ((input.state != InputState::On && other.state == InputState::On)
             || (gone(input) && !gone(other))
-            || (gone(input) && gone(other) && input.by_cable))
+            || (gone(input) && gone(other) && rank(input) > rank(other)))
 }
 
 /// The entries of the system that are certainly one of `inputs`, by the id of ours: the system says that it is the

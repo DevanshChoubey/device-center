@@ -26,11 +26,16 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   rule file, which the packages bring.
 - Logitech G Pro X Superlight 2 (stored profiles of format 7): DPI stages, polling rate, buttons and lift-off distance can be changed.
 - Logitech: choose the DPI while a button is held and the DPI at the start; lights of the G502 Hero, G502 Lightspeed and G502 X Plus.
-- None of these mouse changes was checked on a real device. The app says so for models on which nobody was seen to do it.
+- Logitech office mice and keyboards (MX Master, MX Anywhere, MX Keys, Lift, Ergo, Signature and others) are read over Bluetooth on Linux and Windows,
+  without a receiver: battery and settings. Not on macOS.
+- Logitech devices that have it: how fast a turn frees the wheel, scroll direction, thumb wheel direction, pointer speed, and whether F1 to F12 need
+  Fn.
+- None of these changes for mice and keyboards was checked on a real device. The app says so for models on which nobody was seen to do it.
 - `dcx input set` takes `dpi-shift`, `dpi-start` and `lift-off`. `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
 
 ### Changed
 
+- A Logitech device that moves from its receiver to Bluetooth is listed once.
 - `dcx input keys --json` names what a button does to the mouse, such as "dpi-next", where it said {"other":"dpi"}.
 
 ### Fixed

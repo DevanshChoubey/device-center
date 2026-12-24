@@ -4,8 +4,9 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyMap, KeyMemory, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth,
-    SleepTimer, effect_word, function_word, key_action_word, lift_word, wheel_word, zone_word,
+    KeyMap, KeyMemory, KeyOffer, KeyWrite, Light, LightEffect, Limits, NEVER_FREED, Offer,
+    PressDepth, SleepTimer, effect_word, function_word, key_action_word, lift_word, wheel_word,
+    zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -29,6 +30,7 @@ const fn state(s: &InputSnapshot) -> &'static str {
         InputState::Off => "asleep, off or out of reach",
         InputState::NoAnswer => "no answer (it may be asleep)",
         InputState::NoAccess => "no access",
+        InputState::Unplugged if s.by_bluetooth => "not connected",
         InputState::Unplugged => "unplugged",
         InputState::Failed(_) => "failed",
     }
@@ -117,6 +119,11 @@ fn label(field: InputField) -> String {
         InputField::Wheel => "Wheel".to_owned(),
         InputField::WheelAcceleration => "Wheel acceleration".to_owned(),
         InputField::SmartReel => "Smart reel".to_owned(),
+        InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
+        InputField::ScrollReversed => "Scroll direction reversed".to_owned(),
+        InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
+        InputField::PointerSpeed => "Pointer speed".to_owned(),
+        InputField::FnKeysFirst => "F1 to F12 without Fn".to_owned(),
         InputField::Profile => "Profile".to_owned(),
         InputField::Light(zone) => format!("Light, {}", zone_word(zone)),
         InputField::Brightness(zone) => format!("Brightness, {}", zone_word(zone)),
@@ -144,8 +151,10 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Debounce => format!("{v} ms"),
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
-        InputField::Brightness(_) => format!("{v}%"),
-        InputField::Dpi
+        InputField::Brightness(_) | InputField::PointerSpeed => format!("{v}%"),
+        InputField::WheelRelease if v == u16::from(NEVER_FREED) => "never".to_owned(),
+        InputField::WheelRelease
+        | InputField::Dpi
         | InputField::DpiStages
         | InputField::LiftOff
         | InputField::ArrowSwap
@@ -155,6 +164,9 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::FnKeysFirst
         | InputField::Light(_) => v.to_string(),
     }
 }
@@ -169,13 +181,15 @@ fn value(setting: &InputSetting) -> String {
             let active = u16::from(s.active).saturating_add(1);
             format!("{}, stage {active} in use", all.join(", "))
         }
-        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
-            number(field, *v)
-        }
+        InputSetting::PollingRate(v)
+        | InputSetting::PointerSpeed(v)
+        | InputSetting::SleepAfter(v)
+        | InputSetting::Sleep(_, v) => number(field, *v),
         InputSetting::Debounce(v)
-        | InputSetting::Profile(v)
+        | InputSetting::WheelRelease(v)
         | InputSetting::DpiShift(v)
         | InputSetting::DpiStart(v)
+        | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => number(field, u16::from(*v)),
         InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
         InputSetting::Layers(v) => v.to_string(),
@@ -184,6 +198,9 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::ScrollReversed(on)
+        | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Light(_, l) => light(*l),
@@ -233,6 +250,13 @@ fn takes(offer: &Offer) -> String {
         Limits::Fixed if offer.field == InputField::Wheel => "steps or free".to_owned(),
         Limits::Fixed if offer.field == InputField::LiftOff => "low, medium or high".to_owned(),
         Limits::Fixed => "on or off".to_owned(),
+        // 2 to 49, and never: too many to name each.
+        Limits::Choices(all) if offer.field == InputField::WheelRelease => {
+            let speeds = || all.iter().filter(|v| **v != u16::from(NEVER_FREED));
+            let ends = speeds().min().zip(speeds().max());
+            let ends = ends.map_or_else(String::new, |(low, high)| format!("{low} to {high}, or "));
+            format!("{ends}never, in quarter turns a second")
+        }
         Limits::Choices(all) => all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join(", "),
         Limits::Range { min, max, step } => {
             let steps = steps(offer.field, *step);
@@ -262,6 +286,11 @@ fn takes(offer: &Offer) -> String {
                 | InputField::Wheel
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
+                | InputField::WheelRelease
+                | InputField::PointerSpeed
+                | InputField::ScrollReversed
+                | InputField::ThumbWheelReversed
+                | InputField::FnKeysFirst
                 | InputField::Profile
                 | InputField::Light(_)
                 | InputField::Brightness(_) => String::new(),

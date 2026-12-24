@@ -12,7 +12,7 @@ use dc_protocol::input::guard::Purpose;
 use dc_protocol::input::{Exchange, Model, Plug};
 
 use super::settings::NO_ANSWER;
-use super::{InputField, InputSetting, InputSnapshot, InputState, Light, Worker};
+use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{effect_word, field_word, lift_word, timer_word, wheel_word, zone_word};
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -88,9 +88,15 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::PollingRate(hertz) => format!("{hertz} Hz"),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => format!("{s} s"),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
+        InputSetting::WheelRelease(NEVER_FREED) => "never".to_owned(),
+        InputSetting::WheelRelease(speed) => speed.to_string(),
+        InputSetting::PointerSpeed(percent) => format!("{percent}%"),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
+        | InputSetting::ScrollReversed(v)
+        | InputSetting::ThumbWheelReversed(v)
+        | InputSetting::FnKeysFirst(v)
         | InputSetting::ArrowSwap(v)
         | InputSetting::OnboardProfiles(v) => on(v),
         InputSetting::Profile(n)
@@ -134,6 +140,11 @@ fn name(field: InputField) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::Profile
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
@@ -192,12 +203,14 @@ impl Worker {
             let model = k.interface.model;
             let (vendor, product) = k.interface.ids;
             let plug = match model.plug {
-                Plug::Cable => "by its cable",
-                Plug::Receiver => "by its receiver",
+                Plug::Cable => "by its cable, USB",
+                Plug::Receiver => "by its receiver, USB",
+                Plug::Bluetooth => "by Bluetooth,",
             };
             let connection = match model.plug {
                 Plug::Cable => Connection::UsbCable,
                 Plug::Receiver => Connection::UsbReceiver,
+                Plug::Bluetooth => Connection::Bluetooth,
             };
             // Of a receiver many models share only the device knows the model: the maker's name for it, which
             // nobody can change (`docs/input-id-audit.md`).
@@ -210,7 +223,7 @@ impl Worker {
             Some(Reached {
                 subject: subject.with_ids(k.interface.ids),
                 model: format!(
-                    "{} {}, {plug}, USB {vendor:04x}:{product:04x}, interface {}",
+                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {}",
                     model.maker, model.name, model.interface
                 ),
                 snapshot: snapshot.clone(),
@@ -276,7 +289,11 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
             Err(format!("{}: unplugged", reached.model)),
         );
         page.not_reached(&[OPENED, ANSWERS, SETTINGS]);
-        page.fail("The device, or its receiver, is not plugged in.");
+        page.fail(if snapshot.by_bluetooth {
+            "The device is not connected by Bluetooth."
+        } else {
+            "The device, or its receiver, is not plugged in."
+        });
         return;
     }
     page.step(plugged.0, plugged.1, Ok(reached.model.clone()));

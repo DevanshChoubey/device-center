@@ -108,16 +108,26 @@ impl Group {
 
     pub(crate) fn of_field(field: InputField) -> Self {
         match field {
-            InputField::Dpi | InputField::DpiStages => Self::Dpi,
+            InputField::Dpi
+            | InputField::DpiStages
+            | InputField::DpiShift
+            | InputField::DpiStart
+            | InputField::PointerSpeed => Self::Dpi,
             InputField::PollingRate => Self::PollingRate,
             InputField::SleepAfter | InputField::Sleep(_) => Self::Sleep,
-            InputField::Wheel | InputField::WheelAcceleration | InputField::SmartReel => {
-                Self::Wheel
-            }
+            InputField::Wheel
+            | InputField::WheelAcceleration
+            | InputField::SmartReel
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed => Self::Wheel,
             InputField::Profile | InputField::OnboardProfiles => Self::Profiles,
             InputField::Light(_) | InputField::Brightness(_) => Self::Lights,
-            InputField::ArrowSwap | InputField::Layers | InputField::LayoutOptions => Self::Keys,
-            InputField::Debounce => Self::Other,
+            InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
+            | InputField::FnKeysFirst => Self::Keys,
+            InputField::Debounce | InputField::LiftOff => Self::Other,
         }
     }
 }

@@ -52,7 +52,7 @@ struct Effect {
 #[derive(Debug)]
 pub(super) struct Talk {
     model: &'static Model,
-    line: Line,
+    pub(super) line: Line,
     change: Option<InputSetting>,
     /// The profile the change may be stored in: there is a copy of it.
     copy: Option<Copied>,
@@ -264,13 +264,16 @@ impl Talk {
         })
     }
 
-    fn wants(&self, field: InputField) -> bool {
+    pub(super) fn wants(&self, field: InputField) -> bool {
         self.change.as_ref().is_none_or(|c| c.field() == field)
     }
 
     /// Whether two separate sources say how `field` is changed, but nobody was seen to do it on this device
     /// (`docs/input-id-audit.md`, "Logitech").
     fn not_tried(&self, field: InputField) -> bool {
+        if self.model.plug == Plug::Bluetooth {
+            return true;
+        }
         let lacks = |feature| matches!(self.line.has(feature), Ok(false));
         // The name of the mouse, while a profile of its own decides.
         let name = match self.line.decides() {
@@ -279,7 +282,13 @@ impl Talk {
         };
         let unseen = |part| name.as_ref().is_some_and(|name| !was_seen(name, part));
         match field {
-            InputField::OnboardProfiles | InputField::Brightness(_) => true,
+            InputField::OnboardProfiles
+            | InputField::Brightness(_)
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst => true,
             InputField::Dpi if name.is_none() && lacks(ADJUSTABLE_DPI) => true,
             InputField::PollingRate if name.is_none() && lacks(REPORT_RATE) => true,
             InputField::Profile => unseen(Part::Profile),
@@ -301,7 +310,7 @@ impl Talk {
     }
 
     /// The setting to write now: the one asked for, when `offer` takes it.
-    fn wanted_of(&self, offer: &Offer) -> Option<&InputSetting> {
+    pub(super) fn wanted_of(&self, offer: &Offer) -> Option<&InputSetting> {
         self.change.as_ref().filter(|c| offer.takes(c))
     }
 
@@ -561,7 +570,7 @@ impl Talk {
         }
         let by = match self.model.plug {
             Plug::Cable => 0,
-            Plug::Receiver => 1,
+            Plug::Receiver | Plug::Bluetooth => 1,
         };
         let value = self.line.call_in(round, EXTENDED_RATE, 2, vec![by, 0, 0])?;
         let value = value.and_then(|p| {
@@ -849,6 +858,7 @@ impl Talk {
         if self.wants(InputField::Wheel) {
             self.wheel(out)?;
         }
+        self.office(out)?;
         if self.wants(InputField::Brightness(LightZone::Keys)) {
             self.brightness(out)?;
         }
@@ -863,7 +873,7 @@ impl Talk {
     }
 }
 
-fn push(out: &mut Settings, offer: Offer, value: Result<InputSetting, ReadError>) {
+pub(super) fn push(out: &mut Settings, offer: Offer, value: Result<InputSetting, ReadError>) {
     out.values.push((offer.field, value));
     out.offers.push(offer);
 }
@@ -926,6 +936,11 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::Brightness(..) => true,
         InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
