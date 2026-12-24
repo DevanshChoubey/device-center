@@ -13,7 +13,6 @@ use crate::core::AppCore;
 use crate::desktop::{AlertsRow, LoginRow, TrayRow};
 use crate::paint::svg::Svgs;
 use crate::prefs::Appearance;
-use crate::screens::columns;
 use crate::theme::text::HOME_TITLE;
 use crate::theme::tokens::Palette;
 use crate::view::time::Now;
@@ -104,37 +103,6 @@ const HEAD_PAD_SIDE: f32 = 4.0;
 /// Draws the screen into the page's column (see [`super`]). It shows no state of a device; it
 /// reads the theme choice from `core` and returns it again when another one is clicked.
 pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    columns::begin(ui, columns::Sheet::Groups(3));
-    heading(&mut columns::top(ui), pal);
-    let mut intent = general(ui, core, svgs, pal);
-    if let Some(keys) = super::settings_keys::show(ui, &core.keys_view(), svgs, pal) {
-        intent = Some(keys);
-    }
-    if let Some(update) = updates(ui, core, svgs, pal) {
-        intent = Some(update);
-    }
-    let ui = &mut *columns::at(ui, PRIVACY);
-    group_title(ui, PRIVACY, pal);
-    let network = view::network(core.updates.status(), core.automatic_updates());
-    group(ui, pal, |ui| {
-        let [first] = PRIVACY_ROWS;
-        let spec = RowSpec {
-            icon: None,
-            title: first.title,
-            sub: first.sub,
-            value: Some(network),
-            chevron: false,
-            danger: false,
-        };
-        row(ui, svgs, &spec, pal);
-        // design/mock/check.js: in the place of the "Diagnostics log" row, which opened nothing.
-        intent = check_row(ui, CheckIntent::Choose, svgs, pal).or(intent.take());
-    });
-    intent
-}
-
-/// The page's heading.
-fn heading(ui: &mut Ui, pal: &Palette) {
     ui.add_space(HEAD_PAD_TOP);
     let available = ui.available_width();
     let head = galley(
@@ -157,6 +125,31 @@ fn heading(ui: &mut Ui, pal: &Palette) {
         node.set_label(HEAD);
     });
     ui.painter().galley(rect.min, head, pal.text);
+
+    let mut intent = general(ui, core, svgs, pal);
+    if let Some(keys) = super::settings_keys::show(ui, &core.keys_view(), svgs, pal) {
+        intent = Some(keys);
+    }
+    if let Some(update) = updates(ui, core, svgs, pal) {
+        intent = Some(update);
+    }
+    group_title(ui, PRIVACY, pal);
+    let network = view::network(core.updates.status(), core.automatic_updates());
+    group(ui, pal, |ui| {
+        let [first] = PRIVACY_ROWS;
+        let spec = RowSpec {
+            icon: None,
+            title: first.title,
+            sub: first.sub,
+            value: Some(network),
+            chevron: false,
+            danger: false,
+        };
+        row(ui, svgs, &spec, pal);
+        // design/mock/check.js: in the place of the "Diagnostics log" row, which opened nothing.
+        intent = check_row(ui, CheckIntent::Choose, svgs, pal).or(intent.take());
+    });
+    intent
 }
 
 /// The "Updates" group (`fUpdates`): none when this run has no updater.
@@ -166,7 +159,6 @@ fn updates(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
     let section = view::section(status, &Now { at, tz });
     let automatic = core.automatic_updates();
     let mut intent = None;
-    let ui = &mut *columns::at(ui, view::GROUP);
     group_title(ui, view::GROUP, pal);
     group(ui, pal, |ui| match &section {
         Section::SoftwareCentre => {
@@ -211,7 +203,6 @@ fn general(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
     let now = core.appearance();
     let mut picked = None;
     let mut intent = None;
-    let ui = &mut *columns::at(ui, GENERAL);
     group_title(ui, GENERAL, pal);
     group(ui, pal, |ui| {
         let spec = RowSpec {

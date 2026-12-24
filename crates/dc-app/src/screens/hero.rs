@@ -6,7 +6,6 @@ use egui::{
     WidgetType, pos2, vec2,
 };
 
-use super::columns::{HeroForm, hero_form};
 use crate::paint::gradient::Radial;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::theme::color::{Mix, mix};
@@ -40,14 +39,20 @@ const HERO_ART_SHADOW: (f32, f32, f32) = (18.0, 30.0, 0.28);
 const HERO_ART_DARK_CARD: Color32 = Color32::from_rgb(0x0c, 0x0e, 0x16);
 /// The light art's ink, mixed with the tone: `#10121a` (:218).
 const HERO_ART_LIGHT_INK: Color32 = Color32::from_rgb(0x10, 0x12, 0x1a);
-/// Across two columns (`.w-page > .hero`): how much narrower than half the hero the batteries are.
+/// From this width the batteries stand at the right (`.w-hero`), in half of the hero less this.
+const ACROSS_FROM: f32 = 1100.0;
 const ACROSS_SHIFT: f32 = 44.0;
-/// A column of its own (`.w-side .hero`): the padding, the art and the space under it.
-const TALL_PAD: (f32, f32, f32) = (34.0, 32.0, 32.0);
-const TALL_ART: f32 = 220.0;
-const TALL_ART_GAP: f32 = 24.0;
 /// The icon of the line in the batteries' place.
 const BATTERY_LINE_ICON: f32 = 16.0;
+
+/// The form of the hero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeroForm {
+    /// The drawing, and the words with the batteries under them beside it.
+    Row,
+    /// The same, with the batteries at the right.
+    Across,
+}
 
 /// What the hero shows.
 pub(super) struct Hero<'a> {
@@ -69,15 +74,22 @@ pub(super) struct Hero<'a> {
 /// The hero: the art, the name, the model, the freshness capsule and the batteries on a card
 /// tinted with the device's tone (:210-235).
 pub(super) fn hero_card(ui: &mut Ui, hero: &Hero<'_>, svgs: &mut Svgs, pal: &Palette) {
+    // Its two forms have a different number of parts. In a scope of its own the ids of what follows are the same
+    // in both, so a slider that is held or a field that has the focus outlives a change of the window's width.
+    ui.scope(|ui| card(ui, hero, svgs, pal));
+}
+
+fn card(ui: &mut Ui, hero: &Hero<'_>, svgs: &mut Svgs, pal: &Palette) {
     ui.add_space(HERO_MARGIN_TOP);
     let (off, tone) = (hero.off, hero.tone);
-    let form = hero_form(ui);
     let outer_min = ui.cursor().min;
     let width = ui.available_width();
-    let (pad_top, pad_x, pad_bottom) = match form {
-        HeroForm::Row | HeroForm::Across => HERO_PAD,
-        HeroForm::Tall => TALL_PAD,
+    let form = if width >= ACROSS_FROM {
+        HeroForm::Across
+    } else {
+        HeroForm::Row
     };
+    let (pad_top, pad_x, pad_bottom) = HERO_PAD;
     let inset = HERO_BORDER + pad_x;
     let content = Rect::from_min_size(
         outer_min + vec2(inset, HERO_BORDER + pad_top),
@@ -147,7 +159,6 @@ fn contents(
             (height, centre, HERO_ART_SIZE)
         }
         HeroForm::Across => {
-            // The batteries stand over the page's second column.
             let right = content.width() / 2.0 - ACROSS_SHIFT;
             let words = (content.width() - beside - HERO_COLUMN_GAP - right).max(0.0);
             let words_height = words_height(ui, hero, words, pal);
@@ -163,15 +174,6 @@ fn contents(
                 vec2(HERO_ART_SIZE / 2.0, height / 2.0),
                 HERO_ART_SIZE,
             )
-        }
-        HeroForm::Tall => {
-            let below = TALL_ART + TALL_ART_GAP;
-            let mut text = column(ui, content, (0.0, below), None);
-            hero_words(&mut text, hero, pal);
-            text.add_space(HERO_ROW_GAP);
-            hero_batteries(&mut text, hero, svgs, pal);
-            let centre = vec2(content.width() / 2.0, TALL_ART / 2.0);
-            (below + text.min_rect().height(), centre, TALL_ART)
         }
     }
 }

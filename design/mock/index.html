@@ -529,21 +529,16 @@ body[data-win="2560"] .window { width: 2560px; height: 1080px; }
 body[data-win="3440"] .window { width: 3440px; height: 1440px; }
 .content-inner.w-page { max-width: none; }
 .w-page .cards { grid-template-columns: repeat(var(--w-cards, 2), 1fr); }
-.w-sheet { display: flex; gap: 24px; align-items: flex-start; }
-.w-sheet > * { flex-shrink: 0; }
-/* The hero across two columns: the batteries stand at the right, over the second one. */
-.w-page > .hero { grid-template-columns: 170px 1fr calc(50% - 44px); grid-template-rows: 1fr auto 1fr; }
-.w-page > .hero .hero-art { grid-row: 1 / -1; }
-.w-page > .hero .hero-name { align-self: end; }
-.w-page > .hero .fresh { align-self: start; }
-.w-page > .hero > .batteries, .w-page > .hero > .in-battline { grid-column: 3; grid-row: 1 / -1; align-self: center; margin-top: 0; }
-/* The hero as the first column: it stays in view while the groups scroll. */
-.w-draw .in-key { height: max(34px, 5.1cqw); font-size: max(11px, 1.4cqw); }
-.w-draw .in-key.deep { height: max(38px, 5.7cqw); } .w-draw .in-key small { font-size: max(10px, 1.2cqw); }
-.w-side { position: sticky; top: 0; }
-.w-side .hero { grid-template-columns: 1fr; padding: 34px 32px 32px; }
-.w-side .hero-art { grid-row: auto; width: 220px; height: 220px; justify-self: center; margin-bottom: 14px; }
-.w-side + .w-col > .group-title:first-child, .w-side ~ .w-col > .group-title:first-child { margin-top: 4px; }
+/* The hero of a wide page: the batteries stand at the right. */
+.w-hero > .hero { grid-template-columns: 170px 1fr calc(50% - 44px); grid-template-rows: 1fr auto 1fr; }
+.w-hero > .hero .hero-art { grid-row: 1 / -1; }
+.w-hero > .hero .hero-name { align-self: end; }
+.w-hero > .hero .fresh { align-self: start; }
+.w-hero > .hero > .batteries, .w-hero > .hero > .in-battline { grid-column: 3; grid-row: 1 / -1; align-self: center; margin-top: 0; }
+/* The keyboard drawing grows with the page, up to a size, and stands in the middle. */
+.w-page .in-draw { max-width: 1180px; margin-inline: auto; }
+.w-page .in-key { height: max(34px, 5.1cqw); font-size: max(11px, 1.4cqw); }
+.w-page .in-key.deep { height: max(38px, 5.7cqw); } .w-page .in-key small { font-size: max(10px, 1.2cqw); }
 /* Below 900 pt the sidebar collapses to a 72 pt rail: Home, one battery ring per device (name and status in the
    tooltip and the accessible name), a thin rule between Connected and Not connected, Add (+) and Settings. */
 body[data-rail] .window { grid-template-columns: 82px 1fr; }
@@ -717,7 +712,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
   <select id="m-scene"></select>
   <h4>UX review P0 (proposed)</h4>
   <label>Window size (sidebar collapses below 900)</label>
-  <select id="m-win"><option value="1140">1140 × 780 (default)</option><option value="1600">1600 × 900 (two columns)</option><option value="2560">2560 × 1080 (hero and three columns)</option><option value="3440">3440 × 1440</option><option value="860">860 × 700 (rail)</option><option value="760">760 × 640 (rail)</option><option value="720">720 × 560 (minimum, rail)</option></select>
+  <select id="m-win"><option value="1140">1140 × 780 (default)</option><option value="1600">1600 × 900</option><option value="2560">2560 × 1080</option><option value="3440">3440 × 1440</option><option value="860">860 × 700 (rail)</option><option value="760">760 × 640 (rail)</option><option value="720">720 × 560 (minimum, rail)</option></select>
   <label>Window chrome (follows the OS)</label>
   <select id="m-chrome"><option value="right">Linux and Windows: buttons on the right</option><option value="mac">macOS: traffic lights on the left</option></select>
   <label>Devices</label>
@@ -777,7 +772,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="inputs.js"></script>
 <!-- Check my device: the row and its page (CHK below). -->
 <script src="check.js"></script>
-<!-- Wide windows: the groups of a page in columns. -->
+<!-- Wide windows: the page grows. -->
 <script src="wide.js"></script>
 <script>
 /* =================================================================================

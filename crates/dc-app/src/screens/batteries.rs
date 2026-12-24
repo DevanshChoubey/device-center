@@ -9,7 +9,6 @@ use super::home::{HEAD_PAD_TOP, HEAD_SUB_MARGIN_TOP, head_line};
 use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::Route;
-use crate::screens::columns;
 use crate::theme::size::{CHEV_SIZE, ROW_GAP};
 use crate::theme::text::{HOME_SUB, HOME_TITLE};
 use crate::theme::tokens::Palette;
@@ -31,27 +30,16 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         // As on Home (G8): the app's own devices could not be listed at all.
         banner(ui, BannerKind::Err, error, "", svgs, pal);
     }
-    let page = core.batteries_page();
-    if page.empty.is_none() {
-        // Always two, so that nothing moves sideways when a device comes or goes.
-        columns::begin(ui, columns::Sheet::Groups(2));
-        // Headphones that are not connected leave their column free for when they are.
-        let first = page.groups.first().map(|group| group.title);
-        if !core.devices().is_empty() && first == Some(crate::view::batteries::OTHERS) {
-            columns::skip_first(ui);
-        }
-    }
-    draw(ui, &page, svgs, pal)
+    draw(ui, &core.batteries_page(), svgs, pal)
 }
 
 /// Draws `page`; the tests give one of the mock's states.
 pub fn draw(ui: &mut Ui, page: &BatteriesPage, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    let mut above = columns::top(ui);
-    above.add_space(HEAD_PAD_TOP);
-    head_line(&mut above, "Batteries", HOME_TITLE, pal.text, true);
+    ui.add_space(HEAD_PAD_TOP);
+    head_line(ui, "Batteries", HOME_TITLE, pal.text, true);
     if !page.head.is_empty() {
-        above.add_space(HEAD_SUB_MARGIN_TOP);
-        head_line(&mut above, &page.head, HOME_SUB, pal.text_2a, false);
+        ui.add_space(HEAD_SUB_MARGIN_TOP);
+        head_line(ui, &page.head, HOME_SUB, pal.text_2a, false);
     }
     if let Some(note) = page.note {
         let kind = if note.warn {
@@ -59,9 +47,8 @@ pub fn draw(ui: &mut Ui, page: &BatteriesPage, svgs: &mut Svgs, pal: &Palette) -
         } else {
             BannerKind::Info
         };
-        banner(&mut above, kind, note.bold, note.rest, svgs, pal);
+        banner(ui, kind, note.bold, note.rest, svgs, pal);
     }
-    drop(above);
     if let Some(text) = page.empty {
         ui.add_space(EMPTY_MARGIN_TOP);
         return empty_state_action(ui, svgs, (Icon::Battery, NO_DEVICES, text), ADD, pal)
@@ -69,7 +56,6 @@ pub fn draw(ui: &mut Ui, page: &BatteriesPage, svgs: &mut Svgs, pal: &Palette) -
     }
     let mut intent = None;
     for section in &page.groups {
-        let ui = &mut *columns::at(ui, section.title);
         group_title(ui, section.title, pal);
         group(ui, pal, |ui| {
             intent = intent.take().or(rows(ui, section, svgs, pal));

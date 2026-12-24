@@ -16,9 +16,8 @@
 //! The screen's widgets hang from an id of their own per page (device and sub page), so nothing
 //! animates from another page's state.
 //!
-//! `ui` is the page's column: at most 700 points wide (`.content-inner`), centred, with the
-//! content padding already applied and `item_spacing` zero (the widget kit's block flow). In a wide
-//! window a page has more columns: it draws its groups in the parts that the module `columns` gives it. `core`
+//! `ui` is the page's column: 700 points wide (`.content-inner`) and wider in a wide window, centred, with the
+//! content padding already applied and `item_spacing` zero (the widget kit's block flow). `core`
 //! is read only: a screen reads `core.devices()` and draws only what the latest snapshot says. To
 //! change the page it returns an [`Intent`]; the shell applies it after drawing, as it does its
 //! own clicks.
@@ -86,7 +85,6 @@ mod bar;
 pub mod batteries;
 pub mod check;
 mod chrome;
-mod columns;
 pub mod confirm;
 pub mod connection;
 pub mod galaxy;

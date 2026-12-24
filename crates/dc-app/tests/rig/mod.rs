@@ -1210,6 +1210,12 @@ impl Rig {
         to + egui::vec2(1.0, 0.0)
     }
 
+    /// Moves the pointer to `at` with the button as it is.
+    pub fn move_held_to(&mut self, at: egui::Pos2) {
+        self.harness.hover_at(at);
+        self.settle_spinning();
+    }
+
     /// Lets go of the button at `at` (where [`Rig::drag_nth_slider_to_max`] left it).
     pub fn release_at(&mut self, at: egui::Pos2) {
         self.harness.drop_at(at);

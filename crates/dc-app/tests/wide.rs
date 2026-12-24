@@ -1,7 +1,8 @@
-//! A wide window: the groups of a page in columns, and the hero that stays in view.
+//! A wide window: the page stays one column, and the column grows.
 //!
-//! derived-doc: design/mock/NOTES.md, "Wide windows", and design/mock/wide.js: the widths, which group is in which
-//! column, what stays. The devices are those of the tests of each page; their values are made up.
+//! derived-doc: design/mock/NOTES.md, "Wide windows", and design/mock/wide.js: the widths. The owner, 2026-12-24:
+//! "I just wanted the middle screen to be wider not to put it side by side". The devices are those of the tests of
+//! each page; their values are made up.
 
 #![expect(
     clippy::unwrap_used,
@@ -22,8 +23,13 @@ const NARROW: (f32, f32) = (1140.0, 780.0);
 const TWO: (f32, f32) = (1600.0, 900.0);
 const THREE: (f32, f32) = (2560.0, 1080.0);
 const ULTRA: (f32, f32) = (3440.0, 1440.0);
-/// The widest column of groups.
-const COLUMN: f32 = 720.0;
+/// The page's column in each of them (the sidebar and the paddings take 328): 80% of the room, 700 to 1800.
+const WIDTHS: [((f32, f32), f32); 4] = [
+    (NARROW, 700.0),
+    (TWO, 1017.6),
+    (THREE, 1785.6),
+    (ULTRA, 1800.0),
+];
 
 fn size(rig: &mut Rig, (width, height): (f32, f32)) {
     rig.resize(width, height, 1.0);
@@ -52,7 +58,7 @@ fn sony(theme: ThemeMode) -> Rig {
     Rig::state(&format!("headphones.{}", suffix(theme)))
 }
 
-/// The pages that have columns, by name.
+/// The pages that grow, by name.
 fn pages() -> Vec<(&'static str, Rig)> {
     let dark = ThemeMode::Dark;
     let shown = |screen| {
@@ -100,75 +106,80 @@ fn text(rig: &Rig, text: &str) -> Rect {
     found.unwrap().1
 }
 
-fn columns_of(lefts: &[f32]) -> Vec<usize> {
-    let mut edges = lefts.to_vec();
-    edges.sort_by(f32::total_cmp);
-    edges.dedup_by(|a, b| (*a - *b).abs() < 1.0);
-    let of = |left: &f32| edges.iter().position(|e| (e - left).abs() < 1.0).unwrap();
-    lefts.iter().map(of).collect()
-}
-
 #[test]
-fn each_group_is_in_the_column_the_mock_gives_it() {
-    let groups = [
+fn the_page_is_one_column_that_grows_with_the_window() {
+    let below = |rig: &Rig, titles: &[&str], what: &str| {
+        let lefts = lefts(rig, titles);
+        assert!(
+            lefts.iter().all(|left| (left - lefts[0]).abs() < 1.0),
+            "{what}: {lefts:?}"
+        );
+        let tops: Vec<f32> = titles.iter().map(|title| text(rig, title).top()).collect();
+        assert!(tops.is_sorted(), "{what}: {tops:?}");
+    };
+    let mouse = [
         "DPI",
         "Buttons",
         "Wheel",
         "Lighting",
         "Connection and power",
     ];
-    let mut rig = input(mouse_with_keys(), None, ThemeMode::Dark);
-    for (window, want) in [
-        (NARROW, [0, 0, 0, 0, 0]),
-        (TWO, [0, 0, 0, 1, 1]),
-        (THREE, [0, 0, 0, 1, 2]),
-        (ULTRA, [0, 0, 0, 1, 2]),
-    ] {
+    for (window, _) in WIDTHS {
         // Tall enough for all of it: what is scrolled away is not painted.
-        size(&mut rig, (window.0, 2000.0));
-        assert_eq!(columns_of(&lefts(&rig, &groups)), want, "{window:?}");
+        let tall = (window.0, 2600.0);
+        let mut rig = input(mouse_with_keys(), None, ThemeMode::Dark);
+        size(&mut rig, tall);
+        below(&rig, &mouse, "mouse");
+        let mut rig = galaxy(ThemeMode::Dark);
+        size(&mut rig, tall);
+        below(&rig, &["Earbuds", "Listening mode", "More"], "galaxy");
+        let mut rig = sony(ThemeMode::Dark);
+        rig.show(Screen::Settings);
+        size(&mut rig, tall);
+        below(&rig, &["General", "Shortcuts", "Privacy"], "settings");
     }
-    let mut rig = galaxy(ThemeMode::Dark);
-    for (window, want) in [(TWO, [0, 0, 1, 1]), (THREE, [0, 0, 1, 2])] {
-        size(&mut rig, (window.0, 2000.0));
-        // The row of the last group stands 10 to the right of where a title would.
-        let mut lefts = lefts(
-            &rig,
-            &[
-                "Earbuds",
-                "Listening mode",
-                "More",
-                "Stops using it on this computer. It stays paired.",
-            ],
-        );
-        lefts[3] -= text(&rig, "Left earbud").left() - lefts[0];
-        assert_eq!(columns_of(&lefts), want, "{window:?}");
-    }
-    let mut rig = sony(ThemeMode::Dark);
-    rig.show(Screen::Settings);
-    size(&mut rig, ULTRA);
-    let lefts = lefts(&rig, &["General", "Shortcuts", "Privacy"]);
-    assert_eq!(columns_of(&lefts), [0, 1, 2]);
 }
 
 #[test]
-fn a_switch_stays_near_its_label() {
-    for window in [TWO, THREE, ULTRA] {
-        let mut rig = input(mouse_with_keys(), None, ThemeMode::Dark);
-        size(&mut rig, (window.0, 2000.0));
-        let label = text(&rig, "Smart reel");
-        // The row has the name too.
-        let named = rig.rects_containing("Smart reel");
-        let switch = named
-            .iter()
-            .copied()
-            .min_by(|a, b| a.width().total_cmp(&b.width()));
-        let switch = switch.unwrap();
-        assert!(switch.right() > label.right(), "{switch:?} {label:?}");
+fn every_page_has_the_width_of_the_mock_and_stands_in_the_middle() {
+    for (name, mut rig) in pages() {
+        if name == "home" {
+            continue;
+        }
+        for (window, width) in WIDTHS {
+            size(&mut rig, window);
+            let (column, drawn) = rig.screen_probe().unwrap();
+            assert!(
+                (column.width() - width).abs() < 0.6,
+                "{name} {window:?}: {column:?}"
+            );
+            assert!(drawn.width() <= width + 0.6, "{name} {window:?}: {drawn:?}");
+            let middle = f32::midpoint(272.0, window.0);
+            assert!(
+                (column.center().x - middle).abs() < 1.0,
+                "{name} {window:?}: {column:?}"
+            );
+        }
+    }
+}
+
+/// In a wide window the batteries of a device stand beside its name, in the same card.
+#[test]
+fn the_batteries_stand_at_the_right_of_a_wide_hero() {
+    let mut rig = galaxy(ThemeMode::Dark);
+    let model = "Samsung Galaxy Buds Pro";
+    for window in [NARROW, TWO] {
+        size(&mut rig, window);
+        assert!(text(&rig, "Left").top() > text(&rig, model).bottom());
+    }
+    for window in [THREE, ULTRA] {
+        size(&mut rig, window);
+        let (label, name) = (text(&rig, "Left"), text(&rig, model));
         assert!(
-            switch.right() - label.left() < COLUMN,
-            "{window:?}: {switch:?}"
+            label.left() > name.right(),
+            "{window:?}: {label:?} {name:?}"
         );
+        assert!(text(&rig, "Earbuds").top() > label.bottom(), "{window:?}");
     }
 }
 
@@ -226,29 +237,6 @@ fn the_tab_key_goes_through_the_page_as_in_one_column() {
             size(&mut rig, window);
             assert_eq!(stops(&mut rig), one, "{name} {window:?}");
         }
-    }
-}
-
-#[test]
-fn a_row_that_appears_moves_no_group_to_another_column() {
-    let groups = [
-        "DPI",
-        "Buttons",
-        "Wheel",
-        "Lighting",
-        "Connection and power",
-    ];
-    let at = |s: InputSnapshot, window: (f32, f32)| {
-        let mut rig = input(s, None, ThemeMode::Dark);
-        size(&mut rig, (window.0, 2000.0));
-        lefts(&rig, &groups)
-    };
-    for window in [TWO, THREE] {
-        let still = at(mouse_with_keys(), window);
-        // A change that waits and one that failed have a line of their own.
-        let next = || stages(&[400, 800, 1600, 3200], 3);
-        assert_eq!(at(pending(mouse_with_keys(), next()), window), still);
-        assert_eq!(at(failed(mouse_with_keys(), next()), window), still);
     }
 }
 
@@ -318,7 +306,11 @@ fn a_slider_that_is_held_is_not_let_go_by_another_width() {
             [],
             "{first:?} to {then:?}: nothing is sent while it is held"
         );
-        rig.release_at(at);
+        // The track is where it is now, and the held handle follows the pointer to its end.
+        let track = rig.sliders()[last].0;
+        rig.move_held_to(egui::pos2(track.right() + 40.0, track.center().y));
+        assert_eq!(fake.sets(), [], "{first:?} to {then:?}: still held");
+        rig.release_at(egui::pos2(track.right() + 40.0, track.center().y));
         assert_eq!(fake.sets().len(), 1, "{first:?} to {then:?}");
     }
 }
@@ -349,63 +341,24 @@ fn a_text_that_is_being_typed_outlives_another_width() {
     assert_eq!(fake.sets(), [want]);
 }
 
-/// The question about older copies stands above the drawing, and the groups under it stay where they are.
+/// The drawing of a keyboard grows to a size at which its keys are large, and no further.
 #[test]
-fn a_question_that_comes_first_is_above_the_columns() {
-    let mut rig = input(older_copies(), Some(InputSub::Keys), ThemeMode::Dark);
-    size(&mut rig, (THREE.0, 2000.0));
-    let asked = text(&rig, "Which ones are the original?");
-    let keys = text(&rig, "What each key does");
-    assert!((asked.left() - keys.left()).abs() < 1.0 && asked.bottom() < keys.top());
-    let button = rig.rects_containing("Use these: As they are now");
-    assert!(
-        button.iter().all(|b| b.right() - asked.left() < COLUMN),
-        "{button:?}"
-    );
-}
-
-#[test]
-fn the_hero_stays_in_view_while_the_groups_scroll() {
-    // The keyboard's name in the hero is the largest text with its name.
-    let name = |rig: &Rig| {
-        let boxes = rig.painted_text_boxes().into_iter();
-        let named = boxes.filter(|(t, _, _)| t == KEYBOARD).map(|(_, r, _)| r);
-        named.max_by(|a, b| a.height().total_cmp(&b.height()))
+fn the_drawing_of_a_keyboard_stays_in_the_middle_of_its_group() {
+    let mut rig = input(fun60(), Some(InputSub::Keys), ThemeMode::Dark);
+    let keys = |rig: &Rig| {
+        let of = |t: &str| text(rig, t);
+        (of("Esc"), of("Backspace"))
     };
-    // Two columns beside the hero, and more than the window holds.
-    let mut rig = input(keyboard(), None, ThemeMode::Dark);
-    size(&mut rig, (2060.0, 760.0));
-    let (hero, group) = (name(&rig).unwrap(), text(&rig, "Profile"));
-    assert!(hero.right() < group.left(), "{hero:?} {group:?}");
-    rig.scroll(100.0);
-    assert_eq!(name(&rig), Some(hero));
-    let moved = group.top() - text(&rig, "Profile").top();
-    assert!(moved > 20.0, "{moved}");
-    // To the end and no further: the hero makes the page no longer.
-    rig.scroll(5000.0);
-    assert_eq!(name(&rig), Some(hero));
-    let end = text(
-        &rig,
-        "Every setting shows what the keyboard last confirmed.",
-    );
-    rig.scroll(5000.0);
-    let again = text(
-        &rig,
-        "Every setting shows what the keyboard last confirmed.",
-    );
-    assert_eq!(end, again);
-    // The name is in the bar too, as on every device page that is scrolled.
-    assert!(rig.count(&format!("Page title: {KEYBOARD}")) == 1 || rig.has(KEYBOARD));
-    // In a low window it goes with the page, so all of it can be seen.
-    let mut rig = input(keyboard(), None, ThemeMode::Dark);
-    size(&mut rig, (2060.0, 600.0));
-    let before = name(&rig).unwrap();
-    rig.scroll(100.0);
-    let after = name(&rig).unwrap();
-    assert!(
-        (before.top() - after.top() - 100.0).abs() < 0.5,
-        "{after:?}"
-    );
+    size(&mut rig, NARROW);
+    let (first, last) = keys(&rig);
+    let narrow = last.right() - first.left();
+    size(&mut rig, ULTRA);
+    let (first, last) = keys(&rig);
+    let wide = last.right() - first.left();
+    assert!(wide > narrow * 1.4 && wide < 1180.0, "{narrow} {wide}");
+    let (column, _) = rig.screen_probe().unwrap();
+    assert!(first.left() > column.left() + 200.0, "{first:?} {column:?}");
+    assert!(last.right() < column.right() - 200.0, "{last:?} {column:?}");
 }
 
 #[test]
@@ -432,11 +385,7 @@ fn home_has_more_cards_in_a_row() {
 fn a_page_of_text_keeps_its_width() {
     let mut rig = sony(ThemeMode::Dark);
     let id = rig.device().id;
-    for page in [
-        Route::Sub(id, SubPage::About),
-        Route::Sub(id, SubPage::Battery),
-        Route::Check(None),
-    ] {
+    for page in [Route::Check(Some(id)), Route::Check(None)] {
         rig.go(page);
         for window in [TWO, ULTRA] {
             size(&mut rig, window);

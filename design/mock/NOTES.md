@@ -1395,31 +1395,21 @@ opened nothing.
 **Built (2026-12-23):** all of it (`checks.rs`, `screens/check.rs`; snapshots `check_*`; the reports: `dc-api/src/check`). `dcx check <device>`
 prints the same report.
 
-## Wide windows (approved 2026-12-23 by the coordinator, under the owner's delegation)
+## Wide windows (second version, 2026-12-24, as the owner asked)
 
-The owner, on an ultrawide screen: "why doesn't it automatically scale the middle view on my ultrawide?" Every page now uses a wide window by itself; there is
-no setting. `wide.js` lays a drawn page out again; "Window size" in the panel and `#win=1600`, `2560` (× 1080) and `3440` (× 1440) show it. Pictures:
-`review/wide-*.jpg`, some of them; the scenes draw every page in both themes. **Below 1144 pt of content (a window of 1472) nothing changes**; at 1140 × 780 the pages are pixel for pixel as before.
+The owner, on an ultrawide screen: "why doesn't it automatically scale the middle view on my ultrawide?" The first version (2026-12-23) put the groups
+side by side. The owner, after using it: "I just wanted the middle screen to be wider not to put it side by side". So a page is **one column in every
+width**, in the same order, and the column grows with the window by itself; there is no setting. "Window size" in the panel and `#win=1600`, `2560`
+(× 1080) and `3440` (× 1440) show it. Pictures: `review/wide-*.jpg`.
 
-| Content | A device's page | Pages without a hero | Home |
-|---|---|---|---|
-| under 1144 | one column of 700, as before | the same | two cards in a row, at most 760 |
-| from 1144 | hero across the top, two columns | two columns | cards of 380 to 440, up to six in a row |
-| from 1700 | hero as a column of its own (440 to 520), two columns | three columns (from 1728), if it has three groups | |
-| from 2192 | hero, three columns | | |
+| Page | Width |
+|---|---|
+| A device and its pages, Batteries, Settings | 80% of the content's room, at least 700 and at most 1800. A window of 1140 has 700, as before |
+| Home | under 1144 of room two cards in a row, at most 760, as before; from there cards of 380 to 440, up to six in a row |
+| Add a device, Check my device, first run, dialogs | as before: lines of text would be too long |
 
-- **A column** is 560 to 720 wide, 24 apart, so a switch stays near its label. What is left over stands at both sides.
-- **The hero as a column** has the drawing (220) over the name, the freshness and the batteries, with the banners under it. It stays in view while the groups scroll, in a
-  window at least 760 tall; in a lower one it scrolls along. Across the top it has its batteries at the right, over the second column.
-- **Which column a group is in** comes from its title (`PLACE` in `wide.js`), never from its height or its values. A group is in the column of the one before it or in the next,
-  so the order of reading and of the Tab key is that of one column: the first column from top to bottom, then the next.
-- **Keys, buttons and key depth:** the drawing takes the width (up to 1180) and its keys grow with it; the chosen key and its list stand beside it (520 to 640).
-- **Home:** "Needs attention" is as wide as two cards.
-- **Batteries** always has two columns: headphones and earbuds, then all else. Its groups come and go with the devices, and nothing moves
-  sideways then: while the only headphones are not connected, the first column stays free if there are other devices.
-- **Text and dialogs keep their width:** Add a device, Check my device, a page with one group (About), first run and every dialog.
+- **The hero:** from a width of 1100 the batteries stand at its right, beside the name.
+- **The drawing of a keyboard** grows with the page, its keys and their letters too, up to 1180; it stands in the middle of its group.
+- **Home:** "Needs attention" and the line for a newer version are as wide as two cards.
 
-**Built (2026-12-23):** one module for all pages, `screens/columns.rs`; the hero in `screens/hero.rs`; tests in `tests/wide.rs`, pictures `wide_*`. A page's part of a
-device that has no controls yet, or whose settings are not read, follows the same rule. A page about keys that is only a line of text keeps the width of one column.
-A title that is not in the table goes one column further than the group before it, if there is one; no group is left out. The question "Which ones are the original?"
-stands above the drawing, no wider than a column, and Home's line for a newer version is as wide as two cards.
+**Built:** the width in `screens/shell.rs` (`column_width`), Home's in `screens/home.rs`, the hero in `screens/hero.rs`; tests in `tests/wide.rs`, pictures `wide_*`.

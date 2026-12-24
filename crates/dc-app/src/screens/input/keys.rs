@@ -13,7 +13,6 @@ use egui::{
 use super::{Page, notice, plain, skeleton};
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs};
 use crate::screens::Intent;
-use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::{pick_specs, write_line};
 use crate::theme::color::{Mix, mix};
@@ -84,6 +83,9 @@ const BACK_ICON: f32 = 14.0;
 /// The space before a group without a title.
 const UNTITLED: f32 = 31.0;
 
+/// The widest drawing: in a wider group it stands in the middle.
+const BOARD_MAX: f32 = 1180.0;
+
 /// How much larger the keys of a drawing are that is wider than one column (`.w-draw .in-key`).
 fn board_scale(width: f32) -> f32 {
     if width > CONTENT_MAX {
@@ -140,9 +142,8 @@ impl Page<'_> {
         let pal = self.pal;
         let chosen = view.chosen.as_ref().map(|c| c.position);
         let mut asked = self.older(ui, view.older.as_ref(), svgs);
-        let mut part = columns::next(ui);
-        group_title(&mut part, view.title, pal);
-        group(&mut part, pal, |ui| {
+        group_title(ui, view.title, pal);
+        group(ui, pal, |ui| {
             if let Some((layers, shown)) = &view.layers {
                 self.layers(ui, layers, *shown);
             }
@@ -157,15 +158,12 @@ impl Page<'_> {
             self.remember(ui, picked);
             self.legend(ui, view.count.as_ref(), &view.hint);
         });
-        drop(part);
         if let Some(chosen) = &view.chosen {
-            let ui = &mut *columns::next(ui);
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
                 asked = self.chosen(ui, view, chosen, svgs).or(asked.take());
             });
         }
-        let ui = &mut *columns::stay(ui);
         let asked = self.back_all(ui, view.back_all.as_ref(), svgs).or(asked);
         footnote_of(ui, &view.footnote, pal);
         asked
@@ -229,7 +227,8 @@ impl Page<'_> {
             (BOARD_PAD, BOARD_GAP)
         };
         let deep = cells.iter().any(|c| c.below.is_some());
-        let scale = board_scale(width);
+        let drawn = width.min(BOARD_MAX);
+        let scale = board_scale(drawn);
         let height = if deep { DEEP_KEY_HEIGHT } else { KEY_HEIGHT } * scale;
         let rows = f32::from(board.rows);
         let inside = rows * height + (rows - 1.0).max(0.0) * gap;
@@ -240,8 +239,8 @@ impl Page<'_> {
         );
         not_a_row(ui);
         let frame = Rect::from_min_size(
-            area.min + vec2(DRAW_PAD, DRAW_PAD),
-            vec2(width - 2.0 * DRAW_PAD, whole),
+            area.min + vec2((width - drawn) / 2.0 + DRAW_PAD, DRAW_PAD),
+            vec2(drawn - 2.0 * DRAW_PAD, whole),
         );
         ui.painter().rect(
             frame,

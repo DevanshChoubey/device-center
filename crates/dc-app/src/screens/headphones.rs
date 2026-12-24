@@ -11,7 +11,7 @@ use egui::{Color32, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
 use super::check::{CheckIntent, check_row};
 use super::hero::{Hero, hero_card};
-use super::{Intent, bluetooth_error, columns, note_banner};
+use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::link_requests::LinkRequest;
 use crate::paint::spinner::spinner;
@@ -75,20 +75,17 @@ pub fn show(
     ui.push_id(("headphones", device.id), |ui| {
         let (at, tz) = core.now();
         let now = Now { at, tz };
-        columns::begin(ui, columns::Sheet::Device);
-        let mut above = columns::top(ui);
-        hero(&mut above, core, device, &now, svgs, pal);
+        hero(ui, core, device, &now, svgs, pal);
         // The Connecting page's own banner (design/mock/index.html:760, commit c447411), else
         // the link's.
         let note = connecting_banner(device)
             .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
-        let open = note.and_then(|n| note_banner(&mut above, core, device.id, &n, svgs, pal));
-        bluetooth_error(&mut above, core, svgs, pal);
+        let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
+        bluetooth_error(ui, core, svgs, pal);
         // An OPPO-family model whose settings the approved page draws: those settings, More and
         // Forget, in place of the notice (design/mock/index.html `pageOppo`, G105).
         if crate::view::oppo::has_page(device) {
-            let stop = super::oppo::find::banner(&mut above, core, device, svgs, pal);
-            drop(above);
+            let stop = super::oppo::find::banner(ui, core, device, svgs, pal);
             let write = super::oppo::show(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
@@ -96,25 +93,21 @@ pub fn show(
         }
         // A brand whose settings the page kit draws (`view::brands`).
         if crate::view::brands::has_page(device) {
-            drop(above);
             let write = super::kit::show(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             return open.or(write).or(go).or(forget);
         }
         if let Some(notice) = settings_notice(device) {
-            banner(&mut above, BannerKind::Info, notice, "", svgs, pal);
-            drop(above);
+            banner(ui, BannerKind::Info, notice, "", svgs, pal);
             let go = super::soundfix::more_group(ui, core, device, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
-            footnote(&mut columns::stay(ui), device, pal);
+            footnote(ui, device, pal);
             return open.or(go).or(forget);
         }
-        drop(above);
         let intent = listening(ui, core, device, &now, svgs, pal);
         let go = more(ui, core, device, &now, svgs, pal);
         let forget = forget(ui, core, device, svgs, pal);
-        let ui = &mut *columns::stay(ui);
         if connecting_first_read(device) {
             footnote_of(ui, CONNECTING_FOOTNOTE, pal);
         } else {
@@ -157,7 +150,6 @@ fn listening(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let ui = &mut *columns::at(ui, "Listening mode");
     // A line drawn in an earlier frame is not this frame's (test seam).
     #[cfg(feature = "test-seams")]
     crate::testing::clear_mode_status(ui.ctx());
@@ -269,7 +261,6 @@ fn more(
     } else {
         more_rows(device)
     };
-    let ui = &mut *columns::at(ui, "More");
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
@@ -361,7 +352,6 @@ fn forget(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let ui = &mut *columns::at(ui, FORGET_TITLE);
     ui.add_space(GROUP_TITLE_MARGIN_TOP);
     let pending = core.forget_pending(device.id);
     let note = if pending {

@@ -19,9 +19,8 @@ use crate::paint::gradient::Radial;
 use crate::paint::skeleton::paint_block;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::Route;
-use crate::screens::columns;
 use crate::theme::color::{Mix, mix};
-use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH};
+use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH, HOME_CONTENT_MAX};
 use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::device::{art_for, art_of};
@@ -44,7 +43,7 @@ const HEAD_PAD_X: f32 = 4.0;
 /// `.home-head p margin`, top (design/mock/index.html:280).
 pub(super) const HEAD_SUB_MARGIN_TOP: f32 = 4.0;
 /// `.cards gap` (design/mock/index.html:281).
-pub(super) const CARDS_GAP: f32 = 12.0;
+const CARDS_GAP: f32 = 12.0;
 /// `.card padding` (design/mock/index.html:283).
 const CARD_PAD: f32 = 18.0;
 /// `.card gap` (design/mock/index.html:283).
@@ -392,9 +391,32 @@ fn height_key(ui: &Ui, id: DeviceId) -> egui::Id {
     ui.id().with(("dc-card-main-height", id))
 }
 
+/// From this width a row has more than two cards, each this narrow and this wide, and at most this many.
+const CARDS_FROM: f32 = 1144.0;
+const CARD_WIDTH: (f32, f32) = (380.0, 440.0);
+const CARDS_MOST: u8 = 6;
+
+/// How many cards are in a row of `width`.
+fn cards_across(width: f32) -> u8 {
+    let fits = |n: &u8| f32::from(*n) * (CARD_WIDTH.0 + CARDS_GAP) - CARDS_GAP <= width;
+    (3..=CARDS_MOST)
+        .rev()
+        .find(|n| width >= CARDS_FROM && fits(n))
+        .unwrap_or(2)
+}
+
+/// The width of Home's column in `available`: that of its cards.
+pub(super) fn column_width(available: f32) -> f32 {
+    if available < CARDS_FROM {
+        return HOME_CONTENT_MAX;
+    }
+    let n = f32::from(cards_across(available));
+    available.min(n * CARD_WIDTH.1 + (n - 1.0) * CARDS_GAP)
+}
+
 /// The width of two cards in a row of `width`: all of it, unless the window is wide.
 fn two_cards(width: f32) -> f32 {
-    let across = columns::cards_across(width);
+    let across = cards_across(width);
     if across > 2 {
         2.0 * card_width(width, across) + CARDS_GAP
     } else {
@@ -419,7 +441,7 @@ fn cards(
     pal: &Palette,
 ) -> Option<Intent> {
     let width = ui.available_width();
-    let across = columns::cards_across(width);
+    let across = cards_across(width);
     let column = card_width(width, across);
     let mut intent = None;
     for (index, pair) in cards.chunks(usize::from(across)).enumerate() {
@@ -809,6 +831,20 @@ mod tests {
         row.click();
         h.run();
         assert_eq!(intent.take(), None);
+    }
+
+    // derived-doc: design/mock/NOTES.md, "Wide windows": cards of 380 to 440, up to six in a row.
+    #[test]
+    fn a_wide_home_has_as_many_cards_in_a_row_as_fit() {
+        assert_eq!(cards_across(760.0), 2);
+        assert_eq!(column_width(1143.0), 760.0);
+        for (available, cards) in [(1272.0, 3), (2232.0, 5), (3112.0, 6), (9000.0, 6)] {
+            let width = column_width(available);
+            assert!(width <= available);
+            assert_eq!(cards_across(width), cards, "{available}");
+            let card = card_width(width, cards);
+            assert!((380.0..=440.0).contains(&card), "{available}: {card}");
+        }
     }
 
     #[test]
