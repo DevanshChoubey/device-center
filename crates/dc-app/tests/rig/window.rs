@@ -6,6 +6,7 @@
 
 use dc_app::window::Chrome;
 use egui::{Key, Modifiers, Rect};
+use egui_kittest::kittest::Queryable;
 
 use super::Rig;
 
@@ -113,6 +114,19 @@ impl Rig {
             stops.push(label);
         }
         stops
+    }
+
+    /// Clicks the text field with this label.
+    pub fn click_field(&mut self, label: &str) {
+        let role = egui::accesskit::Role::TextInput;
+        self.harness.get_by_role_and_label(role, label).click();
+        self.harness.run_steps(3);
+    }
+
+    /// Types `text` into the field that has the keyboard focus.
+    pub fn type_text(&mut self, text: &str) {
+        self.harness.event(egui::Event::Text(text.to_owned()));
+        self.harness.run_steps(3);
     }
 
     /// The focus rings the last frame drew: 2 pt strokes of the accent with no fill, the shape

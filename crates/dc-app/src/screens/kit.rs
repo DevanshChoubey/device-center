@@ -9,9 +9,9 @@ use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
 use egui::{Color32, Ui};
 
-use super::Intent;
 use super::headphones::footnote_of;
 use super::sony_touch::{note_line, pick_specs, write_line};
+use super::{Intent, columns};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
@@ -114,11 +114,12 @@ impl Draw<'_> {
         let pal = self.pal;
         match page {
             Page::Notice(text) => {
-                banner(ui, BannerKind::Info, text, "", svgs, pal);
+                banner(&mut columns::top(ui), BannerKind::Info, text, "", svgs, pal);
                 None
             }
             Page::Loading { groups, note } => {
                 for (title, rows) in groups {
+                    let ui = &mut *columns::at(ui, title);
                     group_title(ui, title, pal);
                     group(ui, pal, |ui| {
                         for skeleton in rows {
@@ -126,12 +127,13 @@ impl Draw<'_> {
                         }
                     });
                 }
-                footnote_of(ui, note, pal);
+                footnote_of(&mut columns::stay(ui), note, pal);
                 None
             }
             Page::Groups { groups, footnote } => {
                 let mut write = None;
                 for g in groups {
+                    let ui = &mut *columns::at(ui, &g.title);
                     group_title(ui, &g.title, pal);
                     group(ui, pal, |ui| {
                         for r in &g.rows {
@@ -145,7 +147,7 @@ impl Draw<'_> {
                     }
                 }
                 if let Some(note) = footnote {
-                    footnote_of(ui, note, pal);
+                    footnote_of(&mut columns::stay(ui), note, pal);
                 }
                 write
             }

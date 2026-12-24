@@ -7,6 +7,10 @@ use egui::{Color32, Painter, Pos2, Rect, Shape};
 /// Grid cells per side of the mesh. The gradient is smooth, so a grid this fine shows no banding
 /// at the sizes the mock draws it (a 1000 px hero is 40 px per cell, fading over hundreds).
 const GRID: u32 = 32;
+/// The widest thing with a gradient on a page of one column (Home's, 760), and how much finer the grid is over a
+/// wider one.
+const ONE_COLUMN: f32 = 760.0;
+const FINER: u32 = 6;
 
 /// An elliptical CSS radial gradient: `radial-gradient(W% H% at X% Y%, stops...)`
 /// (CSS Images 3, "Radial Gradients").
@@ -99,6 +103,16 @@ impl Linear {
     }
 }
 
+/// How many cells the grid has along `length`. A length that no page of one column has gets more: a cell wider
+/// than a corner is round would cut the corner off.
+fn steps(length: f32) -> u32 {
+    if length > ONE_COLUMN {
+        GRID * FINER
+    } else {
+        GRID
+    }
+}
+
 /// A grid mesh over `rect` whose vertices on the corners are pulled onto the corner arcs, so the
 /// fill ends on the rounded outline without a stencil or a texture; `color_at` colours each.
 fn mesh_shape(rect: Rect, radius: f32, color_at: impl Fn(Pos2) -> Color32) -> Shape {
@@ -106,11 +120,12 @@ fn mesh_shape(rect: Rect, radius: f32, color_at: impl Fn(Pos2) -> Color32) -> Sh
         return Shape::Noop;
     }
     let mut mesh = Mesh::default();
-    let side = GRID + 1;
-    for j in 0..side {
-        for i in 0..side {
-            let fx = i as f32 / GRID as f32;
-            let fy = j as f32 / GRID as f32;
+    let (columns, rows) = (steps(rect.width()), steps(rect.height()));
+    let side = columns + 1;
+    for j in 0..=rows {
+        for i in 0..=columns {
+            let fx = i as f32 / columns as f32;
+            let fy = j as f32 / rows as f32;
             let raw = Pos2::new(
                 rect.min.x + fx * rect.width(),
                 rect.min.y + fy * rect.height(),
@@ -123,8 +138,8 @@ fn mesh_shape(rect: Rect, radius: f32, color_at: impl Fn(Pos2) -> Color32) -> Sh
             });
         }
     }
-    for j in 0..GRID {
-        for i in 0..GRID {
+    for j in 0..rows {
+        for i in 0..columns {
             let a = j * side + i;
             let b = a + 1;
             let c = a + side;
@@ -305,6 +320,29 @@ mod tests {
         };
         assert_eq!(g.color_at(r, Pos2::ZERO), Color32::WHITE);
         assert_eq!(g.color_at(r, Pos2::new(200.0, 50.0)), Color32::TRANSPARENT);
+    }
+
+    // The hero across two columns (design/mock/NOTES.md, "Wide windows"): its fill ends on the same rounded corner.
+    #[test]
+    fn a_wide_fill_reaches_its_round_corners() {
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(1464.0, 230.0));
+        let Shape::Mesh(mesh) = hero().shape(r, 29.0) else {
+            panic!("a mesh");
+        };
+        let covered = |p: Pos2| {
+            mesh.indices.chunks(3).any(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize].pos);
+                let side = |a: Pos2, b: Pos2| (b - a).rot90().dot(p - a);
+                let sides = [side(a, b), side(b, c), side(c, a)];
+                sides.iter().all(|s| *s >= -0.01) || sides.iter().all(|s| *s <= 0.01)
+            })
+        };
+        // Along the arc of the first corner, one point inside.
+        for degrees in (5..90_u8).step_by(5) {
+            let (sin, cos) = f32::from(degrees).to_radians().sin_cos();
+            let p = Pos2::new(29.0 - 28.0 * cos, 29.0 - 28.0 * sin);
+            assert!(covered(p), "{degrees}: {p:?}");
+        }
     }
 
     #[test]
