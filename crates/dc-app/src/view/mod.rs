@@ -19,6 +19,7 @@ pub mod kit;
 pub mod labels;
 pub mod loading;
 pub mod microphone;
+pub mod music;
 pub mod nav;
 pub mod notices;
 pub mod oppo;

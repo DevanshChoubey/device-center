@@ -656,6 +656,7 @@ body[data-motion="reduced"].has-sk { animation: none; }
 .btn[data-fx] { white-space: nowrap; flex-shrink: 0; }
 .card-main .btn[data-fx] { display: block; }
 .banner .f-acts { max-width: 180px; }
+.mus-line { display: block; margin-top: 8px; font-size: 12.5px; color: var(--orange-text); } .mus-line + .btn { margin-top: 10px; }
 .f-busy { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2a); white-space: nowrap; }
 .card-main .f-busy { margin-top: 10px; }
 .f-ico { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; background: var(--fill); color: var(--text-2a); cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
@@ -798,6 +799,8 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="check.js"></script>
 <!-- Wide windows: the page grows. -->
 <script src="wide.js"></script>
+<!-- Music quality: the banner, the switch, the card's and the tray's line (MUS below). -->
+<script src="music-quality.js"></script>
 <script>
 /* =================================================================================
    Fictional data. Readings carry freshness (rule A2); unknown is null, never 0 (A1).
@@ -1421,6 +1424,7 @@ function renderInner() {
   toast.innerHTML = fToast(); toast.classList.toggle("hidden", !toast.innerHTML);
   document.getElementById("trayWrap").classList.toggle("hidden", S.mock.tray === "no");
   document.getElementById("dialog").innerHTML = dialogHtml();
+  MUS.lay(page);
   skSync();
 }
 
@@ -2806,7 +2810,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes);
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes, MUS.scenes);
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);

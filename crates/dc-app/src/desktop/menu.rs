@@ -38,6 +38,8 @@ pub enum TrayAction {
     Connect(DeviceId),
     /// Mute or unmute the device's microphone.
     Mic(DeviceId),
+    /// "In call quality: …" of the device: asks for Keep music quality.
+    KeepMusic(DeviceId),
     /// "Other devices", the heading: does nothing.
     OtherDevices,
     /// Another wireless device's battery: opens its page, or the Batteries page when it has none.
@@ -125,6 +127,26 @@ pub fn items(
         out.extend(group);
     }
     out
+}
+
+/// Puts the line of `device` while it is in call quality (design/mock/music-quality.js) into its
+/// part of the menu, above Disconnect: greyed out when a click could do nothing.
+pub fn add_call(
+    items: &mut Vec<TrayItem>,
+    device: DeviceId,
+    call: &crate::view::music::Call,
+    actions: &mut Actions,
+) {
+    let end = actions.id(TrayAction::Disconnect(device));
+    let is_end = |i: &TrayItem| matches!(i, TrayItem::Action { action, .. } if *action == end);
+    if let Some(at) = items.iter().position(is_end) {
+        let line = TrayItem::Action {
+            label: call.tray.to_owned(),
+            action: actions.id(TrayAction::KeepMusic(device)),
+            enabled: call.fix.is_some(),
+        };
+        items.insert(at, line);
+    }
 }
 
 /// "Other devices", greyed out, a line per device and "All batteries" (design/mock/batteries.js
@@ -268,6 +290,8 @@ pub enum Click {
     Link(DeviceId, bool),
     /// Ask the sound system to mute (`true`) or unmute the device's microphone.
     Mute(DeviceId, bool),
+    /// Ask the sound system to keep music quality.
+    KeepMusic(DeviceId),
 }
 
 /// What `event` asks for, checked against the devices as they are now: a click on a line that no
@@ -299,6 +323,7 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
         (TrayAction::Mic(d), None) => (facts.mic)(d)
             .filter(|m| m.enabled)
             .map(|m| Click::Mute(d, !m.muted)),
+        (TrayAction::KeepMusic(d), None) => device(d).map(|_| Click::KeepMusic(d)),
         (TrayAction::Modes(d), Some(index)) => {
             let s = device(d)?;
             let state = listening(s)?;
@@ -320,6 +345,7 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
             | TrayAction::Disconnect(_)
             | TrayAction::Connect(_)
             | TrayAction::Mic(_)
+            | TrayAction::KeepMusic(_)
             | TrayAction::OtherDevices
             | TrayAction::Battery(_)
             | TrayAction::Batteries,

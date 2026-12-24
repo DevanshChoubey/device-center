@@ -300,6 +300,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Headset { .. }
         | Command::Input { .. }
         | Command::Soundfix { .. }
+        | Command::Music { .. }
         | Command::Record { .. }
         | Command::Update { .. }
         | Command::Waybar { .. }

@@ -38,6 +38,7 @@ mod follow;
 mod headset;
 mod input;
 mod input_keys;
+mod music;
 mod oppo;
 mod pair;
 mod render;
@@ -210,6 +211,9 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if let Command::Soundfix { command } = &cli.command {
         return soundfix::run(command, replayed(cli));
     }
+    if let Command::Music { command } = &cli.command {
+        return music(cli, *command);
+    }
     // A mouse or keyboard on USB needs no Bluetooth either, and is checked while that is out of order.
     if let Command::Check { device } = &cli.command
         && let Some(report) = input::check(cli, device)
@@ -246,6 +250,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Waybar { plain } => return widget::waybar(*plain),
         Command::Widget { after } => return widget::widget(after),
         Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
+        Command::Music { command } => music(cli, *command),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };
@@ -289,6 +294,7 @@ fn has_json(command: &Command) -> bool {
         | Command::Shortcut { .. }
         | Command::Headset { .. }
         | Command::Soundfix { .. }
+        | Command::Music { .. }
         | Command::Record { .. }
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,
@@ -386,6 +392,18 @@ fn shortcut(
         say(&line)?;
     }
     Ok(0)
+}
+
+/// `dcx music`, over this computer's sound system.
+fn music(cli: &Cli, command: music::MusicCommand) -> Result<u8, Failure> {
+    let mics = if replayed(cli) {
+        None
+    } else {
+        let key = dc_api::load_or_create_id_key(&app::data_dir()?)
+            .map_err(|e| Failure::new(1, e.to_string()))?;
+        dc_api::desktop::mic::for_one_command(dc_api::desktop::mic_ids(key))
+    };
+    music::run(command, mics)
 }
 
 /// Whether the devices are replayed, or (tests) this computer's sound system is kept out of reach.

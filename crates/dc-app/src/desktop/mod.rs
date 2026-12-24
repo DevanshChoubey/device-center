@@ -422,6 +422,11 @@ impl DesktopHub {
         self.mics.state(&self.desktop, device, now)
     }
 
+    /// The sound system's last reading, while it is current.
+    pub(crate) fn mic_reading(&self, now: Instant) -> Option<&dc_api::desktop::mic::MicReading> {
+        self.mics.current(now)?.as_ref().ok()
+    }
+
     /// Whether a microphone change waits for the sound system's answer.
     pub fn mic_write_pending(&self) -> bool {
         self.mics.write_pending()

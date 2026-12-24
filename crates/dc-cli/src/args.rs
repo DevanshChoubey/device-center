@@ -19,6 +19,7 @@ use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::headset::HeadsetCommand;
 use crate::input::InputCommand;
+use crate::music::MusicCommand;
 use crate::oppo::OppoChange;
 use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -149,6 +150,13 @@ pub(crate) enum Command {
     Input {
         #[command(subcommand)]
         command: InputCommand,
+    },
+    /// Bad sound while an app uses the headset's microphone: whether it is so now, and Keep music
+    /// quality.
+    Music {
+        /// What to do.
+        #[command(subcommand)]
+        command: MusicCommand,
     },
     /// Sound correction for the headphones from an AutoEq-style profile, done by this computer
     /// (Linux).

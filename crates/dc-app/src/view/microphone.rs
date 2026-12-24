@@ -195,8 +195,10 @@ pub fn mic_page(device: &DeviceSnapshot, state: MicState<'_>) -> MicPage {
     };
     let waiting = |c: Control| state.waiting.filter(|w| w.control == c);
     let failed = |c: Control| state.not_confirmed.filter(|n| n.control == c);
+    // Kept, and in call quality all the same (the headset was set to it): its microphone is on.
+    let off = kept && headset.is_none_or(|h| h.quality == Quality::Music);
     let (mute, mute_line) = match headset {
-        Some(h) if !kept => (
+        Some(h) if !off => (
             Row {
                 title: MUTE_TITLE,
                 sub: MUTE_SUB,
@@ -222,6 +224,11 @@ pub fn mic_page(device: &DeviceSnapshot, state: MicState<'_>) -> MicPage {
             sub: KEEP_NOT_ON_WINDOWS,
             ctl: Ctl::Dash,
         },
+        Keep::NoOtherMic => Row {
+            title: KEEP_TITLE,
+            sub: crate::view::music::MAC_NO_OTHER,
+            ctl: Ctl::Dash,
+        },
         Keep::On | Keep::Off => Row {
             title: KEEP_TITLE,
             sub: KEEP_SUB,
@@ -236,7 +243,7 @@ pub fn mic_page(device: &DeviceSnapshot, state: MicState<'_>) -> MicPage {
         mute,
         mute_line,
         keep,
-        keep_line: line(waiting(Control::Keep), failed(Control::Keep), keep_failed),
+        keep_line: keep_line(state, kept),
         no_other_mic: kept && !reading.other_mic,
     }))
 }
@@ -265,6 +272,18 @@ fn unavailable(error: &DesktopError) -> MicPage {
         | DesktopError::Blocked
         | DesktopError::Io(_) => dashes(NO_ANSWER),
     }
+}
+
+/// The line under the Keep music quality switch, which is at `kept`.
+pub(crate) fn keep_line(state: MicState<'_>, kept: bool) -> Option<Line> {
+    line(
+        state.waiting.filter(|w| w.control == Control::Keep),
+        // A change that asked for what is there already says nothing of the switch.
+        state
+            .not_confirmed
+            .filter(|n| n.control == Control::Keep && n.still == kept),
+        keep_failed,
+    )
 }
 
 /// The line under a group: waiting, or not confirmed (which says what the control still is).
@@ -308,6 +327,15 @@ pub fn has_page(device: &DeviceSnapshot) -> bool {
     crate::view::galaxy::is_galaxy(device) || crate::view::device::generic_pages(device)
 }
 
+/// Whether the headset microphone is off because music quality is kept.
+fn is_off(reading: &MicReading, device: &DeviceSnapshot) -> bool {
+    reading.keep == Keep::On
+        && reading
+            .headsets
+            .get(&device.id)
+            .is_none_or(|h| h.quality == Quality::Music)
+}
+
 /// The "More" row's line (mock `fRows`).
 pub fn row_sub(device: &DeviceSnapshot, state: MicState<'_>) -> &'static str {
     if !matches!(device.link, LinkState::Connected { .. }) {
@@ -324,7 +352,7 @@ pub fn row_sub(device: &DeviceSnapshot, state: MicState<'_>) -> &'static str {
             | DesktopError::Blocked
             | DesktopError::Io(_),
         )) => NO_ANSWER,
-        Some(Ok(r)) if r.keep == Keep::On => "Off \u{b7} keeps music quality",
+        Some(Ok(r)) if is_off(r, device) => "Off \u{b7} keeps music quality",
         Some(Ok(r)) => match r.headsets.get(&device.id) {
             None => NOT_LISTED,
             Some(h) if h.muted => "Muted",
@@ -376,7 +404,7 @@ pub fn tray_line(device: &DeviceSnapshot, state: MicState<'_>) -> Option<TrayMic
             | DesktopError::Blocked
             | DesktopError::Io(_),
         )) => unknown,
-        Some(Ok(r)) if r.keep == Keep::On => None,
+        Some(Ok(r)) if is_off(r, device) => None,
         Some(Ok(r)) => r.headsets.get(&device.id).map(|h| TrayMic {
             muted: h.muted,
             enabled: state.waiting.is_none(),
