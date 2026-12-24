@@ -243,9 +243,7 @@ fn only_what_is_known_not_to_be_stored_goes_by_program() {
 
 // ---- Putting one on ----
 
-fn confirmed() -> Result<WriteOutcome, ApiError> {
-    Ok(WriteOutcome::Confirmed)
-}
+const CONFIRMED: Result<WriteOutcome, ApiError> = Ok(WriteOutcome::Confirmed);
 
 #[test]
 fn what_is_so_already_is_not_sent() {
@@ -276,7 +274,7 @@ fn changes_go_one_at_a_time_and_a_failure_is_named() {
     assert_eq!(run.due(&places, FREE), [], "one at a time");
     run.answered(id, &Ok(WriteOutcome::NotConfirmed));
     assert_eq!(run.due(&places, FREE), [Do::Set(id, dsee)]);
-    run.answered(id, &confirmed());
+    run.answered(id, &CONFIRMED);
     assert_eq!(run.due(&places, FREE), [], "nothing is tried again");
     assert!(run.done() && !run.all_set());
     assert_eq!(run.line(), "1 of 2 set");
@@ -311,7 +309,7 @@ fn a_device_lost_in_the_middle_ends_its_rest() {
     let mut run = Run::new(&office, &here, By::Hand);
     let id = here[0].id;
     assert_eq!(run.due(&here, FREE).len(), 1);
-    run.answered(id, &confirmed());
+    run.answered(id, &CONFIRMED);
     assert_eq!(run.due(&[], FREE), []);
     assert!(run.done());
     assert_eq!(run.line(), "1 of 2 set");
@@ -326,7 +324,7 @@ fn a_change_by_the_person_wins() {
     let mut run = Run::new(&office, &here, By::Hand);
     assert_eq!(run.due(&here, FREE).len(), 1);
     run.changed_by_hand(id, &Item::Bluetooth(Setting::Dsee(true)));
-    run.answered(id, &confirmed());
+    run.answered(id, &CONFIRMED);
     assert_eq!(run.due(&here, FREE), []);
     assert_eq!(
         run.failures(),
@@ -354,7 +352,7 @@ fn a_mouse_is_read_first_and_again_after_its_profile_changed() {
     assert_eq!(run.due(&one, FREE), []);
     run.was_read(id, &Ok(()));
     assert_eq!(run.due(&one, FREE), [Do::Set(id, profile.clone())]);
-    run.answered(id, &confirmed());
+    run.answered(id, &CONFIRMED);
     assert_eq!(run.due(&one, FREE), [Do::Read(id)]);
     run.was_read(id, &Ok(()));
     // The other profile has another resolution, so it is not "already so".
@@ -410,7 +408,7 @@ fn a_switch_by_program_never_sends_what_may_be_stored() {
     );
     run.was_read(id, &Ok(()));
     assert_eq!(run.due(&all, FREE), [Do::Set(id, light)]);
-    run.answered(id, &confirmed());
+    run.answered(id, &CONFIRMED);
     assert_eq!(run.due(&all, FREE), []);
     assert!(run.done());
     // What is left out on purpose is not counted as failed, and is told.
@@ -739,7 +737,7 @@ proptest::proptest! {
     #[test]
     fn a_file_with_one_spoiled_place_is_survived(at in 0..2000_usize, byte in proptest::num::u8::ANY) {
         let mut text = library().to_text(Kind::ForOthers).into_bytes();
-        let at = at % text.len();
+        let at = at.checked_rem(text.len()).unwrap();
         text[at] = byte;
         if let Ok(taken) = parse(&text, Kind::ForOthers) {
             let again = taken.to_text(Kind::ForOthers);

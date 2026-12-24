@@ -80,6 +80,12 @@ impl<T> Ticket<T> {
         }
     }
 
+    /// A ticket for something a front end could not ask for at all.
+    #[must_use]
+    pub fn refused(why: ApiError) -> Self {
+        Self::ready(Err(why))
+    }
+
     /// A ticket that is answered already.
     pub(crate) fn ready(result: Result<T, ApiError>) -> Self {
         Self {

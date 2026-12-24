@@ -99,6 +99,7 @@ pub mod microphone;
 mod notices;
 pub mod oppo;
 mod rail;
+pub mod scenes;
 pub mod settings;
 pub mod settings_keys;
 pub mod shell;
@@ -190,6 +191,8 @@ pub enum Intent {
     Disconnect(DeviceId),
     /// "Check my device": a step of it.
     Check(check::CheckIntent),
+    /// Something on a page of the scenes, or their line on Home.
+    Scene(scenes::SceneIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).
     Keys(KeysIntent),
 }

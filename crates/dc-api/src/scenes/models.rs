@@ -97,8 +97,8 @@ pub(super) fn known(reach: Reach, model: &str) -> bool {
     }
 }
 
-fn within(all: &[i8], most: i8) -> bool {
-    all.iter().all(|g| (-most..=most).contains(g))
+fn within(all: &[i8], most: u8) -> bool {
+    all.iter().all(|g| g.unsigned_abs() <= most)
 }
 
 /// Whether the numbers in it are ones that some device takes.
@@ -121,9 +121,10 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Listening(v) => v.ambient_level <= 20,
         Setting::EqBands(b) => within(b, 10),
         Setting::TenBandEqBands(b) => within(b, 6),
-        Setting::Galaxy(GalaxySetting::AmbientLevel(l) | GalaxySetting::AncLevel(l)) => *l <= 10,
+        Setting::Galaxy(GalaxySetting::AmbientLevel(l) | GalaxySetting::AncLevel(l))
+        | Setting::Jbl(crate::jbl::JblSetting::NoiseCancellingLevel(l)) => *l <= 10,
         Setting::Nothing(NothingSetting::EnhancedBass(b)) => b.level.is_none_or(|l| l <= 5),
-        Setting::Soundcore(SoundcoreSetting::EqCustom(b)) => within(b, EQ_RANGE_DB),
+        Setting::Soundcore(SoundcoreSetting::EqCustom(b)) => within(b, EQ_RANGE_DB.unsigned_abs()),
         Setting::Soundcore(SoundcoreSetting::ManualLevel(l)) => (1..=10).contains(l),
         Setting::Bose(BoseSetting::NoiseCancelling { level, .. }) => level.is_none_or(|l| l <= 10),
         Setting::Bose(BoseSetting::AudioMode(index)) => *index <= bose_highest_mode(),
@@ -133,7 +134,6 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Sennheiser(SennheiserSetting::EqualizerBand { band, gain }) => {
             *band < 5 && within(&[*gain], 6)
         }
-        Setting::Jbl(crate::jbl::JblSetting::NoiseCancellingLevel(l)) => *l <= 10,
         // The others are named values; a type refuses a name it does not have.
         Setting::EqPreset(_)
         | Setting::SpeakToChat(_)

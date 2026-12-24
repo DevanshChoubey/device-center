@@ -173,11 +173,11 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::SpeakToChatConfig(v) => of("Speak-to-chat details", said(v)),
         Setting::TouchFunctions(v) => of("Touch controls", said(v)),
         Setting::NcCycle(v) => of("Noise control button", said(v)),
-        Setting::Galaxy(s) => galaxy(s),
+        Setting::Galaxy(s) => galaxy(*s),
         Setting::Pixel(s) => pixel(s),
-        Setting::Nothing(s) => nothing(s),
+        Setting::Nothing(s) => nothing(*s),
         Setting::Soundcore(s) => soundcore(s),
-        Setting::Bose(s) => bose(s),
+        Setting::Bose(s) => bose(*s),
         Setting::Gfps(GfpsSetting::NoiseControl(m)) => of(NOISE, said(m)),
         Setting::Oppo(s) => oppo(s),
         Setting::Cambridge(CambridgeSetting::Mono(on)) => of("Mono", on_off(*on)),
@@ -188,7 +188,7 @@ fn bluetooth(setting: &Setting) -> Words {
             XiaomiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(*on)),
             XiaomiSetting::Gesture { action, .. } => of(TOUCH, said(action)),
         },
-        Setting::Sennheiser(s) => sennheiser(s),
+        Setting::Sennheiser(s) => sennheiser(*s),
         Setting::Airpods(crate::airpods::AirpodsSetting::NoiseControl(m)) => of(NOISE, said(m)),
         Setting::Edifier(s) => match s {
             EdifierSetting::NoiseControl(m) => of(NOISE, said(m)),
@@ -228,15 +228,15 @@ fn bluetooth(setting: &Setting) -> Words {
 /// Of a setting that no scene holds.
 const TOUCH: &str = "Touch controls";
 
-fn galaxy(setting: &GalaxySetting) -> Words {
+fn galaxy(setting: GalaxySetting) -> Words {
     match setting {
-        GalaxySetting::NoiseControl(m) => of(NOISE, said(m)),
+        GalaxySetting::NoiseControl(m) => of(NOISE, said(&m)),
         GalaxySetting::AmbientLevel(l) => of(AMBIENT_LEVEL, l.to_string()),
         GalaxySetting::AncLevel(l) => of(LEVEL, l.to_string()),
-        GalaxySetting::DetectConversations(on) => of(CONVERSATIONS, on_off(*on)),
-        GalaxySetting::Eq(p) => of(EQUALIZER, said(p)),
-        GalaxySetting::LowLatency(on) => of(GAME, on_off(*on)),
-        GalaxySetting::ConversationTimeout(t) => of("Conversation time", said(t)),
+        GalaxySetting::DetectConversations(on) => of(CONVERSATIONS, on_off(on)),
+        GalaxySetting::Eq(p) => of(EQUALIZER, said(&p)),
+        GalaxySetting::LowLatency(on) => of(GAME, on_off(on)),
+        GalaxySetting::ConversationTimeout(t) => of("Conversation time", said(&t)),
         GalaxySetting::StereoBalance(b) => of("Balance", b.to_string()),
         GalaxySetting::NoiseCycle(_)
         | GalaxySetting::TouchLock(_)
@@ -276,10 +276,10 @@ fn pixel(setting: &PixelSetting) -> Words {
     }
 }
 
-fn nothing(setting: &NothingSetting) -> Words {
+fn nothing(setting: NothingSetting) -> Words {
     match setting {
-        NothingSetting::NoiseControl(m) => of(NOISE, said(m)),
-        NothingSetting::EqPreset(p) => of(EQUALIZER, said(p)),
+        NothingSetting::NoiseControl(m) => of(NOISE, said(&m)),
+        NothingSetting::EqPreset(p) => of(EQUALIZER, said(&p)),
         NothingSetting::CustomEq(c) => of(BANDS, show(&c.json())),
         NothingSetting::EnhancedBass(b) => {
             let value = match (b.enabled, b.level) {
@@ -288,8 +288,8 @@ fn nothing(setting: &NothingSetting) -> Words {
             };
             of("Enhanced bass", value)
         }
-        NothingSetting::LowLatency(on) => of(LOW_LATENCY, on_off(*on)),
-        NothingSetting::SpatialAudio(on) => of(SPATIAL, on_off(*on)),
+        NothingSetting::LowLatency(on) => of(LOW_LATENCY, on_off(on)),
+        NothingSetting::SpatialAudio(on) => of(SPATIAL, on_off(on)),
         NothingSetting::PersonalizedAnc(_)
         | NothingSetting::InEarDetection(_)
         | NothingSetting::Multipoint(_)
@@ -325,9 +325,9 @@ fn soundcore(setting: &SoundcoreSetting) -> Words {
     }
 }
 
-fn bose(setting: &BoseSetting) -> Words {
+fn bose(setting: BoseSetting) -> Words {
     match setting {
-        BoseSetting::Anr(m) => of("Noise cancelling", said(m)),
+        BoseSetting::Anr(m) => of("Noise cancelling", said(&m)),
         BoseSetting::NoiseCancelling { level, enabled } => {
             let value = match (enabled, level) {
                 (Some(false), _) => "Off".to_owned(),
@@ -338,10 +338,10 @@ fn bose(setting: &BoseSetting) -> Words {
             of(LEVEL, value)
         }
         BoseSetting::AudioMode(index) => of("Mode", {
-            format!("Number {}", u32::from(*index).saturating_add(1))
+            format!("Number {}", u32::from(index).saturating_add(1))
         }),
         BoseSetting::Eq(b) => of(EQUALIZER, gains(b.iter().map(|g| g.unwrap_or_default()))),
-        BoseSetting::Spatial(m) => of(SPATIAL, said(m)),
+        BoseSetting::Spatial(m) => of(SPATIAL, said(&m)),
         BoseSetting::Multipoint(_)
         | BoseSetting::Sidetone(_)
         | BoseSetting::AutoAnswer(_)
@@ -381,15 +381,15 @@ pub(super) fn sennheiser_band(band: u8) -> String {
     format!("Equalizer band {}", u32::from(band).saturating_add(1))
 }
 
-fn sennheiser(setting: &SennheiserSetting) -> Words {
+fn sennheiser(setting: SennheiserSetting) -> Words {
     match setting {
-        SennheiserSetting::NoiseCancelling(on) => of("Noise cancelling", on_off(*on)),
-        SennheiserSetting::Adaptive(on) => of("Adaptive noise cancelling", on_off(*on)),
-        SennheiserSetting::AntiWind(w) => of("Anti-wind", said(w)),
-        SennheiserSetting::Switch(Switch::Transparency, on) => of(TRANSPARENCY, on_off(*on)),
-        SennheiserSetting::Switch(Switch::BassBoost, on) => of("Bass boost", on_off(*on)),
+        SennheiserSetting::NoiseCancelling(on) => of("Noise cancelling", on_off(on)),
+        SennheiserSetting::Adaptive(on) => of("Adaptive noise cancelling", on_off(on)),
+        SennheiserSetting::AntiWind(w) => of("Anti-wind", said(&w)),
+        SennheiserSetting::Switch(Switch::Transparency, on) => of(TRANSPARENCY, on_off(on)),
+        SennheiserSetting::Switch(Switch::BassBoost, on) => of("Bass boost", on_off(on)),
         SennheiserSetting::TransparencyLevel(l) => of("Transparency level", l.to_string()),
-        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(*band), gains([*gain])),
+        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(band), gains([gain])),
         SennheiserSetting::Switch(
             Switch::PauseInTransparency
             | Switch::OnHead
@@ -421,7 +421,7 @@ fn dpi(d: Dpi) -> String {
     }
 }
 
-fn light(l: &Light) -> String {
+fn light(l: Light) -> String {
     let effect = match l.effect {
         LightEffect::Off => "Off",
         LightEffect::Static => "One colour",
@@ -475,7 +475,7 @@ fn input(setting: &InputSetting) -> Words {
         ),
         InputSetting::OnboardProfiles(on) => of("Onboard profiles", on_off(*on)),
         InputSetting::ArrowSwap(on) => of("Arrow keys and WASD swapped", on_off(*on)),
-        InputSetting::Light(z, l) => (format!("Light: {}", zone(*z)), light(l)),
+        InputSetting::Light(z, l) => (format!("Light: {}", zone(*z)), light(*l)),
         InputSetting::Brightness(z, p) => (format!("Brightness: {}", zone(*z)), format!("{p}%")),
         InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => other(),
     }

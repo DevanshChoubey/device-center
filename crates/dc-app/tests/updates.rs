@@ -179,10 +179,12 @@ fn the_time_of_the_last_check_and_what_went_wrong_are_said() {
 
 #[test]
 fn a_copy_updated_by_something_else_says_so_and_has_no_switch() {
-    let (rig, _remote) = settings(Status {
+    let (mut rig, _remote) = settings(Status {
         channel: Some(Channel::Managed),
         ..Status::default()
     });
+    // The Privacy group is under the edge of the usual window.
+    rig.resize(1140.0, 1100.0, 1.0);
     assert!(shown(&rig, "Updates come from your software centre"));
     assert_eq!(rig.count(SWITCH), 0);
     assert!(shown(&rig, "None · works fully offline"));
@@ -222,6 +224,7 @@ fn every_button_asks_the_updater() {
             ..status(phase)
         };
         let (mut rig, remote) = settings(now.clone());
+        rig.resize(1140.0, 1100.0, 1.0);
         let _ = remote.commands();
         rig.click(button);
         assert_eq!(remote.commands(), [command], "{button} in settings");

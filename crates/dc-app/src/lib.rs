@@ -24,6 +24,7 @@ pub mod render_health;
 mod restart;
 pub mod route;
 pub mod run_loop;
+pub mod scenes;
 pub mod screens;
 pub mod single;
 #[cfg(feature = "test-seams")]
@@ -661,7 +662,11 @@ pub fn run(args: &Args) -> eframe::Result {
     core.checks = checks::Checks::on_this_computer(waker.repaint());
     if !args.is_replay() {
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
-        core.input_devices = InputHub::start(id_key, dir, clock_of_inputs, waker.repaint());
+        let theirs = dir.clone();
+        core.input_devices = InputHub::start(id_key, theirs, clock_of_inputs, waker.repaint());
+        if let Some(dir) = dir {
+            core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
+        }
     }
     let in_tray = args.tray && stored.tray && !args.is_replay();
     let mode = CloseMode::for_this_system();

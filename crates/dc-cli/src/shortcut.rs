@@ -78,11 +78,13 @@ pub(crate) fn press(app: &App, action: Action, sound: &mut Sound) -> Result<Vec<
     app.still_there()?;
     let last = match action {
         Action::Connect => last_connected(app)?,
-        Action::NextMode | Action::Mute => None,
+        Action::NextMode | Action::Mute | Action::Scene1 | Action::Scene2 | Action::Scene3 => None,
     };
     let mics = match action {
         Action::Mute => sound.mics.as_mut().map(|m| m.read()),
-        Action::NextMode | Action::Connect => None,
+        Action::NextMode | Action::Connect | Action::Scene1 | Action::Scene2 | Action::Scene3 => {
+            None
+        }
     };
     let mic = |id: DeviceId| match &mics {
         Some(Ok(reading)) => reading.headsets.get(&id).map(|h| Mic {

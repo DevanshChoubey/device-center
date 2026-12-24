@@ -515,6 +515,11 @@ impl DesktopHub {
         }
     }
 
+    /// The scene shortcuts pressed since the last call, by number.
+    pub(crate) fn take_scene_keys(&mut self) -> Vec<u8> {
+        self.shortcuts.take_scenes()
+    }
+
     /// The keys to keep in the settings file, once, after a change took.
     pub fn take_keys_to_save(&mut self) -> Option<shortcuts::SavedKeys> {
         self.shortcuts.take_to_save()

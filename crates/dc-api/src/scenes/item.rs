@@ -223,22 +223,22 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_) => false,
-        Setting::Galaxy(s) => galaxy(s),
+        Setting::Galaxy(s) => galaxy(*s),
         Setting::Pixel(s) => pixel(s),
-        Setting::Nothing(s) => nothing(s),
+        Setting::Nothing(s) => nothing(*s),
         Setting::Soundcore(s) => soundcore(s),
-        Setting::Bose(s) => bose(s),
+        Setting::Bose(s) => bose(*s),
         Setting::Oppo(s) => oppo(s),
         // Its noise control is never reported, so it cannot be read into a scene.
         Setting::Cambridge(s) => matches!(s, CambridgeSetting::Mono(_)),
         Setting::Xiaomi(s) => !matches!(s, XiaomiSetting::Gesture { .. }),
-        Setting::Sennheiser(s) => sennheiser(s),
+        Setting::Sennheiser(s) => sennheiser(*s),
         Setting::Vivo(s) => !matches!(s, crate::vivo::VivoSetting::WearDetection(_)),
         Setting::Huawei(s) => !matches!(s, crate::huawei::HuaweiSetting::WearDetection(_)),
     }
 }
 
-fn galaxy(setting: &GalaxySetting) -> bool {
+fn galaxy(setting: GalaxySetting) -> bool {
     match setting {
         GalaxySetting::NoiseControl(_)
         | GalaxySetting::AmbientLevel(_)
@@ -275,7 +275,7 @@ fn pixel(setting: &PixelSetting) -> bool {
     }
 }
 
-fn nothing(setting: &NothingSetting) -> bool {
+fn nothing(setting: NothingSetting) -> bool {
     match setting {
         NothingSetting::NoiseControl(_)
         | NothingSetting::EqPreset(_)
@@ -316,7 +316,7 @@ fn soundcore(setting: &SoundcoreSetting) -> bool {
     }
 }
 
-fn bose(setting: &BoseSetting) -> bool {
+fn bose(setting: BoseSetting) -> bool {
     match setting {
         BoseSetting::Anr(_)
         | BoseSetting::NoiseCancelling { .. }
@@ -352,7 +352,7 @@ fn oppo(setting: &OppoSetting) -> bool {
     }
 }
 
-fn sennheiser(setting: &SennheiserSetting) -> bool {
+fn sennheiser(setting: SennheiserSetting) -> bool {
     match setting {
         SennheiserSetting::NoiseCancelling(_)
         | SennheiserSetting::Adaptive(_)

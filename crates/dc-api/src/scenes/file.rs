@@ -177,11 +177,10 @@ pub fn parse(bytes: &[u8], kind: Kind) -> Result<Library, FileError> {
     let mut library = Library {
         by_program: raw
             .by_program
-            .map(|b| ByProgram {
+            .map_or_else(ByProgram::default, |b| ByProgram {
                 on: b.on,
                 otherwise: b.otherwise,
-            })
-            .unwrap_or_default(),
+            }),
         ..Library::default()
     };
     for (group, sets) in [
@@ -232,7 +231,7 @@ fn checked(library: Library, kind: Kind) -> Result<Library, FileError> {
 
 fn scene_of(raw: RawScene) -> Result<Scene, FileError> {
     let part = |raw: RawPart| {
-        let items: Result<Vec<Item>, FileError> = raw.settings.into_iter().map(item_of).collect();
+        let items: Result<Vec<Item>, FileError> = raw.settings.iter().map(item_of).collect();
         Ok(Part {
             reach: raw.by,
             model: raw.model,
@@ -253,10 +252,10 @@ fn scene_of(raw: RawScene) -> Result<Scene, FileError> {
 }
 
 /// A setting that is written again exactly as it came: a field that was passed over would be missing.
-fn item_of(value: Value) -> Result<Item, FileError> {
+fn item_of(value: &Value) -> Result<Item, FileError> {
     let item: Item = serde_json::from_value(value.clone()).map_err(|_| FileError::UnknownField)?;
     let again = serde_json::to_value(&item).map_err(|_| FileError::UnknownField)?;
-    if again == value {
+    if again == *value {
         Ok(item)
     } else {
         Err(FileError::UnknownField)

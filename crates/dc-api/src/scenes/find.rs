@@ -505,7 +505,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                 let n = s.nothing.as_ref();
                 n.is_some_and(|n| n.change_refusal(f).is_none())
             };
-            nothing_feature(x).is_some_and(on)
+            nothing_feature(*x).is_some_and(on)
         }
         Setting::Soundcore(x) => SoundcoreOffer::of(s).is_some_and(|o| {
             o.read_only().is_none() && o.refusal(*x).is_none() && o.off_in_this_mode(*x).is_none()
@@ -513,35 +513,9 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
         Setting::Bose(x) => s
             .model
             .is_some_and(|m| crate::bose::bose_change_off(m, *x).is_none()),
-        Setting::Oppo(x) => {
-            let model = crate::oppo::model(s).or_else(|| crate::oppo::changed_by_name(s));
-            model.is_some_and(|m| match x {
-                OppoSetting::Switch(feature, _) => {
-                    crate::oppo::switch_refusal(s, m, *feature).is_none()
-                }
-                OppoSetting::NoiseControl(_)
-                | OppoSetting::EqPreset(_)
-                | OppoSetting::BassLevel(_)
-                | OppoSetting::Gesture(..)
-                | OppoSetting::CustomEq(_)
-                | OppoSetting::Find(_) => crate::oppo::changes(m, *x),
-            })
-        }
+        Setting::Oppo(x) => oppo_changes(s, x),
         Setting::Cambridge(_) => true,
-        Setting::Xiaomi(x) => crate::xiaomi::model_of(s).is_some_and(|m| {
-            let feature = match x {
-                XiaomiSetting::NoiseControl(_) => XiaomiFeature::NoiseControl,
-                XiaomiSetting::EqPreset(p) => {
-                    if !crate::xiaomi::presets(m).contains(p) {
-                        return false;
-                    }
-                    XiaomiFeature::EqPreset
-                }
-                XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
-                XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(*kind),
-            };
-            crate::xiaomi::read_only_reason(m, feature).is_none()
-        }),
+        Setting::Xiaomi(x) => xiaomi_changes(s, *x),
         Setting::Sennheiser(x) => crate::sennheiser::model_of(s)
             .is_some_and(|m| crate::sennheiser::refused(m, *x).is_none()),
         Setting::Airpods(crate::airpods::AirpodsSetting::NoiseControl(m)) => {
@@ -553,7 +527,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
             EdifierSetting::SoundMode(m) => e.sound_modes.contains(m),
             EdifierSetting::Equalizer(p) => e.eq_presets.contains(p),
         }),
-        Setting::Vivo(x) => vivo_changes(s, x),
+        Setting::Vivo(x) => vivo_changes(s, *x),
         Setting::Jbl(x) => {
             s.jbl.as_ref().is_some_and(|j| j.link_refused.is_none())
                 && match x {
@@ -579,11 +553,41 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
     }
 }
 
+fn oppo_changes(s: &DeviceSnapshot, setting: &OppoSetting) -> bool {
+    let model = crate::oppo::model(s).or_else(|| crate::oppo::changed_by_name(s));
+    model.is_some_and(|m| match setting {
+        OppoSetting::Switch(feature, _) => crate::oppo::switch_refusal(s, m, *feature).is_none(),
+        OppoSetting::NoiseControl(_)
+        | OppoSetting::EqPreset(_)
+        | OppoSetting::BassLevel(_)
+        | OppoSetting::Gesture(..)
+        | OppoSetting::CustomEq(_)
+        | OppoSetting::Find(_) => crate::oppo::changes(m, *setting),
+    })
+}
+
+fn xiaomi_changes(s: &DeviceSnapshot, setting: XiaomiSetting) -> bool {
+    crate::xiaomi::model_of(s).is_some_and(|m| {
+        let feature = match setting {
+            XiaomiSetting::NoiseControl(_) => XiaomiFeature::NoiseControl,
+            XiaomiSetting::EqPreset(p) => {
+                if !crate::xiaomi::presets(m).contains(&p) {
+                    return false;
+                }
+                XiaomiFeature::EqPreset
+            }
+            XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
+            XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(kind),
+        };
+        crate::xiaomi::read_only_reason(m, feature).is_none()
+    })
+}
+
 fn sony_reads_only(s: &DeviceSnapshot) -> bool {
     s.model.is_none_or(crate::sony::reads_only)
 }
 
-fn nothing_feature(setting: &NothingSetting) -> Option<NothingFeature> {
+fn nothing_feature(setting: NothingSetting) -> Option<NothingFeature> {
     match setting {
         NothingSetting::NoiseControl(_) => Some(NothingFeature::Noise),
         NothingSetting::EqPreset(_) => Some(NothingFeature::Eq),
@@ -599,7 +603,7 @@ fn nothing_feature(setting: &NothingSetting) -> Option<NothingFeature> {
     }
 }
 
-fn vivo_changes(s: &DeviceSnapshot, setting: &VivoSetting) -> bool {
+fn vivo_changes(s: &DeviceSnapshot, setting: VivoSetting) -> bool {
     let Some(model) = crate::vivo::model_of(s) else {
         return false;
     };
@@ -611,7 +615,7 @@ fn vivo_changes(s: &DeviceSnapshot, setting: &VivoSetting) -> bool {
         VivoSetting::Transparency(_) => {
             mode.is_some_and(|m| crate::vivo::transparency_refused(*m).is_none())
         }
-        VivoSetting::Equalizer(p) => crate::vivo::presets(model).contains(p),
+        VivoSetting::Equalizer(p) => crate::vivo::presets(model).contains(&p),
         VivoSetting::NoiseControl(_) | VivoSetting::GameMode(_) | VivoSetting::WearDetection(_) => {
             true
         }

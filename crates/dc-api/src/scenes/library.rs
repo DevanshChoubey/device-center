@@ -23,7 +23,7 @@ pub(super) const MAX_PROGRAM: usize = 120;
 pub const SHORTCUTS: u8 = 3;
 
 /// Where a set is kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
     /// Settings, put on by hand, by a shortcut or by the program in front.
     Scenes,

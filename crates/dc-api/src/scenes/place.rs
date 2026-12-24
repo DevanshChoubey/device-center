@@ -51,8 +51,13 @@ fn of_bluetooth(s: &DeviceSnapshot) -> Place {
     let away = match (s.link, s.silence) {
         (LinkState::Connected { .. }, Silence::Answering) => None,
         (LinkState::Connected { .. }, Silence::Silent { .. }) => Some("does not answer"),
-        (LinkState::Connecting | LinkState::Reconnecting { .. }, _) => Some("is still connecting"),
-        (LinkState::Lost { .. } | LinkState::NotConnected { .. }, _) => Some("is not connected"),
+        (LinkState::Connecting, _) => Some("is still connecting"),
+        (
+            LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. },
+            _,
+        ) => Some("is not connected"),
     };
     Place {
         id: s.id,

@@ -1523,7 +1523,7 @@ file. A third one would mix them up, so ours are scenes: lamps and homes use the
 | The page: none yet, the list, putting one on, how it ended | `sc-empty`, `sc-list`, `sc-run`, `sc-done`, `sc-part`, `sc-away` |
 | One scene, deleting it, its shortcut; keys and equalizers | `sc-one`, `sc-one-part`, `sc-delete`, `sc-shortcut`, `sc-keys`, `sc-eq` |
 | A new scene, from what the devices say now | `sc-new`, `sc-new-reading`, `sc-new-taken`, `sc-new-none` |
-| Export and import | `sc-exported`, `sc-notexported`, `sc-import`, `sc-import-bad`, `sc-imported` |
+| Export and import | `sc-exported`, `sc-notexported`, `sc-import-choose`, `sc-import-none`, `sc-import`, `sc-import-bad`, `sc-imported` |
 | By the program in front | `sc-program`, `sc-program-pick`, `sc-program-none`, `sc-program-gnome`, `sc-one-gnome` |
 | Tray menu and notification | `sc-tray`, `sc-toast`, `sc-toast-part` |
 
@@ -1537,12 +1537,13 @@ file. A third one would mix them up, so ours are scenes: lamps and homes use the
 - **A device that is away** is named, and its settings count as not set. They are not sent later.
 - **What a scene can hold** is a fixed list: noise control, equalizer, sound and game modes, DPI, polling rate, lights and the like. Never a ring tone, a
   volume limit, a hearing warning, a connection to another device, or anything that asks first.
+- **Which file:** Import lists the files of this kind in the Downloads folder, the same on every system; another one can be dropped on the page.
 - **Keys and equalizers** are kept beside the scenes, so that they can travel in the file. They are only put on by hand.
 - **The file** is text that can be read, with a version. It names models, never a device: no address, serial number, name of a device, person or computer. Import
   shows what is in it and what it would replace. It is taken whole or not at all, and nothing is sent to a device.
 - **By program:** off until the person turns it on. The name of the program in front is compared with the lists and forgotten. A program is added by bringing it
   to the front once. A change made by hand stays until another scene's program comes to the front.
-- **Memory:** a switch by program leaves out what a device stores, because its memory wears out. Those settings say "By hand only: the mouse stores this". Where
-  nobody knows whether it is stored, it counts as stored, and the line says "By hand only: it may be stored in the device".
+- **Memory:** a switch by program leaves out what a device stores, because its memory wears out. Those settings say "By hand only: the device may
+  store this". Where nobody knows whether it is stored, it counts as stored.
 - **GNOME on Wayland** has no way to know the program in front, and the page says so. We make no GNOME extension.
 - "‹ Home" is at the top left, and "‹ Scenes" beside it on every page under Scenes.

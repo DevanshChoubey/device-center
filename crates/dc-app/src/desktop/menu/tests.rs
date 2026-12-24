@@ -464,3 +464,41 @@ fn the_other_devices_come_after_our_own() {
     assert!(matches!(asks("Desk Mouse: 9%"), Some(Click::Battery(_))));
     assert_eq!(asks("Other devices"), None);
 }
+
+// derived-doc: design/mock/profiles.js `menu` (approved 2026-12-24 by the coordinator, under the owner's delegation).
+#[test]
+fn scenes_stand_over_the_lines_of_the_app_and_are_grey_while_one_is_put_on() {
+    let devices = [gym_buds()];
+    let mut actions = Actions::default();
+    let plain = items(&facts(&devices, NO, NONE), Vec::new(), &mut actions);
+    let mut none = plain.clone();
+    with_scenes(&mut none, Vec::new(), true, &mut actions);
+    assert_eq!(none, plain, "no scene, no heading");
+
+    let scenes = vec![(1, "Office".to_owned()), (2, "Game".to_owned())];
+    let mut free = plain.clone();
+    with_scenes(&mut free, scenes.clone(), true, &mut actions);
+    assert_eq!(
+        text(&free),
+        [
+            "Connect Gym Buds",
+            "-",
+            "(Scenes)",
+            "Office",
+            "Game",
+            "-",
+            "Open Device Center",
+            "Settings\u{2026}",
+            "Quit",
+        ]
+    );
+    let game = action_of(&free, "Game");
+    let now = facts(&devices, NO, NONE);
+    assert_eq!(
+        click(TrayEvent::Action(game), &actions, &now),
+        Some(Click::Scene(2))
+    );
+    let mut busy = plain;
+    with_scenes(&mut busy, scenes, false, &mut actions);
+    assert_eq!(text(&busy)[2..5], ["(Scenes)", "(Office)", "(Game)"]);
+}

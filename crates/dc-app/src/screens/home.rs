@@ -99,12 +99,13 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         .updates
         .status()
         .and_then(crate::view::updates::home_line);
+    let scenes = (!core.scenes.library().scenes.is_empty()).then_some(core);
     draw(
         ui,
         &view,
         core.devices(),
         counted,
-        (&settings, update),
+        (&settings, update, scenes),
         svgs,
         pal,
     )
@@ -124,7 +125,7 @@ fn draw(
     view: &HomeView,
     devices: &[DeviceSnapshot],
     counted: bool,
-    (settings, update): (&SettingsButton, Option<UpdateLine>),
+    (settings, update, scenes): (&SettingsButton, Option<UpdateLine>, Option<&AppCore>),
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -137,6 +138,13 @@ fn draw(
     let first_run = counted && view.is_first_run();
     head(ui, &view.head, counted && !first_run, pal);
     let mut intent = update.and_then(|line| update_line(ui, line, svgs, pal));
+    if let Some(core) = scenes {
+        ui.add_space(UPDATE_LINE_TOP);
+        let width = two_cards(ui.available_width());
+        group_of(ui, width, pal, |ui| {
+            intent = super::scenes::home_row(ui, core, svgs, pal).or(intent.take());
+        });
+    }
     if first_run {
         return intent.or_else(|| first_run_state(ui, svgs, pal));
     }
@@ -736,7 +744,7 @@ mod tests {
                             &view,
                             &devices,
                             counted,
-                            (&panel, None),
+                            (&panel, None, None),
                             &mut svgs,
                             &pal,
                         ) {

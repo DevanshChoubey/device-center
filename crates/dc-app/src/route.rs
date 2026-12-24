@@ -65,6 +65,8 @@ pub enum Route {
     Settings,
     /// "Check my device": opened on this device's page, or in Settings (`None`), where the device is chosen.
     Check(Option<DeviceId>),
+    /// A page of the scenes.
+    Scenes(crate::scenes::ScenesPage),
     /// The Add a device page: scan and pair.
     AddDevice,
 }
