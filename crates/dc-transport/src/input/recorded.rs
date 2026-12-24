@@ -10,6 +10,7 @@
 //! - `unplug`: from here on it is gone.
 //! - `denied`: the system does not let this user open it.
 //! - `system`: a driver of the system reads its batteries.
+//! - `behind <slot> <serial> [<entry>]`: what the system says is in this slot, with its entry in the list of batteries.
 //!
 //! Bytes are hex; `00*80` is 80 times `00`. When the recording is over, sending or reading is an error.
 
@@ -19,7 +20,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use dc_protocol::input::{Frame, find, via};
 use thiserror::Error;
 
-use super::{HidError, InputBus, InputLink, Interface};
+use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
+use crate::hid::SystemEntry;
 
 /// A line of a recording that cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -45,6 +47,7 @@ struct Device {
     denied: bool,
     unplugged: bool,
     system: bool,
+    behind: Option<Vec<SystemDevice>>,
 }
 
 /// A recording. Clones share it, so a test can see what is left.
@@ -93,6 +96,7 @@ impl RecordedInput {
                     denied: false,
                     unplugged: false,
                     system: false,
+                    behind: None,
                 });
                 continue;
             }
@@ -107,6 +111,10 @@ impl RecordedInput {
                 "unplug" => device.steps.push_back(Step::Unplug),
                 "denied" => device.denied = true,
                 "system" => device.system = true,
+                "behind" => {
+                    let known = behind(rest).ok_or(error("not a slot and a serial number"))?;
+                    device.put_behind(known);
+                }
                 _ => return Err(error("not an item of a recording")),
             }
         }
@@ -139,6 +147,26 @@ impl RecordedInput {
         self.set_unplugged(index, false);
     }
 
+    /// The device at `index` has its batteries read by the system from now on.
+    pub fn system_reads(&self, index: usize) {
+        self.with(|d| {
+            if let Some(device) = d.get_mut(index) {
+                device.system = true;
+            }
+        });
+    }
+
+    /// The system says from now on what `item` does, as after `behind` in a recording. Whether it is one.
+    pub fn put_behind(&self, index: usize, item: &str) -> bool {
+        let known = behind(item);
+        self.with(|d| {
+            d.get_mut(index)
+                .zip(known)
+                .map(|(device, known)| device.put_behind(known))
+        })
+        .is_some()
+    }
+
     fn set_unplugged(&self, index: usize, unplugged: bool) {
         self.with(|d| {
             if let Some(device) = d.get_mut(index) {
@@ -146,6 +174,30 @@ impl RecordedInput {
             }
         });
     }
+}
+
+impl Device {
+    /// In the place of what was in that slot.
+    fn put_behind(&mut self, known: SystemDevice) {
+        let all = self.behind.get_or_insert_default();
+        all.retain(|d| d.slot != known.slot);
+        all.push(known);
+    }
+}
+
+fn behind(text: &str) -> Option<SystemDevice> {
+    let mut words = text.split_whitespace();
+    let slot = words.next()?.parse().ok()?;
+    let serial = words.next()?;
+    let entry = |name: &str| SystemEntry {
+        name: name.to_owned(),
+        serials: vec![serial.to_owned()],
+    };
+    Some(SystemDevice {
+        slot: Some(slot),
+        identity: serial.as_bytes().to_vec(),
+        batteries: words.map(entry).collect(),
+    })
 }
 
 fn hex(text: &str) -> Option<Vec<u8>> {
@@ -171,6 +223,13 @@ impl InputBus for RecordedInput {
 
     fn system_has_battery(&self, interface: &Interface) -> bool {
         self.with(|d| d.iter().any(|d| d.interface == *interface && d.system))
+    }
+
+    fn system_devices(&self, interface: &Interface) -> Option<Vec<SystemDevice>> {
+        self.with(|d| {
+            let device = d.iter().find(|d| d.interface == *interface)?;
+            device.behind.clone()
+        })
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {

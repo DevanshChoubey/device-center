@@ -26,7 +26,7 @@ use dc_api::input_devices::{
     InputDevices, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
     Limits, Offer,
 };
-use dc_api::peripherals::Peripheral;
+use dc_api::peripherals::{Kind, Peripheral, Source, SystemStatus, peripheral_id};
 use dc_api::testing::ReplayOptions;
 use dc_app::input_devices::{Answer, InputHub, InputService};
 use dc_app::route::{InputSub, Route};
@@ -402,4 +402,60 @@ fn the_page_checks_a_mouse_and_leaves_its_settings_alone() {
     assert!(home.right() < up.left());
     rig.click("Back to Razer Basilisk V3 Pro");
     assert!(matches!(rig.route(), Route::Device(_)));
+}
+
+/// A Lightspeed receiver that the kernel runs, with one mouse; synthetic reports in the layout of
+/// docs/input-id-audit.md, "Logitech". The name comes in two parts.
+fn lightspeed() -> String {
+    let mut all = "device 046d c547\nsystem\nbehind 1 aa-01 hidpp_battery_0\n\
+        out 10 01 00 1c 00 00 51\nin 11 01 00 1c 04 05 51 00*13\n\
+        out 10 01 00 0c 00 05 00\nin 11 01 00 0c 03 00*15\n\
+        out 10 01 03 0c 00 00 00\nin 11 01 03 0c 11 00*15\n\
+        out 10 01 03 1c 00 00 00\nin 11 01 03 1c 47 35 30 32 20 58 20 4c 49 47 48 54 53 50 45 45\n\
+        out 10 01 03 1c 10 00 00\nin 11 01 03 1c 44 00*15\n\
+        out 10 01 03 2c 00 00 00\nin 11 01 03 2c 03 00*15\n"
+        .to_owned();
+    for slot in 2..=6 {
+        let mark = 0x50 + slot;
+        let _ = write!(
+            all,
+            "out 10 {slot:02x} 00 1c 00 00 {mark:02x}\nin 10 {slot:02x} 8f 00 1c 08 00\n"
+        );
+    }
+    all
+}
+
+// A user's G502 X on Linux (0.1.22, 2026-12-24) was there twice: the kernel has its short name, and a keyboard for
+// its macros.
+#[test]
+fn a_mouse_the_system_calls_something_else_is_one_mouse_with_its_battery_everywhere() {
+    let (mut rig, _devices) = app(&lightspeed());
+    let mut entry = rig::batteries::other(
+        9,
+        "Logitech G502 X LS",
+        Kind::Keyboard,
+        rig::batteries::pct(74),
+    );
+    entry.id = peripheral_id(&[0; 32], Source::System, b"serial aa-01");
+    let system = rig::batteries::system(SystemStatus::Listed, vec![entry]);
+    rig.use_batteries(system);
+    rig.advance_ms(100);
+    // The headphones of the rig, and it.
+    assert!(rig.has("2 connected"), "{:?}", shown(&rig));
+    assert!(rig.has("Logitech G502 X LIGHTSPEED, 74%"));
+    let nowhere = |rig: &Rig| {
+        shown(rig)
+            .iter()
+            .all(|t| !t.contains("LS") && !t.contains("own list"))
+    };
+    assert!(nowhere(&rig), "{:?}", shown(&rig));
+    let page = rig.core().batteries_page();
+    let rows = page.groups.iter().flat_map(|g| &g.rows);
+    let rows: Vec<_> = rows.filter(|r| r.name.contains("G502")).collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Logitech G502 X LIGHTSPEED");
+    rig.go(Route::Device(rows[0].page.unwrap()));
+    assert!(shown(&rig).iter().any(|t| t == "74"));
+    assert!(shown(&rig).iter().any(|t| t == "Mouse \u{b7} USB receiver"));
+    assert!(nowhere(&rig), "{:?}", shown(&rig));
 }

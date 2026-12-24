@@ -98,7 +98,11 @@ fn supply(dir: &Path, now: Timestamp) -> Option<Supply> {
     Some(Supply {
         identity: Identity::new(&serial, dir.file_name()?.to_str()?),
         name: line(dir, "model_name").or_else(|| input.iter().find_map(|i| line(i, "name"))),
-        kind: kind(&input),
+        kind: if is_mouse_with_keys(dir) {
+            Kind::Mouse
+        } else {
+            kind(&input)
+        },
         battery: battery(dir, status.as_deref(), now),
     })
 }
@@ -162,6 +166,39 @@ fn inputs(dir: &Path) -> Vec<PathBuf> {
     let mut found = children(&dir.join("device/input"), "input");
     found.sort();
     found
+}
+
+/// Whether the battery at `dir` is of a mouse that the kernel also gives a keyboard, for its macros
+/// ([`dc_core::peripheral::is_mouse_with_keys`]).
+pub(super) fn is_mouse_with_keys(dir: &Path) -> bool {
+    let ids = |hid: &Path| {
+        let mut uevent = String::new();
+        let file = fs::File::open(hid.join("uevent")).ok()?;
+        file.take(MOST_BYTES).read_to_string(&mut uevent).ok()?;
+        let id = uevent.lines().find_map(|l| l.strip_prefix("HID_ID="))?;
+        let mut parts = id.trim().split(':').skip(1);
+        let mut number = || u16::try_from(u32::from_str_radix(parts.next()?, 16).ok()?).ok();
+        Some((number()?, number()?))
+    };
+    let of_receiver = || {
+        let hid = fs::canonicalize(dir.join("device")).ok()?;
+        let (_, product) = ids(&hid)?;
+        Some(dc_core::peripheral::is_mouse_with_keys(
+            ids(hid.parent()?)?,
+            product,
+        ))
+    };
+    // `REL_X` and `REL_Y` of the kernel's `input-event-codes.h` are the lowest two bits of the last word.
+    let moves = |bits: &str| {
+        let last = bits.split_whitespace().last();
+        last.and_then(|word| u64::from_str_radix(word, 16).ok())
+            .is_some_and(|word| word & 0b11 == 0b11)
+    };
+    let points = || {
+        let rel = |i: &PathBuf| line(i, "capabilities/rel");
+        inputs(dir).iter().filter_map(rel).any(|bits| moves(&bits))
+    };
+    of_receiver() == Some(true) && points()
 }
 
 fn children(dir: &Path, prefix: &str) -> Vec<PathBuf> {

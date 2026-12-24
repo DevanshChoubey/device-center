@@ -12,12 +12,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
-use dc_protocol::input::{Channel, Family, Frame, ReportKind, find, logitech, recognise};
+use dc_protocol::input::{Channel, Family, Frame, Plug, ReportKind, find, logitech, recognise};
 use rustix::fs::OFlags;
 
 use super::listed::{answer_with_number, has_the_report};
-use super::listing::{hid_name, uevent};
-use super::{HidError, InputBus, InputLink, Interface};
+use super::listing::{batteries, hid_name, slot_of, uevent, unique};
+use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
 /// The mice and keyboards of a Linux system.
@@ -97,6 +97,43 @@ fn kernel_reads_battery(hid: &Path, usb: &Path) -> bool {
         })
 }
 
+/// The HID devices on every interface of the USB device `usb`.
+fn hid_devices(usb: &Path) -> Vec<PathBuf> {
+    let below = |dir: PathBuf| names(&dir).into_iter().map(move |name| dir.join(name));
+    let interfaces = below(usb.to_owned()).filter(|dir| dir.join("bInterfaceNumber").exists());
+    let devices = interfaces.flat_map(below);
+    devices.filter(|d| d.join("uevent").exists()).collect()
+}
+
+/// The devices the driver made below the receiver `usb`. `None` when one has no slot, or two have the same.
+fn split_devices(usb: &Path) -> Option<Vec<SystemDevice>> {
+    let mut found: Vec<SystemDevice> = Vec::new();
+    for receiver in hid_devices(usb) {
+        if driver_of(&receiver).as_deref() != Some(SPLITS) {
+            continue;
+        }
+        for name in names(&receiver) {
+            let hid = receiver.join(name);
+            // Not one of the receiver's other directories.
+            let Some(uevent) = uevent(&hid) else { continue };
+            let Some((_, product)) = usb_ids(&uevent) else {
+                continue;
+            };
+            let slot = slot_of(&hid, &uevent)?;
+            if found.iter().any(|d| d.slot == Some(slot)) {
+                return None;
+            }
+            let serial = unique(&uevent).unwrap_or_default();
+            found.push(SystemDevice {
+                slot: Some(slot),
+                identity: format!("{product:04x} serial {serial}").into_bytes(),
+                batteries: batteries(&hid, None),
+            });
+        }
+    }
+    Some(found)
+}
+
 impl InputBus for HidrawInput {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
         let class = self.sys.join("class/hidraw");
@@ -122,6 +159,29 @@ impl InputBus for HidrawInput {
         let usb = hid.parent().and_then(Path::parent);
         interface.model.family == Family::Logitech
             && usb.is_some_and(|usb| kernel_reads_battery(&hid, usb))
+    }
+
+    fn system_devices(&self, interface: &Interface) -> Option<Vec<SystemDevice>> {
+        let class = self.sys.join("class/hidraw").join(&interface.node);
+        let hid = fs::canonicalize(class.join("device")).ok()?;
+        let usb = hid.parent()?.parent()?;
+        match interface.model.plug {
+            Plug::Cable => {
+                let all = hid_devices(usb);
+                let entries: Vec<_> = all.iter().flat_map(|hid| batteries(hid, None)).collect();
+                (!entries.is_empty()).then(|| {
+                    vec![SystemDevice {
+                        slot: None,
+                        identity: interface.identity.clone(),
+                        batteries: entries,
+                    }]
+                })
+            }
+            // Of another receiver the system does not say how many devices it carries.
+            Plug::Receiver => (driver_of(&hid).as_deref() == Some(SPLITS))
+                .then(|| split_devices(usb))
+                .flatten(),
+        }
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {

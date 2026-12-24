@@ -12,7 +12,7 @@ use crate::hid::{HidError, SystemEntry};
 mod sysfs;
 
 #[cfg(target_os = "linux")]
-pub(super) use sysfs::{hid_name, uevent};
+pub(super) use sysfs::{batteries, hid_name, slot_of, uevent, unique};
 
 /// How a device is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,6 +43,8 @@ pub struct Listed {
     pub identity: Vec<u8>,
     /// For [`Way::Receiver`], the identity of the receiver.
     pub receiver: Option<Vec<u8>>,
+    /// Its slot at that receiver, as in [`super::SystemDevice::slot`]; `None` when the system does not say it.
+    pub slot: Option<u8>,
     /// What it, or its receiver, is to the families of `dc_protocol::input`; `None` when none of them knows it.
     pub model: Option<&'static Model>,
     /// Its entries in the system's list of batteries.

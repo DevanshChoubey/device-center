@@ -100,6 +100,7 @@ pub enum InputList {
 struct Device {
     entry: ConnectedInput,
     receiver: Option<DeviceId>,
+    slot: Option<u8>,
     family: Option<Family>,
     batteries: Vec<SystemEntryIds>,
 }
@@ -109,6 +110,7 @@ impl Device {
         let batteries = listed.batteries.iter();
         Self {
             receiver: listed.receiver.map(|r| plugged_id(key, &r)),
+            slot: listed.slot,
             family: listed.model.map(|m| m.family),
             batteries: batteries.map(|e| system_entry_ids(key, e)).collect(),
             entry: ConnectedInput {
@@ -130,12 +132,17 @@ impl Device {
         }
         match self.receiver {
             None => input.plugged == self.entry.id,
-            // The receiver does not tell both lists which is which, so the name does.
             Some(receiver) => {
                 let theirs = &input.peripheral;
-                input.plugged == receiver
-                    && theirs.kind == self.entry.kind
-                    && one_name(theirs.name.as_deref(), self.entry.name.as_deref())
+                let same = || match self.slot {
+                    Some(slot) => input.slot == slot,
+                    // The system does not say which is which, so the name does.
+                    None => {
+                        theirs.kind == self.entry.kind
+                            && one_name(theirs.name.as_deref(), self.entry.name.as_deref())
+                    }
+                };
+                input.plugged == receiver && same()
             }
         }
     }

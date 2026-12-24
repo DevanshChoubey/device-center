@@ -5,6 +5,16 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## 0.1.23
 
+### Fixed
+
+- Linux: a Logitech mouse or keyboard on its Lightspeed receiver is listed once, with its battery, also when the system has another name for
+  it. A G502 X LIGHTSPEED was there twice: once with its settings, and once as "G502 X LS", a keyboard, with its battery. Of two devices on
+  one receiver, also two of one model, each has its own battery. Not checked on a real device yet.
+- Linux: a mouse with macro keys on such a receiver is shown as a mouse, also where the system takes it for a keyboard.
+- `dcx input` shows the battery of these devices too.
+
+## Unreleased
+
 ### Changed
 
 - The pages of OnePlus, OPPO, realme and DIZO earbuds have fewer groups. Custom presets (directly after the EQ preset) and the hearing

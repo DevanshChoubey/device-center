@@ -8,6 +8,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use dc_core::peripheral::is_mouse_with_keys;
 use dc_protocol::input::Kind;
 
 use super::{Listed, Way};
@@ -247,8 +248,23 @@ fn only_media(usb: &Path, functions: &BTreeMap<u8, Vec<Function>>) -> bool {
     media && !functions.values().flatten().any(boot)
 }
 
+/// The slot of the device `hid` at the receiver that it is below. The driver gives it the path of the receiver's own
+/// HID device, `:` and the slot (torvalds/linux 204d9a62, `drivers/hid/hid-logitech-dj.c`,
+/// `logi_dj_recv_add_djhid_device`); the slot is the number in the receiver's reports, from 1 to 7
+/// (`DJ_DEVICE_INDEX_MAX`).
+pub(in crate::input) fn slot_of(hid: &Path, own: &str) -> Option<u8> {
+    const SLOTS: std::ops::RangeInclusive<u8> = 1..=7;
+    fn path(uevent: &str) -> Option<&str> {
+        uevent.lines().find_map(|l| l.strip_prefix("HID_PHYS="))
+    }
+    let above = uevent(hid.parent()?)?;
+    let above = path(&above).filter(|p| !p.is_empty())?;
+    let slot = path(own)?.strip_prefix(above)?.strip_prefix(':')?;
+    slot.parse().ok().filter(|s| SLOTS.contains(s))
+}
+
 /// The entries of a HID device in the kernel's list of batteries.
-fn batteries(hid: &Path, unique: Option<&String>) -> Vec<SystemEntry> {
+pub(in crate::input) fn batteries(hid: &Path, unique: Option<&String>) -> Vec<SystemEntry> {
     let supplies = hid.join("power_supply");
     let mut found: Vec<SystemEntry> = names(&supplies)
         .into_iter()
@@ -274,7 +290,7 @@ fn batteries(hid: &Path, unique: Option<&String>) -> Vec<SystemEntry> {
 }
 
 /// The number the kernel has from the device: a serial number, or a Bluetooth address.
-fn unique(uevent: &str) -> Option<String> {
+pub(in crate::input) fn unique(uevent: &str) -> Option<String> {
     let line = uevent.lines().find_map(|l| l.strip_prefix("HID_UNIQ="))?;
     let number = line.trim();
     (!number.is_empty()).then(|| number.to_owned())
@@ -309,13 +325,20 @@ impl Group {
         })?;
         let number = unique(&first.uevent);
         let (vendor, product) = first.ids;
-        let receiver = match self.way {
+        let above = match self.way {
             Way::Usb | Way::Bluetooth => None,
-            Way::Receiver => {
-                let above = usb_ids(&uevent(device.parent()?)?)?;
-                Some(identity(above.0, above.1, on_usb?)?)
-            }
+            Way::Receiver => Some(usb_ids(&uevent(device.parent()?)?)?),
         };
+        let receiver = match above {
+            Some((vendor, product)) => Some(identity(vendor, product, on_usb?)?),
+            None => None,
+        };
+        let points = self.functions.values().flatten().any(|f| f.can.point);
+        let kind = match above {
+            Some(above) if points && is_mouse_with_keys(above, product) => Kind::Mouse,
+            Some(_) | None => kind,
+        };
+        let slot = above.and_then(|_| slot_of(&first.hid, &first.uevent));
         let identity = match self.way {
             Way::Usb => identity(vendor, product, device)?,
             Way::Receiver | Way::Bluetooth => {
@@ -350,6 +373,7 @@ impl Group {
             ids: first.ids,
             identity,
             receiver,
+            slot,
             model,
             batteries: self
                 .functions
