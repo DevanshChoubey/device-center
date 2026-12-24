@@ -897,6 +897,19 @@ arrives as input reports on the interface we would read (K `hid-logitech-dj.c`, 
 for `recvr_type_dj`, and `logi_dj_raw_event`; they reach `hidraw`, K `hid-core.c`). So its devices have **no
 settings on Linux**.
 
+**Can a Unifying receiver be opened without what is typed? No** (asked again 2026-12-24, K at the same commit).
+
+1. The driver puts the receiver into that mode with a report to the same interface as HID++ (`hid-logitech-dj.c` L1364-L1434). From then on what is typed at every keyboard behind it comes there as
+   reports 0x20 and 0x21 (`logi_dj_raw_event`, L1793 on).
+2. The driver passes them on and does not stop them: only a negative answer would (`hid-core.c`, `__hid_input_report`), so `hidraw` gets them as well (`hid_report_raw_event`).
+3. `hidraw` copies each report to everyone who has the node open (`hidraw.c`, `hidraw_report_event`, L667 on). There is no way to ask for some reports only, and a report leaves the queue only by
+   being read. A program that waits for an answer reads what is typed meanwhile. Dropping it afterwards is not "never read".
+
+So it stays closed, and the udev rule gives no access. **What would be possible for a mouse, and is not built:** the driver makes a HID device, with a node of its own, for each device behind the receiver, and sends
+HID++ through it with the right slot (`logi_dj_ll_raw_request`, L1456 on). The node of a mouse gets the reports of that mouse only (`logi_dj_recv_forward_dj`, L1216 on), and its report descriptor says
+whether it can type. But each of its movements and clicks would be read, and `docs/devices.md` promises that what is moved is not read either. That is for the owner to decide. OL
+passes these nodes over, because asking them ran into long waits (`transport.rs`, `is_receiver_child_node`).
+
 Where the system reads the battery we ask no battery, list only devices that said their name, and show one entry
 with the system's battery (`dc_api::input_devices::beside`). Where we read it, our entry is never merged with a system entry of the same name: it can be the same
 model over Bluetooth. A device the kernel handles but reads no battery from shows none.
