@@ -3,6 +3,16 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Fixed
+
+- OnePlus Nord Buds 4 and other confirmed earbuds of this family that never say which model they are, but carry a model's full name: the
+  settings they report can now be changed, with the same checks and confirmation as on any other earbuds. Before, every change was off. The page and `dcx status`
+  say that the earbuds are recognised by their name. If they say later that they are another model, a waiting change is not sent.
+- A noise control report that Device Center cannot read is now in "Check my device" and `dcx status` as the earbuds sent it, so that the
+  missing mode can be added.
+
 ## 0.1.22
 
 0.1.21 was never published; its changes are here.

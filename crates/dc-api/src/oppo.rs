@@ -89,13 +89,19 @@ pub struct OppoReadings {
     pub product_id: Option<u32>,
     /// The product id of the model the earbuds are only *taken for*, because their Bluetooth name is
     /// that model's full name and they have not said which model they are ([`recognised_by_name`]).
-    /// The readings are then read as that model's, and nothing is changed. `None` once they said it.
+    /// The readings are then read as that model's; [`changed_by_name`] says whether any is changed.
+    /// `None` once they said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_name: Option<u32>,
     /// The last link delivered no byte at all and was ended for it, and this one has delivered none
     /// yet: the earbuds are connected and not responding.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub silent_link: bool,
+    /// The bytes of the last noise control report, while it names no mode of the model: what a person has to
+    /// send us so that the mode can be added. The start of the report as the earbuds sent it, at most
+    /// [`MAX_UNREAD_NOISE`] bytes; no name or address is in such a report. Empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub noise_unread: Vec<u8>,
     /// What the capabilities read on this link say about the switches that wait for them (game mode,
     /// 3D audio and dual connection, where the model's row leaves it to the link). Empty until they are read, and
     /// again once the link ends: another link's say nothing. Read it with [`switch_refusal`].
@@ -107,6 +113,9 @@ pub struct OppoReadings {
     #[serde(default)]
     pub find: FindSound,
 }
+
+/// The most bytes of [`OppoReadings::noise_unread`]: a report of one mode has at most six.
+pub const MAX_UNREAD_NOISE: usize = 8;
 
 /// Whether the earbuds' capabilities, read on this link, let a switch be changed.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -451,8 +460,8 @@ pub fn model(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
 }
 
 /// The model earbuds are only taken for by their Bluetooth name, while they have not said which they
-/// are ([`OppoReadings::by_name`]). Its page is read only: every change is refused until the earbuds
-/// name their model, and then [`model`] has it and this is `None`.
+/// are ([`OppoReadings::by_name`]). Once they name their model [`model`] has it and this is `None`.
+/// Whether anything is changed meanwhile says [`changed_by_name`].
 #[must_use]
 pub fn recognised_by_name(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     let id = s.oppo.as_ref()?.by_name?;
@@ -460,6 +469,32 @@ pub fn recognised_by_name(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
         return None;
     }
     model_by_product_id(id)
+}
+
+/// [`recognised_by_name`], where a setting the earbuds reported on this link is changed as on earbuds that
+/// named the model: one an owner has confirmed, with a setting this app changes. Every other model
+/// is only read until the earbuds say which they are.
+#[must_use]
+pub fn changed_by_name(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
+    recognised_by_name(s).filter(|m| takes_changes_by_name(m))
+}
+
+/// The rule of [`changed_by_name`] for a model. The session asks it too, and then checks every change as
+/// it does on a model that named itself.
+pub(crate) fn takes_changes_by_name(model: &OppoModel) -> bool {
+    let switch = |f: &Feature| {
+        changes_switch(model, *f)
+            || write_off(model, &Request::SetFeatureSwitch(*f, true)) == Some(CAPS_NOT_READ)
+    };
+    let gesture = |g: Gesture| {
+        [Side::Left, Side::Right]
+            .into_iter()
+            .any(|side| changes_gesture(model, side, g))
+    };
+    !model.is_unconfirmed()
+        && (!reads_only(model)
+            || model.features.iter().any(switch)
+            || Gesture::ALL.into_iter().any(gesture))
 }
 
 /// The speaker a snapshot names, set once the product id has been read: recognised, and nothing of it
@@ -755,6 +790,7 @@ impl OppoReadings {
             product_id: model.map(|m| m.product_id),
             by_name: None,
             silent_link: false,
+            noise_unread: Vec::new(),
             link_switches: Vec::new(),
             find: FindSound::Quiet,
         }
@@ -784,6 +820,7 @@ impl OppoReadings {
             product_id: None,
             by_name: None,
             silent_link: false,
+            noise_unread: Vec::new(),
             link_switches: Vec::new(),
             find: FindSound::Quiet,
         }

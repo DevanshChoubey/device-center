@@ -671,6 +671,7 @@ mod tests {
             product_id: None,
             by_name: None,
             silent_link: false,
+            noise_unread: Vec::new(),
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
         });

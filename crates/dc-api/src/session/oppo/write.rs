@@ -38,11 +38,13 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::identity::refuse_change;
 use super::{Identity, Session, Stop};
 use crate::oppo::{
     CUSTOM_EQ_NOT_NAMED, CustomCurve, FindAction, GestureGap, OppoReadings, OppoSetting,
-    gesture_gap, gesture_request,
+    gesture_gap, gesture_request, offered,
 };
+use crate::session::SessionCommand;
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -72,6 +74,13 @@ const NOT_THERE: &str = "these earbuds do not have this setting";
 const REFUSED: &str = "the earbuds refused the change";
 /// Why find my earbuds did not ring: the earbuds answered with a status other than 0.
 const FIND_REFUSED: &str = "the earbuds refused to play the tone";
+/// Why nothing rings while only the name says which model the earbuds are: the sound has no reading,
+/// so nothing they reported shows that they have it.
+const FIND_NEEDS_THE_MODEL: &str =
+    "the earbuds have not said which model they are, so Device Center does not ring them";
+/// Why a gesture is not changed while only the name says which model the earbuds are, and they
+/// report an action that model does not have.
+const NOT_OF_THE_MODEL: &str = "the earbuds report an action their model is not known to have, so it is changed only once they say which model they are";
 /// Why the bass level is refused while dynamic bass is off.
 const BASS_NEEDS_DYNAMIC: &str = "the bass level can only be changed while dynamic bass is on";
 
@@ -127,6 +136,18 @@ fn usable<'a, T>(
             reason: "this model does not report this setting, so a change could not be confirmed",
         }),
         Reading::Error(_) => Err(ApiError::StateUnknown { feature }),
+    }
+}
+
+/// Whether what the earbuds report for `setting` is something `model` has. Every other reading that is a
+/// value is one already: the other tables refuse what they do not list.
+fn fits(model: &OppoModel, current: &OppoReadings, setting: OppoSetting) -> bool {
+    let OppoSetting::Gesture(side, gesture, _) = setting else {
+        return true;
+    };
+    match current.gestures.get(side, gesture) {
+        Reading::Value { value, .. } => offered(model, gesture).contains(value.shown()),
+        Reading::Unsupported { .. } | Reading::Error(_) => true,
     }
 }
 
@@ -520,6 +541,7 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
+        let asked_as = self.by_name;
         // Frames waiting on the link are handled first, so none of them is taken for a report
         // on this write.
         if let Err(stop) = self.drain() {
@@ -529,6 +551,15 @@ impl Session {
             }));
             return Err(stop);
         }
+        // One of them named another model than the change was asked for.
+        let command = if asked_as.is_some() && self.by_name.or(self.model) != asked_as {
+            refuse_change(SessionCommand::Set(setting, reply))
+        } else {
+            Some(SessionCommand::Set(setting, reply))
+        };
+        let Some(SessionCommand::Set(setting, reply)) = command else {
+            return Ok(());
+        };
         let setting = match self.own(setting) {
             Ok(setting) => setting,
             Err(error) => {
@@ -564,7 +595,13 @@ impl Session {
             && Instant::now() < due
         {
             let left = due.saturating_duration_since(Instant::now());
-            self.ask(back, left).await?;
+            self.send_held_stop().await?;
+            self.drain()?;
+            // Ended meanwhile: the earbuds are another model than this one.
+            if self.write.is_none() {
+                break;
+            }
+            self.exchange(back, left).await?;
             let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
             self.pump_until(again.min(due), |s| s.settled() || s.stop_held().is_some())
                 .await?;
@@ -573,6 +610,7 @@ impl Session {
         // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
         // read again where this link reads it (bit 29), after the write is answered.
         if let OppoSetting::Switch(Feature::DualConnection, _) = setting
+            && self.changed_as() == Some(model)
             && self.caps.as_ref().is_some_and(|c| c.has_bit(DUAL_HOSTS))
         {
             self.ask(Request::Hosts, REPLY_WAIT).await?;
@@ -639,7 +677,12 @@ impl Session {
                     None => NOT_IN_TABLE,
                 },
             },
-            Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
+            Identity::Known | Identity::Unknown => match self.changed_as() {
+                Some(_) => ApiError::NotSupported {
+                    reason: FIND_NEEDS_THE_MODEL,
+                },
+                None => ApiError::StateUnknown { feature: "model" },
+            },
         }
     }
 
@@ -689,9 +732,10 @@ impl Session {
 
     /// Checks the setting and, if it can be written, marks it pending, in one step.
     fn begin(&self, setting: OppoSetting) -> Result<(&'static OppoModel, Request), ApiError> {
-        let Some(model) = self.model else {
+        let Some(model) = self.changed_as() else {
             return Err(self.no_model());
         };
+        let by_name = self.model.is_none();
         let now = self.clock.now();
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",
@@ -701,6 +745,12 @@ impl Session {
                 return false;
             };
             let table = self.table.as_deref();
+            if by_name && !fits(model, o, setting) {
+                result = Err(ApiError::NotSupported {
+                    reason: NOT_OF_THE_MODEL,
+                });
+                return false;
+            }
             result =
                 request_for(setting, model, o, self.caps.as_ref(), table).and_then(|request| {
                     self.bass_range_fits(&request)?;
@@ -766,6 +816,11 @@ impl Session {
         };
         debug!(?outcome, "write finished");
         let _ = write.reply.send(outcome);
+    }
+
+    /// The write in flight ends as not confirmed, now.
+    pub(super) fn end_write_unconfirmed(&mut self) {
+        self.conclude(None);
     }
 
     /// The write in flight is not confirmed: the session ends.

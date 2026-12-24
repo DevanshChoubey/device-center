@@ -109,6 +109,7 @@ pub(super) fn trail() -> DeviceSnapshot {
         product_id: None,
         by_name: None,
         silent_link: false,
+        noise_unread: Vec::new(),
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
     });
@@ -194,6 +195,7 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         product_id: Some(model.product_id),
         by_name: None,
         silent_link: false,
+        noise_unread: Vec::new(),
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
     });
@@ -1362,7 +1364,7 @@ fn a_model_with_no_setting_row_says_only_what_is_true() {
 }
 
 /// Trail Buds that have not said which model they are, with a Nord Buds 4's name.
-fn named_only() -> DeviceSnapshot {
+pub(super) fn named_only() -> DeviceSnapshot {
     let mut s = trail();
     s.model = Some(dc_api::oppo::FAMILY_LABEL);
     s.brand = None;
@@ -1370,13 +1372,71 @@ fn named_only() -> DeviceSnapshot {
     s
 }
 
-// provenance: design/mock/index.html `pageOppoByName`, scenes `oppo-byname` and `oppo-byname-none`
-// (approved 2026-12-23 by the coordinator, under the owner's delegation, G156).
+// provenance: design/mock/index.html `BY_NAME` and `pageOppo`, scenes `oppo-byname` and
+// `oppo-byname-unread` (approved 2026-12-24 by the coordinator, under the owner's delegation, G156): the
+// page of the model, under the banner.
 #[test]
-fn earbuds_recognised_by_their_name_have_values_and_no_control() {
+fn earbuds_recognised_by_their_name_have_the_controls_of_what_they_reported() {
     let s = named_only();
     let drawn = page(&s, &Writes::default(), &now()).unwrap();
-    assert_eq!(by_name_banner(&s, &drawn), Some(BY_NAME_NOTE));
+    assert_eq!(
+        by_name_banner(&s, &drawn),
+        Some(
+            "These earbuds are recognised by their name. Only settings they have reported can be changed."
+        )
+    );
+    let named = page(&trail(), &Writes::default(), &now()).unwrap();
+    let (OppoPage::Groups(g), OppoPage::Groups(usual)) = (drawn, named) else {
+        panic!("no groups");
+    };
+    assert_eq!(g, usual, "the same rows, controls and footnote");
+    assert!(!find::offered(&s), "nothing rings by a name");
+
+    // Noise control as a value the model does not list, and one setting that never came.
+    let mut s = named_only();
+    let o = s.oppo.as_mut().unwrap();
+    o.noise_control = Reading::Error(ReadError::InvalidValue {
+        what: "noise control",
+        raw: 1,
+    });
+    o.spatial_audio = Reading::Error(ReadError::NoReply);
+    let Some(OppoPage::Groups(g)) = page(&s, &Writes::default(), &now()) else {
+        panic!("no groups");
+    };
+    let Some(Noise::Strip(strip)) = &g.noise else {
+        panic!("{:?}", g.noise);
+    };
+    assert!(strip.block.buttons.iter().all(|b| !b.enabled && !b.on));
+    assert_eq!(
+        strip.block.status,
+        ModeStatus::Note(
+            "Noise control: unrecognised value (0x01). No option is selected.".to_owned()
+        )
+    );
+    assert_eq!(
+        control(&g, "Spatial audio"),
+        &Control::Dash {
+            title: "Spatial audio",
+            line: "Trail Buds did not report this setting.".to_owned()
+        }
+    );
+    assert!(matches!(control(&g, EQ_ROW), Control::Eq(eq) if eq.enabled));
+}
+
+// provenance: design/mock/index.html `pageOppoByName`, scene `oppo-byname-ro` (approved 2026-12-23 by the
+// coordinator, under the owner's delegation, G156).
+#[test]
+fn a_model_no_owner_has_confirmed_has_values_and_no_control_by_its_name() {
+    let mut s = named_only();
+    // OnePlus Buds Ace 3 (docs/oppo-id-audit.md)
+    s.oppo.as_mut().unwrap().by_name = Some(0x06_6414);
+    let drawn = page(&s, &Writes::default(), &now()).unwrap();
+    assert_eq!(
+        by_name_banner(&s, &drawn),
+        Some(
+            "These earbuds are recognised by their name, so changes are off until they say which model they are."
+        )
+    );
     let OppoPage::Groups(g) = drawn else {
         panic!("no groups");
     };

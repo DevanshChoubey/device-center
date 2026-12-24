@@ -17,6 +17,8 @@ use super::*;
 use crate::Silence;
 use crate::oppo::{model, recognised_by_name};
 
+mod changes;
+
 /// `0204 01`: left and right 0x46 (70%), case 0, "not reported".
 const PUSHED_BATTERY: [u8; 17] = [
     0xaa, 0x0f, 0, 0, 0x04, 0x02, 0, 0x08, 0, 0x01, 0x03, 0x01, 0x46, 0x02, 0x46, 0x03, 0,
@@ -128,19 +130,17 @@ async fn becomes_normal(h: &Paced, at: u64) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_earbuds_of_the_trace_end_in_a_page_by_name_that_changes_nothing() {
-    let h = paced(Buds::trace(), NORD4, None);
+async fn the_earbuds_of_the_trace_end_in_a_page_by_name_that_changes_what_was_read() {
+    let mut buds = Buds::trace();
+    buds.after_write = Some((0x010C, vec![0x00, 1, 1, 0x00, 0x01]));
+    let h = paced(buds, NORD4, None);
     h.at(10_000).await;
     let s = h.snapshot();
     read_by_name(&s);
     assert!(!s.awaiting_first_read);
     assert_eq!(count(&h, 0x012F), 0, "no list said that they take a batch");
-    let before = h.requests().len();
-    assert_eq!(
-        set(&h).await,
-        Err(ApiError::StateUnknown { feature: "model" })
-    );
-    assert_eq!(h.requests().len(), before, "nothing was sent");
+    assert_eq!(set(&h).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(model(&h.snapshot()), None, "a change names no model");
     // their request for the time has its answer
     assert!(h.all_writes().iter().any(|w| w.command == 0x8500));
 }
@@ -398,6 +398,8 @@ async fn another_model_of_the_family_has_the_page_by_name_too() {
     buds.reads.retain(|(c, _)| *c != 0x010C);
     // `10 00`, a level of the Buds 4 (derived-upstream: OnePlusBuds4.js, c7d169b)
     buds.reads.push((0x010C, vec![0x00, 1, 1, 0x10, 0x00]));
+    // `00 01`, its Transparency (the same source)
+    buds.after_write = Some((0x010C, vec![0x00, 1, 1, 0x00, 0x01]));
     let h = paced(buds, "OnePlus Buds 4", None);
     h.at(60_000).await;
     let s = h.snapshot();
@@ -406,10 +408,7 @@ async fn another_model_of_the_family_has_the_page_by_name_too() {
     let o = s.oppo.as_ref().unwrap();
     assert!(o.noise_control.value().is_some(), "{:?}", o.noise_control);
     assert!(o.in_ear_detection.value().is_some());
-    assert_eq!(
-        set(&h).await,
-        Err(ApiError::StateUnknown { feature: "model" })
-    );
+    assert_eq!(set(&h).await, Ok(WriteOutcome::Confirmed));
 }
 
 // A link that delivers nothing is ended, whatever the earbuds are called, and the next one says that

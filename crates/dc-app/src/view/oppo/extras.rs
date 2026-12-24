@@ -121,7 +121,7 @@ fn hearing(ctx: &Ctx<'_>, o: &OppoReadings, now: &Now) -> Option<Extra> {
     let r = unconfirmed::kept(ctx.model.is_unconfirmed(), &o.hearing_profile)?;
     let row = if reading_in_flight(ctx.s, r, now) {
         ExtraRow::Reading(HEARING_ROW, super::SWITCH_SKELETON)
-    } else if let (true, Some(value)) = (ctx.by_name, r.value()) {
+    } else if let (true, Some(value)) = (ctx.by_name_only_read, r.value()) {
         ExtraRow::Control(Control::ReadOnly {
             title: HEARING_ROW,
             line: None,

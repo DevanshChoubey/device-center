@@ -42,9 +42,11 @@
 //!   asked for and the gestures say so; a handshake answer with no bitmap byte still reads it.
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
+//! - A noise report that names no mode of the model is kept as bytes too (`OppoReadings::noise_unread`),
+//!   for the person to send us.
 //! - Earbuds that do not name their model are asked a few times more, and a late answer to any of
 //!   those questions counts. Meanwhile, if their Bluetooth name is a model's full name, they are read as that
-//!   model and nothing is changed, see [`identity`].
+//!   model, and on a confirmed model what they reported is changed, see [`identity`].
 //! - A link on which nothing at all came is ended, so that it is opened again: after 8 s on the models
 //!   known for it, else, while no model is known, when no question of the init was answered.
 //! - On the shared service of the Bluetooth chip (`OPPO_SHARED_UUID`), which other makers' devices have
@@ -86,8 +88,8 @@ mod write;
 
 use self::paced::{Batch, Outstanding, paced_by_name, quirky_by_name};
 use self::values::{
-    Target, apply, apply_one_switch, fail, identify, keep_by_name, no_reply, noise_seen,
-    read_error, recognised_speaker, restart, stale, target_of_push, target_of_request,
+    Target, apply, apply_one_switch, fail, identify, keep_by_name, keep_unread_noise, no_reply,
+    noise_seen, read_error, recognised_speaker, restart, stale, target_of_push, target_of_request,
     unrecognised,
 };
 use self::write::PendingWrite;
@@ -230,8 +232,11 @@ struct Session {
     /// while no earlier link named one ([`model_by_full_name`]).
     named: Option<&'static OppoModel>,
     /// [`Self::named`], once the readings are read as that model's because the earbuds have not said
-    /// which they are ([`identity`]). It never lets a change out: those take [`Self::model`].
+    /// which they are ([`identity`]). Changes take [`Self::changed_as`].
     by_name: Option<&'static OppoModel>,
+    /// So many commands still in the channel were asked for as another model than the earbuds have
+    /// named since ([`identity`]).
+    outdated: usize,
     /// The earbuds answered a read while they were only known by name.
     worked_by_name: bool,
     /// A byte came on this link.
@@ -312,6 +317,7 @@ impl Session {
             refresh_due: false,
             named,
             by_name: None,
+            outdated: 0,
             worked_by_name: false,
             heard_any: false,
             product_asks: Vec::new(),
@@ -472,7 +478,11 @@ impl Session {
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
-                    Some(command) => self.command(command).await?,
+                    Some(command) => {
+                        if let Some(command) = self.still_meant(command) {
+                            self.command(command).await?;
+                        }
+                    }
                     None => return Err(Stop::Closed),
                 },
                 () = until(silence) => self.watchdog_due().await?,
@@ -538,6 +548,13 @@ impl Session {
     /// write waits, else held for up to [`HOLD_LIMIT`] until the session is idle (the held queue
     /// is bounded, rule D2); a refresh is remembered and runs when the session is idle.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        let command = match command {
+            Some(command) => match self.still_meant(command) {
+                Some(command) => Some(command),
+                None => return Ok(()),
+            },
+            None => None,
+        };
         if matches!(&command, Some(SessionCommand::Set(setting, _)) if find::is_stop(setting)) {
             self.cancel_held_start();
         }
@@ -740,6 +757,18 @@ impl Session {
 
     /// The reply to the request in flight.
     fn reply(&mut self, frame: &Frame, target: Option<Target>) {
+        self.take_reply(frame, target);
+        if frame.command == Request::NoiseControl.reply_command() {
+            self.keep_unread_noise(frame);
+        }
+    }
+
+    fn keep_unread_noise(&self, frame: &Frame) {
+        self.state
+            .send_if_modified(|s| keep_unread_noise(s, &frame.payload));
+    }
+
+    fn take_reply(&mut self, frame: &Frame, target: Option<Target>) {
         self.remember(frame);
         let now = self.clock.now();
         let model = self.model.or(self.by_name);
@@ -841,12 +870,16 @@ impl Session {
                 debug!(%error, target = ?target_of_push(frame), "push did not decode; nothing changed");
             }
         }
+        if target_of_push(frame) == Some(Target::Noise) {
+            self.keep_unread_noise(frame);
+        }
     }
 
     /// Puts in the snapshot what this link's capabilities say about the model's switches. The model
-    /// is the one the product id named, here or on an earlier link; a write is checked again.
+    /// is the one the product id named, here or on an earlier link, or the one the readings are read as; a
+    /// write is checked again.
     fn show_link_switches(&self) {
-        let Some(model) = self.model else {
+        let Some(model) = self.model.or(self.by_name) else {
             return;
         };
         let now = crate::oppo::link_switches(model, self.caps.as_ref());
@@ -863,8 +896,12 @@ impl Session {
     /// every id outside the table nothing more is asked of it).
     fn product_id(&mut self, id: u32) {
         self.initialised = true;
-        self.by_name = None;
         self.product_due = None;
+        if let Some(taken_for) = self.by_name.take()
+            && model_by_product_id(id) != Some(taken_for)
+        {
+            self.not_what_the_name_says();
+        }
         if let Some(model) = model_by_product_id(id) {
             self.identity = Identity::Known;
             self.model = Some(model);

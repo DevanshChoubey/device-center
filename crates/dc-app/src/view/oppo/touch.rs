@@ -15,8 +15,8 @@ use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Reading, WriteState};
 
 use super::{
-    BY_NAME_NOTE, CONFIRMED_NOTE, Ctx, EARLIER_NOTE, READING_NOTE, drawn_model, no_value_line,
-    refused_write, stale, unconfirmed,
+    BY_NAME_READ_ONLY, CONFIRMED_NOTE, Ctx, EARLIER_NOTE, READING_NOTE, by_name, drawn_model,
+    no_value_line, refused_write, stale, unconfirmed,
 };
 use crate::view::device::{can_write, link_is_connected};
 use crate::view::galaxy::WriteLine;
@@ -246,8 +246,8 @@ fn note(ctx: &Ctx<'_>, sides: &[SideGroup; 2], any_stale: bool) -> Option<String
     if has(|b| matches!(b, Body::Reading)) {
         return Some(READING_NOTE.to_owned());
     }
-    if ctx.by_name {
-        return Some(BY_NAME_NOTE.to_owned());
+    if ctx.by_name_only_read {
+        return Some(BY_NAME_READ_ONLY.to_owned());
     }
     if any_stale {
         return Some(EARLIER_NOTE.to_owned());
@@ -285,7 +285,7 @@ fn body(
         return Body::Dash(no_value_line(ctx.s, r));
     };
     let shown = *value.shown();
-    if ctx.by_name {
+    if ctx.by_name_only_read {
         return Body::Value {
             value: capital(&action_words(shown)),
             line: None,
@@ -363,7 +363,14 @@ fn chips(
             )
         })
         .collect();
+    // Only the name says which model they are, and the model of that name has no such action: dc-api
+    // changes nothing on it then.
+    let odd = by_name(ctx.s) && !offered(ctx.model, gesture).contains(&shown);
     let notice = match action_label(shown) {
+        Some(_) | None if odd => Some(format!(
+            "{title}: {}. It can be changed once the earbuds say which model they are.",
+            action_words(shown)
+        )),
         None => Some(format!(
             "{title}: {}. No option is selected.",
             action_words(shown)
@@ -374,7 +381,7 @@ fn chips(
         )),
         Some(_) => None,
     };
-    let enabled = ctx.free && can_write(ctx.s, r);
+    let enabled = ctx.free && can_write(ctx.s, r) && !odd;
     let (line, retry) = write_line(ctx, (side, gesture), value, enabled);
     Chips {
         side,

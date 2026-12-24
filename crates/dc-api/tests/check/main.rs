@@ -64,6 +64,8 @@ enum Buds {
     Drops,
     /// They answer, and send every kind of message that carries something personal.
     Chatty,
+    /// They report their noise control mode in a way this app does not know.
+    OddNoise,
 }
 
 const FOUND: LinkStep = LinkStep::ServiceFound {
@@ -224,6 +226,8 @@ fn answer(buds: Buds, command: u16, asked: &[u8]) -> Option<Vec<u8>> {
         0x0105 => b"\0\0BT,1.2.3.4\0".to_vec(),
         0x0112 if buds == Buds::Chatty => privacy::hosts(),
         0x0106 => vec![0, 3, 1, 0x50, 2, 0x4B, 3, 0x3C],
+        // no mode of the model (docs/oppo-id-audit.md)
+        0x010C if buds == Buds::OddNoise => vec![0, 1, 1, 1],
         0x010C => vec![0, 1, 1, 8],
         0x010D => {
             let mut out = vec![0, asked[0]];
@@ -570,6 +574,16 @@ async fn a_device_that_never_names_its_model_is_named() {
     assert!(report.first_line.contains("a model this app does not know"));
     // the number is what an app needs to add the model
     assert!(step(&report, 8).contains("999914"), "{}", step(&report, 8));
+}
+
+// What is needed to add a noise mode is in the text a person sends: every byte, and how many.
+#[tokio::test(start_paused = true)]
+async fn a_noise_report_that_cannot_be_read_is_in_the_report() {
+    let report = check(Fake::buds(Buds::OddNoise)).await;
+    let line = "The last noise control report, as the device sent it: 00 01 01 01";
+    assert!(report.text.contains(line), "{}", report.text);
+    let well = check(Fake::buds(Buds::Well)).await;
+    assert!(!well.text.contains("The last noise control report"));
 }
 
 #[tokio::test(start_paused = true)]
