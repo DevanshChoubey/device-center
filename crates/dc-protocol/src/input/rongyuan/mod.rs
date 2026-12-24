@@ -7,7 +7,7 @@
 //! the next command goes to, `8F` asks, `F7` says when the answer is there, `FC` fetches it.
 //!
 //! No battery command for a keyboard on its cable has two sources, so by cable it is only asked its model.
-//! Its settings are in [`settings`], what its keys do in [`keymap`] and [`magnetic`].
+//! Its settings are in [`settings`], what its keys do in [`keymap`] and [`magnetic`]; the settings of a mouse in `mouse`.
 //! Layout and sources: `docs/input-id-audit.md`.
 
 use std::borrow::Cow;
@@ -18,8 +18,11 @@ use super::{Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
 
 mod boards;
 pub mod keymap;
+mod line;
 pub mod magnetic;
+mod mice;
 mod models;
+mod mouse;
 mod names;
 mod never;
 mod parse;
@@ -86,6 +89,22 @@ macro_rules! byakko {
     ($at:literal) => {
         concat!(
             "https://github.com/STACKSKB/byakko/blob/b5dfb924c3676df01be88721a5012ac04ad65536/",
+            $at
+        )
+    };
+}
+macro_rules! openmouse {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/",
+            $at
+        )
+    };
+}
+macro_rules! innox2 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/codewithwan/innox2-mac/blob/50500d136ed50e371b9f9cde30e9779eaeab93aa/",
             $at
         )
     };
@@ -245,12 +264,41 @@ pub static SENT: &[Sent] = &[
         "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/commit/473586edbd1838d392051f777d6c9dcfd436b470",
         sharkfin!("app/src-tauri/src/protocol/mod.rs#L125"),
     ),
+    // Older boards: sharkfin, docs/PROTOCOL.md lines 429 to 439, done on one; and keydous-nj81-linux,
+    // keydous/protocol.py lines 144 to 152.
     changes(
         wire::SET_SLEEP,
         wire::GET_SLEEP,
-        "set the sleep timers (newer boards)",
+        "set the sleep timers (newer boards), the debounce (older boards)",
         openfun60!("docs/PROTOCOL.md#L34"),
         monsgeek!("iot_driver_linux/monsgeek-keyboard/src/lib.rs#L2140-L2162"),
+    ),
+    sent(
+        mouse::GET_OPTIONS,
+        "options (mice)",
+        openmouse!("docs/ajazz-aj159-apex.md?plain=1#L52-L56"),
+        innox2!("README.md?plain=1#L77-L85"),
+    ),
+    sent(
+        mouse::GET_DPI,
+        "DPI stages (mice)",
+        openmouse!("docs/ajazz-aj159-apex.md?plain=1#L52-L56"),
+        innox2!("README.md?plain=1#L77-L85"),
+    ),
+    // Bytes 17 and 18: `mouse` says more.
+    changes(
+        mouse::SET_OPTIONS,
+        mouse::GET_OPTIONS,
+        "set the options (mice)",
+        openmouse!("docs/ajazz-aj159-apex.md?plain=1#L52-L56"),
+        innox2!("Sources/InnoX2/Protocol.swift#L45-L98"),
+    ),
+    changes(
+        mouse::SET_DPI,
+        mouse::GET_DPI,
+        "set the DPI stages (mice)",
+        openmouse!("docs/ajazz-aj159-apex.md?plain=1#L52-L56"),
+        innox2!("Sources/InnoX2/Protocol.swift#L100-L135"),
     ),
     sent(
         keymap::KEYS,

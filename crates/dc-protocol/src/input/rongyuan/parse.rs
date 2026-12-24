@@ -120,7 +120,7 @@ pub(super) const SPEEDS: u8 = 4;
 fn speeds(board: Board) -> Option<(u8, u8)> {
     match board.commands {
         Commands::New => Some((4, 0)),
-        Commands::Old => board.tried.lights.speeds,
+        Commands::Old => board.may.lights.speeds,
     }
 }
 
@@ -132,7 +132,7 @@ fn speed_of(board: Board, raw: u8) -> Option<u8> {
 
 /// The byte for our `speed`.
 fn speed_byte(board: Board, speed: u8) -> Option<u8> {
-    let (slowest, _) = board.tried.lights.speeds?;
+    let (slowest, _) = board.may.lights.speeds?;
     slowest.checked_sub(speed).filter(|_| speed <= SPEEDS)
 }
 
@@ -160,11 +160,11 @@ fn light(board: Board, raw: Option<RawLight>) -> Vec<Read> {
     let shown = raw.ok_or(ReadError::NotReported).map(|raw| {
         let effect = effect(raw.effect);
         let still = matches!(effect, LightEffect::Off | LightEffect::Static);
-        let lights = board.tried.lights;
+        let lights = board.may.lights;
         let speed_counts = lights.effects.is_empty() || lights.speeds.is_some();
         let light = Light {
             effect,
-            colour: colour(board.tried.lights, raw).filter(|_| effect != LightEffect::Off),
+            colour: colour(board.may.lights, raw).filter(|_| effect != LightEffect::Off),
             // A speed that cannot be chosen is not part of what a change asks for, nor of what confirms it.
             speed: speed_of(board, raw.speed).filter(|_| !still && speed_counts),
         };
@@ -193,9 +193,9 @@ pub(super) fn with_brightness(now: RawLight, percent: u8) -> Option<RawLight> {
 }
 
 /// `now` with the effect, colour and speed of `light`; the brightness stays. `None` when it is not one that was
-/// seen to work on `board`.
+/// changed on `board`.
 pub(super) fn with_light(board: Board, now: RawLight, light: Light) -> Option<RawLight> {
-    let lights = board.tried.lights;
+    let lights = board.may.lights;
     if !lights.effects.contains(&light.effect) {
         return None;
     }

@@ -18,9 +18,11 @@ use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, LightZone, Limits, Offer};
 
 use super::boards::{Board, Commands, board};
+use super::line::{Heard, Line};
+use super::model_id;
+use super::mouse;
 use super::parse::{self, SPEEDS, TIMERS};
-use super::wire::{self, FETCH, INFO, KEYBOARD, SELECT, STATUS, packet};
-use super::{NEXT, POLL, POLLS, model_id, status};
+use super::wire::{self, INFO, packet};
 use crate::input::guard::Frame;
 use crate::input::settings::{Dialog, Glance, InUse, Settings};
 use crate::input::{Exchange, Family, Kind, Model, Plug};
@@ -34,7 +36,8 @@ const BEFORE: Duration = Duration::from_millis(500);
 /// The pause after it.
 const AFTER: Duration = Duration::from_millis(1500);
 
-const NOT_TRIED: &str = "Nobody has shown yet that this can be changed safely on this model";
+const ONE_SOURCE: &str =
+    "Device Center cannot change this on this model: it is not known well enough how";
 const BY_CABLE: &str = "Connect the keyboard by its cable to change this";
 const RATE: &str = "This is the rate stored in the keyboard. Some keyboards do not use it";
 
@@ -46,16 +49,26 @@ const DEEP_AFTER: [u16; 4] = [600, 1200, 1680, 1800];
 
 /// Starts reading every setting.
 pub(crate) fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
+    if model.kind == Kind::Mouse {
+        return mouse::read(model, slot);
+    }
     talk(model, slot, Goal::Read)
 }
 
-/// Starts one change. The keyboard says again which model it is, so `setting` is checked against that one.
+/// Starts one change of the keyboard that said `known`. The keyboard says again which model it is: nothing is written
+/// to one that has other settings than those.
 pub(crate) fn change(
     model: &'static Model,
     slot: u8,
+    known: &Settings,
     setting: &InputSetting,
 ) -> Option<Box<dyn Dialog>> {
-    talk(model, slot, Goal::Change(setting.clone()))
+    if model.kind == Kind::Mouse {
+        return mouse::change(model, slot, known, setting);
+    }
+    let mut talk = new_talk(model, slot, Goal::Change(setting.clone()))?;
+    talk.known = Some(known.offers.clone());
+    Some(Box::new(talk))
 }
 
 /// Asks which profile the keyboard in `slot` of `model` uses now. It is asked for its model first, as always: the
@@ -94,7 +107,7 @@ fn talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Box<dyn Dialog>> 
 }
 
 fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
-    // The second place of a receiver is its mouse.
+    // The second place of a receiver is its mouse ([`super::mouse`]).
     if slot != 0 || model.family != Family::RongYuan || model.kind != Kind::Keyboard {
         return None;
     }
@@ -102,6 +115,7 @@ fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
         line: Line::new(model),
         goal,
         stage: Stage::Identify,
+        known: None,
         board: None,
         tries: 0,
         same: 0,
@@ -112,22 +126,22 @@ fn new_talk(model: &'static Model, slot: u8, goal: Goal) -> Option<Talk> {
 
 /// The settings `board` has, by this way of connecting it.
 fn offers(board: Board, plug: Plug) -> Vec<Offer> {
-    let can = |tried: bool| match (tried, plug) {
-        (false, _) => Some(NOT_TRIED.to_owned()),
+    let can = |known: bool| match (known, plug) {
+        (false, _) => Some(ONE_SOURCE.to_owned()),
         (true, Plug::Receiver) => Some(BY_CABLE.to_owned()),
         (true, Plug::Cable) => None,
     };
-    let tried = board.tried;
-    let effects = tried.lights.effects.to_vec();
+    let may = board.may;
+    let effects = may.lights.effects.to_vec();
     let lit = !effects.is_empty();
-    let speeds = tried.lights.speeds.map_or(0, |_| SPEEDS);
+    let speeds = may.lights.speeds.map_or(0, |_| SPEEDS);
     let mut offers = vec![
         Offer {
             field: InputField::Light(LightZone::Keys),
             limits: Limits::Light {
                 speeds,
                 effects,
-                colours: tried.lights.colours.is_some(),
+                colours: may.lights.colours.is_some(),
             },
             read_only: can(lit),
             kept: true,
@@ -139,13 +153,13 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
                 max: 100,
                 step: 25,
             },
-            read_only: can(tried.lights.brightness),
+            read_only: can(may.lights.brightness),
             kept: true,
         },
         Offer {
             field: InputField::Profile,
-            limits: Limits::Choices((0..u16::from(tried.profiles)).collect()),
-            read_only: can(tried.profiles > 0),
+            limits: Limits::Choices((0..u16::from(may.profiles)).collect()),
+            read_only: can(may.profiles > 0),
             kept: true,
         },
     ];
@@ -157,25 +171,25 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
             } else {
                 DEEP_AFTER.to_vec()
             }),
-            read_only: can(tried.sleep),
+            read_only: can(may.sleep),
             kept: true,
         }));
     }
     offers.push(Offer {
         field: InputField::Debounce,
         limits: Limits::Range {
-            min: 0,
+            min: u16::from(shortest_debounce(board.commands)),
             max: u16::from(wire::DEBOUNCE_MAX),
             step: 1,
         },
-        read_only: can(tried.debounce),
+        read_only: can(may.debounce),
         kept: true,
     });
     if board.commands == Commands::New {
         offers.push(Offer {
             field: InputField::ArrowSwap,
             limits: Limits::Fixed,
-            read_only: can(tried.options),
+            read_only: can(may.options),
             kept: true,
         });
         if board.rate {
@@ -188,6 +202,40 @@ fn offers(board: Board, plug: Plug) -> Vec<Offer> {
         }
     }
     offers
+}
+
+/// Whether someone changed `field` on a real keyboard of this model, in every way it is offered.
+fn was_seen(board: Board, field: InputField) -> bool {
+    let (seen, may) = (board.seen, board.may);
+    match field {
+        InputField::Light(_) => {
+            let all = may.lights.effects;
+            let effects = all.iter().all(|e| seen.lights.effects.contains(e));
+            effects && (may.lights.colours.is_none() || seen.lights.colours.is_some())
+        }
+        InputField::Brightness(_) => seen.lights.brightness,
+        InputField::Profile => seen.profiles >= may.profiles,
+        InputField::Sleep(_) => seen.sleep,
+        InputField::Debounce => seen.debounce,
+        InputField::ArrowSwap => seen.options,
+        InputField::PollingRate
+        | InputField::Dpi
+        | InputField::DpiStages
+        | InputField::SleepAfter
+        | InputField::Wheel
+        | InputField::WheelAcceleration
+        | InputField::Layers
+        | InputField::LayoutOptions
+        | InputField::SmartReel => false,
+    }
+}
+
+/// The older set is changed from 1 on: that is where sharkfin starts (`docs/PROTOCOL.md` line 431).
+fn shortest_debounce(commands: Commands) -> u8 {
+    match commands {
+        Commands::New => 0,
+        Commands::Old => 1,
+    }
 }
 
 /// The command that reads `field`.
@@ -249,7 +297,7 @@ fn can_be_zero(commands: Commands, command: u8) -> bool {
 fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<u8>>, ()> {
     let light = || wire::raw_light(now).ok_or(());
     let (old, new) = match setting {
-        InputSetting::Profile(p) if *p < board.tried.profiles => {
+        InputSetting::Profile(p) if *p < board.may.profiles => {
             return if now.get(1) == Some(p) {
                 Ok(None)
             } else {
@@ -261,7 +309,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
                 .ok_or(())
             };
         }
-        InputSetting::Sleep(timer, seconds) if board.tried.sleep => {
+        InputSetting::Sleep(timer, seconds) if board.may.sleep => {
             let old = wire::timers(now, 8).ok_or(())?;
             let mut new = old;
             for (value, name) in new.iter_mut().zip(TIMERS) {
@@ -277,14 +325,18 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
                     .ok_or(())
             };
         }
-        InputSetting::Debounce(ms) if board.tried.debounce => {
-            return if now.get(1) == Some(ms) {
+        InputSetting::Debounce(ms) if board.may.debounce => {
+            let (at, change) = match board.commands {
+                Commands::New => (1, wire::set_debounce(*ms)),
+                Commands::Old => (2, wire::set_debounce_old(*ms)),
+            };
+            return if now.get(at) == Some(ms) {
                 Ok(None)
             } else {
-                wire::set_debounce(*ms).map(Some).ok_or(())
+                change.map(Some).ok_or(())
             };
         }
-        InputSetting::ArrowSwap(on) if board.tried.options => {
+        InputSetting::ArrowSwap(on) if board.may.options => {
             let old = wire::options(now).ok_or(())?;
             let [system, layer, slip, steady, _] = old;
             let new = [system, layer, slip, steady, u8::from(*on)];
@@ -298,7 +350,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
             let old = light()?;
             (old, parse::with_light(board, old, *wanted).ok_or(())?)
         }
-        InputSetting::Brightness(LightZone::Keys, percent) if board.tried.lights.brightness => {
+        InputSetting::Brightness(LightZone::Keys, percent) if board.may.lights.brightness => {
             let old = light()?;
             (old, parse::with_brightness(old, *percent).ok_or(())?)
         }
@@ -322,114 +374,6 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         Ok(None)
     } else {
         wire::set_light(new).map(Some).ok_or(())
-    }
-}
-
-/// Brings one question to the keyboard and its answer back.
-#[derive(Debug)]
-struct Line {
-    model: &'static Model,
-    step: LineStep,
-    polls: u8,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LineStep {
-    /// Asking the keyboard on its cable.
-    Cable,
-    /// Waiting until the receiver takes a command.
-    Ready,
-    /// Picking the keyboard.
-    Select,
-    /// Sending the question.
-    Ask,
-    /// Waiting for the answer.
-    Wait,
-    /// Fetching it.
-    Fetch,
-}
-
-/// What came of a question.
-enum Heard {
-    /// Nothing yet.
-    Nothing,
-    /// This.
-    Answer(Vec<u8>),
-    /// The receiver does not reach the keyboard.
-    Away,
-}
-
-impl Line {
-    fn new(model: &'static Model) -> Self {
-        let mut line = Self {
-            model,
-            step: LineStep::Cable,
-            polls: 0,
-        };
-        line.restart();
-        line
-    }
-
-    fn restart(&mut self) {
-        self.go_to(match self.model.plug {
-            Plug::Cable => LineStep::Cable,
-            Plug::Receiver => LineStep::Ready,
-        });
-    }
-
-    fn go_to(&mut self, step: LineStep) {
-        self.step = step;
-        self.polls = 0;
-    }
-
-    /// The next report for the question `command`, the wait after it, and whether an answer is read.
-    fn next(&mut self, command: u8, again: bool) -> (Vec<u8>, Duration, bool) {
-        match self.step {
-            LineStep::Cable => {
-                let wait = if again { POLL } else { self.model.wait };
-                (packet(command, 0), wait, true)
-            }
-            LineStep::Ready | LineStep::Wait => {
-                self.polls = self.polls.saturating_add(1);
-                (packet(STATUS, 0), POLL, true)
-            }
-            LineStep::Select => {
-                self.go_to(LineStep::Ask);
-                (packet(SELECT, KEYBOARD), NEXT, false)
-            }
-            LineStep::Ask => {
-                self.go_to(LineStep::Wait);
-                (packet(command, 0), POLL, false)
-            }
-            LineStep::Fetch => (packet(FETCH, 0), NEXT, true),
-        }
-    }
-
-    fn hear(&mut self, report: &[u8]) -> Heard {
-        match self.step {
-            LineStep::Cable | LineStep::Fetch => {
-                self.restart();
-                Heard::Answer(report.to_vec())
-            }
-            LineStep::Ready | LineStep::Wait => {
-                let state = status(report);
-                if state.is_some_and(|s| !s.keyboard.is_some_and(|k| k.online)) {
-                    return Heard::Away;
-                }
-                let waiting = self.step == LineStep::Wait;
-                match state {
-                    Some(s) if waiting && s.waiting => self.go_to(LineStep::Fetch),
-                    Some(s) if !waiting && s.ready => self.go_to(LineStep::Select),
-                    Some(_) | None if self.polls >= POLLS => {
-                        self.restart();
-                        return Heard::Answer(Vec::new());
-                    }
-                    Some(_) | None => {}
-                }
-                Heard::Nothing
-            }
-            LineStep::Select | LineStep::Ask => Heard::Nothing,
-        }
     }
 }
 
@@ -465,6 +409,8 @@ enum Stage {
 struct Talk {
     line: Line,
     goal: Goal,
+    /// For a change: the settings of the keyboard it is for.
+    known: Option<Vec<Offer>>,
     stage: Stage,
     /// The keyboard, once it has proved its command set.
     board: Option<Board>,
@@ -611,7 +557,8 @@ impl Talk {
                     .collect(),
             ),
             Goal::Change(setting) => {
-                let takes = offers.iter().any(|o| o.takes(setting));
+                let same = self.known.as_ref().is_none_or(|known| *known == offers);
+                let takes = same && offers.iter().any(|o| o.takes(setting));
                 match getter(board.commands, setting.field()).filter(|_| takes) {
                     Some(command) => Stage::Before(command),
                     None => Stage::Done,
@@ -688,7 +635,7 @@ impl Dialog for Talk {
             | Stage::After(_)
             | Stage::Done => {
                 let command = self.command()?;
-                self.line.next(command, self.tries > 0)
+                self.line.next(packet(command, 0), self.tries > 0)
             }
         };
         let frame = Frame::new(Family::RongYuan, report).ok()?;
@@ -723,10 +670,16 @@ impl Dialog for Talk {
                 read.cloned().unwrap_or((field, Err(ReadError::NoReply)))
             })
             .collect();
+        let new = |o: &&Offer| o.read_only.is_none() && !was_seen(board, o.field);
+        let not_tried = if self.goal == Goal::Read {
+            offers.iter().filter(new).map(|o| o.field).collect()
+        } else {
+            Vec::new()
+        };
         Settings {
             offers,
             values,
-            not_tried: Vec::new(),
+            not_tried,
         }
     }
 }

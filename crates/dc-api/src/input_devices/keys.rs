@@ -297,7 +297,7 @@ impl InputSnapshot {
             .filter(|old| old.map.value() == Some(&reading.map) && old.depths == depths)
             .and_then(|old| old.change);
         self.keys = Some(InputKeys {
-            offers: reading.offers.clone(),
+            offers: keys::offers(reading, backup),
             map: Reading::Value {
                 value: reading.map.clone(),
                 freshness: Freshness::Snapshot { read_at: now },
@@ -383,8 +383,10 @@ impl InputKeys {
                 }
             }
             KeyRequest::Depth(position, change) => {
-                if self.offers.iter().all(|o| o.position != position) {
-                    return Err(ApiError::InvalidValue { what: "key" });
+                let offer = self.offers.iter().find(|o| o.position == position);
+                let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+                if let Some(why) = &offer.read_only {
+                    return Err(refused(super::settings::reason(why)));
                 }
                 let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
                 if self.depths.iter().all(|d| d.position != position) {

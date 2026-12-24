@@ -24,7 +24,7 @@ pub(super) enum Commands {
     Old,
 }
 
-/// What is known of the light of a board, where someone saw it on that board.
+/// What is known of the light of a board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Lights {
     /// The low half of byte 4 for one fixed colour, and for all colours in turn. They differ from board to board.
@@ -42,18 +42,18 @@ const USUAL: Option<(u8, u8)> = Some((7, 8));
 /// The other way round, as on most of Akko and `MonsGeek`.
 const TURNED: Option<(u8, u8)> = Some((8, 7));
 
-/// What someone changed on a real keyboard with this model id, and read back.
+/// Settings of one model: those that may be changed, or those someone was seen to change on a real one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) struct Tried {
-    /// How many profiles were switched to; 0 when none was.
+pub(super) struct Changes {
+    /// How many profiles can be switched to; 0 for none.
     pub(super) profiles: u8,
-    /// Whether the sleep timers were changed.
+    /// The sleep timers.
     pub(super) sleep: bool,
-    /// Whether the debounce was changed.
+    /// The debounce.
     pub(super) debounce: bool,
-    /// Whether the options were changed.
+    /// The options.
     pub(super) options: bool,
-    /// What is known of its light.
+    /// Its light.
     pub(super) lights: Lights,
 }
 
@@ -66,7 +66,10 @@ pub(super) struct Board {
     pub(super) wireless: bool,
     /// Whether its stored report rate is worth showing.
     pub(super) rate: bool,
-    pub(super) tried: Tried,
+    /// What may be changed: what was seen on this model, and what two separate sources say of its command set.
+    pub(super) may: Changes,
+    /// What someone changed on a real keyboard with this model id, and read back.
+    pub(super) seen: Changes,
 }
 
 /// Model ids of the newer set, by rising id, and whether both sleep timers are listed for the model (sharkfin).
@@ -124,7 +127,7 @@ const RATE_NOT_USED: [u32; 7] = [2247, 2305, 2306, 2307, 2352, 2387, 2505];
 /// of the board name.
 const M1_V5: [u32; 2] = [4211, 4212];
 
-/// What is known of the light of a model, and from whom. Sources as in [`tried`].
+/// What is known of the light of a model, and from whom. Sources as in [`seen_changes`].
 fn lights(id: u32) -> Lights {
     use LightEffect::{Breathing, Reactive, Spectrum, Static, Wave};
     let seen = |colours, effects| Lights {
@@ -216,7 +219,7 @@ fn lights(id: u32) -> Lights {
 
 /// What was tried on a real keyboard, by model id. Where no other source is named: sharkfin 5402ec28,
 /// `devices.extra.json`, `_evidence` of that id.
-fn tried(id: u32) -> Tried {
+fn seen_changes(id: u32) -> Changes {
     let profiles = match id {
         // Four profiles switched. 2307: OpenFun60 2da31a06, docs/PROTOCOL.md line 27.
         // 983: monsgeek-m1w-switch 5921bc42, README.md line 52. 3013: akko-air01-linux e70559dc, docs/PROTOCOL.md line
@@ -229,7 +232,7 @@ fn tried(id: u32) -> Tried {
         3461 => 2,
         _ => 0,
     };
-    Tried {
+    Changes {
         profiles,
         // OpenFun60, line 34; rt75-studio 657f7dc, CLAUDE.md line 113; dorsal 237f5c9, docs/protocol.md lines 55 to 57;
         // and `M1_V5`.
@@ -242,22 +245,111 @@ fn tried(id: u32) -> Tried {
     }
 }
 
+/// The five effects both command sets number alike: sharkfin, `docs/PROTOCOL.md`, and for the newer set hallboard
+/// e44694eb, `hallboard/protocol.py` lines 32 to 38, for the older one keydous-nj81-linux 9853de72,
+/// `keydous/protocol.py` lines 333 to 360.
+const EFFECTS: &[LightEffect] = &[
+    LightEffect::Static,
+    LightEffect::Breathing,
+    LightEffect::Spectrum,
+    LightEffect::Wave,
+    LightEffect::Reactive,
+];
+/// The same without the one that lights a pressed key: on the older set keydous-nj81-linux says that its colour byte
+/// is something else (the same file, lines 361 to 380).
+const EFFECTS_OLD: &[LightEffect] = &[
+    LightEffect::Static,
+    LightEffect::Breathing,
+    LightEffect::Spectrum,
+    LightEffect::Wave,
+];
+
+/// Models whose light stays as it is. 1151, Keydous NJ87: it gives a colour back darker than it was sent (sharkfin,
+/// `devices.extra.json`), so each change would darken it more. 2299, `MonsGeek` FUN60: the maker's own name of its
+/// board says that it has none (`ry5088_fun60_nolight`).
+const NO_LIGHT: [u32; 2] = [1151, 2299];
+
+/// Models of the older set for which sharkfin's list does not say that the keyboard has a debounce to set.
+#[rustfmt::skip]
+const NO_DEBOUNCE: [u32; 24] = [
+    69, 138, 447, 768, 909, 946, 983, 1025, 1042, 1192, 1259, 1466, 1549, 1604, 1637, 1694, 1721, 1748, 1778, 1951,
+    2399, 2567, 3160, 3161,
+];
+
+/// The fixed colour and all colours, where the firmware of the model (sharkfin, `led-flags.json`) and the maker's app
+/// (`led-flags.vendor.json`) say the same. For 2268 they do not; for every other model only the app is known.
+fn colours_told_twice(id: u32) -> Option<(u8, u8)> {
+    match id {
+        2730 | 2755 => USUAL,
+        594 | 2782 | 2874 | 2949 => TURNED,
+        _ => None,
+    }
+}
+
+/// How many profiles both sharkfin's list and `data/devices.json` of monsgeek-akko-linux give a model, the smaller
+/// number where they differ. The keyboards of [`super::seen`] are only in the first, but for a few. 0 when not told.
+fn profiles_told(id: u32, listed: bool) -> u8 {
+    match id {
+        1466 | 2782 | 2811 | 2845 | 2874 | 2949 | 3162 | 3163 | 3221 | 3270 | 3300 | 3341
+        | 3378 | 3461 | 3518 | 4158 | 4211 | 4212 => 2,
+        1168 | 1343 | 1679 | 1724 | 1882 | 1967 | 1996 | 2268 | 2552 | 2730 | 2935 | 2938
+        | 2942 | 3086 | 3334 | 3451 => 3,
+        2255 | 2865 | 2895 | 3417 | 3804 => 4,
+        _ if listed => 4,
+        _ => 0,
+    }
+}
+
+/// What may be changed on a model whose command set is certain: what was `seen` on it, and what two separate sources
+/// say of that set. Which sources: beside each command in [`super::SENT`], and in `docs/input-id-audit.md`.
+///
+/// Not of the older set: the sleep timers (their command is never sent), the options (the sources differ on them) and
+/// the speed of the light (sharkfin counts it from 1 to 5, keydous-nj81-linux from 0 to 4).
+fn may_change(id: u32, commands: Commands, listed: bool, seen: Changes) -> Changes {
+    let new = commands == Commands::New;
+    let lights = if NO_LIGHT.contains(&id) {
+        Lights::default()
+    } else {
+        let reactive = new || seen.lights.effects.contains(&LightEffect::Reactive);
+        Lights {
+            colours: seen.lights.colours.or_else(|| colours_told_twice(id)),
+            effects: if reactive { EFFECTS } else { EFFECTS_OLD },
+            brightness: true,
+            speeds: if new {
+                Some((4, 0))
+            } else {
+                seen.lights.speeds
+            },
+        }
+    };
+    Changes {
+        profiles: seen.profiles.max(profiles_told(id, listed)),
+        sleep: new,
+        debounce: new || !NO_DEBOUNCE.contains(&id),
+        options: new,
+        lights,
+    }
+}
+
 /// The board with this model id; `None` when its command set is not certain.
 pub(super) fn board(id: u32) -> Option<Board> {
     let find = |list: &'static [(u32, bool)]| {
         let at = list.binary_search_by_key(&id, |(known, _)| *known).ok()?;
         list.get(at).map(|(_, wireless)| *wireless)
     };
-    let (commands, wireless) = find(NEW)
+    let listed = find(NEW)
         .map(|w| (Commands::New, w))
-        .or_else(|| find(OLD).map(|w| (Commands::Old, w)))
-        .or_else(|| seen(id).map(|(commands, wireless, _)| (commands, wireless)))?;
+        .or_else(|| find(OLD).map(|w| (Commands::Old, w)));
+    let (commands, wireless) =
+        listed.or_else(|| seen(id).map(|(commands, wireless, _)| (commands, wireless)))?;
+    let changed = seen_changes(id);
     Some(Board {
         id,
         commands,
         wireless,
         rate: !RATE_NOT_USED.contains(&id),
-        tried: tried(id),
+        may: may_change(id, commands, listed.is_some(), changed),
+        seen: changed,
     })
 }
 

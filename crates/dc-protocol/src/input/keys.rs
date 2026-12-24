@@ -478,6 +478,23 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     })
 }
 
+/// What of `reading` can be changed, once `backup` is kept of it; without one, what could be after this reading becomes
+/// the backup. On a model whose places are known only from a list, a key is left as it is unless it did what is printed
+/// on it when the device was first read.
+#[must_use]
+pub fn offers(reading: &KeyReading, backup: Option<&KeyBackup>) -> Vec<KeyOffer> {
+    let mut offers = reading.offers.clone();
+    let Some(layout) = reading.layout.filter(|l| family(*l) == Family::RongYuan) else {
+        return offers;
+    };
+    let first = backup.filter(|b| b.layout == layout && b.profile == reading.map.profile);
+    let first = first.map_or(reading.raw.as_slice(), |b| b.keys.as_slice());
+    for offer in offers.iter_mut().filter(|o| o.read_only.is_none()) {
+        offer.read_only = keymap::not_shown(layout, offer.position, first).map(str::to_owned);
+    }
+    offers
+}
+
 /// The keys that hold something else than in `backup`, each with what it did then. Only of the normal layer, unless
 /// the others are offered, too. They are compared byte for byte: two functions this program does not know are not taken for the same.
 ///

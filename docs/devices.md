@@ -742,6 +742,10 @@ knows it reads the battery and the settings, and it changes a setting when you d
   changed. A setting can be changed only where two independent sources agree on how, one of them a real device, and the
   device is asked afterwards whether it took it. Every other mouse or keyboard is only listed by its name.
 - MonsGeek, Akko and related keyboards have no known way to give their battery by cable.
+- Mice on the same hardware (many by Attack Shark and AJAZZ, some by EPOMAKER, KYSONA and others), through their receiver: battery, DPI stages, polling rate, sleep and debounce. What
+  their buttons do cannot be changed. By cable they are not listed.
+- Which keyboards and mice of these makers can be changed, and what on each: `docs/research/input/rongyuan-models.md`. Most of it was never tried on that model by anyone we know
+  of; the page then says so.
 - **Linux, Windows and macOS.** On Windows and macOS **nobody has tried it** with a real device yet, and on macOS most
   of these devices need a [permission](#on-macos) that is off by default.
 - **Not tested by us** on a real device, but for those below. The audit file says, for each id, whether someone else saw it work.

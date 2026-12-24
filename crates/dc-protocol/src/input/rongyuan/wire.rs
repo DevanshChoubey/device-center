@@ -3,7 +3,7 @@
 //! A builder makes only what is inside the limits here. The keyboard checks none of them itself
 //! (monsgeek-akko-linux b9bce32b, `docs/PROTOCOL.md` lines 1344 to 1407).
 
-use super::{REPORT, keymap};
+use super::{REPORT, keymap, mouse};
 
 /// Reads the model id, by cable and through a receiver.
 pub(super) const INFO: u8 = 0x8F;
@@ -15,6 +15,10 @@ pub(super) const STATUS: u8 = 0xF7;
 pub(super) const FETCH: u8 = 0xFC;
 /// The argument of [`SELECT`] that means the keyboard.
 pub(super) const KEYBOARD: u8 = 0x0A;
+
+/// The argument of [`SELECT`] that means the mouse (`OpenMouse-Project/mouse-protocol` da38edb5, `src/gearhub/index.ts`
+/// line 81; `codewithwan/innox2-mac` 50500d13, `Protocol.swift` line 9).
+pub(super) const MOUSE: u8 = 0x05;
 
 /// Report rate (newer boards).
 pub(super) const GET_RATE: u8 = 0x83;
@@ -44,7 +48,7 @@ pub(super) const SET_DEBOUNCE: u8 = 0x06;
 pub(super) const SET_OPTIONS: u8 = 0x09;
 /// Sets the main light.
 pub(super) const SET_LIGHT: u8 = 0x07;
-/// Sets the sleep timers (newer boards).
+/// Sets the sleep timers (newer boards), the debounce (older boards).
 pub(super) const SET_SLEEP: u8 = 0x11;
 
 /// The most profiles a keyboard was seen to have.
@@ -64,7 +68,7 @@ pub(super) const LONGEST: u16 = 64_800;
 pub(super) const WHITE: [u8; 3] = [0xFA, 0xFF, 0xFA];
 
 /// The byte that makes `bytes` add up to FF.
-fn check(bytes: &[u8]) -> u8 {
+pub(super) fn check(bytes: &[u8]) -> u8 {
     !bytes.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b))
 }
 
@@ -106,6 +110,15 @@ pub(super) const DEBOUNCE_MAX: u8 = 10;
 /// Sets the debounce.
 pub(super) fn set_debounce(ms: u8) -> Option<Vec<u8>> {
     (ms <= DEBOUNCE_MAX).then(|| packet(SET_DEBOUNCE, ms))
+}
+
+/// The same for the older set, whose report is the one that sets the sleep timers on a newer board. Byte 1 is 0 and
+/// the value is in byte 2 (sharkfin 5402ec28, `docs/PROTOCOL.md` lines 429 to 439; `alkaiyali/keydous-nj81-linux`
+/// 9853de72, `keydous/protocol.py` lines 144 to 152).
+pub(super) fn set_debounce_old(ms: u8) -> Option<Vec<u8>> {
+    (1..=DEBOUNCE_MAX)
+        .contains(&ms)
+        .then(|| packet_with(SET_SLEEP, [0, ms, 0, 0]))
 }
 
 /// The options, bytes 1 to 5 of their report and of the answer: system, Fn layer, guard against a slip, steadiness
@@ -218,7 +231,12 @@ pub(super) fn timers(report: &[u8], from: usize) -> Option<[u16; 4]> {
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let command = *bytes.first()?;
     let built = match command {
-        SELECT => Some(packet(command, KEYBOARD)),
+        SELECT => {
+            let place = *bytes.get(1)?;
+            [KEYBOARD, MOUSE]
+                .contains(&place)
+                .then(|| packet(command, place))
+        }
         STATUS | FETCH | INFO | GET_RATE | GET_PROFILE | GET_PROFILE_OLD | GET_DEBOUNCE
         | GET_LIGHT | GET_OPTIONS | GET_SLEEP | GET_SLEEP_OLD => Some(packet(command, 0)),
         SET_PROFILE => set_profile_new(*bytes.get(1)?),
@@ -229,6 +247,6 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         SET_LIGHT => set_light(raw_light(bytes)?),
         _ => None,
     };
-    let ours = built.is_some_and(|b| bytes == b) || keymap::is_ours(bytes);
+    let ours = built.is_some_and(|b| bytes == b) || keymap::is_ours(bytes) || mouse::is_ours(bytes);
     ours.then_some(u16::from(command))
 }

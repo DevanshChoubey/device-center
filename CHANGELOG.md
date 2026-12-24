@@ -10,6 +10,12 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Mice and keyboards: a setting, button or key can now be changed when two separate sources say how, also when nobody was seen to do it
   on that model. The page and `dcx input` then say that nobody has tried it there, as far as we know. A change still counts only when the
   device confirms it.
+- MonsGeek, Akko, Attack Shark, EPOMAKER, AJAZZ and related keyboards, on their cable: keys can be changed on 158 models (19 before) and the
+  press depth on 120. Light, brightness, debounce, profiles and sleep can be changed on nearly all of the 219 models whose commands are known. Each
+  key is changed only where the keyboard's own map agrees with ours.
+- Mice on the same hardware, such as Attack Shark R2 and R3 and AJAZZ AJ159 and AJ179, through their receiver: DPI stages, polling rate, sleep and
+  debounce can be seen and changed on 53 models. Their buttons cannot be changed yet.
+- VIA keyboards that say version 10 or 11: keys can be changed.
 - On macOS, "Install and restart" now puts the new version in the place of the old one and starts it. If that is not possible, the disk
   image is opened and you drag the app, as before. Not checked on a real Mac by us.
   - From 0.1.22 you drag the app one last time.
