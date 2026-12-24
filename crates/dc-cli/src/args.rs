@@ -21,6 +21,7 @@ use crate::args_xiaomi::XiaomiChange;
 use crate::headset::HeadsetCommand;
 use crate::input::InputCommand;
 use crate::oppo::OppoChange;
+use crate::sound_preset::SoundPresetCommand;
 use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -154,6 +155,12 @@ pub(crate) enum Command {
     Input {
         #[command(subcommand)]
         command: InputCommand,
+    },
+    /// Sound presets kept in the headphones themselves, with the way back (Sony WH-1000XM4).
+    SoundPreset {
+        /// What to do.
+        #[command(subcommand)]
+        command: SoundPresetCommand,
     },
     /// Sound correction for the headphones from an AutoEq-style profile, done by this computer
     /// (Linux).

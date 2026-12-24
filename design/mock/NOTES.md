@@ -1543,3 +1543,19 @@ In the mock: `#notices=1` opens it, `#notices=cleared` shows it empty. The mock 
 
 **Built:** the rules in `view/notices.rs` and `view/notices/cleared.rs`, the state in `core/notices.rs`, the drawing in `screens/notices.rs`, the sizes in
 `theme/notices.rs`; tests in `tests/notices.rs`, pictures `notices_*`.
+
+## Sound presets in the headphones (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+`sound-presets.js`; states `#scene=presets-*`; pictures `review/presets-*.png`. Why Manual only: `docs/sound-presets.md`.
+
+- **Where:** a row at the end of the WH-1000XM4's Sound page. Other models have no row. The page is one column, "‹ {device}" at the top left.
+- **Where it is stored:** Manual, with what is in it. While another preset is in use: which one, and "Switch to Manual". Custom 1 and Custom 2 are
+  named with a dash and the reason.
+- **Presets:** Voices, Less boom, Night, each with its values and "Store…". That opens a question under the row with what is replaced: "Cancel",
+  "Replace". The one in the slot says "In Manual". "Closer to neutral" has a dash and the reason.
+- **Lines under Manual:** switching, waiting, checking, kept; in red: not kept, and the old values could not be saved (nothing was sent then).
+- **Undo:** "Put the original back" with the old values and the preset that is used again. It is there after a restart too.
+- **Headphones away:** the link banner; no value is shown and every button is off.
+- The approved Sound page (`#scene=presets-row`) is drawn again: a second function of the same name had hidden it in the mock.
+
+**Built:** `screens/sound_presets.rs`, `view/sound_presets.rs`, `core/sound_presets.rs`; tests in `tests/sound_presets.rs`, pictures `sound_presets_*`.

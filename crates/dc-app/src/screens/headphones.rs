@@ -293,7 +293,8 @@ fn more(
                 SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
                 // Never in these lists: `screens::soundfix::more_row` draws that row below.
-                SubPage::SoundCorrection => continue,
+                // The Sound page has the presets' row.
+                SubPage::SoundCorrection | SubPage::SoundPresets => continue,
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
                 SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
@@ -313,6 +314,7 @@ fn more(
                 | SubPage::GalaxyControls
                 | SubPage::GalaxyEar
                 | SubPage::SoundCorrection
+                | SubPage::SoundPresets
                 | SubPage::SonyTouch
                 | SubPage::OppoTouch => more_row.sub.as_deref(),
             };

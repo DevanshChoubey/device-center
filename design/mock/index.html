@@ -798,6 +798,8 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="check.js"></script>
 <!-- Report that it works: wraps the hooks of check.js. -->
 <script src="report.js"></script>
+<!-- Sound presets in the headphones: the row and its page (SPR below). -->
+<script src="sound-presets.js"></script>
 <!-- Wide windows: the page grows. -->
 <script src="wide.js"></script>
 <script>
@@ -1170,7 +1172,7 @@ function pageMic(d) {
     <p class="footnote">Want controls for this device? Open a device report so we can add it.</p>`;
 }
 
-function pageSound(d) {
+function pageEqualizer(d) {
   const can = isLiveish(d);
   const freqs = ["400", "1k", "2.5k", "6.3k", "16k"];
   return `<div class="group-title">Equalizer</div><div class="group">
@@ -1190,8 +1192,9 @@ function pageGeneric(title, rows, note) {
 function pageSub(d) {
   const can = isLiveish(d), fs = fSub(d);
   if (fs) return fs;
+  if (SPR.open()) return SPR.page(d);
   switch (S.sub) {
-    case "sound": return pageSound(d);
+    case "sound": return pageEqualizer(d) + SPR.row();
     case "controls": return pageGeneric("Touch panel", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Speak-to-Chat</span><span class="row-sub">Pauses music and lets sound in when you talk</span></span>${sw(d.features ? d.features.speakToChat : false, "stc", !can)}</div>`,
         row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]) + (FX() && d.id === "xm4" ? fgrp("Wearing", [fr("Pause when you take them off", can ? "The headphones pause the music themselves." : "Last known: on", can ? ftog("xm4.pause", "on", "Pause when you take them off") : fdash),
@@ -1210,7 +1213,7 @@ function pageSub(d) {
   }
   return "";
 }
-const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient": "Ambient Sound", "g-controls": "Controls & Gestures", "g-about": "About", sound: "Sound", controls: "Controls & Gestures", battery: "Battery", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
+const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient": "Ambient Sound", "g-controls": "Controls & Gestures", "g-about": "About", sound: "Sound", controls: "Controls & Gestures", battery: "Battery", presets: "Sound presets", connection: "Connection", about: "About", ear: "Ear Detection", notify: "Notifications", health: "Health & Activity" };
 
 /* ---------- Updates (approved 2026-12-23, and macOS "Install and restart" 2026-12-24, by the coordinator, under the owner's delegation) ----------
    "upd": uptodate (default), never, checking, failed, available (downloads itself or on click), page (no signing key yet, or a copy
@@ -2808,7 +2811,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes);
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes, SPR.scenes);
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);

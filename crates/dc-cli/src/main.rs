@@ -61,6 +61,7 @@ mod render_xiaomi;
 mod report;
 mod select;
 mod shortcut;
+mod sound_preset;
 mod soundfix;
 mod update;
 mod widget;
@@ -234,6 +235,10 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Check { device } => check::check(&app, device),
         Command::Report(args) => check::run(&app, &args.device)
             .and_then(|checked| report::print(&checked, args, replayed(cli))),
+        Command::SoundPreset { command } => {
+            let copies = dc_api::sound_preset::Originals::in_data_dir(&app::data_dir()?);
+            sound_preset::run(&app, copies, command)
+        }
         Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
@@ -304,6 +309,7 @@ fn has_json(command: &Command) -> bool {
         | Command::Shortcut { .. }
         | Command::Headset { .. }
         | Command::Soundfix { .. }
+        | Command::SoundPreset { .. }
         | Command::Record { .. }
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,

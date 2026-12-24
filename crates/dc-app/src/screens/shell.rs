@@ -268,6 +268,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SoundPreset(device, ask)) => {
+            core.sound_preset(device, ask);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::ImportProfile(device)) => {
             core.import_profile(device);
             ui.ctx().request_repaint();
@@ -408,6 +413,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         SubPage::SonyTouch => !crate::view::sony_touch::has_page(device),
         // Only an OPPO-family model whose gestures this app reads.
         SubPage::OppoTouch => !crate::view::oppo::touch::has_page(device),
+        SubPage::SoundPresets => !crate::view::sound_presets::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
         // computer's, the same for every family, and so is the codec.
         SubPage::SoundCorrection => !crate::view::soundfix::has_row(device),
@@ -701,6 +707,7 @@ fn sub_screen(
         | SubPage::Microphone
         | SubPage::Connection
         | SubPage::SoundCorrection
+        | SubPage::SoundPresets
         | SubPage::SonyTouch
         | SubPage::OppoTouch => sub::show(ui, core, device, page, svgs, pal),
     }
