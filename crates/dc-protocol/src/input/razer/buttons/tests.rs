@@ -284,7 +284,10 @@ fn only_exact_changes_of_listed_buttons_pass_the_guard() {
         .is_ok()
     };
     assert!(sent(OURS, &good));
-    assert!(!sent(0x3F, &good), "another mouse's transaction id");
+    // The Viper Ultimate has this button and that id; no mouse with that id has side buttons of this number.
+    assert!(sent(0x3F, &good));
+    assert!(!sent(0x3F, &[1, 0x40, 0, 2, 2, 0, 0x04, 0, 0, 0]));
+    assert!(!sent(0x2F, &good), "a transaction id of no mouse");
     for (index, wrong) in [
         (0, 0),    // what the mouse does now: not stored
         (0, 6),    // a profile it does not have
@@ -707,6 +710,22 @@ fn a_mouse_nobody_changed_says_so_and_a_tried_one_does_not() {
         assert_eq!(reading.not_tried, !table.tried, "{}", model.name);
     }
     assert!(Mouse::of(not_tried()).read().not_tried);
+}
+
+// OpenMouse mouse-protocol da38edb, docs/razer-testing.md lines 441 to 443: a real Viper Ultimate is silent to 1F and
+// answers 3F. JSa25/FreeRazer 8d42e801 changed a real DeathAdder V2 Pro with 1F.
+#[test]
+fn a_mouse_is_asked_with_the_id_it_answers() {
+    for (product, id) in [
+        (0x007B, 0x3F),
+        (0x007D, 0x1F),
+        (0x0083, 0xFF),
+        (0x00B8, 0x1F),
+    ] {
+        let mut talk = Buttons::read(find(0x1532, product).unwrap()).unwrap();
+        let frame = talk.next().unwrap().frame.unwrap();
+        assert_eq!(frame.bytes()[TRANSACTION], id, "{product:04X}");
+    }
 }
 
 #[test]

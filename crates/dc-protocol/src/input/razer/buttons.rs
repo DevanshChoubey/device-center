@@ -36,7 +36,7 @@ use crate::input::keys::printed;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
 };
-use crate::input::{Exchange, Family, Model, Plug};
+use crate::input::{Exchange, Family, Model, Plug, find};
 
 use keyboards::KEYBOARDS;
 use tables::{Button, Kind, MICE, Mouse, Profile, Slots};
@@ -53,7 +53,7 @@ const MOVED: &str = "this keyboard does not have its keys where they are expecte
 
 const UNSURE: &str = "the mouse does not say which of its stored profiles it uses";
 
-/// The transaction id of these questions. Every mouse here answers it, also one whose battery has another.
+/// The transaction id of nearly every mouse, and of a keyboard on its cable.
 const OURS: u8 = 0x1F;
 /// The same for a keyboard behind its receiver.
 const RECEIVER: u8 = 0x9F;
@@ -111,8 +111,16 @@ impl Mouse {
     fn transaction(&self, model: &Model) -> u8 {
         match (self.kind, model.plug) {
             (Kind::Keyboard(_), Plug::Receiver) => RECEIVER,
-            (Kind::Mouse, _) | (Kind::Keyboard(_), Plug::Cable) => OURS,
+            (Kind::Keyboard(_), Plug::Cable) => OURS,
+            // The one that its battery is asked with, unless buttons were changed with another.
+            (Kind::Mouse, _) => self.id.unwrap_or(model.variant),
         }
+    }
+
+    /// Whether one of its models is asked with this transaction id.
+    fn answers(&self, id: u8) -> bool {
+        let mut models = self.products.iter().filter_map(|p| find(VENDOR, *p));
+        models.any(|m| self.transaction(m) == id)
     }
 
     /// The layers a backup has.
@@ -304,37 +312,38 @@ fn command(id: u16, arguments: Vec<u8>) -> Command {
     Command::new(id, length, arguments)
 }
 
-/// The command of `bytes`, when it is exactly a question or a change of this module. Which mouse it goes to is not in
-/// it: that a button is one of the mouse in hand is checked where the dialog is made.
+/// The command of `bytes`, when it is exactly a question or a change of this module, for a place of a model that is
+/// asked with this transaction id. Which mouse it goes to is not in it: that a button is one of the mouse in hand is
+/// checked where the dialog is made.
 pub(super) fn command_of(bytes: &[u8]) -> Option<u16> {
     let id = u16::from_be_bytes([*bytes.get(CLASS)?, *bytes.get(ID)?]);
-    let built = |arguments: &[u8]| bytes == report(OURS, &command(id, arguments.to_vec()));
+    let transaction = *bytes.get(TRANSACTION)?;
+    let built = |arguments: &[u8]| bytes == report(transaction, &command(id, arguments.to_vec()));
+    let mut mice = MICE.iter().filter(|m| m.answers(transaction));
     let args = bytes.get(ARGS..)?.first_chunk::<10>()?;
     let &[profile, position, layer, ref block @ ..] = args;
     let fits = match id {
         // The form of the V3 Pro; the other mice are asked as for the settings.
-        PROFILE => built(&[0, 0]),
+        PROFILE => transaction == OURS && built(&[0, 0]),
         GET => {
             (stored(profile) || profile == LIVE)
                 && BOTH.contains(&layer)
-                && MICE.iter().any(|m| m.has(position))
+                && mice.any(|m| m.has(position))
                 && *block == [0; 7]
                 && built(args)
         }
         SET => {
             stored(profile)
                 && layer == NORMAL
-                && MICE.iter().any(|m| m.can_change(position))
+                && mice.any(|m| m.can_change(position))
                 && can_write(*block)
                 && built(args)
         }
         GET_KEY | SET_KEY => {
             let length = *bytes.get(LENGTH)?;
             let command = Command::new(id, length, args.to_vec());
-            let built = [OURS, RECEIVER]
-                .iter()
-                .any(|t| bytes == report(*t, &command));
-            let one = |k: &&Mouse| k.kind == Kind::Keyboard(length);
+            let built = bytes == report(transaction, &command);
+            let one = |k: &&Mouse| k.kind == Kind::Keyboard(length) && k.answers(transaction);
             let mut ones = KEYBOARDS.iter().filter(one);
             let allowed = if id == GET_KEY {
                 ones.any(|k| k.has(position)) && *block == [0; 7]

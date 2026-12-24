@@ -49,6 +49,8 @@ pub(super) struct Mouse {
     pub(super) layout: Option<Layout>,
     pub(super) profile: Profile,
     pub(super) kind: Kind,
+    /// The transaction id for its buttons, when it is not the one for its battery.
+    pub(super) id: Option<u8>,
     /// Whether somebody was seen to change one on this model.
     pub(super) tried: bool,
     /// Its buttons, in the order they are shown.
@@ -82,9 +84,16 @@ impl Mouse {
             layout,
             profile: Profile::Found(Slots::One),
             kind: Kind::Mouse,
+            id: None,
             tried,
             buttons,
         }
+    }
+
+    /// The same, for one whose buttons were changed with this transaction id.
+    const fn with_id(mut self, id: u8) -> Self {
+        self.id = Some(id);
+        self
     }
 
     /// The same, for one that can store several profiles.
@@ -248,6 +257,7 @@ pub(super) static MICE: &[Mouse] = &[
         layout: Some(Layout::BasiliskV3Pro),
         profile: Profile::Asked(2),
         kind: Kind::Mouse,
+        id: None,
         tried: true,
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -270,6 +280,7 @@ pub(super) static MICE: &[Mouse] = &[
         layout: Some(Layout::BasiliskV3Pro35k),
         profile: Profile::Asked(1),
         kind: Kind::Mouse,
+        id: None,
         tried: true,
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -292,6 +303,7 @@ pub(super) static MICE: &[Mouse] = &[
         layout: Some(Layout::NagaPro),
         profile: Profile::Asked(1),
         kind: Kind::Mouse,
+        id: None,
         tried: true,
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -331,6 +343,7 @@ pub(super) static MICE: &[Mouse] = &[
         layout: Some(Layout::NagaV2Pro),
         profile: Profile::Asked(1),
         kind: Kind::Mouse,
+        id: None,
         tried: true,
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -370,6 +383,7 @@ pub(super) static MICE: &[Mouse] = &[
         layout: Some(Layout::NagaV3Pro),
         profile: Profile::Asked(1),
         kind: Kind::Mouse,
+        id: None,
         tried: true,
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -412,6 +426,7 @@ pub(super) static MICE: &[Mouse] = &[
         layout: Some(Layout::NagaV2HyperSpeed),
         profile: Profile::Only,
         kind: Kind::Mouse,
+        id: None,
         tried: true,
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -442,6 +457,7 @@ pub(super) static MICE: &[Mouse] = &[
         layout: Some(Layout::ViperV3Pro),
         profile: Profile::Only,
         kind: Kind::Mouse,
+        id: None,
         tried: true,
         buttons: &[
             (0x01, "Left button", MAIN),
@@ -469,7 +485,7 @@ pub(super) static MICE: &[Mouse] = &[
     Mouse::new(&[0x0091], TRIED, BOTH_SIDES).with_profiles(),
     // DeathAdder V2, V2 Pro, V2 X HyperSpeed.
     Mouse::new(&[0x0084], NOT_TRIED, TWO_DPI).with_profiles(),
-    Mouse::new(&[0x007C, 0x007D], TRIED, TWO_DPI).with_profiles(),
+    Mouse::new(&[0x007C, 0x007D], TRIED, TWO_DPI).with_profiles().with_id(0x1F),
     Mouse::new(&[0x009C], TRIED, TWO_DPI),
     // DeathAdder V2 Mini, V3, V3 Pro with its two receivers, V3 HyperSpeed.
     Mouse::new(&[0x008C], NOT_TRIED, SIX),
