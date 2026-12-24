@@ -341,9 +341,9 @@ fn a_button_is_changed_on_the_real_service() {
     let read = format!("{profile}{}{profile}", buttons(&[0, 1], was));
     let set = [&[1, 4, 0][..], &mute].concat();
     let change = [
-        format!("{profile}{}{profile}", buttons(&[0], was)),
+        format!("{profile}{}{profile}", buttons(&[0, 1], was)),
         exchange([0x02, 0x0C], 10, &set, &set),
-        buttons(&[0], mute),
+        buttons(&[0, 1], mute),
         button(0, 4, 0, mute),
     ]
     .concat();

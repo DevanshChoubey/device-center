@@ -62,6 +62,7 @@ fn map(layers: u8, back: Block) -> String {
             let does = match b {
                 BACK if layer == 0 => back,
                 1..=5 | 9 | 10 => click(b),
+                0x6A => [0x12, 1, 1, 0, 0, 0, 0],
                 _ => [6, 1, 6, 0, 0, 0, 0],
             };
             text += &button(1, layer, b, does);
@@ -139,7 +140,11 @@ fn keys_shows_what_each_button_does() {
     );
     assert!(row("Back button").ends_with(" ctrl+c"), "{out}");
     assert!(row("Forward button").ends_with(" mouse-forward"), "{out}");
-    assert!(row("DPI button").ends_with(" (dpi)"), "{out}");
+    assert!(row("DPI button").ends_with(" dpi-next"), "{out}");
+    // What nobody can choose is in brackets.
+    let mode = row("Wheel mode button");
+    assert!(mode.contains(" (wheel-mode)  (read only: "), "{out}");
+    assert!(out.contains("Layer 2, Back button"), "{out}");
     let left = row("Left button");
     assert!(left.contains("mouse-left  (read only: "), "{out}");
 
@@ -155,7 +160,8 @@ fn keys_shows_what_each_button_does() {
         does[3],
         serde_json::json!({ "position": 4, "does": "ctrl+c" })
     );
-    assert_eq!(does[8]["does"]["other"], "dpi");
+    assert_eq!(does[8]["does"], "dpi-next");
+    assert_eq!(does[11]["does"]["other"], "wheel-mode");
     assert_eq!(keys["places"][3]["name"], "Back button");
     assert!(keys["places"][0]["read_only"].is_string());
 }
