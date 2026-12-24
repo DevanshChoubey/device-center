@@ -12,9 +12,11 @@ use sha2::{Digest, Sha256};
 
 /// The public key releases are signed with: the second line of `minisign.pub`.
 ///
-/// **`None` until the owner creates the key** (`docs/updates.md`). While it is `None` the app
-/// only tells about a new version and opens its page; it downloads and installs nothing.
-pub const PUBLIC_KEY: Option<&str> = None;
+/// The owner holds the secret half (`docs/updates.md`). With `None` the app only tells about a new
+/// version and opens its page; it downloads and installs nothing.
+// On one line: `release.yml` reads it from here.
+#[rustfmt::skip]
+pub const PUBLIC_KEY: Option<&str> = Some("RWTY/qrp0HoibpAMGEAYVs8lpzMva9ZTlHTGXmaJeEqQuujO2x67b/Vg");
 
 /// Why a download is not used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -81,5 +83,27 @@ impl SignedSums {
         } else {
             Err(VerifyError::Checksum)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_key_is_a_minisign_public_key() {
+        let key = PUBLIC_KEY.expect("a key is built in");
+        assert!(PublicKey::from_base64(key).is_ok());
+    }
+
+    /// `release.yml` reads the key from this file with `sed`, one line at a time, to check that the
+    /// secret key signs for it. A line that is wrapped would be missed there.
+    #[test]
+    fn the_release_workflow_finds_the_key_on_one_line() {
+        let line = format!(
+            "pub const PUBLIC_KEY: Option<&str> = Some(\"{}\");",
+            PUBLIC_KEY.expect("a key is built in")
+        );
+        assert!(include_str!("verify.rs").lines().any(|have| have == line));
     }
 }

@@ -24,9 +24,9 @@ its receiver, and the lights of a MonsGeek M1 V5 TMR. Everything else in this se
 - Device Center looks for a new version by itself: after it starts and then once a day it asks GitHub for the latest
   release. Nothing about you or your devices is sent. It is on by default and can be turned off in Settings. A new
   version is shown on Home and in Settings, with one notification.
-- Once the releases are signed with the project's key (`docs/updates.md`), a newer version is downloaded and checked,
-  and installed after one click: the setup `.exe` on Windows, the `.deb` on Linux; on macOS the disk image is opened.
-  Until then the app only tells and opens the release page. Flatpak and distribution packages never ask.
+- A newer version is downloaded, checked against the project's signing key (`docs/updates.md`), and installed after one
+  click: the setup `.exe` on Windows, the `.deb` on Linux; on macOS the disk image is opened. A version that is not
+  signed is not installed. Flatpak and distribution packages never ask.
 - `dcx update check`, with `--json`. `dcx` never checks by itself.
 - "Check my device", on every device's page and in Settings: when something does not work, it finds out in about 30 seconds at
   most which step failed: the Bluetooth permission, the radio, the connection, the service, the channel, the first answer, each

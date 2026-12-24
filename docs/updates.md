@@ -41,10 +41,12 @@ A `.deb` install is recognised by dpkg's own file list and by `/usr/share/device
 release's `.deb` carries. When in doubt, the app only tells. If a new `.deb` needs packages that are not
 installed, the app does not install it.
 
-Until the key below exists, **the app only tells about a new version and opens its page**. It downloads and
-installs nothing.
+A copy built without a key (0.1.20 and older check for nothing at all) **only tells about a new version and opens
+its page**. It downloads and installs nothing.
 
 ## Owner: create the signing key (once)
+
+Done on 2026-12-24: the public key is in `crates/dc-update/src/verify.rs`. These steps are for a new key.
 
 Do this on your own computer. Never put the secret key in the repository, in a chat or in an issue.
 
