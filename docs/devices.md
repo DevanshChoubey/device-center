@@ -745,6 +745,8 @@ knows it reads the battery and the settings, and it changes a setting when you d
 - **Razer buttons and keys:** 83 mouse ids and 15 keyboard ids of our list, by cable or receiver. The DeathAdder V4 Pro and the Naga Trinity show their buttons
   and cannot change them: they accept a change and do not use it. Which models, and why the others cannot, is in
   [remapping.md](research/input/remapping.md).
+- **Logitech mice with profiles in their memory** (such as the G502 X Lightspeed): DPI, DPI stages, polling rate and buttons are stored in the
+  profile in use, after a copy of it was made. Not tested by us.
 - MonsGeek, Akko and related keyboards have no known way to give their battery by cable.
 - Mice on the same hardware (many by Attack Shark and AJAZZ, some by EPOMAKER, KYSONA and others), through their receiver: battery, DPI stages, polling rate, sleep and debounce. What
   their buttons do cannot be changed. By cable they are not listed.

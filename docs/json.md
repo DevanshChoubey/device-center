@@ -285,6 +285,7 @@ Each of the `settings` has:
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
+| `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 
 ```json
@@ -319,6 +320,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `not_tried`, `depths_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed), and we know of nobody who tried it on this model. Left out otherwise |
 | `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `has_copy` | Whether there is a copy of this profile to put back |
+| `changed_settings` | The settings that the mouse stores with its buttons and that differ from the copy, such as `dpi-stages` and `polling-rate`. `restore` puts them back too. Left out when there are none |
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
 | `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |

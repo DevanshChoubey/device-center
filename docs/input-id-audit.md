@@ -780,6 +780,14 @@ HID++ 2.0: name, kind, battery and settings. Code: `crates/dc-protocol/src/input
 - **R** libratbag/libratbag f77322f9: `src/hidpp20.c`, `data/devices/`. It shares an author with K's HID++ code.
 - **B** SuchAFuriousDeath/bolt-uhid 7d836c6f: README run on a real Bolt receiver with an MX Keys S.
 
+Added 2026-12-24, for what is stored in a mouse and for newer features. Facts only; details and links in
+`docs/research/input/logitech.md`, "Stored profiles":
+
+- **P** hex-dump/perihub b1e940cd, with reports of real devices in its issues.
+- **OL** AprilNEA/OpenLogi 7e4aa67d and pull requests 1712, 1729, 1892, 2663.
+- **OM** OpenMouse, `mouse-protocol` da38edb5.
+- **G** rgbgui (G502 Lightspeed). **C** charlotte 3043dd52 (G502 Hero).
+
 Nothing was tried on a device by us. No report descriptor was read.
 
 **Seen on a real device** (a user's screenshot, Device Center 0.1.22, Linux, 2026-12-24): a G502 X LIGHTSPEED by its Lightspeed
@@ -795,6 +803,8 @@ interface has no such collection or reports, the receiver is not found and nothi
 |---|---|---|---|
 | 046D:C52B, C532 | Unifying | S, K | yes |
 | 046D:C539, C53A, C53F, C541, C545, C547, C54D | Lightspeed | S, K | yes |
+| 046D:C53D | Lightspeed | S, P, OM | no |
+| 046D:C543 | Lightspeed | K, P, OM | yes |
 | 046D:C548 | Bolt | S, K | no |
 
 Slots 1 to 6 are asked, each with one ping. A receiver answers for an empty slot (error 08: not listed) and for a
@@ -885,7 +895,11 @@ the lookup.
 
 | Setting | Feature | Read | Write | Real device | Code source |
 |---|---|---|---|---|---|
-| Whether onboard profiles are on | 8100 | f2 | never | S dump G502 LS | R |
+| Whether onboard profiles are on | 8100 | f2 | f1, only a mouse without a profile of its own | OL 1729 (G502 LS) | S, OL |
+| Stored profile: DPI, stages, rate, buttons | 8100 | f0, f4, f5, fB | f6, f7, f8, f3, fC | P, OL, G, C ([which](#stored-profiles)) | S, R, P, OL |
+| Resolution, newer mice | 2202 | f1, f2, f5 | f6 | none seen | S, OL |
+| Report rate, newer mice | 8061 | f1, f2 | f3 | none seen | S, OL |
+| Brightness of a keyboard | 8040 | f0, f1 | f2 | none seen | S, OL, P |
 | Resolution | 2201 | f1 list, f2 | f3 | S dump G502 LS | R |
 | Report rate | 8060 | f0 list, f1 | f2 | S dump G502 LS | R |
 | Wheel: steps or free | 2110; 2111 | f0; f1 | f1; f2 | S dumps MX Master 3S, MX Anywhere 3 | logiops |
@@ -898,7 +912,8 @@ What a device offers is built from what it says:
 
 - **Resolution:** the sensor's list (first sensor). An uneven list can only be read.
 - **Report rate:** the rates of its mask, 1 to 8 ms.
-- **Onboard profiles on** (or not known): resolution and rate are read only. They are never switched or written.
+- **Onboard profiles on:** the profile in the mouse decides. [Below](#stored-profiles). Not known, or not a mouse: read only.
+- **2202, 8061:** only while no profile of the mouse's own decides. **8040:** only with a highest value of 100.
 - **Wheel:** only the mode byte is written; the other two are 0, "leave as it is". It is the same meaning as
   `WheelMode`. The speed at which a fast turn frees the wheel is left alone.
 - **Lights:** the main zone and the logo; effects off, static, breathing, spectrum. **S** sends an effect's index
@@ -906,25 +921,57 @@ What a device offers is built from what it says:
   device without onboard profiles (R writes them into the profile otherwise). The last byte is 0: not stored (S;
   R writes 1, to flash). Period: the one the device names, else 5 s. No speed is chosen.
 
-**Power cycle.** None of these is known to be kept. S sets resolution, rate and wheel again when a device comes
+**Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
 after the device was switched off.
 
 A change is sent once. The value shown is what the device says when asked again.
 
+### Stored profiles
+
+DPI, DPI stages, polling rate and buttons of a mouse with profiles of its own (feature 8100). Layout, checksum and the way it is
+written each have two separate sources (`docs/research/input/logitech.md`, "Stored profiles").
+
+- **Which mice:** the mouse decides, not a list of models: memory 1, macro format 1, one to five profiles, up to 16 buttons, and one of these
+  format/size pairs: 1/256, 2/256, 3/255, 4/255, 5/255, 10/255. Any other pair is read only. They are one family because the
+  mouse itself names the format, and P, R and S decide by the same number.
+- **Only a whole, known profile is written:** its checksum must be right before, the list of profiles too, it must be switched on
+  in the list, and it must not be the factory's. The bytes of the change and the checksum differ, nothing else.
+- **A copy first:** the whole profile, kept as for the buttons. "Put every original back" returns DPI steps, rate and buttons.
+- **Read back whole.** If it is neither the new nor the old one, the old one is stored once more. Then the mouse
+  is made to load it, by choosing another switched-on profile and this one again. At least 1 second lies between two writes, and
+  at most 100 are made a day.
+- **Never written:** left and right button, macros, lights, names, the list of profiles, the factory's profiles.
+
+| Part | Seen on a real device | All others |
+|---|---|---|
+| DPI, stages | G502 X Lightspeed (P 385, OL 2663), G502 X Plus (P 149), G502 Lightspeed (OL 1892, G), G305 (P 363) | "nobody has tried it" |
+| Polling rate | G502 Lightspeed (OL 1892) | "nobody has tried it" |
+| Buttons | G502 X Lightspeed (P 15), G502 Lightspeed (G), G502 Hero (C) | "nobody has tried it" |
+
+**A mouse without a profile of its own** uses its factory's, which cannot be written, and no list is made for it. It has the switch
+"Onboard profiles": off gives DPI and rate to the computer until the mouse is switched off. It is never switched by itself.
+A mouse with its own profiles does not get it: after it, a G403 refused them until its list was written again (OL 1892), and
+P says that a PRO X 2 loses what its buttons do. A setting can be changed there without it.
+
 ### Left out
 
 | What | Why |
 |---|---|
-| 046D:C53D, C543 | One source each (S; K) |
+| Formats 6, 7, 8 and unknown ones, other sizes | Another layout; P only reads 6 and 7, and S refuses them |
+| Stored profiles of keyboards | No second source for their layout |
+| Lights in stored profiles | The sources disagree which light belongs to which part |
+| Switching onboard profiles off on a mouse that has its own | Known to do harm (above) |
+| Buttons by 1B04, 1C00, 8110 | 1B04 and 8110 need a program that runs all the time; 1C00 has one source |
 | Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
-| 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface |
+| 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface. They work through the receiver |
 | Cabled devices not in K's list | One source for the id, or no battery |
 | Bluetooth devices | Another path; the system lists their batteries |
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
-| 0x2202 (extended resolution), 0x8061 (extended rate) | One source (S) |
-| 0x8040 brightness, 0x1982 keyboard backlight, 0x1990 | One source (S) |
+| Cabled G devices on interface 1 (C07D, C08B, C099, C332 and others) | What is typed can arrive there too |
+| 0x1982 keyboard backlight | S and OL disagree on the fourth fade time and the width of the mode |
+| 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
 | 0x2121 fine wheel | Not the meaning of `WheelMode`; the kernel sets it |
 | SmartReel on or off (the "never free" value) | One source (S) |

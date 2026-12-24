@@ -416,6 +416,8 @@ The two sources of `13` hold for the whole set: kuaner and sherlockholmese. 27 m
 
 ## Logitech keyboards
 
+Mice are different: `logitech.md`, "Stored profiles".
+
 **Nothing is changed.** Two ways exist:
 
 | Way | Keyboards | What is missing |

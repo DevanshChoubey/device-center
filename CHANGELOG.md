@@ -5,6 +5,17 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- Logitech mice that keep profiles in their memory, such as the G502 X Lightspeed: DPI, DPI stages, polling rate, the profile in use and what
+  each button does can now be changed, also with `dcx input`. Before, DPI and polling rate were read only on them. Not checked on a real device by us.
+  - It is stored in the profile in use, and stays after switching off. A copy of the profile is made first; "Put every original back" returns
+    buttons, DPI stages and polling rate.
+  - The left and right button, macros and lights are not changed. A profile of a kind we do not know stays read only.
+  - A mouse that never had a profile of its own has a switch "Onboard profiles" instead. The page says what stops working while it is off.
+- Newer Logitech mice: DPI and polling rate. Logitech G keyboards: brightness. As far as we know nobody has tried these; the page says so.
+- Two more Logitech Lightspeed receivers (046D:C53D and 046D:C543). On Linux the new udev rules are needed.
+
 ### Changed
 
 - The pages of OnePlus, OPPO, realme and DIZO earbuds have fewer groups. Custom presets (directly after the EQ preset) and the hearing
