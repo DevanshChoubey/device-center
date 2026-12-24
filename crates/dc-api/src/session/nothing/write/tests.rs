@@ -229,15 +229,16 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
             .contains("not confirmed on this model yet, so Device Center does not show it")
     );
     let anc = NothingSetting::NoiseControl(NothingNoise::NoiseCancelling);
-    // A CMF Buds 2a and a CMF Buds stood here until real ones settled their byte: abhinavbahadursingh/
-    // cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36; YTArmen/cmf-buds-linux `README.md` L134, commit 1e4dc03.
-    assert!(
-        off(0xB157, anc)
-            .contains("not confirmed on this model yet, so Device Center does not show it")
-    );
-    for id in [0xB185, 0xB168] {
-        assert!(wire(model_by_id(id).unwrap(), anc).is_ok());
+    // A CMF Buds and an Ear (Stick). (A CMF Buds 2a stood here until real ones settled its byte: abhinavbahadursingh/
+    // cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36.)
+    for id in [0xB168, 0xB157] {
+        assert!(
+            off(id, anc)
+                .contains("not confirmed on this model yet, so Device Center does not show it")
+        );
     }
+    let buds_2a = model_by_id(0xB185).unwrap();
+    assert!(wire(buds_2a, anc).is_ok());
     // A CMF Buds Neo. The 2a's bass was here until its level byte was settled (`guard::WRITES_OFF`).
     for enabled in [true, false] {
         let bass = NothingSetting::EnhancedBass(EnhancedBass {
