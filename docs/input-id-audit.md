@@ -8,6 +8,22 @@ device. Facts only: no code was taken from any source.
 What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`, `02/8D`, `02/0D`; RongYuan `8A`, `E5`, `0A`, `65`), its models and its
 sources, is in `docs/research/input/remapping.md`.
 
+## When something can be changed
+
+Decided by the owner on 2026-12-24, for mice and keyboards. It replaces "one of the two sources must be a real device of that model",
+here and in `docs/research/input/`:
+
+- **Two separate sources that say the same are enough.** They must not come from each other. They agree on the command, its
+  bytes and its limits, for that model or for the family that the model demonstrably belongs to. Nobody has to have tried it on that model.
+- One source, or two that disagree: read only, or not shown.
+- **Known not to work, or known to do harm, on a model:** stays closed there, however many sources there are.
+- The device must answer the reading of the same thing in the expected form first. Without that nothing is written.
+- Every change is read back. What was not confirmed is not shown as done.
+- Buttons and keys, and all that is stored in the device: a backup of the whole map comes first, it can be put back, and the
+  left and right mouse buttons and Fn are not written.
+- A model on which nobody was seen to do it says so on its page and in `dcx`.
+- `NEVER_SENT` (firmware, reset, pairing, serial numbers and the like) is not touched by this rule.
+
 ## Rules for an entry
 
 - One line per USB id. Both the cable and the receiver id where a device has both.
