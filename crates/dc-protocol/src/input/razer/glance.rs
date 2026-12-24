@@ -42,7 +42,7 @@ pub(in crate::input) fn look(model: &'static Model, before: &InUse) -> Option<Bo
     let has = has::of(model.product)?;
     let dpi = has.fields().contains(&InputField::Dpi);
     let first = match has.profiles {
-        Profiles::Several | Profiles::Perhaps => Step::Profile,
+        Profiles::Single | Profiles::Several | Profiles::Perhaps => Step::Profile,
         Profiles::One if dpi => Step::Setting(InputField::Dpi),
         Profiles::One => return None,
     };
@@ -61,7 +61,7 @@ pub(in crate::input) fn look(model: &'static Model, before: &InUse) -> Option<Bo
 impl Look {
     fn again(&self) -> Option<Step> {
         match self.has.profiles {
-            Profiles::Several | Profiles::Perhaps => Some(Step::ProfileAgain),
+            Profiles::Single | Profiles::Several | Profiles::Perhaps => Some(Step::ProfileAgain),
             Profiles::One => None,
         }
     }
