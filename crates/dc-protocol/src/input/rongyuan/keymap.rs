@@ -901,6 +901,8 @@ impl Keys {
                     })
                     .collect(),
             },
+            not_tried: false,
+            depths_not_tried: false,
             offers: board.keys().map(offer).collect(),
             depths,
             limits: tried.and_then(|t| t.depths),

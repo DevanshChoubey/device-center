@@ -7,6 +7,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Changed
 
+- Mice and keyboards: a setting, button or key can now be changed when two separate sources say how, also when nobody was seen to do it
+  on that model. The page and `dcx input` then say that nobody has tried it there, as far as we know. A change still counts only when the
+  device confirms it.
 - On macOS, "Install and restart" now puts the new version in the place of the old one and starts it. If that is not possible, the disk
   image is opened and you drag the app, as before. Not checked on a real Mac by us.
   - From 0.1.22 you drag the app one last time.

@@ -50,6 +50,26 @@ fn ends(fake: &Fake, end: Result<WriteOutcome, ApiError>) {
 }
 
 #[test]
+fn a_model_whose_keys_nobody_has_tried_to_change_says_so() {
+    const NOBODY: &str = "nobody has tried to change";
+    // The sentence is the end of a footnote, so it is looked for inside the texts.
+    let says = |rig: &Rig, what: &str| painted(rig).iter().any(|t| t.contains(what));
+    let mut mouse = mouse_with_keys();
+    let mut board = fun60();
+    for (s, sub) in [(&mouse, InputSub::Keys), (&board, InputSub::Depth)] {
+        assert!(!says(&open_in(s, sub, ThemeMode::Dark).0, NOBODY));
+    }
+    mouse.keys.as_mut().unwrap().not_tried = true;
+    board.keys.as_mut().unwrap().depths_not_tried = true;
+    let buttons = "Letters are those of a US keyboard. As far as we know, nobody has tried to change a button of this \
+                   model yet. A change counts only when the mouse confirms it.";
+    assert!(says(&keys_of(&mouse).0, buttons));
+    assert!(!says(&keys_of(&board).0, NOBODY));
+    let depths = "nobody has tried to change how deep a key of this model must go yet.";
+    assert!(says(&depths_of(&board).0, depths));
+}
+
+#[test]
 fn the_page_of_the_buttons_lists_what_the_mouse_has() {
     let (mut rig, fake) = keys_of(&mouse_with_keys());
     shows(

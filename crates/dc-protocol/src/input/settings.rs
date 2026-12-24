@@ -16,6 +16,9 @@ pub struct Settings {
     pub offers: Vec<Offer>,
     /// The values it reported, each for one of the offers. After [`change`], only the setting that was changed.
     pub values: Vec<(InputField, Result<InputSetting, ReadError>)>,
+    /// The offers that can be changed because two separate sources say how, and that nobody was seen to change on this
+    /// model. Only [`read`] fills it.
+    pub not_tried: Vec<InputField>,
 }
 
 /// Talks with one device about its settings.
