@@ -3,7 +3,8 @@
 //!
 //! Every report it sends is the model's first question for the battery, which stands for "read the settings",
 //! "change one" or "read it back" and changes nothing. An answer is JSON: the list of offers, then the list of
-//! `[field, {"Ok": setting}]` or `[field, {"Err": error}]`. Both are synthetic; no device talks like this.
+//! `[field, {"Ok": setting}]` or `[field, {"Err": error}]`, and if need be the list of fields nobody has tried to
+//! change. All are synthetic; no device talks like this.
 
 use std::time::Duration;
 
@@ -79,8 +80,25 @@ impl Dialog for MadeUp {
             Vec<Offer>,
             Vec<(InputField, Result<InputSetting, ReadError>)>,
         );
+        type Untried = (
+            Vec<Offer>,
+            Vec<(InputField, Result<InputSetting, ReadError>)>,
+            Vec<InputField>,
+        );
         if let Ok((offers, values)) = serde_json::from_slice::<Said>(report) {
-            self.settings = Settings { offers, values };
+            self.settings = Settings {
+                offers,
+                values,
+                not_tried: Vec::new(),
+                stored: None,
+            };
+        } else if let Ok((offers, values, not_tried)) = serde_json::from_slice::<Untried>(report) {
+            self.settings = Settings {
+                offers,
+                values,
+                not_tried,
+                stored: None,
+            };
         }
     }
 

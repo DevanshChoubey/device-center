@@ -6,8 +6,8 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word, key_action_word,
-    timer_word, wheel_word, zone_word,
+    KeyMemory, KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word,
+    key_action_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -82,6 +82,11 @@ fn whole(s: &InputSnapshot) -> Value {
                 }
                 if let Some(why) = &offer.read_only {
                     one.insert("read_only".to_owned(), json!(why));
+                } else if settings.not_tried.contains(&offer.field) {
+                    one.insert("not_tried".to_owned(), json!(true));
+                }
+                if offer.read_only.is_none() && !offer.kept {
+                    one.insert("kept".to_owned(), json!(false));
                 }
                 Some(Value::Object(one))
             })
@@ -89,7 +94,14 @@ fn whole(s: &InputSnapshot) -> Value {
         o.insert("settings".to_owned(), Value::Array(list));
     }
     if let Some(k) = &s.keys {
-        o.insert("keys".to_owned(), keys(k));
+        let mut all = keys(k);
+        if s.keys_not_tried().is_some() {
+            all.insert("not_tried".to_owned(), json!(true));
+        }
+        if s.depths_not_tried().is_some() {
+            all.insert("depths_not_tried".to_owned(), json!(true));
+        }
+        o.insert("keys".to_owned(), Value::Object(all));
     }
     Value::Object(o)
 }
@@ -147,14 +159,15 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
-        | InputSetting::ArrowSwap(on) => json!(on),
+        | InputSetting::ArrowSwap(on)
+        | InputSetting::OnboardProfiles(on) => json!(on),
         InputSetting::Profile(p) => json!(counted(*p)),
         InputSetting::Light(_, l) => light(*l),
     }
 }
 
 /// What the keys do. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
-fn keys(k: &InputKeys) -> Value {
+fn keys(k: &InputKeys) -> Map<String, Value> {
     let does = |b: &KeyBinding| {
         let word = key_action_word(b.action);
         let does = match b.action {
@@ -184,6 +197,13 @@ fn keys(k: &InputKeys) -> Value {
     all.insert("map".to_owned(), map);
     all.insert("places".to_owned(), Value::Array(places));
     all.insert("has_copy".to_owned(), json!(k.has_backup));
+    if k.memory == KeyMemory::Working {
+        all.insert("kept".to_owned(), json!(false));
+    }
+    if !k.changed_settings.is_empty() {
+        let settings = k.changed_settings.iter().map(|f| field_word(*f));
+        all.insert("changed_settings".to_owned(), settings.collect());
+    }
     if !k.older.is_empty() {
         let older: Vec<Value> = k
             .older
@@ -227,7 +247,7 @@ fn keys(k: &InputKeys) -> Value {
             all.insert("change".to_owned(), change);
         }
     }
-    Value::Object(all)
+    all
 }
 
 /// The values an offer takes.

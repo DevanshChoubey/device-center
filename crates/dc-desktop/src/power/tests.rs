@@ -12,7 +12,7 @@ use dc_core::peripheral::{Charge, Level};
 use dc_core::{Freshness, Percent, ReadError};
 use zbus::zvariant::{OwnedValue, Value};
 
-use super::upower::{Device, percent, supplies};
+use super::upower::{Device, percent, supplies, with_kinds};
 use super::*;
 
 /// The moment the recording was made, in milliseconds.
@@ -447,6 +447,73 @@ fn without_the_service_the_kernels_list_is_read() {
         by_name(&found, "Desk Mouse").identity,
         supplies(vec![mouse()], ms(READ))[0].identity
     );
+}
+
+/// A battery of a device with a keyboard and maybe a pointer, below a receiver: `BATTERY` is a link, as in `/sys`.
+#[cfg(unix)]
+fn below_a_receiver(receiver: &str, product: &str, pointer: bool) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let above = format!("devices/0003:046D:{receiver}.0001");
+    let hid = format!("{above}/0003:046D:{product}.0002");
+    let id = |product: &str| format!("HID_ID=0003:0000046D:0000{product}\n");
+    let mut files = vec![
+        (format!("{above}/uevent"), id(receiver)),
+        (format!("{hid}/uevent"), id(product)),
+        (format!("{hid}/input/input22/capabilities/led"), "1f".into()),
+    ];
+    if pointer {
+        let path = format!("{hid}/input/input22/capabilities/rel");
+        files.push((path, "1943".into()));
+    }
+    for (file, text) in [
+        ("type", "Battery"),
+        ("scope", "Device"),
+        ("online", "1"),
+        ("status", "Discharging"),
+        ("capacity", "74"),
+        ("model_name", "Desk Mouse"),
+        ("serial_number", "aa-01"),
+    ] {
+        files.push((format!("class/{BATTERY}/{file}"), text.into()));
+    }
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let link = dir.path().join(format!("class/{BATTERY}/device"));
+    std::os::unix::fs::symlink(dir.path().join(hid), link).unwrap();
+    dir
+}
+
+const BATTERY: &str = "hidpp_battery_3";
+
+// derived-upstream: torvalds/linux 204d9a62, `drivers/hid/hid-logitech-dj.c`: every device of a Lightspeed receiver
+// gets a keyboard with lights, and no keyboard but the two of `kbd_builtin_touchpad_ids` a pointer. On a Unifying
+// one the device says what it has, so it cannot be told.
+#[cfg(unix)]
+#[test]
+fn a_mouse_with_macro_keys_is_a_mouse_whoever_lists_it() {
+    for (receiver, product, pointer, kind) in [
+        ("C547", "4099", true, Kind::Mouse),
+        ("C547", "407C", false, Kind::Keyboard),
+        ("C547", "B30C", true, Kind::Keyboard),
+        ("C52B", "4099", true, Kind::Keyboard),
+    ] {
+        let dir = below_a_receiver(receiver, product, pointer);
+        let class = dir.path().join("class");
+        let found = linux(&class).read(ms(READ)).unwrap().supplies;
+        assert_eq!(found[0].kind, kind, "{receiver} {product}");
+        // What `UPower` says of it (type 6: keyboard).
+        let said = |entry: &str| Device {
+            native_path: entry.to_owned(),
+            kind: 6,
+            ..mouse()
+        };
+        let fixed = |entry| supplies(with_kinds(vec![said(entry)], &class), ms(READ))[0].kind;
+        assert_eq!(fixed(BATTERY), kind, "{receiver} {product}");
+        assert_eq!(fixed("hidpp_battery_9"), Kind::Keyboard);
+    }
 }
 
 // derived-upstream: UPower v1.91.6 src/linux/integration-test.py,

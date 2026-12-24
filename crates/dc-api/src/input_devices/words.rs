@@ -11,6 +11,7 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::PollingRate => "polling-rate",
         InputField::SleepAfter => "sleep-after",
         InputField::Sleep(_) => "sleep",
+        InputField::OnboardProfiles => "onboard-profiles",
         InputField::ArrowSwap => "arrow-swap",
         InputField::Layers => "layers",
         InputField::LayoutOptions => "layout-options",

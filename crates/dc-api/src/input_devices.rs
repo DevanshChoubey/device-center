@@ -23,6 +23,7 @@ use dc_protocol::input::Model;
 use dc_transport::input::{InputBus, Interface, system_input};
 
 use crate::check::Report;
+use crate::headsets::SystemEntryIds;
 use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
 use crate::{ApiError, Repaint, Ticket, WriteOutcome};
@@ -41,8 +42,8 @@ pub use dc_core::input_keys::{
 };
 pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
 pub use key_words::{key_action_word, key_change};
-pub use keys::{InputKeys, KeyCopyChoice, KeyRequest, KeyWrite, OlderCopy};
-pub use list::{beside, for_alerts, once_each, shows_the_same};
+pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
+pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
 pub use words::{effect_word, field_word, timer_word, wheel_word, zone_word};
 
 mod access;
@@ -56,6 +57,7 @@ mod list;
 mod live;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
+mod not_tried;
 mod settings;
 mod talk;
 mod words;
@@ -109,6 +111,11 @@ pub struct InputSnapshot {
     pub peripheral: Peripheral,
     /// The id of what is plugged in: the same for all devices of one receiver.
     pub plugged: DeviceId,
+    /// Its slot at the receiver.
+    pub slot: u8,
+    /// Its entries in the system's list of batteries, where the system says which device is in which slot; `None`
+    /// where it does not, and then only kind and name tell ([`beside`]).
+    pub system_entries: Option<Vec<SystemEntryIds>>,
     /// Where it stands.
     pub state: InputState,
     /// Whether this is its cable; its receiver otherwise.
@@ -135,6 +142,9 @@ pub struct InputSettings {
     /// The colour of the light the device shows for a profile, such as "red", by the number of
     /// [`InputSetting::Profile`]. Only the profiles that can be chosen, and only where the colours are known.
     pub profile_lights: BTreeMap<u8, &'static str>,
+    /// The offers nobody was seen to change on this model: two separate sources say how
+    /// ([`InputSnapshot::settings_not_tried`]).
+    pub not_tried: Vec<InputField>,
 }
 
 enum Order {
@@ -450,6 +460,16 @@ struct Known {
     in_use: BTreeMap<u8, u8>,
     /// A driver of the system reads the batteries here.
     system_battery: bool,
+    /// Which devices the system has here, where it says for certain.
+    behind: Option<Vec<Behind>>,
+}
+
+/// A device that the system has behind an interface, with ids in place of what they are made from.
+#[derive(PartialEq, Eq)]
+struct Behind {
+    slot: Option<u8>,
+    identity: DeviceId,
+    entries: Vec<SystemEntryIds>,
 }
 
 struct Worker {
@@ -603,6 +623,7 @@ impl Worker {
                     keys_read: BTreeMap::new(),
                     in_use: BTreeMap::new(),
                     system_battery: false,
+                    behind: None,
                 });
             }
         }
@@ -616,6 +637,9 @@ impl Worker {
                 known.next = None;
                 known.settling = true;
             }
+        }
+        for known in self.known.iter_mut().filter(|k| k.plugged) {
+            known.see_behind(&*self.bus, &self.key);
         }
     }
 
@@ -639,6 +663,7 @@ impl Worker {
             }
             let now = Instant::now();
             if !self.open {
+                known.system_battery = self.bus.system_has_battery(&known.interface);
                 known.not_opened(&self.key, &self.clock);
                 known.next = None;
             } else if all || known.next.is_none_or(|next| next <= now) {
@@ -685,6 +710,10 @@ mod tests_depth;
 mod tests_keys;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_logitech;
+#[cfg(all(test, feature = "desktop"))]
+mod tests_one_entry;
 #[cfg(test)]
 mod tests_razer;
 #[cfg(test)]

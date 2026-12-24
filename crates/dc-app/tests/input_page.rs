@@ -76,6 +76,23 @@ fn the_page_of_a_mouse_has_a_control_for_each_offer() {
 }
 
 #[test]
+fn a_change_nobody_has_tried_on_this_model_says_so() {
+    let mut s = mouse();
+    let (rig, _) = page(s.clone());
+    assert!(!painted(&rig).iter().any(|t| t.contains("nobody has tried")));
+    s.settings.as_mut().unwrap().not_tried = vec![InputField::DpiStages, InputField::SleepAfter];
+    let (rig, _) = page(s);
+    shows(
+        "not tried",
+        &rig,
+        &[
+            "Every setting shows what the mouse last confirmed. As far as we know, nobody has tried these changes on \
+             this model yet: DPI stages, sleep. A change counts only when the mouse confirms it.",
+        ],
+    );
+}
+
+#[test]
 fn the_page_of_a_keyboard_says_what_can_only_be_read() {
     let (rig, _) = page(keyboard());
     shows(
@@ -244,12 +261,62 @@ fn the_other_profiles_always_have_five_stages() {
 // Rule A5: a change that waits or failed keeps the confirmed value, and one change waits at a time.
 // Two older mice take a change of the DPI and do not store it.
 #[test]
+fn a_mouse_with_stored_profiles_has_a_control_for_each_setting() {
+    let (rig, _) = page(g502x());
+    shows(
+        "stored",
+        &rig,
+        &[
+            "Profile in use",
+            "A button of the mouse can change it too.",
+            "DPI stages",
+            "Polling rate",
+            "1 changed",
+        ],
+    );
+    hides("stored", &rig, &["Onboard profiles", BUTTON]);
+}
+
+// It is never switched by itself, and says what stops working.
+#[test]
+fn onboard_profiles_are_switched_only_by_a_click() {
+    let (mut rig, fake) = page(g502x_blank(true));
+    let on = "The mouse uses the profile of its factory. Switch this off to change the DPI and the polling rate here. \
+              Until the mouse is switched off, its buttons for DPI and profile then do nothing.";
+    shows("on", &rig, &["Onboard profiles", on]);
+    assert_eq!(fake.sets(), []);
+    rig.click("Onboard profiles");
+    let off = InputSetting::OnboardProfiles(false);
+    assert_eq!(fake.sets(), [off]);
+    let (rig, _) = page(g502x_blank(false));
+    let off = "Off: what is chosen here counts, until the mouse is switched off. The buttons of the mouse that change its \
+               DPI or profile do nothing meanwhile. Switch this on to go back.";
+    shows("off", &rig, &[off]);
+}
+
+#[test]
 fn a_mouse_that_forgets_its_dpi_says_so() {
     let note = "A change of the DPI is lost when this mouse is unplugged.";
     let mut older = mouse();
-    older.peripheral.name = Some("Corsair Nightsword RGB".to_owned());
-    shows("older", &page(older).0, &[note]);
-    hides("another", &page(mouse()).0, &[note]);
+    let forgets = |s: &mut InputSnapshot, of: fn(InputField) -> bool| {
+        let offers = s.settings.as_mut().unwrap().offers.iter_mut();
+        for offer in offers.filter(|o| of(o.field)) {
+            offer.kept = false;
+        }
+    };
+    forgets(&mut older, |f| f == InputField::DpiStages);
+    let mut wired = older.clone();
+    wired.by_cable = true;
+    wired.peripheral.batteries.clear();
+    shows("older", &page(wired).0, &[note]);
+    let off = "A change of the DPI can be lost when this mouse is switched off.";
+    shows("with a battery", &page(older).0, &[off]);
+    let more = "A change here can be lost when it is switched off.";
+    hides("another", &page(mouse()).0, &[note, off, more]);
+    let mut rate = mouse();
+    forgets(&mut rate, |f| f == InputField::PollingRate);
+    shows("another setting", &page(rate.clone()).0, &[more]);
+    hides("another setting", &page(rate).0, &[note, off]);
 }
 
 #[test]
@@ -844,7 +911,10 @@ fn every_page_leads_home() {
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     let failing = InputSetting::PollingRate(500);
-    let scenes: [(&str, InputSnapshot, f32); 12] = [
+    let scenes: [(&str, InputSnapshot, f32); 15] = [
+        ("input_stored", g502x(), 1100.0),
+        ("input_onboard_on", g502x_blank(true), 900.0),
+        ("input_onboard_off", g502x_blank(false), 900.0),
         ("input_profile", mouse_on(2), 1000.0),
         (
             "input_profile_wait",

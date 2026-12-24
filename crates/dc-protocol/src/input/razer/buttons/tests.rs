@@ -47,6 +47,17 @@ fn changed() -> impl Iterator<Item = (&'static Model, &'static super::Mouse)> {
     MICE.iter().filter(|m| m.layout.is_some()).map(of)
 }
 
+/// What a mouse says of its profiles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Says {
+    /// Which one is in use.
+    InUse,
+    /// Only which there are.
+    List(Vec<u8>),
+    /// Nothing.
+    Nothing,
+}
+
 /// A mouse that keeps what it is told, built from the behaviour the sources describe. Synthetic.
 #[derive(Clone)]
 struct Mouse {
@@ -64,6 +75,11 @@ struct Mouse {
     silent_writes: bool,
     exchanges: usize,
     asked_profile: bool,
+    says: Says,
+    /// The buttons it does not have.
+    lacks: Vec<u8>,
+    /// Refuses the next question about a button.
+    stumbles: bool,
 }
 
 impl Mouse {
@@ -87,6 +103,9 @@ impl Mouse {
             silent_writes: false,
             exchanges: 0,
             asked_profile: false,
+            says: Says::InUse,
+            lacks: Vec::new(),
+            stumbles: false,
         }
     }
 
@@ -125,10 +144,29 @@ impl Mouse {
         let command = u16::from_be_bytes([frame[CLASS], frame[ID]]);
         let (profile, position, layer) = (frame[8], frame[9], frame[10]);
         let mut answer = frame.to_vec();
+        let refused = match command {
+            PROFILE => self.says != Says::InUse,
+            PROFILES => self.says == Says::Nothing,
+            GET => self.lacks.contains(&position) || std::mem::take(&mut self.stumbles),
+            _ => false,
+        };
+        if refused {
+            answer[STATUS] = 3;
+            answer[CHECKSUM] = checksum(&answer);
+            self.asked_profile |= command == PROFILE;
+            return answer;
+        }
         match command {
             PROFILE => {
                 self.asked_profile = true;
                 answer[8] = self.profile;
+            }
+            PROFILES => {
+                let Says::List(all) = &self.says else {
+                    panic!("asked which profiles there are");
+                };
+                answer[8] = 5;
+                answer[9..][..all.len()].copy_from_slice(all);
             }
             GET => {
                 answer[10] = u8::from(position > 5);
@@ -170,7 +208,7 @@ impl Mouse {
     }
 
     fn read(&mut self) -> KeyReading {
-        let KeyOutcome::Read(reading) = self.run(read(self.model, (0, 0)).unwrap()) else {
+        let KeyOutcome::Read(reading) = self.run(read(self.model, 0, (0, 0)).unwrap()) else {
             panic!("not read");
         };
         reading
@@ -246,13 +284,16 @@ fn only_exact_changes_of_listed_buttons_pass_the_guard() {
         .is_ok()
     };
     assert!(sent(OURS, &good));
-    assert!(!sent(0x3F, &good), "another mouse's transaction id");
+    // The Viper Ultimate has this button and that id; no mouse with that id has side buttons of this number.
+    assert!(sent(0x3F, &good));
+    assert!(!sent(0x3F, &[1, 0x40, 0, 2, 2, 0, 0x04, 0, 0, 0]));
+    assert!(!sent(0x2F, &good), "a transaction id of no mouse");
     for (index, wrong) in [
         (0, 0),    // what the mouse does now: not stored
         (0, 6),    // a profile it does not have
         (1, 0x01), // the left button
         (1, 0x02),
-        (1, 0x06), // no such button
+        (1, 0x08), // no such button
         (1, 0x6A),
         (1, 0xFF),
         (2, 1), // the other layer
@@ -270,7 +311,7 @@ fn only_exact_changes_of_listed_buttons_pass_the_guard() {
     longer[40] = 1;
     longer[CHECKSUM] = checksum(&longer);
     assert!(Frame::new(Family::Razer, longer).is_err());
-    for args in [[1, 0x04, 2], [6, 0x04, 0], [1, 0x06, 0]] {
+    for args in [[1, 0x04, 2], [6, 0x04, 0], [1, 0x08, 0]] {
         let mut question = args.to_vec();
         question.resize(10, 0);
         assert!(Frame::new(Family::Razer, report(OURS, &command(GET, question))).is_err());
@@ -296,10 +337,11 @@ fn reads_every_button_and_writes_nothing() {
 
 #[test]
 fn other_mice_are_not_asked() {
-    for product in [0x007D, 0x00BF, 0x00E6, 0x00B8, 0x00D7] {
-        assert!(read(find(0x1532, product).unwrap(), (0x1532, product)).is_none());
+    // No second source knows their buttons, or the maker's app does not store any on them.
+    for product in [0x0043, 0x005C, 0x006B, 0x006E, 0x00B3] {
+        assert!(read(find(0x1532, product).unwrap(), 0, (0x1532, product)).is_none());
     }
-    assert!(read(find(0x1532, 0x00AA).unwrap(), (0x1532, 0x00AA)).is_some());
+    assert!(read(find(0x1532, 0x00AA).unwrap(), 0, (0x1532, 0x00AA)).is_some());
 }
 
 #[test]
@@ -308,7 +350,7 @@ fn one_button_is_changed_read_back_and_put_back_to_the_exact_bytes() {
     let before = mouse.keys.clone();
     let mut backup = back_up(&mouse.read()).unwrap();
     let to_a = KeyChange::Key(stroke(4));
-    let talk = change(self::mouse(), &mut backup, KeyPosition(5), to_a, at(0)).unwrap();
+    let talk = change(self::mouse(), 0, &mut backup, KeyPosition(5), to_a, at(0)).unwrap();
     let KeyOutcome::Confirmed(now) = mouse.run(talk) else {
         panic!("not confirmed");
     };
@@ -320,6 +362,7 @@ fn one_button_is_changed_read_back_and_put_back_to_the_exact_bytes() {
     assert_ne!(mouse.keys, before);
     let talk = change(
         self::mouse(),
+        0,
         &mut backup,
         KeyPosition(5),
         KeyChange::Original,
@@ -334,7 +377,7 @@ fn a_change_that_is_already_there_is_not_written() {
     let mut mouse = Mouse::new();
     let mut backup = back_up(&mouse.read()).unwrap();
     let back = KeyChange::Mouse(MouseButton::Back);
-    let talk = change(self::mouse(), &mut backup, KeyPosition(4), back, at(0)).unwrap();
+    let talk = change(self::mouse(), 0, &mut backup, KeyPosition(4), back, at(0)).unwrap();
     assert!(matches!(mouse.run(talk), KeyOutcome::Read(_)));
     assert_eq!(mouse.writes.len(), 0);
 }
@@ -346,6 +389,7 @@ fn a_mouse_that_keeps_another_value_is_not_called_done() {
     mouse.stubborn = Some([1, 1, 2, 0, 0, 0, 0]);
     let talk = change(
         self::mouse(),
+        0,
         &mut backup,
         KeyPosition(3),
         KeyChange::Off,
@@ -367,6 +411,7 @@ fn a_write_without_an_answer_is_sent_once_and_judged_by_what_is_read() {
     mouse.silent_writes = true;
     let talk = change(
         self::mouse(),
+        0,
         &mut backup,
         KeyPosition(3),
         KeyChange::Off,
@@ -385,6 +430,7 @@ fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
         let mut backup = back_up(&mouse.read()).unwrap();
         let talk = change(
             self::mouse(),
+            0,
             &mut backup,
             KeyPosition(4),
             KeyChange::Off,
@@ -404,7 +450,7 @@ fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
             }
         }
         mouse.leaves = None;
-        let talk = restore(self::mouse(), &mut backup, at(1)).unwrap();
+        let talk = restore(self::mouse(), 0, &mut backup, at(1)).unwrap();
         let outcome = mouse.run(talk);
         assert!(matches!(
             outcome,
@@ -420,6 +466,7 @@ fn a_dialog_that_is_dropped_says_whether_a_write_went_out() {
     let mut backup = back_up(&mouse.read()).unwrap();
     let mut talk = change(
         self::mouse(),
+        0,
         &mut backup,
         KeyPosition(4),
         KeyChange::Off,
@@ -444,6 +491,7 @@ fn places_outside_the_model_and_kept_buttons_are_refused() {
     for position in [0, 6, 0x33, 0x36, 0x7F, 0xFF] {
         let refused = change(
             self::mouse(),
+            0,
             &mut backup,
             KeyPosition(position),
             KeyChange::Off,
@@ -454,6 +502,7 @@ fn places_outside_the_model_and_kept_buttons_are_refused() {
     for position in [0x01, 0x02, 0x09, 0x0A, 0x0E, 0x6A] {
         let refused = change(
             self::mouse(),
+            0,
             &mut backup,
             KeyPosition(position),
             KeyChange::Off,
@@ -472,6 +521,7 @@ fn the_last_left_click_stays() {
     let mut backup = back_up(&mouse.read()).unwrap();
     let talk = change(
         self::mouse(),
+        0,
         &mut backup,
         KeyPosition(3),
         KeyChange::Off,
@@ -500,11 +550,11 @@ fn what_could_not_be_put_back_is_not_changed() {
     mouse.set(4, macro_block);
     let mut backup = back_up(&mouse.read()).unwrap();
     let off = KeyChange::Off;
-    let refused = change(self::mouse(), &mut backup, KeyPosition(4), off, at(0));
+    let refused = change(self::mouse(), 0, &mut backup, KeyPosition(4), off, at(0));
     assert_eq!(refused.err(), Some(NotChanged::NoWayBack));
     // Put there by another program since.
     mouse.set(5, macro_block);
-    let talk = change(self::mouse(), &mut backup, KeyPosition(5), off, at(0)).unwrap();
+    let talk = change(self::mouse(), 0, &mut backup, KeyPosition(5), off, at(0)).unwrap();
     assert_eq!(mouse.run(talk), KeyOutcome::Refused(NotChanged::NoWayBack));
     assert_eq!(mouse.writes.len(), 0);
 }
@@ -515,10 +565,10 @@ fn another_profile_than_the_backup_is_left_alone() {
     let mut backup = back_up(&mouse.read()).unwrap();
     mouse.profile = 3;
     let off = KeyChange::Off;
-    let talk = change(self::mouse(), &mut backup, KeyPosition(4), off, at(0)).unwrap();
+    let talk = change(self::mouse(), 0, &mut backup, KeyPosition(4), off, at(0)).unwrap();
     let refused = KeyOutcome::Refused(NotChanged::OtherProfile);
     assert_eq!(mouse.run(talk), refused);
-    let talk = restore(self::mouse(), &mut backup, at(0)).unwrap();
+    let talk = restore(self::mouse(), 0, &mut backup, at(0)).unwrap();
     assert_eq!(mouse.run(talk), refused);
     assert_eq!(mouse.writes.len(), 0);
 }
@@ -533,7 +583,7 @@ fn a_restore_says_what_it_could_not_put_back() {
     let plan = plan_of(&backup, &current).unwrap();
     assert_eq!(plan.left_out, [KeyPosition(0x6A)]);
     assert_eq!(plan.writes.len(), 1);
-    let talk = restore(self::mouse(), &mut backup, at(0)).unwrap();
+    let talk = restore(self::mouse(), 0, &mut backup, at(0)).unwrap();
     let KeyOutcome::Differs(_, wrong) = mouse.run(talk) else {
         panic!("it does not say so");
     };
@@ -608,7 +658,7 @@ fn every_mouse_is_changed_and_put_back_with_its_own_buttons() {
             let now = at(i64::try_from(time).unwrap().saturating_mul(2000));
             let position = KeyPosition::from(button.0);
             let key = KeyChange::Key(stroke(0x68));
-            let talk = change(model, &mut backup, position, key, now);
+            let talk = change(model, 0, &mut backup, position, key, now);
             if button.2.is_some() {
                 assert!(matches!(talk.err(), Some(NotChanged::ReadOnly(_))));
                 continue;
@@ -620,10 +670,10 @@ fn every_mouse_is_changed_and_put_back_with_its_own_buttons() {
                 model.name
             );
         }
-        let talk = restore(model, &mut backup, at(0)).unwrap();
+        let talk = restore(model, 0, &mut backup, at(0)).unwrap();
         assert!(matches!(mouse.run(talk), KeyOutcome::Confirmed(_)));
         assert_eq!(mouse.keys, before, "{}", model.name);
-        let asks_profile = matches!(table.profile, Profile::Asked(_));
+        let asks_profile = matches!(table.profile, Profile::Asked(_) | Profile::Found(_));
         assert_eq!(mouse.asked_profile, asks_profile, "{}", model.name);
     }
 }
@@ -640,10 +690,169 @@ fn a_mouse_that_is_only_read_gives_no_backup_and_takes_no_change() {
             assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
             assert!(back_up(&reading).is_none());
             let off = KeyChange::Off;
-            let refused = change(model, &mut other, KeyPosition(4), off, at(0));
+            let refused = change(model, 0, &mut other, KeyPosition(4), off, at(0));
             assert_eq!(refused.err(), Some(NotChanged::Model));
         }
     }
+}
+
+// One that nobody was seen to change, with one stored profile in the maker's list.
+fn not_tried() -> &'static Model {
+    find(0x1532, 0x00C3).unwrap()
+}
+
+// The same, with several.
+fn with_several() -> &'static Model {
+    find(0x1532, 0x00DB).unwrap()
+}
+
+fn wheel_click_off(mouse: &mut Mouse, backup: &mut KeyBackup) -> KeyOutcome {
+    let off = KeyChange::Off;
+    mouse.run(change(mouse.model, 0, backup, KeyPosition(3), off, at(0)).unwrap())
+}
+
+#[test]
+fn a_mouse_nobody_changed_says_so_and_a_tried_one_does_not() {
+    for (model, table) in changed() {
+        let reading = Mouse::of(model).read();
+        assert_eq!(reading.not_tried, !table.tried, "{}", model.name);
+    }
+    assert!(Mouse::of(not_tried()).read().not_tried);
+}
+
+// OpenMouse mouse-protocol da38edb, docs/razer-testing.md lines 441 to 443: a real Viper Ultimate is silent to 1F and
+// answers 3F. JSa25/FreeRazer 8d42e801 changed a real DeathAdder V2 Pro with 1F.
+#[test]
+fn a_mouse_is_asked_with_the_id_it_answers() {
+    for (product, id) in [
+        (0x007B, 0x3F),
+        (0x007D, 0x1F),
+        (0x0083, 0xFF),
+        (0x00B8, 0x1F),
+    ] {
+        let mut talk = Buttons::read(find(0x1532, product).unwrap()).unwrap();
+        let frame = talk.next().unwrap().frame.unwrap();
+        assert_eq!(frame.bytes()[TRANSACTION], id, "{product:04X}");
+    }
+}
+
+#[test]
+fn a_mouse_that_has_only_the_first_profile_is_changed_there() {
+    // Those with one refuse both questions.
+    for (model, says) in [
+        (not_tried(), Says::Nothing),
+        (with_several(), Says::List(vec![1])),
+    ] {
+        let mut mouse = Mouse::of(model);
+        mouse.says = says;
+        let before = mouse.keys.clone();
+        let reading = mouse.read();
+        assert_eq!(reading.map.profile, 1);
+        let mut backup = back_up(&reading).unwrap();
+        let outcome = wheel_click_off(&mut mouse, &mut backup);
+        assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
+        assert_eq!(mouse.writes[0][8], 1);
+        let talk = restore(model, 0, &mut backup, at(5000)).unwrap();
+        assert!(matches!(mouse.run(talk), KeyOutcome::Confirmed(_)));
+        assert_eq!(mouse.keys, before);
+    }
+}
+
+#[test]
+fn a_mouse_that_does_not_say_which_profile_it_uses_is_only_read() {
+    let backup = back_up(&Mouse::of(with_several()).read()).unwrap();
+    for says in [Says::List(vec![1, 2]), Says::List(vec![2]), Says::Nothing] {
+        let mut mouse = Mouse::of(with_several());
+        mouse.says = says;
+        let reading = mouse.read();
+        assert_eq!(reading.map.profile, 0);
+        assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
+        assert!(!reading.not_tried, "nothing is offered to try");
+        assert!(back_up(&reading).is_none());
+        let refused = KeyOutcome::Refused(NotChanged::OtherProfile);
+        assert_eq!(wheel_click_off(&mut mouse, &mut backup.clone()), refused);
+        let talk = restore(with_several(), 0, &mut backup.clone(), at(0)).unwrap();
+        assert_eq!(mouse.run(talk), refused);
+        assert_eq!(mouse.writes.len(), 0);
+    }
+}
+
+#[test]
+fn a_button_the_mouse_does_not_have_is_left_out() {
+    let mut mouse = Mouse::of(not_tried());
+    mouse.lacks = vec![5, 0x60];
+    let reading = mouse.read();
+    let shown: Vec<_> = reading.offers.iter().map(|o| o.position).collect();
+    assert_eq!(shown, [1, 2, 3, 4].map(KeyPosition));
+    let mut backup = back_up(&reading).unwrap();
+    let stored = serde_json::to_string(&backup).unwrap();
+    assert_eq!(serde_json::from_str::<KeyBackup>(&stored).unwrap(), backup);
+    let off = KeyChange::Off;
+    let refused = change(not_tried(), 0, &mut backup, KeyPosition(5), off, at(0));
+    assert_eq!(refused.err(), Some(NotChanged::BadBackup));
+    let outcome = wheel_click_off(&mut mouse, &mut backup);
+    assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
+    let talk = restore(not_tried(), 0, &mut backup, at(5000)).unwrap();
+    assert!(matches!(mouse.run(talk), KeyOutcome::Confirmed(_)));
+}
+
+#[test]
+fn one_refusal_is_not_taken_for_a_missing_button() {
+    let mut mouse = Mouse::of(not_tried());
+    mouse.stumbles = true;
+    assert_eq!(mouse.read().offers.len(), 6);
+}
+
+#[test]
+fn a_restore_needs_the_places_of_the_backup() {
+    let mut mouse = Mouse::of(not_tried());
+    let mut backup = back_up(&mouse.read()).unwrap();
+    mouse.lacks = vec![0x60];
+    let talk = restore(not_tried(), 0, &mut backup, at(0)).unwrap();
+    let refused = KeyOutcome::Refused(NotChanged::OtherPlaces);
+    assert_eq!(mouse.run(talk), refused);
+    let plan = plan_of(&backup, &mouse.read()).unwrap();
+    assert_eq!(plan.writes.len(), 0);
+    assert_eq!(plan.left_out, [KeyPosition(0x60)]);
+}
+
+#[test]
+fn a_mouse_that_does_not_know_the_question_shows_no_buttons() {
+    let unknown = KeyOutcome::NotRead(ReadError::ModelNotRecognised);
+    let mut mouse = Mouse::of(not_tried());
+    mouse.lacks = vec![1, 2, 3, 4, 5, 0x60];
+    let talk = read(not_tried(), 0, (0, 0)).unwrap();
+    assert_eq!(mouse.run(talk), unknown);
+    // Some answer every question they do not know with zeros.
+    let mut mouse = Mouse::of(not_tried());
+    for block in mouse.keys.values_mut() {
+        *block = [0; 7];
+    }
+    let talk = read(not_tried(), 0, (0, 0)).unwrap();
+    assert_eq!(mouse.run(talk), unknown);
+}
+
+#[test]
+fn a_mouse_that_keeps_no_change_that_works_is_only_read() {
+    // Seen: the DeathAdder V4 Pro keeps a change and does not use it; the Naga Trinity says yes and drops it.
+    for product in [0x00BF, 0x0067] {
+        let model = find(0x1532, product).unwrap();
+        let reading = Mouse::of(model).read();
+        assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
+        assert!(back_up(&reading).is_none());
+    }
+}
+
+// Couiz/rztray 6518c4db, crates/rzproto/src/action.rs, and OpenMouse mouse-protocol da38edb, src/razer/buttons.ts:
+// the tilt of the wheel is also one of the mouse buttons.
+#[test]
+fn the_tilt_of_the_wheel_can_be_put_back_in_all_its_forms() {
+    for tilt in [0x68, 0x69] {
+        assert!(can_write([1, 1, tilt, 0, 0, 0, 0]));
+        assert!(can_write([0x0E, 1, tilt, 0, 0x14, 0, 0]));
+        assert!(can_write([0x0E, 3, tilt, 0, 0x14, 0, 0]));
+    }
+    assert!(!can_write([1, 1, 0x67, 0, 0, 0, 0]));
 }
 
 #[test]
@@ -651,10 +860,10 @@ fn a_backup_fits_only_its_own_model() {
     let mut backup = back_up(&Mouse::new().read()).unwrap();
     for (model, table) in changed() {
         let off = KeyChange::Off;
-        let made = change(model, &mut backup.clone(), KeyPosition(3), off, at(0));
+        let made = change(model, 0, &mut backup.clone(), KeyPosition(3), off, at(0));
         let same = table.layout == Some(Layout::BasiliskV3Pro);
         assert_eq!(made.err() == Some(NotChanged::OtherDevice), !same);
-        assert_eq!(restore(model, &mut backup, at(0)).is_ok(), same);
+        assert_eq!(restore(model, 0, &mut backup, at(0)).is_ok(), same);
     }
 }
 
@@ -664,7 +873,8 @@ fn the_tables_name_every_button_once_and_every_mouse_is_known() {
     for table in MICE {
         products.extend(table.products);
         for product in table.products {
-            assert_eq!(find(0x1532, *product).unwrap().variant, OURS);
+            let model = find(0x1532, *product).unwrap();
+            assert_eq!(model.kind, crate::input::Kind::Mouse, "{product:04X}");
         }
         let mut positions: Vec<u8> = table.buttons.iter().map(|b| b.0).collect();
         let all = positions.len();
@@ -731,11 +941,11 @@ proptest! {
         for (index, (button, new)) in changes.iter().enumerate() {
             let time = at(i64::try_from(index).unwrap().saturating_mul(2000));
             let place = KeyPosition::from(can[*button]);
-            let talk = change(self::mouse(), &mut backup, place, *new, time).unwrap();
+            let talk = change(self::mouse(), 0, &mut backup, place, *new, time).unwrap();
             let done = matches!(mouse.run(talk), KeyOutcome::Confirmed(_) | KeyOutcome::Read(_));
             prop_assert!(done);
         }
-        let talk = restore(self::mouse(), &mut backup, at(0)).unwrap();
+        let talk = restore(self::mouse(), 0, &mut backup, at(0)).unwrap();
         let done = matches!(mouse.run(talk), KeyOutcome::Confirmed(_) | KeyOutcome::Read(_));
         prop_assert!(done);
         prop_assert_eq!(mouse.keys, before);

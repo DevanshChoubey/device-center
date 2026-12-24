@@ -3,23 +3,68 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## 0.1.23
+## 0.1.24
+
+0.1.23 was never published; its changes are in this version.
+
+### Added
+
+- Logitech mice that keep profiles in their memory, such as the G502 X Lightspeed: DPI, DPI stages, polling rate, the profile in use and what
+  each button does can now be changed, also with `dcx input`. Before, DPI and polling rate were read only on them. Not checked on a real device by us.
+  - It is stored in the profile in use, and stays after switching off. A copy of the profile is made first; "Put every original back" returns
+    buttons, DPI stages and polling rate.
+  - The left and right button, macros and lights are not changed. A profile of a kind we do not know stays read only.
+  - A mouse that never had a profile of its own has a switch "Onboard profiles" instead. The page says what stops working while it is off.
+- Newer Logitech mice: DPI and polling rate. Logitech G keyboards: brightness. As far as we know nobody has tried these; the page says so.
+- Two more Logitech Lightspeed receivers (046D:C53D and 046D:C543). On Linux the new udev rules are needed.
 
 ### Changed
 
+- The pages of OnePlus, OPPO, realme and DIZO earbuds have fewer groups. Custom presets (directly after the EQ preset) and the hearing
+  profile (at the end) are now in "Sound", without headings of their own. Game mode is there too when it is the only control.
+  Not checked on real earbuds by us.
 - On macOS, "Install and restart" now puts the new version in the place of the old one and starts it. If that is not possible, the disk
   image is opened and you drag the app, as before. Not checked on a real Mac by us.
   - From 0.1.22 you drag the app one last time.
   - The `dcx` you copied from a disk image is not updated: copy it again from the new one.
   - macOS may ask for permissions again after an update, because the app has no Apple Developer ID.
+- MonsGeek, Akko, Attack Shark, EPOMAKER, AJAZZ and related keyboards, on their cable: keys can be changed on 158 models (19 before) and the
+  press depth on 120. Light, brightness, debounce, profiles and sleep can be changed on nearly all of the 219 models whose commands are known. Each
+  key is changed only where the keyboard's own map agrees with ours.
+- Mice on the same hardware, such as Attack Shark R2 and R3 and AJAZZ AJ159 and AJ179, through their receiver: DPI stages, polling rate, sleep and
+  debounce can be seen and changed on 53 models. Their buttons cannot be changed yet.
+- VIA keyboards that say version 10 or 11: keys can be changed.
+- Mice and keyboards: a setting, button or key can now be changed when two separate sources say how, also when nobody was seen to do it
+  on that model. The page and `dcx input` then say that nobody has tried it there, as far as we know. A change still counts only when the
+  device confirms it. Not checked on a real device by us.
+  - Razer mice: what the buttons do, on nearly every model of our list whose buttons are known, among them the Viper V3 HyperSpeed, DeathAdder V2 Pro,
+    Viper V4 Pro and the wired Basilisk V3. Not on the DeathAdder V4 Pro and the Naga Trinity: they accept a change and do not use it.
+  - Razer keyboards: what the keys do, on 13 more by cable or receiver, such as the BlackWidow V3 Pro and the Huntsman Mini.
+  - Razer mice: DPI steps and the sleep time on most models, and the scroll wheel on the Basilisk V3 35K and the Phantom Green Edition. The Viper V2 Pro and
+    the cables of the Viper V3 Pro and DeathAdder V3 Pro now have settings.
+  - Razer keyboards: lights on eight more, by cable or receiver, and the polling rate up to 1000 Hz on the BlackWidow V4 Tenkeyless HyperSpeed models.
+- SteelSeries mice, not checked on a real device by us:
+  - Aerox 9 Wireless and its WoW Edition: DPI stages, polling rate, brightness and what each button does, by receiver and by cable.
+  - Rival Pro: DPI stages, polling rate, sleep, debounce and what each button does.
+  - Aerox 3 Wireless Gen 2: what each button does; by cable also the DPI stages and polling rate.
+  - Rival 3 Wireless: DPI stages, polling rate and sleep. Its Gen 2: polling rate and sleep.
+- Corsair Nightsword RGB: it can have 1 to 5 DPI stages. Before, their number stayed as it was. Not checked on a real device by us.
+- A mouse or keyboard that can forget a change when it is switched off or unplugged says so beside every setting it is true for, and on the
+  page of its buttons. `dcx input` says it too, and has it in its JSON as `kept`.
 
 ### Fixed
 
+- Linux: a Logitech mouse or keyboard on its Lightspeed receiver is listed once, with its battery, also when the system has another name for
+  it. A G502 X LIGHTSPEED was there twice: once with its settings, and once as "G502 X LS", a keyboard, with its battery. Of two devices on
+  one receiver, also two of one model, each has its own battery. Not checked on a real device yet.
+- Linux: a mouse with macro keys on such a receiver is shown as a mouse, also where the system takes it for a keyboard.
+- `dcx input` shows the battery of these devices too.
 - OnePlus Nord Buds 4 and other confirmed earbuds of this family that never say which model they are, but carry a model's full name: the
   settings they report can now be changed, with the same checks and confirmation as on any other earbuds. Before, every change was off. The page and `dcx status`
   say that the earbuds are recognised by their name. If they say later that they are another model, a waiting change is not sent.
 - A noise control report that Device Center cannot read is now in "Check my device" and `dcx status` as the earbuds sent it, so that the
   missing mode can be added.
+- Razer Viper Ultimate: its buttons are asked in the way this mouse answers. Not checked on a real device.
 
 ## 0.1.22
 

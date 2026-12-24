@@ -222,7 +222,7 @@ S notes both need onboard profiles off to take effect ([settings_templates.py L1
 | Device reset | 1802 | [hidpp20_constants.py L60](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20_constants.py#L60) |
 | Change host (device leaves this computer, no reply) | 1814 | [settings_templates.py L1295-1301](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/settings_templates.py#L1295-L1301) |
 | Persistent key remap; hidden features | 1C00; 1E00 | [hidpp20_constants.py L85-88](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20_constants.py#L85-L88) |
-| Onboard profiles (writes flash) | 8100 | [hidpp20_constants.py L159](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20_constants.py#L159) |
+| Onboard profiles (writes flash); allowed since 2026-12-24 as [below](#stored-profiles) | 8100 | [hidpp20_constants.py L159](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20_constants.py#L159) |
 | Pairing lock / unpair / discovery | registers B2; Bolt 2C1, C0 | [receiver.py L331-337](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L331-L337), [receiver.py L512-532](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/receiver.py#L512-L532) |
 | Any register write (80, 82) and any feature not listed as a read above | | rule: fail closed |
 
@@ -268,6 +268,56 @@ on MX mice. Independent of S. Facts only.
   for S, 1 (RAM and flash) for R.
 - 8070 parameters (S and R agree): static colour 0-2; breathing colour 0-2, period 3-4, intensity 6; cycle period
   5-6, intensity 7. Intensity 0 means 100 (R).
-- One source only, not used: 2202, 8061, 8040, 1982, 1990, and 0xFF as "never free the wheel".
+- One source only, not used: 1990, and 0xFF as "never free the wheel". 2202, 8061 and 8040 have a second one since
+  2026-12-24 (below); for 1982 the two disagree.
 - 8071: no read-back (S).
 - The wheel, rate and resolution are set again by S after a reconnect: they are not kept.
+
+## Stored profiles
+
+Checked 2026-12-24. Sources that did not take it from each other: **S**, **R** ([hidpp20.c L1791-2055](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.c#L1791-L2055)), **P** hex-dump/perihub
+`b1e940cd`, **OL** AprilNEA/OpenLogi `7e4aa67d` (write test `adb698d8`), **C** charlotte `3043dd52` (`modules/logitech-hidpp/CLEANROOM.md`),
+**G** rgbgui (`source/src/devices/g502.rs`). S has it in [hidpp20.py L1640-1730](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1640-L1730). Facts only.
+
+| 8100 function | What |
+|---|---|
+| f0 | memory, profile format, macro format, profiles, factory profiles, buttons, sectors, sector size |
+| f1, f2 | set, get the mode: 1 the mouse's profiles, 2 the computer. Not stored |
+| f3, f4 | choose, get the profile in use (sector number; 01xx is the factory's) |
+| f5 | read 16 bytes of a sector. The last ones of a 255-byte sector are read from 239 |
+| f6, f7, f8 | begin (sector, offset, length), 16 bytes each, end |
+| fB, fC | get, choose the DPI step |
+
+| Bytes of a profile | What |
+|---|---|
+| 0 | milliseconds between two reports |
+| 1, 2 | the step used at first, the step while the shift button is held |
+| 3-12 | five DPI steps, low byte first; 0 is none |
+| 32-95, 96-159 | 16 buttons of 4 bytes, and the same while G-shift is held |
+| last two | checksum, CRC-16/CCITT-FALSE, high byte first |
+
+A button: `80 01` mouse button (bit mask), `80 02` key with modifiers, `80 03` media key, `90` the mouse's own action, `00` macro, all `FF`
+nothing (P, OL, G). Sector 0 is the list: sector, on or off, ended by `FF FF`, with the same checksum.
+
+What was done on real mice:
+
+| Mouse, connection | Format/size | What | Source |
+|---|---|---|---|
+| G502 X Lightspeed, receiver C547 | 3/255 | DPI 2400 to 2450, read back, kept after replugging, put back | [P 385](https://github.com/hex-dump/perihub/issues/385) |
+| G502 X Lightspeed, cable C098 | 3/255 | DPI, buttons, macro, whole copy put back | [P 15](https://github.com/hex-dump/perihub/issues/15) |
+| G502 X Lightspeed | 3/255 | name changed and put back, sectors equal | [OL 1712](https://github.com/AprilNEA/OpenLogi/pull/1712) |
+| G502 X Plus | 5/255 | DPI | [P 149](https://github.com/hex-dump/perihub/issues/149) |
+| G502 Lightspeed, receiver C539; a G403 | 3/255 | DPI and rate, kept after power off | [OL 1892](https://github.com/AprilNEA/OpenLogi/pull/1892) |
+| G502 Lightspeed | 3/255 | buttons | G |
+| G502 Hero | 2/256 | an edit read back, the whole put back | C |
+| G305, G Pro X Superlight, receiver | 3/255, 4/255 | saving | [P 363](https://github.com/hex-dump/perihub/issues/363), [P 350](https://github.com/hex-dump/perihub/issues/350) |
+
+Format 1/256 is in R, and in P as experimental. Format 10/255 is a G502 X Lightspeed with newer firmware (MPM 30.01):
+a DPI step was changed on a real one and kept after power off ([OL 2663](https://github.com/AprilNEA/OpenLogi/pull/2663)), and
+[S 3395](https://github.com/pwr-Solaar/Solaar/pull/3395) read a real one and gives it the layout above. Nobody was seen to change the
+rate of a G502 X Lightspeed, nor the buttons of one with format 10.
+
+**Known harm.** A G403 refused its own profiles after the computer's mode until its list was written again (OL 1892). P notes that a PRO X 2
+loses its button assignments in that mode. So a mouse with its own profiles is not switched.
+
+**Other features with a second source now:** 2202 and 8061 (S, OL), 8040 (S, OL, P). Nobody was seen to use them, so each says that it is not tried.

@@ -20,12 +20,12 @@ use crate::app::{App, Wake, on_interrupt};
 use crate::{Failure, LIST_LIMIT, render, say, select, setting_up};
 
 /// How often to look while waiting for the first answers.
-const TICK: Duration = Duration::from_millis(500);
+pub(crate) const TICK: Duration = Duration::from_millis(500);
 /// How often `--watch` looks when nothing wakes it. Every change does, so a program that runs all day
 /// sleeps (rule D9); this is only in case one is lost.
 const WATCH_TICK: Duration = Duration::from_mins(1);
 /// How long to wait for the system's list.
-const SYSTEM_LIMIT: Duration = Duration::from_secs(6);
+pub(crate) const SYSTEM_LIMIT: Duration = Duration::from_secs(6);
 
 /// Where our own devices are read.
 pub(crate) enum Own {
@@ -525,6 +525,7 @@ fn class(c: DeviceClass) -> &'static str {
 #[cfg(all(test, feature = "replay"))]
 mod tests {
     use super::*;
+    use dc_api::peripherals::{Source, peripheral_id};
     use dc_core::{DeviceId, LinkState, Percent, Timestamp};
 
     fn peripheral(n: u8, name: &str, reading: Reading<PeripheralBattery>) -> Peripheral {
@@ -532,7 +533,7 @@ mod tests {
             id: DeviceId::from_bytes([n; 16]),
             name: (!name.is_empty()).then(|| name.to_owned()),
             kind: Kind::Mouse,
-            source: dc_api::peripherals::Source::System,
+            source: Source::System,
             link: LinkState::Connected {
                 since: Timestamp::from_millis(0),
             },
@@ -755,6 +756,32 @@ mod tests {
         let shown = lines(&seen);
         assert!(shown[0].contains("not connected"), "{shown:?}");
         assert!(shown[1].contains("10%  stale since"), "{shown:?}");
+    }
+
+    // The system has another name and kind for it. The reports are synthetic: one mouse in slot 1.
+    #[test]
+    fn a_mouse_whose_battery_the_system_reads_is_listed_once_with_it() {
+        let ping = |slot: u8| format!("out 10 {slot:02x} 00 1c 00 00 {:02x}\n", 0x50 + slot);
+        let mut recording = format!(
+            "device 046d c547\nsystem\nbehind 1 aa-01 hidpp_battery_0\n{}\
+             in 11 01 00 1c 04 05 51 00*13\n\
+             out 10 01 00 0c 00 05 00\nin 11 01 00 0c 03 00*15\n\
+             out 10 01 03 0c 00 00 00\nin 11 01 03 0c 0a 00*15\n\
+             out 10 01 03 1c 00 00 00\nin 11 01 03 1c 47 35 30 32 20 58 20 4c 53 32 00*6\n\
+             out 10 01 03 2c 00 00 00\nin 11 01 03 2c 03 00*15\n",
+            ping(1)
+        );
+        let empty = |slot| format!("{}in 10 {slot:02x} 8f 00 1c 08 00\n", ping(slot));
+        recording.push_str(&(2..=6).map(empty).collect::<Vec<_>>().concat());
+        let (mut sources, _) = with_mouse(&recording, false);
+        let mut entry = peripheral(1, "Logitech Another", at(percent(74), None, 0));
+        entry.kind = Kind::Keyboard;
+        entry.id = peripheral_id(&[0; 32], Source::System, b"serial aa-01");
+        let view = SystemView::made_up(SystemStatus::Listed, vec![(None, entry)]);
+        sources.system = SystemBatteries::showing(view);
+        let shown = lines(&sources.see().unwrap());
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert!(shown[0].contains("G502 X LS2") && shown[1].contains("74%"));
     }
 
     // `--passive` while the app does not run: nothing is opened, and the system's level is shown.

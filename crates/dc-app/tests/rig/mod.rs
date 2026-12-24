@@ -1651,17 +1651,27 @@ impl Rig {
     /// asks for a frame after every frame, so frames that never stop are accepted while one is on
     /// screen, and only then.
     ///
+    /// The answer can come from its worker thread during these frames: then the spinner asked for them
+    /// and is gone after them. The page must then rest without it, so it is run once more.
+    ///
     /// # Panics
     /// When the frames never stop and no write is pending.
     fn settle_spinning(&mut self) {
         self.harness.state_mut().core_mut().tick();
+        if self.harness.try_run().is_ok() || self.may_go_on() {
+            return;
+        }
         if let Err(error) = self.harness.try_run() {
             assert!(
-                self.a_spinner_is_shown()
-                    || self.harness.state().core().bluetooth_settings_waiting(),
+                self.may_go_on(),
                 "the page never settled and shows no spinner (rule D9): {error}"
             );
         }
+    }
+
+    /// Whether frames that go on are a wait that ends, not a page that never rests.
+    fn may_go_on(&self) -> bool {
+        self.a_spinner_is_shown() || self.harness.state().core().bluetooth_settings_waiting()
     }
 
     /// Whether a write or a disconnect is pending: what waits for the device or the OS draws a

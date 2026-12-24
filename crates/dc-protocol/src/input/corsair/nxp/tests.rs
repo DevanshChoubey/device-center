@@ -43,6 +43,24 @@ impl Mouse {
         }
     }
 
+    /// The Nightsword of the capture, after it was plugged in again.
+    fn nightsword() -> Self {
+        let blue = [0, 0xBF, 0xFF];
+        let stage = |n: u8, x, colour| (n, Stage { x, y: x, colour });
+        Self {
+            product: 0x1B5C,
+            firmware: 0x0341,
+            mask: 0x0F,
+            stages: BTreeMap::from([
+                stage(0, 800, [0xFF, 0xFF, 0]),
+                stage(1, 1500, blue),
+                stage(2, 3000, blue),
+                stage(3, 6000, blue),
+            ]),
+            ..Self::ironclaw()
+        }
+    }
+
     fn take(&mut self, report: &[u8]) {
         assert!(command_of(report).is_some(), "{report:?}");
         if report[0] == SET {
@@ -53,6 +71,7 @@ impl Mouse {
             match report[2] {
                 CURRENT => self.current = report[4],
                 MASK => self.mask = report[4],
+                part if self.mask & (1 << (part ^ STAGE)) == 0 => {}
                 part => {
                     let value =
                         |at: usize| u16::from_le_bytes(*report[at..].first_chunk().unwrap());
@@ -184,16 +203,29 @@ fn another_firmware_is_not_decoded_and_nothing_is_written() {
     assert_eq!(mouse.written, Vec::<Vec<u8>>::new());
 }
 
+// derived-upstream: mouse-protocol da38edb5, captures/corsair-nightsword/PROTOCOL.md 93-99 (three stages on, mask 0F, the
+// fourth and fifth empty) and 132: a stage that is off ignores its resolution, so it is switched on first.
 #[test]
-fn the_nightsword_keeps_its_number_of_stages() {
+fn a_nightsword_gets_more_stages_and_each_is_on_before_it_is_written() {
     let model = &MODELS[1];
-    let mut mouse = Mouse::ironclaw();
-    (mouse.product, mouse.firmware) = (0x1B5C, 0x0341);
+    let mut mouse = Mouse::nightsword();
     let before = mouse.play(read(model, 0).unwrap());
-    assert!(change(model, 0, &before, &stages(&[400, 800], 0)).is_none());
-    let after = mouse.play(change(model, 0, &before, &stages(&[800], 0)).unwrap());
-    assert_eq!(after.values[0].1, Ok(stages(&[800], 0)));
-    assert!(mouse.written.iter().all(|w| w[2] != MASK));
+    assert_eq!(before.values[0].1, Ok(stages(&[1500, 3000, 6000], 0)));
+    // Nobody was seen to do it; on the Ironclaw somebody was.
+    assert_eq!(before.not_tried, [dc_core::input::InputField::DpiStages]);
+    let ironclaw = Mouse::ironclaw().play(read(&MODELS[0], 0).unwrap());
+    assert_eq!(ironclaw.not_tried, []);
+    for wanted in [stages(&[400, 800, 1600, 3200, 6400], 4), stages(&[800], 0)] {
+        let after = mouse.play(change(model, 0, &before, &wanted).unwrap());
+        assert_eq!(after.values, [(wanted.field(), Ok(wanted))]);
+        assert_eq!(mouse.mask & 1, 1, "the held stage stays on");
+        assert_eq!(mouse.stages[&0].x, 800);
+    }
+    let mut six = stages(&[800; 5], 0);
+    if let InputSetting::DpiStages(s) = &mut six {
+        s.stages.push(Dpi { x: 800, y: 800 });
+    }
+    assert!(change(model, 0, &before, &six).is_none());
 }
 
 #[test]

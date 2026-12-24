@@ -11,6 +11,8 @@ use super::settings::{self as wire, Command, DPI_MIN, FIRST, SLEEP_RANGE, STAGES
 pub(super) enum Profiles {
     /// One: there is nothing to ask.
     One,
+    /// One, says the maker's list. It is asked all the same, but may refuse: such a mouse was seen to.
+    Single,
     /// Several, and it says which one it uses.
     Several,
     /// Nobody wrote down whether it answers that question. One that does not know the command has only one.
@@ -77,6 +79,8 @@ pub(super) struct Ids {
     pub stages: u8,
     /// For the lights.
     pub lights: u8,
+    /// For the sleep time.
+    pub sleep: u8,
 }
 
 /// What a model has.
@@ -92,13 +96,17 @@ pub(super) struct Has {
     banks: Banks,
     pub live: Live,
     pub polling: Polling,
+    /// The polling rates it has, when it is not all of [`Polling::rates`].
+    rates: Option<&'static [u16]>,
     /// The effects its lights have.
     effects: &'static [LightEffect],
     /// The lowest brightness, in percent.
     dimmest: u16,
     /// The settings that can be changed.
     change: &'static [InputField],
-    /// The settings that can only be read: no source changed them on this model.
+    /// Those that can be changed too, though nobody was seen to do it on this model: two sources agree on how.
+    untried: &'static [InputField],
+    /// The settings that can only be read: the sources do not agree, or only one says how.
     read: &'static [InputField],
     /// The lights whose brightness and effect can both be changed.
     lights: &'static [LightZone],
@@ -121,6 +129,7 @@ impl Has {
                 rest: id,
                 stages: id,
                 lights: id,
+                sleep: id,
             },
             dpi_max,
             profiles: Profiles::Perhaps,
@@ -128,9 +137,11 @@ impl Has {
             banks: Banks::First,
             live: Live::Nothing,
             polling: Polling::Classic,
+            rates: None,
             effects: EFFECTS,
             dimmest: 0,
             change: &[],
+            untried: &[],
             read: &[],
             lights: &[],
         }
@@ -138,6 +149,26 @@ impl Has {
 
     pub(super) const fn change(mut self, fields: &'static [InputField]) -> Self {
         self.change = fields;
+        self
+    }
+
+    pub(super) const fn untried(mut self, fields: &'static [InputField]) -> Self {
+        self.untried = fields;
+        self
+    }
+
+    /// Whether nobody was seen to change `field` on this model.
+    pub(super) fn is_untried(&self, field: InputField) -> bool {
+        self.untried.contains(&field)
+    }
+
+    pub(super) const fn rates(mut self, rates: &'static [u16]) -> Self {
+        self.rates = Some(rates);
+        self
+    }
+
+    pub(super) const fn sleep_id(mut self, id: u8) -> Self {
+        self.ids.sleep = id;
         self
     }
 
@@ -199,6 +230,7 @@ impl Has {
     pub(super) fn id_for(&self, command: &Command) -> u8 {
         match command.id {
             wire::STAGES | wire::SET_STAGES => self.ids.stages,
+            wire::SLEEP | wire::SET_SLEEP => self.ids.sleep,
             wire::BRIGHTNESS | wire::SET_BRIGHTNESS | wire::LIGHT | wire::SET_LIGHT => {
                 self.ids.lights
             }
@@ -216,6 +248,7 @@ impl Has {
         let mut all: Vec<_> = self
             .change
             .iter()
+            .chain(self.untried)
             .chain(self.read)
             .copied()
             .chain(lights)
@@ -240,6 +273,7 @@ impl Has {
             InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::Profile => false,
@@ -264,6 +298,7 @@ impl Has {
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::Profile => false,
@@ -292,6 +327,7 @@ impl Has {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
+                | InputField::OnboardProfiles
                 | InputField::Layers
                 | InputField::LayoutOptions
                 | InputField::Profile,
@@ -310,7 +346,9 @@ impl Has {
             InputField::Dpi => dpi(1),
             InputField::DpiStages => dpi(STAGES_MAX),
             InputField::PollingRate => {
-                Limits::Choices(self.polling.rates().iter().map(|r| r.0).collect())
+                let has = |rate: &u16| self.rates.is_none_or(|all| all.contains(rate));
+                let all = self.polling.rates().iter().map(|r| r.0);
+                Limits::Choices(all.filter(has).collect())
             }
             InputField::SleepAfter => {
                 let (min, max, step) = SLEEP_RANGE;
@@ -329,6 +367,7 @@ impl Has {
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::Wheel
@@ -341,7 +380,7 @@ impl Has {
     /// The offer of `field` while the device uses `profile`; `None` when it did not say which.
     pub(super) fn offer(&self, field: InputField, profile: Option<u8>) -> Offer {
         let read_only = if self.read.contains(&field) {
-            Some("Nobody has shown yet that this model keeps a change of it.".to_owned())
+            Some("Too little is known yet about changing this on this model.".to_owned())
         } else if !self.per_profile(field) {
             None
         } else {

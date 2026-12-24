@@ -29,9 +29,11 @@ use crate::input::keys::{
 };
 use crate::input::razer::buttons::{Block, differing};
 
-/// The versions whose keys are changed: 9 and 12 were, by their owners; 13 has the same commands in
-/// `qmk/qmk_firmware` 8994cbeb and juarendra/VIA-Arduino 17b5d097. Nobody shows a keyboard with 10 or 11.
-const CHANGED: [u8; 3] = [9, 12, 13];
+/// Keyboards whose owner changed a key and read it back: a Keychron K3 Pro (puppe1990/keychron-control 068ecf25,
+/// `README.md` L15-L16 and L56). For every other one two separate sources say how: for all versions spoken here the VIA
+/// app has one way (the-via/app f97a6738, `src/utils/keyboard-api.ts` L249-L268), and Remap, which is not from it, has
+/// the same (`src/services/hid/Commands.ts`; below 12 in an edition of its own, `src/actions/hid.action.ts` L340-L346).
+const SEEN: [(u16, u16); 1] = [(0x3434, 0x0230)];
 /// From this version on, a place outside the matrix is asked for.
 const CHECKS: u8 = 12;
 /// The version of VIA that every Vial keyboard says it has.
@@ -41,8 +43,6 @@ const MOST_KEYS: usize = 4096;
 /// The profile. There is only one.
 const PROFILE: u8 = 0;
 
-const VERSION: &str =
-    "nobody showed that the keys of a keyboard with this version of VIA can be changed";
 const NOT_CERTAIN: &str = "this keyboard does not show for certain where it keeps this key, so a change could reach \
                            another one";
 const NO_WAY_BACK: &str = "what this key does could not be put back later";
@@ -475,16 +475,11 @@ impl Keys {
             });
         }
         let other = |(layout, _): &(Layout, Vec<RawKey>)| *layout != shape.layout();
-        if self.backup.as_ref().is_some_and(other) || self.job != Job::Read && !self.changes() {
+        if self.backup.as_ref().is_some_and(other) {
             return self.end(KeyOutcome::Refused(NotChanged::OtherDevice));
         }
         self.shape = Some(shape);
         self.read_map()
-    }
-
-    /// Whether this version's keys are changed.
-    fn changes(&self) -> bool {
-        CHANGED.contains(&self.version)
     }
 
     fn read_map(&mut self) -> Option<Ask> {
@@ -705,18 +700,16 @@ impl Keys {
         let offer = |k: &RawKey| KeyOffer {
             position: shape.position(k),
             name: self.name(shape, k),
-            read_only: if self.changes() {
-                (!may_write(k.block)).then(|| NO_WAY_BACK.to_owned())
+            read_only: if !may_write(k.block) {
+                Some(NO_WAY_BACK.to_owned())
+            } else if !self.is_certain(shape.index(k)) {
+                Some(NOT_CERTAIN.to_owned())
             } else {
-                Some(VERSION.to_owned())
-            }
-            .or_else(|| {
-                let certain = self.is_certain(shape.index(k));
-                (!certain).then(|| NOT_CERTAIN.to_owned())
-            }),
+                None
+            },
         };
         KeyReading {
-            layout: self.changes().then(|| shape.layout()),
+            layout: Some(shape.layout()),
             map: KeyMap {
                 profile: PROFILE,
                 keys: keys()
@@ -726,11 +719,15 @@ impl Keys {
                     })
                     .collect(),
             },
+            not_tried: !SEEN.contains(&self.ids),
+            depths_not_tried: false,
             offers: keys().map(offer).collect(),
             depths: Vec::new(),
             limits: None,
+            kept: true,
             raw: self.raw.clone(),
             raw_depths: Vec::new(),
+            stored: Vec::new(),
         }
     }
 

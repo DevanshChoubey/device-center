@@ -168,8 +168,8 @@ fn a_command_that_changes_the_device_is_refused() {
             never.name
         );
     }
-    // The other places a receiver can forward to, and ours with a byte more.
-    for argument in [0x05, 0x0D, 0x00] {
+    // Places a receiver can forward to that are neither a keyboard nor a mouse, and ours with a byte more.
+    for argument in [0x01, 0x0D, 0x00] {
         assert!(Frame::new(Family::RongYuan, packet(SELECT, argument)).is_err());
     }
     for command in [STATUS, INFO, FETCH] {

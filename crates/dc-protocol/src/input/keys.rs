@@ -14,6 +14,7 @@
 //!
 //! Nothing here does I/O. Which models, and from which sources: `docs/research/input/remapping.md`.
 
+use dc_core::input::InputField;
 use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
     PressDepth,
@@ -22,8 +23,10 @@ use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::logitech::buttons as logitech;
 use super::razer::buttons;
 use super::rongyuan::keymap;
+use super::steelseries::buttons as steelseries;
 use super::via::keymap as via;
 use super::{Exchange, Family, Model, Plug};
 
@@ -55,6 +58,14 @@ pub enum Layout {
     HuntsmanV2,
     /// Razer `BlackWidow` V4 Pro 75%.
     BlackWidowV4Pro75,
+    /// Another Razer mouse or keyboard, by the first of its USB product ids in our tables.
+    Razer(u16),
+    /// `SteelSeries` Aerox 9 Wireless, with its `WoW` Edition.
+    Aerox9Wireless,
+    /// `SteelSeries` Aerox 3 Wireless Gen 2.
+    Aerox3WirelessGen2,
+    /// `SteelSeries` Rival Pro.
+    RivalPro,
     /// A `RongYuan` keyboard, by the model id it gives itself.
     Keyboard(u32),
     /// A keyboard that speaks VIA. The map of one is not written to another, nor to one with other firmware.
@@ -72,6 +83,17 @@ pub enum Layout {
         /// How many columns a row has.
         cols: u8,
     },
+    /// A stored profile of a Logitech mouse.
+    Logitech {
+        /// The name the mouse gives itself, as a number.
+        name: u32,
+        /// The format of its profiles.
+        format: u8,
+        /// How many bytes one has.
+        size: u16,
+        /// How many buttons it has.
+        buttons: u8,
+    },
 }
 
 /// Which module a layout belongs to.
@@ -85,9 +107,14 @@ fn family(layout: Layout) -> Family {
         | Layout::NagaV2HyperSpeed
         | Layout::ViperV3Pro
         | Layout::HuntsmanV2
-        | Layout::BlackWidowV4Pro75 => Family::Razer,
+        | Layout::BlackWidowV4Pro75
+        | Layout::Razer(_) => Family::Razer,
+        Layout::Aerox9Wireless | Layout::Aerox3WirelessGen2 | Layout::RivalPro => {
+            Family::SteelSeries
+        }
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
+        Layout::Logitech { .. } => Family::Logitech,
     }
 }
 
@@ -128,10 +155,19 @@ pub struct KeyReading {
     pub depths: Vec<KeyDepth>,
     /// The depths it takes; `None` when depths are only read.
     pub limits: Option<DepthLimits>,
+    /// Whether keys can be changed because two separate sources say how, and nobody was seen to change one on this
+    /// model.
+    pub not_tried: bool,
+    /// The same for how far a key is pressed.
+    pub depths_not_tried: bool,
+    /// `false` when a change is lost once the device is switched off or unplugged.
+    pub kept: bool,
     /// The whole map in bytes; empty when it cannot be written back.
     pub(super) raw: Vec<RawKey>,
     /// Every depth in the unit of the keyboard; empty when none was read.
     pub(super) raw_depths: Vec<RawDepth>,
+    /// The whole stored profile of a Logitech mouse, which is stored as one piece; empty for others.
+    pub(super) stored: Vec<u8>,
 }
 
 /// The whole map of one profile, as the device reported it.
@@ -145,6 +181,8 @@ pub struct KeyBackup {
     keys: Vec<RawKey>,
     /// How far each key is pressed; empty for a device that does not measure it.
     depths: Vec<RawDepth>,
+    /// As in [`KeyReading`].
+    stored: Vec<u8>,
     /// When the device was written to, in the last day.
     written: Vec<Timestamp>,
 }
@@ -157,6 +195,12 @@ struct Stored {
     keys: Vec<RawKey>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     depths: Vec<RawDepth>,
+    #[serde(
+        default,
+        rename = "profile_bytes",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    bytes: Vec<u8>,
     written: Vec<Timestamp>,
 }
 
@@ -169,14 +213,22 @@ impl TryFrom<Stored> for KeyBackup {
             profile,
             keys,
             depths,
+            bytes,
             written,
         } = stored;
         let whole = match family(layout) {
             Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
             Family::RongYuan => keymap::is_whole(layout, profile, &keys, &depths),
             Family::Via => via::is_whole(layout, profile, &keys),
-            Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => false,
+            Family::Logitech => {
+                depths.is_empty() && logitech::is_whole(layout, profile, &keys, &bytes)
+            }
+            Family::SteelSeries => {
+                depths.is_empty() && steelseries::is_whole(layout, profile, &keys)
+            }
+            Family::Corsair | Family::CorsairNxp => false,
         };
+        let whole = whole && (family(layout) == Family::Logitech || bytes.is_empty());
         if !whole || written.len() > MOST {
             return Err(NotChanged::BadBackup);
         }
@@ -185,6 +237,7 @@ impl TryFrom<Stored> for KeyBackup {
             profile,
             keys,
             depths,
+            stored: bytes,
             written,
         })
     }
@@ -197,6 +250,7 @@ impl From<KeyBackup> for Stored {
             profile: backup.profile,
             keys: backup.keys,
             depths: backup.depths,
+            bytes: backup.stored,
             written: backup.written,
         }
     }
@@ -233,6 +287,24 @@ impl KeyBackup {
     #[must_use]
     pub fn depths(&self) -> &[RawDepth] {
         &self.depths
+    }
+
+    /// The whole stored profile of a Logitech mouse, byte for byte; empty for others.
+    #[must_use]
+    pub fn stored(&self) -> &[u8] {
+        &self.stored
+    }
+
+    /// Counts a change now.
+    ///
+    /// # Errors
+    /// [`NotChanged::TooOften`].
+    pub(super) fn count(&mut self, now: Timestamp) -> Result<(), NotChanged> {
+        if !self.rested(now) {
+            return Err(NotChanged::TooOften);
+        }
+        self.note(now);
+        Ok(())
     }
 
     /// Whose places it has.
@@ -353,16 +425,20 @@ pub trait KeyDialog: Send {
     fn outcome(&self) -> KeyOutcome;
 }
 
-/// Asks `model`, plugged in with the USB ids `ids`, what its keys do. `None` when its keys are not known.
+/// Asks the device in `slot` of `model`, plugged in with the USB ids `ids`, what its keys do. `None` when its keys are
+/// not known. Only a Logitech receiver passes such questions on to one of its slots.
 #[must_use]
-pub fn read(model: &'static Model, ids: (u16, u16)) -> Option<Box<dyn KeyDialog>> {
+pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn KeyDialog>> {
     match model.family {
+        Family::Logitech => Some(Box::new(logitech::Buttons::read(model, slot)?)),
+        _ if slot != 0 => None,
         Family::Razer => Some(Box::new(buttons::Buttons::read(model)?)),
         // How a receiver passes these questions on is not settled between the sources.
         Family::RongYuan if model.plug == Plug::Receiver => None,
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
         Family::Via => Some(Box::new(via::Keys::read(ids))),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => None,
+        Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
+        Family::Corsair | Family::CorsairNxp => None,
     }
 }
 
@@ -374,6 +450,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         profile: reading.map.profile,
         keys: reading.raw.clone(),
         depths: reading.raw_depths.clone(),
+        bytes: reading.stored.clone(),
         written: Vec::new(),
     })
     .ok()
@@ -384,8 +461,11 @@ fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
     let fits = match model.family {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
-        Family::RongYuan | Family::Via => family(backup.layout) == model.family,
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::RongYuan | Family::Via | Family::Logitech => family(backup.layout) == model.family,
+        Family::SteelSeries => {
+            steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
+        }
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
@@ -405,6 +485,7 @@ fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
 /// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
 pub fn change(
     model: &'static Model,
+    slot: u8,
     backup: &mut KeyBackup,
     position: KeyPosition,
     change: KeyChange,
@@ -415,14 +496,17 @@ pub fn change(
         Family::Razer => Box::new(buttons::Buttons::change(model, backup, position, change)?),
         Family::RongYuan => Box::new(keymap::Keys::change(model, backup, position, change)?),
         Family::Via => Box::new(via::Keys::change(backup, position, change)?),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::Logitech => Box::new(logitech::Buttons::change(
+            model, slot, backup, position, change,
+        )?),
+        Family::SteelSeries => Box::new(steelseries::Buttons::change(
+            model, backup, position, change,
+        )?),
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
-    if !backup.rested(now) {
-        return Err(NotChanged::TooOften);
-    }
-    backup.note(now);
+    backup.count(now)?;
     Ok(dialog)
 }
 
@@ -445,10 +529,7 @@ pub fn change_depth(
     }
     check(model, backup)?;
     let dialog = keymap::Keys::change_depth(model, backup, position, change)?;
-    if !backup.rested(now) {
-        return Err(NotChanged::TooOften);
-    }
-    backup.note(now);
+    backup.count(now)?;
     Ok(Box::new(dialog))
 }
 
@@ -467,10 +548,29 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
         Family::Via => via::plan(backup.layout, &backup.keys, &current.raw),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::Logitech => logitech::plan(backup, &current.stored),
+        Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     })
+}
+
+/// What of `reading` can be changed, once `backup` is kept of it; without one, what could be after this reading becomes
+/// the backup. On a model whose places are known only from a list, a key is left as it is unless it did what is printed
+/// on it when the device was first read.
+#[must_use]
+pub fn offers(reading: &KeyReading, backup: Option<&KeyBackup>) -> Vec<KeyOffer> {
+    let mut offers = reading.offers.clone();
+    let Some(layout) = reading.layout.filter(|l| family(*l) == Family::RongYuan) else {
+        return offers;
+    };
+    let first = backup.filter(|b| b.layout == layout && b.profile == reading.map.profile);
+    let first = first.map_or(reading.raw.as_slice(), |b| b.keys.as_slice());
+    for offer in offers.iter_mut().filter(|o| o.read_only.is_none()) {
+        offer.read_only = keymap::not_shown(layout, offer.position, first).map(str::to_owned);
+    }
+    offers
 }
 
 /// The keys that hold something else than in `backup`, each with what it did then. Only of the normal layer, unless
@@ -490,7 +590,9 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
         Family::Via => return Ok(via::changed(backup.layout, &changed)),
         Family::Razer => buttons::decode,
         Family::RongYuan => keymap::action,
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::Logitech => logitech::decode,
+        Family::SteelSeries => steelseries::decode,
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
@@ -501,6 +603,19 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
             action: did(k.block),
         })
         .collect())
+}
+
+/// The settings in the same stored profile that are not as in `backup`: the DPI steps, the polling rate. Empty for a
+/// device whose copies have none; [`restore`] puts them back, too.
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_settings(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<InputField>, NotChanged> {
+    changed(backup, current)?;
+    Ok(logitech::settings_differ(&backup.stored, &current.stored))
 }
 
 /// The keys that are pressed to another depth than in `backup`, each with its depth then; `None` for one that is no
@@ -543,6 +658,7 @@ pub fn changed_depths(
 /// [`NotChanged`]: then nothing is sent.
 pub fn restore(
     model: &'static Model,
+    slot: u8,
     backup: &mut KeyBackup,
     now: Timestamp,
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
@@ -553,7 +669,13 @@ pub fn restore(
         }
         Family::RongYuan => Box::new(keymap::Keys::restore(model, backup)),
         Family::Via => Box::new(via::Keys::restore(backup).ok_or(NotChanged::Model)?),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::Logitech => {
+            Box::new(logitech::Buttons::restore(model, slot, backup).ok_or(NotChanged::Model)?)
+        }
+        Family::SteelSeries => {
+            Box::new(steelseries::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
+        }
+        Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };

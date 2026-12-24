@@ -50,6 +50,40 @@ fn ends(fake: &Fake, end: Result<WriteOutcome, ApiError>) {
 }
 
 #[test]
+fn a_model_whose_keys_nobody_has_tried_to_change_says_so() {
+    const NOBODY: &str = "nobody has tried to change";
+    // The sentence is the end of a footnote, so it is looked for inside the texts.
+    let says = |rig: &Rig, what: &str| painted(rig).iter().any(|t| t.contains(what));
+    let mut mouse = mouse_with_keys();
+    let mut board = fun60();
+    for (s, sub) in [(&mouse, InputSub::Keys), (&board, InputSub::Depth)] {
+        assert!(!says(&open_in(s, sub, ThemeMode::Dark).0, NOBODY));
+    }
+    mouse.keys.as_mut().unwrap().not_tried = true;
+    board.keys.as_mut().unwrap().depths_not_tried = true;
+    let buttons = "Letters are those of a US keyboard. As far as we know, nobody has tried to change a button of this \
+                   model yet. A change counts only when the mouse confirms it.";
+    assert!(says(&keys_of(&mouse).0, buttons));
+    assert!(!says(&keys_of(&board).0, NOBODY));
+    let depths = "nobody has tried to change how deep a key of this model must go yet.";
+    assert!(says(&depths_of(&board).0, depths));
+}
+
+#[test]
+fn a_mouse_that_forgets_its_buttons_says_so() {
+    let says =
+        |s: &InputSnapshot, what: &str| painted(&keys_of(s).0).iter().any(|t| t.contains(what));
+    let (kept, lost) = (
+        "The mouse keeps this itself",
+        "The mouse can forget a change when it is switched off. Device Center never reads what you click",
+    );
+    let mut s = mouse_with_keys();
+    assert!(says(&s, kept) && !says(&s, lost));
+    s.keys.as_mut().unwrap().memory = dc_api::input_devices::KeyMemory::Working;
+    assert!(says(&s, lost) && !says(&s, kept));
+}
+
+#[test]
 fn the_page_of_the_buttons_lists_what_the_mouse_has() {
     let (mut rig, fake) = keys_of(&mouse_with_keys());
     shows(
@@ -95,6 +129,40 @@ fn the_page_of_the_buttons_lists_what_the_mouse_has() {
     shows("forward", &rig, &["Does now: Forward", "Not changed here."]);
     assert!(rig.disabled("Put the original back"));
     assert_eq!(fake.key_sets(), []);
+}
+
+#[test]
+fn a_mouse_that_stores_its_settings_with_its_buttons_puts_both_back() {
+    let (mut rig, _) = keys_of(&g502x());
+    shows(
+        "stored",
+        &rig,
+        &[
+            "DPI shift button",
+            "Mute \u{b7} changed",
+            "Scrolls sideways",
+            "The original: changes the DPI.",
+            "Changed: 1 button, the DPI stages and the polling rate",
+        ],
+    );
+    rig.click("Put every original back\u{2026}");
+    shows(
+        "question",
+        &rig,
+        &[
+            "Every button does again what it did before the first change made here, and the DPI stages and the polling \
+             rate are as they were then, too. Your changes will be gone.",
+            "1 button and the DPI stages and the polling rate put back",
+        ],
+    );
+    // Also when only a setting was changed.
+    let mut s = g502x();
+    let keys = s.keys.as_mut().unwrap();
+    keys.changed.clear();
+    keys.changed_settings = vec![dc_core::input::InputField::PollingRate];
+    let (rig, _) = keys_of(&s);
+    shows("rate", &rig, &["Changed: the polling rate"]);
+    assert!(!rig.disabled("Put every original back\u{2026}"));
 }
 
 #[test]
@@ -789,7 +857,8 @@ fn the_pages_match_their_snapshots() {
     };
     let mut unread = fun60();
     unread.keys = None;
-    let scenes: [(&str, InputSnapshot, InputSub, f32); 14] = [
+    let scenes: [(&str, InputSnapshot, InputSub, f32); 15] = [
+        ("input_buttons_stored", g502x(), InputSub::Keys, 1000.0),
         ("input_keys_older", older_copies(), InputSub::Keys, 1140.0),
         ("input_keys_layers", layers(), InputSub::Keys, 800.0),
         (

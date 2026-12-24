@@ -128,6 +128,8 @@ pub enum InputField {
     SmartReel,
     /// The profile stored on the device that is used, from 0.
     Profile,
+    /// Whether the profiles stored on the device decide, or the computer.
+    OnboardProfiles,
     /// Whether W, A, S, D and the arrow keys have changed places.
     ArrowSwap,
     /// What a light does.
@@ -163,6 +165,8 @@ pub enum InputSetting {
     SmartReel(bool),
     /// [`InputField::Profile`].
     Profile(u8),
+    /// [`InputField::OnboardProfiles`].
+    OnboardProfiles(bool),
     /// [`InputField::ArrowSwap`].
     ArrowSwap(bool),
     /// [`InputField::Light`].
@@ -253,6 +257,7 @@ impl InputSetting {
             Self::WheelAcceleration(_) => InputField::WheelAcceleration,
             Self::SmartReel(_) => InputField::SmartReel,
             Self::Profile(_) => InputField::Profile,
+            Self::OnboardProfiles(_) => InputField::OnboardProfiles,
             Self::ArrowSwap(_) => InputField::ArrowSwap,
             Self::Light(zone, _) => InputField::Light(*zone),
             Self::Brightness(zone, _) => InputField::Brightness(*zone),
@@ -306,6 +311,7 @@ impl Offer {
             InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
+            | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {

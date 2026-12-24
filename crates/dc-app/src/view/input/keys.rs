@@ -5,8 +5,9 @@
 //! clicks is never read.
 
 use dc_api::input_devices::{
-    DepthChange, DepthLimits, InputKeys, InputSnapshot, InputState, KeyAction, KeyChange,
-    KeyCopyChoice, KeyDepth, KeyMap, KeyOffer, KeyPosition, KeyRequest, KeyWrite, PressDepth,
+    DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState, KeyAction,
+    KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
+    KeyWrite, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -14,7 +15,7 @@ use dc_core::{DeviceId, Freshness, Reading};
 use super::names::{
     self, Board, Kind, OF_A_BUTTON, OF_A_KEY, action_name, action_of, full_name, in_a_sentence,
 };
-use super::page::{off_note, refusal};
+use super::page::{loses_power, off_note, refusal, with};
 use super::{Ask, ReadEnd, name, time_of, word};
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
@@ -247,6 +248,17 @@ fn all_changed(keys: &InputKeys) -> usize {
     keys.changed.len().saturating_add(only_deep.count())
 }
 
+/// The settings that go back with the buttons, in a sentence; `None` when none was changed.
+fn changed_settings(keys: &InputKeys) -> Option<&'static str> {
+    let has = |field| keys.changed_settings.contains(&field);
+    match (has(InputField::DpiStages), has(InputField::PollingRate)) {
+        (true, true) => Some("the DPI stages and the polling rate"),
+        (true, false) => Some("the DPI stages"),
+        (false, true) => Some("the polling rate"),
+        (false, false) => None,
+    }
+}
+
 /// What putting every original back does, for its dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PutBack {
@@ -263,8 +275,26 @@ pub struct PutBack {
 pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
     let keys = s.keys.as_ref()?;
     let (n, part) = (all_changed(keys), part(s));
-    if n == 0 || !keys.has_backup || is_old(s, &keys.map) {
+    let settings = changed_settings(keys);
+    if (n == 0 && settings.is_none()) || !keys.has_backup || is_old(s, &keys.map) {
         return None;
+    }
+    if let Some(settings) = settings {
+        let too = if n == 0 {
+            String::new()
+        } else {
+            format!("{} and ", some(n, part))
+        };
+        return Some(PutBack {
+            text: format!(
+                "Every {part} does again what it did before the first change made here, and {settings} are as they were \
+                 then, too. Your changes will be gone."
+            ),
+            part: format!(
+                "All {part}s, the DPI stages and the polling rate, in the profile in use"
+            ),
+            effect: format!("{too}{settings} put back"),
+        });
     }
     let (deep, all) = if keys.limits.is_some() {
         (
@@ -514,8 +544,13 @@ impl<'a> Told<'a> {
     /// "Put every original back".
     fn back_all(&self) -> (bool, String) {
         let (n, part) = (all_changed(self.keys), part(self.s));
+        let settings = changed_settings(self.keys);
         let sub = match (n, self.keys.limits) {
             _ if !self.chose() => CHOOSE.to_owned(),
+            (0, _) if let Some(settings) = settings => format!("Changed: {settings}"),
+            (n, None) if let Some(settings) = settings => {
+                format!("Changed: {}, {settings}", some(n, part))
+            }
             (0, _) => count(0).text,
             (n, Some(_)) => {
                 format!(
@@ -525,7 +560,10 @@ impl<'a> Told<'a> {
             }
             (n, None) => format!("{} changed", some(n, part)),
         };
-        (self.enabled && self.keys.has_backup && n > 0, sub)
+        (
+            self.enabled && self.keys.has_backup && (n > 0 || settings.is_some()),
+            sub,
+        )
     }
 
     fn does(&self, position: KeyPosition) -> Option<KeyAction> {
@@ -566,10 +604,21 @@ impl<'a> Told<'a> {
             format!("Each {part} shows what the {it} last said.")
         } else {
             let does = if part == "button" { "click" } else { "type" };
-            format!(
-                "The {it} keeps this itself, in the profile in use, also on another computer. Device Center \
-                 never reads what you {does}: you choose from the list. Letters are those of a US keyboard."
-            )
+            let kept = if self.keys.memory == KeyMemory::Stored {
+                format!(
+                    "The {it} keeps this itself, in the profile in use, also on another computer."
+                )
+            } else {
+                format!(
+                    "The {it} can forget a change when it {}.",
+                    loses_power(self.s)
+                )
+            };
+            let kept = format!(
+                "{kept} Device Center never reads what you {does}: you choose from the list. Letters are those of a \
+                 US keyboard."
+            );
+            with(kept, self.s.keys_not_tried())
         };
         KeysView {
             title,
@@ -1005,8 +1054,11 @@ impl Told<'_> {
             footnote: match (self.old, can) {
                 (true, true) => format!("{from}{}", off_note(self.s)),
                 (true, false) => from.trim_end().to_owned(),
-                (false, true) => "The keyboard keeps this itself, in the profile in use, also on another computer."
-                    .to_owned(),
+                (false, true) => with(
+                    "The keyboard keeps this itself, in the profile in use, also on another computer."
+                        .to_owned(),
+                    self.s.depths_not_tried(),
+                ),
                 (false, false) => {
                     "Each key shows what the keyboard last said, for the profile in use.".to_owned()
                 }

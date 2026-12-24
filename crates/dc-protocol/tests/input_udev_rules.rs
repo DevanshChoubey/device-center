@@ -118,7 +118,8 @@ fn no_listed_interface_is_one_a_keyboard_types_on() {
 fn a_unifying_receiver_is_given_access_only_while_the_kernel_does_not_run_it() {
     let rules = rules();
     for product in [
-        "c52b", "c532", "c539", "c53a", "c53f", "c541", "c545", "c547", "c54d", "c548",
+        "c52b", "c532", "c539", "c53a", "c53d", "c53f", "c541", "c543", "c545", "c547", "c54d",
+        "c548",
     ] {
         let line = rules
             .lines()

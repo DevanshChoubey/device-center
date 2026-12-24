@@ -21,6 +21,7 @@ fn listed(name: &str, identity: &str, model: Option<&'static Model>) -> Listed {
         ids: (0x0001, 0x0002),
         identity: identity.as_bytes().to_vec(),
         receiver: None,
+        slot: None,
         model,
         batteries: Vec::new(),
     }
@@ -102,6 +103,28 @@ fn a_device_behind_a_receiver_is_found_by_its_name() {
         (other.control, other.shown_as),
         (Control::NotYet, Vec::new())
     );
+}
+
+// The system has its own name for it, and takes its macro keys for a keyboard.
+#[test]
+fn a_device_behind_a_receiver_is_found_by_its_slot_when_the_system_says_it() {
+    let mut inputs = inputs("device 1532 00ab\ndenied");
+    inputs[0].state = InputState::On;
+    inputs[0].slot = 2;
+    let behind = |name: &str, slot| {
+        let mut device = listed(name, "recorded0 place", find(0x1532, 0x00AB));
+        device.way = Way::Receiver;
+        device.receiver = Some(b"recorded0".to_vec());
+        device.kind = input::Kind::Keyboard;
+        device.slot = Some(slot);
+        joined(device, &inputs, &[])
+    };
+    let mouse = behind("Short Name", 2);
+    assert_eq!(mouse.control, Control::Ours);
+    assert_eq!(mouse.shown_as, [inputs[0].peripheral.id]);
+    // The same name in another slot is another device.
+    let other = behind("Razer Basilisk V3 Pro", 1);
+    assert_eq!(other.shown_as, []);
 }
 
 #[test]

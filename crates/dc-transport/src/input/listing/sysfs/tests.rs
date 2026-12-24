@@ -328,3 +328,149 @@ fn a_file_that_is_no_set_of_numbers_has_none() {
     );
     assert_eq!(tree.found(), Vec::new());
 }
+
+const PATH: &str = "HID_PHYS=usb-0000:00:14.0-3/input2";
+/// `Usage Page (FF00), Usage (1), Collection, Report ID (10), 6 bytes out, Report ID (11), 19 bytes out, End`.
+const HIDPP: &[u8] = &[
+    0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08, 0x85, 0x10, 0x95, 0x06, 0x09, 0x01, 0x91,
+    0x00, 0x85, 0x11, 0x95, 0x13, 0x09, 0x02, 0x91, 0x00, 0xC0,
+];
+
+/// A Logitech receiver that the kernel's driver splits; the path to its HID device.
+fn split(tree: &mut Tree, product: &str) -> String {
+    tree.usb("usb1/1-3", "removable", "");
+    let interface = tree.interface("usb1/1-3", 2, "03", false);
+    let id = format!("0003:046D:{product}");
+    let hid = tree.hid(&interface, &id, PATH, HIDPP);
+    let driver = "../../bus/hid/drivers/logitech-djreceiver";
+    let devices = tree.dir.path().join("devices");
+    symlink(driver, devices.join(&hid).join("driver")).unwrap();
+    hid
+}
+
+/// A device behind it: `end` is the end of its path, `serial` what tells it, with an entry for its battery if any.
+fn behind(
+    tree: &mut Tree,
+    above: &str,
+    product: &str,
+    end: &str,
+    serial: &str,
+    entry: &str,
+) -> String {
+    let more = format!("HID_NAME=Logitech Desk LS\n{PATH}{end}\nHID_UNIQ={serial}");
+    let hid = tree.hid(above, &format!("0003:046D:{product}"), &more, &[]);
+    if !entry.is_empty() {
+        let file = format!("{hid}/power_supply/{entry}/serial_number");
+        tree.write(&file, format!("{serial}\n"));
+    }
+    hid
+}
+
+/// The name and the serial numbers of each battery entry.
+type Entries = Vec<(String, Vec<String>)>;
+
+/// What the kernel has behind the one listed interface: slot, and the entry and number of its battery.
+fn seen(tree: &Tree) -> Option<Vec<(Option<u8>, Entries)>> {
+    let bus = HidrawInput::at(tree.dir.path(), "");
+    let known = bus.interfaces().unwrap();
+    assert_eq!(known.len(), 1);
+    let all = bus.system_devices(&known[0])?;
+    assert!(!format!("{all:?}").contains("aa-"), "a serial number");
+    let entries = |d: crate::input::SystemDevice| {
+        let of = |b: SystemEntry| (b.name, b.serials);
+        (d.slot, d.batteries.into_iter().map(of).collect())
+    };
+    Some(all.into_iter().map(entries).collect())
+}
+
+fn battery(name: &str, serial: &str) -> Entries {
+    vec![(name.to_owned(), vec![serial.to_owned()])]
+}
+
+// The layout is derived-upstream: torvalds/linux 204d9a62, `drivers/hid/hid-logitech-dj.c`
+// `logi_dj_recv_add_djhid_device` (parent, path and product id of the child) and
+// `drivers/hid/hid-logitech-hidpp.c` `hidpp_initialize_battery` (the battery is the child's).
+#[test]
+fn each_slot_of_a_receiver_has_its_own_battery_entry() {
+    let mut tree = Tree::new();
+    let above = split(&mut tree, "C547");
+    // Found in this order, with the numbers of the entries the other way round.
+    behind(&mut tree, &above, "4099", ":2", "aa-02", "hidpp_battery_0");
+    let first = behind(&mut tree, &above, "4099", ":1", "aa-01", "hidpp_battery_1");
+    behind(&mut tree, &above, "407C", ":3", "aa-03", "");
+    let mut all = seen(&tree).unwrap();
+    all.sort();
+    assert_eq!(
+        all,
+        [
+            (Some(1), battery("hidpp_battery_1", "aa-01")),
+            (Some(2), battery("hidpp_battery_0", "aa-02")),
+            (Some(3), Vec::new()),
+        ]
+    );
+    // The other list has the same slot.
+    tree.input(&first, POINTS);
+    assert_eq!(tree.only().slot, Some(1));
+}
+
+#[test]
+fn a_slot_that_is_not_certain_makes_none_certain() {
+    for end in [":1", "", ":x", ":9", ":0", "0:2"] {
+        let mut tree = Tree::new();
+        let above = split(&mut tree, "C547");
+        behind(&mut tree, &above, "4099", ":1", "aa-01", "hidpp_battery_0");
+        let other = behind(&mut tree, &above, "407C", end, "aa-02", "hidpp_battery_1");
+        assert_eq!(seen(&tree), None, "{end}");
+        if end != ":1" {
+            tree.input(&other, POINTS);
+            assert_eq!(tree.only().slot, None, "{end}");
+        }
+    }
+}
+
+#[test]
+fn a_receiver_the_kernel_does_not_split_says_nothing_of_its_slots() {
+    let mut tree = Tree::new();
+    let interface = tree.interface("usb1/1-3", 2, "03", false);
+    tree.hid(&interface, "0003:046D:C548", PATH, HIDPP);
+    assert_eq!(seen(&tree), None);
+}
+
+#[test]
+fn a_cabled_device_has_the_battery_entries_of_its_own_interfaces() {
+    let mut tree = Tree::new();
+    let interface = tree.interface("usb1/1-3", 2, "03", false);
+    tree.hid(&interface, "0003:046D:C08D", PATH, HIDPP);
+    assert_eq!(seen(&tree), None);
+    let other = tree.interface("usb1/1-3", 1, "03", false);
+    let hid = tree.hid(&other, "0003:046D:C08D", "", &[]);
+    let file = format!("{hid}/power_supply/hidpp_battery_4/serial_number");
+    tree.write(&file, "aa-04\n");
+    assert_eq!(
+        seen(&tree),
+        Some(vec![(None, battery("hidpp_battery_4", "aa-04"))])
+    );
+}
+
+// Every device of a Lightspeed receiver has a keyboard with its lights, for the macros of a mouse; a keyboard has no
+// pointer there but for two models. derived-upstream: torvalds/linux 204d9a62, `drivers/hid/hid-logitech-dj.c`,
+// `logi_hidpp_dev_conn_notif_equad`, `logi_hidpp_recv_queue_notif`, `kbd_builtin_touchpad_ids`.
+#[test]
+fn a_mouse_with_macro_keys_behind_a_receiver_is_a_mouse() {
+    for (receiver, product, pointer, kind) in [
+        ("C547", "4099", true, Kind::Mouse),
+        ("C547", "407C", false, Kind::Keyboard),
+        ("C547", "B309", true, Kind::Keyboard),
+        // There the device says itself what it can do: a keyboard with a touchpad looks the same.
+        ("C52B", "4099", true, Kind::Keyboard),
+    ] {
+        let mut tree = Tree::new();
+        let above = split(&mut tree, receiver);
+        let hid = behind(&mut tree, &above, product, ":1", "aa-01", "");
+        tree.input(&hid, TYPES);
+        if pointer {
+            tree.input(&hid, POINTS);
+        }
+        assert_eq!(tree.only().kind, kind, "{receiver} {product}");
+    }
+}

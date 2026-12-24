@@ -378,7 +378,7 @@ fn no_register_and_no_other_function_can_be_built() {
     }
     // Reports no feature has: a value where a read has none, another feature looked up, no such slot.
     for report in [
-        short(1, 8, 3, [0; 3]),
+        short(1, 8, 4, [1, 0, 0]),
         short(1, 8, 0, [1, 0, 0]),
         short(1, 8, 1, [0, 1, 0]),
         short(1, ROOT, 0, [0x18, 0x14, 0]),
@@ -394,8 +394,9 @@ fn a_report_to_a_feature_is_checked_for_that_feature() {
     // The bytes that set the wheel mode are no report to a battery or a name.
     let wheel = short(1, 8, 1, [2, 0, 0]);
     assert!(Frame::logitech(0x2110, wheel.clone()).is_ok());
-    // (To the lights they are a read: what zone 2 is.)
-    for feature in [0x0005, 0x1000, 0x1004, 0x8100, 0x2201, 0x8060, 0x1814] {
+    // (To the lights they are a read: what zone 2 is. To onboard profiles they let the computer decide.)
+    assert!(Frame::logitech(0x8100, wheel.clone()).is_ok());
+    for feature in [0x0005, 0x1000, 0x1004, 0x2201, 0x8060, 0x1814] {
         assert!(
             Frame::logitech(feature, wheel.clone()).is_err(),
             "{feature:#06x}"
@@ -411,8 +412,24 @@ fn a_report_to_a_feature_is_checked_for_that_feature() {
         (0x2201, short(1, 8, 3, [0, 0xE0, 0x32])),
         (0x2201, short(1, 8, 3, [1, 3, 0x20])),
         (0x8060, short(1, 8, 2, [9, 0, 0])),
-        // Onboard profiles: the mode is read, never switched.
-        (0x8100, short(1, 8, 1, [2, 0, 0])),
+        // What sets a rate elsewhere.
+        (0x8060, short(1, 8, 3, [0; 3])),
+        (0x8061, short(1, 8, 3, [7, 0, 0])),
+        // Onboard profiles: a mode there is none of, a profile that is none of its own, the list of profiles, a
+        // factory's, a part of one, another length.
+        (0x8100, short(1, 8, 1, [3, 0, 0])),
+        (0x8100, short(1, 8, 1, [0; 3])),
+        (0x8100, short(1, 8, 3, [1, 1, 0])),
+        (0x8100, short(1, 8, 3, [0, 0, 0])),
+        (0x8100, short(1, 8, 3, [0, 6, 0])),
+        (0x8100, short(1, 8, 0xC, [5, 0, 0])),
+        (0x8100, long(1, 8, 6, &[0, 0, 0, 0, 0, 255])),
+        (0x8100, long(1, 8, 6, &[1, 1, 0, 0, 0, 255])),
+        (0x8100, long(1, 8, 6, &[0, 6, 0, 0, 0, 255])),
+        (0x8100, long(1, 8, 6, &[0, 1, 0, 16, 0, 255])),
+        (0x8100, long(1, 8, 6, &[0, 1, 0, 0, 0, 16])),
+        (0x8100, long(1, 8, 5, &[0, 6, 0, 0])),
+        (0x8100, long(1, 8, 5, &[0, 1, 0, 241])),
         // A light stored on the device, and an effect whose parameters are not built here.
         (
             0x8070,

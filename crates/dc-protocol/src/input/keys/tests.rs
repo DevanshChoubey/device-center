@@ -22,6 +22,7 @@ fn backup() -> KeyBackup {
         profile: 1,
         keys: [key(0), key(1)].concat(),
         depths: Vec::new(),
+        bytes: Vec::new(),
         written: Vec::new(),
     };
     stored.try_into().unwrap()
@@ -30,7 +31,7 @@ fn backup() -> KeyBackup {
 fn mute(backup: &mut KeyBackup, ms: i64) -> Result<(), NotChanged> {
     let now = Timestamp::from_millis(ms);
     let mute = KeyChange::Media(MediaKey::Mute);
-    change(mouse(), backup, KeyPosition(4), mute, now).map(|_| ())
+    change(mouse(), 0, backup, KeyPosition(4), mute, now).map(|_| ())
 }
 
 #[test]
@@ -72,7 +73,7 @@ fn the_memory_rests_between_changes_and_has_a_daily_limit() {
     assert_eq!(mute(&mut backup, 200_000), Err(NotChanged::TooOften));
     // Putting it back is always possible.
     let now = Timestamp::from_millis(200_000);
-    assert!(restore(mouse(), &mut backup, now).is_ok());
+    assert!(restore(mouse(), 0, &mut backup, now).is_ok());
     assert_eq!(mute(&mut backup, 200_000 + DAY_MS), Ok(()));
     assert_eq!(backup.written.len(), 1, "old writes are forgotten");
 }
@@ -89,14 +90,14 @@ fn a_clock_that_was_set_back_does_not_open_the_limit_or_block_for_ever() {
 
 #[test]
 fn a_model_without_known_keys_is_refused() {
-    let other = find(0x1532, 0x007D).unwrap();
+    let other = find(0x1532, 0x0043).unwrap();
     let receiver = find(0x3151, 0x5038).unwrap();
     for model in [other, receiver] {
-        assert!(read(model, (model.vendor, model.product)).is_none());
+        assert!(read(model, 0, (model.vendor, model.product)).is_none());
         let now = Timestamp::from_millis(0);
-        let refused = change(model, &mut backup(), KeyPosition(4), KeyChange::Off, now);
+        let refused = change(model, 0, &mut backup(), KeyPosition(4), KeyChange::Off, now);
         assert_eq!(refused.err(), Some(NotChanged::Model));
-        let refused = restore(model, &mut backup(), now);
+        let refused = restore(model, 0, &mut backup(), now);
         assert_eq!(refused.err(), Some(NotChanged::Model));
     }
 }

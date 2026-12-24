@@ -15,7 +15,8 @@
 //!
 //! The settings that page left out are beside it, in files of their own (gap G142): [`extras`]
 //! (the hearing profile, the custom equalizer list and the devices of dual connection), [`touch`]
-//! (each earbud's gestures, a sub page) and [`find`] (find my earbuds).
+//! (each earbud's gestures, a sub page) and [`find`] (find my earbuds). [`sections`] places all rows
+//! under noise control in their groups.
 //!
 //! A control is on only when the earbuds confirmed that value, and a write is applied only when
 //! they confirm it (rule A5). One write at a time: while one waits, every other control is off.
@@ -37,7 +38,8 @@ use crate::writes::Writes;
 
 /// The noise control group's title and its row's.
 pub const NOISE_GROUP: &str = "Noise control";
-/// The group of the EQ preset, spatial audio and dynamic bass.
+/// The group of the EQ preset, the custom presets, the bass level, the sound switches and the hearing
+/// profile.
 pub const SOUND_GROUP: &str = "Sound";
 /// The group of in-ear detection and dual connection.
 pub const CONTROLS_GROUP: &str = "Controls";
@@ -49,6 +51,8 @@ pub const LEVEL_ROW: &str = "Noise cancelling level";
 pub const EQ_ROW: &str = "EQ preset";
 /// The bass level row.
 pub const BASS_ROW: &str = "Bass level";
+/// The game mode row.
+pub const GAME_ROW: &str = "Game mode";
 /// The bass level's lowest and highest values (dc-api refuses any other).
 pub const BASS_RANGE: (i8, i8) = (-5, 5);
 /// The line under the bass level while dynamic bass is not confirmed on: dc-api refuses a level
@@ -132,7 +136,7 @@ const SWITCHES: [(Feature, Group, &str, Option<&str>); 9] = [
     (
         Feature::GameMode,
         Group::Controls,
-        "Game mode",
+        GAME_ROW,
         Some("Less audio delay, for games"),
     ),
     (
@@ -237,7 +241,7 @@ pub fn eq_label(preset: OppoEqPreset) -> Option<&'static str> {
 /// The line under a read-only switch's title (`opRO`), by switch: only those the mock words.
 fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
     match feature {
-        // The hearing profile: mock `oxGroups`, scene `oppo-extra-readonly` (G142).
+        // The hearing profile: mock `oxHear`, scene `oppo-extra-readonly` (G142).
         Feature::DynamicBass | Feature::HearingProfile => Some(format!(
             "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app."
         )),
@@ -480,6 +484,18 @@ pub enum Control {
         /// Why it has no value.
         line: String,
     },
+}
+
+impl Control {
+    /// The row's title.
+    pub fn title(&self) -> &'static str {
+        match self {
+            Self::Eq(_) => EQ_ROW,
+            Self::Bass(_) => BASS_ROW,
+            Self::Switch(s) => s.title,
+            Self::ReadOnly { title, .. } | Self::Dash { title, .. } => title,
+        }
+    }
 }
 
 /// The EQ preset row and its chips.
@@ -1369,6 +1385,7 @@ fn switch_control(
 
 pub mod extras;
 pub mod find;
+pub mod sections;
 #[cfg(test)]
 mod tests;
 pub mod touch;

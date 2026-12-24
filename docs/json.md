@@ -120,9 +120,11 @@ A device that is plugged in by its cable and whose receiver is plugged in too is
 
 A device is asked every 5 minutes, or every minute while it is asleep or gives no answer.
 
-The system's own list may have the same mouse or keyboard. It does not say which USB device an entry is, so an entry is
-taken for it only when both have the same name and kind (the system may also not know the kind), and there is exactly one of
-each. Then it is listed once: as `input-device`, or as `system` while this app has no current level, the system has one,
+The system's own list may have the same mouse or keyboard. On Linux the kernel says which device an entry belongs to where it runs a
+Logitech receiver itself (by the slot of the receiver), or has the battery of a device on its cable: that alone counts then, whatever the
+system calls the device. Where the kernel reads the battery of a receiver's devices, the entry is `input-device` with the system's level.
+Elsewhere an entry is taken for it only when both have the same name and kind (the system may also not know the kind), and there is
+exactly one of each. Then it is listed once: as `input-device`, or as `system` while this app has no current level, the system has one,
 and the device has not said that it is asleep. Otherwise both are listed.
 
 ### `--passive`
@@ -137,7 +139,8 @@ For a program that runs all the time beside the app, such as a widget. `dcx batt
   dongle is not opened: the headset has the level the system itself reports, or the error `app-not-running`, and its `link` is
   the dongle's.
 - A mouse or keyboard on USB (`source` `input-device`) is asked only while Device Center runs, as a headset dongle is. While it
-  does not, nothing is opened: it has the error `app-not-running`, unless the system lists it with a level (see below).
+  does not, nothing is opened: it has the error `app-not-running`, unless the system lists it with a level (see above). Of a Logitech
+  receiver that the kernel runs, only the system's entries are listed then.
 - With `--watch` it goes over by itself when the app starts and when it closes. The stream does not end, and a device keeps
   its `id`. On Linux it sleeps until the app's socket or a battery changes, and looks for dongles, mice and keyboards once a minute; on Windows and macOS it looks for the app every 30 seconds.
 
@@ -245,7 +248,7 @@ nothing is asked then. A check that fails prints nothing on stdout and exits 1.
 `status` prints what is known also when it fails with 1. `settings` is then left out.
 
 A device has the fields of an entry of [`dcx batteries`](#batteries), and those below. `parts` is empty for one without a
-battery: `dcx input` lists it, `dcx batteries` does not.
+battery: `dcx input` lists it, `dcx batteries` does not. A battery that the system reads is the system's level here too.
 
 | Field | Meaning |
 | --- | --- |
@@ -264,6 +267,8 @@ Each of the `settings` has:
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |
+| `not_tried` | `true` when two separate sources say how to change it, and we know of nobody who tried it on this model. Left out otherwise |
+| `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `lights` | For `profile`: the colour of the light the device shows for each, such as `{"1": "white", "2": "red"}`. Left out when not known |
 
 | `setting` | `value` | `takes` |
@@ -280,6 +285,7 @@ Each of the `settings` has:
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
+| `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 
 ```json
@@ -311,14 +317,17 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | --- | --- |
 | `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
+| `not_tried`, `depths_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed), and we know of nobody who tried it on this model. Left out otherwise |
+| `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `has_copy` | Whether there is a copy of this profile to put back |
+| `changed_settings` | The settings that the mouse stores with its buttons and that differ from the copy, such as `dpi-stages` and `polling-rate`. `restore` puts them back too. Left out when there are none |
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
 | `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
-`layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
+`wheel-tilt`, `layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
 
 - `off`
 - `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`

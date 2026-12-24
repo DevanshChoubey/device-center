@@ -5,50 +5,45 @@
 //! without one is sent next. A change is sent once, after the same checks as a read, and the setting is then asked
 //! for again. A device that stops answering is asked nothing more.
 //!
-//! Onboard profiles are never switched or written: while they are on, what they decide can only be read.
+//! While the onboard profiles of a mouse are on, its resolution and rate are those of the profile in use. They are then
+//! changed in that profile (`stored`), and only with a copy of it. The lights of a profile are never changed.
 
-use std::collections::BTreeMap;
-use std::time::Duration;
-
-use dc_core::ReadError;
 use dc_core::input::{
-    Colour, Dpi, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
+    WheelMode,
 };
+use dc_core::{ReadError, Timestamp};
 
+use super::line::{Line, Walk, first, word};
+use super::sector;
+use super::stored::{AFTER, BLANK, DAMAGED, Decides, Held, Part, Stored, was_seen};
 use super::wire::{
-    ADJUSTABLE_DPI, BREATHE, COLOR_LED_EFFECTS, CYCLE, DIRECT, DPI_STEP, EFFECTS, Heard,
-    LAST_INDEX, MARK, OFF, ONBOARD_PROFILES, REPORT_RATE, ROOT, ROOT_FEATURE, SENSOR, SLOTS,
-    SMART_SHIFT, SMART_SHIFT_ENHANCED, STATIC, ZONES, long, read, short,
+    ADJUSTABLE_DPI, BREATHE, BRIGHTNESS, COLOR_LED_EFFECTS, CYCLE, DPI_PAGES, DPI_STEP, EFFECTS,
+    EXTENDED_DPI, EXTENDED_RATE, LEVELS, OFF, ONBOARD_PROFILES, REPORT_RATE, SENSOR, SMART_SHIFT,
+    SMART_SHIFT_ENHANCED, STATIC, ZONES,
 };
-use super::{CONNECT_FAILED, READS, RESOURCE_ERROR, UNKNOWN_DEVICE};
-use crate::input::guard::Frame;
+use crate::input::keys::{KeyBackup, Layout, NotChanged};
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Model, Plug};
 
-/// Why the resolution and the rate cannot be changed while onboard profiles are on.
-pub(super) const PROFILES_DECIDE: &str = "the device's onboard profiles are on and decide this; Device Center does not \
-                                   switch or change them";
 /// Why the lights of a device with onboard profiles cannot be changed.
 pub(super) const PROFILE_LIGHTS: &str = "the device has onboard profiles, which keep its lights; Device Center does not \
                                   change them";
+/// The profile is another one than the copy is of.
+const ANOTHER: &str = "the mouse changed to another profile meanwhile; try again";
+/// A resolution that is not the one of the step in use.
+const NO_STEP: &str = "the mouse did not say which of its DPI steps it uses";
+const GAPS: &str = "the steps of the stored profile have gaps, so they can only be read here";
 const UNEVEN: &str = "its resolutions are not evenly spaced, so they can only be read here";
 /// The period of an effect when the device names none, in milliseconds.
 const PERIOD: u16 = 5000;
 /// Where a light zone sits: the main one, and the logo.
 const PRIMARY: u16 = 1;
 const LOGO: u16 = 2;
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Question {
-    feature: u16,
-    function: u8,
-    /// Three bytes make a short report, more a long one.
-    params: Vec<u8>,
-}
-
-type Reply = Result<Vec<u8>, ReadError>;
-/// What the walk needs next, when it cannot go on.
-type Walk<T> = Result<T, Question>;
+/// The widest grid a resolution is chosen on, where the steps of a sensor get wider further up.
+const GRID: u16 = 100;
+/// The rates of the extended feature, by their number.
+const RATES: [u16; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];
 
 /// An effect a zone can do that both sources would ask for with the same bytes.
 #[derive(Debug, Clone, Copy)]
@@ -63,61 +58,88 @@ struct Effect {
 #[derive(Debug)]
 pub(super) struct Talk {
     model: &'static Model,
-    device: u8,
+    line: Line,
     change: Option<InputSetting>,
-    answers: BTreeMap<Question, Reply>,
-    /// The question that is out, and its report.
-    asking: Option<(Question, Vec<u8>)>,
-    reads: u8,
-    /// Why nothing more is asked.
-    gone: Option<ReadError>,
+    /// The profile the change may be stored in: there is a copy of it.
+    copy: Option<Copied>,
 }
 
-fn word(params: &[u8], at: usize) -> u16 {
-    let byte = |i: usize| params.get(i).copied().unwrap_or(0);
-    u16::from_be_bytes([byte(at), byte(at.saturating_add(1))])
+/// A part of the resolutions of a sensor: its first, its last and what is between two of them.
+#[derive(Debug, Clone, Copy)]
+struct Stretch {
+    from: u16,
+    to: u16,
+    step: u16,
+    /// It was named as a range, so that everything on its steps is there.
+    range: bool,
 }
 
-fn first(params: &[u8]) -> u8 {
-    params.first().copied().unwrap_or(0)
-}
-
-/// Lowest, highest and step of a sensor's resolutions, and whether that says all of them. `None` when there is
-/// nothing to go by: an empty list, or one that does not end in the answer.
-fn resolutions(list: &[u8]) -> Option<(u16, u16, u16, bool)> {
-    let mut values: Vec<u16> = Vec::new();
-    // The step of each gap; a range names its own.
-    let mut steps: Vec<u16> = Vec::new();
-    let mut range = None;
-    let mut ended = false;
+/// The parts of a list of resolutions. `None` when it does not end in the answer, or makes no sense.
+fn stretches(list: &[u8]) -> Option<(u16, Vec<Stretch>)> {
+    let mut all: Vec<Stretch> = Vec::new();
+    let (mut lowest, mut before, mut range) = (None, None, None);
     for pair in list.as_chunks::<2>().0 {
         let value = u16::from_be_bytes(*pair);
         if value == 0 {
-            ended = true;
-            break;
+            return Some((lowest?, all));
         }
         if value >= DPI_STEP {
             range = value.checked_sub(DPI_STEP);
             continue;
         }
-        if let Some(&before) = values.last() {
-            let gap = value.checked_sub(before)?;
-            steps.push(range.take().unwrap_or(gap));
+        if let Some(from) = before {
+            let gap = value.checked_sub(from)?;
+            all.push(Stretch {
+                from,
+                to: value,
+                step: range.unwrap_or(gap),
+                range: range.is_some(),
+            });
         }
-        values.push(value);
+        range = None;
+        lowest.get_or_insert(value);
+        before = Some(value);
     }
-    let (min, max) = (*values.first()?, *values.last()?);
-    let step = steps.first().copied().unwrap_or(1);
+    None
+}
+
+fn divides(step: u16, distance: u16) -> bool {
+    distance.checked_rem(step) == Some(0)
+}
+
+/// Lowest, highest and step of a sensor's resolutions, and whether it takes all of them. `None` when there is nothing
+/// to go by: an empty list, or one that does not end in the answer.
+///
+/// Where the steps get wider further up, a grid that fits all of them is used, as far up as there is one.
+fn resolutions(list: &[u8]) -> Option<(u16, u16, u16, bool)> {
+    let (min, all) = stretches(list)?;
+    let highest = all.last().map_or(min, |s| s.to);
+    let step = all.first().map_or(1, |s| s.step);
     let even = step != 0
-        && steps.iter().all(|s| *s == step)
-        && values
-            .iter()
-            .all(|v| v.checked_sub(min).and_then(|d| d.checked_rem(step)) == Some(0));
-    ended.then_some(if even {
-        (min, max, step, true)
-    } else {
-        (min, max, 1, false)
-    })
+        && all.iter().all(|s| s.step == step)
+        && all.iter().all(|s| divides(step, s.to.abs_diff(min)));
+    if even {
+        return Some((min, highest, step, true));
+    }
+    let on_grid = |grid: u16, s: &&Stretch| {
+        s.range && divides(s.step, grid) && divides(s.step, s.from.abs_diff(min))
+    };
+    let widest = all.iter().map(|s| s.step).filter(|s| *s <= GRID).max();
+    for grid in [widest.unwrap_or(GRID), GRID] {
+        let fits: Vec<&Stretch> = all.iter().take_while(|s| on_grid(grid, s)).collect();
+        // From the lowest on, whole steps up to the end of the last part that fits.
+        let whole = |s: &Stretch| {
+            let steps = s.to.abs_diff(min).checked_div(grid)?;
+            steps.checked_mul(grid)?.checked_add(min)
+        };
+        if fits.len() == all.len() || grid == GRID {
+            let max = fits.last().and_then(|s| whole(s)).filter(|m| *m > min);
+            if let Some(max) = max {
+                return Some((min, max, grid, true));
+            }
+        }
+    }
+    Some((min, highest, 1, false))
 }
 
 /// Milliseconds between reports, 1 to 8, as reports per second.
@@ -126,6 +148,23 @@ fn hertz(ms: u8) -> Option<u16> {
         .contains(&ms)
         .then(|| 1000_u16.checked_div(u16::from(ms)))
         .flatten()
+}
+
+/// The steps of a brightness up to 100, each twice the one before; the lowest is off where the device goes down to 0.
+fn marks(steps: u8, min: u16) -> Vec<u16> {
+    let halves = (0..u32::from(steps).saturating_sub(1)).map(|n| {
+        let part = 1_u32.checked_shl(n).unwrap_or(u32::MAX);
+        // Half up, as the device counts them: 100, 50, 25, 13.
+        let double = 200_u32.checked_div(part).unwrap_or(0);
+        u16::try_from(double.saturating_add(1).div_euclid(2)).unwrap_or(0)
+    });
+    let mut all: Vec<u16> = halves.filter(|v| *v > min).collect();
+    if min == 0 {
+        all.push(0);
+    }
+    all.sort_unstable();
+    all.dedup();
+    all
 }
 
 fn light_effect(id: u8) -> Option<LightEffect> {
@@ -175,69 +214,51 @@ fn light_params(zone: u8, effect: Effect, light: Light) -> Option<Vec<u8>> {
     Some(params)
 }
 
+/// The copy of the profile that a change may be stored in.
+#[derive(Debug, Clone, Copy)]
+struct Copied {
+    layout: Layout,
+    number: u8,
+}
+
+/// How a setting that the profile in use has can be changed.
+enum Way<'a> {
+    /// By asking for it: the computer decides.
+    Live,
+    /// In this profile.
+    InProfile(&'a Held),
+    /// Not at all, for this reason.
+    None(&'static str),
+}
+
+impl Decides {
+    fn way(&self) -> Way<'_> {
+        match self {
+            Self::Computer { .. } => Way::Live,
+            Self::Profile(held) if held.whole => Way::InProfile(held),
+            Self::Profile(_) => Way::None(DAMAGED),
+            Self::Factory => Way::None(BLANK),
+            Self::Other(why) => Way::None(why),
+        }
+    }
+}
+
+impl Way<'_> {
+    fn read_only(&self) -> Option<String> {
+        match self {
+            Way::Live | Way::InProfile(_) => None,
+            Way::None(why) => Some((*why).to_owned()),
+        }
+    }
+}
+
 impl Talk {
     fn new(model: &'static Model, slot: u8, change: Option<InputSetting>) -> Option<Self> {
-        let device = match model.plug {
-            Plug::Cable => (slot == 0).then_some(DIRECT)?,
-            Plug::Receiver => SLOTS.contains(&slot).then_some(slot)?,
-        };
         Some(Self {
             model,
-            device,
+            line: Line::new(model, slot)?,
             change,
-            answers: BTreeMap::new(),
-            asking: None,
-            reads: 0,
-            gone: None,
-        })
-    }
-
-    fn ask(&self, question: Question) -> Walk<Reply> {
-        match (self.answers.get(&question), &self.gone) {
-            (Some(reply), _) => Ok(reply.clone()),
-            (None, Some(gone)) => Ok(Err(gone.clone())),
-            (None, None) => Err(question),
-        }
-    }
-
-    fn lookup(feature: u16) -> Question {
-        let [high, low] = feature.to_be_bytes();
-        Question {
-            feature: ROOT_FEATURE,
-            function: 0,
-            params: vec![high, low, 0],
-        }
-    }
-
-    /// The index of `feature`; `None` when the device does not have it.
-    fn index(&self, feature: u16) -> Walk<Result<Option<u8>, ReadError>> {
-        let reply = self.ask(Self::lookup(feature))?;
-        Ok(reply.map(|p| Some(first(&p)).filter(|i| (1..=LAST_INDEX).contains(i))))
-    }
-
-    fn has(&self, feature: u16) -> Walk<bool> {
-        Ok(matches!(self.index(feature)?, Ok(Some(_))))
-    }
-
-    fn call(&self, feature: u16, function: u8, params: Vec<u8>) -> Walk<Reply> {
-        self.ask(Question {
-            feature,
-            function,
-            params,
-        })
-    }
-
-    /// The report of a question whose feature was looked up.
-    fn report(&self, question: &Question) -> Option<Vec<u8>> {
-        let index = if question.feature == ROOT_FEATURE {
-            ROOT
-        } else {
-            let found = self.answers.get(&Self::lookup(question.feature))?;
-            first(found.as_ref().ok()?)
-        };
-        Some(match *question.params {
-            [a, b, c] => short(self.device, index, question.function, [a, b, c]),
-            _ => long(self.device, index, question.function, &question.params),
+            copy: None,
         })
     }
 
@@ -245,22 +266,29 @@ impl Talk {
         self.change.as_ref().is_none_or(|c| c.field() == field)
     }
 
-    /// Why what the onboard profiles decide cannot be changed now.
-    fn profiles(&self) -> Walk<Option<String>> {
-        let decide = Some(PROFILES_DECIDE.to_owned());
-        match self.index(ONBOARD_PROFILES)? {
-            Ok(None) => Ok(None),
-            // Not known is not "off".
-            Err(_) => Ok(decide),
-            Ok(Some(_)) => {
-                let mode = self.call(ONBOARD_PROFILES, 2, vec![0; 3])?;
-                // 2: the computer decides. 1: the profiles do.
-                Ok(if mode.is_ok_and(|m| first(&m) == 2) {
-                    None
-                } else {
-                    decide
-                })
+    /// Whether two separate sources say how `field` is changed, but nobody was seen to do it on this device
+    /// (`docs/input-id-audit.md`, "Logitech").
+    fn not_tried(&self, field: InputField) -> bool {
+        let lacks = |feature| matches!(self.line.has(feature), Ok(false));
+        let unseen = |part| matches!(self.line.decides(), Ok(Decides::Profile(held)) if !was_seen(&held.name, part));
+        match field {
+            InputField::OnboardProfiles | InputField::Brightness(_) => true,
+            InputField::Dpi if lacks(ADJUSTABLE_DPI) => true,
+            InputField::PollingRate if lacks(REPORT_RATE) => true,
+            InputField::Dpi | InputField::DpiStages | InputField::Profile => {
+                unseen(Part::Resolution)
             }
+            InputField::PollingRate => unseen(Part::Rate),
+            InputField::SleepAfter
+            | InputField::Sleep(_)
+            | InputField::ArrowSwap
+            | InputField::Layers
+            | InputField::LayoutOptions
+            | InputField::Debounce
+            | InputField::Wheel
+            | InputField::WheelAcceleration
+            | InputField::SmartReel
+            | InputField::Light(_) => false,
         }
     }
 
@@ -269,16 +297,167 @@ impl Talk {
         self.change.as_ref().filter(|c| offer.takes(c))
     }
 
-    fn dpi(&self, out: &mut Settings) -> Walk<()> {
-        if !self.has(ADJUSTABLE_DPI)? {
-            return Ok(());
+    /// Stores `new` in place of the profile in use. Why that did not work is then the reason of `offer`.
+    fn store(&self, held: &Held, mut new: Vec<u8>, offer: &mut Offer) -> Walk<bool> {
+        let ours = |c: Copied| c.layout == held.layout() && c.number == held.number;
+        if !self.copy.is_some_and(ours) {
+            offer.read_only = Some(ANOTHER.to_owned());
+            return Ok(false);
         }
-        let profiles = self.profiles()?;
-        let Ok(list) = self.call(ADJUSTABLE_DPI, 1, vec![SENSOR, 0, 0])? else {
+        sector::seal(&mut new);
+        Ok(match self.line.store(held, &new)? {
+            Stored::Done => true,
+            Stored::Damaged(_) => {
+                offer.read_only = Some(DAMAGED.to_owned());
+                false
+            }
+            Stored::AsBefore | Stored::Unknown(_) => false,
+        })
+    }
+
+    fn dpi(&self, out: &mut Settings) -> Walk<()> {
+        if !self.line.has(ADJUSTABLE_DPI)? {
+            return self.extended_dpi(out);
+        }
+        let decides = self.line.decides()?;
+        let way = decides.way();
+        let Ok(list) = self.line.call(ADJUSTABLE_DPI, 1, vec![SENSOR, 0, 0])? else {
             return Ok(());
         };
         let Some((min, max, step, even)) = list.get(1..).and_then(resolutions) else {
             return Ok(());
+        };
+        let offer = |field, stages| Offer {
+            field,
+            limits: Limits::Dpi {
+                min,
+                max,
+                step,
+                stages,
+            },
+            read_only: way
+                .read_only()
+                .or_else(|| (!even).then(|| UNEVEN.to_owned())),
+            kept: true,
+        };
+        if self.wants(InputField::Dpi) {
+            self.one_dpi(out, offer(InputField::Dpi, 1), &way)?;
+        }
+        if let (Way::InProfile(held), true) = (&way, self.wants(InputField::DpiStages)) {
+            self.stages(out, offer(InputField::DpiStages, LEVELS), held)?;
+        }
+        Ok(())
+    }
+
+    /// The resolution now; its value, 0 when the device gave none.
+    fn dpi_now(&self, round: u8) -> Walk<Result<u16, ReadError>> {
+        let now = self
+            .line
+            .call_in(round, ADJUSTABLE_DPI, 2, vec![SENSOR, 0, 0])?;
+        // Sensor, resolution, default: 0 means the default.
+        Ok(now.map(|p| Some(word(&p, 1)).filter(|d| *d != 0).unwrap_or(word(&p, 3))))
+    }
+
+    fn one_dpi(&self, out: &mut Settings, mut offer: Offer, way: &Way<'_>) -> Walk<()> {
+        let mut round = 0;
+        match way {
+            Way::Live => {
+                if let Some(InputSetting::Dpi(dpi)) = self.wanted_of(&offer) {
+                    let [high, low] = dpi.x.to_be_bytes();
+                    // What counts is what the device says next.
+                    let _ = self.line.call(ADJUSTABLE_DPI, 3, vec![SENSOR, high, low])?;
+                }
+            }
+            Way::InProfile(held) => {
+                // The step in use must be the one the sensor works with, or another one would be changed.
+                let now = self.dpi_now(0)?;
+                let steps = sector::resolutions(&held.sector);
+                let used = self.line.step(0)?.map(usize::from).zip(steps);
+                let used = used.filter(|(at, all)| now.as_ref().ok() == all.get(*at));
+                if used.is_none() {
+                    offer.read_only.get_or_insert_with(|| NO_STEP.to_owned());
+                }
+                if let Some(InputSetting::Dpi(dpi)) = self.wanted_of(&offer)
+                    && let Some((at, mut steps)) = used
+                {
+                    if let Some(step) = steps.get_mut(at) {
+                        *step = dpi.x;
+                    }
+                    let mut new = held.sector.clone();
+                    sector::set_resolutions(&mut new, &steps);
+                    self.store(held, new, &mut offer)?;
+                    round = AFTER;
+                }
+            }
+            Way::None(_) => {}
+        }
+        let value = self.dpi_now(round)?.and_then(|dpi| {
+            (dpi != 0)
+                .then_some(InputSetting::Dpi(Dpi { x: dpi, y: dpi }))
+                .ok_or(ReadError::NotReported)
+        });
+        push(out, offer, value);
+        Ok(())
+    }
+
+    /// The steps of the DPI buttons, in the profile in use.
+    fn stages(&self, out: &mut Settings, mut offer: Offer, held: &Held) -> Walk<()> {
+        let mut steps = sector::resolutions(&held.sector);
+        let mut round = 0;
+        if steps.is_none() {
+            offer.read_only.get_or_insert_with(|| GAPS.to_owned());
+        }
+        if let Some(InputSetting::DpiStages(wanted)) = self.wanted_of(&offer).cloned() {
+            let all: Vec<u16> = wanted.stages.iter().map(|d| d.x).collect();
+            let mut new = held.sector.clone();
+            sector::set_resolutions(&mut new, &all);
+            if self.store(held, new, &mut offer)? {
+                self.line.use_step(wanted.active)?;
+                steps = Some(all);
+            }
+            round = AFTER;
+        }
+        let active = self.line.step(round)?;
+        let value = steps.zip(active).ok_or(ReadError::NotReported);
+        let value = value.and_then(|(steps, active)| {
+            let stages: Vec<Dpi> = steps.iter().map(|d| Dpi { x: *d, y: *d }).collect();
+            (usize::from(active) < stages.len())
+                .then_some(InputSetting::DpiStages(DpiStages { stages, active }))
+                .ok_or(ReadError::NotReported)
+        });
+        push(out, offer, value);
+        Ok(())
+    }
+
+    /// The resolution of a sensor with the extended feature. What a stored profile has for it is not changed.
+    fn extended_dpi(&self, out: &mut Settings) -> Walk<()> {
+        if !self.wants(InputField::Dpi) || !self.line.has(EXTENDED_DPI)? {
+            return Ok(());
+        }
+        let decides = self.line.decides()?;
+        let Ok(can) = self.line.call(EXTENDED_DPI, 1, vec![SENSOR, 0, 0])? else {
+            return Ok(());
+        };
+        // Sensor, steps, what it can: bit 0 two axes, bit 1 the distance at which it lifts off.
+        let bits = can.get(2).copied().unwrap_or(0);
+        let mut list = Vec::new();
+        for page in 0..DPI_PAGES {
+            match self.line.call(EXTENDED_DPI, 2, vec![SENSOR, 0, page])? {
+                Ok(p) if p.first_chunk::<3>() == Some(&[SENSOR, 0, page]) => {
+                    list.extend(p.iter().skip(3));
+                }
+                Ok(_) | Err(_) => return Ok(()),
+            }
+            if list.as_chunks::<2>().0.contains(&[0, 0]) {
+                break;
+            }
+        }
+        let Some((min, max, step, even)) = resolutions(&list) else {
+            return Ok(());
+        };
+        let read_only = match decides.way() {
+            Way::InProfile(_) => Some(super::stored::FORMAT.to_owned()),
+            way @ (Way::Live | Way::None(_)) => way.read_only(),
         };
         let offer = Offer {
             field: InputField::Dpi,
@@ -288,33 +467,47 @@ impl Talk {
                 step,
                 stages: 1,
             },
-            read_only: profiles.or_else(|| (!even).then(|| UNEVEN.to_owned())),
+            read_only: read_only.or_else(|| (!even).then(|| UNEVEN.to_owned())),
             kept: true,
         };
-        if let Some(InputSetting::Dpi(dpi)) = self.wanted_of(&offer) {
-            let [high, low] = dpi.x.to_be_bytes();
-            // What counts is what the device says next.
-            let _ = self.call(ADJUSTABLE_DPI, 3, vec![SENSOR, high, low])?;
+        let now = |round| {
+            self.line
+                .call_in(round, EXTENDED_DPI, 5, vec![SENSOR, 0, 0])
+        };
+        let mut round = 0;
+        if let Some(InputSetting::Dpi(dpi)) = self.wanted_of(&offer)
+            && let Ok(before) = now(0)?
+        {
+            let [xh, xl] = dpi.x.to_be_bytes();
+            let [yh, yl] = if bits & 1 == 0 { [0, 0] } else { [xh, xl] };
+            // How far it is lifted stays as it is.
+            let height = before.get(9).copied().filter(|_| bits & 2 != 0);
+            let params = vec![SENSOR, xh, xl, yh, yl, height.unwrap_or(0)];
+            let _ = self.line.call(EXTENDED_DPI, 6, params)?;
+            round = AFTER;
         }
-        let value = self
-            .call(ADJUSTABLE_DPI, 2, vec![SENSOR, 0, 0])?
-            .and_then(|p| {
-                // Sensor, resolution, default: 0 means the default.
-                let dpi = Some(word(&p, 1)).filter(|d| *d != 0).unwrap_or(word(&p, 3));
-                (dpi != 0)
-                    .then_some(InputSetting::Dpi(Dpi { x: dpi, y: dpi }))
-                    .ok_or(ReadError::NotReported)
-            });
+        let value = now(round)?.and_then(|p| {
+            let or_default = |at, default| {
+                let now = Some(word(&p, at)).filter(|d| *d != 0);
+                now.unwrap_or(word(&p, default))
+            };
+            let x = or_default(1, 3);
+            let y = if bits & 1 == 0 { x } else { or_default(5, 7) };
+            (p.first() == Some(&SENSOR) && x != 0 && y != 0)
+                .then_some(InputSetting::Dpi(Dpi { x, y }))
+                .ok_or(ReadError::NotReported)
+        });
         push(out, offer, value);
         Ok(())
     }
 
     fn rate(&self, out: &mut Settings) -> Walk<()> {
-        if !self.has(REPORT_RATE)? {
-            return Ok(());
+        if !self.line.has(REPORT_RATE)? {
+            return self.extended_rate(out);
         }
-        let profiles = self.profiles()?;
-        let Ok(list) = self.call(REPORT_RATE, 0, vec![0; 3])? else {
+        let decides = self.line.decides()?;
+        let way = decides.way();
+        let Ok(list) = self.line.call(REPORT_RATE, 0, vec![0; 3])? else {
             return Ok(());
         };
         // Bit 0 is 1 ms, bit 7 is 8 ms.
@@ -324,18 +517,27 @@ impl Talk {
         if choices.is_empty() {
             return Ok(());
         }
-        let offer = Offer {
+        let mut offer = Offer {
             field: InputField::PollingRate,
             limits: Limits::Choices(choices),
-            read_only: profiles,
+            read_only: way.read_only(),
             kept: true,
         };
+        let mut round = 0;
         if let Some(InputSetting::PollingRate(rate)) = self.wanted_of(&offer)
             && let Some(ms) = (1..=8).filter(listed).find(|ms| hertz(*ms) == Some(*rate))
         {
-            let _ = self.call(REPORT_RATE, 2, vec![ms, 0, 0])?;
+            if let Way::InProfile(held) = &way {
+                let mut new = held.sector.clone();
+                sector::set_interval(&mut new, ms);
+                self.store(held, new, &mut offer)?;
+            } else {
+                let _ = self.line.call(REPORT_RATE, 2, vec![ms, 0, 0])?;
+            }
+            round = AFTER;
         }
-        let value = self.call(REPORT_RATE, 1, vec![0; 3])?.and_then(|p| {
+        let value = self.line.call_in(round, REPORT_RATE, 1, vec![0; 3])?;
+        let value = value.and_then(|p| {
             hertz(first(&p))
                 .map(InputSetting::PollingRate)
                 .ok_or(ReadError::InvalidValue {
@@ -347,11 +549,171 @@ impl Talk {
         Ok(())
     }
 
+    /// The report rate of a mouse with the extended feature.
+    fn extended_rate(&self, out: &mut Settings) -> Walk<()> {
+        if !self.line.has(EXTENDED_RATE)? {
+            return Ok(());
+        }
+        let decides = self.line.decides()?;
+        // Of the way it is connected now.
+        let Ok(list) = self.line.call(EXTENDED_RATE, 1, vec![0; 3])? else {
+            return Ok(());
+        };
+        let bits = list.get(1).copied().unwrap_or(0);
+        let rates = (0_u8..).zip(RATES);
+        let listed: Vec<(u8, u16)> = rates.filter(|(n, _)| bits & (1 << n) != 0).collect();
+        if listed.is_empty() {
+            return Ok(());
+        }
+        let read_only = match decides.way() {
+            Way::InProfile(_) => Some(super::stored::FORMAT.to_owned()),
+            way @ (Way::Live | Way::None(_)) => way.read_only(),
+        };
+        let offer = Offer {
+            field: InputField::PollingRate,
+            limits: Limits::Choices(listed.iter().map(|(_, rate)| *rate).collect()),
+            read_only,
+            kept: true,
+        };
+        let mut round = 0;
+        if let Some(InputSetting::PollingRate(rate)) = self.wanted_of(&offer)
+            && let Some((number, _)) = listed.iter().find(|(_, r)| r == rate)
+        {
+            let _ = self.line.call(EXTENDED_RATE, 3, vec![*number, 0, 0])?;
+            round = AFTER;
+        }
+        let by = match self.model.plug {
+            Plug::Cable => 0,
+            Plug::Receiver => 1,
+        };
+        let value = self.line.call_in(round, EXTENDED_RATE, 2, vec![by, 0, 0])?;
+        let value = value.and_then(|p| {
+            RATES
+                .get(usize::from(first(&p)))
+                .map(|r| InputSetting::PollingRate(*r))
+                .ok_or(ReadError::InvalidValue {
+                    what: "report rate",
+                    raw: u32::from(first(&p)),
+                })
+        });
+        push(out, offer, value);
+        Ok(())
+    }
+
+    /// Which of the mouse's own profiles is used.
+    fn profile(&self, out: &mut Settings) -> Walk<()> {
+        let Decides::Profile(held) = self.line.decides()? else {
+            return Ok(());
+        };
+        let mut on: Vec<u16> = held
+            .on
+            .iter()
+            .map(|n| u16::from(*n).saturating_sub(1))
+            .collect();
+        on.sort_unstable();
+        if on.len() < 2 || !held.whole {
+            return Ok(());
+        }
+        let offer = Offer {
+            field: InputField::Profile,
+            limits: Limits::Choices(on),
+            read_only: None,
+            kept: true,
+        };
+        let mut round = 0;
+        if let Some(InputSetting::Profile(index)) = self.wanted_of(&offer) {
+            self.line.use_profile(0, index.saturating_add(1))?;
+            round = AFTER;
+        }
+        let value = self.line.used(round)?.and_then(|number| {
+            let index = number.and_then(|n| n.checked_sub(1));
+            index
+                .map(InputSetting::Profile)
+                .ok_or(ReadError::NotReported)
+        });
+        push(out, offer, value);
+        Ok(())
+    }
+
+    /// Whether the onboard profiles decide, or the computer. Offered only where nothing is lost by it: a mouse with
+    /// profiles of its own can lose what they hold, until it is stored again.
+    fn onboard(&self, out: &mut Settings) -> Walk<()> {
+        let on = match self.line.decides()? {
+            Decides::Factory => true,
+            Decides::Computer { profiles: true } if self.line.has_none_of_its_own()? => false,
+            Decides::Computer { .. } | Decides::Profile(_) | Decides::Other(_) => {
+                return Ok(());
+            }
+        };
+        let offer = Offer {
+            field: InputField::OnboardProfiles,
+            limits: Limits::Fixed,
+            read_only: None,
+            kept: false,
+        };
+        let mut value = Ok(on);
+        if let Some(InputSetting::OnboardProfiles(wanted)) = self.wanted_of(&offer) {
+            let mode = if *wanted { 1 } else { 2 };
+            let _ = self.line.call(ONBOARD_PROFILES, 1, vec![mode, 0, 0])?;
+            let now = self.line.call_in(AFTER, ONBOARD_PROFILES, 2, vec![0; 3])?;
+            value = now.and_then(|p| match first(&p) {
+                1 => Ok(true),
+                2 => Ok(false),
+                other => Err(ReadError::InvalidValue {
+                    what: "profile mode",
+                    raw: u32::from(other),
+                }),
+            });
+        }
+        push(out, offer, value.map(InputSetting::OnboardProfiles));
+        Ok(())
+    }
+
+    /// The brightness of a keyboard's light.
+    fn brightness(&self, out: &mut Settings) -> Walk<()> {
+        if !self.line.has(BRIGHTNESS)? {
+            return Ok(());
+        }
+        let Ok(info) = self.line.call(BRIGHTNESS, 0, vec![0; 3])? else {
+            return Ok(());
+        };
+        // Highest, steps, what it can (bit 2: on and off apart), lowest.
+        let steps = info.get(2).copied().unwrap_or(0) & 0x0F;
+        let apart = info.get(3).copied().unwrap_or(0) & 4 != 0;
+        if word(&info, 0) != 100 || steps < 2 || apart {
+            return Ok(());
+        }
+        let field = InputField::Brightness(LightZone::Keys);
+        let offer = Offer {
+            field,
+            limits: Limits::Choices(marks(steps, word(&info, 4))),
+            read_only: None,
+            kept: true,
+        };
+        let mut round = 0;
+        if let Some(InputSetting::Brightness(_, percent)) = self.wanted_of(&offer) {
+            let _ = self.line.call(BRIGHTNESS, 2, vec![0, *percent, 0])?;
+            round = AFTER;
+        }
+        let now = self.line.call_in(round, BRIGHTNESS, 1, vec![0; 3])?;
+        let value = now.and_then(|p| {
+            let percent = u8::try_from(word(&p, 0)).ok().filter(|v| *v <= 100);
+            percent
+                .map(|v| InputSetting::Brightness(LightZone::Keys, v))
+                .ok_or(ReadError::InvalidValue {
+                    what: "brightness",
+                    raw: u32::from(word(&p, 0)),
+                })
+        });
+        push(out, offer, value);
+        Ok(())
+    }
+
     fn wheel(&self, out: &mut Settings) -> Walk<()> {
         // The enhanced feature asks and sets one function further on.
-        let (feature, get) = if self.has(SMART_SHIFT_ENHANCED)? {
+        let (feature, get) = if self.line.has(SMART_SHIFT_ENHANCED)? {
             (SMART_SHIFT_ENHANCED, 1_u8)
-        } else if self.has(SMART_SHIFT)? {
+        } else if self.line.has(SMART_SHIFT)? {
             (SMART_SHIFT, 0)
         } else {
             return Ok(());
@@ -367,9 +729,12 @@ impl Talk {
                 WheelMode::Free => 1,
                 WheelMode::Steps => 2,
             };
-            let _ = self.call(feature, get.saturating_add(1), vec![mode, 0, 0])?;
+            let _ = self
+                .line
+                .call(feature, get.saturating_add(1), vec![mode, 0, 0])?;
         }
         let value = self
+            .line
             .call(feature, get, vec![0; 3])?
             .and_then(|p| match first(&p) {
                 1 => Ok(InputSetting::Wheel(WheelMode::Free)),
@@ -386,7 +751,7 @@ impl Talk {
     fn effects(&self, zone: u8, count: u8) -> Walk<Vec<Effect>> {
         let mut effects = Vec::new();
         for index in 0..count.min(EFFECTS) {
-            let Ok(p) = self.call(COLOR_LED_EFFECTS, 2, vec![zone, index, 0])? else {
+            let Ok(p) = self.line.call(COLOR_LED_EFFECTS, 2, vec![zone, index, 0])? else {
                 continue;
             };
             // Zone, index, id, what it can do, period.
@@ -409,7 +774,8 @@ impl Talk {
         if effects.is_empty() {
             return Ok(());
         }
-        let profiles = self.has(ONBOARD_PROFILES)? || self.index(ONBOARD_PROFILES)?.is_err();
+        let profiles =
+            self.line.has(ONBOARD_PROFILES)? || self.line.index(ONBOARD_PROFILES)?.is_err();
         let offer = Offer {
             field: InputField::Light(at),
             limits: Limits::Light {
@@ -424,9 +790,10 @@ impl Talk {
             && let Some(effect) = effects.iter().find(|e| e.kind == light.effect)
             && let Some(params) = light_params(zone, *effect, *light)
         {
-            let _ = self.call(COLOR_LED_EFFECTS, 3, params)?;
+            let _ = self.line.call(COLOR_LED_EFFECTS, 3, params)?;
         }
         let value = self
+            .line
             .call(COLOR_LED_EFFECTS, 0xE, vec![zone, 0, 0])?
             .and_then(|p| {
                 // Zone, effect, its parameters.
@@ -451,10 +818,10 @@ impl Talk {
     }
 
     fn lights(&self, out: &mut Settings) -> Walk<()> {
-        if !self.has(COLOR_LED_EFFECTS)? {
+        if !self.line.has(COLOR_LED_EFFECTS)? {
             return Ok(());
         }
-        let Ok(info) = self.call(COLOR_LED_EFFECTS, 0, vec![0; 3])? else {
+        let Ok(info) = self.line.call(COLOR_LED_EFFECTS, 0, vec![0; 3])? else {
             return Ok(());
         };
         // Zones, what is stored, what else it can: bit 0, say which effect a zone has. Without that a change
@@ -464,7 +831,7 @@ impl Talk {
         }
         let mut seen = Vec::new();
         for zone in 0..first(&info).min(ZONES) {
-            let Ok(p) = self.call(COLOR_LED_EFFECTS, 1, vec![zone, 0, 0])? else {
+            let Ok(p) = self.line.call(COLOR_LED_EFFECTS, 1, vec![zone, 0, 0])? else {
                 continue;
             };
             // Index, location, number of effects.
@@ -487,17 +854,16 @@ impl Talk {
 
     /// Goes through everything, as far as the answers reach.
     fn walk(&self, out: &mut Settings) -> Walk<()> {
-        let mark = MARK.wrapping_add(self.device);
-        let ping = self.ask(Question {
-            feature: ROOT_FEATURE,
-            function: 1,
-            params: vec![0, 0, mark],
-        })?;
-        // A HID++ 1.0 device has none of these.
-        if !ping.is_ok_and(|p| first(&p) >= 2) {
+        if !self.line.modern()? {
             return Ok(());
         }
-        if self.wants(InputField::Dpi) {
+        if self.wants(InputField::OnboardProfiles) {
+            self.onboard(out)?;
+        }
+        if self.wants(InputField::Profile) {
+            self.profile(out)?;
+        }
+        if self.wants(InputField::Dpi) || self.wants(InputField::DpiStages) {
             self.dpi(out)?;
         }
         if self.wants(InputField::PollingRate) {
@@ -506,24 +872,14 @@ impl Talk {
         if self.wants(InputField::Wheel) {
             self.wheel(out)?;
         }
+        if self.wants(InputField::Brightness(LightZone::Keys)) {
+            self.brightness(out)?;
+        }
         let light = |z| self.wants(InputField::Light(z));
         if light(LightZone::Whole) || light(LightZone::Logo) {
             self.lights(out)?;
         }
         Ok(())
-    }
-
-    fn take(&mut self, reply: Reply) {
-        if let Some((question, _)) = self.asking.take() {
-            self.answers.insert(question, reply);
-        }
-        self.reads = 0;
-    }
-
-    /// Nothing usable will come any more.
-    fn leave(&mut self, why: ReadError) {
-        self.gone = Some(why.clone());
-        self.take(Err(why));
     }
 }
 
@@ -534,61 +890,26 @@ fn push(out: &mut Settings, offer: Offer, value: Result<InputSetting, ReadError>
 
 impl Dialog for Talk {
     fn next(&mut self) -> Option<Exchange> {
-        if self.asking.is_some() {
-            return Some(Exchange {
-                frame: None,
-                wait: Duration::ZERO,
-                read: true,
-            });
+        if let Some(waiting) = self.line.waiting() {
+            return Some(waiting);
         }
-        let mut unused = Settings::default();
-        let question = self.walk(&mut unused).err()?;
-        let report = self.report(&question)?;
-        let frame = Frame::logitech(question.feature, report.clone()).ok()?;
-        self.asking = Some((question, report));
-        Some(Exchange {
-            frame: Some(frame),
-            wait: self.model.wait,
-            read: true,
-        })
+        let question = self.walk(&mut Settings::default()).err()?;
+        self.line.send(question)
     }
 
     fn answer(&mut self, bytes: &[u8]) {
-        let Some((question, report)) = &self.asking else {
-            return;
-        };
-        if bytes.is_empty() {
-            self.leave(ReadError::NoReply);
-            return;
-        }
-        let (Some(&index), Some(&byte)) = (report.get(2), report.get(3)) else {
-            return;
-        };
-        // A ping gives its mark back, or it answers another one.
-        let ping = (question.feature == ROOT_FEATURE && question.function == 1)
-            .then(|| MARK.wrapping_add(self.device));
-        match read(bytes, self.device, index, byte) {
-            Heard::Params(p) if ping.is_none_or(|mark| p.get(2) == Some(&mark)) => {
-                let params = p.to_vec();
-                self.take(Ok(params));
-            }
-            Heard::Error10(CONNECT_FAILED | UNKNOWN_DEVICE | RESOURCE_ERROR) => {
-                self.leave(ReadError::NotConnected);
-            }
-            Heard::Error10(_) | Heard::Error20 => self.take(Err(ReadError::NotReported)),
-            Heard::Params(_) | Heard::Other => {
-                self.reads = self.reads.saturating_add(1);
-                if self.reads >= READS {
-                    self.leave(ReadError::NoReply);
-                }
-            }
-        }
+        self.line.answer(bytes);
     }
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::default();
         // As far as it got; a question that was never answered ends it.
         let _ = self.walk(&mut settings);
+        if let Ok(Decides::Profile(held)) = self.line.decides() {
+            settings.stored = held.whole.then_some(held.number);
+        }
+        let fields = settings.offers.iter().map(|o| o.field);
+        settings.not_tried = fields.filter(|f| self.not_tried(*f)).collect();
         settings
     }
 }
@@ -598,33 +919,74 @@ pub(crate) fn read_all(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog
     Some(Box::new(Talk::new(model, slot, None)?))
 }
 
-/// Changes `setting`, which an offer of the device takes. `None` when there are no bytes for it: two
-/// resolutions that differ, or an effect with a colour without one.
-pub(crate) fn change(
-    model: &'static Model,
-    slot: u8,
-    setting: &InputSetting,
-) -> Option<Box<dyn Dialog>> {
-    let sendable = match setting {
+/// Whether `setting` is stored in the profile in use, when that decides on it.
+pub(crate) fn is_stored(field: InputField) -> bool {
+    matches!(
+        field,
+        InputField::Dpi | InputField::DpiStages | InputField::PollingRate
+    )
+}
+
+/// Whether there are bytes for `setting`: not for two resolutions that differ, or an effect with a colour without one.
+fn sendable(setting: &InputSetting) -> bool {
+    match setting {
         InputSetting::Dpi(dpi) => dpi.x == dpi.y,
+        InputSetting::DpiStages(steps) => steps.stages.iter().all(|d| d.x == d.y),
         InputSetting::Light(_, light) => !coloured(light.effect) || light.colour.is_some(),
-        InputSetting::PollingRate(_) | InputSetting::Wheel(_) => true,
-        InputSetting::DpiStages(_)
-        | InputSetting::SleepAfter(_)
+        InputSetting::PollingRate(_)
+        | InputSetting::Wheel(_)
+        | InputSetting::Profile(_)
+        | InputSetting::OnboardProfiles(_)
+        | InputSetting::Brightness(..) => true,
+        InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::WheelAcceleration(_)
-        | InputSetting::SmartReel(_)
-        | InputSetting::Profile(_)
-        | InputSetting::Brightness(..) => false,
-    };
-    if !sendable {
+        | InputSetting::SmartReel(_) => false,
+    }
+}
+
+/// Changes `setting`, which an offer of the device takes. `None` when there are no bytes for it, or when it would be
+/// stored in a profile: that needs a copy ([`change_stored`]).
+pub(crate) fn change(
+    model: &'static Model,
+    slot: u8,
+    known: &Settings,
+    setting: &InputSetting,
+) -> Option<Box<dyn Dialog>> {
+    let stored = known.stored.is_some() && is_stored(setting.field());
+    if stored || !sendable(setting) {
         return None;
     }
     Some(Box::new(Talk::new(model, slot, Some(setting.clone()))?))
+}
+
+/// Changes `setting` in the stored profile that `copy` is of, which must still be the one in use.
+///
+/// The change counts against the limit of `copy` from here on: keep it again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent.
+pub(crate) fn change_stored(
+    model: &'static Model,
+    slot: u8,
+    setting: &InputSetting,
+    copy: &mut KeyBackup,
+    now: Timestamp,
+) -> Result<Box<dyn Dialog>, NotChanged> {
+    if !is_stored(setting.field()) || !sendable(setting) {
+        return Err(NotChanged::NotPossible);
+    }
+    let mut talk = Talk::new(model, slot, Some(setting.clone())).ok_or(NotChanged::Model)?;
+    talk.copy = Some(Copied {
+        layout: copy.layout(),
+        number: copy.profile(),
+    });
+    copy.count(now)?;
+    Ok(Box::new(talk))
 }
 
 #[cfg(test)]

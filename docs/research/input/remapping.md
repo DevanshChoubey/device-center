@@ -14,29 +14,27 @@ words. Nothing was sent to a device by us.
 | Razer Naga V3 Pro (00E7, 00E8) | 33 | wheel click, both tilts, the 12-button plate |
 | Razer Naga V2 HyperSpeed (00B4) | 21 | both tilts, the two buttons at the left button |
 | Razer Viper V3 Pro (00C0, 00C1) | 8 | wheel click, back, forward |
-| Razer Viper V2 Pro (00A5, 00A6), Viper V3 Pro SE (00DE, 00DF), Viper Mini SE receiver (009F), Pro Click V2 Vertical receiver (00C8) | all | no: one source each |
-| Razer Basilisk V4 HyperSpeed receiver (00EA), Basilisk V3 X HyperSpeed (00B9), Basilisk Mobile (00D3, 00D4) | all | no: one source each |
-| MonsGeek M1 V5 TMR ISO 4211 (38EE:0040), firmware 5.xx | 83 keys, press depth | every key but Fn; press depth |
-| MonsGeek FUN60 Ultra 2307, firmware 3.xx and 4.xx | 61 keys, press depth | every key but Fn; press depth |
-| Akko RAY68 2924 (5.xx), Akko MOD007S V3 HE UK 2704 (5.xx), Attack Shark R85HE 3123 (5.xx), AJAZZ ALUX68 MAX 2403 (3.xx, 4.xx), Veekos Shine60 2744, Nyfter HE 82K 4258 | keys, press depth | every key but Fn; press depth |
-| MonsGeek FUN60 PRO 2785 (3.xx, 4.xx), MonsGeek M1 V5 HE 2819 (5.xx), Akko MOD68 HE 3163 (5.xx), EPOMAKER HE65 V2 3417 (3.xx, 4.xx) | keys, press depth | every key but Fn |
-| Akko Air01 3013 (3151:5002) and 4010 (38EE:0005) | keys; they are not magnetic | every key but Fn |
-| MonsGeek FUN60 PRO 2304 (3.xx, 4.xx), EPOMAKER HE75 V2 3518 (5.xx) | keys, press depth | press depth |
-| MonsGeek FUN60 Ultra 2352 and 2387, M1 V5 TMR 2949 | keys, press depth | no: nobody changed one |
+| The other Razer mice whose buttons the maker's list knows, "Other Razer mice" below | all but a few | what two sources agree on |
+| Razer DeathAdder V4 Pro (00BE, 00BF), Naga Trinity (0067) | all | no: seen not to work |
+| 126 newer RongYuan keyboards (MonsGeek, Akko, Attack Shark, EPOMAKER, AJAZZ and others), on their cable | keys; press depth on 120 of them, firmware 3.00 to 5.FF | every key but Fn; press depth |
+| 32 older RongYuan keyboards, on their cable | keys | every key but Fn |
+| Mice on RongYuan hardware | no | no: `50`, which sets a button, is on the list of what is never sent (`docs/input-id-audit.md`) |
 | Razer Huntsman V2 (026C) | 104 keys | every key but Fn |
 | Razer BlackWidow V4 Pro 75% (02B3), on its cable | 79 keys | those 79; Fn and left Win have no known number |
+| Razer Huntsman Mini (0257), BlackWidow V3 Pro (025A), BlackWidow V3 Mini HyperSpeed (0258, 0271), DeathStalker V2 Pro (0292, 0290) and its Tenkeyless (0298, 0296), BlackWidow V4 Tenkeyless HyperSpeed (02D7, 02D5), V4 Low-profile Tenkeyless HyperSpeed (02D4, 02D2), V4 Low-profile HyperSpeed (02C9) | the keys in the maker's list | every key but Fn |
 | Everything else | no | no |
 
 On every mouse the two main buttons and the wheel's steps are never written. Only the normal layer is written.
 
-**The rule for a mouse button.** Two projects that do not depend on each other change it on that model, or list it as one to
-change, and one of them did so on a real mouse and read it back. **The rule for reading.** The command has two sources, and
-someone read that very model.
+**The rule** is in `docs/input-id-audit.md`, "When something can be changed" (2026-12-24): two sources that do not depend on each other agree
+on the command and on the number of the button or key, for the model or for a family it demonstrably belongs to. When nobody was seen to do
+it on that model, the page and `dcx` say so. **For a depth** of a keyboard: two projects send that command and read it back on
+real keyboards, one of them on that very model.
 
-**The rule for a key or a depth** of a keyboard. Two projects that do not depend on each other send that command and read it back on real
-keyboards, one of them on that very model, and two lists have every key of the model in the same place.
+**The rule for a key or a depth** of a keyboard, since 2026-12-24. Two projects that do not depend on each other send that command to keyboards
+of that command set. Where a key is needs two sources too; the keyboard's own map can be one of them ("Where the keys are"). Models: `rongyuan-models.md`.
 
-Keyboards are reached only on their cable, and only when its id is in our list of models.
+MonsGeek and Akko keyboards are reached only on their cable, and only when their id is in our list of models. Razer keyboards also by receiver.
 
 ## Razer Basilisk V3 Pro
 
@@ -125,37 +123,80 @@ did on that model.
 | Naga V3 Pro | [SP PROTOCOL.md:46-65](https://github.com/darkside-dave/Serpentis/blob/5215dcd5d5f60aeeaa948435dc38841507833da0/docs/PROTOCOL.md?plain=1#L46-L65) (real), [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-10-17-naga-v3-pro/README.md) (real), [BM 2026-08-19-naga-v3pro-dual-support-design.md:48-51](https://github.com/Bmwascher/razer-naga-companion/blob/7e7f69d857504d02e02ed9c1be2a9b2b0348304f/docs/superpowers/specs/2026-08-19-naga-v3pro-dual-support-design.md?plain=1#L48-L51) (real: 40 to 4B) | 39 is the pinky button for OS and the one behind the wheel for SP. The other plates and buttons: OS only |
 | Naga V2 HyperSpeed | [ON onboard-verification-2026-09-11.md](https://github.com/Zer0codestuff/OpenNaga/blob/10d1a953ca49832fbeda74b55a9c78266c0959d6/Documentation/onboard-verification-2026-09-11.md), OM, FN, [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-12-07-naga-v2-hyperspeed/README.md) (all real) | Side buttons: with transaction id 1F, OS saw them change only after a power cycle, OM and ON at once. Wheel click: no source says that it wrote it |
 | Viper V3 Pro | FN (real, both ids), [OM devices.ts:471-476](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/razer/devices.ts#L471-L476) (real, both ids) | DPI button: FN only |
-| Viper V2 Pro | [FN FEATURES.md:161](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L161) (real, both ids). Its wheel answers with nothing stored | all |
-| Viper V3 Pro SE | [FN FEATURES.md:117](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L117) (real, both ids) | all |
-| Pro Click V2 Vertical | [FN FEATURES.md:224](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L224) (real, receiver) | all |
-| Viper Mini SE | [RC onboard-button-protocol.md:60-85](https://github.com/Dromares/razerctl/blob/e27bd93282c7be9ac52ec0bf39e41c5da00468e2/docs/onboard-button-protocol.md?plain=1#L60-L85) (real, receiver; kept after a replug) | all |
-| Basilisk V4 HyperSpeed | [OS BASILISK_V4_HYPERSPEED_USB.md:35](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/research/BASILISK_V4_HYPERSPEED_USB.md?plain=1#L35) (real, all 12 written and put back) | all |
-| Basilisk V3 X HyperSpeed | [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-11-30-basilisk-v3x-slot57/README.md) (real) | all |
-| Basilisk Mobile | [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-11-23-basilisk-mobile/README.md) (real, a contributor; the buttons by cable) | all |
-
 - **More on the V3 Pro.** [KL protocol.md:60-103](https://github.com/kev-landry/basilisk-configurator/blob/2bb8b3c81a201465e2b888bafa46b6cbb05ad9ae/docs/protocol.md?plain=1#L60-L103) (real, 00AB; kept after a power cycle) and FN (real, 00AA) agree with FD and BH on 60, 6A
   and 0E. OS still saw the mouse stop answering after writes to 6A, so 6A and 0E stay read only.
-- **Mice with one stored profile** (Vipers, Naga V2 HyperSpeed, Pro Click) do not answer `05/84` (RC, OS). Profile 1 is read and written, and
-  what the mouse does now is not checked apart.
-- **V4 HyperSpeed, V3 X and Mobile** are read at profile 0, what the mouse does now, because no source says which stored profile is
-  in use there.
 
-### Razer: what is missing for the rest
+### The mice added on 2026-12-24
 
-| Device | What there is | What is missing |
-|---|---|---|
-| DeathAdder V4 Pro (00BE, 00BF) | [JR buttons.go:105-120](https://github.com/JohnsonRan/OpenSynapse/blob/a7986f14475cb7338a0047955fa605b3a1634f9c/internal/razer/buttons.go#L105-L120), real: a change stored in profile 1 is accepted and **has no effect**, only profile 0 works | a way to store it; a list of its buttons |
-| DeathAdder V2 Pro (007D), Viper V4 Pro (00E6) | FR, real, profile 1 | which stored profile is in use |
-| DeathAdder V2 X HyperSpeed (009C) | FR, one owner's reading | the same |
-| Viper V3 HyperSpeed (00B8) | [OM razer-testing.md:131-171](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L131-L171), real, written and kept | the same. The next best candidate |
-| DeathAdder V3 Pro (00B6, 00B7) | FN lists it "being tested by its owner" | a reading of its buttons |
-| Basilisk V3 Pro 35K Phantom Green (00D6, 00D7) | OS over Bluetooth only | a reading over USB |
-| Basilisk V4 Pro, Cobra Pro, Cobra HyperSpeed, Orochi V2, Basilisk Ultimate, Viper Ultimate, Mambas, Lanceheads and others in our list | nothing that names their buttons over USB | everything |
-| Wired Basilisk V3 (0099) | QD, real: captures of its commands | a second source that tried it on this mouse; the V3 Pro sources do not count for it |
-| Cable of the Viper Mini SE, Pro Click V2 Vertical, Basilisk V4 HyperSpeed | their receiver only (the last cable is not in our list) | a reading by cable |
-| BlackWidow V4 Pro (028D) | [tsuba STATUS.md:24-26](https://github.com/Jenari-Dev/tsuba/blob/9f3e38a44157f0a454bd6e8225c6905daef580d8/docs/STATUS.md?plain=1#L13-L26): keys changed on a real one, the same commands | the model is not in our list: its interface and settings need their own evidence there |
-| Huntsman V3 Pro and other analog keyboards | [OpenMouse razer-support.md](https://github.com/OpenMouse-Project/keyboard-protocol/blob/93160d9/docs/razer-support.md?plain=1): another command, `02/12`, which also carries the depth; "no Razer keyboard has been exercised" | someone who changed a key or depth in storage and read it back |
-| Every other Razer keyboard | nothing that names the model | a reading and a change on one |
+More sources. **RT** [Couiz/rztray](https://github.com/Couiz/rztray/tree/6518c4db9ba1) (MIT): the buttons of each model with their numbers, from the maker's own product
+files (`crates/rzproto/src/catalog/gen/mice.rs`), and written by its author to a real Viper V4 Pro. **SC** asavs/snakecharmer f3155720: a real
+DeathAdder V3. **DE** aknahin/mac-razer-deathadder-essential-fix 96a32f33 and FlintyLemming's driver 1371a6fd: a real DeathAdder Essential. **BB**
+MelmacAlpha/basilisk-bridge e19e6258: a real Basilisk V2. **DP** AllGutterNoBarlic 2d9e2acd and thoikochoidau 3272a812: a real DeathAdder V2 Pro. **DX**
+unexpectedai29 c91980f7: a real DeathAdder V2 X HyperSpeed. **BP** DhanwanthParameswar 13df8af3: a real Basilisk V4 Pro. **CT** cepheiden 949bcd96: a real Naga
+Trinity. FN, FR, OM, OS, RC and JR as above.
+
+**Why they are one family.** Every one of them has the same commands, `02/8C` and `02/0C`, in the maker's files (RT). The numbers mean the same
+button on every Razer mouse that somebody read: 03 wheel click, 04 back, 05 forward, 0B and 0C the two DPI buttons (FN on a Basilisk V2), 0F thumb,
+34 and 35 the wheel tilt (FD), 06 and 07 the right side (FN on a Viper 8KHz), 40 to 4B the side buttons of a Naga (OM, OS), 60 the one DPI button (FN,
+RC, OM). So a button is changed when RT gives it to that model, and its number was read or written on a real one of the family.
+
+| Mouse | Changed beside the wheel click | Seen changed on it by | Not changed, and why |
+|---|---|---|---|
+| Viper V2 Pro (00A5, 00A6), Viper V3 Pro SE (00DE, 00DF) | back, forward, DPI | FN | |
+| Viper Mini SE (009E, 009F) | the same | RC (receiver) | |
+| Pro Click V2 Vertical (00C7, 00C8) | the same | FN (receiver) | |
+| Viper V3 HyperSpeed (00B8) | the same | OM | |
+| Viper V4 Pro (00E5, 00E6) | the same | RT, FR | |
+| Viper Mini (008A) | the same | OM | |
+| DeathAdder V3 (00B2) | the same | SC (back, forward, wheel click) | |
+| DeathAdder V2 Mini (008C), DeathAdder V3 Pro (00B6, 00B7, 00C2, 00C3), DeathAdder V3 HyperSpeed (00C4, 00C5), Cobra (00A3), Basilisk X HyperSpeed (0083), Orochi V2 (0094, 00E0), Pro Click V2 (00D0, 00D1) | the same | nobody | |
+| Viper 8KHz (0091) | back, forward, both on the right side, DPI | FN | |
+| Viper Ultimate (007A, 007B) | the same | M (back and forward) | |
+| Viper (0078) | the same | nobody | |
+| DeathAdder V2 Pro (007C, 007D) | back, forward, DPI up and down | FR, DP (receiver) | |
+| DeathAdder V2 X HyperSpeed (009C) | the same | DX | |
+| DeathAdder V2 (0084), Mamba Wireless (0072, 0073) | the same | nobody | |
+| DeathAdder Essential (0098) | back, forward | DE | |
+| Cobra Pro (00AF, 00B0), Cobra HyperSpeed (00DA, 00DB) | back, forward | nobody over USB | |
+| Basilisk V2 (0085) | back, forward, thumb, both tilts, DPI up and down | FN, BB | 0E, the profile button: sources differ |
+| Basilisk Ultimate (0086, 0088) | the same | nobody | |
+| Basilisk (0064) | back, forward, thumb, DPI up and down | nobody | |
+| Basilisk Essential (0065) | back, forward, thumb, one DPI button | nobody | |
+| Basilisk V3 (0099) | back, forward, thumb, both tilts, DPI | FN, QD | |
+| Basilisk V3 35K (00CB) | back, forward, thumb, both tilts | OS | 60 and 6A: sources differ which is which |
+| Basilisk V3 Pro 35K Phantom Green (00D6, 00D7) | the same | nobody over USB | the same |
+| Basilisk V3 X HyperSpeed (00B9) | back, forward, DPI | OS | 39, the thumb button: OS only |
+| Basilisk Mobile (00D3, 00D4) | back, forward, both tilts | OS (cable) | 80: OS only |
+| Basilisk V4 HyperSpeed (00EA) | back, forward, front side, thumb, both tilts | OS | 0E: sources differ |
+| Basilisk V4 Pro (00E2, 00E3) | the same, and DPI | OM, BP | |
+| Naga Chroma (0053) | back, forward, both tilts, DPI, 12 side buttons | nobody | |
+| Naga Hex V2 (0050) | both tilts, 6 side buttons | nobody | |
+| Naga Left Handed Edition (008D) | both tilts, DPI up and down, 12 side buttons | nobody | |
+| Lancehead (0059, 005A), Tournament Edition (0060), Wireless (006F, 0070) | back, forward, both on the right side, DPI up and down | nobody | |
+| Mamba Tournament Edition (0046), Mamba Elite (006C) | back, forward, both tilts, DPI up and down | nobody | |
+| Atheris (0062) | back, forward, one DPI button (0B) | nobody | |
+| Pro Click (0077, 0080) | back, forward, both tilts, DPI | nobody | |
+| Pro Click Mini (009A) | back, forward, both tilts | nobody | |
+
+- **Which profile.** Mice with one stored profile refuse `05/84` and `05/81` (FN `FEATURES.md` L355, on a Viper V3 Pro). RT says which models can store more
+  than one. So: the mouse is asked. If it says a number, that is used. If it refuses, a model with one by RT uses profile 1; one with
+  several is asked for its list, and only a list with profile 1 alone settles it. Otherwise the page shows what the mouse does now (profile 0), nothing can
+  be changed, and it says why.
+- **A mouse that is not what we think.** On a model nobody tried, a button the mouse refuses twice is left out. When it refuses the first
+  button, or no button has the left click, nothing is shown.
+- **The transaction id** is the one of the battery question. The DeathAdder V2 Pro is asked with 1F, as FR and DP did.
+- **More forms:** the wheel tilt as a mouse button, `01 01 68` and `01 01 69` (RT, OM).
+
+### Razer mice that stay as they are
+
+| Device | Why |
+|---|---|
+| DeathAdder V4 Pro (00BE, 00BF) | **Known not to work.** [JR buttons.go:105-120](https://github.com/JohnsonRan/OpenSynapse/blob/a7986f14475cb7338a0047955fa605b3a1634f9c/internal/razer/buttons.go#L105-L120), real: a change stored in profile 1 is accepted and **has no effect**, only profile 0 works, which is lost without power. Read only |
+| Naga Trinity (0067) | **Known not to work.** CT: a change of slot 1 alone is accepted and dropped; it needs slot 2 and then slot 1, in one source. Read only |
+| DeathAdder Elite (005C) | the maker's list stores no buttons for it, and SC says the maker's app does it in the computer |
+| DeathAdder Essential of 2018 and White Edition (006E, 0071), Abyssus Essential (006B) | the maker's list stores no buttons for them |
+| Naga Epic (001F), Mamba 2012 (0024, 0025), Ouroboros (0032), Taipan (0034), Orochi 2013 (0039), Naga Epic Chroma (003E, 003F), Naga 2014 (0040), DeathAdder Chroma (0043), Mamba Chroma (0044, 0045), Diamondback Chroma (004C), DeathAdder 2000 (004F) | no source names their buttons |
+| HyperPolling dongle (00B3) | the mouse on it answers, and it does not say which |
 
 ## Razer keyboards
 
@@ -176,8 +217,24 @@ They do not name each other.
   of the maker's names has the same number for each, and all 79 of the BlackWidow are among them. Compared by a script.
 - **Weaker point.** UN wrote to the BlackWidow in its Fn layer and only read the normal one, which we write. The report differs in
   that one byte, and RP and TS wrote the normal layer of theirs.
+- **The keyboards added on 2026-12-24** (0257, 0258, 0271, 025A, 0292, 0290, 0298, 0296, 02C9, 02D4, 02D2, 02D7, 02D5). Their keys and numbers are from RT, the maker's
+  product files, which has the same two commands for all of them. Its list for the 02B3 is equal to ours, all 79 keys, which came from UN. RT's author changed keys on a real
+  **025A**. On a **02D2** an owner's report to [secbird](https://github.com/infinityInfinite/secbird) 9353e237 (#133) read the key table with `02/8D`; nobody was seen to change it
+  there. On the others nobody was seen to change a key, and the page says so. The family: one command and one
+  numbering in the maker's files, and four real keyboards of it (026C, 02B3, 028D, 025A) by four separate projects.
+- **How many bytes** the new ones announce: 10, as RT and RP do; 80 on the V4 ones, as UN.
+- **By receiver** the transaction id is 9F (O, RT), by cable 1F.
 - As on the other keyboards: Fn is never written, the keyboard's own map must agree with our table, no macro and no mouse button.
   Only the normal layer of the stored profile in use is read, kept and changed.
+
+### Razer keyboards that stay as they are
+
+| Device | Why |
+|---|---|
+| Cynosa Chroma (022A), Cynosa Lite (023F), Ornata V3 (028F, 02A1), V3 X (02A2), V3 Tenkeyless (02A3) | the maker's list stores no keys for them; an owner's Ornata V3 X refused the command (secbird) |
+| Tartarus Pro (0244) | the same; an owner's change did not work (secbird). Its analog keys have another command |
+| BlackWidow V4 Pro (028D) | [tsuba STATUS.md:24-26](https://github.com/Jenari-Dev/tsuba/blob/9f3e38a44157f0a454bd6e8225c6905daef580d8/docs/STATUS.md?plain=1#L13-L26) changed keys on a real one, but the model is not in our list: its interface needs its own evidence there |
+| Huntsman V3 Pro and other analog keyboards | not in our list. [OpenMouse razer-support.md](https://github.com/OpenMouse-Project/keyboard-protocol/blob/93160d9/docs/razer-support.md?plain=1): another command, `02/12`, which also carries the depth; "no Razer keyboard has been exercised" |
 
 ## MonsGeek, Akko and other RongYuan keyboards
 
@@ -238,10 +295,29 @@ For the models added later, every place was compared by a script: our table with
 | 3013 | GhadiSaab/akko-air01-linux, checked against the map of the real one; MA (exact name) |
 | 4010, 2403, 2744, 4258 | SF, from the map the owner's keyboard gave, laid over the maker's picture; the owner confirmed it. MA has the map of 3013 for 4010 |
 
-**The keyboard has the last word.** Before anything is written the dialog compares the keyboard's own map with our table: more
+**Models known from the maker's lists only.** For 134 models the places come from ItsTatsuya/monsgeek-app f3f15906
+(`assets/monsgeek.json`, by model id) or MA (`data/device_matrices.json`), where MA found the model by its exact name or driver, or by the
+layout the maker names for it. Both lists are the maker's: **one source**. The second is the map the keyboard itself gave when it was
+first read, in its own memory, before we changed anything:
+
+- three of four keys must have typed what is printed on them according to the list, or no key can be changed;
+- a key that did not is read only, and the page says why. So one wrong place in a list closes that key and no other;
+- the backup keeps that first map, so a key we changed later stays open.
+
+A key the owner had changed before with another program is closed for that reason too. That is the price.
+
+- Weaker are the models whose list goes by the layout name: 1395, 2270, 3640, 3656, 3773, 3779, 3782, 3785, 3791, 3800, 3815, 3820, 3951, 4049, 4341. Such a table was wrong in the
+  bottom row for 2307 and 3951. The check of each key is what protects them.
+- MA's tables by a similar name are not used. The one for 4211 is wrong in 80 places.
+- Left out: the knob, media keys, second places of the same key and keys only Japanese keyboards have.
+- Fn is known only from the first list. Where it is not known no key is called Fn; what Fn does is not something we write, so its place stays closed.
+
+**The keyboard has the last word.** Before anything is written the dialog compares the keyboard's own map with our table: for the models of the tables above more
 than half of the keys must still type what is printed on them. With a wrong table hardly one would.
 
 ### Who changed what on which model
+
+On every other model nobody was seen to do it, and the page and `dcx` say so.
 
 | Model | Keys (`0A`) | Depth (`65`, table 0) |
 |---|---|---|
@@ -268,7 +344,7 @@ than half of the keys must still type what is printed on them. With a wrong tabl
 ([PROTOCOL.md:35](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L35)); EP did on another board of the same family, with the same bytes
 ([README.md:159](https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L159)).
 
-The guard takes this report only for a place that is a key, not Fn, on one of the keyboards above. It does not know which
+The guard takes this report only for a place that is a key, not Fn, on one of the keyboards we have a table for. It does not know which
 keyboard is there, so the dialog asks once more right before each report: this model, this firmware, this key.
 
 ### Change one depth
@@ -279,7 +355,7 @@ and felt the change, with the release point at its factory value.
 
 | Danger | Rule |
 |---|---|
-| The number means something else on another board | The dialog asks `8F` first, every time, and goes on only for the model of the backup, with a firmware like the one that was tried |
+| The number means something else on another board | The dialog asks `8F` first, every time, and goes on only for the model of the backup, with a firmware whose unit is known (3.00 to 5.FF) |
 | Our table is wrong, or the maker moved keys | The keyboard's own map must agree with it (above) |
 | Another unit after a firmware update | A backup keeps the unit with each depth. In another unit it is left out of a restore and said so |
 | A depth so small that the key goes off by itself, or so large that it never does | 0.10 to 3.30 mm. SF read in one firmware that fewer than 10 counts become 15 |
@@ -298,20 +374,12 @@ A key takes one modifier at most here, and no mouse button.
 
 | Board | Missing |
 |---|---|
-| 2352, 2387, 2949: to change them | someone who changed a key on one and read it back |
-| 2785, 2819, 3163, 3417: press depth | someone who changed it on one |
-| 2304, 3518: keys | the same for a key |
-| 4212 M1 V5 TMR (also 38EE:0040) | anyone who tried it. HJ and MA have its places |
-| 2845 M2 V5 HE | HJ has one line that it works; the kind of trial is not told |
-| 3951 Akko 5075 V5 HE-B, 4088 FUN87 HE (38EE:0001) | the cable id in our list, and a second table that agrees. MA's for 3951 is a fallback and differs |
-| 2811, 3091 FUN68 HE; 2306, 2600, 2785, 2304 FUN60 Max and Pro | 3091: MA's table is a fallback and differs. The others: a tester who tried the keys |
-| 1674 MG75S HE, 5075B Plus, 5108B Plus and other older boards | someone who changed a key on one, and its places from a second source |
-| 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | a trial of one key alone. Their firmware drops `13`; a whole layer would have to be written |
-| 1074, 1768 (older) | the places come only from pictures |
-| 2379 (older) | 82 of its 84 keys matched; which are the other two |
-| 1215 M7W (older) | a trial by cable; it was changed over Bluetooth and by a web page, and the pause it needs is not settled |
+| Newer: 2303, 2505, 3098, 3288, 3391, 3488, 3489, 3599, 3643, 3813, 3827, 3842, 3869, 3900, 3956, 3964, 4031, 4060, 4176, 4177, 4208, 4372 | where the keys are: no list has the model, or only one by a similar name |
+| Older: 391, 524, 606, 762, 768, 840, 946, 957, 1025, 1074, 1087, 1151, 1192, 1259, 1265, 1478, 1549, 1694, 1721, 1748, 1768, 1778, 1855, 1951, 2045, 2254, 2379, 2399, 2570 | the same |
+| 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | **known not to work:** their firmware drops `13`; a whole layer would have to be written |
+| 1466, 1604, 1637, 1674, 3160, 3161: older boards with magnetic keys | how their magnetic keys react has one source |
+| Press depth with a firmware below 3.00 or from 6.00 | the unit |
 | Any keyboard by its receiver | the sources differ on how to pick the keyboard and read the status |
-| Other ids (about 1,400 in SF's list) | places tried on a real one. Lists made from the maker's data are one source |
 
 ## Older RongYuan keyboards
 
@@ -324,6 +392,8 @@ and `8F` is asked first as always.
 | `89` profile page | 8 pages of 16 keys, 4 bytes a key | [kuaner protocol-notes.md:126-151](https://github.com/kuaner/monsgeek-webdriver/blob/8f396ccf4410ffdfa643db2c0de7c31e005a0176/docs/protocol-notes.md?plain=1#L126-L151), [sherlockholmese PROTOCOL.md:99-105](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/PROTOCOL.md?plain=1#L99-L105), [SF PROTOCOL.md:181](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L181) |
 | `13` profile key, value at byte 8 | set one key; stored at once | the same three; written and read back on real ones |
 
+The two sources of `13` hold for the whole set: kuaner and sherlockholmese. 27 more models have their places from the lists above.
+
 | Model | Who changed a key and read it back | Places from |
 |---|---|---|
 | 983 MonsGeek M1W | kuaner (F12 and a combination, put back) and sherlockholmese, each on a real one by cable, 1.04 and 1.08 | both |
@@ -332,8 +402,7 @@ and `8F` is asked first as always.
 | 1819 Gamakay TK75-PRO | the same, Caps Lock to Esc | the same |
 | 1798 Akko MU01, European | the same, right Ctrl to Menu | the same |
 
-- **Weaker point.** The last four have one source each that names the model; the second source for the commands is the M1W. The
-  keyboard itself shows that it has this set: `89` gives a map that agrees with our table. On a newer one it gives options.
+- The keyboard itself shows that it has this set: `89` gives a map that agrees with our table. On a newer one it gives options.
 - **No mark in an answer.** The page has none, and the answer about profile 0 is the same as the question. So `8F` is asked before
   every page, and the profile is asked twice with `8F` between. If the two differ, nothing is read or written.
 - **No "store" flag.** Every write is stored at once. A restore that breaks off leaves some keys changed; the app says how far
@@ -346,6 +415,8 @@ and `8F` is asked first as always.
 - An all-zero write (place 0, profile 0, off) looks like an empty report. It is refused before anything is sent.
 
 ## Logitech keyboards
+
+Mice are different: `logitech.md`, "Stored profiles".
 
 **Nothing is changed.** Two ways exist:
 

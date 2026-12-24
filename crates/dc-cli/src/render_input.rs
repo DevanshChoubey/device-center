@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyMap, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth, SleepTimer,
-    effect_word, key_action_word, wheel_word, zone_word,
+    KeyMap, KeyMemory, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth,
+    SleepTimer, effect_word, key_action_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -107,6 +107,7 @@ fn label(field: InputField) -> String {
         }
         .to_owned(),
         InputField::ArrowSwap => "WASD and arrows swapped".to_owned(),
+        InputField::OnboardProfiles => "Onboard profiles".to_owned(),
         InputField::Layers => "Layers".to_owned(),
         InputField::LayoutOptions => "Layout options".to_owned(),
         InputField::Debounce => "Debounce".to_owned(),
@@ -143,6 +144,7 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Dpi
         | InputField::DpiStages
         | InputField::ArrowSwap
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Wheel
@@ -174,7 +176,8 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
-        | InputSetting::ArrowSwap(on) => on_off(*on),
+        | InputSetting::ArrowSwap(on)
+        | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Light(_, l) => light(*l),
     }
 }
@@ -204,6 +207,19 @@ pub(crate) fn allowed(offer: &Offer) -> String {
     if let Some(why) = &offer.read_only {
         return format!("read only: {why}");
     }
+    let takes = takes(offer);
+    if offer.kept {
+        takes
+    } else {
+        format!("{takes}; {FORGETS}")
+    }
+}
+
+/// What is said of a change that the device does not keep.
+const FORGETS: &str = "a change can be lost when it is switched off or unplugged";
+
+/// The values a setting takes.
+fn takes(offer: &Offer) -> String {
     let shown = |v: u16| number(offer.field, v);
     match &offer.limits {
         Limits::Fixed if offer.field == InputField::Wheel => "steps or free".to_owned(),
@@ -227,6 +243,7 @@ pub(crate) fn allowed(offer: &Offer) -> String {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
+                | InputField::OnboardProfiles
                 | InputField::Layers
                 | InputField::LayoutOptions
                 | InputField::Debounce
@@ -333,6 +350,9 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
             names.join(", ")
         );
         lines.push(render::value_line("Older copy", &text));
+    }
+    if keys.memory == KeyMemory::Working && keys.offers.iter().any(|o| o.read_only.is_none()) {
+        lines.push(render::value_line("", FORGETS));
     }
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));

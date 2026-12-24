@@ -474,7 +474,7 @@ fn each_board_gets_its_own_colour_and_speed_bytes() {
 /// What the app asks for when a person picks an effect: every part that can be chosen, and no other.
 #[test]
 fn every_effect_a_keyboard_offers_is_sent_and_confirmed() {
-    let ids = boards::all().filter(|b| !b.tried.lights.effects.is_empty());
+    let ids = boards::all().filter(|b| !b.may.lights.effects.is_empty());
     let mut seen = 0;
     for board in ids {
         let mut fake = Fake::new(0x3151, 0x5030, board.id);
@@ -540,7 +540,6 @@ fn values_that_were_not_seen_to_work_are_refused() {
         InputSetting::Sleep(SleepTimer::DeepReceiver, 121),
         InputSetting::Brightness(KEYS, 60),
         InputSetting::Debounce(11),
-        InputSetting::ArrowSwap(false),
         light(LightEffect::Off, None, None),
         light(LightEffect::Other, None, None),
         light(LightEffect::Wave, None, Some(5)),
@@ -557,33 +556,138 @@ fn values_that_were_not_seen_to_work_are_refused() {
     }
 }
 
-// 4208 is an Akko that shares its cable id with the M1 V5 TMR.
+/// A board of the family that answers what every one of its set does.
+fn any_board(id: u32) -> Fake {
+    let mut fake = Fake::new(0x3151, 0x5030, id);
+    fake.put(GET_LIGHT, &[3, 2, 4, 7, 10, 20, 30]);
+    fake.put(GET_OPTIONS, &[0, 0, 0, 0, 0]);
+    match board(id).unwrap().commands {
+        Commands::New => fake.put(
+            GET_SLEEP,
+            &[0, 0, 0, 0, 0, 0, 0, 120, 0, 120, 0, 0x90, 6, 0x90, 6],
+        ),
+        Commands::Old => fake.put(GET_SLEEP, &[0, 3]),
+    }
+    fake.put(GET_SLEEP_OLD, &[120, 0, 120, 0, 0x58, 2, 0x58, 2]);
+    fake
+}
+
+// Two separate sources say how each of these is changed on the command set, and the keyboard proves its set first.
 #[test]
-fn a_model_nobody_tried_is_read_only_and_says_why() {
-    let changeable: Vec<u32> = boards::all()
-        .filter(|b| {
-            let mut fake = Fake::new(0x38EE, 0x0040, b.id);
-            fake.put(GET_SLEEP_OLD, &[1]);
-            let settings = fake.read();
-            assert!(!settings.offers.is_empty(), "{}", b.id);
-            settings.offers.iter().any(|o| o.read_only.is_none())
-        })
-        .map(|b| b.id)
-        .collect();
-    let tried = [
-        ULTRA, 2949, 983, 1168, 1882, 2865, 3451, 3461, 3518, 3804, 1778, 3013, 3123, 3163, 4010,
-        4211, 4212, X86, 655, 742, 762, 840, 909, 1074, 1265, 1768, 1798, 1819, 1855, 2379, 2399,
-        2403, 2505, 3489, 4258,
-    ];
-    let mut sorted = tried.to_vec();
-    sorted.sort_unstable();
-    let mut changeable = changeable;
-    changeable.sort_unstable();
-    assert_eq!(changeable, sorted);
-    let settings = Fake::new(0x38EE, 0x0040, 4208).read();
-    assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
-    let rate = value(&settings, InputField::PollingRate);
-    assert_eq!(rate, Ok(InputSetting::PollingRate(8000)));
+fn every_model_with_a_certain_command_set_is_changed() {
+    let mut counts = BTreeMap::new();
+    for board in boards::all() {
+        let id = board.id;
+        let mut fake = any_board(id);
+        let settings = fake.read();
+        let open = |field| {
+            let offer = settings.offers.iter().find(|o| o.field == field);
+            offer.is_some_and(|o| o.read_only.is_none())
+        };
+        let new = board.commands == Commands::New;
+        assert_eq!(open(InputField::Debounce), board.may.debounce, "{id}");
+        assert_eq!(open(InputField::ArrowSwap), new, "{id}");
+        assert!(!open(InputField::PollingRate), "{id}");
+        let deep = SleepTimer::DeepReceiver;
+        assert_eq!(open(InputField::Sleep(deep)), new && board.wireless, "{id}");
+        let light = ![1151, 2299].contains(&id);
+        assert_eq!(open(InputField::Light(KEYS)), light, "{id}");
+        assert_eq!(open(InputField::Brightness(KEYS)), light, "{id}");
+        for wanted in [
+            InputSetting::Debounce(7),
+            InputSetting::ArrowSwap(true),
+            InputSetting::Profile(1),
+            InputSetting::Sleep(deep, 600),
+            InputSetting::Brightness(KEYS, 25),
+        ] {
+            let field = wanted.field();
+            if !open(field) {
+                continue;
+            }
+            *counts.entry(format!("{field:?} {new}")).or_insert(0) += 1;
+            let changed = fake.change(&wanted).unwrap();
+            assert_eq!(changed.values, [(field, Ok(wanted))], "{id}");
+            assert_eq!(fake.writes().len(), 1, "{id}");
+            let sent = fake.writes()[0][0];
+            let ours: &[u8] = if new {
+                &[
+                    SET_PROFILE,
+                    wire::SET_DEBOUNCE,
+                    SET_LIGHT,
+                    wire::SET_OPTIONS,
+                    SET_SLEEP,
+                ]
+            } else {
+                &[wire::SET_PROFILE_OLD, SET_LIGHT, SET_SLEEP]
+            };
+            assert!(ours.contains(&sent), "{id} {sent:02X}");
+        }
+    }
+    let count = |field: &str| counts.get(field).copied().unwrap_or(0);
+    assert_eq!(count("Debounce true"), 146);
+    assert_eq!(count("Debounce false"), 49);
+    assert_eq!(count("ArrowSwap true"), 146);
+    assert_eq!(count("Brightness(Keys) true"), 145);
+    assert_eq!(count("Brightness(Keys) false"), 72);
+}
+
+#[test]
+fn what_no_two_sources_agree_on_stays_as_it_is_and_says_why() {
+    let why = |id: u32, field| {
+        let settings = any_board(id).read();
+        let offer = settings.offers.iter().find(|o| o.field == field);
+        offer.unwrap().read_only.clone()
+    };
+    // The timers of the older set; a debounce the maker's list does not name; how many profiles there are.
+    let timer = InputField::Sleep(SleepTimer::LightsReceiver);
+    for (id, field) in [
+        (X86, timer),
+        (1042, InputField::Debounce),
+        (3098, InputField::Profile),
+        (1025, InputField::Profile),
+    ] {
+        assert!(why(id, field).unwrap().contains("not known well enough"));
+    }
+    let limits = |id: u32| {
+        let settings = any_board(id).read();
+        let offers = settings.offers.into_iter();
+        offers.map(|o| (o.field, o.limits)).collect::<Vec<_>>()
+    };
+    let light = |id| {
+        let (_, light) = limits(id).swap_remove(0);
+        let Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } = light
+        else {
+            panic!("the limits of a light are of another kind");
+        };
+        (effects.len(), speeds, colours)
+    };
+    // The sources differ on the speed of the older set and on the byte for a fixed colour. For 2755 the firmware and
+    // the maker's app say the same byte, for 2268 not.
+    assert_eq!(light(1200), (4, 0, false));
+    assert_eq!(light(2247), (5, 4, false));
+    assert_eq!(light(2268), (5, 4, false));
+    assert_eq!(light(2755), (5, 4, true));
+    // The two lists differ on the number of profiles of 2811: the smaller one counts.
+    assert!(limits(2811).contains(&(InputField::Profile, Limits::Choices(vec![0, 1]))));
+}
+
+// derived-upstream: dniminenn/sharkfin 5402ec28, docs/PROTOCOL.md lines 429 to 439, and alkaiyali/keydous-nj81-linux
+// 9853de72, keydous/protocol.py lines 144 to 152: 11, a zero, the milliseconds.
+#[test]
+fn the_debounce_of_the_older_set_has_its_own_place() {
+    let mut fake = any_board(X86);
+    let wanted = InputSetting::Debounce(5);
+    assert_eq!(fake.change(&wanted).unwrap().values[0].1, Ok(wanted));
+    assert_eq!(fake.writes().len(), 1);
+    assert_eq!(fake.writes()[0][..8], [0x11, 0, 5, 0, 0, 0, 0, 0xE9]);
+    assert!(fake.writes()[0][8..].iter().all(|b| *b == 0));
+    assert_eq!(fake.sent.last(), Some(&packet(GET_SLEEP, 0)));
+    assert!(fake.change(&InputSetting::Debounce(0)).is_none());
+    assert!(fake.change(&InputSetting::Debounce(11)).is_none());
 }
 
 #[test]
@@ -673,7 +777,7 @@ proptest! {
     ) {
         for id in [ULTRA, X86] {
             let board = board(id).unwrap();
-            let effects = board.tried.lights.effects;
+            let effects = board.may.lights.effects;
             let effect = *effects.iter().cycle().nth(effect).unwrap();
             let still = effect == LightEffect::Static;
             let colour = (!rainbow).then_some(Colour { r, g, b });
@@ -703,8 +807,12 @@ fn an_older_keyboard_is_changed_with_its_own_commands() {
         let still = light(LightEffect::Static, colour, None);
         assert_eq!(fake.change(&still).unwrap().values[0].1, Ok(still));
     }
-    assert!(fake.change(&light(LightEffect::Wave, None, None)).is_none());
-    assert!(fake.change(&InputSetting::Brightness(KEYS, 25)).is_none());
+    // Its speed is not chosen: the sources count it in two ways.
+    let fast = light(LightEffect::Wave, None, Some(4));
+    assert!(fake.change(&fast).is_none());
+    // The byte of a lit key's colour is something else to one source.
+    let pressed = light(LightEffect::Reactive, None, None);
+    assert!(fake.change(&pressed).is_none());
 }
 
 /// An M1 V5 TMR on 38EE:0040. The two bytes before the timers are not known to anyone.
@@ -802,4 +910,30 @@ fn a_look_at_the_profile_asks_little_and_changes_nothing() {
         }
     }
     assert_eq!(silent.in_use(), None);
+}
+
+#[test]
+fn what_nobody_was_seen_to_change_on_a_model_says_so() {
+    use InputField::{ArrowSwap, Brightness, Debounce, Profile};
+    let told = |id| any_board(id).read().not_tried;
+    // OpenFun60 changed all but the options of a 2307.
+    assert_eq!(told(ULTRA), [ArrowSwap]);
+    assert!(!told(2949).contains(&ArrowSwap));
+    let m1 = told(4211);
+    assert_eq!(m1, []);
+    let new = told(4208);
+    for field in [
+        InputField::Light(KEYS),
+        Brightness(KEYS),
+        Profile,
+        Debounce,
+        ArrowSwap,
+    ] {
+        assert!(new.contains(&field), "{field:?}");
+    }
+    // What cannot be changed is nothing to try.
+    assert!(!new.contains(&InputField::PollingRate));
+    // Of the light of an X86 only one effect was not seen.
+    assert!(told(X86).contains(&InputField::Light(KEYS)));
+    assert!(!told(X86).contains(&Brightness(KEYS)));
 }

@@ -1,5 +1,6 @@
 //! What the keys of a `RongYuan` keyboard do and how far they are pressed, only on its cable. The models in `boards`
-//! are read. One is changed only when someone changed the same on a real one and read it back (`Tried`).
+//! and `listed` are read and changed. Two separate sources say how, for either command set; what was seen on the model
+//! itself is in `Tried`.
 //!
 //! The same number means different things on different boards, so the keyboard is first asked which model and
 //! firmware it is (`8F`). For any other model nothing more is sent. Then `8A` gives the four bytes of each key, in
@@ -18,14 +19,15 @@
 //! nothing is used or stored.
 //!
 //! Before anything is written, most keys must type what is printed on them where our table has them: with a wrong
-//! table hardly one would. Sources, and what is missing: `docs/research/input/remapping.md`.
+//! table hardly one would. Where the table is only the maker's list, three of four must have when the keyboard was first
+//! read, and the key itself, too. Sources, and what is missing: `docs/research/input/remapping.md`.
 
 use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    DepthChange, KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, KeyStroke,
-    MediaKey, OtherAction, PressDepth,
+    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition,
+    KeyStroke, MediaKey, OtherAction, PressDepth,
 };
 
 use super::wire::{
@@ -41,8 +43,10 @@ use crate::input::razer::buttons::{Block, add, differing, put};
 use crate::input::{Exchange, Family, Model};
 
 mod boards;
+mod listed;
 
 use boards::{BOARDS, Board, Place, Tried};
+use listed::LISTED;
 
 pub(super) const KEYS: u8 = 0x8A;
 pub(super) const SET: u8 = 0x0A;
@@ -70,14 +74,19 @@ const BUSY: Duration = Duration::from_millis(350);
 /// (`PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` 1f28144e, `ui/PROTOCOLLO.md` lines 161 to 163).
 const STORE: Duration = Duration::from_millis(600);
 
-const READ_ONLY: &str = "nobody we know of changed the keys of this keyboard and read them back";
+const NOT_SHOWN: &str = "this key did not do what is printed on it when it was first read, so it is not certain which \
+                         key it is";
 const MOVED: &str = "this keyboard does not have its keys where they are expected";
 const BY_PRESS: &str = "this key does different things depending on how it is pressed";
 const FN: &str = "the Fn key always stays the Fn key";
 
 /// The places of a model.
 fn board(id: u32) -> Option<&'static Board> {
-    BOARDS.iter().find(|b| b.ids.contains(&id))
+    all_boards().find(|b| b.ids.contains(&id))
+}
+
+fn all_boards() -> impl Iterator<Item = &'static Board> {
+    BOARDS.iter().chain(LISTED)
 }
 
 impl Board {
@@ -85,24 +94,64 @@ impl Board {
     fn keys(&self) -> impl Iterator<Item = Place> + use<> {
         let places = self.places;
         let all = places.iter().flat_map(|p| p.iter().copied());
-        all.chain([(self.fn_key, "Fn")])
+        all.chain(self.fn_key.map(|place| (place, "Fn")))
+    }
+
+    /// Whether it is known how this firmware counts a depth, when the keyboard has any.
+    fn has_known_units(&self, firmware: u16) -> bool {
+        !self.magnetic || magnetic::FIRMWARE.contains(&firmware)
+    }
+
+    /// The depths the model `id` with these places takes.
+    fn limits(&self, id: u32) -> Option<DepthLimits> {
+        Tried::limits(id).filter(|_| self.magnetic)
     }
 
     fn can_change(&self, position: u8) -> bool {
-        position != self.fn_key && self.keys().any(|k| k.0 == position)
+        Some(position) != self.fn_key && self.keys().any(|k| k.0 == position)
+    }
+
+    /// Whether `block` types what is printed on the key at `place`.
+    fn types(&self, place: u8, block: Block) -> bool {
+        let name = self.keys().find(|k| k.0 == place).map(|k| k.1);
+        let usage = name.and_then(printed::usage);
+        usage.is_some_and(|u| block == [0, 0, u, 0, 0, 0, 0] || block == [0, u, 0, 0, 0, 0, 0])
+    }
+
+    /// How many keys type what is printed on them, and how many do not.
+    fn count(&self, keys: &[RawKey]) -> (usize, usize) {
+        let mut count = (0_usize, 0_usize);
+        for (place, _) in self.keys().filter(|k| printed::usage(k.1).is_some()) {
+            let block = keys.iter().find(|k| k.position == place).map(|k| k.block);
+            if block.is_some_and(|b| self.types(place, b)) {
+                count.0 = count.0.saturating_add(1);
+            } else {
+                count.1 = count.1.saturating_add(1);
+            }
+        }
+        count
     }
 
     /// Whether more than half of the keys still type what is printed on them.
     fn agrees(&self, keys: &[RawKey]) -> bool {
-        let types = |place: u8, usage: u8| {
-            let block = keys.iter().find(|k| k.position == place).map(|k| k.block);
-            block.is_some_and(|b| b == [0, 0, usage, 0, 0, 0, 0] || b == [0, usage, 0, 0, 0, 0, 0])
-        };
-        let known = self
-            .keys()
-            .filter_map(|(place, name)| Some((place, printed::usage(name)?)));
-        let (same, other): (Vec<_>, Vec<_>) = known.partition(|(p, u)| types(*p, *u));
-        same.len() > other.len()
+        let (same, other) = self.count(keys);
+        same > other
+    }
+
+    /// Why the key at `place` is not changed, by what the keyboard said when it was `first` read. Where only a list
+    /// says which key is there, the keyboard has to say the same, and three of four keys in all.
+    fn doubt(&self, place: u8, first: &[RawKey]) -> Option<&'static str> {
+        let (same, other) = self.count(first);
+        let block = first.iter().find(|k| k.position == place).map(|k| k.block);
+        if !self.listed || Some(place) == self.fn_key {
+            None
+        } else if same < other.saturating_mul(3) {
+            Some(MOVED)
+        } else if block.is_some_and(|b| self.types(place, b)) {
+            None
+        } else {
+            Some(NOT_SHOWN)
+        }
     }
 }
 
@@ -119,7 +168,12 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::ViperV3Pro
         | Layout::HuntsmanV2
         | Layout::BlackWidowV4Pro75
-        | Layout::Via { .. } => None,
+        | Layout::Razer(_)
+        | Layout::Aerox9Wireless
+        | Layout::Aerox3WirelessGen2
+        | Layout::RivalPro
+        | Layout::Via { .. }
+        | Layout::Logitech { .. } => None,
     }
 }
 
@@ -135,13 +189,13 @@ fn set_key_old(profile: u8, position: u8, value: [u8; 4]) -> Vec<u8> {
 /// Whether `write` is for a key that is changed on the model `id` with this firmware. The guard does not know the
 /// keyboard, so this is asked right before each report is made.
 fn may_send(id: u32, firmware: u16, write: Write) -> bool {
-    let (Some(board), Some(tried)) = (board(id), Tried::of(id, firmware)) else {
+    let Some(board) = board(id).filter(|b| b.has_known_units(firmware)) else {
         return false;
     };
     match write {
-        Write::Key(key) => tried.keys && board.can_change(key.position) && may_write(key.block),
+        Write::Key(key) => board.can_change(key.position) && may_write(key.block),
         Write::Depth(depth) => {
-            board.can_change(depth.position) && magnetic::fits(depth, tried.depths)
+            board.can_change(depth.position) && magnetic::fits(depth, board.limits(id))
         }
     }
 }
@@ -149,13 +203,7 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
 /// Whether `position` can be changed on some keyboard of this command set. [`may_send`] is about the one that is
 /// there.
 fn can_change_somewhere(old: bool, position: u8) -> bool {
-    let tried = |b: &&Board| {
-        b.ids
-            .iter()
-            .any(|id| Tried::keys(*id) || Tried::depths(*id).is_some())
-    };
-    let mut boards = BOARDS.iter().filter(|b| b.old == old).filter(tried);
-    boards.any(|b| b.can_change(position))
+    all_boards().any(|b| b.old == old && b.can_change(position))
 }
 
 /// The report that sets one key. Its value is not part of the checksum.
@@ -319,7 +367,7 @@ pub(in crate::input) fn is_whole(
     keys: &[RawKey],
     depths: &[RawDepth],
 ) -> bool {
-    let Some((id, board)) = id_of(layout).and_then(|id| Some((id, board(id)?))) else {
+    let Some(board) = id_of(layout).and_then(board) else {
         return false;
     };
     let deep = depths.iter().map(|d| d.position);
@@ -329,8 +377,7 @@ pub(in crate::input) fn is_whole(
         depths.is_empty()
     };
     let have = keys.iter().map(|k| (k.layer, k.position));
-    (Tried::keys(id) || Tried::depths(id).is_some())
-        && deep_fits
+    deep_fits
         && profile < PROFILES
         && have.eq(board.keys().map(|k| (LAYER, k.0)))
         && keys.iter().all(|k| value(k.block).is_some())
@@ -351,7 +398,7 @@ pub(in crate::input) fn plan(
     let board = board(id);
     let changes = |position| board.is_some_and(|b| b.can_change(position));
     for key in differing(backup.keys(), current) {
-        if Tried::keys(id) && changes(key.position) && may_write(key.block) {
+        if changes(key.position) && may_write(key.block) {
             plan.writes.push(key);
         } else {
             add(&mut plan.left_out, key.position);
@@ -365,7 +412,8 @@ pub(in crate::input) fn plan(
             continue;
         }
         let same_unit = now.is_some_and(|now| now.per_mm == depth.per_mm);
-        let fits = magnetic::fits(*depth, Tried::depths(id));
+        let limits = board.and_then(|b| b.limits(id));
+        let fits = magnetic::fits(*depth, limits);
         if same_unit && fits && changes(depth.position) {
             plan.depths.push(*depth);
         } else {
@@ -446,21 +494,31 @@ pub struct Keys {
     outcome: Option<KeyOutcome>,
 }
 
-/// The place, when the model of `backup` is one that `tried` allows and has such a key.
-fn place(
-    backup: &KeyBackup,
+/// What keeps a key of `layout` from being changed that everything else allows, by what it did when the keyboard was
+/// `first` read.
+pub(in crate::input) fn not_shown(
+    layout: Layout,
     position: KeyPosition,
-    tried: impl Fn(u32) -> bool,
-) -> Result<u8, NotChanged> {
-    let id = id_of(backup.layout()).filter(|id| tried(*id));
-    let board = id.and_then(board).ok_or(NotChanged::Model)?;
-    let position = u8::try_from(position.0).map_err(|_| NotChanged::NoSuchKey)?;
-    if position == board.fn_key {
+    first: &[RawKey],
+) -> Option<&'static str> {
+    let board = id_of(layout).and_then(board)?;
+    let place = u8::try_from(position.0).ok()?;
+    board.doubt(place, first)
+}
+
+/// The place, when the model of `backup` has such a key.
+fn place(backup: &KeyBackup, position: KeyPosition) -> Result<u8, NotChanged> {
+    let layout = backup.layout();
+    let board = id_of(layout).and_then(board).ok_or(NotChanged::Model)?;
+    let place = u8::try_from(position.0).map_err(|_| NotChanged::NoSuchKey)?;
+    if Some(place) == board.fn_key {
         Err(NotChanged::ReadOnly(FN))
-    } else if board.can_change(position) {
-        Ok(position)
-    } else {
+    } else if !board.can_change(place) {
         Err(NotChanged::NoSuchKey)
+    } else if let Some(why) = not_shown(layout, position, backup.keys()) {
+        Err(NotChanged::ReadOnly(why))
+    } else {
+        Ok(place)
     }
 }
 
@@ -498,7 +556,7 @@ impl Keys {
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
-        let position = place(backup, position, Tried::keys)?;
+        let position = place(backup, position)?;
         let original = backup.block(position).ok_or(NotChanged::BadBackup)?;
         if !may_write(original) {
             return Err(NotChanged::NoWayBack);
@@ -521,8 +579,12 @@ impl Keys {
         position: KeyPosition,
         change: DepthChange,
     ) -> Result<Self, NotChanged> {
-        let position = place(backup, position, |id| Tried::depths(id).is_some())?;
-        let limits = id_of(backup.layout()).and_then(Tried::depths);
+        let position = place(backup, position)?;
+        let id = id_of(backup.layout()).ok_or(NotChanged::Model)?;
+        let limits = board(id).and_then(|b| b.limits(id));
+        if limits.is_none() {
+            return Err(NotChanged::Model);
+        }
         let mut depths = backup.depths().iter();
         let old = depths.find(|d| d.position == position);
         let old = *old.ok_or(NotChanged::BadBackup)?;
@@ -661,15 +723,11 @@ impl Keys {
             self.firmware = u16::from_le_bytes([low, high]);
         }
         self.board = model_id(report).and_then(|id| Some((board(id)?, id)));
-        // A model whose places, or a firmware whose units, were not seen on a real one is asked nothing more.
-        let Some((_, id)) = self
-            .board
-            .filter(|(b, _)| !b.magnetic || magnetic::FIRMWARE.contains(&self.firmware))
-        else {
+        // A model whose places, or a firmware whose units, are not known is asked nothing more.
+        let Some((_, id)) = self.board.filter(|(b, _)| b.has_known_units(self.firmware)) else {
             return self.fail(ReadError::ModelNotRecognised);
         };
-        let ours = self.wanted == Some(id) && Tried::of(id, self.firmware).is_some();
-        if self.job == Job::Read || ours {
+        if self.job == Job::Read || self.wanted == Some(id) {
             self.read_pages();
         } else {
             self.end(KeyOutcome::Refused(NotChanged::OtherDevice));
@@ -808,7 +866,7 @@ impl Keys {
                     if !self.is_plain(position) {
                         return Err(NotChanged::ReadOnly(BY_PRESS));
                     }
-                    if !magnetic::fits(before, Tried::depths(id)) {
+                    if !magnetic::fits(before, board.limits(id)) {
                         return Err(NotChanged::NoWayBack);
                     }
                 }
@@ -859,13 +917,7 @@ impl Keys {
         raw: Vec<RawKey>,
     ) -> Result<KeyReading, ReadError> {
         let agrees = board.agrees(&raw);
-        let tried = Tried::of(id, self.firmware).filter(|_| agrees);
-        let read_only = match tried {
-            Some(tried) if tried.keys => None,
-            Some(_) => Some(READ_ONLY),
-            None if agrees => Some(READ_ONLY),
-            None => Some(MOVED),
-        };
+        let tried = Tried::of(id, self.firmware);
         let action = |k: &RawKey| match value(k.block) {
             Some(value) if self.is_plain(k.position) => decode(value),
             Some(_) => KeyAction::Other(OtherAction::ByPress),
@@ -883,14 +935,14 @@ impl Keys {
         let offer = |(place, name): Place| KeyOffer {
             position: place.into(),
             name: name.to_owned(),
-            read_only: if place == board.fn_key {
+            read_only: if Some(place) == board.fn_key {
                 Some(FN.to_owned())
             } else {
-                read_only.map(str::to_owned)
+                (!agrees).then(|| MOVED.to_owned())
             },
         };
         Ok(KeyReading {
-            layout: tried.map(|t| Layout::Keyboard(t.id)),
+            layout: agrees.then_some(Layout::Keyboard(id)),
             map: KeyMap {
                 profile,
                 keys: raw
@@ -901,11 +953,15 @@ impl Keys {
                     })
                     .collect(),
             },
+            not_tried: !tried.is_some_and(|t| t.keys),
+            depths_not_tried: board.magnetic && tried.is_none_or(|t| t.depths.is_none()),
             offers: board.keys().map(offer).collect(),
             depths,
-            limits: tried.and_then(|t| t.depths),
+            limits: board.limits(id).filter(|_| agrees),
+            kept: true,
             raw,
             raw_depths,
+            stored: Vec::new(),
         })
     }
 

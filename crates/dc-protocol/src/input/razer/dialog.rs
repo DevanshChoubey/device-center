@@ -123,7 +123,7 @@ impl Used {
     pub(super) fn before_asking(has: &Has) -> Self {
         Self(match has.profiles {
             Profiles::One => Ok(FIRST),
-            Profiles::Several | Profiles::Perhaps => Err(ReadError::NotReadYet),
+            Profiles::Single | Profiles::Several | Profiles::Perhaps => Err(ReadError::NotReadYet),
         })
     }
 
@@ -131,7 +131,8 @@ impl Used {
     pub(super) fn said(has: &Has, outcome: Outcome) -> Self {
         Self(match (outcome, has.profiles) {
             // It has no profiles to choose from.
-            (Outcome::Unsupported, Profiles::Perhaps) => Ok(FIRST),
+            (Outcome::Unsupported, Profiles::Perhaps)
+            | (Outcome::Unsupported | Outcome::Refused, Profiles::Single) => Ok(FIRST),
             // Not having the question is not the same as not having the settings.
             (Outcome::Unsupported, Profiles::One | Profiles::Several) => {
                 Err(ReadError::NotReported)
@@ -187,7 +188,7 @@ pub(in crate::input) fn read_all(model: &'static Model) -> Option<Box<dyn Dialog
     let has = has::of(model.product)?;
     let first = match has.profiles {
         Profiles::One => None,
-        Profiles::Several | Profiles::Perhaps => Some(Question::Profile),
+        Profiles::Single | Profiles::Several | Profiles::Perhaps => Some(Question::Profile),
     };
     let list = has.choose.map(|_| Question::Profiles);
     // Its answer is also the value of that setting.
@@ -208,6 +209,14 @@ pub(in crate::input) fn read_all(model: &'static Model) -> Option<Box<dyn Dialog
         untold: Vec::new(),
         values: Vec::new(),
     }))
+}
+
+/// The settings of `offers` that can be changed and that nobody was seen to change on this model.
+fn untried(has: &Has, offers: &[Offer]) -> Vec<InputField> {
+    let free = offers.iter().filter(|o| o.read_only.is_none());
+    free.map(|o| o.field)
+        .filter(|f| has.is_untried(*f))
+        .collect()
 }
 
 fn is_profile(field: InputField) -> bool {
@@ -336,11 +345,14 @@ impl Dialog for Read {
             .fields()
             .into_iter()
             .filter(|f| !self.gone.contains(f));
+        let offers: Vec<_> = fields.map(|f| self.offer(f)).collect();
         let mut values = self.values.clone();
         values.sort_by_key(|v| v.0);
         Settings {
-            offers: fields.map(|f| self.offer(f)).collect(),
+            not_tried: untried(self.has, &offers),
+            offers,
             values,
+            stored: None,
         }
     }
 }
@@ -506,7 +518,7 @@ impl Change {
     fn after_stored(&self) -> Step {
         match self.has.profiles {
             Profiles::One => Step::Check,
-            Profiles::Several | Profiles::Perhaps => Step::Still(self.target()),
+            Profiles::Single | Profiles::Several | Profiles::Perhaps => Step::Still(self.target()),
         }
     }
 
@@ -669,9 +681,12 @@ impl Dialog for Change {
         if self.refused.is_some() {
             offer.read_only.clone_from(&self.refused);
         }
+        let offers = vec![offer];
         Settings {
-            offers: vec![offer],
+            not_tried: untried(self.has, &offers),
+            offers,
             values: vec![(field, self.value.clone())],
+            stored: None,
         }
     }
 }

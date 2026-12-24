@@ -90,7 +90,8 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
-        | InputSetting::ArrowSwap(v) => on(v),
+        | InputSetting::ArrowSwap(v)
+        | InputSetting::OnboardProfiles(v) => on(v),
         InputSetting::Profile(n) | InputSetting::Layers(n) => n.to_string(),
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::Brightness(_, percent) => format!("{percent}%"),
@@ -127,6 +128,7 @@ fn name(field: InputField) -> String {
         | InputField::SmartReel
         | InputField::Profile
         | InputField::ArrowSwap
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions => word,
     }

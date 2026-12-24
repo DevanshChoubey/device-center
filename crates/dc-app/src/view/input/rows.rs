@@ -389,6 +389,7 @@ pub(super) fn title(field: InputField) -> String {
         InputField::WheelAcceleration => "Acceleration",
         InputField::SmartReel => "Smart reel",
         InputField::Profile => "Profile in use",
+        InputField::OnboardProfiles => "Onboard profiles",
         InputField::ArrowSwap => "Swap W A S D and the arrow keys",
         InputField::Layers => "Layers",
         InputField::LayoutOptions => "Layout",
@@ -455,7 +456,8 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::Wheel(WheelMode::Free) => "Freely".to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
-        | InputSetting::ArrowSwap(on) => on_off(*on),
+        | InputSetting::ArrowSwap(on)
+        | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Profile(p) => format!("profile {}", u16::from(*p).saturating_add(1)),
         InputSetting::Layers(n) => n.to_string(),
         InputSetting::LayoutOptions(bits) => format!("0x{bits:X}"),

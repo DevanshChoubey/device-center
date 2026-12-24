@@ -112,12 +112,8 @@ pub fn change(
     let InputSetting::DpiStages(wanted) = setting else {
         return None;
     };
-    let had = before.values.iter().find_map(|(_, v)| match v {
-        Ok(InputSetting::DpiStages(s)) => Some(s.stages.len()),
-        Ok(_) | Err(_) => None,
-    })?;
-    // Where switching stages on and off was not seen, their number stays.
-    if !known(model)?.counts && wanted.stages.len() != had {
+    let had = |(_, v): &(_, Result<InputSetting, _>)| matches!(v, Ok(InputSetting::DpiStages(_)));
+    if !before.values.iter().any(had) {
         return None;
     }
     Talk::new(model, Some(wanted.clone())).map(|t| Box::new(t) as Box<dyn Dialog>)
@@ -156,11 +152,7 @@ impl Talk {
             return;
         };
         let used: Vec<u8> = self.seen.used().iter().map(|s| s.0).collect();
-        let numbers: Vec<u8> = if self.known.counts {
-            (1..=self.model.variant).take(wanted.stages.len()).collect()
-        } else {
-            used.clone()
-        };
+        let numbers: Vec<u8> = (1..=self.model.variant).take(wanted.stages.len()).collect();
         let Some(&chosen) = numbers.get(usize::from(wanted.active)) else {
             self.failed = true;
             return;
@@ -255,11 +247,6 @@ impl Talk {
     }
 
     fn stages_offer(&self) -> Offer {
-        let stages = if self.known.counts {
-            self.model.variant
-        } else {
-            u8::try_from(self.seen.used().len()).unwrap_or(0)
-        };
         let (min, max) = self.known.dpi;
         Offer {
             field: InputField::DpiStages,
@@ -267,7 +254,7 @@ impl Talk {
                 min,
                 max,
                 step: 1,
-                stages,
+                stages: self.model.variant,
             },
             read_only: None,
             kept: false,
@@ -343,6 +330,9 @@ impl Dialog for Talk {
                 Err(ReadError::NoReply)
             };
             settings.offers.push(self.stages_offer());
+            if !self.known.counts_seen && !change {
+                settings.not_tried.push(InputField::DpiStages);
+            }
             settings.values.push((InputField::DpiStages, value));
         }
         if let Some(rate) = self.rate().filter(|_| !change) {

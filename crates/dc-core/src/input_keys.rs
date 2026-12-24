@@ -143,6 +143,8 @@ pub enum OtherAction {
     Profile,
     /// It changes how the wheel turns.
     WheelMode,
+    /// It scrolls sideways.
+    Tilt,
     /// The other keys do something else, while it is held or from then on.
     Layer,
     /// What the same key does in the layer below.

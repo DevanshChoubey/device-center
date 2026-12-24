@@ -12,13 +12,13 @@ const AT_85: &str = "in 02 1f 00 00 00 02 07 80 00 d9 00*78 5c 00\n";
 const CHARGING: &str = "in 02 1f 00 00 00 02 07 84 00 01 00*78 80 00\n";
 const ASLEEP: &str = "in 04 1f 00 00 00 02 07 80 00*80 85 00\n";
 
-fn devices(bus: &RecordedInput, open: bool) -> InputDevices {
+pub(super) fn devices(bus: &RecordedInput, open: bool) -> InputDevices {
     let clock = Clock::fixed(Timestamp::from_millis(1000));
     InputDevices::on(Box::new(bus.clone()), [7; 32], clock, Arc::new(|| {}), open).unwrap()
 }
 
 /// Waits until everything ordered so far is done.
-fn settle(devices: &InputDevices) {
+pub(super) fn settle(devices: &InputDevices) {
     let listed = devices.listed();
     let start = Instant::now();
     while listed.poll().is_none() {
@@ -30,7 +30,7 @@ fn settle(devices: &InputDevices) {
     }
 }
 
-fn only(devices: &InputDevices) -> InputSnapshot {
+pub(super) fn only(devices: &InputDevices) -> InputSnapshot {
     let mut all = devices.snapshots();
     assert_eq!(all.len(), 1);
     all.remove(0)
@@ -116,7 +116,7 @@ fn one_that_may_not_be_opened_is_plugged_in_and_says_why() {
     );
 }
 
-fn system(n: u8, name: &str, kind: Kind, percent: Option<u8>) -> Peripheral {
+pub(super) fn system(n: u8, name: &str, kind: Kind, percent: Option<u8>) -> Peripheral {
     let reading = percent.map_or(Reading::Error(ReadError::NotReported), |p| Reading::Value {
         value: PeripheralBattery {
             charge: Charge::Percent(Percent::new(p).unwrap()),

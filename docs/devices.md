@@ -739,9 +739,19 @@ Device Center lists the mice and keyboards that are on USB, by their own wireles
 knows it reads the battery and the settings, and it changes a setting when you do. What you type or move is never read.
 
 - **Which ones:** the models in [input-id-audit.md](input-id-audit.md), which says for each what is read and what can be
-  changed. A setting can be changed only where two independent sources agree on how, one of them a real device, and the
+  changed. A setting can be changed only where two independent sources agree on how, and the
   device is asked afterwards whether it took it. Every other mouse or keyboard is only listed by its name.
+- **"Nobody has tried it"**: on many models nobody was seen to change that setting, button or key. The page and `dcx input` say so there.
+- **Razer buttons and keys:** 83 mouse ids and 15 keyboard ids of our list, by cable or receiver. The DeathAdder V4 Pro and the Naga Trinity show their buttons
+  and cannot change them: they accept a change and do not use it. Which models, and why the others cannot, is in
+  [remapping.md](research/input/remapping.md).
+- **Logitech mice with profiles in their memory** (such as the G502 X Lightspeed): DPI, DPI stages, polling rate and buttons are stored in the
+  profile in use, after a copy of it was made. Not tested by us.
 - MonsGeek, Akko and related keyboards have no known way to give their battery by cable.
+- Mice on the same hardware (many by Attack Shark and AJAZZ, some by EPOMAKER, KYSONA and others), through their receiver: battery, DPI stages, polling rate, sleep and debounce. What
+  their buttons do cannot be changed. By cable they are not listed.
+- Which keyboards and mice of these makers can be changed, and what on each: `docs/research/input/rongyuan-models.md`. Most of it was never tried on that model by anyone we know
+  of; the page then says so.
 - **Linux, Windows and macOS.** On Windows and macOS **nobody has tried it** with a real device yet, and on macOS most
   of these devices need a [permission](#on-macos) that is off by default.
 - **Not tested by us** on a real device, but for those below. The audit file says, for each id, whether someone else saw it work.
@@ -751,6 +761,9 @@ knows it reads the battery and the settings, and it changes a setting when you d
 - Tried by the owner on 2026-12-23 (test builds after 0.1.20, Ubuntu 26.10): the settings and lights of the same mouse by its
   receiver, and the lights of a MonsGeek M1 V5 TMR. No other model was. Changing what a key or button does
   was not tried yet.
+- Seen by a user on 2026-12-24 (0.1.22, Linux; a screenshot): the Logitech G502 X LIGHTSPEED by its Lightspeed receiver shows its name, its
+  kind, its DPI and its polling rate. No change was tried: the mouse's onboard profiles are on, and then both can only be read. It was
+  listed a second time for its battery, which is put right since; that was not tried on a real mouse yet.
 - Tried by the owner on 2026-12-24 (a test build, Ubuntu 26.10): choosing a profile of the same mouse, and the page follows a change of the
   DPI and of the profile.
 

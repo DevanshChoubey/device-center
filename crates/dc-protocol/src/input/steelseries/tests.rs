@@ -133,39 +133,58 @@ fn reports_that_never_stop_end_it_after_one_question() {
     assert_eq!(sends, 1);
 }
 
+/// The question of a command, as a mouse or a keyboard is asked.
+fn asked(command: u8) -> Vec<u8> {
+    question(known(0x1838).channel, command)
+}
+
 #[test]
 fn only_what_is_listed_passes_the_guard() {
     let passes = |bytes: Vec<u8>| Frame::new(Family::SteelSeries, bytes).is_ok();
     for sent in SENT.iter().filter(|s| s.purpose == Purpose::Ask) {
         let command = u8::try_from(sent.command).unwrap();
-        assert!(passes(question(command)), "{}", sent.name);
-        let mut argument = question(command);
+        assert!(passes(asked(command)), "{}", sent.name);
+        let mut argument = asked(command);
         argument[3] = 1;
         assert!(!passes(argument), "{}", sent.name);
-        assert!(!passes(question(command)[..3].to_vec()), "{}", sent.name);
+        assert!(!passes(asked(command)[..3].to_vec()), "{}", sent.name);
     }
     for never in NEVER_SENT {
         let command = u8::try_from(never.command).unwrap();
         assert!(!passes(packet(&[command])), "{}", never.name);
     }
     for code in 0..=u8::MAX {
-        assert_eq!(passes(packet(&[SET_RATE, code])), (1..=4).contains(&code));
-        assert_eq!(passes(packet(&[SET_BRIGHTNESS, code])), code <= 16);
-        for cable in 0..=u8::MAX {
+        assert_eq!(passes(packet(&[0x17, code])), code <= 3);
+        // The codes of a Rival 3 Gen 2 and of an Aerox 9 Wireless by cable.
+        assert_eq!(passes(packet(&[0x2B, code])), code <= 4);
+        assert_eq!(passes(packet(&[0x23, code])), code <= 16);
+        assert_eq!(passes(packet(&[0x1C, code])), code <= 20);
+        for cable in 1..=u8::MAX {
             // The pairs of the maker's app, and no others.
             let pair = code <= 5 && cable == code.max(2);
-            assert_eq!(passes(packet(&[SET_RADIO_RATE, code, cable])), pair);
+            assert_eq!(passes(packet(&[0x6B, code, cable])), pair);
         }
+        assert_eq!(passes(packet(&[0x6B, code])), code <= 3);
     }
-    // By cable the DPI is only read, and the battery of a Rival 3 Wireless only asked with its argument.
     for wrong in [
-        packet(&[0x2D, 1, 0, 0x20, 3, 0x20, 3]),
+        // 801 DPI, with a second stage: too long for the sensor values of an Aerox 9 Wireless.
+        packet(&[0x2D, 2, 0, 0x21, 3, 0x20, 3, 0, 0x20, 3, 0x20, 3]),
         packet(&[0x34, 1]),
-        packet(&[0x20, 1, 1, 9]),
-        packet(&[0x17, 1]),
-        packet(&[BATTERY_PLAIN]),
+        // No such sensor value, and nothing in use.
+        packet(&[0x20, 1, 1, 8]),
+        packet(&[0x20, 1, 0, 9]),
+        packet(&[0x6D, 1, 0, 8]),
+        // A sensor that is faster than the radio.
+        packet(&[0x2D, 2, 0, 0, 1, 1, 1]),
+        // 59 seconds, 21 minutes, and a time that is no whole minute.
+        packet(&[0x29, 0x78, 0xE6]),
+        packet(&[0x29, 0xA0, 0x39, 0x13]),
+        packet(&[0x2B, 0, 0, 0, 0, 61, 0]),
+        packet(&[0x63, 16, 1, 1]),
+        packet(&[0x63, 15, 1, 1, 1]),
+        packet(&[0x63, 15, 1, 1, 0, 0, 0, 0x20]),
     ] {
-        assert!(!passes(wrong));
+        assert!(!passes(wrong.clone()), "{:X?}", &wrong[..10]);
     }
 }
 
@@ -200,9 +219,10 @@ fn each_command_is_one_kind_of_report() {
         report
     };
     assert_eq!(kind(feature(&[BRIGHTNESS])), Some(ReportKind::Feature));
-    assert_eq!(kind(packet(&[SET_BRIGHTNESS, 4])), Some(ReportKind::Output));
-    assert_eq!(kind(packet(&[BRIGHTNESS])), None);
-    assert_eq!(kind(feature(&[SET_BRIGHTNESS, 4])), None);
+    assert_eq!(kind(packet(&[0x23, 4])), Some(ReportKind::Output));
+    // An Aerox 9 Wireless is asked this way by cable.
+    assert_eq!(kind(packet(&[BRIGHTNESS])), Some(ReportKind::Output));
+    assert_eq!(kind(feature(&[0x23, 4])), None);
     for sent in SENT.iter().filter(|s| s.command != u16::from(BRIGHTNESS)) {
         let command = u8::try_from(sent.command).unwrap();
         assert_eq!(kind(feature(&[command])), None, "{}", sent.name);

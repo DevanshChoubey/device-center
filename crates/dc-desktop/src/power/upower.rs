@@ -6,6 +6,7 @@
 //! `src/linux/up-device-bluez.c`, `src/linux/up-device-wup.c`, `src/up-device.c`.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -25,6 +26,9 @@ const DEVICE: &str = "org.freedesktop.UPower.Device";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const DBUS: &str = "org.freedesktop.DBus";
 const DBUS_PATH: &str = "/org/freedesktop/DBus";
+/// Of the values of `Type`, in org.freedesktop.UPower.Device.xml.
+const MOUSE: u32 = 5;
+const KEYBOARD: u32 = 6;
 /// A call that hangs gives up after this.
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Changes are reported by signals; this look only finds values that have grown old.
@@ -89,7 +93,7 @@ impl Supplies for UPower {
             Some(bus) => bus,
             None => system_bus()?,
         };
-        let devices = devices(&bus)?;
+        let devices = with_kinds(devices(&bus)?, Path::new(super::sysfs::CLASS_DIR));
         // Kept only while it works: a bus that went away is opened again at the next read.
         self.bus = Some(bus);
         Ok(Listed {
@@ -285,6 +289,20 @@ pub(super) fn percent(value: f64) -> Option<Percent> {
     Percent::new(value.round() as u8)
 }
 
+/// `devices`, where a mouse is one also when the service takes it for a keyboard: that goes by the keyboard the kernel
+/// gives it for its macros. `class_dir` is the kernel's list of batteries.
+pub(super) fn with_kinds(mut devices: Vec<Device>, class_dir: &Path) -> Vec<Device> {
+    for d in &mut devices {
+        if d.kind == KEYBOARD
+            && !d.is_from_bluetooth_service()
+            && super::sysfs::is_mouse_with_keys(&class_dir.join(d.entry()))
+        {
+            d.kind = MOUSE;
+        }
+    }
+    devices
+}
+
 /// The batteries of wireless devices among `devices`.
 pub(super) fn supplies(devices: Vec<Device>, now: Timestamp) -> Vec<Supply> {
     let mut found: Vec<(bool, String, Supply)> = devices
@@ -326,8 +344,8 @@ fn kind(d: &Device) -> Option<Kind> {
     // `Type`, in org.freedesktop.UPower.Device.xml. An open list, so the rest is `Other`.
     match d.kind {
         1 | 3 | 4 => None,
-        5 | 14 => Some(Kind::Mouse), // mouse, touchpad
-        6 => Some(Kind::Keyboard),
+        MOUSE | 14 => Some(Kind::Mouse), // mouse, touchpad
+        KEYBOARD => Some(Kind::Keyboard),
         8 => Some(Kind::Phone),
         10 => Some(Kind::Tablet),
         12 => Some(Kind::GameController),

@@ -255,6 +255,7 @@ pub(super) fn action_name(action: KeyAction) -> String {
             OtherAction::Dpi => "Changes the DPI",
             OtherAction::Profile => "Changes the profile",
             OtherAction::WheelMode => "Switches the wheel mode",
+            OtherAction::Tilt => "Scrolls sideways",
             OtherAction::Layer => "Makes other keys do something else",
             OtherAction::LayerBelow => "Does the same as in the layer below",
             OtherAction::Repeat => "Repeats while held",

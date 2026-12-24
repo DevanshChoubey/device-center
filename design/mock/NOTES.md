@@ -559,7 +559,7 @@ Drawn and built together in one pull request; the new rows and copy below were a
 - **Bass level** (Buds 4 and Buds Wireless 3): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
   -5 to +5 under the EQ preset. dc-api refuses a level while dynamic bass is not confirmed on, so the slider is off then, with
   "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other.
-- **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games", Wind noise reduction and Auto answer
+- **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games" (in Sound where it is the only control, since 2026-12-24), Wind noise reduction and Auto answer
   (Controls), each as the Nord Buds 4's switches. **High-res audio read only** on every model, with the guard's reason:
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
   is a switch on the Buds Air 7 and a value on the Buds 4 (G148); "{brand}" is OnePlus or Realme.
@@ -597,9 +597,10 @@ State (`#scene=`): `oppo-unconf` (OPPO Enco Air3).
 What `dc-api` reads or changes and the page did not show. The approved scenes are unchanged; each new scene is the approved
 page with the additions. Which model has what, and what may be changed, is `dc-api`'s.
 
-- **Under the approved groups:** "Hearing" (the hearing profile switch; a value with the reason where no owner line names it),
-  "Custom EQ" (each custom preset with its bands in the earbuds' own steps; read only) and "Connected devices" (the earbuds'
-  dual connection list; read only). Dual connection is a switch since 2026-12-22 (G148).
+- **In "Sound"** (until 2026-12-24 under headings of their own, "Hearing" and "Custom EQ"; see "OPPO-family pages: fewer groups"):
+  the hearing profile switch (a value with the reason where no owner line names it) and the custom presets (each with its bands in the
+  earbuds' own steps; read only). **Under the approved groups:** "Connected devices" (the earbuds' dual connection list; read only).
+  Dual connection is a switch since 2026-12-22 (G148).
 - **Touch Controls**, a row of More and a page: a chip picker per gesture of each earbud, as on the Sony touch page, or
   values only.
 - **Find My Buds…**, above Disconnect, on a model an owner line names: the Galaxy proposal's row, states and copy (G129). The
@@ -616,12 +617,36 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 | Where | Copy |
 | --- | --- |
 | Hearing profile | "Uses the hearing record saved on the earbuds"; "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app." |
-| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
+| Custom presets | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
 | Connected devices | "This computer"; "The earbuds list no device."; "The list comes from the earbuds. Device Center only reads it. Change it in the {brand} app." |
 | Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only shows the gestures of this model. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
 | Find My Buds… | "Device Center cannot tell whether they are in your ears."; "{name} accepted the sound at 14:32. Press Stop when you have found them."; "No sound was played: {reason}." |
 
-**Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
+**Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{touch, find}` and `finds`.
+
+## OPPO-family pages: fewer groups (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+The owner, on the page of a OnePlus Nord Buds 4, asked why everything is separate: "Hearing" and "Custom EQ" were two headings over one row
+each. On every page of the family, under noise control (`opSections` in `index.html`):
+
+- **Sound:** EQ preset, custom presets directly after it, bass level, spatial audio, dynamic bass, high-res audio, vocal enhancement, and
+  the hearing profile at the end. There are no headings "Hearing" and "Custom EQ" any more.
+- **Custom presets:** one row with "None", a dash or a skeleton, as before. When the earbuds keep presets, the row "Custom presets" has the
+  sentence that was the group's footnote ("Device Center only shows custom presets. …") under it, and a row per preset follows, as before.
+- **Controls** and **Connected devices** stay. When game mode is the only control ("Less audio delay, for games"), it joins Sound, before
+  the hearing profile (`oppo-w3`, `oppo-unconf`, `oppo-t01`). With no Sound group it stays under Controls (`oppo-t110`). In-ear detection
+  or dual connection alone stays under Controls: neither is about sound, and dual connection would lose the footnote that says why it is
+  read only.
+- **A page without values** keeps its one "Settings" group; custom presets and the hearing profile are in it, in the same order
+  (`oppo-byname-none`, `oppo-extra-noanswer` when nothing else answers either).
+- **Footnotes:** the page's footnote is under the last of these groups. While only the hearing profile or the custom presets are from an
+  earlier link, "Changes are off until the earbuds send current values." is at that row, not under all of Sound. An empty list of devices
+  has no footnote, as in the app.
+
+No new words; controls, states and names for screen readers are as before. Noise control, Touch Controls and Find My Buds… did not move.
+Pictures: `review/oppo-extra.*.png`, `review/oppo-byname*.png`.
+
+**Built (2026-12-24).** `view::oppo::sections` places the rows, `screens::oppo` draws them.
 
 ## OnePlus, OPPO and Realme: every other confirmed model (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval)
 
@@ -1283,7 +1308,7 @@ its device's name, Trail Buds; in the app the name is the same everywhere.
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
-`inputs.js`, 66 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+`inputs.js`, 70 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
 changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
@@ -1295,9 +1320,9 @@ shown. The page that sets several keys at once is approved and is **for later**.
 |---|---|
 | Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
 | Its profiles | `in-mouse-profile`, `-wait`, `-failed`, `-reading`, `-one`, `-unsaid`, `-stages` |
-| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
+| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly`, `-untried`, `-forgets` |
 | Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
-| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro` |
+| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro`, `-untried`, `-forgets` |
 | The original is not known; several layers | `in-keys-older`, `-older-two`, `-layers` |
 | Key depth | `in-depth`, `-wait`, `-failed`, `-shallow`, `-unplugged`, `-reset`, `-read` |
 | Depth of several keys (for later) | `in-depth-several`, `-all`, `-wait`, `-failed`, `-reset` |
@@ -1359,9 +1384,32 @@ The profiles of a mouse too (snapshots `input_profile*`): when its settings coul
 What the keys do is read once when the page of the device opens, for the rows that lead there, after the settings, and once a minute on the pages about keys. Until then the row says "Reading…"; a change goes before the rest of that reading. A row leads there only when the
 device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
 keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order
-of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
-lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
+of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
 change made here has the colour.
+
+**Changes nobody has tried (approved 2026-12-24 by the coordinator, under the owner's delegation).** Two separate sources are enough to offer a change, also when nobody
+was seen to make it on that model. The footnote then ends with: "As far as we know, nobody has tried these changes on this model yet: DPI stages, sleep. A change
+counts only when the mouse confirms it." The names are left out when it is every change of the page, and all lights together are "lights". The pages about keys say it
+with "to change a button of this model" (or "a key", or "how deep a key of this model must go"). `dcx` prints the same sentence. No control looks different.
+Scenes `in-mouse-untried`, `in-buttons-untried`.
+
+**A device that can forget a change (approved 2026-12-24 by the coordinator, under the owner's delegation).** Some mice and keyboards keep a change only in their working
+memory, and the command that saves is never sent. The group says so under its card: "A change of the DPI can be lost when this mouse is switched off." for the DPI and "A
+change here can be lost when it is switched off." for the others; one without a battery says "is lost when … unplugged". The page of the buttons starts its footnote with
+"The mouse can forget a change when it is switched off." in place of "The mouse keeps this itself, …". `dcx` says it beside the values a setting takes. Before, two older
+Corsair mice said it for the DPI, by their names. The debounce of a mouse speaks of a button that can "click twice". Scenes `in-mouse-forgets`, `in-buttons-forgets`.
+
+**Logitech mice with stored profiles (approved 2026-12-24 by the coordinator, under the owner's delegation).** Such a mouse keeps DPI, polling rate and buttons in
+one profile in its memory. The page looks as for any mouse: "Profile in use" when two or more are switched on (numbers only, note "A button of the mouse can change it
+too."), "DPI now", "DPI stages" (up to five; the mouse always has at least one), "What each button does", "Polling rate" with the rates the mouse names. All of it is
+stored in the profile in use, survives switching off, and needs a copy of the profile first, as the buttons do. "Put every original back" on the page of the buttons
+brings back the DPI stages and the polling rate as well, and says so in its row and in its question. The list has the names of the G502 X's eleven buttons; another model
+has "Button 3" and up. There is no drawing. The left and right button say "the main buttons stay as they are", and one with a macro says it could not be put back.
+- **A mouse that never had a profile of its own** uses its factory's, which cannot be changed: DPI and rate say so. It alone has the switch "Onboard profiles". Off lets the
+  computer decide: DPI and rate can then be changed, until the mouse is switched off. The line under the switch says what stops working and how to go back. Nothing is
+  switched by itself. A mouse with profiles of its own has no such switch: some lose what is in them.
+- **No new look** for the brightness of a Logitech keyboard, or the DPI and rate of its newer mice: they are the usual rows.
+Scenes `in-logi`, `in-logi-blank`, `in-logi-off`, `in-logi-buttons`, `in-logi-main`, `in-logi-reset`.
 
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 

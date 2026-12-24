@@ -150,6 +150,8 @@ impl Shown {
                 batteries: own.map_or_else(Vec::new, |p| p.batteries.clone()),
             },
             plugged: c.id,
+            slot: 0,
+            system_entries: None,
             state,
             by_cable: false,
             only_ours: false,
@@ -160,6 +162,7 @@ impl Shown {
                 offers: Vec::new(),
                 values: BTreeMap::new(),
                 profile_lights: BTreeMap::new(),
+                not_tried: Vec::new(),
             }),
         };
         Some(Self {

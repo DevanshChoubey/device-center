@@ -24,11 +24,6 @@ use crate::view::time::{Now, day_time};
 /// The most places a slider has here; the widget counts them in an `i8`.
 const PLACES: u16 = 100;
 
-/// The mice that keep a change of their resolutions only until they are unplugged.
-///
-/// derived-doc: docs/input-id-audit.md, "Corsair", the part about the older mice, 2026-12-23.
-const FORGETS_DPI: [&str; 2] = ["Corsair Ironclaw RGB", "Corsair Nightsword RGB"];
-
 /// The settings part of the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputPage {
@@ -113,6 +108,7 @@ pub fn page(
         ask,
         name: name(s),
         word: it,
+        by_cable_only: by_cable_only(s),
         on,
         enabled: !old && !waits,
     };
@@ -133,8 +129,32 @@ pub fn page(
         footnote: match settings_read(s) {
             Some(at) if old => format!("Values from {}. {note}", day_time(at, now)),
             Some(_) | None if old => note,
-            Some(_) | None => format!("Every setting shows what the {it} last confirmed."),
+            Some(_) | None => {
+                let all = format!("Every setting shows what the {it} last confirmed.");
+                with(all, s.settings_not_tried())
+            }
         },
+    }
+}
+
+/// When a device that does not store a change forgets it. One without a battery is on as long as it is plugged in.
+pub(super) fn loses_power(s: &InputSnapshot) -> &'static str {
+    if by_cable_only(s) {
+        "is unplugged"
+    } else {
+        "is switched off"
+    }
+}
+
+fn by_cable_only(s: &InputSnapshot) -> bool {
+    s.by_cable && s.peripheral.batteries.is_empty()
+}
+
+/// A footnote, and after it that nobody has tried something.
+pub(super) fn with(footnote: String, not_tried: Option<String>) -> String {
+    match not_tried {
+        Some(more) => format!("{footnote} {more}"),
+        None => footnote,
     }
 }
 
@@ -288,9 +308,19 @@ struct Rows<'a> {
     ask: Ask<'a>,
     name: String,
     word: &'static str,
+    /// It has no battery.
+    by_cable_only: bool,
     on: bool,
     /// It is on, its values are current and nothing waits.
     enabled: bool,
+}
+
+fn is_dpi(field: InputField) -> bool {
+    matches!(field, InputField::Dpi | InputField::DpiStages)
+}
+
+fn is_light(field: InputField) -> bool {
+    matches!(field, InputField::Light(_) | InputField::Brightness(_))
 }
 
 /// One option or place of a control: its value and its label.
@@ -303,6 +333,12 @@ impl Rows<'_> {
 
     fn has(&self, field: InputField) -> bool {
         self.offer(field).is_some()
+    }
+
+    /// Whether the device can forget a change of one of these settings.
+    fn forgets(&self, of: fn(InputField) -> bool) -> bool {
+        let mut offers = self.settings.offers.iter();
+        offers.any(|o| of(o.field) && o.read_only.is_none() && !o.kept)
     }
 
     fn groups(&self) -> Vec<InputGroup> {
@@ -326,13 +362,22 @@ impl Rows<'_> {
             (false, _) => "Power",
         };
         let keys = if keyboard { "Keys" } else { "Buttons" };
+        let lost = |of: fn(InputField) -> bool| {
+            self.forgets(of).then_some(if self.by_cable_only {
+                "A change here is lost when it is unplugged."
+            } else {
+                "A change here can be lost when it is switched off."
+            })
+        };
         let groups = [
             (
                 "DPI",
                 all(&[InputField::Dpi, InputField::DpiStages]),
-                FORGETS_DPI
-                    .contains(&self.name.as_str())
-                    .then_some("A change of the DPI is lost when this mouse is unplugged."),
+                self.forgets(is_dpi).then_some(if self.by_cable_only {
+                    "A change of the DPI is lost when this mouse is unplugged."
+                } else {
+                    "A change of the DPI can be lost when this mouse is switched off."
+                }),
             ),
             (
                 keys,
@@ -346,7 +391,7 @@ impl Rows<'_> {
                     ]),
                 ]
                 .concat(),
-                None,
+                lost(|f| f == InputField::Debounce),
             ),
             (
                 "Wheel",
@@ -357,12 +402,12 @@ impl Rows<'_> {
                 ]),
                 None,
             ),
-            ("Lighting", self.lights(), None),
+            ("Lighting", self.lights(), lost(is_light)),
             ("Sleep", all(&sleep), Some("In minutes without use.")),
             (
                 connection,
                 all(&[InputField::PollingRate, InputField::SleepAfter]),
-                None,
+                lost(|f| matches!(f, InputField::PollingRate | InputField::SleepAfter)),
             ),
         ];
         let group = |(title, rows, note): (&'static str, Vec<InputRow>, _)| {
@@ -378,12 +423,19 @@ impl Rows<'_> {
 
     /// The group of the profile; without a row when the device does not offer it.
     fn profiles(&self) -> InputGroup {
-        let rows = self.rows(InputField::Profile);
+        let mut rows = self.rows(InputField::Profile);
         let can = matches!(rows.first(), Some(InputRow::Profiles(..)));
+        rows.extend(self.rows(InputField::OnboardProfiles));
+        // Where a Logitech mouse has that button, and whether it has one, differs by model.
+        let note = if self.name.starts_with("Logitech ") {
+            "A button of the mouse can change it too."
+        } else {
+            "The button under the mouse changes it too."
+        };
         InputGroup {
             title: "Profile",
             rows,
-            note: can.then_some("The button under the mouse changes it too."),
+            note: can.then_some(note),
         }
     }
 
@@ -426,6 +478,10 @@ impl Rows<'_> {
                 "Saves the battery. A touch wakes it."
             }
             InputField::SleepAfter => "Saves the battery. A key wakes it.",
+            InputField::Debounce if self.word == "mouse" => {
+                "How long a button must be quiet before it counts again. Too short, and one press \
+                 can click twice."
+            }
             InputField::Debounce => {
                 "How long a key must be quiet before it counts again. Too short, and one press can \
                  type twice."
@@ -442,6 +498,20 @@ impl Rows<'_> {
                     "The {} keeps its settings per profile. This page shows the one in use.",
                     self.word
                 ));
+            }
+            InputField::OnboardProfiles => {
+                return Some(match self.shown(field) {
+                    Some(InputSetting::OnboardProfiles(false)) => format!(
+                        "Off: what is chosen here counts, until the {0} is switched off. The buttons of the {0} that \
+                         change its DPI or profile do nothing meanwhile. Switch this on to go back.",
+                        self.word
+                    ),
+                    _ => format!(
+                        "The {0} uses the profile of its factory. Switch this off to change the DPI and the polling \
+                         rate here. Until the {0} is switched off, its buttons for DPI and profile then do nothing.",
+                        self.word
+                    ),
+                });
             }
             InputField::Layers => "How many sets of keys it can switch between",
             InputField::LayoutOptions
@@ -480,6 +550,7 @@ impl Rows<'_> {
                 self.switch(field, title, InputSetting::WheelAcceleration)
             }
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
+            InputField::OnboardProfiles => self.switch(field, title, InputSetting::OnboardProfiles),
             InputField::Profile if self.word == "mouse" => self
                 .mouse_profiles(&offer.limits, title.clone())
                 .unwrap_or_else(|| self.number(offer, title)),
@@ -535,6 +606,7 @@ impl Rows<'_> {
             | InputField::SmartReel
             | InputField::WheelAcceleration
             | InputField::ArrowSwap
+            | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::Brightness(_) => false,
@@ -1059,6 +1131,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::ArrowSwap
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Light(_) => None,
@@ -1079,6 +1152,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Light(..) => None,
@@ -1094,7 +1168,8 @@ fn label(setting: &InputSetting) -> String {
         InputSetting::Sleep(_, s) => rows::time_label(*s),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
-        | InputSetting::ArrowSwap(on) => on_off(*on),
+        | InputSetting::ArrowSwap(on)
+        | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::Debounce(_)

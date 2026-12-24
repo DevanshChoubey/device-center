@@ -2,7 +2,13 @@
 
 /// The number of what is printed on a key, in the USB HID usage tables: what it types as long as nobody changed it.
 pub(in crate::input) fn usage(name: &str) -> Option<u8> {
-    let one = match name.as_bytes() {
+    // The second one of a keyboard that is split in the middle.
+    let one = match name
+        .strip_prefix("Right ")
+        .filter(|n| *n == "B")
+        .unwrap_or(name)
+        .as_bytes()
+    {
         [letter @ b'A'..=b'Z'] => letter.checked_sub(b'A')?.checked_add(0x04),
         [digit @ b'1'..=b'9'] => digit.checked_sub(b'1')?.checked_add(0x1E),
         [b'F', digits @ ..] => {
@@ -19,7 +25,7 @@ pub(in crate::input) fn usage(name: &str) -> Option<u8> {
 #[rustfmt::skip]
 fn other(name: &str) -> Option<u8> {
     Some(match name {
-        "0" => 0x27, "Enter" => 0x28, "Esc" => 0x29, "Backspace" => 0x2A, "Tab" => 0x2B, "Space" => 0x2C,
+        "0" => 0x27, "Enter" => 0x28, "Esc" => 0x29, "Backspace" => 0x2A, "Tab" => 0x2B, "Space" | "Right Space" => 0x2C,
         "-" => 0x2D, "=" => 0x2E, "[" => 0x2F, "]" => 0x30, "\\" => 0x31, "Key left of Enter" => 0x32,
         ";" => 0x33, "'" => 0x34, "`" => 0x35, "," => 0x36, "." => 0x37, "/" => 0x38, "Caps Lock" => 0x39,
         "Print Screen" => 0x46, "Insert" => 0x49, "Home" => 0x4A, "Page Up" => 0x4B, "Delete" => 0x4C,

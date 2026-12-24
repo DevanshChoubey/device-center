@@ -32,7 +32,10 @@ pub(super) const UNIFIED_BATTERY: u16 = 0x1004;
 pub(super) const SMART_SHIFT: u16 = 0x2110;
 pub(super) const SMART_SHIFT_ENHANCED: u16 = 0x2111;
 pub(super) const ADJUSTABLE_DPI: u16 = 0x2201;
+pub(super) const EXTENDED_DPI: u16 = 0x2202;
+pub(super) const BRIGHTNESS: u16 = 0x8040;
 pub(super) const REPORT_RATE: u16 = 0x8060;
+pub(super) const EXTENDED_RATE: u16 = 0x8061;
 pub(super) const COLOR_LED_EFFECTS: u16 = 0x8070;
 pub(super) const ONBOARD_PROFILES: u16 = 0x8100;
 
@@ -44,7 +47,10 @@ const LOOKED_UP: &[u16] = &[
     SMART_SHIFT,
     SMART_SHIFT_ENHANCED,
     ADJUSTABLE_DPI,
+    EXTENDED_DPI,
+    BRIGHTNESS,
     REPORT_RATE,
+    EXTENDED_RATE,
     COLOR_LED_EFFECTS,
     ONBOARD_PROFILES,
 ];
@@ -60,6 +66,17 @@ pub(super) const EFFECTS: u8 = 16;
 pub(super) const DPI_STEP: u16 = 0xE000;
 /// The sensor whose resolution is read and set: the first.
 pub(super) const SENSOR: u8 = 0;
+
+/// The parts of the list of resolutions of [`EXTENDED_DPI`] that are asked for at most.
+pub(super) const DPI_PAGES: u8 = 8;
+/// The most own profiles, which are the sectors from 1 on.
+pub(super) const PROFILES: u8 = 5;
+/// The most steps of resolution in a profile.
+pub(super) const LEVELS: u8 = 5;
+/// How many bytes of a sector one report holds.
+pub(super) const PART: u16 = 16;
+/// The lengths of a sector whose layout is known.
+pub(super) const SECTORS: [u16; 2] = [255, 256];
 
 /// Light effects whose parameters are built here, by their id.
 pub(super) const OFF: u8 = 0x00;
@@ -78,12 +95,29 @@ const LEVEL_STATUS: u16 = 0xF020;
 const UNIFIED_CAPABILITIES: u16 = 0xF021;
 const UNIFIED_STATUS: u16 = 0xF022;
 const ONBOARD_MODE: u16 = 0xF030;
+const MODE_SET: u16 = 0xF031;
+const MEMORY: u16 = 0xF032;
+const PROFILE_GET: u16 = 0xF033;
+const PROFILE_SET: u16 = 0xF034;
+const LEVEL_GET: u16 = 0xF035;
+const LEVEL_SET: u16 = 0xF036;
+const MEMORY_READ: u16 = 0xF037;
+const MEMORY_START: u16 = 0xF038;
+const MEMORY_WRITE: u16 = 0xF039;
+const MEMORY_END: u16 = 0xF03A;
 const DPI_LIST: u16 = 0xF040;
 const DPI_GET: u16 = 0xF041;
 const DPI_SET: u16 = 0xF042;
+const DPI2_CAN: u16 = 0xF043;
+const DPI2_LIST: u16 = 0xF044;
+const DPI2_GET: u16 = 0xF045;
+const DPI2_SET: u16 = 0xF046;
 const RATE_LIST: u16 = 0xF050;
 const RATE_GET: u16 = 0xF051;
 const RATE_SET: u16 = 0xF052;
+const RATE2_LIST: u16 = 0xF053;
+const RATE2_GET: u16 = 0xF054;
+const RATE2_SET: u16 = 0xF055;
 const WHEEL_GET: u16 = 0xF060;
 const WHEEL_SET: u16 = 0xF061;
 const WHEEL2_GET: u16 = 0xF062;
@@ -93,6 +127,9 @@ const LIGHT_ZONE: u16 = 0xF071;
 const LIGHT_EFFECT_INFO: u16 = 0xF072;
 const LIGHT_GET: u16 = 0xF073;
 const LIGHT_SET: u16 = 0xF074;
+const BRIGHT_INFO: u16 = 0xF080;
+const BRIGHT_GET: u16 = 0xF081;
+const BRIGHT_SET: u16 = 0xF082;
 
 macro_rules! dump {
     ($at:literal) => {
@@ -134,6 +171,33 @@ macro_rules! bolt_uhid {
         )
     };
 }
+
+macro_rules! solaar {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/",
+            $at
+        )
+    };
+}
+macro_rules! perihub {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/hex-dump/perihub/blob/b1e940cd6c88f0019433678065c9f83698b6ae93/",
+            $at
+        )
+    };
+}
+macro_rules! openlogi {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/AprilNEA/OpenLogi/blob/7e4aa67d828ae9f6e235f3cd90448f5b847ed2ea/crates/openlogi-hidpp/src/feature/",
+            $at
+        )
+    };
+}
+/// A write to the profile of a real G502 X LIGHTSPEED through its receiver, with its log.
+const STORED: &str = "https://github.com/hex-dump/perihub/issues/385";
 
 /// A command with its two sources: one of a real device, then one from code.
 const fn sent(
@@ -230,6 +294,78 @@ pub static SENT: &[Sent] = &[
         dump!("G502%20Lightspeed%20Wireless%20Gaming%20Mouse%20407F.txt#L40-L41"),
         ratbag!("hidpp20.c#L2058-L2080"),
     ),
+    set(
+        MODE_SET,
+        "switch onboard profiles on or off",
+        ONBOARD_MODE,
+        "https://github.com/AprilNEA/OpenLogi/pull/1729",
+        solaar!("settings_templates.py#L550-L585"),
+    ),
+    ask(
+        MEMORY,
+        "what the memory for profiles is like",
+        perihub!(
+            "crates/perihub-core/tests/fixtures/transcripts/logitech-g502x-wireless-receiver.json#L92-L99"
+        ),
+        ratbag!("hidpp20.c#L1855-L1884"),
+    ),
+    ask(
+        PROFILE_GET,
+        "profile in use",
+        perihub!(
+            "crates/perihub-core/tests/fixtures/transcripts/logitech-g502x-wireless-receiver.json#L801-L808"
+        ),
+        ratbag!("hidpp20.c#L2109-L2140"),
+    ),
+    set(
+        PROFILE_SET,
+        "use a profile",
+        PROFILE_GET,
+        STORED,
+        ratbag!("hidpp20.c#L2197-L2222"),
+    ),
+    ask(
+        LEVEL_GET,
+        "step of resolution in use",
+        perihub!("crates/perihub-core/src/mouse.rs#L323-L324"),
+        ratbag!("hidpp20.c#L2172-L2195"),
+    ),
+    set(
+        LEVEL_SET,
+        "use a step of resolution",
+        LEVEL_GET,
+        perihub!("crates/perihub-core/src/mouse.rs#L323-L324"),
+        ratbag!("hidpp20.c#L2142-L2170"),
+    ),
+    ask(
+        MEMORY_READ,
+        "part of a stored profile",
+        perihub!(
+            "crates/perihub-core/tests/fixtures/transcripts/logitech-g502x-wireless-receiver.json#L627-L788"
+        ),
+        ratbag!("hidpp20.c#L1885-L1930"),
+    ),
+    set(
+        MEMORY_START,
+        "start to store a profile",
+        MEMORY_READ,
+        STORED,
+        ratbag!("hidpp20.c#L1947-L1971"),
+    ),
+    set(
+        MEMORY_WRITE,
+        "part of a profile to store",
+        MEMORY_READ,
+        STORED,
+        ratbag!("hidpp20.c#L1992-L2013"),
+    ),
+    set(
+        MEMORY_END,
+        "end of a profile to store",
+        MEMORY_READ,
+        STORED,
+        ratbag!("hidpp20.c#L1973-L1990"),
+    ),
     ask(
         DPI_LIST,
         "resolutions of the sensor",
@@ -250,6 +386,31 @@ pub static SENT: &[Sent] = &[
         ratbag!("hidpp20.c#L1663-L1690"),
     ),
     ask(
+        DPI2_CAN,
+        "what the sensor can do",
+        dump!("PRO%20X%202%20Superstrike%2040BD.txt#L31-L32"),
+        openlogi!("extended_dpi.rs#L85-L112"),
+    ),
+    ask(
+        DPI2_LIST,
+        "resolutions of the sensor, extended",
+        dump!("PRO%20X%202%20Superstrike%2040BD.txt#L31-L32"),
+        openlogi!("extended_dpi.rs#L114-L148"),
+    ),
+    ask(
+        DPI2_GET,
+        "resolution, extended",
+        dump!("PRO%20X%202%20Superstrike%2040BD.txt#L31-L32"),
+        openlogi!("extended_dpi.rs#L196-L219"),
+    ),
+    set(
+        DPI2_SET,
+        "set resolution, extended",
+        DPI2_GET,
+        dump!("PRO%20X%202%20Superstrike%2040BD.txt#L31-L32"),
+        openlogi!("extended_dpi.rs#L221-L242"),
+    ),
+    ask(
         RATE_LIST,
         "report rates",
         dump!("G502%20Lightspeed%20Wireless%20Gaming%20Mouse%20407F.txt#L45-L48"),
@@ -267,6 +428,25 @@ pub static SENT: &[Sent] = &[
         RATE_GET,
         dump!("G502%20Lightspeed%20Wireless%20Gaming%20Mouse%20407F.txt#L45-L48"),
         ratbag!("hidpp20.c#L1761-L1786"),
+    ),
+    ask(
+        RATE2_LIST,
+        "report rates, extended",
+        dump!("PRO%20X%202%20Superstrike%2040BD.txt#L42-L43"),
+        openlogi!("extended_report_rate.rs#L99-L105"),
+    ),
+    ask(
+        RATE2_GET,
+        "report rate, extended",
+        dump!("PRO%20X%202%20Superstrike%2040BD.txt#L42-L43"),
+        openlogi!("extended_report_rate.rs#L107-L118"),
+    ),
+    set(
+        RATE2_SET,
+        "set report rate, extended",
+        RATE2_GET,
+        dump!("PRO%20X%202%20Superstrike%2040BD.txt#L42-L43"),
+        openlogi!("extended_report_rate.rs#L120-L127"),
     ),
     ask(
         WHEEL_GET,
@@ -324,6 +504,25 @@ pub static SENT: &[Sent] = &[
         LIGHT_GET,
         dump!("G502%20Lightspeed%20Wireless%20Gaming%20Mouse%20407F.txt#L36"),
         ratbag!("hidpp20.c#L1032-L1062"),
+    ),
+    ask(
+        BRIGHT_INFO,
+        "brightness it can have",
+        dump!("G515%20LS%20TKL%2040B4.text#L49-L51"),
+        openlogi!("brightness_control.rs#L49-L53"),
+    ),
+    ask(
+        BRIGHT_GET,
+        "brightness",
+        dump!("G515%20LS%20TKL%2040B4.text#L49-L51"),
+        openlogi!("brightness_control.rs#L55-L59"),
+    ),
+    set(
+        BRIGHT_SET,
+        "set brightness",
+        BRIGHT_GET,
+        dump!("G515%20LS%20TKL%2040B4.text#L49-L51"),
+        openlogi!("brightness_control.rs#L61-L66"),
     ),
 ];
 
@@ -386,7 +585,7 @@ fn short_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (BATTERY_STATUS, 0) if none => Some(LEVEL_STATUS),
         (UNIFIED_BATTERY, 0) if none => Some(UNIFIED_CAPABILITIES),
         (UNIFIED_BATTERY, 1) if none => Some(UNIFIED_STATUS),
-        (ONBOARD_PROFILES, 2) if none => Some(ONBOARD_MODE),
+        (ONBOARD_PROFILES, _) => onboard_command(number, params),
         (ADJUSTABLE_DPI, 1) if none => Some(DPI_LIST),
         (ADJUSTABLE_DPI, 2) if none => Some(DPI_GET),
         (ADJUSTABLE_DPI, 3)
@@ -406,16 +605,87 @@ fn short_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (COLOR_LED_EFFECTS, 1) if one && a < ZONES => Some(LIGHT_ZONE),
         (COLOR_LED_EFFECTS, 2) if c == 0 && a < ZONES && b < EFFECTS => Some(LIGHT_EFFECT_INFO),
         (COLOR_LED_EFFECTS, 0xE) if one && a < ZONES => Some(LIGHT_GET),
+        _ => newer_command(feature, number, params),
+    }
+}
+
+/// The same for the profiles stored on a device.
+fn onboard_command(number: u8, params: [u8; 3]) -> Option<u16> {
+    let [a, b, c] = params;
+    let none = params == [0; 3];
+    let one = b == 0 && c == 0;
+    match number {
+        0 if none => Some(MEMORY),
+        1 if one && (1..=2).contains(&a) => Some(MODE_SET),
+        2 if none => Some(ONBOARD_MODE),
+        // Only a profile of its own: a factory profile is never chosen.
+        3 if a == 0 && (1..=PROFILES).contains(&b) && c == 0 => Some(PROFILE_SET),
+        4 if none => Some(PROFILE_GET),
+        8 if none => Some(MEMORY_END),
+        0xB if none => Some(LEVEL_GET),
+        0xC if one && a < LEVELS => Some(LEVEL_SET),
         _ => None,
     }
 }
 
-/// The one long report: a zone's effect. The last byte asked of the device is where to keep it: 0, not stored.
+/// The same for the features of newer devices.
+fn newer_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
+    let [a, b, c] = params;
+    let none = params == [0; 3];
+    let one = b == 0 && c == 0;
+    match (feature, number) {
+        (EXTENDED_DPI, 1) if none => Some(DPI2_CAN),
+        (EXTENDED_DPI, 2) if (a, b) == (SENSOR, 0) && c < DPI_PAGES => Some(DPI2_LIST),
+        (EXTENDED_DPI, 5) if none => Some(DPI2_GET),
+        (EXTENDED_RATE, 1) if none => Some(RATE2_LIST),
+        (EXTENDED_RATE, 2) if one && a <= 1 => Some(RATE2_GET),
+        (EXTENDED_RATE, 3) if one && a <= 6 => Some(RATE2_SET),
+        (BRIGHTNESS, 0) if none => Some(BRIGHT_INFO),
+        (BRIGHTNESS, 1) if none => Some(BRIGHT_GET),
+        (BRIGHTNESS, 2) if a == 0 && b <= 100 && c == 0 => Some(BRIGHT_SET),
+        _ => None,
+    }
+}
+
+/// Function and long parameters of a feature, and what they are.
 fn long_command(feature: u16, number: u8, params: &[u8]) -> Option<u16> {
+    match (feature, number) {
+        (COLOR_LED_EFFECTS, 3) => light_command(params),
+        (ONBOARD_PROFILES, 5) => {
+            let (&[sector_high, sector, high, low], rest) = params.split_first_chunk()?;
+            // The list of its own profiles and those profiles, or of the factory; no macro.
+            let known = sector_high <= 1 && sector <= PROFILES;
+            let last = SECTORS.iter().max()?.checked_sub(PART)?;
+            let fits = u16::from_be_bytes([high, low]) <= last;
+            (known && fits && rest.iter().all(|b| *b == 0)).then_some(MEMORY_READ)
+        }
+        (ONBOARD_PROFILES, 6) => {
+            let (&[sector_high, sector, from_high, from, high, low], rest) =
+                params.split_first_chunk()?;
+            // A whole profile of its own. Never the list of them, a factory profile or a macro.
+            let own = sector_high == 0 && (1..=PROFILES).contains(&sector);
+            let whole =
+                (from_high, from) == (0, 0) && SECTORS.contains(&u16::from_be_bytes([high, low]));
+            (own && whole && rest.iter().all(|b| *b == 0)).then_some(MEMORY_START)
+        }
+        (ONBOARD_PROFILES, 7) => Some(MEMORY_WRITE),
+        (EXTENDED_DPI, 6) => {
+            let (&[sensor, xh, xl, yh, yl, lift], rest) = params.split_first_chunk()?;
+            let x = (1..DPI_STEP).contains(&u16::from_be_bytes([xh, xl]));
+            let y = u16::from_be_bytes([yh, yl]) < DPI_STEP;
+            (sensor == SENSOR && x && y && lift <= 3 && rest.iter().all(|b| *b == 0))
+                .then_some(DPI2_SET)
+        }
+        _ => None,
+    }
+}
+
+/// A zone's effect. The last byte asked of the device is where to keep it: 0, not stored.
+fn light_command(params: &[u8]) -> Option<u16> {
     let &[zone, effect, ref rest @ ..] = params else {
         return None;
     };
-    if feature != COLOR_LED_EFFECTS || number != 3 || zone >= ZONES {
+    if zone >= ZONES {
         return None;
     }
     let (values, after) = rest.split_at_checked(10)?;

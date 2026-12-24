@@ -1,7 +1,8 @@
 //! Where the keys of each keyboard are, and what was changed on a real one.
 //!
-//! Only keyboards whose places someone tried on a real one, key by key or while playing, or read from its own memory,
+//! Here are only keyboards whose places someone tried on a real one, key by key or while playing, or read from its own memory,
 //! and for which a second list has the same place for every key. Who and where: `docs/research/input/remapping.md`.
+//! Every other one is in [`super::listed`].
 
 use dc_core::input_keys::{DepthLimits, PressDepth};
 
@@ -17,17 +18,22 @@ pub(super) struct Board {
     pub(super) old: bool,
     /// Whether its keys measure how far they are pressed.
     pub(super) magnetic: bool,
-    /// The place of Fn. It is shown and never changed: without it the keyboard's own functions are out of reach.
-    pub(super) fn_key: u8,
+    /// Whether its places are known only from the maker's list, so that each needs the keyboard's own word.
+    pub(super) listed: bool,
+    /// The place of Fn, where it is known. It is shown and never changed: without it the keyboard's own functions are
+    /// out of reach.
+    pub(super) fn_key: Option<u8>,
     /// Every other key, in the order they are shown.
     pub(super) places: &'static [&'static [Place]],
 }
 
-/// What someone changed on a real keyboard with this model id, and read back.
+/// What someone changed on a real keyboard with this model id, and read back. It decides only what is said of a change
+/// and, for [`Tried::limits`], how deep a key can go: two separate sources say how the keys and depths of either set
+/// are changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Tried {
     pub(super) id: u32,
-    /// The first firmware version it is changed with, and the first it is not: around the one that was tried, up to
+    /// The first firmware version it counts for, and the first it does not: around the one that was tried, up to
     /// the next change of units. Where nobody told the version, every one we can read.
     firmware: (u16, u16),
     /// What a key does.
@@ -98,20 +104,16 @@ impl Tried {
         (from..to).contains(&firmware).then_some(of_model)
     }
 
-    /// Whether keys of the model `id` are changed at all.
-    pub(super) fn keys(id: u32) -> bool {
-        TRIED.iter().any(|t| t.id == id && t.keys)
-    }
-
-    /// The depths the model `id` takes, when they are changed at all.
-    pub(super) fn depths(id: u32) -> Option<DepthLimits> {
-        TRIED.iter().find(|t| t.id == id)?.depths
+    /// The depths the model `id` takes.
+    pub(super) fn limits(id: u32) -> Option<DepthLimits> {
+        let of_model = TRIED.iter().find(|t| t.id == id);
+        of_model.and_then(|t| t.depths).or(USUAL)
     }
 }
 
 /// Keys that are in the same place on almost every keyboard here.
 #[rustfmt::skip]
-const LETTERS: &[Place] = &[
+pub(super) const LETTERS: &[Place] = &[
     (7, "1"), (13, "2"), (19, "3"), (25, "4"), (31, "5"), (37, "6"), (43, "7"), (49, "8"), (55, "9"), (61, "0"),
     (67, "-"), (73, "="), (79, "Backspace"),
     (2, "Tab"), (8, "Q"), (14, "W"), (20, "E"), (26, "R"), (32, "T"), (38, "Y"), (44, "U"), (50, "I"), (56, "O"),
@@ -139,52 +141,52 @@ const AIR01: &[Place] = &[
 ];
 
 /// The key above Enter on a keyboard with a flat Enter.
-const FLAT_ENTER: &[Place] = &[(80, "\\")];
+pub(super) const FLAT_ENTER: &[Place] = &[(80, "\\")];
 /// The two keys a keyboard with a tall Enter has more.
-const TALL_ENTER: &[Place] = &[(75, "Key left of Enter"), (10, "Key left of Z")];
+pub(super) const TALL_ENTER: &[Place] = &[(75, "Key left of Enter"), (10, "Key left of Z")];
 
 /// The row of F keys, with Esc, and the key left of 1.
 #[rustfmt::skip]
-const F_ROW: &[Place] = &[
+pub(super) const F_ROW: &[Place] = &[
     (0, "Esc"), (6, "F1"), (12, "F2"), (18, "F3"), (24, "F4"), (30, "F5"), (36, "F6"), (42, "F7"), (48, "F8"),
     (54, "F9"), (60, "F10"), (66, "F11"), (72, "F12"), (1, "`"),
 ];
 
 /// The same, with the knob where most have F1.
 #[rustfmt::skip]
-const F_ROW_FAR: &[Place] = &[
+pub(super) const F_ROW_FAR: &[Place] = &[
     (0, "Esc"), (12, "F1"), (18, "F2"), (24, "F3"), (30, "F4"), (36, "F5"), (42, "F6"), (48, "F7"), (54, "F8"),
     (60, "F9"), (66, "F10"), (72, "F11"), (78, "F12"), (1, "`"),
 ];
 
 /// Esc of a keyboard without that row.
-const ESC: &[Place] = &[(1, "Esc")];
-const ARROWS: &[Place] = &[(82, "Up"), (77, "Left"), (83, "Down"), (89, "Right")];
+pub(super) const ESC: &[Place] = &[(1, "Esc")];
+pub(super) const ARROWS: &[Place] = &[(82, "Up"), (77, "Left"), (83, "Down"), (89, "Right")];
 
 /// The space bar and the keys left of it.
-const NEAR: &[Place] = &[
+pub(super) const NEAR: &[Place] = &[
     (5, "Left Ctrl"),
     (11, "Left Win"),
     (17, "Left Alt"),
     (41, "Space"),
 ];
 /// The same, one place further right.
-const FAR: &[Place] = &[
+pub(super) const FAR: &[Place] = &[
     (5, "Left Ctrl"),
     (17, "Left Win"),
     (23, "Left Alt"),
     (41, "Space"),
 ];
 /// The keys at its right, with Fn between them.
-const RIGHT: &[Place] = &[(59, "Right Alt"), (71, "Right Ctrl")];
+pub(super) const RIGHT: &[Place] = &[(59, "Right Alt"), (71, "Right Ctrl")];
 
-const COLUMN_68: &[Place] = &[
+pub(super) const COLUMN_68: &[Place] = &[
     (85, "Home"),
     (86, "Delete"),
     (87, "Page Up"),
     (88, "Page Down"),
 ];
-const COLUMN_M1: &[Place] = &[
+pub(super) const COLUMN_M1: &[Place] = &[
     (78, "Delete"),
     (85, "Home"),
     (86, "Page Up"),
@@ -197,7 +199,8 @@ const fn magnetic(ids: &'static [u32], fn_key: u8, places: &'static [&'static [P
         ids,
         old: false,
         magnetic: true,
-        fn_key,
+        listed: false,
+        fn_key: Some(fn_key),
         places,
     }
 }
@@ -207,7 +210,8 @@ const fn older(ids: &'static [u32], fn_key: u8, places: &'static [&'static [Plac
         ids,
         old: true,
         magnetic: false,
-        fn_key,
+        listed: false,
+        fn_key: Some(fn_key),
         places,
     }
 }
@@ -261,7 +265,8 @@ pub(super) static BOARDS: &[Board] = &[
         ids: &[3013],
         old: false,
         magnetic: false,
-        fn_key: 5,
+        listed: false,
+        fn_key: Some(5),
         places: &[AIR01, &[(82, "Up"), (77, "Left"), (83, "Down"), (89, "Right")]],
     },
     // Akko Air01, the other: the row of Z is where most have it, and the keys below it are not.
@@ -269,7 +274,8 @@ pub(super) static BOARDS: &[Board] = &[
         ids: &[4010],
         old: false,
         magnetic: false,
-        fn_key: 5,
+        listed: false,
+        fn_key: Some(5),
         places: &[
             F_ROW,
             &[(78, "Print Screen"), (84, "Insert")],
