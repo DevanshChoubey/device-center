@@ -411,7 +411,7 @@ A setting that a device refuses to tell is never offered for change, and one it 
 | 1532:00B2 | DeathAdder V3 | 1F | 30000 | asked | DPI, polling to 8000 Hz | stages | none | O, RT | M L1057-L1067 |
 | 1532:00B6 | DeathAdder V3 Pro, cable | 1F | 30000 | one, may refuse | DPI, polling, sleep | stages | none | O, RT | M L963-L966; OM (sleep) |
 | 1532:00B7 | DeathAdder V3 Pro, receiver | 1F | 30000 | one, may refuse | DPI, polling, sleep | stages | none | O, RT | M L956-L962; OM (sleep) |
-| 1532:00C2 | DeathAdder V3 Pro, cable | 1F | 30000 | one, may refuse | none | DPI, stages, polling, sleep | none | O, RT; polling O, OM on 00B6 | nobody |
+| 1532:00C2 | DeathAdder V3 Pro, cable | 1F | 30000 | one, may refuse | none | DPI, stages, sleep | none | O, RT | nobody |
 | 1532:00C3 | DeathAdder V3 Pro, receiver | 1F | 30000 | one, may refuse | DPI | stages, sleep | none | O, RT | M L967-L969 |
 | 1532:00C4 | DeathAdder V3 HyperSpeed, cable | 1F | 26000 | one, may refuse | DPI, polling | stages, sleep | none | O, RT | M L840-L845 |
 | 1532:00C5 | DeathAdder V3 HyperSpeed, receiver | 1F | 26000 | one, may refuse | DPI, polling | stages, sleep | none | O, RT | M L834-L839 |
@@ -488,7 +488,7 @@ A setting that a device refuses to tell is never offered for change, and one it 
 | 1532:0292 | DeathStalker V2 Pro, cable | 3F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
 | 1532:0296 | DeathStalker V2 Pro Tenkeyless, receiver | FF |  | asked | brightness: keys | effect: keys | none | O, RT | E L119-L128 |
 | 1532:0298 | DeathStalker V2 Pro Tenkeyless, cable | 1F |  | asked | brightness: keys | effect: keys | none | O, RT | E L129-L136 |
-| 1532:025A | BlackWidow V3 Pro, cable | 3F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
+| 1532:025A | BlackWidow V3 Pro, cable | 3F |  | asked | none | none | brightness and effect: keys | O, RT | nobody |
 | 1532:0258 | BlackWidow V3 Mini HyperSpeed, cable | 1F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
 | 1532:0271 | BlackWidow V3 Mini HyperSpeed, receiver | 9F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
 | 1532:02C9 | BlackWidow V4 Low-profile HyperSpeed, receiver | FF |  | asked | brightness and effect: keys | none | none | P 2700 | B L246 |
@@ -515,6 +515,8 @@ Listed for their settings (`razer/wired.rs`). They are asked for one setting, to
 - **Polling rate of 009F, 00C3, 00BE, 00BF:** O and RT have 00:40, M changed it with 00:05. On a 00BE the two questions gave
   different rates (M L1077-L1085), and on the older receiver of the 00C3's sister OM measured that 00:40 is stored and changes nothing. So which one
   counts is not known. For 009E RT and M agree on 00:05, for 00C1 O, RT and FN (real) on 00:40.
+- **Polling rate of 00C2:** O has 00:05, RT 00:0E.
+- **Lights of 025A:** O has light number 05, RT 00, and tried 00 on a real one.
 - **Stages of 00BE, 00BF:** this mouse stores a change and does not use it (JR, see `docs/research/input/remapping.md`).
 - **Stages of 0065:** O has a table, RT only one resolution. **0067:** a change of its profile 1 alone is accepted and dropped (cepheiden, same
   file), and M got no table.
