@@ -121,6 +121,6 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
     keyboard(&[0x0298, 0x0296], 10, NOT_TRIED, NO_NUMBERS),
     // BlackWidow V4 Low-profile HyperSpeed, its Tenkeyless, BlackWidow V4 Tenkeyless HyperSpeed.
     keyboard(&[0x02C9], 80, NOT_TRIED, FULL),
-    keyboard(&[0x02D4, 0x02D2], 80, TRIED, LOW_NO_NUMBERS),
+    keyboard(&[0x02D4, 0x02D2], 80, NOT_TRIED, LOW_NO_NUMBERS),
     keyboard(&[0x02D7, 0x02D5], 80, NOT_TRIED, NO_NUMBERS),
 ];

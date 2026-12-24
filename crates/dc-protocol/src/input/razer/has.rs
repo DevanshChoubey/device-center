@@ -138,8 +138,9 @@ static DEATHADDERS: &[Has] = &[
     Has::new(&[0x009C], 0x1F, 14_000).profiles(Profiles::Single).change(DPI_RATE).untried(STAGES_SLEEP),
     // DeathAdder V3.
     Has::new(&[0x00B2], 0x1F, 30_000).polling(Polling::High).change(DPI_RATE).untried(STAGES),
-    // DeathAdder V3 Pro: cable and receiver, and the later receiver.
+    // DeathAdder V3 Pro: cable and receiver, and the later ones.
     Has::new(&[0x00B6, 0x00B7], 0x1F, 30_000).profiles(Profiles::Single).change(DPI_RATE_SLEEP).untried(STAGES),
+    Has::new(&[0x00C2], 0x1F, 30_000).profiles(Profiles::Single).untried(ALL_BUT_WHEEL),
     Has::new(&[0x00C3], 0x1F, 30_000).profiles(Profiles::Single).change(DPI).untried(STAGES_SLEEP),
     // DeathAdder V3 HyperSpeed.
     Has::new(&[0x00C4, 0x00C5], 0x1F, 26_000).profiles(Profiles::Single).change(DPI_RATE).untried(STAGES_SLEEP),
