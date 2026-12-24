@@ -60,6 +60,35 @@ All settings are those of the profile in the mouse's memory that is in use. A mo
    mouse fits the names of the other two (its "default" points at an empty stage).
 9. **Format 6** (older firmware of the Superlight 2): only R says that it is format 7 without one byte. Read only. The maker's update makes it format 7.
 
+### First profiles for a Logitech mouse that never had any: not built
+
+The coordinator passed on, 2026-12-24, that the owner allows this under conditions. One of them: if it cannot be shown that a cut write **of the list itself** leaves a working mouse, it stays closed. It cannot
+be shown, so nothing of it is built, and the guard is as it was.
+
+| Step | Sources | When it is broken off right after |
+|---|---|---|
+| 1. Check: a known format, the list (sector 0) all `FF` or all `00`, or refused by a G305 | OA [L444-L447](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L444-L447), S [L1651](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1651), P [L95-L99](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L95-L99) | nothing was written |
+| 2. Read the factory's list (0100) and profiles (0101 and on). **They have no checksum** (`FF FF`), so a "correct checksum" cannot be asked of them; reading twice and comparing could stand in | GH [hardware-notes.md L9-L10](https://github.com/Ahmedxsaad/g502-hub/blob/d839f9deb3f7a893cfd2a06dcdbfb4d19812b9d7/docs/hardware-notes.md?plain=1#L9-L10), P [L89-L91](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L89-L91) | nothing was written |
+| 3. Write a factory copy with a checksum into each of the sectors 1 to 5, and read each back. With fewer factory profiles than places, the rest are copies of the first | OA [L453-L455](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L453-L455) (real), GH [L14-L17](https://github.com/Ahmedxsaad/g502-hub/blob/d839f9deb3f7a893cfd2a06dcdbfb4d19812b9d7/docs/hardware-notes.md?plain=1#L14-L17), P [L116-L119](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L116-L119) | the mouse uses its factory profiles: it needs a list that points to the copies (P [L102-L103](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L102-L103)). The sectors cannot be made empty again (MO [L120-L130](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L120-L130)) |
+| 4. Write the list last: `00 n on FF` for each, on or off as in the factory's list, `FF` to the end, a checksum | OA [L453-L455](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L453-L455) (real), GH, P. R and S write `00` in the fourth byte, and `FF FF 00 00` at the end | **not known**, below |
+| 5. Read the list back; choose the copy of the profile that was in use | OA (real), GH, P | the mouse has its own profiles |
+
+**Why step 4 is not safe enough to offer:**
+
+- **No source cut it off.** OA, the only one that did all of this on a real mouse, lists "Unplugging the mouse during a write" as not tested ([L599-L602](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L599-L602)). P "has never met a mouse without a profile
+  list" ([L61](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L61)). GH describes it from OA and from a user's backup.
+- **A damaged list can be kept.** OA wrote a list with a wrong checksum to a wired G502 X: the mouse answered with an error and stored it all the same ([L292-L301](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L292-L301)). A G502 Hero refused such a write and kept
+  what it had, but for another sector (MO [L120-L130](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L120-L130)). So mice differ.
+- **Which profiles a mouse uses with a damaged list, nobody says.** That it takes the factory's is seen for an *empty* list only. "Wrong checksum, so the factory's" is what R's program does when it reads, not something seen on a mouse.
+- **The sources do not agree step by step.** S writes the list *first* (`write`, [L1730-L1741](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1730-L1741)), and R copies only the profiles that are on.
+
+What speaks for it: OA repaired its damaged list by writing it again ([L303-L314](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L303-L314)), its entries being whole. So a mouse that still answers can probably be helped.
+
+**What would settle it:** on a mouse with profiles of its own, with a copy: a list with a wrong checksum *and* half of its entries `FF`; then which profile it reports, whether the buttons click, the same after unplugging, and
+whether writing the list again brings all back. On two of these mice, one by cable and one by receiver.
+
+Until then: G HUB or Onboard Memory Manager sets such a mouse up once; after that everything here works.
+
 ## Razer
 
 | Mouse, connection | Battery | DPI, stages | Polling rate | Buttons: keys, media, mouse | Buttons: DPI, scroll sideways | Second layer (Hypershift) | Lights | Sleep | Lift-off distance | Profile in use |

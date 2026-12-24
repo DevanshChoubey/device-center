@@ -964,6 +964,24 @@ OA, MO, OE, HI, KI and FE are in [popular-mice.md](popular-mice.md), "Sources", 
 A mouse with its own profiles does not get it: after it, a G403 refused them until its list was written again (OL 1892), and
 P says that a PRO X 2 loses what its buttons do. A setting can be changed there without it.
 
+**Each field of format 7 and of the lights, with its two sources.** For format 7: R's [pull request 1676](https://github.com/libratbag/libratbag/pull/1676), 30ffb475, `src/hidpp20.c`, and S's [pull request 3345](https://github.com/pwr-Solaar/Solaar/pull/3345), e924b993, `lib/logitech_receiver/hidpp20.py`.
+
+| Field | One | Two | Here |
+|---|---|---|---|
+| Rate by receiver, byte 0; by cable, byte 1 | R L2373-L2374 | S L1568-L1569; FE changed byte 0 on a real one | changed: the one of the connection in use |
+| First step, byte 2; shift step, byte 3 | R L2375-L2376 | S L1570-L1571 | changed |
+| Five steps from byte 4: two axes | R L2377-L2381 | S L1572-L1573; FE changed one on a real one | changed, both alike |
+| Lift-off distance, the fifth byte of a step | R L2380 (1 low, 2 medium, 3 high) | S L1574 has the place, FE the same place and names | changed |
+| Buttons from 48, second layer from 112 | R L2392-L2393 | S L1584-L1585 | changed |
+| Wheel filter (37), two times (44, 46), name, lights, byte 252 | R, S; what the values mean is from one of them, or not settled | | written back as read |
+| Lights, block 0 the logo, block 1 the DPI lights (classic formats) | MO on a G502 Hero, `STATUS.md` L341-L346 | P, KI `profiles.py` L15 | changed on the G502 Hero and G502 Lightspeed |
+| Lights of the G502 X Plus: block 1, the same in block 3, byte 252 to 0 | OE on a real one, `README.md` L116-L150 | R `src/hidpp20.c` L3691 and its device file | changed |
+| Effect, colour, period, brightness | OE `README.md` L134-L139 | MO `STATUS.md` L269-L273 | effect and colour changed; period and brightness stay while the effect does |
+| Every other block | the sources disagree | | written back as read |
+
+**First profiles for a mouse without any: closed, 2026-12-24.** The coordinator passed on that the owner allows it under conditions. The one about a cut write of the list is not met: no source saw what a mouse does
+then. Steps, sources and the test that would settle it: [popular-mice.md](popular-mice.md), "First profiles for a Logitech mouse that never had any".
+
 ### Left out
 
 | What | Why |

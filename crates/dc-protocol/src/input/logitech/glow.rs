@@ -214,7 +214,7 @@ mod tests {
     }
 
     // derived-upstream: compact161/g502-onboard-editor a040e788, README.md lines 118 to 146 (the bytes of each effect, seen
-    // on a real G502 X PLUS), and Blue-Sky-Bandit/mousey 19c6dbe4, STATUS.md lines 268 to 272 (G502 HERO).
+    // on a real G502 X PLUS), and Blue-Sky-Bandit/mousey 19c6dbe4, STATUS.md lines 269 to 273 (G502 HERO).
     #[test]
     fn each_effect_has_the_bytes_the_sources_saw() {
         let empty = [0xFF; BYTES];
