@@ -511,10 +511,11 @@ fn an_old_battery_feature_has_no_timer() {
 }
 
 #[test]
-fn with_the_systems_level_a_g935_is_asked_for_its_sidetone_only() {
+fn with_the_systems_level_a_g935_is_asked_for_its_settings_only() {
     let g935 = "dongle 046d 0a87\nsystem Discharging 43\n";
     let rig = Rig::new(&format!(
-        "{g935}{G933_FEATURES}out 11 ff 07 0d\nin 11 ff 07 0d 00 00\n"
+        "{g935}{G933_FEATURES}out 11 ff 07 0d\nin 11 ff 07 0d 00 00\n\
+         out 11 ff 08 1d\nin 11 ff 08 1d 0f 00\n"
     ));
     let s = rig.one();
     assert_eq!(
@@ -522,7 +523,32 @@ fn with_the_systems_level_a_g935_is_asked_for_its_sidetone_only() {
         Some(&battery(Charge::Level(Level::Normal), Some(false), 0))
     );
     assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
+    assert_eq!(s.power_off, read(WriteState::Confirmed(15), 0));
     assert!(rig.recorded.finished());
+}
+
+/// observed: Logitech PRO X Wireless (0ABA), firmware not recorded, 2026-12-06: craftycorvid/famulus
+/// 049be0b crates/drivers/tests/recordings/logitech-headset.jsonl L24-L25 and L50-L57: 1F20 is at index 6,
+/// version 4; the timer was 30, set to 45 there. The battery, the place of 8300 and its level are ours, in
+/// the form of the G933's; 45 is not offered here, so 15 stands for it.
+#[test]
+fn the_timer_of_a_pro_x_is_set_where_the_headset_says_it_is() {
+    let pro = "dongle 046d 0aba\n";
+    let rig = Rig::new(&format!(
+        "{pro}out 11 ff 00 0d 1f 20\nin 11 ff 00 0d 06 00 04 00\n\
+         out 11 ff 00 0d 83 00\nin 11 ff 00 0d 05 00 00 00\n\
+         out 11 ff 06 0d\nin 11 ff 06 0d 0f 4f 01 00\n\
+         out 11 ff 05 0d\nin 11 ff 05 0d 00 00\n\
+         out 11 ff 06 1d\nin 11 ff 06 1d 1e 00\n"
+    ));
+    assert_eq!(rig.one().power_off, read(WriteState::Confirmed(30), 0));
+    let change =
+        "out 11 ff 06 2d 0f\nin 11 ff 06 2d 0f 00\nout 11 ff 06 1d\nin 11 ff 06 1d 0f 00\n";
+    assert_eq!(
+        rig.set(&format!("{pro}{change}"), HeadsetSetting::PowerOff(15)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert_eq!(rig.one().power_off, read(WriteState::Confirmed(15), 0));
 }
 
 // ---- HyperX
@@ -532,7 +558,8 @@ fn a_cloud_two_is_read_and_its_timer_is_changed() {
     let cloud = "dongle 03f0 018b\n";
     let rig = Rig::new(&format!(
         "{cloud}out 06 ff bb 02\nin 06 ff bb 02 00 0f 3c 47 00\n\
-         out 06 ff bb 03\nin 06 ff bb 03 01\nout 06 ff bb 07\nin 06 ff bb 07 14\n"
+         out 06 ff bb 03\nin 06 ff bb 03 01\nout 06 ff bb 06\nin 06 ff bb 06 00\n\
+         out 06 ff bb 07\nin 06 ff bb 07 14\n"
     ));
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(71), Some(true), 0)));
@@ -544,6 +571,142 @@ fn a_cloud_two_is_read_and_its_timer_is_changed() {
         rig.set(&change, HeadsetSetting::PowerOff(10)),
         Ok(WriteOutcome::Confirmed)
     );
+    // derived-doc: lbkeppler/lowerx a427271 README.md L82: a change is echoed with 01 behind it.
+    assert_eq!(rig.one().sidetone, read(WriteState::Confirmed(0), 0));
+    let sidetone = |now: u8| {
+        format!(
+            "{cloud}out 06 ff bb 21 01\nin 06 ff bb 21 01 01\nout 06 ff bb 06\nin 06 ff bb 06 0{now}\n"
+        )
+    };
+    for (now, outcome) in [
+        (0, WriteOutcome::NotConfirmed),
+        (1, WriteOutcome::Confirmed),
+    ] {
+        assert_eq!(
+            rig.set(&sidetone(now), HeadsetSetting::Sidetone(1)),
+            Ok(outcome)
+        );
+    }
+}
+
+/// derived-doc: 0zLloen/headset-firmware-re 2d30dba usb-and-hid.md L126-L134 (a real one): on, 85 %, charging,
+/// sidetone off, 10 minutes.
+const CLOUD_WIRELESS_ON: &str = "
+out 66 82
+in 66 82 01
+out 66 89
+in 66 89 10 37 55
+out 66 8a
+in 66 8a 01
+";
+
+#[test]
+fn a_cloud_three_wireless_waits_for_the_word_of_the_headset_and_not_of_its_dongle() {
+    let cloud = "dongle 03f0 05b7\n";
+    let settings = "out 66 84\nin 66 84 00\nout 66 85\nin 66 85 0a\n";
+    let rig = Rig::new(&format!("{cloud}{CLOUD_WIRELESS_ON}{settings}"));
+    let s = rig.one();
+    assert_eq!(s.battery(), Some(&battery(percent(85), Some(true), 0)));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
+    assert_eq!(s.power_off, read(WriteState::Confirmed(10), 0));
+    assert!(!s.not_tried);
+    // Same file L129: `66 02 14` is what the headset sends when it took 20 minutes.
+    let timer = "out 66 02 14\nin 66 02 14 00\nout 66 85\nin 66 85 14\n";
+    assert_eq!(
+        rig.set(
+            &format!("{cloud}{CLOUD_WIRELESS_ON}{timer}"),
+            HeadsetSetting::PowerOff(20)
+        ),
+        Ok(WriteOutcome::Confirmed)
+    );
+    // Without that word nothing is confirmed, whatever the dongle would say.
+    assert_eq!(
+        rig.set(
+            &format!("{cloud}{CLOUD_WIRELESS_ON}out 66 01 01\n"),
+            HeadsetSetting::Sidetone(1)
+        ),
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    // Same file, 4.4: the dongle answers for a headset that is off, with zeros.
+    let s = rig.again(&format!("{cloud}out 66 82\nin 66 82 00\n"));
+    assert_eq!(s.state, HeadsetState::Off);
+}
+
+/// derived-doc: the frames of `cloud_alpha_replies` (dc-protocol, `hyperx.rs`).
+#[test]
+fn a_cloud_alpha_is_read_and_its_timer_is_changed() {
+    let alpha = "dongle 03f0 098d\n";
+    let on = "out 21 bb 03\nin 21 bb 03 02\nout 21 bb 0b\nin 21 bb 0b 2d\n\
+              out 21 bb 0c\nin 21 bb 0c 00\n";
+    let rig = Rig::new(&format!("{alpha}{on}out 21 bb 07\nin 21 bb 07 14\n"));
+    let s = rig.one();
+    assert_eq!(s.battery(), Some(&battery(percent(45), Some(false), 0)));
+    assert!(matches!(s.sidetone, Reading::Unsupported { .. }));
+    let change = "out 21 bb 12 1e\nin 21 bb 12 1e\nout 21 bb 07\nin 21 bb 07 1e\n";
+    assert_eq!(
+        rig.set(
+            &format!("{alpha}{on}{change}"),
+            HeadsetSetting::PowerOff(30)
+        ),
+        Ok(WriteOutcome::Confirmed)
+    );
+    let charging = on.replace("0c 00", "0c 01");
+    let s = rig.again(&format!("{alpha}{charging}out 21 bb 07\nin 21 bb 07 1e\n"));
+    assert_eq!(
+        s.battery(),
+        Some(&Reading::Unsupported {
+            reason: LEVEL_WHILE_CHARGING.to_owned()
+        })
+    );
+}
+
+/// The audio settings of a Nova 5 with `level` as its sidetone: ten equalizer bands of six bytes and the
+/// microphone volume before it (`a_nova_5_has_its_sidetone_after_the_equalizer`, dc-protocol, `nova.rs`).
+fn nova_five_audio(level: u8) -> String {
+    format!("in 20 {}0f {level:02x} 00\n", "00 ".repeat(60))
+}
+
+#[test]
+fn a_nova_5_is_changed_without_a_save_and_only_while_it_is_on() {
+    let five = "dongle 1038 2232\n";
+    let on = "out 00 b0\nin b0 03 00 4c 03 64 64 00\n";
+    let timer = "out 00 a0\nin a0 1e 0a 00 00\n";
+    let rig = Rig::new(&format!(
+        "{five}{on}out 00 20\n{}{timer}",
+        nova_five_audio(0)
+    ));
+    let s = rig.one();
+    assert_eq!(s.battery(), Some(&battery(percent(76), Some(false), 0)));
+    assert_eq!((s.sidetone_max, s.not_tried), (10, false));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
+    assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
+    let change = format!(
+        "{five}{on}out 00 39 07\n{on}out 00 20\n{}",
+        nova_five_audio(7)
+    );
+    assert_eq!(
+        rig.set(&change, HeadsetSetting::Sidetone(7)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    let off = "out 00 b0\nin b0 02 00 4c 03 64 64 00\n";
+    assert_eq!(
+        rig.set(&format!("{five}{off}"), HeadsetSetting::Sidetone(3)),
+        Err(ApiError::NotConnected)
+    );
+}
+
+#[test]
+fn a_model_nobody_tried_says_so() {
+    let rig = Rig::new(&format!("dongle 1038 22a1\n{NOVA_READ}"));
+    let s = rig.one();
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(1), 0));
+    let told = s.settings_not_tried().unwrap();
+    assert!(
+        told.starts_with(crate::input_devices::NOT_TRIED_START),
+        "{told}"
+    );
+    let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
+    assert_eq!(rig.one().settings_not_tried(), None);
 }
 
 const CLOUD_THREE: &str = "dongle 03f0 02cc\n";
@@ -555,11 +718,47 @@ in 0c 02 03 01 00 06 61 10 0d
 out 0c 02 03 01 00 48
 in 0c 02 03 01 00 48 00
 ";
+/// derived-doc: GabrielRoncari/Hyperx-LINUX a4800a8 docs/devices/cloud3s.md L39-L42 (a real one) and
+/// Tomlacko/cloud3s-web-control 033125c docs/PROTOCOL.md L82-L86: 20 minutes are 04B0 seconds.
+const CLOUD_THREE_TIMER: &str = "out 0c 02 03 01 00 4b\nin 0c 02 03 01 00 4b 04 b0\n";
 
-// It cannot be asked for its sidetone here; the report it sends by itself is the confirmation.
+#[test]
+fn a_cloud_three_s_is_asked_for_its_settings_and_its_timer_is_changed() {
+    let sidetone = "out 0c 02 03 01 00 16\nin 0c 02 03 01 00 16 01\n";
+    let rig = Rig::new(&format!(
+        "{CLOUD_THREE}{CLOUD_THREE_ON}{sidetone}{CLOUD_THREE_TIMER}"
+    ));
+    let s = rig.one();
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(1), 0));
+    assert!(!s.sidetone_said_on_change);
+    assert_eq!(s.power_off, read(WriteState::Confirmed(20), 0));
+    let timer = |answer: &str| {
+        format!(
+            "{CLOUD_THREE}{CLOUD_THREE_ON}out 0c 02 03 00 00 4a 02 58\n\
+             out 0c 02 03 01 00 4b\nin 0c 02 03 01 00 4b {answer}\n"
+        )
+    };
+    let ten = HeadsetSetting::PowerOff(10);
+    assert_eq!(
+        rig.set(&timer("04 b0"), ten),
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    assert_eq!(rig.set(&timer("02 58"), ten), Ok(WriteOutcome::Confirmed));
+    // "Never" is not offered: the sources send two different values for it.
+    assert_eq!(
+        rig.set(CLOUD_THREE, HeadsetSetting::PowerOff(0)),
+        Err(ApiError::InvalidValue {
+            what: "power-off time"
+        })
+    );
+}
+
+// One that does not answer the question for its sidetone: the report it sends by itself is the
+// confirmation.
 #[test]
 fn a_cloud_three_s_confirms_a_change_with_its_own_report() {
-    let rig = Rig::new(&format!("{CLOUD_THREE}{CLOUD_THREE_ON}"));
+    let silent = format!("{CLOUD_THREE_ON}out 0c 02 03 01 00 16\n{CLOUD_THREE_TIMER}");
+    let rig = Rig::new(&format!("{CLOUD_THREE}{silent}"));
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(97), Some(false), 0)));
     assert_eq!(s.sidetone, Reading::Error(ReadError::NotReported));
@@ -567,7 +766,10 @@ fn a_cloud_three_s_confirms_a_change_with_its_own_report() {
     let change =
         |answer: &str| format!("{CLOUD_THREE}{CLOUD_THREE_ON}out 0c 02 03 00 00 0d 01\n{answer}");
     assert_eq!(
-        rig.set(&change(""), HeadsetSetting::Sidetone(1)),
+        rig.set(
+            &change("out 0c 02 03 01 00 16\n"),
+            HeadsetSetting::Sidetone(1)
+        ),
         Ok(WriteOutcome::NotConfirmed)
     );
     assert_eq!(rig.one().sidetone, Reading::Error(ReadError::NotReported));
@@ -584,7 +786,7 @@ fn a_cloud_three_s_confirms_a_change_with_its_own_report() {
     let s = rig.again(&format!("{CLOUD_THREE}{off}"));
     assert_eq!(s.state, HeadsetState::Off);
     assert!(matches!(s.sidetone.value(), Some(WriteState::Confirmed(1))));
-    let s = rig.again(&format!("{CLOUD_THREE}{CLOUD_THREE_ON}"));
+    let s = rig.again(&format!("{CLOUD_THREE}{silent}"));
     assert_eq!(s.state, HeadsetState::On);
     assert_eq!(s.sidetone, Reading::Error(ReadError::NotReported));
 }
@@ -666,7 +868,9 @@ fn a_new_snapshot_offers_what_the_model_has() {
             matches!(s.power_off, Reading::Unsupported { .. })
         );
         assert_eq!(s.power_off_choices, m.power_off_choices);
-        for setting in [HeadsetSetting::Sidetone(1), HeadsetSetting::PowerOff(5)] {
+        // Not every model takes the same times.
+        let time = m.power_off_choices.last().copied().unwrap_or(5);
+        for setting in [HeadsetSetting::Sidetone(1), HeadsetSetting::PowerOff(time)] {
             let offered = match setting {
                 HeadsetSetting::Sidetone(_) => m.sidetone,
                 HeadsetSetting::PowerOff(_) => m.power_off,

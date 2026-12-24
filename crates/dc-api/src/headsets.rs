@@ -9,13 +9,14 @@
 //! Which models, and what each can do: `docs/headset-id-audit.md`.
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::headsets::models::{Family, Model, Offer};
+use dc_protocol::headsets::models::{Model, Offer};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
 use dc_transport::hid::SystemEntry;
 
 pub use dc_protocol::headsets::Balance;
 
+use crate::input_devices::NOT_TRIED_START;
 #[cfg(feature = "desktop")]
 use crate::peripherals::peripheral_id;
 use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Source};
@@ -147,6 +148,8 @@ pub struct HeadsetSnapshot {
     pub power_off_choices: Vec<u8>,
     /// The position of the headset's own game and chat dial. It is only read.
     pub balance: Reading<Balance>,
+    /// Nobody was seen to change a setting on this very model.
+    pub not_tried: bool,
 }
 
 /// A setting of a headset that can be changed.
@@ -195,7 +198,7 @@ impl HeadsetSnapshot {
             state: HeadsetState::NotReadYet,
             sidetone: unread(model.sidetone),
             sidetone_max: model.sidetone_max,
-            sidetone_said_on_change: model.family == Family::CloudThreeS,
+            sidetone_said_on_change: false,
             power_off: unread(model.power_off),
             power_off_choices: model.power_off_choices.to_vec(),
             balance: if model.balance {
@@ -203,7 +206,19 @@ impl HeadsetSnapshot {
             } else {
                 unsupported(NO_BALANCE)
             },
+            not_tried: model.untried,
         }
+    }
+
+    /// That nobody has tried its changes, where that is so.
+    #[must_use]
+    pub fn settings_not_tried(&self) -> Option<String> {
+        self.not_tried.then(|| {
+            format!(
+                "{NOT_TRIED_START} these changes on this model yet. A change counts only when the headset \
+                 confirms it."
+            )
+        })
     }
 
     /// Its battery.

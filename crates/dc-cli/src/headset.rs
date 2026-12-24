@@ -84,6 +84,9 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
             for (label, text) in lines(&s) {
                 say(&render::value_line(label, &text))?;
             }
+            if let Some(text) = s.settings_not_tried() {
+                say(&text)?;
+            }
             match &s.state {
                 HeadsetState::NoAccess => Err(Failure::new(1, format!("{NO_ACCESS}."))),
                 HeadsetState::Failed(reason) => Err(Failure::new(1, format!("{reason}."))),

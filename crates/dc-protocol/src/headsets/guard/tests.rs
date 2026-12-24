@@ -58,6 +58,52 @@ fn sorted(mut v: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     v
 }
 
+/// A dongle, and every frame it is sent.
+type Taken = ((u16, u16), Vec<Vec<u8>>);
+
+/// The same for the `HyperX` models, by the audit's table too.
+fn hyperx_frames() -> [Taken; 5] {
+    let cloud_two = [
+        each(&[6, 0xFF, 0xBB], [2, 3, 6, 7]),
+        each(&[6, 0xFF, 0xBB, 0x21], 0..=1),
+        each(&[6, 0xFF, 0xBB, 0x22], [0, 5, 10, 15, 20, 30]),
+    ]
+    .concat();
+    let cloud_three = [
+        vec![
+            vec![0x0C, 2, 3, 1, 0, 2],
+            vec![0x0C, 2, 3, 1, 0, 6],
+            vec![0x0C, 2, 3, 1, 0, 0x48],
+            vec![0x0C, 2, 3, 1, 0, 0x16],
+            vec![0x0C, 2, 3, 1, 0, 0x4B],
+            // 600, 1200 and 1800 seconds.
+            vec![0x0C, 2, 3, 0, 0, 0x4A, 0x02, 0x58],
+            vec![0x0C, 2, 3, 0, 0, 0x4A, 0x04, 0xB0],
+            vec![0x0C, 2, 3, 0, 0, 0x4A, 0x07, 0x08],
+        ],
+        each(&[0x0C, 2, 3, 0, 0, 0x0D], 0..=1),
+    ]
+    .concat();
+    let cloud_three_wireless = [
+        each(&[0x66], [0x82, 0x84, 0x85, 0x89, 0x8A]),
+        each(&[0x66, 1], 0..=1),
+        each(&[0x66, 2], [0, 10, 20, 30]),
+    ]
+    .concat();
+    let cloud_alpha = [
+        each(&[0x21, 0xBB], [3, 7, 0x0B, 0x0C]),
+        each(&[0x21, 0xBB, 0x12], [0, 10, 20, 30]),
+    ]
+    .concat();
+    [
+        ((0x03F0, 0x018B), cloud_two),
+        ((0x03F0, 0x02CC), cloud_three),
+        ((0x03F0, 0x05B7), cloud_three_wireless.clone()),
+        ((0x03F0, 0x0C9D), cloud_three_wireless),
+        ((0x03F0, 0x098D), cloud_alpha),
+    ]
+}
+
 // Typed out from docs/headset-id-audit.md, "Frames", so that a change to the lists cannot move with the
 // test. derived-upstream: the files and commits in `SENT`.
 #[test]
@@ -80,43 +126,32 @@ fn each_model_takes_exactly_these_frames() {
     ]
     .concat();
     let logitech_timer = [
-        logitech.clone(),
+        logitech,
         vec![vec![0x11, 0xFF, 8, 0x1D]],
         each(&[0x11, 0xFF, 8, 0x2D], [0, 1, 2, 5, 10, 15, 30]),
     ]
     .concat();
-    let cloud_two = [
-        vec![
-            vec![6, 0xFF, 0xBB, 2],
-            vec![6, 0xFF, 0xBB, 3],
-            vec![6, 0xFF, 0xBB, 7],
-        ],
-        each(&[6, 0xFF, 0xBB, 0x22], [0, 5, 10, 15, 20, 30]),
-    ]
-    .concat();
-    let cloud_three = [
-        vec![
-            vec![0x0C, 2, 3, 1, 0, 2],
-            vec![0x0C, 2, 3, 1, 0, 6],
-            vec![0x0C, 2, 3, 1, 0, 0x48],
-        ],
-        each(&[0x0C, 2, 3, 0, 0, 0x0D], 0..=1),
+    // No `09` (save): one source has it, and nobody a `35`, which that source sends with it.
+    let nova_five = [
+        vec![vec![0, 0xB0], vec![0, 0x20], vec![0, 0xA0]],
+        each(&[0, 0x39], 0..=10),
+        each(&[0, 0xA3], [0, 1, 5, 10, 15, 30, 45, 60, 75, 90]),
     ]
     .concat();
     let expected = [
-        ((0x1038, 0x227E), nova_settings),
-        ((0x1038, 0x22A1), nova.clone()),
+        ((0x1038, 0x227E), nova_settings.clone()),
+        ((0x1038, 0x22A1), nova_settings),
+        ((0x1038, 0x2232), nova_five),
         ((0x1038, 0x2202), nova.clone()),
         ((0x1038, 0x220E), nova),
         ((0x046D, 0x0AB5), logitech_timer.clone()),
-        ((0x046D, 0x0A5B), logitech_timer),
-        ((0x046D, 0x0A87), logitech.clone()),
-        ((0x046D, 0x0AC4), logitech.clone()),
-        ((0x046D, 0x0ABA), logitech),
+        ((0x046D, 0x0A5B), logitech_timer.clone()),
+        ((0x046D, 0x0A87), logitech_timer.clone()),
+        ((0x046D, 0x0AC4), logitech_timer.clone()),
+        ((0x046D, 0x0ABA), logitech_timer),
         ((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]]),
-        ((0x03F0, 0x018B), cloud_two),
-        ((0x03F0, 0x02CC), cloud_three),
     ];
+    let expected: Vec<_> = expected.into_iter().chain(hyperx_frames()).collect();
     assert_eq!(expected.len(), MODELS.len());
     for ((vendor, product), frames) in expected {
         let m = model(vendor, product);
@@ -176,6 +211,19 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::HidPp, &[0x11, 0xFF, 0, 0x0D, 0x18, 0x02]),
         Refusal::NeverSent("device reset")
     );
+    assert_eq!(
+        never(Family::CloudThree, &[0x66, 0x1E]),
+        Refusal::NeverSent("reset the pairing key")
+    );
+    assert_eq!(
+        never(Family::NovaFive, &[0, 0x35, 1]),
+        Refusal::NeverSent("radio mode")
+    );
+    // The Cloud III S timer: "never" (0 or 7AC0), a time that is not offered, and one byte.
+    for value in [&[0, 0][..], &[0x7A, 0xC0], &[0x02, 0x59], &[10]] {
+        let bytes = [&[0x0C, 2, 3, 0, 0, 0x4A], value].concat();
+        assert_eq!(never(Family::CloudThreeS, &bytes), Refusal::Value(0x4A));
+    }
     // Any function of a denied feature.
     let reset = Feature {
         id: 0x1802,
@@ -208,6 +256,16 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::NovaSteps, &[0, 0x39, 1]),
         Refusal::NotListed(0x39)
     );
+}
+
+// observed: hex-dump/perihub issue 478 (a real 018B) and wushuai0802/myfinder-device-battery issue 4035 (a
+// real 0696), read 2026-12-24: FF90:0303 is on interface 3. It was listed here with 0 before.
+#[test]
+fn a_cloud_two_is_looked_for_where_real_ones_answer() {
+    for product in [0x018B, 0x0696] {
+        let m = model(0x03F0, product);
+        assert_eq!((m.interface, m.usage, m.report), (3, (0xFF90, 0x0303), 6));
+    }
 }
 
 #[test]

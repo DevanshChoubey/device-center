@@ -9,6 +9,8 @@ pub enum Family {
     NovaPercent,
     /// `SteelSeries` Arctis Nova 7 with the first firmware, and Arctis 7+: the battery has five steps.
     NovaSteps,
+    /// `SteelSeries` Arctis Nova 5: a percentage, and its answers have another layout.
+    NovaFive,
     /// Logitech's HID++ 2.0.
     HidPp,
     /// Corsair Void.
@@ -17,6 +19,10 @@ pub enum Family {
     CloudTwo,
     /// `HyperX` Cloud III S Wireless.
     CloudThreeS,
+    /// `HyperX` Cloud III Wireless.
+    CloudThree,
+    /// `HyperX` Cloud Alpha Wireless.
+    CloudAlpha,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -31,8 +37,8 @@ pub enum Offer {
 impl Offer {
     /// Whether the setting can be changed.
     #[must_use]
-    pub fn is_change(self) -> bool {
-        self == Offer::Change
+    pub const fn is_change(self) -> bool {
+        matches!(self, Offer::Change)
     }
 }
 
@@ -76,6 +82,8 @@ pub struct Model {
     pub balance: bool,
     /// For a headset that reports its battery as a voltage.
     pub curves: Option<Curves>,
+    /// Nobody was seen to change a setting on this very model: two sources agree on how.
+    pub untried: bool,
 }
 
 const STEELSERIES: u16 = 0x1038;
@@ -86,9 +94,6 @@ const HP: u16 = 0x03F0;
 /// `SteelSeries` settings that cannot be read back.
 const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
                             checked";
-/// A Nova 7 with the newer firmware, other than the one the read-back was seen on.
-const NOT_SEEN: &str = "reading the setting back has not been seen on this model yet, so a change \
-                        could not be checked";
 /// Only one independent source for a command.
 const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
 /// No source has a command for it.
@@ -123,6 +128,11 @@ const NOVA_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 45, 60, 75, 90];
 const LOGITECH_MINUTES: &[u8] = &[0, 1, 2, 5, 10, 15, 30];
 /// `HyperHeadset` 4575766, `old_cloud_2_doc/Headset_protocol.md`, "Set Auto Power Off".
 const HYPERX_MINUTES: &[u8] = &[0, 5, 10, 15, 20, 30];
+/// The choices of the maker's app for the later headsets (`HyperBatteryMonitor` 21083dc,
+/// `Cloud3WirelessDevice.cs` L85; `cloud3s-web-control` 033125c, `docs/PROTOCOL.md` L91).
+const HYPERX_LATER_MINUTES: &[u8] = &[0, 10, 20, 30];
+/// The same without "never": the sources send two different values for it to a Cloud III S.
+const CLOUD_THREE_S_MINUTES: &[u8] = &[10, 20, 30];
 
 /// The choices, unless the timer cannot be changed.
 const fn minutes(offer: Offer, choices: &'static [u8]) -> &'static [u8] {
@@ -154,6 +164,7 @@ const fn logitech(
         power_off_choices: minutes(power_off, LOGITECH_MINUTES),
         balance: false,
         curves: Some(curves),
+        untried: false,
     }
 }
 
@@ -178,7 +189,44 @@ const fn steelseries(
         power_off_choices: minutes(settings, NOVA_MINUTES),
         balance: true,
         curves: None,
+        untried: false,
     }
+}
+
+const fn hyperx(
+    products: &'static [u16],
+    name: &'static str,
+    family: Family,
+    (usage, report): ((u16, u16), u8),
+    sidetone: Offer,
+    power_off_choices: &'static [u8],
+) -> Model {
+    Model {
+        vendor: HP,
+        products,
+        maker: "HyperX",
+        name,
+        family,
+        // `HeadsetControl` has 0 for the Cloud II, which in its lists means "the first one found"
+        // (`lib/device.hpp` L96, 580e62d). Real ones answer on 3: hex-dump/perihub issue 478 (018B),
+        // wushuai0802/myfinder-device-battery issue 4035 (0696).
+        interface: 3,
+        usage,
+        report,
+        sidetone,
+        sidetone_max: if sidetone.is_change() { 1 } else { 0 },
+        power_off: Offer::Change,
+        power_off_choices,
+        balance: false,
+        curves: None,
+        untried: false,
+    }
+}
+
+/// `model`, on which nobody was seen to change a setting.
+const fn untried(mut model: Model) -> Model {
+    model.untried = true;
+    model
 }
 
 /// Logitech's HID++ collection for long reports.
@@ -192,12 +240,24 @@ pub static MODELS: &[Model] = &[
         Family::NovaPercent,
         Offer::Change,
     ),
-    steelseries(
-        &[0x22A1, 0x22A5, 0x22A9, 0x22AD, 0x229E],
+    // The maker's own description gives all of these the protocol of the Gen 2, word for word
+    // (Linux-Arctis-Manager 1ccd4e4, `nova_7_gen2.yaml` L1-L70), the updated WoW Edition, 22AB, too
+    // (also Arctis-Sound-Manager 4a0f228, `tests/test_status_offsets_vs_spec.py` L111-L125).
+    untried(steelseries(
+        &[0x22A1, 0x22A5, 0x22A9, 0x22AB, 0x22AD, 0x229E],
         "Arctis Nova 7 or 7X (newer firmware)",
         Family::NovaPercent,
-        Offer::No(NOT_SEEN),
-    ),
+        Offer::Change,
+    )),
+    Model {
+        sidetone_max: 10,
+        ..steelseries(
+            &[0x2232, 0x2253],
+            "Arctis Nova 5 or 5X",
+            Family::NovaFive,
+            Offer::Change,
+        )
+    },
     steelseries(
         &[0x2202, 0x2206, 0x223A, 0x227A],
         "Arctis Nova 7 or 7X",
@@ -223,21 +283,25 @@ pub static MODELS: &[Model] = &[
         "G935",
         G933_CURVES,
         HIDPP_LONG,
-        Offer::No(ONE_SOURCE),
+        // Read and set on a real one: g935-linux d2ec7e7, `g935-control.py` L506-L507, L1139-L1155.
+        Offer::Change,
     ),
     logitech(
         &[0x0AC4],
         "G535",
         G535_CURVES,
         (0x000C, 1),
-        Offer::No(ONE_SOURCE),
+        // Its owner's work: `HeadsetControl` 580e62d, `logitech_g535.hpp` L84-L110.
+        Offer::Change,
     ),
     logitech(
         &[0x0ABA],
         "PRO X Wireless",
         PRO_X_CURVES,
         HIDPP_LONG,
-        Offer::No(DISAGREE),
+        // Set and read back on a real one, whose feature is at index 6, not the 7 `HeadsetControl` has:
+        // famulus 049be0b, `crates/drivers/tests/recordings/logitech-headset.jsonl` L24-L25, L50-L57.
+        Offer::Change,
     ),
     Model {
         vendor: CORSAIR,
@@ -254,39 +318,53 @@ pub static MODELS: &[Model] = &[
         power_off_choices: &[],
         balance: false,
         curves: None,
+        untried: false,
     },
-    Model {
-        vendor: HP,
-        products: &[0x018B, 0x0696],
-        maker: "HyperX",
-        name: "Cloud II Wireless",
-        family: Family::CloudTwo,
-        interface: 0,
-        usage: (0xFF90, 0x0303),
-        report: 0x06,
-        sidetone: Offer::No(ONE_SOURCE),
-        sidetone_max: 0,
-        power_off: Offer::Change,
-        power_off_choices: HYPERX_MINUTES,
-        balance: false,
-        curves: None,
-    },
-    Model {
-        vendor: HP,
-        products: &[0x02CC],
-        maker: "HyperX",
-        name: "Cloud III S Wireless",
-        family: Family::CloudThreeS,
-        interface: 3,
-        usage: (0x01C0, 1),
-        report: 0x0C,
-        sidetone: Offer::Change,
-        sidetone_max: 1,
-        power_off: Offer::No(ONE_SOURCE),
-        power_off_choices: &[],
-        balance: false,
-        curves: None,
-    },
+    hyperx(
+        &[0x018B, 0x0696],
+        "Cloud II Wireless",
+        Family::CloudTwo,
+        ((0xFF90, 0x0303), 0x06),
+        Offer::Change,
+        HYPERX_MINUTES,
+    ),
+    // 06BE is the first revision of the same dongle (`cloud3s-web-control` 033125c, `docs/PROTOCOL.md`
+    // L22-L23; `HyperHeadset` 4575766, `cloud_iii_s_wireless.rs` L9).
+    hyperx(
+        &[0x02CC, 0x06BE],
+        "Cloud III S Wireless",
+        Family::CloudThreeS,
+        ((0x01C0, 1), 0x0C),
+        Offer::Change,
+        CLOUD_THREE_S_MINUTES,
+    ),
+    hyperx(
+        &[0x05B7],
+        "Cloud III Wireless",
+        Family::CloudThree,
+        ((0xFF13, 1), 0x66),
+        Offer::Change,
+        HYPERX_LATER_MINUTES,
+    ),
+    // A later dongle of the same headset (`HyperHeadset` 4575766, `cloud_iii_wireless.rs` L9;
+    // `headset-firmware-re` 2d30dba, `usb-and-hid.md`, 4.5).
+    untried(hyperx(
+        &[0x0C9D],
+        "Cloud III Wireless",
+        Family::CloudThree,
+        ((0xFF13, 1), 0x66),
+        Offer::Change,
+        HYPERX_LATER_MINUTES,
+    )),
+    // Real ones: s0ng1v/Octans issues 51 and 52 (interface 3, FF43:0202, 31 bytes each way).
+    hyperx(
+        &[0x098D],
+        "Cloud Alpha Wireless",
+        Family::CloudAlpha,
+        ((0xFF43, 0x0202), 0x21),
+        Offer::No(ONE_SOURCE),
+        HYPERX_LATER_MINUTES,
+    ),
 ];
 
 /// The model of a dongle.

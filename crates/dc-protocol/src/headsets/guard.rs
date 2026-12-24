@@ -128,12 +128,15 @@ const fn call(feature: u32, function: u32) -> u32 {
     (feature << 8) | function
 }
 
-const NOVA: &[Family] = &[Family::NovaPercent, Family::NovaSteps];
+const NOVA: &[Family] = &[Family::NovaPercent, Family::NovaSteps, Family::NovaFive];
 const NOVA_PERCENT: &[Family] = &[Family::NovaPercent];
+const NOVA_FIVE: &[Family] = &[Family::NovaFive];
 const HIDPP: &[Family] = &[Family::HidPp];
 const VOID: &[Family] = &[Family::CorsairVoid];
 const CLOUD_TWO: &[Family] = &[Family::CloudTwo];
 const CLOUD_THREE: &[Family] = &[Family::CloudThreeS];
+const CLOUD_THREE_WIRELESS: &[Family] = &[Family::CloudThree];
+const CLOUD_ALPHA: &[Family] = &[Family::CloudAlpha];
 
 /// `Sapd/HeadsetControl`, daba7f2, GPL-3.0-or-later.
 macro_rules! hc {
@@ -198,6 +201,58 @@ macro_rules! hyper {
         )
     };
 }
+
+/// `Sapd/HeadsetControl` again, 580e62d, with the Arctis Nova 5 read-back.
+macro_rules! hc_later {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/Sapd/HeadsetControl/blob/580e62d43a1f6bb9be0c2f90a589fc68a2ae6c25/lib/devices/",
+            $at
+        )
+    };
+}
+/// `elegos/Linux-Arctis-Manager` again, 1ccd4e4.
+macro_rules! lam_five {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_5.yaml#",
+            $at
+        )
+    };
+}
+/// `loteran/Arctis-Sound-Manager` again, 4a0f228: a real Arctis Nova 5.
+const ASM_FIVE: &str = "https://github.com/loteran/Arctis-Sound-Manager/blob/4a0f228681ccad1114d36be61f41e3fc9160f5ba/tests/test_settings_readback.py#L183-L191";
+/// `lbkeppler/lowerx`, a427271, no licence (facts only): a real Cloud Stinger 2 Wireless with the same commands.
+const LOWERX: &str = "https://github.com/lbkeppler/lowerx/blob/a4272718c4ab5d7725d196cc0bdeb7f8f79fec9b/README.md?plain=1#L78";
+/// `GabrielRoncari/Hyperx-LINUX`, a4800a8: tried on a real Cloud III S.
+macro_rules! hyper_linux {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/GabrielRoncari/Hyperx-LINUX/blob/a4800a8553f8befe1f952e7b5874332439862e23/docs/devices/cloud3s.md?plain=1#",
+            $at
+        )
+    };
+}
+/// `0zLloen/headset-firmware-re`, 2d30dba, MIT: a real Cloud III Wireless, set, read back and restored.
+macro_rules! firmware_re {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/0zLloen/headset-firmware-re/blob/2d30dba166228c090fbf61e23398774ac8a63224/devices/hyperx-cloud-iii-wireless/usb-and-hid.md?plain=1#",
+            $at
+        )
+    };
+}
+/// `davidsantanaalves/HyperBatteryMonitor`, 21083dc.
+macro_rules! monitor {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/davidsantanaalves/HyperBatteryMonitor/blob/21083dce5a277889b51f21c8f0c14fee71ce4714/Devices/",
+            $at
+        )
+    };
+}
+/// `FedeltaMedia/hyperx-cloud-alpha-battery`, 4ceafb2, MIT.
+const FEDELTA: &str = "https://github.com/FedeltaMedia/hyperx-cloud-alpha-battery/blob/4ceafb2ea2aa6a6d7335ff07f3636e2e9011abca/index.js#L65-L69";
 
 const fn real(url: &'static str) -> Proof {
     Proof { url, real: true }
@@ -445,7 +500,204 @@ pub static SENT: &[Sent] = &[
             real(hyper!("cloud_iii_s_wireless.rs#L199-L204")),
         ],
     ),
+    read(
+        NOVA_FIVE,
+        0x20,
+        "audio settings",
+        [
+            real(ASM_FIVE),
+            real(hc_later!("steelseries_arctis_nova_5.hpp#L250-L287")),
+        ],
+    ),
+    read(
+        NOVA_FIVE,
+        0xA0,
+        "power settings",
+        [real(ASM_FIVE), told(lam_five!("L270-L279"))],
+    ),
+    change(
+        NOVA_FIVE,
+        0x39,
+        "sidetone",
+        (0, 10),
+        [
+            real(hc_later!("steelseries_arctis_nova_5.hpp#L228-L236")),
+            told(lam_five!("L41-L44")),
+        ],
+    ),
+    change(
+        NOVA_FIVE,
+        0xA3,
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            real(hc_later!("steelseries_arctis_nova_5.hpp#L285-L287")),
+            told(lam_five!("L51-L54")),
+        ],
+    ),
+    read(
+        CLOUD_TWO,
+        0x06,
+        "sidetone",
+        [
+            real(hyper!("cloud_ii_wireless_dts.rs#L130-L134")),
+            real(LOWERX),
+        ],
+    ),
+    change(
+        CLOUD_TWO,
+        0x21,
+        "sidetone",
+        (0, 1),
+        [
+            real(hyper!("cloud_ii_wireless_dts.rs#L136-L141")),
+            real(LOWERX),
+        ],
+    ),
+    read(
+        CLOUD_THREE,
+        0x16,
+        "sidetone",
+        [
+            real(hyper_linux!("L39")),
+            real(hyper!("cloud_iii_s_wireless.rs#L193-L197")),
+        ],
+    ),
+    read(
+        CLOUD_THREE,
+        0x4B,
+        "power-off timer",
+        [
+            real(hyper_linux!("L42")),
+            real(hyper!("cloud_iii_s_wireless.rs#L151-L155")),
+        ],
+    ),
+    // The values are minutes; two bytes with the seconds are sent.
+    change(
+        CLOUD_THREE,
+        CLOUD_THREE_TIMER,
+        "power-off timer",
+        (10, 30),
+        [
+            real(hyper_linux!("L42")),
+            real(hyper!("cloud_iii_s_wireless.rs#L60-L70")),
+        ],
+    ),
+    read(
+        CLOUD_THREE_WIRELESS,
+        0x82,
+        "connection",
+        [
+            real(firmware_re!("L126")),
+            real(hyper!("cloud_iii_wireless.rs#L146-L150")),
+        ],
+    ),
+    read(
+        CLOUD_THREE_WIRELESS,
+        0x89,
+        "battery",
+        [
+            real(firmware_re!("L133")),
+            real(hyper!("cloud_iii_wireless.rs#L58-L62")),
+        ],
+    ),
+    read(
+        CLOUD_THREE_WIRELESS,
+        0x8A,
+        "charging",
+        [
+            real(firmware_re!("L134")),
+            real(hyper!("cloud_iii_wireless.rs#L52-L56")),
+        ],
+    ),
+    read(
+        CLOUD_THREE_WIRELESS,
+        0x84,
+        "sidetone",
+        [
+            real(firmware_re!("L128")),
+            real(hyper!("cloud_iii_wireless.rs#L112-L116")),
+        ],
+    ),
+    change(
+        CLOUD_THREE_WIRELESS,
+        0x01,
+        "sidetone",
+        (0, 1),
+        [
+            real(firmware_re!("L128")),
+            real(hyper!("cloud_iii_wireless.rs#L118-L123")),
+        ],
+    ),
+    read(
+        CLOUD_THREE_WIRELESS,
+        0x85,
+        "power-off timer",
+        [
+            real(firmware_re!("L129")),
+            real(monitor!("Cloud3WirelessDevice.cs#L118-L130")),
+        ],
+    ),
+    change(
+        CLOUD_THREE_WIRELESS,
+        0x02,
+        "power-off timer",
+        (0, 30),
+        [
+            real(firmware_re!("L129")),
+            real(monitor!("Cloud3WirelessDevice.cs#L83-L106")),
+        ],
+    ),
+    read(
+        CLOUD_ALPHA,
+        0x03,
+        "connection",
+        [
+            real(hc_later!("hyperx_cloud_alpha_wireless.hpp#L56-L73")),
+            told(hyper!("cloud_alpha_wireless.rs#L163-L167")),
+        ],
+    ),
+    read(
+        CLOUD_ALPHA,
+        0x0B,
+        "battery",
+        [
+            real(FEDELTA),
+            real(hc_later!("hyperx_cloud_alpha_wireless.hpp#L101-L118")),
+        ],
+    ),
+    read(
+        CLOUD_ALPHA,
+        0x0C,
+        "charging",
+        [
+            real(hc_later!("hyperx_cloud_alpha_wireless.hpp#L76-L98")),
+            told(hyper!("cloud_alpha_wireless.rs#L60-L64")),
+        ],
+    ),
+    read(
+        CLOUD_ALPHA,
+        0x07,
+        "power-off timer",
+        [
+            real(monitor!("CloudAlphaWirelessDevice.cs#L43-L55")),
+            told(hyper!("cloud_alpha_wireless.rs#L79-L83")),
+        ],
+    ),
+    change(
+        CLOUD_ALPHA,
+        0x12,
+        "power-off timer",
+        (0, 30),
+        [
+            real(monitor!("CloudAlphaWirelessDevice.cs#L44-L45")),
+            real(hc_later!("hyperx_cloud_alpha_wireless.hpp#L169-L180")),
+        ],
+    ),
 ];
+
+/// The power-off timer of the Cloud III S, the one change whose value is two bytes.
+const CLOUD_THREE_TIMER: u32 = 0x4A;
 
 /// Commands we know and must never send.
 pub static NEVER_SENT: &[NeverSent] = &[
@@ -466,6 +718,12 @@ pub static NEVER_SENT: &[NeverSent] = &[
         command: 0x3A,
         name: "volume limiter",
         why: "it is a hearing protection setting",
+    },
+    NeverSent {
+        families: NOVA_FIVE,
+        command: 0x35,
+        name: "radio mode",
+        why: "it changes how the headset and its dongle talk to each other",
     },
     NeverSent {
         families: HIDPP,
@@ -557,6 +815,30 @@ pub static NEVER_SENT: &[NeverSent] = &[
         name: "microphone mute",
         why: "the headset's own button decides that",
     },
+    NeverSent {
+        families: CLOUD_THREE_WIRELESS,
+        command: 0x1E,
+        name: "reset the pairing key",
+        why: "the headset would lose its dongle",
+    },
+    NeverSent {
+        families: CLOUD_THREE_WIRELESS,
+        command: 0x83,
+        name: "pairing key",
+        why: "it is a secret of the headset",
+    },
+    NeverSent {
+        families: CLOUD_THREE_WIRELESS,
+        command: 0x03,
+        name: "microphone mute",
+        why: "the headset's own button decides that",
+    },
+    NeverSent {
+        families: CLOUD_ALPHA,
+        command: 0x15,
+        name: "microphone mute",
+        why: "the headset's own button decides that",
+    },
 ];
 
 /// Why the guard refused a request.
@@ -609,7 +891,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         return Err(Refusal::Value(0));
     }
     let bytes = match model.family {
-        Family::NovaPercent | Family::NovaSteps => nova(request),
+        Family::NovaFive if request == Request::Save => None,
+        Family::NovaPercent | Family::NovaSteps | Family::NovaFive => nova(request),
         Family::HidPp => hidpp(request, feature),
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
@@ -624,6 +907,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         },
         Family::CloudTwo => cloud_two(request),
         Family::CloudThreeS => cloud_three(request),
+        Family::CloudThree => cloud_three_wireless(request),
+        Family::CloudAlpha => cloud_alpha(request),
     }
     .ok_or(Refusal::NotOnModel(NO_QUESTION))?;
     check(model.family, &bytes, feature)?;
@@ -670,11 +955,10 @@ fn cloud_two(request: Request) -> Option<Vec<u8>> {
         Request::Charging => ask(0x03),
         Request::PowerOff => ask(0x07),
         Request::SetPowerOff(minutes) => Some(vec![0x06, 0xFF, 0xBB, 0x22, minutes]),
-        Request::Connection
-        | Request::Sidetone
-        | Request::SetSidetone(_)
-        | Request::Save
-        | Request::FindFeature(_) => None,
+        Request::Sidetone => ask(0x06),
+        Request::SetSidetone(on) => Some(vec![0x06, 0xFF, 0xBB, 0x21, on]),
+        // Asking whether it is connected has a side effect ([`NEVER_SENT`]).
+        Request::Connection | Request::Save | Request::FindFeature(_) => None,
     }
 }
 
@@ -685,12 +969,39 @@ fn cloud_three(request: Request) -> Option<Vec<u8>> {
         Request::Charging => ask(0x48),
         Request::Connection => ask(0x02),
         Request::SetSidetone(on) => Some(vec![0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D, on]),
-        // The setting is confirmed by the report the headset sends when it changes.
-        Request::Sidetone
-        | Request::PowerOff
-        | Request::SetPowerOff(_)
-        | Request::Save
-        | Request::FindFeature(_) => None,
+        Request::Sidetone => ask(0x16),
+        Request::PowerOff => ask(0x4B),
+        Request::SetPowerOff(minutes) => {
+            let [high, low] = u16::from(minutes).checked_mul(60)?.to_be_bytes();
+            Some(vec![0x0C, 0x02, 0x03, 0x00, 0x00, 0x4A, high, low])
+        }
+        Request::Save | Request::FindFeature(_) => None,
+    }
+}
+
+fn cloud_three_wireless(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status => Some(vec![0x66, 0x89]),
+        Request::Charging => Some(vec![0x66, 0x8A]),
+        Request::Connection => Some(vec![0x66, 0x82]),
+        Request::Sidetone => Some(vec![0x66, 0x84]),
+        Request::SetSidetone(on) => Some(vec![0x66, 0x01, on]),
+        Request::PowerOff => Some(vec![0x66, 0x85]),
+        Request::SetPowerOff(minutes) => Some(vec![0x66, 0x02, minutes]),
+        Request::Save | Request::FindFeature(_) => None,
+    }
+}
+
+fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status => Some(vec![0x21, 0xBB, 0x0B]),
+        Request::Charging => Some(vec![0x21, 0xBB, 0x0C]),
+        Request::Connection => Some(vec![0x21, 0xBB, 0x03]),
+        Request::PowerOff => Some(vec![0x21, 0xBB, 0x07]),
+        Request::SetPowerOff(minutes) => Some(vec![0x21, 0xBB, 0x12, minutes]),
+        Request::Sidetone | Request::SetSidetone(_) | Request::Save | Request::FindFeature(_) => {
+            None
+        }
     }
 }
 
@@ -698,7 +1009,9 @@ fn cloud_three(request: Request) -> Option<Vec<u8>> {
 /// Corsair: the first two bytes. HID++: the feature id and, in the last two hex digits, the function.
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
-        (Family::NovaPercent | Family::NovaSteps, [0, command, rest @ ..])
+        (Family::NovaPercent | Family::NovaSteps | Family::NovaFive, [0, command, rest @ ..])
+        | (Family::CloudThree, [0x66, command, rest @ ..])
+        | (Family::CloudAlpha, [0x21, 0xBB, command, rest @ ..])
         | (Family::CloudTwo, [0x06, 0xFF, 0xBB, command, rest @ ..])
         | (Family::CloudThreeS, [0x0C, 0x02, 0x03, 0 | 1, 0, command, rest @ ..]) => {
             Some((u32::from(*command), rest))
@@ -748,7 +1061,13 @@ fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), R
     }
     let fits = match (sent.values, rest) {
         (None, []) => true,
-        (Some((low, high)), [value]) => (low..=high).contains(value),
+        (Some((low, high)), [value]) if command != CLOUD_THREE_TIMER => {
+            (low..=high).contains(value)
+        }
+        (Some((low, high)), [first, second]) if command == CLOUD_THREE_TIMER => {
+            let seconds = u16::from_be_bytes([*first, *second]);
+            (low..=high).any(|m| u16::from(m).checked_mul(60) == Some(seconds))
+        }
         _ => false,
     };
     fits.then_some(()).ok_or(Refusal::Value(command))

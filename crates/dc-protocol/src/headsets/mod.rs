@@ -99,14 +99,14 @@ mod tests {
         // Rule B2: no report from a device may panic a parser.
         #[test]
         fn no_report_panics_a_parser(
-            head in proptest::sample::select(vec![0u8, 0x06, 0x0C, 0x0D, 0x11, 0x20, 0x64, 0xA0, 0xB0]),
+            head in proptest::sample::select(vec![0u8, 0x06, 0x0C, 0x0D, 0x11, 0x20, 0x21, 0x64, 0x66, 0xA0, 0xB0]),
             rest in proptest::collection::vec(any::<u8>(), 0..70),
         ) {
             let bytes = [&[head][..], &rest].concat();
-            for family in [Family::NovaPercent, Family::NovaSteps] {
-                let _ = nova::status(family, &bytes);
+            for family in [Family::NovaPercent, Family::NovaSteps, Family::NovaFive] {
+                let _ = (nova::status(family, &bytes), nova::sidetone(family, 3, &bytes));
             }
-            let _ = (nova::sidetone(&bytes), nova::power_off(&bytes), corsair::status(&bytes));
+            let _ = (nova::power_off(&bytes), corsair::status(&bytes));
             for curves in MODELS.iter().filter_map(|m| m.curves) {
                 let _ = hidpp::battery(&bytes, &curves);
             }
@@ -115,6 +115,11 @@ mod tests {
             let _ = (hyperx::cloud_two::power_off(&bytes), hyperx::cloud_three::connected(&bytes));
             let _ = (hyperx::cloud_three::battery(&bytes), hyperx::cloud_three::charging(&bytes));
             let _ = hyperx::cloud_three::sidetone_changed(&bytes);
+            let _ = (hyperx::cloud_two::sidetone(&bytes), hyperx::cloud_three::sidetone(&bytes));
+            let _ = hyperx::cloud_three::power_off(&bytes);
+            let _ = (hyperx::cloud_three_wireless::battery(&bytes), hyperx::cloud_three_wireless::connected(&bytes));
+            let _ = (hyperx::cloud_three_wireless::sidetone(&bytes), hyperx::cloud_three_wireless::charging(&bytes));
+            let _ = (hyperx::cloud_alpha::battery(&bytes), hyperx::cloud_alpha::connected(&bytes));
         }
     }
 }
