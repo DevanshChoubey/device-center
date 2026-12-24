@@ -79,6 +79,7 @@ pub fn show(
         | SubPage::Controls
         | SubPage::Battery
         | SubPage::SoundCorrection
+        | SubPage::SoundPresets
         | SubPage::SonyTouch
         | SubPage::OppoTouch => None,
     };

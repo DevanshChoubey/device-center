@@ -151,6 +151,7 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         Scope::Sub(
             SubPage::Microphone
             | SubPage::SoundCorrection
+            | SubPage::SoundPresets
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch,
@@ -234,6 +235,7 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Battery
             | SubPage::Microphone
             | SubPage::SoundCorrection
+            | SubPage::SoundPresets
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch,

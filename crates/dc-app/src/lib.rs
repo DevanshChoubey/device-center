@@ -660,6 +660,9 @@ pub fn run(args: &Args) -> eframe::Result {
     core.updates = system_updates(args, dir.clone(), stored.updates, core_clock, &waker);
     core.checks = checks::Checks::on_this_computer(waker.repaint());
     if !args.is_replay() {
+        if let Some(dir) = dir.as_deref() {
+            core = core.with_sound_presets(core::SoundPresets::in_data_dir(dir, waker.repaint()));
+        }
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
         core.input_devices = InputHub::start(id_key, dir, clock_of_inputs, waker.repaint());
     }

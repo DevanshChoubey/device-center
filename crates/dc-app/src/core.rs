@@ -46,8 +46,10 @@ const MINUTE_MS: i64 = 60_000;
 mod batteries;
 mod find;
 mod notices;
+mod sound_presets;
 
 use batteries::Batteries;
+pub use sound_presets::{PresetIntent, SoundPresets};
 
 /// What one [`AppCore::tick`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +146,8 @@ pub struct AppCore {
     pub input_devices: InputHub,
     /// "Check my device": the check of the open page.
     pub checks: Checks,
+    /// The presets stored in the headphones.
+    sound_presets: SoundPresets,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
@@ -224,6 +228,8 @@ impl AppCore {
             headsets: HeadsetHub::default(),
             input_devices: InputHub::default(),
             checks: Checks::default(),
+            // No folder here: a test gives its own, the app the real one.
+            sound_presets: SoundPresets::default(),
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
@@ -414,6 +420,7 @@ impl AppCore {
         if changed {
             self.refresh();
         }
+        changed |= self.tick_sound_presets(&writes);
         changed |= self.batteries.poll();
         changed |= self.headsets.tick();
         let system = self.batteries.others(&self.devices, &[], &[]);
@@ -432,6 +439,9 @@ impl AppCore {
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = self.sound_presets_due() {
+            repaint_after = repaint_after.min(due);
         }
         if let Some(due) = input_due {
             repaint_after = repaint_after.min(due.max(MIN_IDLE));

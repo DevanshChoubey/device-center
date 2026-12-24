@@ -101,6 +101,7 @@ pub fn show(
             | SubPage::GalaxyEar
             | SubPage::Microphone
             | SubPage::SonyTouch
+            | SubPage::SoundPresets
             | SubPage::Connection => false,
         };
         if !drawn && let Some(notice) = settings_notice(device) {
@@ -152,6 +153,9 @@ pub fn show(
             SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
             SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
             SubPage::SoundCorrection => crate::screens::soundfix::show(ui, core, device, svgs, pal),
+            SubPage::SoundPresets => {
+                crate::screens::sound_presets::show(ui, core, device, svgs, pal)
+            }
             SubPage::SonyTouch => crate::screens::sony_touch::show(ui, core, device, svgs, pal),
             SubPage::OppoTouch => crate::screens::oppo::touch::show(ui, core, device, svgs, pal),
         };
@@ -215,7 +219,8 @@ fn sound(ui: &mut Ui, page: &Page<'_>, svgs: &mut Svgs) -> Option<Intent> {
             None
         }
     };
-    intent.or(dsee)
+    let presets = crate::screens::sound_presets::sound_row(ui, device, svgs, pal);
+    intent.or(dsee).or(presets)
 }
 
 /// The Equalizer group: the preset, the five bands and Clear Bass.

@@ -104,6 +104,7 @@ pub mod settings_keys;
 pub mod shell;
 mod sidebar;
 pub mod sony_touch;
+pub mod sound_presets;
 pub mod soundfix;
 pub mod sub;
 pub mod tray;
@@ -166,6 +167,8 @@ pub enum Intent {
     SetMic(DeviceId, crate::view::microphone::Control, bool),
     /// Turn sound correction on or off: this computer does it.
     SetSoundFix(DeviceId, bool),
+    /// Something on the Sound presets page of a device.
+    SoundPreset(DeviceId, crate::core::PresetIntent),
     /// Choose a profile file to import (the desktop's file chooser).
     ImportProfile(DeviceId),
     /// "Change…": use another imported profile.

@@ -96,6 +96,7 @@ pub mod sennheiser;
 mod session;
 mod snapshot;
 pub mod sony;
+pub mod sound_preset;
 pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;

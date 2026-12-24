@@ -291,6 +291,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }
+        | Command::SoundPreset { .. }
         | Command::Watch { .. }
         | Command::Batteries { .. }
         | Command::Shortcut { .. } => true,

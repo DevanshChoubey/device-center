@@ -1735,6 +1735,10 @@ impl Rig {
         if core.codec_write_pending() {
             return true;
         }
+        // The Sound presets page's line turns while a change runs, also between its requests.
+        if core.sound_preset_running() {
+            return true;
+        }
         // The Sound correction page's "Waiting for PipeWire…" turns while a change waits.
         if core.soundfix_write_pending() {
             return true;

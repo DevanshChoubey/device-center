@@ -461,6 +461,7 @@ fn more(
                 | crate::route::SubPage::Controls
                 | crate::route::SubPage::Battery
                 | crate::route::SubPage::SonyTouch
+                | crate::route::SubPage::SoundPresets
                 | crate::route::SubPage::OppoTouch => (Icon::About, ABOUT_COLOR),
             };
             // The Microphone and Connection rows' lines are the sound system's, read now.
@@ -472,6 +473,7 @@ fn more(
                     &codec_sub
                 }
                 crate::route::SubPage::SoundCorrection
+                | crate::route::SubPage::SoundPresets
                 | crate::route::SubPage::GalaxyNoise
                 | crate::route::SubPage::GalaxySound
                 | crate::route::SubPage::GalaxyAmbient
