@@ -87,6 +87,14 @@ fn rig() -> Rig {
 }
 
 impl Rig {
+    /// From here on, all that is drawn is news. An answer wakes who waits for it a moment before it is drawn, so the
+    /// last one of [`rig`] can still be drawn then; the next question to the mouse comes after that.
+    fn settled(&self) {
+        self.mouse.got();
+        until("a look", || self.mouse.with(|m| m.got.contains(&PROFILE)));
+        self.drawn.lock().unwrap().clear();
+    }
+
     fn snapshot(&self) -> InputSnapshot {
         self.service.snapshots().remove(0)
     }
@@ -134,7 +142,7 @@ fn another_profile_chosen_on_the_mouse_shows_by_itself() {
     let r = rig();
     assert_eq!(r.value(InputField::Dpi), Some(dpi(800)));
     assert_eq!(r.back_does(), Some(KeyAction::Mouse(MouseButton::Back)));
-    r.drawn.lock().unwrap().clear();
+    r.settled();
     r.mouse.press_profile(2);
     until("the DPI of profile 2", || {
         r.value(InputField::Dpi) == Some(dpi(1600))
@@ -191,11 +199,8 @@ fn only_the_dpi_is_read_when_only_the_dpi_changed() {
 #[test]
 fn when_nothing_changes_two_small_questions_are_asked_and_nothing_is_drawn() {
     let r = rig();
-    until("a first look", || {
-        count(&r.mouse.with(|m| m.got.clone()), PROFILE) > 3
-    });
+    r.settled();
     r.mouse.got();
-    r.drawn.lock().unwrap().clear();
     std::thread::sleep(Duration::from_millis(500));
     let got = r.mouse.got();
     let (looks, all) = (count(&got, PROFILE), got.len());
@@ -256,6 +261,8 @@ fn a_change_goes_before_what_is_only_looked_at() {
 fn a_refused_change_has_everything_read_again() {
     let r = rig();
     r.service.follow(None);
+    // Without this a look that is under way can still find the new profile by itself, and then the change is right.
+    r.service.listed().wait().unwrap();
     // The wheel was only seen to be kept in profile 1, on the model as it is listed: `dc_protocol::input::razer::has`.
     r.mouse.press_profile(4);
     r.mouse.with(|m| m.says.insert((0x0296, 4, 0), vec![4, 1]));
