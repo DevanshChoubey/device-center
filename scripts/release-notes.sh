@@ -3,7 +3,7 @@
 # install on each platform (and what does not work yet), the code signing notes, and where the
 # source is (the AGPL-3.0 section 6 offer). The fourth argument is `windows-signed` when the
 # release workflow signed the Windows files through SignPath (docs/code-signing-policy.md);
-# without it the notes say nothing is signed.
+# without it the notes say nothing is signed. INTEL_MAC=no in the environment: this release has no files for Intel Macs.
 # Usage: scripts/release-notes.sh <version> <tag> <owner/repo> [windows-signed]
 set -euo pipefail
 
@@ -14,6 +14,11 @@ signing=${4:-}
 case "$signing" in
   "" | windows-signed) ;;
   *) echo "release-notes.sh: the fourth argument is windows-signed or nothing, not '$signing'" >&2; exit 2 ;;
+esac
+case "${INTEL_MAC:-yes}" in
+  yes) macs='`aarch64` is Apple silicon, `x86_64` is Intel' ;;
+  no) macs='Apple silicon, `aarch64`; this version has no build for Intel Macs' ;;
+  *) echo "release-notes.sh: INTEL_MAC is yes or no, not '$INTEL_MAC'" >&2; exit 2 ;;
 esac
 here=$(dirname "$0")
 
@@ -36,7 +41,7 @@ cat <<NOTES
 - Before you start, stop any other app that holds the headphones' control channel, for example
   \`systemctl --user stop sonyd\`.
 
-**macOS** (\`aarch64\` is Apple silicon, \`x86_64\` is Intel): open
+**macOS** (${macs}): open
 \`device-center-${version}-<target>.dmg\` and drag Device Center to Applications. The \`dcx\`
 command-line tool is next to it in the disk image; copy it somewhere on your \`PATH\`. The
 \`.tar.gz\` holds the same two programs.

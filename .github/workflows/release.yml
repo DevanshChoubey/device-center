@@ -88,20 +88,14 @@ jobs:
           # depends on it (packaging/linux/package.sh reads it from the binaries).
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
-            native: true
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04-arm
-            native: true
-          # macos-latest is Apple silicon; the x86_64 build is cross-compiled there and not run.
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            native: false
+          # Apple silicon. The same job then tries the build for Intel Macs (last steps): a release does not wait
+          # for a second Mac, and is made without the Intel files when they cannot be built.
           - target: aarch64-apple-darwin
             os: macos-latest
-            native: true
           - target: x86_64-pc-windows-msvc
             os: windows-latest
-            native: true
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
@@ -146,7 +140,6 @@ jobs:
             exit 1
           fi
       - name: Smoke test (needs no device)
-        if: matrix.native
         run: |
           exe=""
           [ "$RUNNER_OS" = Windows ] && exe=.exe
@@ -208,15 +201,6 @@ jobs:
             Write-Output "${bin}: signed by $($sig.SignerCertificate.Subject)"
             Copy-Item -Force $signed (Join-Path $env:BIN_DIR $bin)
           }
-      - name: Check the cross-compiled binaries' architecture
-        if: ${{ !matrix.native }}
-        run: |
-          # lipo -archs takes one file at a time.
-          for bin in device-center dcx; do
-            arch=$(lipo -archs "$BIN_DIR/$bin")
-            echo "$bin ($TARGET) is $arch" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "$arch" = x86_64 ]
-          done
       - name: Record the glibc floor
         if: runner.os == 'Linux'
         run: |
@@ -280,7 +264,7 @@ jobs:
           otool -s __TEXT __info_plist "$mnt/dcx" | head
           [ "$(otool -s __TEXT __info_plist "$mnt/dcx" | wc -l)" -gt 2 ]
           ls -l "$mnt"
-          if [ "$TARGET" = aarch64-apple-darwin ]; then "$mnt/dcx" --version; fi
+          "$mnt/dcx" --version
       - name: Install Inno Setup (Windows)
         if: runner.os == 'Windows'
         run: choco install innosetup --no-progress -y
@@ -366,6 +350,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Intel Macs: cross-compiled, never run here, and not needed for a release. package.sh checks the architecture.
+      - name: Build for Intel Macs (a release does not need it)
+        id: intel
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          TARGET: x86_64-apple-darwin
+          BIN_DIR: target/x86_64-apple-darwin/release
+        run: |
+          rustup target add "$TARGET"
+          cargo build --release --locked --no-default-features --features update --target "$TARGET" -p dc-app -p dc-cli
+          grep -aqF SHA256SUMS.minisig "$BIN_DIR/device-center"
+          scripts/package-release.sh "$VERSION" "$TARGET" "$BIN_DIR" dist-intel "$RUNNER_TEMP/stage-intel" 2>&1 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          packaging/macos/package.sh "$VERSION" "$TARGET" "$RUNNER_TEMP/stage-intel" dist-intel 2>&1 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          hdiutil verify dist-intel/*.dmg
+      - name: Say that there is no build for Intel Macs
+        if: runner.os == 'macOS' && steps.intel.outcome != 'success'
+        run: echo "::warning::the build for Intel Macs failed; the release is made without it"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS' && steps.intel.outcome == 'success'
+        with:
+          name: device-center-${{ needs.version.outputs.version }}-x86_64-apple-darwin
+          path: |
+            dist-intel/*.tar.gz
+            dist-intel/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
   # The source half of the AGPL-3.0 section 6 offer: this project's source plus every crate source.
   source:
     needs: version
@@ -409,9 +424,12 @@ jobs:
           path: dist
           pattern: device-center-*
           merge-multiple: true
-      # Four tarballs (Linux and macOS, two each), the Windows .zip, two .deb, two .dmg, the
-      # Windows setup .exe and the vendor tarball.
-      - run: scripts/write-checksums.sh dist 11
+      # Three tarballs (two Linux, one macOS), the Windows .zip, two .deb, the .dmg, the Windows setup .exe and the
+      # vendor tarball; and the tarball and .dmg for Intel Macs, when they were built.
+      - run: |
+          want=9
+          if compgen -G 'dist/*-x86_64-apple-darwin.*' > /dev/null; then want=11; fi
+          scripts/write-checksums.sh dist "$want"
       - run: cat dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -479,6 +497,7 @@ jobs:
           # this job does not run), so the notes say they are signed exactly then.
           SIGNING: ${{ secrets.SIGNPATH_API_TOKEN != '' && 'windows-signed' || '' }}
         run: |
+          if compgen -G 'dist/*-x86_64-apple-darwin.dmg' > /dev/null; then export INTEL_MAC=yes; else export INTEL_MAC=no; fi
           scripts/release-notes.sh "$VERSION" "$TAG" "$REPO" $SIGNING > notes.md
           # Exactly the files SHA256SUMS lists, plus SHA256SUMS itself and its signature.
           mapfile -t files < <(awk '{ print "dist/" $2 }' dist/SHA256SUMS)
