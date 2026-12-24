@@ -677,6 +677,10 @@ HID++ 2.0: name, kind, battery and settings. Code: `crates/dc-protocol/src/input
 
 Nothing was tried on a device by us. No report descriptor was read.
 
+**Seen on a real device** (a user's screenshot, Device Center 0.1.22, Linux, 2026-12-24): a G502 X LIGHTSPEED by its Lightspeed
+receiver. Its name, kind, resolution (2400) and report rate (500 a second) are read. Changes were not tried: its onboard profiles are on, so
+both are read only. The system's list had its battery as "G502 X LS", a keyboard.
+
 ### Receivers
 
 USB interface 2 (S `base_usb.py`), collection FF00:0001, output reports 0x10 (6 bytes) and 0x11 (19 bytes). If an
@@ -718,9 +722,33 @@ for `recvr_type_dj`, and `logi_dj_raw_event`; they reach `hidraw`, K `hid-core.c
 settings on Linux**.
 
 Where the system reads the battery we ask no battery, list only devices that said their name, and show one entry
-with the system's battery (`dc_api::input_devices::beside`, by name and kind; if that does not match, both are
-listed). Where we read it, our entry is never merged with a system entry of the same name: it can be the same
+with the system's battery (`dc_api::input_devices::beside`). Where we read it, our entry is never merged with a system entry of the same name: it can be the same
 model over Bluetooth. A device the kernel handles but reads no battery from shows none.
+
+**Which entry is whose** (K, read 2026-12-24; `logi_dj_recv_add_djhid_device`, `hidpp_unifying_init`, `hidpp_initialize_battery`). Names do
+not tell: the kernel has the short name the receiver keeps, we have the one the device says. The place does:
+
+| In `sysfs` | What it says |
+|---|---|
+| `power_supply/hidpp_battery_N/device` | The HID device of the mouse or keyboard. N only counts up, in the order they were found |
+| The directory above that | The receiver's HID device, with `HID_PHYS=<path>` |
+| `HID_PHYS=<path>:<slot>` of the device | The slot, 1 to 7: the device index of HID++, which is what we ask |
+| `HID_ID` of the device | Its wireless product id, the same for two of one model |
+| `HID_UNIQ`, `serial_number` of the battery | The serial number from the receiver's pairing table |
+
+So the entry in the slot we asked is that device's battery. The serial number only makes the id by which the system's list has the entry (`UPower` or
+the kernel's own), as a keyed hash. If a device below the receiver has no such path, or two have one slot, no slot counts and name and kind
+decide. If another device is in the slot than before, the old name is dropped and the receiver is asked at once. On a cable the entries below the
+same USB device count, for every maker.
+
+Still listed twice, because nothing ties them together: a device whose receiver the kernel does not split, by another name than
+the system's (Bolt over Bluetooth at the same time, receivers of other makers); a mouse on a cable that we do not list (G502 X) while its receiver is in.
+
+**Kind.** At a Lightspeed receiver the kernel gives every device a keyboard with lights, for the macros of a mouse, but a pointer only to mice and to
+the keyboards B309 and B30C (K `logi_hidpp_recv_queue_notif`, `logi_hidpp_dev_conn_notif_equad`, `kbd_builtin_touchpad_ids`). So there one with
+a pointer is a mouse, also when `UPower` says keyboard (`dc_core::peripheral::is_mouse_with_keys`). At a Unifying receiver the device says what
+it has, and a mouse with keys looks like a keyboard with a touchpad: it stays a keyboard, as with any other device that has all keys, their
+lights and a pointer.
 
 ### Commands
 

@@ -1,5 +1,6 @@
 //! What the service keeps about one interface, and how it takes in what was heard from it.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dc_core::{
@@ -7,13 +8,14 @@ use dc_core::{
     Timestamp, WriteState,
 };
 use dc_protocol::input::{self, Family, Found, Plug, Presence};
-use dc_transport::input::HidError;
+use dc_transport::input::{HidError, InputBus, SystemDevice};
 
 use super::talk::Heard;
 use super::{
-    InputSetting, InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS, POLL_OFF,
-    RESCAN, SYSTEM_BATTERY,
+    Behind, InputSetting, InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS,
+    POLL_OFF, RESCAN, SYSTEM_BATTERY,
 };
+use crate::headsets::{SystemEntryIds, system_entry_ids};
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
 use crate::session::reading::update;
 
@@ -38,8 +40,10 @@ impl Known {
         kind: input::Kind,
         key: &[u8; 32],
     ) -> &mut InputSnapshot {
+        let system_entries = self.entries_of(slot);
         let interface = &self.interface;
-        self.snapshots.entry(slot).or_insert_with(|| {
+        let only_ours = interface.model.family == Family::Logitech && !self.system_battery;
+        let snapshot = self.snapshots.entry(slot).or_insert_with(|| {
             let mut identity = interface.identity.clone();
             identity.extend_from_slice(format!(" slot {slot}").as_bytes());
             InputSnapshot {
@@ -61,15 +65,76 @@ impl Known {
                         Vec::new()
                     },
                 },
+                slot,
+                system_entries: None,
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
-                only_ours: interface.model.family == input::Family::Logitech
-                    && !self.system_battery,
+                only_ours,
                 battery_from_system: self.system_battery,
                 settings: None,
                 keys: None,
             }
-        })
+        });
+        // A driver of the system can begin to see to it after it was first asked.
+        snapshot.only_ours = only_ours;
+        snapshot.battery_from_system = self.system_battery;
+        snapshot.system_entries = system_entries;
+        snapshot
+    }
+
+    /// The system's entries for the battery of the device in `slot`; `None` when the system does not say which
+    /// device is where.
+    fn entries_of(&self, slot: u8) -> Option<Vec<SystemEntryIds>> {
+        let here = self.behind.as_ref()?.iter();
+        let here = here.filter(|b| b.slot.is_none_or(|s| s == slot));
+        Some(here.flat_map(|b| b.entries.clone()).collect())
+    }
+
+    /// Looks which devices the system has here. That asks none of them anything. One that is new, or that is not
+    /// there any more, has them all asked again now: what was heard may be of the one before.
+    pub(super) fn see_behind(&mut self, bus: &dyn InputBus, key: &[u8; 32]) {
+        let now = bus.system_devices(&self.interface).map(|all| {
+            let ids = |device: SystemDevice| Behind {
+                slot: device.slot,
+                identity: plugged_id(key, &device.identity),
+                entries: device
+                    .batteries
+                    .iter()
+                    .map(|e| system_entry_ids(key, e))
+                    .collect(),
+            };
+            all.into_iter().map(ids).collect::<Vec<Behind>>()
+        });
+        if self.behind == now {
+            return;
+        }
+        let who = |all: &Option<Vec<Behind>>| -> BTreeMap<Option<u8>, DeviceId> {
+            let all = all.iter().flatten();
+            all.map(|b| (b.slot, b.identity)).collect()
+        };
+        let (before, after) = (who(&self.behind), who(&now));
+        if before != after {
+            self.next = None;
+        }
+        for (slot, old) in &before {
+            if let Some(slot) = slot
+                && after.get(&Some(*slot)).is_some_and(|new| new != old)
+            {
+                let other = self.snapshots.remove(slot);
+                self.withdrawn.extend(other.map(|s| s.peripheral.id));
+                self.read.remove(slot);
+                self.keys_read.remove(slot);
+                self.in_use.remove(slot);
+            }
+        }
+        self.behind = now;
+        let slots: Vec<u8> = self.snapshots.keys().copied().collect();
+        for slot in slots {
+            let entries = self.entries_of(slot);
+            if let Some(snapshot) = self.snapshots.get_mut(&slot) {
+                snapshot.system_entries = entries;
+            }
+        }
     }
 
     /// Whether it was only recognised by its descriptor, and has not shown yet that it is what that promised.

@@ -120,9 +120,11 @@ A device that is plugged in by its cable and whose receiver is plugged in too is
 
 A device is asked every 5 minutes, or every minute while it is asleep or gives no answer.
 
-The system's own list may have the same mouse or keyboard. It does not say which USB device an entry is, so an entry is
-taken for it only when both have the same name and kind (the system may also not know the kind), and there is exactly one of
-each. Then it is listed once: as `input-device`, or as `system` while this app has no current level, the system has one,
+The system's own list may have the same mouse or keyboard. On Linux the kernel says which device an entry belongs to where it runs a
+Logitech receiver itself (by the slot of the receiver), or has the battery of a device on its cable: that alone counts then, whatever the
+system calls the device. Where the kernel reads the battery of a receiver's devices, the entry is `input-device` with the system's level.
+Elsewhere an entry is taken for it only when both have the same name and kind (the system may also not know the kind), and there is
+exactly one of each. Then it is listed once: as `input-device`, or as `system` while this app has no current level, the system has one,
 and the device has not said that it is asleep. Otherwise both are listed.
 
 ### `--passive`
@@ -137,7 +139,8 @@ For a program that runs all the time beside the app, such as a widget. `dcx batt
   dongle is not opened: the headset has the level the system itself reports, or the error `app-not-running`, and its `link` is
   the dongle's.
 - A mouse or keyboard on USB (`source` `input-device`) is asked only while Device Center runs, as a headset dongle is. While it
-  does not, nothing is opened: it has the error `app-not-running`, unless the system lists it with a level (see below).
+  does not, nothing is opened: it has the error `app-not-running`, unless the system lists it with a level (see above). Of a Logitech
+  receiver that the kernel runs, only the system's entries are listed then.
 - With `--watch` it goes over by itself when the app starts and when it closes. The stream does not end, and a device keeps
   its `id`. On Linux it sleeps until the app's socket or a battery changes, and looks for dongles, mice and keyboards once a minute; on Windows and macOS it looks for the app every 30 seconds.
 
@@ -245,7 +248,7 @@ nothing is asked then. A check that fails prints nothing on stdout and exits 1.
 `status` prints what is known also when it fails with 1. `settings` is then left out.
 
 A device has the fields of an entry of [`dcx batteries`](#batteries), and those below. `parts` is empty for one without a
-battery: `dcx input` lists it, `dcx batteries` does not.
+battery: `dcx input` lists it, `dcx batteries` does not. A battery that the system reads is the system's level here too.
 
 | Field | Meaning |
 | --- | --- |

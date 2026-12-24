@@ -7,6 +7,8 @@ use std::fmt;
 
 use dc_protocol::input::{Frame, Model};
 
+use crate::hid::SystemEntry;
+
 pub use crate::hid::HidError;
 
 #[cfg(target_os = "linux")]
@@ -59,6 +61,29 @@ impl fmt::Debug for Interface {
     }
 }
 
+/// A device behind a listed interface, as the system has it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SystemDevice {
+    /// Its slot at the receiver, with the number the device has in the receiver's own reports; `None` for a device
+    /// on its cable, which is the interface's only one.
+    pub slot: Option<u8>,
+    /// Tells it from another one that is in this slot later. Personal data (rule D7): it goes into a keyed id and
+    /// nowhere else.
+    pub identity: Vec<u8>,
+    /// Its entries in the system's list of batteries; none while the system knows no battery of it.
+    pub batteries: Vec<SystemEntry>,
+}
+
+impl fmt::Debug for SystemDevice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Without the identity (rule D7).
+        f.debug_struct("SystemDevice")
+            .field("slot", &self.slot)
+            .field("batteries", &self.batteries)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Finds and opens the devices.
 pub trait InputBus: Send {
     /// The listed interfaces that are plugged in, in a stable order. Asks the devices nothing.
@@ -70,6 +95,12 @@ pub trait InputBus: Send {
     /// Whether a driver of the system reads the batteries behind `interface`. They are then not asked here.
     fn system_has_battery(&self, _interface: &Interface) -> bool {
         false
+    }
+
+    /// The devices behind `interface` that the system made one of its own for, each with its slot. `None` when the
+    /// system does not say for certain which is which. Asks the devices nothing.
+    fn system_devices(&self, _interface: &Interface) -> Option<Vec<SystemDevice>> {
+        None
     }
 
     /// Opens `interface`, after checking again that it is the listed one.

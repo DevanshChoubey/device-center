@@ -2,6 +2,7 @@
 //! devices, so none of this starts Bluetooth or asks the running app.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use clap::Subcommand;
 use dc_api::check::Report;
@@ -9,11 +10,13 @@ use dc_api::input_devices::{
     self, DepthChange, InputDevices, InputField, InputSetting, InputSettings, InputSnapshot,
     InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, field_word, timer_word, zone_word,
 };
+use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading};
 
 use crate::args::Cli;
 use crate::args_input::InputChange;
+use crate::batteries::{SYSTEM_LIMIT, TICK};
 use crate::input_keys::{self, Asked, KeysCommand};
 use crate::render_input::{allowed, line, setting_line};
 use crate::select::MIN_PREFIX;
@@ -79,8 +82,8 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
     devices.keep_backups_in(&app::data_dir()?);
     devices.listed().wait().map_err(|e| failed(&e))?;
     match command {
-        InputCommand::List => list(&devices, cli.json),
-        InputCommand::Status { device } => status(&devices, device, cli.json),
+        InputCommand::List => list(cli, &devices),
+        InputCommand::Status { device } => status(cli, &devices, device),
         InputCommand::Keys { device, command } => {
             input_keys::keys(&devices, device, command.as_ref(), cli.json)
         }
@@ -92,7 +95,7 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         InputCommand::Depth { device, key, depth } => {
             input_keys::change(&devices, device, key, Asked::Depth(*depth), cli.json)
         }
-        InputCommand::Set { device, change } => set(&devices, device, change.as_ref(), cli.json),
+        InputCommand::Set { device, change } => set(cli, &devices, device, change.as_ref()),
     }
 }
 
@@ -133,9 +136,38 @@ fn shown(devices: &InputDevices) -> Vec<InputSnapshot> {
     input_devices::once_each(&devices.snapshots())
 }
 
-fn list(devices: &InputDevices, json: bool) -> Result<u8, Failure> {
-    let all = shown(devices);
-    if json {
+/// `devices` with the batteries that the system reads: those come from the system's list, which is asked only when one
+/// of them needs it. Never beside replayed ones. Without the list the line says where the battery is.
+fn with_batteries(cli: &Cli, devices: Vec<InputSnapshot>) -> Vec<InputSnapshot> {
+    if !cli.replay.is_empty() || devices.iter().all(|s| !s.battery_from_system) {
+        return devices;
+    }
+    // The devices themselves were read with the same key, so it is there.
+    let key = app::data_dir().map(|dir| dc_api::load_or_create_id_key(&dir));
+    let Ok(Ok(key)) = key else { return devices };
+    let wake = Arc::new(app::Wake::default());
+    let woken = Arc::clone(&wake);
+    let system = SystemBatteries::start(key, Clock::system(), Arc::new(move || woken.notify()));
+    let start = Instant::now();
+    while system.view().status() == SystemStatus::NotReadYet && start.elapsed() < SYSTEM_LIMIT {
+        wake.wait(TICK);
+    }
+    let (_, others) = system.view().beside(&[]);
+    input_devices::with_system_batteries(&devices, &others)
+}
+
+/// `device` as it is now, with its battery also where the system reads it.
+fn whole(cli: &Cli, devices: &InputDevices, device: InputSnapshot) -> InputSnapshot {
+    let id = device.peripheral.id;
+    let all = with_batteries(cli, devices.snapshots());
+    all.into_iter()
+        .find(|s| s.peripheral.id == id)
+        .unwrap_or(device)
+}
+
+fn list(cli: &Cli, devices: &InputDevices) -> Result<u8, Failure> {
+    let all = input_devices::once_each(&with_batteries(cli, devices.snapshots()));
+    if cli.json {
         say(&input_devices::json_devices(&all))?;
     } else if all.is_empty() {
         say("No supported mouse or keyboard is plugged in.")?;
@@ -188,11 +220,11 @@ pub(crate) fn now(devices: &InputDevices, device: InputSnapshot) -> InputSnapsho
     devices.snapshots().into_iter().find(same).unwrap_or(device)
 }
 
-fn status(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> {
+fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure> {
     let device = find(devices, query)?;
     let read = devices.read_settings(device.peripheral.id).wait();
-    let device = now(devices, device);
-    if json {
+    let device = whole(cli, devices, device);
+    if cli.json {
         say(&input_devices::json_device(&device))?;
     } else {
         say(&line(&device))?;
@@ -224,11 +256,12 @@ fn settings(devices: &InputDevices, id: DeviceId) -> Result<InputSettings, Failu
 }
 
 fn set(
+    cli: &Cli,
     devices: &InputDevices,
     query: &str,
     change: Option<&InputChange>,
-    json: bool,
 ) -> Result<u8, Failure> {
+    let json = cli.json;
     let device = find(devices, query)?;
     let id = device.peripheral.id;
     let has = settings(devices, id)?;
@@ -242,7 +275,11 @@ fn set(
     let field = setting.field();
     match devices.set(id, setting).wait() {
         Ok(outcome) => {
-            let device = now(devices, device);
+            let device = if json {
+                whole(cli, devices, device)
+            } else {
+                now(devices, device)
+            };
             if json {
                 say(&input_devices::json_outcome(&device, outcome))?;
             }

@@ -1,15 +1,18 @@
 //! Which mice and keyboards are listed, beside the other devices of the system.
 
-use dc_core::{DeviceId, Reading};
+use std::collections::BTreeMap;
+
+use dc_core::{DeviceId, LinkState, Reading};
 
 use super::{InputSnapshot, InputState};
 use crate::peripherals::{Kind, Peripheral, Source};
 
 /// The mice and keyboards and the other devices (`others`), each device once.
 ///
-/// The system's list does not say which USB device an entry is, so an entry is taken for one of ours only
-/// by its kind and name, and only when there is exactly one of each. Otherwise both are listed: one device
-/// twice is better than another device left out.
+/// Where the system says which device is in which slot of a receiver, or on which cable, that alone tells which entry
+/// is one of ours ([`InputSnapshot::system_entries`]), whatever the system calls it. Elsewhere an entry is taken for
+/// one of ours only by its kind and name, and only when there is exactly one of each. When it is not certain, both
+/// are listed: one device twice is better than another device left out.
 ///
 /// One that is known both by its cable and by its receiver is listed once, by the one that reaches it.
 ///
@@ -23,16 +26,24 @@ use crate::peripherals::{Kind, Peripheral, Source};
 pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peripheral> {
     // One without a battery has no place in a list of batteries.
     let with_battery = |i: &&InputSnapshot| !i.peripheral.batteries.is_empty();
-    let inputs: Vec<InputSnapshot> = inputs.iter().filter(with_battery).cloned().collect();
-    let inputs = once_each(&inputs);
+    let all: Vec<InputSnapshot> = inputs.iter().filter(with_battery).cloned().collect();
+    let inputs = once_each(&all);
+    let claims = claims(&all, &others);
+    // One that is listed by its other way has no entry of its own.
+    let hidden = |id: &DeviceId| inputs.iter().all(|i| i.peripheral.id != *id);
+    others.retain(|o| {
+        !claims
+            .iter()
+            .any(|(ours, system)| *system == o.id && hidden(ours))
+    });
     let mut ours = Vec::new();
     for input in &inputs {
         if input.battery_from_system {
-            let twin = only_twin(&inputs, input, &others).map(|at| others.remove(at));
+            let twin = twin(&inputs, input, &others, &claims).map(|at| others.remove(at));
             ours.push(with_system_battery(input, twin));
             continue;
         }
-        match only_twin(&inputs, input, &others) {
+        match twin(&inputs, input, &others, &claims) {
             Some(at) if others.get(at).is_some_and(|o| system_knows_more(input, o)) => continue,
             Some(at) => {
                 others.remove(at);
@@ -44,6 +55,23 @@ pub fn beside(inputs: &[InputSnapshot], mut others: Vec<Peripheral>) -> Vec<Peri
     others.extend(ours);
     others.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
     others
+}
+
+/// The devices in `inputs`, each with its battery from the system's list (`others`) where the system reads it.
+#[must_use]
+pub fn with_system_batteries(
+    inputs: &[InputSnapshot],
+    others: &[Peripheral],
+) -> Vec<InputSnapshot> {
+    let joined = beside(inputs, others.to_vec());
+    let mut inputs = inputs.to_vec();
+    for input in inputs.iter_mut().filter(|i| i.battery_from_system) {
+        let id = input.peripheral.id;
+        if let Some(with) = joined.iter().find(|p| p.id == id) {
+            input.peripheral = with.clone();
+        }
+    }
+    inputs
 }
 
 /// Ours, with what the system says of its battery. One that is off or gone shows none.
@@ -121,12 +149,49 @@ fn other_way(input: &InputSnapshot, other: &InputSnapshot) -> bool {
             || (gone(input) && gone(other) && input.by_cable))
 }
 
+/// The entries of the system that are certainly one of `inputs`, by the id of ours: the system says that it is the
+/// battery of the device in that place, and of no other one's.
+fn claims(inputs: &[InputSnapshot], others: &[Peripheral]) -> BTreeMap<DeviceId, DeviceId> {
+    let plugged = |i: &InputSnapshot| i.state != InputState::Unplugged;
+    let found = |input: &InputSnapshot| {
+        let ids = input.system_entries.iter().flatten().flat_map(|e| &e.0);
+        let entries: Vec<&Peripheral> = ids
+            .filter_map(|id| {
+                let is = |o: &&Peripheral| o.source == Source::System && o.id == *id;
+                others.iter().find(is)
+            })
+            .collect();
+        let there = |p: &&&Peripheral| matches!(p.link, LinkState::Connected { .. });
+        let entry = entries.iter().find(there).or(entries.first())?;
+        // Where one was that was unplugged says nothing of where its battery is read now.
+        (plugged(input) || !entry.has_current_value()).then_some(entry.id)
+    };
+    let all: Vec<(&InputSnapshot, DeviceId)> =
+        inputs.iter().filter_map(|i| Some((i, found(i)?))).collect();
+    let rival = |input: &InputSnapshot, id: DeviceId| {
+        all.iter().any(|(other, theirs)| {
+            *theirs == id
+                && other.peripheral.id != input.peripheral.id
+                && (plugged(other) || !plugged(input))
+        })
+    };
+    all.iter()
+        .filter(|(input, id)| !rival(input, *id))
+        .map(|(input, id)| (input.peripheral.id, *id))
+        .collect()
+}
+
 /// Where in `others` the system's entry for `input` is, when that is certain enough ([`beside`]).
-fn only_twin(
+fn twin(
     inputs: &[InputSnapshot],
     input: &InputSnapshot,
     others: &[Peripheral],
+    claims: &BTreeMap<DeviceId, DeviceId>,
 ) -> Option<usize> {
+    if input.system_entries.is_some() {
+        let id = claims.get(&input.peripheral.id)?;
+        return others.iter().position(|o| o.id == *id);
+    }
     if input.only_ours {
         return None;
     }
@@ -144,7 +209,8 @@ fn only_twin(
     let mut twins = others
         .iter()
         .enumerate()
-        .filter(|(_, o)| o.source == Source::System && same_device(o, ours));
+        .filter(|(_, o)| o.source == Source::System && same_device(o, ours))
+        .filter(|(_, o)| claims.values().all(|id| *id != o.id));
     match (twins.next(), twins.next()) {
         (Some((at, _)), None) => Some(at),
         (Some(_) | None, _) => None,

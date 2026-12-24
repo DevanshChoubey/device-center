@@ -751,6 +751,9 @@ knows it reads the battery and the settings, and it changes a setting when you d
 - Tried by the owner on 2026-12-23 (test builds after 0.1.20, Ubuntu 26.10): the settings and lights of the same mouse by its
   receiver, and the lights of a MonsGeek M1 V5 TMR. No other model was. Changing what a key or button does
   was not tried yet.
+- Seen by a user on 2026-12-24 (0.1.22, Linux; a screenshot): the Logitech G502 X LIGHTSPEED by its Lightspeed receiver shows its name, its
+  kind, its DPI and its polling rate. No change was tried: the mouse's onboard profiles are on, and then both can only be read. It was
+  listed a second time for its battery, which is put right since; that was not tried on a real mouse yet.
 - Tried by the owner on 2026-12-24 (a test build, Ubuntu 26.10): choosing a profile of the same mouse, and the page follows a change of the
   DPI and of the profile.
 

@@ -5,6 +5,16 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Fixed
+
+- Linux: a Logitech mouse or keyboard on its Lightspeed receiver is listed once, with its battery, also when the system has another name for
+  it. A G502 X LIGHTSPEED was there twice: once with its settings, and once as "G502 X LS", a keyboard, with its battery. Of two devices on
+  one receiver, also two of one model, each has its own battery. Not checked on a real device yet.
+- Linux: a mouse with macro keys on such a receiver is shown as a mouse, also where the system takes it for a keyboard.
+- `dcx input` shows the battery of these devices too.
+
+## Unreleased
+
 ### Changed
 
 - On macOS, "Install and restart" now puts the new version in the place of the old one and starts it. If that is not possible, the disk
