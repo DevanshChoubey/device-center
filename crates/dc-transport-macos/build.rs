@@ -16,7 +16,7 @@ fn main() {
 <key>CFBundleIdentifier</key><string>me.devanshchoubey.device-center.probe</string>\n\
 <key>CFBundleName</key><string>runloop_probe</string>\n\
 <key>CFBundleVersion</key><string>{version}</string>\n\
-<key>NSBluetoothAlwaysUsageDescription</key><string>device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices or use the network.</string>\n\
+<key>NSBluetoothAlwaysUsageDescription</key><string>device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices, and nothing about them goes over the network.</string>\n\
 </dict>\n</plist>\n"
     );
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("Info.plist");

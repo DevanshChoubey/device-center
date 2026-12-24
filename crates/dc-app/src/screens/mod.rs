@@ -17,7 +17,8 @@
 //! animates from another page's state.
 //!
 //! `ui` is the page's column: at most 700 points wide (`.content-inner`), centred, with the
-//! content padding already applied and `item_spacing` zero (the widget kit's block flow). `core`
+//! content padding already applied and `item_spacing` zero (the widget kit's block flow). In a wide
+//! window a page has more columns: it draws its groups in the parts that the module `columns` gives it. `core`
 //! is read only: a screen reads `core.devices()` and draws only what the latest snapshot says. To
 //! change the page it returns an [`Intent`]; the shell applies it after drawing, as it does its
 //! own clicks.
@@ -83,14 +84,18 @@ pub mod add;
 pub mod add_dialogs;
 mod bar;
 pub mod batteries;
+pub mod check;
 mod chrome;
+mod columns;
 pub mod confirm;
 pub mod connection;
 pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
 pub mod headset;
+mod hero;
 pub mod home;
+pub mod input;
 pub mod kit;
 pub mod microphone;
 pub mod oppo;
@@ -123,6 +128,15 @@ pub enum Intent {
     Write(DeviceId, Setting),
     /// Change a setting of a headset with a USB dongle. The headset confirms it through its reading.
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
+    /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
+    WriteInput(DeviceId, dc_api::input_devices::InputSetting),
+    /// Change what a key or button of a mouse or keyboard does, or how deep it must go; the original is one of
+    /// the changes. For all of them this only opens the dialog that asks first.
+    ChangeKeys(DeviceId, dc_api::input_devices::KeyRequest),
+    /// Say which copy of what the keys did is the original.
+    ChooseKeyCopy(DeviceId, dc_api::input_devices::KeyCopyChoice),
+    /// Confirm the dialog "Put every original back?": one request, for the device it names.
+    PutKeysBack,
     /// Open the Forget dialog for a device (the page's "Forget This Device…" row). The shell
     /// opens it only if the device's snapshot backs a forget, and makes the
     /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.
@@ -141,6 +155,10 @@ pub enum Intent {
     SetTray(bool),
     /// The low-battery alerts switch on Settings: applies at once.
     SetAlerts(bool),
+    /// The "Check for updates automatically" switch.
+    SetUpdates(bool),
+    /// A button of the update rows or of Home's update line.
+    Update(dc_api::update::Command),
     /// The open-at-login switch (or its "Try again"): the system confirms by its read-back.
     SetLogin(bool),
     /// Ear Detection's switches: apply at once (the app's own, for every earbud).
@@ -171,6 +189,8 @@ pub enum Intent {
     /// Ask the OS to disconnect the device (the Disconnect row, or Try again after a disconnect
     /// that failed). It stays paired, so nothing is asked first (NOTES.md, New features).
     Disconnect(DeviceId),
+    /// "Check my device": a step of it.
+    Check(check::CheckIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).
     Keys(KeysIntent),
 }

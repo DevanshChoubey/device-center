@@ -6,7 +6,7 @@
 //! there, or that nobody can read now, says from when it is and is never drawn as low.
 
 use dc_api::DeviceSnapshot;
-use dc_api::input_devices::NO_ACCESS;
+use dc_api::input_devices::{NO_ACCESS, NO_ACCESS_SHORT};
 use dc_api::peripherals::{
     Charge, Kind, Level as Word, Peripheral, PeripheralBattery, Source, SystemStatus,
 };
@@ -16,6 +16,7 @@ use super::device::{
     BatteryView, Level, LinkView, Scope, batteries, display_name, drawn_since, link_view_for,
 };
 use super::home::{Standing, device_standing, recognised};
+use super::input::{self, Shown};
 use super::time::{Now, ago, day_time};
 use crate::paint::svg::Icon;
 
@@ -67,7 +68,9 @@ enum Place {
 /// One device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatteryRow {
-    /// The device's page, which the row opens: the app's own devices, and a headset with a USB dongle.
+    /// Its entry in the list it is from.
+    id: DeviceId,
+    /// The device's page, which the row opens: the app's own devices, a headset with a USB dongle, a mouse or keyboard on USB.
     pub page: Option<DeviceId>,
     /// Its name, or its kind when it gives none.
     pub name: String,
@@ -135,8 +138,8 @@ pub const LOOKING: &str = "Looking for other devices…";
 pub const NO_DEVICES: &str = "No wireless devices";
 /// The button of the empty page.
 pub const ADD: &str = "Add headphones or earbuds";
-
-const OTHERS: &str = "Other devices";
+/// The title of the group of all that is no headphones or earbuds.
+pub const OTHERS: &str = "Other devices";
 const UNKNOWN: &str = "—";
 
 /// The page for the app's own `devices` and the `others`. `listed` is false while the app's own
@@ -152,10 +155,11 @@ pub fn batteries_page(
         .into_iter()
         .map(|(_, d)| own_row(d, now))
         .collect();
+    let usb = others.iter().any(|p| p.source == Source::InputDevice);
     let others: Vec<BatteryRow> = others.iter().map(|p| other_row(p, now)).collect();
     let all = || own.iter().chain(&others);
     let looking = status == SystemStatus::NotReadYet;
-    let note = service_note(status);
+    let note = service_note(status, usb);
 
     let of = |rows: Vec<&BatteryRow>, place: Place| -> Vec<BatteryRow> {
         let placed = rows.into_iter().filter(|r| r.place == place);
@@ -206,8 +210,34 @@ pub fn batteries_page(
     }
 }
 
+impl BatteriesPage {
+    /// The same page with what the app knows of the mice and keyboards: the page each row opens (`page_of`), and
+    /// why one on its cable has no level (design/mock/inputs.js `battery`).
+    #[must_use]
+    pub fn with_inputs(
+        mut self,
+        inputs: &[Shown],
+        page_of: impl Fn(DeviceId) -> Option<DeviceId>,
+    ) -> Self {
+        for row in self.groups.iter_mut().flat_map(|g| &mut g.rows) {
+            row.page = row.page.or_else(|| page_of(row.id));
+            let shown = inputs.iter().find(|s| s.peripheral.id == row.id);
+            if row.is_up()
+                && let Some(s) = shown
+                && s.by_cable
+                && matches!(input::battery(s), input::Battery::Line(_))
+            {
+                let kind = input::kind_word(s);
+                row.sub = format!("{kind} \u{b7} USB \u{b7} battery can't be read by cable");
+            }
+        }
+        self
+    }
+}
+
 /// design/mock/batteries.js `SERVICE`.
-fn service_note(status: SystemStatus) -> Option<ServiceNote> {
+/// `usb`: whether mice or keyboards on USB are listed, which this app reads itself.
+fn service_note(status: SystemStatus, usb: bool) -> Option<ServiceNote> {
     let (warn, bold, rest) = match status {
         SystemStatus::NotReadYet | SystemStatus::Listed => return None,
         SystemStatus::WithoutService => (
@@ -225,9 +255,19 @@ fn service_note(status: SystemStatus) -> Option<ServiceNote> {
             "The batteries of other wireless devices are not current.",
             "The system's battery service (UPower) did not answer.",
         ),
+        SystemStatus::NotOnThisSystem if cfg!(windows) => (
+            false,
+            "Not every wireless device is listed.",
+            "The system's own list of batteries is not read on this system yet, only on Linux. Some \
+             mice, keyboards and gaming headsets on USB are read directly.",
+        ),
         SystemStatus::NotOnThisSystem => (
             false,
-            "Only headphones and earbuds are listed.",
+            if usb {
+                "Only headphones, earbuds and some mice and keyboards on USB are listed."
+            } else {
+                "Only headphones and earbuds are listed."
+            },
             "The batteries of other wireless devices are not available on this system yet, only on \
              Linux.",
         ),
@@ -260,6 +300,7 @@ fn own_row(device: &DeviceSnapshot, now: &Now) -> BatteryRow {
         bits.extend(missing(&charges));
     }
     BatteryRow {
+        id: device.id,
         page: Some(device.id),
         name: display_name(device),
         icon,
@@ -400,9 +441,12 @@ fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     }
     let (state, place) = other_standing(p, &charges, now);
     bits.extend(state);
+
     BatteryRow {
+        id: p.id,
         page: match p.source {
             Source::HeadsetDongle => Some(p.id),
+            // `BatteriesPage::with_inputs` knows which of them have one.
             Source::System | Source::InputDevice => None,
         },
         name: other_name(p),
@@ -486,7 +530,7 @@ fn other_charge(
 /// The system does not let this user open a mouse or keyboard: the line is short, and the tooltip
 /// says what to do about it.
 fn no_access(part: Part, several: bool) -> ChargeView {
-    let mut charge = unknown_charge(part_name(part).filter(|_| several), "could not be read");
+    let mut charge = unknown_charge(part_name(part).filter(|_| several), NO_ACCESS_SHORT);
     charge.name = format!("{}: {NO_ACCESS}", battery_of(charge.part));
     charge
 }

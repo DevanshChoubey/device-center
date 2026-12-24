@@ -42,6 +42,11 @@
 //!   asked for and the gestures say so; a handshake answer with no bitmap byte still reads it.
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
+//! - Earbuds that do not name their model are asked a few times more, and a late answer to any of
+//!   those questions counts. Meanwhile, if their Bluetooth name is a model's full name, they are read as that
+//!   model and nothing is changed, see [`identity`].
+//! - A link on which nothing at all came is ended, so that it is opened again: after 8 s on the models
+//!   known for it, else, while no model is known, when no question of the init was answered.
 //! - On the shared service of the Bluetooth chip (`OPPO_SHARED_UUID`), which other makers' devices have
 //!   too, the product id is asked for first, and nothing else goes out before the reply names a model of
 //!   the table: no handshake, no answer to a request of the device, and no change, whatever model an
@@ -62,7 +67,8 @@ use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, decode};
 use dc_protocol::oppo::models::{
-    AncLevel, NoiseMode, OppoModel, SessionRules, model_by_product_id, speaker_by_product_id,
+    AncLevel, NoiseMode, OppoModel, SessionRules, model_by_full_name, model_by_product_id,
+    speaker_by_product_id,
 };
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -71,16 +77,18 @@ use tracing::{Instrument as _, debug, info, info_span, warn};
 
 mod answers;
 mod find;
+mod identity;
 mod paced;
 mod probe;
 mod reads;
 mod values;
 mod write;
 
-use self::paced::{Outstanding, paced_by_name, quirky_by_name};
+use self::paced::{Batch, Outstanding, paced_by_name, quirky_by_name};
 use self::values::{
-    Target, apply, apply_one_switch, fail, identify, no_reply, noise_seen, read_error,
-    recognised_speaker, restart, stale, target_of_push, target_of_request, unrecognised,
+    Target, apply, apply_one_switch, fail, identify, keep_by_name, no_reply, noise_seen,
+    read_error, recognised_speaker, restart, stale, target_of_push, target_of_request,
+    unrecognised,
 };
 use self::write::PendingWrite;
 use super::reading::first_read_over;
@@ -139,8 +147,9 @@ enum Stop {
     LinkLost,
     /// The owner asked to close, or dropped every command sender.
     Closed,
-    /// No byte came from the earbuds in the 8 s after the link opened
-    /// ([`OppoModel::ends_silent_link`]).
+    /// No byte came from the earbuds: in the 8 s after the link opened
+    /// ([`OppoModel::ends_silent_link`]), or, on earbuds nothing names a model of, to any question of
+    /// the init.
     Silent,
 }
 
@@ -217,6 +226,24 @@ struct Session {
     deferred: VecDeque<Held>,
     /// A refresh was asked for while the session was busy; it runs once the held settings have.
     refresh_due: bool,
+    /// The model the device's Bluetooth name is the full name of, on the family's own service and
+    /// while no earlier link named one ([`model_by_full_name`]).
+    named: Option<&'static OppoModel>,
+    /// [`Self::named`], once the readings are read as that model's because the earbuds have not said
+    /// which they are ([`identity`]). It never lets a change out: those take [`Self::model`].
+    by_name: Option<&'static OppoModel>,
+    /// The earbuds answered a read while they were only known by name.
+    worked_by_name: bool,
+    /// A byte came on this link.
+    heard_any: bool,
+    /// The sequence numbers the product id was asked with on this link.
+    product_asks: Vec<u8>,
+    /// When the product id is asked for again while the session is idle, and how many of those asks
+    /// went out.
+    product_due: Option<Instant>,
+    product_idle_asks: usize,
+    /// The batch of the paced init, until something of it is answered.
+    batch: Option<Batch>,
     /// How the session talks to the earbuds (the Nord rows: [`paced`]), decided once when the
     /// link opens.
     rules: SessionRules,
@@ -252,6 +279,11 @@ impl Session {
         let expected = model.or_else(|| paced_by_name(state.borrow().name.as_deref()));
         let rules = expected.map_or(SessionRules::Lockstep, |m| m.session);
         let watchdog = Watchdog::new(Instant::now(), clock.now());
+        let named = if model.is_none() && !identify_first {
+            state.borrow().name.as_deref().and_then(model_by_full_name)
+        } else {
+            None
+        };
         // Before the product id reply only an earlier link or the name says which model it is.
         let likely = expected.or_else(|| quirky_by_name(state.borrow().name.as_deref()));
         Self {
@@ -278,6 +310,14 @@ impl Session {
             bass_range: None,
             deferred: VecDeque::new(),
             refresh_due: false,
+            named,
+            by_name: None,
+            worked_by_name: false,
+            heard_any: false,
+            product_asks: Vec::new(),
+            product_due: None,
+            product_idle_asks: 0,
+            batch: None,
             rules,
             expected,
             noise_pushed: None,
@@ -302,7 +342,7 @@ impl Session {
         self.finish(stop);
         info!(?stop, "session ended");
         SessionEnd {
-            initialised: self.initialised,
+            initialised: self.initialised || self.worked_by_name,
         }
     }
 
@@ -318,12 +358,21 @@ impl Session {
         self.caps = None;
         self.table = None;
         self.bass_range = None;
+        let named = self.named;
+        let mut kept = false;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.awaiting_first_read = true;
-            s.silence = Silence::Answering;
+            // The last link was ended because nothing came: until a byte does, they do not respond.
+            s.silence = if s.oppo.as_ref().is_some_and(|o| o.silent_link) {
+                Silence::Silent { last_frame: now }
+            } else {
+                Silence::Answering
+            };
+            kept = keep_by_name(s, named);
             restart(s, now);
         });
+        self.by_name = named.filter(|_| kept);
     }
 
     /// The upstream init: handshake, registration, product id, version, then the readings of the
@@ -354,9 +403,17 @@ impl Session {
                 self.ask(Request::ProductId, REPLY_WAIT).await?;
             }
         }
-        if self.model.is_none() && self.identity == Identity::Unknown {
+        if self.unnamed() {
             debug!("no product id reply");
+            if !self.heard_any {
+                // Five questions and not one byte: a link like this one delivers nothing.
+                return Err(Stop::Silent);
+            }
+            self.read_by_name();
+            self.read_all().await?;
             self.state.send_modify(|s| no_reply(s, Target::Everything));
+            self.ask_product_id_later();
+            return Ok(());
         }
         self.read_all().await
     }
@@ -411,6 +468,7 @@ impl Session {
             let silence = self.silence_due();
             let silent = self.silent_due();
             let battery = self.battery_due;
+            let product = self.product_due;
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
@@ -420,6 +478,7 @@ impl Session {
                 () = until(silence) => self.watchdog_due().await?,
                 () = until(silent) => return Err(Stop::Silent),
                 () = until(battery) => self.poll_battery().await?,
+                () = until(product) => self.ask_product_id_again().await?,
             }
         }
     }
@@ -535,6 +594,7 @@ impl Session {
         };
         if !bytes.is_empty() {
             self.silent_at = None;
+            self.first_byte();
         }
         for result in self.decoder.push(&bytes) {
             match result {
@@ -598,6 +658,9 @@ impl Session {
                 return Ok(false);
             }
         };
+        if request == Request::ProductId {
+            self.note_product_ask(seq);
+        }
         let target = target_of_request(&request);
         let sent_at = Instant::now();
         let due = sent_at.checked_add(wait).unwrap_or(sent_at);
@@ -643,7 +706,7 @@ impl Session {
                 a.target
             }
             Some(_) | None => {
-                if self.paced_reply(frame) {
+                if self.paced_reply(frame) || self.late_product_id(frame) {
                     return;
                 }
                 // Late, repeated or unasked for: never counted (a late reply must not confirm
@@ -664,9 +727,10 @@ impl Session {
     /// must carry the request's number (derived-private: PN-OPPO-144, PN-OPPO-150; a public client
     /// pairs by command: realme-buds-control, MIT, e0952011a13e, buds/device.py:190).
     fn replies_with_own_seq(&self, frame: &Frame) -> bool {
-        match self.model {
-            Some(model) => model.replies_with_own_seq(),
-            None => matches!(
+        match self.model.or(self.by_name) {
+            Some(model) if model.replies_with_own_seq() => true,
+            Some(_) if self.model.is_some() => false,
+            Some(_) | None => matches!(
                 decode(frame),
                 Ok(Message::ProductId { id })
                     if model_by_product_id(id).is_some_and(OppoModel::replies_with_own_seq)
@@ -678,7 +742,7 @@ impl Session {
     fn reply(&mut self, frame: &Frame, target: Option<Target>) {
         self.remember(frame);
         let now = self.clock.now();
-        let model = self.model;
+        let model = self.model.or(self.by_name);
         if frame.command == Request::Handshake.reply_command() {
             self.caps = Capabilities::from_reply(&frame.payload);
             self.show_link_switches();
@@ -690,6 +754,7 @@ impl Session {
                 self.refused = status.filter(|s| *s != 0);
             }
             Ok(message) => {
+                self.worked_by_name |= self.by_name.is_some();
                 if let Message::Gestures(entries) = &message {
                     // A reply with no entry is no table: nothing is written from it.
                     self.table = (!entries.is_empty()).then(|| entries.clone());
@@ -733,6 +798,7 @@ impl Session {
         };
         let read = self
             .model
+            .or(self.by_name)
             .filter(|m| m.read_hides_auto())?
             .mode_of_event(event)?;
         let NoiseMode::NoiseCancelling { level: Some(_) } = read else {
@@ -759,7 +825,7 @@ impl Session {
     /// A push: the earbuds report a value on their own.
     fn push(&mut self, frame: &Frame) {
         let now = self.clock.now();
-        let model = self.model;
+        let model = self.model.or(self.by_name);
         match decode(frame) {
             Ok(message) => {
                 self.note_bass_range(&message);
@@ -797,6 +863,8 @@ impl Session {
     /// every id outside the table nothing more is asked of it).
     fn product_id(&mut self, id: u32) {
         self.initialised = true;
+        self.by_name = None;
+        self.product_due = None;
         if let Some(model) = model_by_product_id(id) {
             self.identity = Identity::Known;
             self.model = Some(model);
@@ -816,10 +884,13 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         if matches!(stop, Stop::Silent) {
-            warn!(
-                "no byte from the earbuds in the 8 s after the link opened: the link is silent; ending it"
-            );
-            self.state.send_modify(|s| no_reply(s, Target::Everything));
+            warn!("no byte from the earbuds since the link opened: the link is silent; ending it");
+            self.state.send_modify(|s| {
+                no_reply(s, Target::Everything);
+                if let Some(o) = s.oppo.as_mut() {
+                    o.silent_link = true;
+                }
+            });
         }
         let link = match stop {
             Stop::LinkLost | Stop::Silent => LinkState::Lost { at: now },

@@ -69,3 +69,12 @@ Name: "{autodesktop}\Device Center"; Filename: "{app}\device-center.exe"; IconFi
 
 [Run]
 Filename: "{app}\device-center.exe"; Description: "Start Device Center"; Flags: nowait postinstall skipifsilent
+; The app's own update ran this setup silently: start it again, as the user and not as the administrator.
+Filename: "{app}\device-center.exe"; Flags: nowait runasoriginaluser; Check: RestartAsked
+
+[Code]
+// /RESTARTAPP=1 is what "Install and restart" passes (crates/dc-update/src/install.rs).
+function RestartAsked: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RESTARTAPP|0}') = '1');
+end;

@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::{Family, razer, rongyuan};
+use super::{Family, corsair, logitech, razer, rongyuan, steelseries, via};
 
 /// One independent source of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,13 +16,29 @@ pub struct Proof {
     pub real: bool,
 }
 
-/// A command we send. None changes a setting.
+/// What a command does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// It asks, and changes nothing.
+    Ask,
+    /// It changes a setting. The command given reads that setting back: without one, a change could not be
+    /// confirmed (rule H5).
+    Change {
+        /// Its number, as in [`Sent::command`].
+        read_back: u16,
+    },
+}
+
+/// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
-    /// Its number in the family's own numbering: Razer, class and id; `RongYuan`, the command byte.
+    /// Its number in the family's own numbering: Razer, class and id; `RongYuan`, the command byte;
+    /// VIA, the command byte and its first argument.
     pub command: u16,
-    /// What it asks.
+    /// What it asks or changes.
     pub name: &'static str,
+    /// Which of the two.
+    pub purpose: Purpose,
     /// Two independent sources, at least one of them from a real device.
     pub proofs: [Proof; 2],
 }
@@ -43,27 +59,45 @@ pub struct NeverSent {
 #[error("this report is not one that may be sent to the device")]
 pub struct Refused;
 
-/// A feature report without number that may be sent.
+/// A report that may be sent ([`super::Channel`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frame(Vec<u8>);
+pub struct Frame {
+    bytes: Vec<u8>,
+    listed: &'static Sent,
+}
 
 impl Frame {
-    /// Checks `bytes`, the report without its number, against the lists of `family`.
+    /// Checks `bytes` against the lists of `family`.
     ///
     /// # Errors
     /// [`Refused`] when it is not exactly a listed one.
     pub fn new(family: Family, bytes: Vec<u8>) -> Result<Self, Refused> {
-        if allowed(family, &bytes) {
-            Ok(Self(bytes))
-        } else {
-            Err(Refused)
-        }
+        // A Logitech report to a feature says which one by an index; only [`Self::logitech`] can check it.
+        let by_index = family == Family::Logitech && bytes.get(2) != Some(&0);
+        let listed = listed(family, &bytes).filter(|_| !by_index);
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
-    /// The report, without its number.
+    /// Checks a Logitech report to `feature` (0 for the root) against what is sent to that feature.
+    ///
+    /// # Errors
+    /// [`Refused`] when it is not one of its listed commands.
+    pub fn logitech(feature: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = logitech::command_of_feature(feature, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Logitech, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// The command it is, with what it is for.
+    #[must_use]
+    pub fn command(&self) -> &'static Sent {
+        self.listed
+    }
+
+    /// The report.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
-        &self.0
+        &self.bytes
     }
 }
 
@@ -73,6 +107,11 @@ pub fn sent(family: Family) -> &'static [Sent] {
     match family {
         Family::Razer => razer::SENT,
         Family::RongYuan => rongyuan::SENT,
+        Family::Logitech => logitech::SENT,
+        Family::SteelSeries => steelseries::SENT,
+        Family::Corsair => corsair::SENT,
+        Family::CorsairNxp => corsair::nxp::SENT,
+        Family::Via => via::SENT,
     }
 }
 
@@ -82,27 +121,54 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
     match family {
         Family::Razer => razer::NEVER_SENT,
         Family::RongYuan => rongyuan::NEVER_SENT,
+        Family::Logitech => logitech::NEVER_SENT,
+        Family::SteelSeries => steelseries::NEVER_SENT,
+        Family::Corsair => corsair::NEVER_SENT,
+        Family::CorsairNxp => corsair::nxp::NEVER_SENT,
+        Family::Via => via::NEVER_SENT,
     }
 }
 
 /// Whether `bytes` is exactly a report on the family's list.
 #[must_use]
 pub fn allowed(family: Family, bytes: &[u8]) -> bool {
+    listed(family, bytes).is_some()
+}
+
+/// The entry of a command on the family's list, unless it must never be sent.
+fn on_list(family: Family, command: u16) -> Option<&'static Sent> {
+    let never = never_sent(family).iter().any(|n| n.command == command);
+    let mut sent = sent(family).iter();
+    sent.find(|s| s.command == command && !never)
+}
+
+/// The entry that `bytes` is exactly a report of.
+fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
     let command = match family {
         Family::Razer => razer::command_of(bytes),
         Family::RongYuan => rongyuan::command_of(bytes),
+        Family::Logitech => logitech::command_of(bytes),
+        Family::SteelSeries => steelseries::command_of(bytes),
+        Family::Corsair => corsair::command_of(bytes),
+        Family::CorsairNxp => corsair::nxp::command_of(bytes),
+        Family::Via => via::command_of(bytes),
     };
-    command.is_some_and(|c| {
-        sent(family).iter().any(|s| s.command == c)
-            && !never_sent(family).iter().any(|n| n.command == c)
-    })
+    command.and_then(|c| on_list(family, c))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const FAMILIES: [Family; 2] = [Family::Razer, Family::RongYuan];
+    const FAMILIES: [Family; 7] = [
+        Family::Razer,
+        Family::RongYuan,
+        Family::Logitech,
+        Family::SteelSeries,
+        Family::Corsair,
+        Family::CorsairNxp,
+        Family::Via,
+    ];
 
     #[test]
     fn every_command_has_two_sources_and_one_of_a_real_device() {
@@ -112,9 +178,22 @@ mod tests {
                 assert!(s.proofs.iter().any(|p| p.real), "{}", s.name);
                 assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
                 for p in s.proofs {
-                    assert!(p.url.starts_with("https://github.com/"), "{}", p.url);
+                    let known = ["https://github.com/", "https://gitlab.com/"];
+                    assert!(known.iter().any(|k| p.url.starts_with(k)), "{}", p.url);
                 }
                 assert!(never_sent(family).iter().all(|n| n.command != s.command));
+            }
+        }
+    }
+
+    #[test]
+    fn every_change_can_be_read_back() {
+        for family in FAMILIES {
+            for s in sent(family) {
+                if let Purpose::Change { read_back } = s.purpose {
+                    let asks = |o: &Sent| o.command == read_back && o.purpose == Purpose::Ask;
+                    assert!(sent(family).iter().any(asks), "{}", s.name);
+                }
             }
         }
     }

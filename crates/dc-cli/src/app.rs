@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use dc_api::check::Report;
 use dc_api::control::Client;
 use dc_api::frames::{FrameRecord, FrameSink, RecordedFrom, recording_line};
 use dc_api::passive::{Passive, Starter};
@@ -70,6 +71,13 @@ impl Devices {
         match self {
             Self::Own(manager) => manager.connect(id),
             Self::Running(client) => client.connect(id),
+        }
+    }
+
+    pub(crate) fn check(&self, id: &DeviceId) -> Ticket<Report> {
+        match self {
+            Self::Own(manager) => manager.check(id),
+            Self::Running(client) => client.check(id),
         }
     }
 
@@ -265,7 +273,8 @@ pub(crate) fn passive(cli: &Cli, wake: &Arc<Wake>) -> Result<Passive, Failure> {
 }
 
 fn listing_failure(e: &ApiError) -> Failure {
-    Failure::new(1, format!("Cannot list paired Bluetooth devices: {e}"))
+    let message = format!("Cannot list paired Bluetooth devices: {e}");
+    Failure::of_bluetooth(message, e)
 }
 
 /// Whether the command is one a running app can answer. Replayed devices are never the app's, and
@@ -281,15 +290,18 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
+        | Command::Check { .. }
         | Command::Watch { .. }
         | Command::Batteries { .. }
         | Command::Shortcut { .. } => true,
-        // The app does not run the headsets with a dongle.
+        // The app does not run the headsets with a dongle, and does not answer for the mice and keyboards.
         Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Headset { .. }
+        | Command::Input { .. }
         | Command::Soundfix { .. }
         | Command::Record { .. }
+        | Command::Update { .. }
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,
     };
@@ -331,7 +343,7 @@ fn frame_sink(
 }
 
 fn start_failure(e: &dc_api::ApiError) -> Failure {
-    Failure::new(1, format!("device-center could not start: {e}"))
+    Failure::of_bluetooth(format!("device-center could not start: {e}"), e)
 }
 
 #[cfg(feature = "replay")]

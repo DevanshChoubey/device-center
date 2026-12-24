@@ -25,6 +25,7 @@ pub mod charge;
 pub mod chips;
 pub mod dialog;
 pub mod empty_state;
+pub mod entry;
 pub mod focus;
 pub mod fresh;
 pub mod group;

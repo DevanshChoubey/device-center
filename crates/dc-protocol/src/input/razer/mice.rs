@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::input::Plug::{Cable, Receiver};
-use crate::input::{Family, Kind, Model, Plug};
+use crate::input::{Channel, Family, Kind, Model, Plug};
 
 use super::{REPORT, VENDOR};
 
@@ -26,7 +26,7 @@ const fn mouse(
         family: Family::Razer,
         interface: 0,
         usage: (0x0001, 0x0002),
-        feature_len: REPORT,
+        channel: Channel::Feature(REPORT),
         variant: transaction,
         charging: true,
         wait: Duration::from_millis(wait_ms),
@@ -69,6 +69,7 @@ pub static MODELS: &[Model] = &[
     mouse(0x007C, "DeathAdder V2 Pro", Cable, 0x3F, 60),
     mouse(0x007D, "DeathAdder V2 Pro", Receiver, 0x3F, 60),
     mouse(0x0080, "Pro Click", Cable, 0x1F, 31),
+    no_charging(mouse(0x0083, "Basilisk X HyperSpeed", Receiver, 0xFF, 31)),
     mouse(0x0086, "Basilisk Ultimate", Cable, 0x1F, 31),
     mouse(0x0088, "Basilisk Ultimate", Receiver, 0x1F, 31),
     mouse(0x008F, "Naga Pro", Cable, 0x1F, 1),

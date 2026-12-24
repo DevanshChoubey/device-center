@@ -3,7 +3,8 @@
 //! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
 //! `dcx pair`, which confirms on a terminal and never pairs without one), feed the desktop widgets
 //! (`dcx waybar`, `dcx widget`), and do what the app's
-//! global shortcuts do (`dcx shortcut`).
+//! global shortcuts do (`dcx shortcut`), and read and change the settings of mice and keyboards on USB
+//! (`dcx input`).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
 //! command or the device it names is wrong (no match, or more than one; `dcx pair` also uses it
@@ -20,6 +21,7 @@ mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
 mod args_huawei;
+mod args_input;
 mod args_jabra;
 mod args_jbl;
 mod args_nothing;
@@ -29,10 +31,13 @@ mod args_soundcore;
 mod args_vivo;
 mod args_xiaomi;
 mod batteries;
+mod check;
 mod connect;
 mod find;
 mod follow;
 mod headset;
+mod input;
+mod input_keys;
 mod oppo;
 mod pair;
 mod render;
@@ -43,6 +48,7 @@ mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
 mod render_huawei;
+mod render_input;
 mod render_jabra;
 mod render_jbl;
 mod render_nothing;
@@ -55,6 +61,7 @@ mod render_xiaomi;
 mod select;
 mod shortcut;
 mod soundfix;
+mod update;
 mod widget;
 
 use std::fmt::Write as _;
@@ -75,7 +82,7 @@ use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{Layer as _, fmt};
 
-use crate::args::{Change, Cli, Command, LogLevel};
+use crate::args::{Change, Cli, Command, LogLevel, UpdateCommand};
 
 /// How long `status` and `set` wait for a device's readings to settle. Init can take 35 s when
 /// the device does not answer (two requests asked three times, 5 s each, then 5 s for the rest).
@@ -93,6 +100,8 @@ const USAGE: u8 = 2;
 struct Failure {
     code: u8,
     message: String,
+    /// The system's Bluetooth could not be asked, for this reason (`dcx check` reports it).
+    bluetooth: Option<ApiError>,
 }
 
 impl Failure {
@@ -100,6 +109,14 @@ impl Failure {
         Self {
             code,
             message: message.into(),
+            bluetooth: None,
+        }
+    }
+
+    fn of_bluetooth(message: String, why: &ApiError) -> Self {
+        Self {
+            bluetooth: Some(why.clone()),
+            ..Self::new(1, message)
         }
     }
 }
@@ -163,29 +180,28 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         return widget::widget(after);
     }
     let record = matches!(cli.command, Command::Record { .. });
-    // Refuse before anything starts: no scan, no Bluetooth, nothing paired (rule A4).
-    if matches!(cli.command, Command::Pair { .. })
-        && !pair::Terminal::is_tty(&pair::StdTerminal::default())
-    {
-        return Err(Failure::new(USAGE, pair::NEEDS_TERMINAL));
-    }
-    // The same for find my earbuds: nothing is sent without a person to confirm (rule A4).
+    needs_a_terminal(&cli.command)?;
     let find_start = find::start_of(&cli.command);
     let galaxy_start = find::galaxy::start_of(&cli.command);
-    if galaxy_start.is_some() && !pair::Terminal::is_tty(&pair::StdTerminal::default()) {
-        return Err(Failure::new(USAGE, find::galaxy::NEEDS_TERMINAL));
-    }
-    if find_start.is_some() && !pair::Terminal::is_tty(&pair::StdTerminal::default()) {
-        return Err(Failure::new(USAGE, find::NEEDS_TERMINAL));
-    }
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
-            "Only `dcx list`, `dcx status`, `dcx watch` and `dcx batteries` can print JSON.",
+            "Only `dcx list`, `dcx status`, `dcx watch`, `dcx batteries`, `dcx input` and `dcx \
+             update check` can print JSON.",
         ));
+    }
+    // The network only: no device manager, no Bluetooth.
+    if let Command::Update {
+        command: UpdateCommand::Check,
+    } = &cli.command
+    {
+        return update::check(cli.json, replayed(cli));
     }
     if let Command::Headset { command } = &cli.command {
         return headset::run(cli, command);
+    }
+    if let Command::Input { command } = &cli.command {
+        return input::run(cli, command);
     }
     if let Command::Batteries { watch, passive } = &cli.command {
         return batteries(cli, *watch, *passive);
@@ -194,7 +210,21 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if let Command::Soundfix { command } = &cli.command {
         return soundfix::run(command, replayed(cli));
     }
-    let app = App::start(cli, record)?;
+    // A mouse or keyboard on USB needs no Bluetooth either, and is checked while that is out of order.
+    if let Command::Check { device } = &cli.command
+        && let Some(report) = input::check(cli, device)
+    {
+        return check::print(&report?);
+    }
+    let app = match App::start(cli, record) {
+        Err(Failure {
+            bluetooth: Some(why),
+            ..
+        }) if matches!(cli.command, Command::Check { .. }) => {
+            return check::print(&dc_api::check::without_bluetooth(&why.to_string()));
+        }
+        app => app?,
+    };
     let result = match &cli.command {
         Command::List => list(&app, cli.json),
         Command::Status { device } => status(&app, device, cli.json),
@@ -203,12 +233,16 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Set { device, change } => set(&app, device, change),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
+        Command::Check { device } => check::check(&app, device),
         Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         Command::Shortcut { action } => shortcut(&app, cli, action.action()),
-        // Done above, since both work without Bluetooth.
-        Command::Batteries { .. } | Command::Headset { .. } => Ok(0),
+        // Done above, since they work without Bluetooth.
+        Command::Batteries { .. }
+        | Command::Headset { .. }
+        | Command::Input { .. }
+        | Command::Update { .. } => Ok(0),
         Command::Waybar { plain } => return widget::waybar(*plain),
         Command::Widget { after } => return widget::widget(after),
         Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
@@ -219,15 +253,37 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     result
 }
 
+/// Refuses what a person must confirm when there is no terminal to ask on. Before anything starts: no scan, no
+/// Bluetooth, nothing paired or sent (rule A4).
+fn needs_a_terminal(command: &Command) -> Result<(), Failure> {
+    let why = if matches!(command, Command::Pair { .. }) {
+        pair::NEEDS_TERMINAL
+    } else if find::galaxy::start_of(command).is_some() {
+        find::galaxy::NEEDS_TERMINAL
+    } else if find::start_of(command).is_some() {
+        find::NEEDS_TERMINAL
+    } else {
+        return Ok(());
+    };
+    if pair::Terminal::is_tty(&pair::StdTerminal::default()) {
+        Ok(())
+    } else {
+        Err(Failure::new(USAGE, why))
+    }
+}
+
 fn has_json(command: &Command) -> bool {
     match command {
         Command::List
         | Command::Status { .. }
         | Command::Watch { .. }
-        | Command::Batteries { .. } => true,
+        | Command::Batteries { .. }
+        | Command::Input { .. }
+        | Command::Update { .. } => true,
         Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
+        | Command::Check { .. }
         | Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Shortcut { .. }
@@ -821,10 +877,13 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
     }
 }
 
-/// `text` with its first character in upper case (a feature name starts a sentence).
+/// `text` with its first character in upper case (a feature name starts a sentence), unless its first word is a name
+/// with its own spelling ("macOS", "dcx").
 fn capitalised(text: &str) -> String {
+    let word = text.split_whitespace().next().unwrap_or_default();
     let mut chars = text.chars();
     match chars.next() {
+        Some(_) if word == "dcx" || word.chars().skip(1).any(char::is_uppercase) => text.to_owned(),
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
@@ -837,6 +896,14 @@ mod tests {
 
     use super::*;
     use crate::args::{ModeArg, OnOff};
+
+    #[test]
+    fn a_name_with_its_own_spelling_keeps_it_at_the_start() {
+        assert_eq!(capitalised("macOS needs it"), "macOS needs it");
+        assert_eq!(capitalised("dcx does it"), "dcx does it");
+        assert_eq!(capitalised("the mouse sleeps"), "The mouse sleeps");
+        assert_eq!(capitalised(""), "");
+    }
 
     fn with_listening(freshness: Freshness) -> DeviceSnapshot {
         let mut s = DeviceSnapshot::not_connected(

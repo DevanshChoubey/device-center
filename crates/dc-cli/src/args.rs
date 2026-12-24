@@ -18,6 +18,7 @@ use crate::args_soundcore::SoundcoreChange;
 use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::headset::HeadsetCommand;
+use crate::input::InputCommand;
 use crate::oppo::OppoChange;
 use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -43,7 +44,7 @@ pub(crate) struct Cli {
     /// Addresses and names are never logged; raw frames only with `--trace-frames`.
     #[arg(long, global = true, value_enum, value_name = "LEVEL")]
     pub(crate) log: Option<LogLevel>,
-    /// Print JSON (`list`, `status`, `watch` and `batteries` only). The format is in docs/json.md.
+    /// Print JSON (`list`, `status`, `watch`, `batteries`, `input` and `update check` only). The format is in docs/json.md.
     #[arg(long, global = true)]
     pub(crate) json: bool,
     #[command(subcommand)]
@@ -91,13 +92,21 @@ pub(crate) enum Command {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
+    /// Check which step between this computer and a device fails, and print a report to send to
+    /// somebody who can help. It takes about 30 seconds at most, changes nothing on the device, and has no names,
+    /// addresses or serial numbers in it. While Device Center runs, it checks on its connection.
+    Check {
+        /// Id prefix (at least 4 hex characters) or exact name: see `dcx list`, and for a mouse or
+        /// keyboard on USB `dcx input list`.
+        device: String,
+    },
     /// Print a line on every change until Ctrl-C.
     Watch {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
-    /// The battery of every wireless device: headphones and earbuds, and on Linux also the mice,
-    /// keyboards, game controllers and headsets the system knows.
+    /// The battery of every wireless device: headphones and earbuds, some mice, keyboards and gaming
+    /// headsets on USB, and on Linux also every other device the system knows.
     Batteries {
         /// Print a line on every change until Ctrl-C.
         #[arg(long)]
@@ -129,10 +138,17 @@ pub(crate) enum Command {
         /// Which shortcut.
         action: ShortcutArg,
     },
-    /// Gaming headsets with a USB dongle (`SteelSeries`, Logitech, Corsair, `HyperX`), on Linux.
+    /// Gaming headsets with a USB dongle (`SteelSeries`, Logitech, Corsair, `HyperX`), on Linux and
+    /// Windows.
     Headset {
         #[command(subcommand)]
         command: HeadsetCommand,
+    },
+    /// The settings of mice and keyboards on USB, by their receiver or cable: DPI, polling rate, sleep,
+    /// lights and others, as far as the model has them.
+    Input {
+        #[command(subcommand)]
+        command: InputCommand,
     },
     /// Sound correction for the headphones from an AutoEq-style profile, done by this computer
     /// (Linux).
@@ -140,6 +156,11 @@ pub(crate) enum Command {
         /// What to do.
         #[command(subcommand)]
         command: SoundfixCommand,
+    },
+    /// Ask whether there is a newer version of Device Center. `dcx` never checks by itself.
+    Update {
+        #[command(subcommand)]
+        command: UpdateCommand,
     },
     /// Like watch, and write every frame in both directions to a fixture file.
     Record {
@@ -161,6 +182,14 @@ pub(crate) enum Command {
         #[arg(long, value_name = "REV")]
         after: String,
     },
+}
+
+/// What to do about new versions.
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub(crate) enum UpdateCommand {
+    /// Ask GitHub once for the newest release and say whether it is newer. Nothing about you or
+    /// your devices is sent.
+    Check,
 }
 
 /// One of the app's global shortcuts.

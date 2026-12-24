@@ -1,0 +1,316 @@
+//! The page of how deep each magnetic key must go (design/mock/inputs.js `deepPage`): one key at a time, as the
+//! service takes it. A keyboard whose depths are only read has no slider.
+
+use dc_api::input_devices::{DepthChange, KeyPosition, KeyRequest, PressDepth};
+use egui::{
+    Align, Color32, Layout, Rect, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, WidgetType,
+    pos2, vec2,
+};
+
+use super::keys::{Cell, back_icon};
+use super::{Page, notice, plain, skeleton};
+use crate::paint::svg::Svgs;
+use crate::screens::Intent;
+use crate::screens::columns;
+use crate::screens::headphones::footnote_of;
+use crate::screens::sony_touch::write_line;
+use crate::theme::color::{Mix, mix};
+use crate::theme::size::{ROW_PAD_X, SLIDER_ROW_PAD_X};
+use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
+use crate::theme::tokens::Palette;
+use crate::view::headset::Banner;
+use crate::view::input::{
+    ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, KeysPage, depth_mark,
+};
+use crate::widgets::group::{group, group_title, not_a_row};
+use crate::widgets::row::row_with;
+use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
+use crate::widgets::{faded, galley, radius};
+
+/// `.in-side`: the drawing of a pressed key, in the page and in its own units.
+const SIDE: egui::Vec2 = vec2(172.0, 137.6);
+const SIDE_UNITS: f32 = 150.0;
+/// Its top, and what one millimetre is, in those units.
+const ZERO: f32 = 26.0;
+const MILLIMETRE: f32 = 22.0;
+/// The deepest mark that fits in it, in hundredths of a millimetre.
+const FITS: u16 = 400;
+/// `.in-foot`: its height, and the depth from which it warns.
+const FOOT: f32 = 50.0;
+const SHALLOW: PressDepth = PressDepth(30);
+/// `.in-big`.
+const BIG: TextSpec = TextSpec {
+    size: 17.0,
+    weight: 600,
+    ..ROW_TITLE
+};
+const MARK: TextSpec = TextSpec {
+    size: 15.0,
+    weight: 600,
+    ..ROW_TITLE
+};
+
+impl Page<'_> {
+    pub(super) fn depth(
+        &self,
+        ui: &mut Ui,
+        page: &KeysPage<DepthView>,
+        svgs: &mut Svgs,
+    ) -> Option<Intent> {
+        let pal = self.pal;
+        let view = match page {
+            KeysPage::Nothing => return None,
+            KeysPage::Notice(note) => {
+                notice(ui, note, svgs, pal);
+                return None;
+            }
+            KeysPage::Loading { title, note } => {
+                skeleton(ui, title, note, svgs, pal);
+                return None;
+            }
+            KeysPage::Shown(view) => view,
+        };
+        let asked = self.older(ui, view.older.as_ref(), svgs);
+        let only_read = Banner {
+            warn: false,
+            title: "Key depth can be seen here and not changed yet.".to_owned(),
+            text: "Device Center does not know a safe way to set it on this keyboard.".to_owned(),
+        };
+        if view.only_read {
+            notice(&mut columns::top(ui), &only_read, svgs, pal);
+        }
+        let mut part = columns::next(ui);
+        group_title(&mut part, DEPTH_TITLE, pal);
+        group(&mut part, pal, |ui| {
+            let picked = self.depths(ui, view);
+            self.remember(ui, picked);
+            self.legend(ui, view.count.as_ref(), view.hint);
+        });
+        drop(part);
+        let mut write = None;
+        if let Some(chosen) = &view.chosen {
+            let ui = &mut *columns::next(ui);
+            group_title(ui, &chosen.name, pal);
+            group(ui, pal, |ui| {
+                write = self.chosen_depth(ui, chosen, svgs);
+                let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
+                write = again.or(write.take());
+                if chosen.slider.is_some() {
+                    rapid(ui, chosen, svgs, pal);
+                }
+            });
+        }
+        let ui = &mut *columns::stay(ui);
+        let back = self.back_all(ui, view.back_all.as_ref(), svgs);
+        footnote_of(ui, &view.footnote, pal);
+        write
+            .map(|requested| Intent::ChangeKeys(self.device, requested))
+            .or(back)
+            .or(asked)
+    }
+
+    fn depths(&self, ui: &mut Ui, view: &DepthView) -> Option<KeyPosition> {
+        let chosen = view.chosen.as_ref().map(|c| c.position);
+        let cells: Vec<Cell<'_>> = view
+            .keys
+            .iter()
+            .map(|k| Cell {
+                position: k.position,
+                label: format!(
+                    "{}, {} millimetres{}",
+                    k.name,
+                    k.depth,
+                    if k.changed { ", changed" } else { "" }
+                ),
+                cap: &k.cap,
+                below: Some(&k.depth),
+                changed: k.changed,
+                pending: k.pending,
+                on: chosen == Some(k.position),
+            })
+            .collect();
+        match &view.drawing {
+            Drawing::Board(board) => self.board(ui, board, &cells),
+            // Only a mouse has a list, and no mouse has depths.
+            Drawing::List(_) => None,
+        }
+    }
+
+    /// `.in-depth`: the key from the side, its depth, and the slider where it can be changed.
+    fn chosen_depth(
+        &self,
+        ui: &mut Ui,
+        chosen: &ChosenDepth,
+        svgs: &mut Svgs,
+    ) -> Option<KeyRequest> {
+        let pal = self.pal;
+        let top = ui.cursor().min;
+        let width = ui.available_width();
+        let right = width - 14.0 - SIDE.x;
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(
+            pos2(top.x + 14.0 + SIDE.x, top.y + 6.0),
+            vec2(right, SIDE.y),
+        )));
+        inner.set_width(right);
+        let big = galley(ui, &chosen.words, BIG, pal.text, f32::INFINITY);
+        let spec = plain("Counts as pressed after", chosen.sub.as_deref(), None);
+        if chosen.slider.is_none() {
+            // The two rows stand in the middle of the drawing's height.
+            inner.add_space(12.0);
+        }
+        row_with(&mut inner, svgs, &spec, pal, |ui| {
+            let (rect, response) = ui.allocate_exact_size(big.size(), Sense::hover());
+            let words = chosen.words.clone();
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, words.clone()));
+            ui.painter().galley(rect.min, big, pal.text);
+        });
+        let asked = if let Some(slider) = &chosen.slider {
+            self.slider(&mut inner, chosen, *slider, svgs)
+        } else {
+            let y = inner.cursor().top();
+            let x = inner.max_rect().x_range().shrink(ROW_PAD_X);
+            if chosen.rapid.is_some() {
+                ui.painter().hline(x, y, Stroke::new(1.0, pal.line));
+            }
+            rapid(&mut inner, chosen, svgs, pal);
+            None
+        };
+        let used = (inner.min_rect().bottom() - top.y).max(SIDE.y + 6.0);
+        ui.allocate_exact_size(vec2(width, used), Sense::hover());
+        not_a_row(ui);
+        self.side(ui, top + vec2(14.0, 6.0), chosen);
+        asked
+    }
+
+    /// The slider with its ends, and "Put the original back". It asks once, where it is let go.
+    fn slider(
+        &self,
+        ui: &mut Ui,
+        chosen: &ChosenDepth,
+        slider: DepthSlider,
+        svgs: &mut Svgs,
+    ) -> Option<KeyRequest> {
+        let pal = self.pal;
+        let places = (slider.at, slider.min, slider.max);
+        let words = format!("{}, {}", chosen.name, chosen.words);
+        let moved = slider_under_row(ui, |ui| {
+            range_in_words(ui, places, &words, slider.enabled, pal)
+        });
+        let mut asked = match moved {
+            RangeOutcome::Released(to) if to != slider.at => Some(KeyRequest::Depth(
+                chosen.position,
+                DepthChange::To(DepthSlider::depth(to)),
+            )),
+            RangeOutcome::Released(_) | RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,
+        };
+        let bottom = ui.cursor().top();
+        let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
+        for (place, what, first) in [
+            (slider.min, "Light touch", true),
+            (slider.max, "All the way", false),
+        ] {
+            let end = format!("{what}, {} mm", depth_mark(DepthSlider::depth(place)));
+            let text = galley(ui, &end, ROW_SUB, pal.text_2a, f32::INFINITY);
+            let x = if first {
+                left + SLIDER_ROW_PAD_X
+            } else {
+                right - SLIDER_ROW_PAD_X - text.size().x
+            };
+            ui.painter()
+                .galley(pos2(x, bottom - 4.0), text, pal.text_2a);
+        }
+        ui.add_space(18.0);
+        if self.put_back_line(ui, chosen, slider, svgs) {
+            asked = Some(KeyRequest::Depth(chosen.position, DepthChange::Original));
+        }
+        asked
+    }
+
+    /// `.in-foot`: whether "Put the original back" was clicked.
+    fn put_back_line(
+        &self,
+        ui: &mut Ui,
+        chosen: &ChosenDepth,
+        slider: DepthSlider,
+        svgs: &mut Svgs,
+    ) -> bool {
+        let pal = self.pal;
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOT), Sense::hover());
+        let row = area.shrink2(vec2(ROW_PAD_X, 0.0));
+        let mut inner = ui.new_child(
+            UiBuilder::new()
+                .max_rect(row)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        let icon = back_icon(ui, svgs, pal, slider.back);
+        let clicked = self.back_button(&mut inner, slider.back, &icon);
+        if chosen.press.is_some_and(|p| p <= SHALLOW) {
+            let note = "This shallow, a resting finger can press the key.";
+            let room = inner.available_width() - 8.0;
+            let text = galley(ui, note, ROW_SUB, pal.text_2a, room);
+            let at = pos2(row.left(), row.center().y - text.size().y / 2.0);
+            let place = Rect::from_min_size(at, text.size());
+            let response = ui.interact(place, self.id.with("shallow"), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, note));
+            ui.painter().galley(at, text, pal.text_2a);
+        }
+        clicked
+    }
+
+    fn side(&self, ui: &Ui, at: egui::Pos2, chosen: &ChosenDepth) {
+        let pal = self.pal;
+        let scale = SIDE.x / SIDE_UNITS;
+        let to = |x: f32, y: f32| at + vec2(x, y) * scale;
+        let y =
+            |PressDepth(depth): PressDepth| ZERO + f32::from(depth.min(FITS)) / 100.0 * MILLIMETRE;
+        let ink = Stroke::new(2.0 * scale, pal.text_2a);
+        let faint = Stroke::new(2.0 * scale, faded(pal.text_2a, 0.35));
+        let painter = ui.painter();
+        let cap = [
+            to(30.0, 26.0),
+            to(36.0, 10.0),
+            to(82.0, 10.0),
+            to(88.0, 26.0),
+        ];
+        painter.add(Shape::convex_polygon(cap.to_vec(), self.body(), ink));
+        let line = |y: f32, to_x: f32, stroke| {
+            painter.line_segment([to(20.0, y), to(to_x, y)], stroke);
+        };
+        line(ZERO, 98.0, faint);
+        let words = |text: &str, y: f32, spec: TextSpec, ink: Color32| {
+            let text = galley(ui, text, spec, ink, f32::INFINITY);
+            let at = to(110.0, y) - vec2(0.0, text.size().y / 2.0);
+            painter.galley(at, text, ink);
+        };
+        let pressed = chosen.press;
+        // A mark that would touch the depth's own is left out.
+        let clear = |mark: f32| pressed.is_none_or(|p| (y(p) - mark).abs() > 11.0);
+        if clear(ZERO) {
+            words("0", ZERO, ROW_SUB, pal.text_2a);
+        }
+        if let Some(most) = chosen.most {
+            line(y(most), 98.0, faint);
+            if clear(y(most)) {
+                words(&depth_mark(most), y(most), ROW_SUB, pal.text_2a);
+            }
+        }
+        let Some(press) = pressed else { return };
+        let way = Rect::from_min_max(to(30.0, ZERO), to(88.0, y(press)));
+        painter.rect_filled(way, radius(0.0), mix(self.tone, 30, Mix::Transparent));
+        painter.line_segment(
+            [to(59.0, ZERO), to(59.0, 36.0)],
+            Stroke::new(2.0 * scale, faded(pal.text_2a, 0.5)),
+        );
+        line(y(press), 104.0, Stroke::new(3.0 * scale, self.tone));
+        words(&depth_mark(press), y(press), MARK, pal.text);
+    }
+}
+
+/// Whether the key also reacts to a change of direction, which is only shown.
+fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) {
+    let Some(on) = chosen.rapid else { return };
+    let sub = "Also reacts when the key changes direction further down";
+    let value = if on { "On" } else { "Off" };
+    let spec = plain("Rapid trigger", Some(sub), Some(value));
+    row_with(ui, svgs, &spec, pal, |_| {});
+}

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::input::{Family, Kind, Model, Plug};
+use crate::input::{Channel, Family, Kind, Model, Plug};
 
 use super::{REPORT, VENDOR};
 
@@ -40,7 +40,7 @@ const fn keyboard(
         family: Family::Razer,
         interface,
         usage,
-        feature_len: REPORT,
+        channel: Channel::Feature(REPORT),
         variant: transaction,
         charging: true,
         wait: Duration::from_millis(wait_ms),

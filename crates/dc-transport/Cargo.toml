@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 thiserror.workspace = true
 tokio.workspace = true
+dc-core.workspace = true
 dc-protocol.workspace = true
 dc-transport-windows.workspace = true
 dc-transport-macos.workspace = true
@@ -39,6 +40,11 @@ rustix = { version = "1", features = ["net"] }
 # feature enables it, and that is enabled only from dev-dependencies.
 [features]
 fake = []
+
+# Its tests run on a keyboard made up in the file. Release packages never build examples.
+[[example]]
+name = "rongyuan_trial"
+test = true
 
 [lints]
 workspace = true

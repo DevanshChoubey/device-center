@@ -33,6 +33,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
+use crate::check::CheckControl;
+use crate::check::journal::Journal;
 use crate::confirm::{Confirmation, FIND_EFFECT, FORGET_EFFECT, PairConfirmation};
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap};
@@ -247,6 +249,10 @@ pub(crate) struct Shared {
     runtime: Handle,
     clock: Clock,
     transport: Arc<dyn Transport>,
+    /// What happened on every link, for "Check my device".
+    pub(crate) journal: Arc<Journal>,
+    /// The device a check runs for: if it waits for its next attempt, that is made now.
+    pub(crate) check_now: watch::Sender<Option<DeviceId>>,
     config: ManagerConfig,
     cancel: watch::Sender<bool>,
     listed: watch::Sender<Option<Result<(), ApiError>>>,
@@ -338,6 +344,56 @@ impl Shared {
         self.devices().contains_key(&id)
     }
 
+    /// What `f` makes of device `id`: its snapshot, its kind, and whether the system lists it
+    /// connected. `None` when it is not listed.
+    pub(crate) fn with_entry<T>(
+        &self,
+        id: DeviceId,
+        f: impl FnOnce(DeviceSnapshot, Kind, bool) -> T,
+    ) -> Option<T> {
+        let devices = self.devices();
+        let entry = devices.get(&id)?;
+        let connected = *entry.os_connected.borrow();
+        Some(f(entry.state.borrow().clone(), entry.kind, connected))
+    }
+
+    /// How many devices are listed, and how many of them the system reported connected.
+    pub(crate) fn count_devices(&self) -> (usize, usize) {
+        let devices = self.devices();
+        let connected = devices.values().filter(|e| *e.os_connected.borrow());
+        (devices.len(), connected.count())
+    }
+
+    /// How a check gets device `id` to say something.
+    pub(crate) fn control_of(&self, id: DeviceId) -> CheckControl {
+        self.devices()
+            .get(&id)
+            .map_or(CheckControl::Waiting, |e| CheckControl::from(&e.control))
+    }
+
+    /// A check asks for one more open of a device the system refused.
+    pub(crate) fn allow_again(&self, id: DeviceId) {
+        let now = self.clock.now();
+        if let Some(entry) = self.devices().get_mut(&id) {
+            entry.clear_refusal(now);
+        }
+        self.request_relist();
+    }
+
+    /// Whether the last listing of the paired devices worked; `None` before the first.
+    pub(crate) fn listed_now(&self) -> Option<bool> {
+        self.listed.borrow().as_ref().map(Result::is_ok)
+    }
+
+    /// The names of the listed devices, to keep out of a report.
+    pub(crate) fn device_names(&self) -> Vec<String> {
+        let devices = self.devices();
+        let names = devices
+            .values()
+            .filter_map(|e| e.state.borrow().name.clone());
+        names.collect()
+    }
+
     pub(crate) fn clock(&self) -> &Clock {
         &self.clock
     }
@@ -386,10 +442,13 @@ impl DeviceManager {
         repaint: Repaint,
         config: ManagerConfig,
     ) -> (Self, impl Future<Output = ()> + Send + 'static) {
-        let transport = match &config.frames {
-            Some(sink) => Arc::new(Tap::new(transport, sink.clone(), config.id_key)),
-            None => transport,
-        };
+        let journal = Arc::<Journal>::default();
+        let transport = Arc::new(Tap::with(
+            transport,
+            config.frames.clone(),
+            Arc::clone(&journal),
+            config.id_key,
+        ));
         let shared = Arc::new(Shared {
             devices: Mutex::new(BTreeMap::new()),
             hub: Arc::new(Hub::default()),
@@ -397,6 +456,8 @@ impl DeviceManager {
             runtime,
             clock,
             transport,
+            journal,
+            check_now: watch::Sender::new(None),
             config,
             cancel: watch::Sender::new(false),
             listed: watch::Sender::new(None),
@@ -414,6 +475,10 @@ impl DeviceManager {
             },
             task,
         )
+    }
+
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
     }
 
     /// Every paired device, sorted by name and then by id (rule A7: devices without a name come

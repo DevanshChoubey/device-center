@@ -11,6 +11,8 @@ go to stderr, and the exit codes are the same as without it.
 `dcx batteries` prints the batteries of every wireless device ([below](#batteries)); with `--watch --json`, the
 same object on one line, now and after every change.
 
+`dcx input` prints mice and keyboards on USB with their settings ([below](#settings-of-mice-and-keyboards)).
+
 `format` changes when something that exists is renamed, removed or changes meaning. New readings, words and
 fields can appear without it, so ignore what you do not know.
 
@@ -102,8 +104,8 @@ printed again.
 
 ### Mice and keyboards on USB
 
-`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. Linux only for now.
-Nothing is changed on it. One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
+`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. On Linux, Windows and macOS.
+Asking for the battery changes nothing on it; for its settings see [below](#settings-of-mice-and-keyboards). One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
 as `MonsGeek or Akko keyboard`.
 
 | What it is | `link` | the battery's `reading` |
@@ -206,6 +208,129 @@ lines):
     }
   ],
   "system": { "state": "listed" }
+}
+```
+
+## Updates
+
+`dcx update check --json` asks GitHub once and prints one line:
+
+```json
+{"format": 1, "current": "0.1.20", "managed": false, "latest": "0.1.21", "newer": true,
+ "page": "https://github.com/DevanshChoubey/device-center/releases/tag/v0.1.21"}
+```
+
+`current` is this `dcx`. `latest` is the newest published release, or `null` when GitHub's answer is a draft or a
+pre-release. `newer` is whether `latest` is higher than `current`, and `page` is its release page then, else
+`null`. `managed` is `true` where something else updates the program (Flatpak, a distribution's package):
+nothing is asked then. A check that fails prints nothing on stdout and exits 1.
+
+## Settings of mice and keyboards
+
+`dcx input` reads and changes the settings of a mouse or keyboard on USB (`docs/input-id-audit.md`). On Linux, Windows and macOS.
+
+- `dcx input list --json` prints `{"format": 1, "devices": [...]}`, without settings.
+- `dcx input status <device> --json` prints `{"format": 1, "device": {...}}`.
+- `dcx input set <device> <setting> <value> --json` prints `{"format": 1, "outcome": "confirmed", "device": {...}}`.
+  `outcome` is `confirmed` only when the device was asked again and gave exactly the value that was asked for, else
+  `not-confirmed`. When nothing was sent, nothing is printed but the reason on stderr.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Done. For `set`: confirmed |
+| 1 | It failed: the device is asleep or unplugged, may not be opened, gave no answer, has no known settings, or the setting is read only |
+| 2 | The command is wrong: no such device or setting, or a value the device does not take. stderr says which it takes |
+| 3 | The device did not confirm the change |
+
+`status` prints what is known also when it fails with 1. `settings` is then left out.
+
+A device has the fields of an entry of [`dcx batteries`](#batteries), and those below. `parts` is empty for one without a
+battery: `dcx input` lists it, `dcx batteries` does not.
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `on`, `off` (asleep, off or out of reach), `no-answer`, `no-access` (the system does not let this user open it), `unplugged`, `failed` or `not-read-yet` |
+| `by` | `cable` or `receiver` |
+| `keys` | [What its keys do](#keys), only in the answers of `keys` and `key` |
+| `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
+
+Each of the `settings` has:
+
+| Field | Meaning |
+| --- | --- |
+| `setting` | Its name, as `dcx input set` takes it |
+| `timer` | For `sleep`: `lights-receiver`, `lights-bluetooth` (its lights go off), `deep-receiver` or `deep-bluetooth` (it sleeps) |
+| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys` or `sides` |
+| `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
+| `takes` | The values it takes |
+| `read_only` | Why it cannot be changed. Left out when it can |
+| `lights` | For `profile`: the colour of the light the device shows for each, such as `{"1": "white", "2": "red"}`. Left out when not known |
+
+| `setting` | `value` | `takes` |
+| --- | --- | --- |
+| `dpi` | `x`, `y` | `min`, `max`, `step`, `stages` (1) |
+| `dpi-stages` | `stages`, a list of `x`, `y`, and `active`, the one in use, from 1 | `min`, `max`, `step`, `stages` (the most it can have) |
+| `polling-rate` | Hz | `one_of`, or `min`, `max` and `step` |
+| `sleep-after` | Seconds; 0 is never | the same |
+| `sleep` | Seconds, for one `timer`; 0 is never | the same |
+| `debounce` | Milliseconds | the same |
+| `profile` | Its number, from 1 | the same |
+| `brightness` | Percent | the same |
+| `layers` | How many layers its keys have. Read only | `one_of` or a range, without meaning |
+| `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
+| `wheel` | `steps` or `free` | `one_of` |
+| `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
+| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
+
+```json
+{
+  "setting": "polling-rate",
+  "reading": { "state": "read", "at_ms": 1797900030000, "value": 500, "change": { "state": "not-confirmed", "requested": 1000 } },
+  "takes": { "one_of": [125, 500, 1000] }
+}
+```
+
+### Keys
+
+- `dcx input keys <device> --json` prints `{"format": 1, "device": {...}}`, with `keys` in place of `settings`.
+- `dcx input key <device> <key> <action> --json` changes one key, and `dcx input keys <device> restore --json` puts all of
+  them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.
+- `dcx input depth <device> <key> <millimetres> --json` changes how far a magnetic key is pressed until it counts;
+  `original` puts it back. It prints the same.
+- `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.
+
+Before the first change of a profile, `dcx` and the app keep one copy of what all its keys do, in the folder `key-backups` of the
+app's data folder. `original` and `restore` go back to it. When it cannot be written, nothing is changed.
+
+A copy belongs to the device as it was connected then. At another USB port, or on its cable instead of its receiver, a device
+counts as another one. When there is a copy of the same model and profile from such a time, and the keys do something else now,
+it is in `older_copies`, and nothing is changed or put back until somebody chooses: `use-copy <id>` for that copy, `use-copy new`
+for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever replaced or deleted.
+
+| Field of `keys` | Meaning |
+| --- | --- |
+| `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
+| `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
+| `has_copy` | Whether there is a copy of this profile to put back |
+| `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
+| `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
+| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
+| `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
+
+`does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
+`layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
+
+- `off`
+- `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`
+- `volume-up`, `volume-down`, `mute`, `play-pause`, `next-track`, `previous-track`, `stop`
+- a key, named after its place on a US keyboard, such as `a`, `f5`, `enter`, `arrow-up` or `keypad-1`; or what is held with it
+  (`ctrl`, `shift`, `alt`, `win`, each also with `right-` before it), as in `ctrl+shift+c`
+
+```json
+{
+  "map": { "state": "read", "at_ms": 1797900030000, "value": { "profile": 1, "keys": [{ "position": 4, "does": "ctrl+c" }] } },
+  "places": [{ "position": 4, "name": "Back button" }],
+  "has_copy": true
 }
 ```
 

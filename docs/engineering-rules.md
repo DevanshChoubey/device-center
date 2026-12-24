@@ -140,8 +140,12 @@ and any later upstream.
    Bluetooth socket so the phone or another app can connect.
 5. Bytes from devices, OS Bluetooth events, device names and config files are untrusted input.
    Parsers are fuzzed (`cargo-fuzz`) and never panic, hang or allocate without bound.
-6. No network. The app talks only to Bluetooth devices the user paired, plus explicit user
-   actions (update check). No telemetry, no accounts, no cloud.
+6. No telemetry, no accounts, no cloud. The app talks to the Bluetooth devices the user paired.
+   The one use of the network is the update check (`dc-update`, `docs/updates.md`): HTTPS GETs
+   to GitHub for the newest release and its files, on by default and turned off in Settings,
+   sending nothing about the user, the computer or devices. `dcx` asks only when told to
+   (`dcx update check`). Flatpak, Snap and distribution packages never ask, and a replay never
+   does. A downloaded file is installed only when a signature of the project's key covers it.
 7. Privacy: Bluetooth addresses and device names ("Priya's Buds") are personal data. They never
    reach logs in full by default (log a short stable hash), crash reports or issue templates.
    Health and activity data (heart rate, sleep, steps, SpO2, location tracks) is sensitive: it is

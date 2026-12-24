@@ -1,5 +1,5 @@
 //! Mice and keyboards on USB on the Batteries page, in the tray and in the alerts: as the other devices
-//! outside Bluetooth, with no page of their own.
+//! outside Bluetooth. Their page: `input_page.rs`.
 //!
 //! The requests are those of docs/input-id-audit.md (derived-doc, whisperers26/BatteryInfo a79bf2d);
 //! the answers are made up in that layout. Not tested on hardware.
@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use dc_api::desktop::service::Command;
 use dc_api::desktop::tray::TrayItem;
-use dc_api::input_devices::{InputDevices, NO_ACCESS};
+use dc_api::input_devices::{InputDevices, NO_ACCESS, NO_ACCESS_SHORT};
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_app::input_devices::InputHub;
 use dc_app::route::Route;
@@ -105,20 +105,20 @@ fn desktop(remote: &dc_api::desktop::fake::Remote) -> (Vec<String>, Vec<String>)
 }
 
 #[test]
-fn a_mouse_that_is_on_is_listed_warned_about_and_opens_nothing() {
+fn a_mouse_that_is_on_is_listed_warned_about_and_opens_its_page() {
     // The system lists it too, with another level.
     let entry = other(9, MOUSE, Kind::Mouse, pct(40));
     let (mut rig, remote) = app(&on(), vec![entry]);
     let row = row(&rig);
     assert_eq!(row.sub, "Mouse · USB · read 1 min ago");
     assert_eq!(row.charges[0].text, "10%");
-    assert_eq!(row.page, None);
+    let page = row.page.unwrap();
     let (menu, notices) = desktop(&remote);
     assert!(menu.contains(&format!("{MOUSE}: 10%")), "{menu:?}");
     assert_eq!(notices, [format!("{MOUSE} battery is low")]);
     rig.click("Batteries");
     rig.click(MOUSE);
-    assert_eq!(rig.route(), Route::Batteries);
+    assert_eq!(rig.route(), Route::Device(page));
 }
 
 #[test]
@@ -139,7 +139,12 @@ fn a_mouse_that_sleeps_has_no_level_and_no_warning() {
 fn a_mouse_that_may_not_be_opened_says_why() {
     let (rig, remote) = app("device 1532 00ab\ndenied", Vec::new());
     let row = row(&rig);
+    #[cfg(not(target_os = "macos"))]
     assert_eq!(row.sub, "Mouse · USB · battery level could not be read");
+    assert_eq!(
+        row.sub,
+        format!("Mouse · USB · battery level {NO_ACCESS_SHORT}")
+    );
     assert_eq!(row.charges[0].text, "—");
     assert_eq!(row.charges[0].name, format!("Battery: {NO_ACCESS}"));
     assert_eq!(desktop(&remote).1, Vec::<String>::new());

@@ -669,6 +669,8 @@ mod tests {
                 read(WriteState::Confirmed(dc_api::oppo::GestureAction::None))
             }),
             product_id: None,
+            by_name: None,
+            silent_link: false,
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
         });

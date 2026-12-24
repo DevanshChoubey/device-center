@@ -142,6 +142,19 @@ fn restart_write<T>(reading: &mut Reading<WriteState<T>>, now: Timestamp) {
     });
 }
 
+/// Link start, before [`restart`]: readings an earlier link took by the name of a model stay only while
+/// the name still is that model's. Returns whether they stay.
+pub(super) fn keep_by_name(s: &mut DeviceSnapshot, named: Option<&'static OppoModel>) -> bool {
+    let Some(before) = s.oppo.as_ref().and_then(|o| o.by_name) else {
+        return false;
+    };
+    let kept = named.is_some_and(|m| m.product_id == before);
+    if !kept {
+        oppo_unreadable(s, &ReadError::NotReadYet);
+    }
+    kept
+}
+
 /// Link start. What was read on an earlier link is stale until the device reports it again (rule
 /// A2), and a reading that failed on an earlier link is "not read yet" again.
 pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
@@ -188,6 +201,36 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
     }
 }
 
+/// The earbuds have not named their model, and their Bluetooth name is `model`'s: the readings take
+/// its gaps and the battery its parts, what was read so far stays. The snapshot's model and brand stay
+/// unknown.
+pub(super) fn name_only(s: &mut DeviceSnapshot, model: &'static OppoModel) {
+    let battery = std::mem::take(&mut s.battery);
+    if !model.parts_from_reply() || s.parts.is_empty() {
+        s.parts = parts(Some(model));
+    }
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: battery
+                .iter()
+                .find(|p| p.part == *part)
+                .map_or(Reading::Error(ReadError::NotReadYet), |p| p.reading.clone()),
+        })
+        .collect();
+    let readings = OppoReadings::for_model(Some(model), &ReadError::NotReadYet);
+    put_readings(
+        s,
+        OppoReadings {
+            product_id: None,
+            by_name: Some(model.product_id),
+            ..readings
+        },
+    );
+}
+
 /// The product id named `model`: the snapshot takes its name, brand and parts, and its readings
 /// the model's gaps. Nothing changes when it already names that model.
 pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
@@ -200,6 +243,16 @@ pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
     s.class = Some(DeviceClass::Earbuds);
     s.settings = SettingsSupport::CliOnly;
     fill_sony_fields(s, Some(model));
+    // Read as this very model while only the name said it: the values are right as they are.
+    if let Some(o) = s
+        .oppo
+        .as_mut()
+        .filter(|o| o.by_name == Some(model.product_id))
+    {
+        o.by_name = None;
+        o.product_id = Some(model.product_id);
+        return;
+    }
     s.parts = parts(Some(model));
     s.battery = s
         .parts
@@ -695,9 +748,9 @@ fn battery_before_the_model(
 /// Whether the device named an id that is no earbud model of the table: every reading is then
 /// `Unsupported`, and a battery is not shown either.
 fn named_outside_the_table(s: &DeviceSnapshot) -> bool {
-    s.oppo
-        .as_ref()
-        .is_some_and(|o| matches!(o.noise_control, Reading::Unsupported { .. }))
+    s.oppo.as_ref().is_some_and(|o| {
+        o.by_name.is_none() && matches!(o.noise_control, Reading::Unsupported { .. })
+    })
 }
 
 /// The snapshot takes the parts `entries` carry ([`parts_carried`]); a part new to it starts "not

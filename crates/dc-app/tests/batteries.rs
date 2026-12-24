@@ -172,8 +172,14 @@ fn every_state_says_what_the_mock_says() {
             ],
             "bat-os" => vec![
                 "2 connected",
-                "! Only headphones and earbuds are listed. The batteries of other wireless \
-                 devices are not available on this system yet, only on Linux.",
+                if cfg!(windows) {
+                    "! Not every wireless device is listed. The system's own list of batteries is not \
+                     read on this system yet, only on Linux. Some mice, keyboards and gaming headsets \
+                     on USB are read directly."
+                } else {
+                    "! Only headphones and earbuds are listed. The batteries of other wireless \
+                     devices are not available on this system yet, only on Linux."
+                },
                 OWN,
                 CANS,
                 BUDS,
@@ -598,4 +604,33 @@ fn a_headset_dongle_is_there_once() {
     assert_eq!(open("Desk Mouse: 62%"), Route::Batteries);
     rig.click(name);
     assert_eq!(rig.route(), Route::Device(id));
+}
+
+// Mice and keyboards on USB are read by this app, also where the system's own list is not.
+#[test]
+fn the_note_does_not_deny_a_usb_mouse_that_is_listed() {
+    let mut mouse = other(
+        9,
+        "Razer Basilisk V3 Pro",
+        dc_api::peripherals::Kind::Mouse,
+        pct(40),
+    );
+    let bold = |p: &dc_api::peripherals::Peripheral| {
+        let list = [p.clone()];
+        let page = batteries_page(&[], &list, SystemStatus::NotOnThisSystem, true, &now());
+        page.note.unwrap().bold
+    };
+    // Windows has one sentence for both, which names the devices on USB in what follows it.
+    let on_windows = "Not every wireless device is listed.";
+    let (without, with) = if cfg!(windows) {
+        (on_windows, on_windows)
+    } else {
+        (
+            "Only headphones and earbuds are listed.",
+            "Only headphones, earbuds and some mice and keyboards on USB are listed.",
+        )
+    };
+    assert_eq!(bold(&mouse), without);
+    mouse.source = dc_api::peripherals::Source::InputDevice;
+    assert_eq!(bold(&mouse), with);
 }

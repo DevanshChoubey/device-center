@@ -11,6 +11,7 @@ use egui::Ui;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::size::ROW_GAP;
 use crate::theme::text::ROW_TITLE;
@@ -41,8 +42,9 @@ pub fn show(
     // `--tone`: the device's colour, as on its page.
     let tone = crate::view::headphones::hero_tone(core.devices(), device);
     let mut click: Option<Offer> = None;
-    group_title(ui, GROUP, pal);
-    group(ui, pal, |ui| match &page.row {
+    let mut part = columns::next(ui);
+    group_title(&mut part, GROUP, pal);
+    group(&mut part, pal, |ui| match &page.row {
         CodecRow::Dash(sub) => value_row(ui, svgs, sub, "\u{2014}", pal),
         CodecRow::Value { sub, value } => value_row(ui, svgs, sub, value, pal),
         CodecRow::Chips {
@@ -59,6 +61,7 @@ pub fn show(
                     // None takes a click while a switch waits (`disabled`); a click on the codec
                     // in use asks for nothing (the mock gives it no action).
                     enabled: !*waiting,
+                    dot: None,
                 })
                 .collect();
             let spec = RowSpec {
@@ -89,8 +92,9 @@ pub fn show(
         }
     });
     if let Some(note) = page.note {
-        footnote_of(ui, note, pal);
+        footnote_of(&mut part, note, pal);
     }
+    drop(part);
     let address = devices::address(ui, device.id, hosts.address, svgs, pal);
     click
         .map(|to| Intent::SwitchCodec(device.id, to))

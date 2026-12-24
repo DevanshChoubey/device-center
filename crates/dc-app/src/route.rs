@@ -38,6 +38,15 @@ pub enum SubPage {
     OppoTouch,
 }
 
+/// A page about the keys of a mouse or keyboard on USB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputSub {
+    /// What each key or button does.
+    Keys,
+    /// How deep each magnetic key must go.
+    Depth,
+}
+
 /// The page the window shows. The connection page is not routed to: it is part of the device
 /// page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,8 +59,12 @@ pub enum Route {
     Device(DeviceId),
     /// A page of one device.
     Sub(DeviceId, SubPage),
+    /// A page about the keys of a mouse or keyboard on USB.
+    Input(DeviceId, InputSub),
     /// The app's own settings.
     Settings,
+    /// "Check my device": opened on this device's page, or in Settings (`None`), where the device is chosen.
+    Check(Option<DeviceId>),
     /// The Add a device page: scan and pair.
     AddDevice,
 }

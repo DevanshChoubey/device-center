@@ -17,18 +17,21 @@ use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
+use crate::checks::{Checks, Target};
 use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
 use crate::finds::Finds;
 use crate::forgets::Forgets;
 use crate::headsets::HeadsetHub;
-use crate::input_devices::InputHub;
+use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
+use crate::updates::UpdateHub;
 use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, menu_lines, tray_others};
 use crate::view::time::Now;
 use crate::writes::Writes;
+use dc_api::update::Restart;
 
 /// How long a close waits for the links to close before the window closes anyway.
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
@@ -86,6 +89,18 @@ struct Closing {
     give_up_at: Instant,
 }
 
+/// A mouse or keyboard is not asked any more when nobody did anything in the window for this long.
+const UNUSED: Duration = Duration::from_mins(3);
+
+/// Whether somebody looks at the window, as far as it says so.
+#[derive(Debug, Clone, Copy, Default)]
+struct WindowUse {
+    /// It is minimised or covered.
+    covered: bool,
+    /// When somebody last did something in it: moved the pointer over it, typed, or came back to it.
+    used_at: Option<Instant>,
+}
+
 /// Whether the window is on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OnScreen {
@@ -110,6 +125,7 @@ pub struct AppCore {
     /// The window is on screen (not closed, not hidden in the tray): pages read the
     /// microphone only then.
     window: OnScreen,
+    window_use: WindowUse,
     /// When the devices stopped being live (a close began, or the manager shut down).
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
@@ -123,6 +139,8 @@ pub struct AppCore {
     pub headsets: HeadsetHub,
     /// The mice and keyboards on USB.
     pub input_devices: InputHub,
+    /// "Check my device": the check of the open page.
+    pub checks: Checks,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
@@ -152,6 +170,10 @@ pub struct AppCore {
     bluetooth: Handoff,
     /// The tray, notifications and open at login (feature 2). It outlives the window.
     pub(crate) desktop: DesktopHub,
+    /// New versions (`dc_api::update`); none in a replay, and in tests that give none.
+    pub updates: UpdateHub,
+    /// The program to start again once this one has ended, after an update.
+    relaunch: Option<std::path::PathBuf>,
     /// The Bluetooth address the user asked to see on a device's Connection page (G123 (c)),
     /// dropped when the page is left: another route, or the window hidden or closed to the tray. Its `Debug` is masked; it is never logged (rule D7).
     shown_address: Option<(DeviceId, dc_api::BluetoothAddress)>,
@@ -188,6 +210,7 @@ impl AppCore {
             stream_ended: false,
             closing: None,
             window: OnScreen::Shown,
+            window_use: WindowUse::default(),
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
@@ -196,6 +219,7 @@ impl AppCore {
             // The app starts it (`run`); a test gives its own.
             headsets: HeadsetHub::default(),
             input_devices: InputHub::default(),
+            checks: Checks::default(),
             forgets: Forgets::new(),
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
@@ -213,6 +237,9 @@ impl AppCore {
             // No desktop here either: the tests and the rig never reach the session bus. The app
             // gives the real one (`with_desktop`); a test gives a fake.
             desktop: DesktopHub::new(dc_api::desktop::service::Desktop::none(), Instant::now()),
+            // No updater here either: the tests never reach the network or the disk of a user.
+            updates: UpdateHub::default(),
+            relaunch: None,
             shown_address: None,
             asks: Asks::default(),
             kept_last: KeptLast::default(),
@@ -261,6 +288,7 @@ impl AppCore {
     /// The Batteries page, now.
     pub fn batteries_page(&self) -> BatteriesPage {
         let (at, tz) = self.now();
+        let inputs = self.input_devices.each();
         batteries_page(
             &self.devices,
             &self.others(),
@@ -268,6 +296,7 @@ impl AppCore {
             !self.booting() && self.boot_error().is_none(),
             &Now { at, tz },
         )
+        .with_inputs(inputs, |id| self.input_devices.page_of(id))
     }
 
     /// "Other devices" in the tray popover, now.
@@ -383,12 +412,24 @@ impl AppCore {
         }
         changed |= self.batteries.poll();
         changed |= self.headsets.tick();
-        changed |= self.input_devices.tick();
-        let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
+        let system = self.batteries.others(&self.devices, &[], &[]);
+        changed |= self.input_devices.tick(&system);
+        let input_due = self.show_input();
+        let booting = self.booting() || self.closing.is_some();
+        changed |= self.checks.tick(
+            self.manager.as_ref(),
+            &self.input_devices,
+            (booting, self.boot_error.as_deref()),
+        );
+        let desktop_changed =
+            self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links) | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = input_due {
+            repaint_after = repaint_after.min(due.max(MIN_IDLE));
         }
         if let Some(retry) = self.desktop.wake_after(Instant::now()) {
             repaint_after = repaint_after.min(retry.max(MIN_IDLE));
@@ -408,6 +449,36 @@ impl AppCore {
             changed: changed | bluetooth_changed | desktop_changed,
             repaint_after: Some(repaint_after),
         }
+    }
+
+    /// Has the settings of the mouse or keyboard read whose page is on screen; when they are due again.
+    fn show_input(&mut self) -> Option<Duration> {
+        let now = Instant::now();
+        // Each reading asks the device, which may keep it awake: not for a page nobody looks at.
+        let idle = self
+            .window_use
+            .used_at
+            .map(|at| UNUSED.saturating_sub(now.saturating_duration_since(at)));
+        let seen = self.window == OnScreen::Shown
+            && self.closing.is_none()
+            && !self.window_use.covered
+            && idle.is_none_or(|left| !left.is_zero());
+        let shown = match self.route {
+            Route::Device(id) if seen => Some((id, Part::Settings)),
+            Route::Input(id, _) if seen => Some((id, Part::Keys)),
+            Route::Device(_)
+            | Route::Home
+            | Route::Batteries
+            | Route::Sub(..)
+            | Route::Input(..)
+            | Route::Check(_)
+            | Route::Settings
+            | Route::AddDevice => None,
+        };
+        let due = self.input_devices.show(shown, now);
+        // To stop in time.
+        let idle = idle.filter(|_| shown.is_some());
+        due.into_iter().chain(idle).min()
     }
 
     /// The desktop's part of a tick: its events, the tray's clicks, the alerts when the devices
@@ -576,7 +647,10 @@ impl AppCore {
                     self.asks.pending.push(WindowAsk::Open);
                 }
                 Click::Battery(id) => {
-                    let page = self.headsets.get(id).map(|_| Route::Device(id));
+                    let headset = self.headsets.get(id).map(|_| id);
+                    let page = headset
+                        .or_else(|| self.input_devices.page_of(id))
+                        .map(Route::Device);
                     self.go(page.unwrap_or(Route::Batteries));
                     self.asks.pending.push(WindowAsk::Open);
                 }
@@ -620,6 +694,43 @@ impl AppCore {
     /// away, so it would be out of reach (gap G112(b)).
     pub fn needs_window(&self) -> bool {
         !self.settings.prefs().tray || self.desktop.needs_window()
+    }
+
+    /// The updater's part of a tick: its status, the notification of a new version, and the quit
+    /// an install asks for. Returns whether anything to draw changed.
+    fn tick_updates(&mut self) -> bool {
+        let changed = self.updates.poll();
+        // Only where a notification can be shown: otherwise the version stays untold.
+        if self.settings.prefs().alerts
+            && self.desktop.can_notify()
+            && let Some(version) = self.updates.take_news()
+        {
+            self.desktop.notify(crate::view::updates::notice(version));
+        }
+        if let Some(restart) = self.updates.take_restart() {
+            if let Restart::Relaunch(exe) = restart {
+                self.relaunch = Some(exe);
+            }
+            self.asks.quitting = true;
+            self.asks.pending.push(WindowAsk::Quit);
+        }
+        changed
+    }
+
+    /// What to start again after the app has ended, when an update was installed.
+    pub fn relaunch(&self) -> Option<&std::path::Path> {
+        self.relaunch.as_deref()
+    }
+
+    /// Whether the app looks for new versions by itself (Settings).
+    pub fn automatic_updates(&self) -> bool {
+        self.settings.prefs().updates
+    }
+
+    /// The update switch (Settings): applies at once.
+    pub(crate) fn set_updates(&mut self, on: bool) {
+        self.settings.update(|p| p.updates = on);
+        self.updates.send(dc_api::update::Command::SetAutomatic(on));
     }
 
     /// The window closed and the app runs on in the tray. The first time, a notice says so
@@ -679,6 +790,8 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Microphone) => id,
             Route::Sub(_, _)
+            | Route::Input(_, _)
+            | Route::Check(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -703,6 +816,8 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Connection) => id,
             Route::Sub(_, _)
+            | Route::Input(_, _)
+            | Route::Check(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -727,6 +842,8 @@ impl AppCore {
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::SoundCorrection) => id,
             Route::Sub(_, _)
+            | Route::Input(_, _)
+            | Route::Check(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -778,6 +895,15 @@ impl AppCore {
             self.shown_address = None;
             OnScreen::Away
         };
+    }
+
+    /// Tells the core how the window stands, each frame: whether it is minimised or covered, and whether somebody did
+    /// something in it since the frame before. Without it, the window counts as in use.
+    pub fn set_window_use(&mut self, covered: bool, used: bool, now: Instant) {
+        self.window_use.covered = covered;
+        if used || self.window_use.used_at.is_none() {
+            self.window_use.used_at = Some(now);
+        }
     }
 
     /// The Microphone page of `device`.
@@ -995,6 +1121,7 @@ impl AppCore {
     pub(crate) fn cancel_dialog(&mut self) {
         self.forget_dialog = None;
         self.finds.cancel();
+        self.input_devices.keep_changes();
     }
 
     /// Closes the Forget dialog if the device it is for has left the list. Nothing is sent.
@@ -1050,6 +1177,9 @@ impl AppCore {
             if self.route == Route::AddDevice {
                 self.add.leave();
             }
+            if matches!(self.route, Route::Check(_)) {
+                self.checks.leave();
+            }
             if route == Route::AddDevice {
                 self.add.enter(self.manager.as_ref());
             }
@@ -1061,6 +1191,40 @@ impl AppCore {
             self.scroll_reset = true;
             self.scrolled = false;
         }
+    }
+
+    /// Opens "Check my device" for a device and checks it at once.
+    pub(crate) fn open_check(&mut self, id: DeviceId) {
+        self.go(Route::Check(Some(id)));
+        self.start_check(Target::Device(id));
+    }
+
+    /// Checks `target`; the page of the check is open.
+    pub(crate) fn start_check(&mut self, target: Target) {
+        let name = match target {
+            Target::Computer => "this computer's Bluetooth".to_owned(),
+            Target::Device(id) => self.name_of(id).unwrap_or_else(|| "the device".to_owned()),
+        };
+        self.checks.ask(target, name);
+        self.scroll_reset = true;
+    }
+
+    /// Saves the report of the check in the Downloads folder.
+    pub(crate) fn save_check(&mut self) {
+        let day = crate::view::time::day(self.clock.now(), &self.tz);
+        self.checks.save(&day);
+    }
+
+    /// What the pages call device `id`.
+    pub(crate) fn name_of(&self, id: DeviceId) -> Option<String> {
+        let device = self.devices.iter().find(|d| d.id == id);
+        device
+            .map(crate::view::device::display_name)
+            .or_else(|| self.headsets.get(id).map(crate::view::headset::name))
+            .or_else(|| {
+                let input = self.input_devices.get(id);
+                input.map(|s| crate::view::input::name(s))
+            })
     }
 
     /// Applies an intent of the Add a device page to its flow, and answers the page it asks for.

@@ -1,10 +1,12 @@
-//! The WinRT Bluetooth backend for device-center: pure helpers (address, error, GUID, SDP,
-//! listing rules, raw data) everywhere, and the WinRT calls in `sys` on Windows only.
+//! The Windows backend for device-center, WinRT Bluetooth and USB HID: pure helpers (address, error,
+//! GUID, SDP, listing rules, raw data, HID paths and reports) everywhere, and the calls in `sys` on
+//! Windows only.
 
 pub mod addr;
 pub mod audio_link;
 pub mod error;
 pub mod guid;
+pub mod hid;
 pub mod link;
 pub mod listing;
 pub mod lookup;
@@ -28,4 +30,7 @@ pub use watch_rule::*;
 #[cfg(windows)]
 mod sys;
 #[cfg(windows)]
-pub use sys::{WinBluetooth, attach_parent_console};
+pub use sys::{
+    FeatureLink, ReportLink, WinBluetooth, attach_parent_console, hid_collections, next_reports,
+    system_version,
+};

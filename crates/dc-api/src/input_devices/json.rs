@@ -1,0 +1,264 @@
+//! Mice and keyboards with their settings, as `dcx input --json` prints them (`docs/json.md`).
+//!
+//! Profiles and DPI stages are counted from 1 here, as `dcx` takes them and as people count them.
+
+use serde_json::{Map, Value, json};
+
+use super::{
+    Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
+    KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word, key_action_word,
+    timer_word, wheel_word, zone_word,
+};
+use crate::WriteOutcome;
+use crate::json::{FORMAT, peripheral_batteries, reading, written};
+
+/// Every device, without its settings.
+#[must_use]
+pub fn devices(list: &[InputSnapshot]) -> String {
+    let devices: Vec<Value> = list.iter().map(|s| Value::Object(entry(s))).collect();
+    json!({ "format": FORMAT, "devices": devices }).to_string()
+}
+
+/// One device with its settings.
+#[must_use]
+pub fn device(s: &InputSnapshot) -> String {
+    json!({ "format": FORMAT, "device": whole(s) }).to_string()
+}
+
+/// How a change ended, and the device after it.
+#[must_use]
+pub fn outcome(s: &InputSnapshot, outcome: WriteOutcome) -> String {
+    let word = match outcome {
+        WriteOutcome::Confirmed => "confirmed",
+        WriteOutcome::NotConfirmed => "not-confirmed",
+    };
+    json!({ "format": FORMAT, "outcome": word, "device": whole(s) }).to_string()
+}
+
+fn entry(s: &InputSnapshot) -> Map<String, Value> {
+    let mut o = match peripheral_batteries(&s.peripheral) {
+        Value::Object(o) => o,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => {
+            Map::new()
+        }
+    };
+    let state = match &s.state {
+        InputState::NotReadYet => "not-read-yet",
+        InputState::On => "on",
+        InputState::Off => "off",
+        InputState::NoAnswer => "no-answer",
+        InputState::NoAccess => "no-access",
+        InputState::Unplugged => "unplugged",
+        InputState::Failed(_) => "failed",
+    };
+    o.insert("state".to_owned(), json!(state));
+    let by = if s.by_cable { "cable" } else { "receiver" };
+    o.insert("by".to_owned(), json!(by));
+    o
+}
+
+fn whole(s: &InputSnapshot) -> Value {
+    let mut o = entry(s);
+    if let Some(settings) = &s.settings {
+        let list: Vec<Value> = settings
+            .offers
+            .iter()
+            .filter_map(|offer| {
+                let r = settings.values.get(&offer.field)?;
+                let mut one = Map::new();
+                one.insert("setting".to_owned(), json!(field_word(offer.field)));
+                if let InputField::Light(zone) | InputField::Brightness(zone) = offer.field {
+                    one.insert("zone".to_owned(), json!(zone_word(zone)));
+                }
+                if let InputField::Sleep(timer) = offer.field {
+                    one.insert("timer".to_owned(), json!(timer_word(timer)));
+                }
+                one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
+                one.insert("takes".to_owned(), takes(offer));
+                if offer.field == InputField::Profile && !settings.profile_lights.is_empty() {
+                    let lights = settings.profile_lights.iter();
+                    let lights = lights.map(|(n, colour)| (counted(*n).to_string(), json!(colour)));
+                    one.insert("lights".to_owned(), Value::Object(lights.collect()));
+                }
+                if let Some(why) = &offer.read_only {
+                    one.insert("read_only".to_owned(), json!(why));
+                }
+                Some(Value::Object(one))
+            })
+            .collect();
+        o.insert("settings".to_owned(), Value::Array(list));
+    }
+    if let Some(k) = &s.keys {
+        o.insert("keys".to_owned(), keys(k));
+    }
+    Value::Object(o)
+}
+
+/// An index as people count it.
+fn counted(index: u8) -> u16 {
+    u16::from(index).saturating_add(1)
+}
+
+fn dpi(d: Dpi) -> Value {
+    json!({ "x": d.x, "y": d.y })
+}
+
+/// One without a name has the firmware's own number.
+fn effect(e: LightEffect) -> Value {
+    match e {
+        LightEffect::Unknown(number) => json!({ "unknown": number }),
+        LightEffect::Off
+        | LightEffect::Static
+        | LightEffect::Breathing
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Reactive
+        | LightEffect::Other => json!(effect_word(e)),
+    }
+}
+
+fn light(l: Light) -> Value {
+    let mut o = Map::new();
+    o.insert("effect".to_owned(), effect(l.effect));
+    if let Some(c) = l.colour {
+        let text = format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+        o.insert("colour".to_owned(), json!(text));
+    }
+    if let Some(speed) = l.speed {
+        o.insert("speed".to_owned(), json!(speed));
+    }
+    Value::Object(o)
+}
+
+fn value(setting: &InputSetting) -> Value {
+    match setting {
+        InputSetting::Dpi(d) => dpi(*d),
+        InputSetting::DpiStages(s) => {
+            let stages: Vec<Value> = s.stages.iter().copied().map(dpi).collect();
+            json!({ "stages": stages, "active": counted(s.active) })
+        }
+        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
+            json!(v)
+        }
+        InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
+            json!(v)
+        }
+        InputSetting::LayoutOptions(v) => json!(v),
+        InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
+        InputSetting::WheelAcceleration(on)
+        | InputSetting::SmartReel(on)
+        | InputSetting::ArrowSwap(on) => json!(on),
+        InputSetting::Profile(p) => json!(counted(*p)),
+        InputSetting::Light(_, l) => light(*l),
+    }
+}
+
+/// What the keys do. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
+fn keys(k: &InputKeys) -> Value {
+    let does = |b: &KeyBinding| {
+        let word = key_action_word(b.action);
+        let does = match b.action {
+            KeyAction::Other(_) => json!({ "other": word }),
+            KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Off => {
+                json!(word)
+            }
+        };
+        json!({ "position": b.position.0, "does": does })
+    };
+    let map = reading(&k.map, |m| {
+        let keys: Vec<Value> = m.keys.iter().map(does).collect();
+        (json!({ "profile": m.profile, "keys": keys }), None)
+    });
+    let places: Vec<Value> = k
+        .offers
+        .iter()
+        .map(|o| {
+            let mut one = json!({ "position": o.position.0, "name": o.name });
+            if let (Some(why), Some(one)) = (&o.read_only, one.as_object_mut()) {
+                one.insert("read_only".to_owned(), json!(why));
+            }
+            one
+        })
+        .collect();
+    let mut all = Map::new();
+    all.insert("map".to_owned(), map);
+    all.insert("places".to_owned(), Value::Array(places));
+    all.insert("has_copy".to_owned(), json!(k.has_backup));
+    if !k.older.is_empty() {
+        let older: Vec<Value> = k
+            .older
+            .iter()
+            .map(|o| {
+                let differing: Vec<u16> = o.differing.iter().map(|p| p.0).collect();
+                let mut one = json!({ "id": o.id.to_string(), "differing": differing });
+                if let (Some(made), Some(one)) = (o.made, one.as_object_mut()) {
+                    one.insert("made_ms".to_owned(), json!(made.as_millis()));
+                }
+                one
+            })
+            .collect();
+        all.insert("older_copies".to_owned(), Value::Array(older));
+    }
+    if let Some(limits) = k.limits {
+        let limits = json!({ "min": limits.min.0, "max": limits.max.0 });
+        all.insert("depth_limits".to_owned(), limits);
+    }
+    if !k.depths.is_empty() {
+        let depths: Vec<Value> = k
+            .depths
+            .iter()
+            .map(|d| json!({ "position": d.position.0, "press": d.press.0, "rapid": d.rapid }))
+            .collect();
+        all.insert("depths".to_owned(), Value::Array(depths));
+    }
+    match &k.change {
+        None => {}
+        Some(KeyWrite::Pending { .. }) => {
+            all.insert("change".to_owned(), json!({ "state": "pending" }));
+        }
+        Some(KeyWrite::NotConfirmed { differing, .. }) => {
+            let differing: Vec<u16> = differing.iter().map(|p| p.0).collect();
+            let change = json!({ "state": "not-confirmed", "differing": differing });
+            all.insert("change".to_owned(), change);
+        }
+        Some(KeyWrite::OtherChanged { changed, .. }) => {
+            let changed: Vec<u16> = changed.iter().map(|p| p.0).collect();
+            let change = json!({ "state": "other-changed", "changed": changed });
+            all.insert("change".to_owned(), change);
+        }
+    }
+    Value::Object(all)
+}
+
+/// The values an offer takes.
+fn takes(offer: &Offer) -> Value {
+    // A profile is counted from 1.
+    let first = u16::from(offer.field == InputField::Profile);
+    let shown = |v: u16| v.saturating_add(first);
+    match &offer.limits {
+        Limits::Fixed if offer.field == InputField::Wheel => {
+            json!({ "one_of": ["steps", "free"] })
+        }
+        Limits::Fixed => json!({ "one_of": [true, false] }),
+        Limits::Choices(all) => {
+            json!({ "one_of": all.iter().map(|v| shown(*v)).collect::<Vec<_>>() })
+        }
+        Limits::Range { min, max, step } => {
+            json!({ "min": shown(*min), "max": shown(*max), "step": step })
+        }
+        Limits::Dpi {
+            min,
+            max,
+            step,
+            stages,
+        } => json!({ "min": min, "max": max, "step": step, "stages": stages }),
+        Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } => {
+            let effects: Vec<Value> = effects.iter().map(|e| effect(*e)).collect();
+            json!({ "effects": effects, "speeds": speeds, "colours": colours })
+        }
+    }
+}

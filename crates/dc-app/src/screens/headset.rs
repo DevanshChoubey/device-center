@@ -6,10 +6,11 @@ use dc_api::headsets::HeadsetSnapshot;
 use egui::Ui;
 
 use super::Intent;
-use super::headphones::{Hero, hero_card};
+use super::hero::{Hero, hero_card};
 use super::kit::draw_page;
 use crate::core::AppCore;
 use crate::paint::svg::{Art, Svgs};
+use crate::screens::columns;
 use crate::theme::tokens::Palette;
 use crate::view::headset::{self, MODEL_LINE};
 use crate::view::home::recognised;
@@ -42,20 +43,24 @@ pub fn show(
         model: MODEL_LINE,
         fresh: &headset::fresh(headset, &now, false),
         batteries: &[headset::battery(headset)],
+        battery_line: None,
         loading: &[],
         art: Art::Headphones,
         tone,
         off: !headset::is_live(headset),
     };
-    hero_card(ui, &hero, svgs, pal);
+    columns::begin(ui, columns::Sheet::Device);
+    let mut above = columns::top(ui);
+    hero_card(&mut above, &hero, svgs, pal);
     if let Some(note) = headset::banner(headset, &now) {
         let kind = if note.warn {
             BannerKind::Warn
         } else {
             BannerKind::Info
         };
-        banner(ui, kind, &note.title, &note.text, svgs, pal);
+        banner(&mut above, kind, &note.title, &note.text, svgs, pal);
     }
+    drop(above);
     let page = headset::page(headset, core.headsets.ask(id), &now);
     draw_page(ui, id, (name, tone), &page, svgs, pal)
         .map(|setting| Intent::WriteHeadset(id, setting))

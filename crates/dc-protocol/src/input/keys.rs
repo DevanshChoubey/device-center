@@ -1,0 +1,566 @@
+//! What the keys and buttons of a device do: reading it, keeping a copy, changing one of them, putting it back.
+//!
+//! A wrong write can leave a person without a working button, so the rules are here and in the guard, not with the
+//! caller:
+//!
+//! - [`change`] and [`restore`] need a [`KeyBackup`], and one comes only from a whole [`KeyReading`]. The caller
+//!   stores the first one of each device and profile and never replaces it: it is what [`KeyChange::Original`] and
+//!   [`restore`] go back to. It also holds when the device was written to, so it is stored again before a dialog
+//!   runs.
+//! - Before a change the dialog reads the whole map again. It writes only when a button that can be pressed still
+//!   does the left click afterwards, and when what the key does now could be written back.
+//! - After a change it reads the whole map again. Only what the device then says counts (rule H5). A write is never
+//!   sent twice.
+//!
+//! Nothing here does I/O. Which models, and from which sources: `docs/research/input/remapping.md`.
+
+use dc_core::input_keys::{
+    DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
+    PressDepth,
+};
+use dc_core::{ReadError, Timestamp};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use super::razer::buttons;
+use super::rongyuan::keymap;
+use super::via::keymap as via;
+use super::{Exchange, Family, Model, Plug};
+
+/// How long the memory of a device rests between two changes.
+const REST_MS: i64 = 1_000;
+/// The time [`MOST`] counts for.
+const DAY_MS: i64 = 86_400_000;
+/// The most changes in a day.
+const MOST: usize = 100;
+
+/// Whose places a backup has: the models of which something can be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Layout {
+    /// Razer Basilisk V3 Pro.
+    BasiliskV3Pro,
+    /// Razer Basilisk V3 Pro 35K.
+    BasiliskV3Pro35k,
+    /// Razer Naga Pro.
+    NagaPro,
+    /// Razer Naga V2 Pro.
+    NagaV2Pro,
+    /// Razer Naga V3 Pro.
+    NagaV3Pro,
+    /// Razer Naga V2 `HyperSpeed`.
+    NagaV2HyperSpeed,
+    /// Razer Viper V3 Pro.
+    ViperV3Pro,
+    /// Razer Huntsman V2.
+    HuntsmanV2,
+    /// Razer `BlackWidow` V4 Pro 75%.
+    BlackWidowV4Pro75,
+    /// A `RongYuan` keyboard, by the model id it gives itself.
+    Keyboard(u32),
+    /// A keyboard that speaks VIA. The map of one is not written to another, nor to one with other firmware.
+    Via {
+        /// USB vendor id.
+        vendor: u16,
+        /// USB product id.
+        product: u16,
+        /// The version of the protocol.
+        version: u8,
+        /// How many layers.
+        layers: u8,
+        /// How many rows a layer has.
+        rows: u8,
+        /// How many columns a row has.
+        cols: u8,
+    },
+}
+
+/// Which module a layout belongs to.
+fn family(layout: Layout) -> Family {
+    match layout {
+        Layout::BasiliskV3Pro
+        | Layout::BasiliskV3Pro35k
+        | Layout::NagaPro
+        | Layout::NagaV2Pro
+        | Layout::NagaV3Pro
+        | Layout::NagaV2HyperSpeed
+        | Layout::ViperV3Pro
+        | Layout::HuntsmanV2
+        | Layout::BlackWidowV4Pro75 => Family::Razer,
+        Layout::Keyboard(_) => Family::RongYuan,
+        Layout::Via { .. } => Family::Via,
+    }
+}
+
+/// What one place does in one layer, byte for byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawKey {
+    /// 0 is the normal layer.
+    pub layer: u8,
+    /// The place in that layer.
+    pub position: u8,
+    /// The bytes the device gave. A keyboard gives two or four; the others are then 0.
+    pub block: buttons::Block,
+}
+
+/// How far one key is pressed when it counts as pressed, as the keyboard counts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawDepth {
+    /// The place.
+    pub position: u8,
+    /// The depth, in the unit of the keyboard.
+    pub count: u16,
+    /// How many of that unit are a millimetre: a newer firmware can count in another.
+    pub per_mm: u16,
+}
+
+/// All a device said of its keys. Only a dialog makes one, and only of answers it checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyReading {
+    /// Whose places they are; `None` for a model whose keys are only read.
+    pub(super) layout: Option<Layout>,
+    /// What each place does. The profile is 0 for a mouse that was asked what it does now and not where that is
+    /// stored.
+    pub map: KeyMap,
+    /// The places, in the order they are shown.
+    pub offers: Vec<KeyOffer>,
+    /// How far magnetic keys are pressed. A key is missing when its depth is no whole number of hundredths of a
+    /// millimetre; empty when it has no such keys.
+    pub depths: Vec<KeyDepth>,
+    /// The depths it takes; `None` when depths are only read.
+    pub limits: Option<DepthLimits>,
+    /// The whole map in bytes; empty when it cannot be written back.
+    pub(super) raw: Vec<RawKey>,
+    /// Every depth in the unit of the keyboard; empty when none was read.
+    pub(super) raw_depths: Vec<RawDepth>,
+}
+
+/// The whole map of one profile, as the device reported it.
+///
+/// It can be stored: what is read back in is checked, and refused when it is not a whole map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Stored", into = "Stored")]
+pub struct KeyBackup {
+    layout: Layout,
+    profile: u8,
+    keys: Vec<RawKey>,
+    /// How far each key is pressed; empty for a device that does not measure it.
+    depths: Vec<RawDepth>,
+    /// When the device was written to, in the last day.
+    written: Vec<Timestamp>,
+}
+
+/// [`KeyBackup`] in a file.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    layout: Layout,
+    profile: u8,
+    keys: Vec<RawKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    depths: Vec<RawDepth>,
+    written: Vec<Timestamp>,
+}
+
+impl TryFrom<Stored> for KeyBackup {
+    type Error = NotChanged;
+
+    fn try_from(stored: Stored) -> Result<Self, Self::Error> {
+        let Stored {
+            layout,
+            profile,
+            keys,
+            depths,
+            written,
+        } = stored;
+        let whole = match family(layout) {
+            Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
+            Family::RongYuan => keymap::is_whole(layout, profile, &keys, &depths),
+            Family::Via => via::is_whole(layout, profile, &keys),
+            Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => false,
+        };
+        if !whole || written.len() > MOST {
+            return Err(NotChanged::BadBackup);
+        }
+        Ok(Self {
+            layout,
+            profile,
+            keys,
+            depths,
+            written,
+        })
+    }
+}
+
+impl From<KeyBackup> for Stored {
+    fn from(backup: KeyBackup) -> Self {
+        Self {
+            layout: backup.layout,
+            profile: backup.profile,
+            keys: backup.keys,
+            depths: backup.depths,
+            written: backup.written,
+        }
+    }
+}
+
+impl KeyBackup {
+    /// The profile it is of.
+    #[must_use]
+    pub fn profile(&self) -> u8 {
+        self.profile
+    }
+
+    /// The bytes of every place, in the order they were read.
+    #[must_use]
+    pub fn keys(&self) -> &[RawKey] {
+        &self.keys
+    }
+
+    /// The place of one of [`Self::keys`], as an offer has it.
+    #[must_use]
+    pub fn position_of(&self, key: &RawKey) -> KeyPosition {
+        match family(self.layout) {
+            Family::Via => via::position(self.layout, key),
+            Family::Razer
+            | Family::RongYuan
+            | Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair
+            | Family::CorsairNxp => key.position.into(),
+        }
+    }
+
+    /// How far each key was pressed, in the order they were read.
+    #[must_use]
+    pub fn depths(&self) -> &[RawDepth] {
+        &self.depths
+    }
+
+    /// Whose places it has.
+    pub(super) fn layout(&self) -> Layout {
+        self.layout
+    }
+
+    /// The bytes of one place in the normal layer.
+    pub(super) fn block(&self, position: u8) -> Option<buttons::Block> {
+        let mut keys = self.keys.iter();
+        keys.find(|k| k.layer == 0 && k.position == position)
+            .map(|k| k.block)
+    }
+
+    /// Forgets writes that are more than a day old, and notes one now.
+    fn note(&mut self, now: Timestamp) {
+        self.written.retain(|t| since(*t, now) < DAY_MS);
+        if self.written.len() >= MOST {
+            self.written.remove(0);
+        }
+        self.written.push(now);
+    }
+
+    /// Whether the memory may be written to now. A time that is still to come (the clock was set back) counts for
+    /// the day and not for the rest.
+    fn rested(&self, now: Timestamp) -> bool {
+        let today = self.written.iter().filter(|t| since(**t, now) < DAY_MS);
+        let just_now = |t: &Timestamp| (0..REST_MS).contains(&since(*t, now));
+        today.count() < MOST && !self.written.iter().any(just_now)
+    }
+}
+
+fn since(then: Timestamp, now: Timestamp) -> i64 {
+    now.as_millis().saturating_sub(then.as_millis())
+}
+
+/// What [`restore`] writes, and in which order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestorePlan {
+    /// The writes. After each of them a button of a mouse that can be pressed does the left click.
+    pub writes: Vec<RawKey>,
+    /// The depths that are written, after the keys.
+    pub depths: Vec<RawDepth>,
+    /// Places that differ from the backup and stay as they are: no two sources show that they can be written.
+    pub left_out: Vec<KeyPosition>,
+}
+
+/// Why nothing was sent that changes the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum NotChanged {
+    /// The keys of this model cannot be changed here.
+    #[error("the keys of this device cannot be changed here")]
+    Model,
+    /// The model has no such key.
+    #[error("this device has no such key")]
+    NoSuchKey,
+    /// This key cannot be changed.
+    #[error("{0}")]
+    ReadOnly(&'static str),
+    /// The backup is of another model.
+    #[error("the backup is of another device")]
+    OtherDevice,
+    /// The backup is of another profile than the one in use.
+    #[error("the device uses another profile than the one in the backup")]
+    OtherProfile,
+    /// The backup is not a whole map.
+    #[error("the backup is not complete")]
+    BadBackup,
+    /// No button would do the left click any more.
+    #[error("no button would be left for the left click")]
+    LeftClick,
+    /// What the key does now, or did in the backup, could not be written back.
+    #[error("what this key does could not be put back later")]
+    NoWayBack,
+    /// The keyboard's own map does not look like the one this app has for the model.
+    #[error("the keys of this keyboard are not where they are expected")]
+    OtherPlaces,
+    /// The keyboard does not take this depth.
+    #[error("the keyboard does not take this depth")]
+    Depth,
+    /// The keyboard has no such function for a key.
+    #[error("a key of this keyboard cannot do this")]
+    NotPossible,
+    /// The memory of the device was written to a moment ago, or too often today.
+    #[error("the memory of the device was written to too often; try again later")]
+    TooOften,
+}
+
+/// How a dialog about keys ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyOutcome {
+    /// The device was read, and nothing was to be done.
+    Read(KeyReading),
+    /// It could not be read, or the dialog was not finished. Nothing was changed.
+    NotRead(ReadError),
+    /// Nothing was changed, for this reason.
+    Refused(NotChanged),
+    /// It was written to and then read: it holds what was asked.
+    Confirmed(KeyReading),
+    /// It was read again, and these places hold something else than was asked.
+    Differs(KeyReading, Vec<KeyPosition>),
+    /// It was read again, and these places changed, which were not to be changed. Nothing more was sent.
+    OtherChanged(KeyReading, Vec<KeyPosition>),
+    /// It was written to, and could not be read afterwards, or the dialog was not finished: what the keys do now
+    /// is not known.
+    NotConfirmed(ReadError),
+}
+
+/// Talks with one device about its keys.
+pub trait KeyDialog: Send {
+    /// What to do next; `None` when it is over. It ends by itself after a bounded number of exchanges.
+    fn next(&mut self) -> Option<Exchange>;
+
+    /// The answer of the last exchange; empty when none came.
+    fn answer(&mut self, report: &[u8]);
+
+    /// How it ended, or how it stands when it is broken off here.
+    fn outcome(&self) -> KeyOutcome;
+}
+
+/// Asks `model`, plugged in with the USB ids `ids`, what its keys do. `None` when its keys are not known.
+#[must_use]
+pub fn read(model: &'static Model, ids: (u16, u16)) -> Option<Box<dyn KeyDialog>> {
+    match model.family {
+        Family::Razer => Some(Box::new(buttons::Buttons::read(model)?)),
+        // How a receiver passes these questions on is not settled between the sources.
+        Family::RongYuan if model.plug == Plug::Receiver => None,
+        Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
+        Family::Via => Some(Box::new(via::Keys::read(ids))),
+        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => None,
+    }
+}
+
+/// Keeps a copy of what was read. `None` when it could not be written back.
+#[must_use]
+pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
+    KeyBackup::try_from(Stored {
+        layout: reading.layout?,
+        profile: reading.map.profile,
+        keys: reading.raw.clone(),
+        depths: reading.raw_depths.clone(),
+        written: Vec::new(),
+    })
+    .ok()
+}
+
+/// Whether `backup` can be of `model`. A keyboard says which model it is only in the dialog, which checks it there.
+fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
+    let fits = match model.family {
+        Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
+        Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
+        Family::RongYuan | Family::Via => family(backup.layout) == model.family,
+        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+            return Err(NotChanged::Model);
+        }
+    };
+    if fits {
+        Ok(())
+    } else {
+        Err(NotChanged::OtherDevice)
+    }
+}
+
+/// Changes what one key of `model` does, in the profile of `backup`, which must be the one in use.
+///
+/// The change counts against the limit from here on, whether or not the dialog is finished: store `backup` again
+/// before running it.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn change(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    position: KeyPosition,
+    change: KeyChange,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    check(model, backup)?;
+    let dialog: Box<dyn KeyDialog> = match model.family {
+        Family::Razer => Box::new(buttons::Buttons::change(model, backup, position, change)?),
+        Family::RongYuan => Box::new(keymap::Keys::change(model, backup, position, change)?),
+        Family::Via => Box::new(via::Keys::change(backup, position, change)?),
+        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+            return Err(NotChanged::Model);
+        }
+    };
+    if !backup.rested(now) {
+        return Err(NotChanged::TooOften);
+    }
+    backup.note(now);
+    Ok(dialog)
+}
+
+/// Changes how far one magnetic key of `model` is pressed when it counts as pressed, in the profile of `backup`,
+/// which must be the one in use. What the key does, and when it is let go, stays as it is.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn change_depth(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    position: KeyPosition,
+    change: DepthChange,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    if model.family != Family::RongYuan {
+        return Err(NotChanged::Model);
+    }
+    check(model, backup)?;
+    let dialog = keymap::Keys::change_depth(model, backup, position, change)?;
+    if !backup.rested(now) {
+        return Err(NotChanged::TooOften);
+    }
+    backup.note(now);
+    Ok(Box::new(dialog))
+}
+
+/// What [`restore`] would write to a device that holds `current`.
+///
+/// # Errors
+/// [`NotChanged::OtherDevice`] or [`NotChanged::OtherProfile`] when the two are not of the same map.
+pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, NotChanged> {
+    if Some(backup.layout) != current.layout {
+        return Err(NotChanged::OtherDevice);
+    }
+    if backup.profile != current.map.profile {
+        return Err(NotChanged::OtherProfile);
+    }
+    Ok(match family(backup.layout) {
+        Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
+        Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
+        Family::Via => via::plan(backup.layout, &backup.keys, &current.raw),
+        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+            return Err(NotChanged::Model);
+        }
+    })
+}
+
+/// The keys that hold something else than in `backup`, each with what it did then. Only of the normal layer, unless
+/// the others are offered, too. They are compared byte for byte: two functions this program does not know are not taken for the same.
+///
+/// # Errors
+/// [`NotChanged::OtherDevice`] or [`NotChanged::OtherProfile`] when the two are not of the same map.
+pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBinding>, NotChanged> {
+    if Some(backup.layout) != current.layout {
+        return Err(NotChanged::OtherDevice);
+    }
+    if backup.profile != current.map.profile {
+        return Err(NotChanged::OtherProfile);
+    }
+    let changed = buttons::differing(&backup.keys, &current.raw);
+    let did = match family(backup.layout) {
+        Family::Via => return Ok(via::changed(backup.layout, &changed)),
+        Family::Razer => buttons::decode,
+        Family::RongYuan => keymap::action,
+        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+            return Err(NotChanged::Model);
+        }
+    };
+    let normal = changed.iter().filter(|k| k.layer == 0);
+    Ok(normal
+        .map(|k| KeyBinding {
+            position: k.position.into(),
+            action: did(k.block),
+        })
+        .collect())
+}
+
+/// The keys that are pressed to another depth than in `backup`, each with its depth then; `None` for one that is no
+/// whole number of hundredths of a millimetre, which is not rounded. Empty when `current` has no depths.
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_depths(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, Option<PressDepth>)>, NotChanged> {
+    changed(backup, current)?;
+    let differs = |then: &&RawDepth| {
+        let mut now = current.raw_depths.iter();
+        // A newer firmware can count in another unit.
+        let length =
+            |d: &RawDepth, other: &RawDepth| u32::from(d.count).saturating_mul(other.per_mm.into());
+        now.find(|now| now.position == then.position)
+            .is_some_and(|now| length(now, then) != length(then, now))
+    };
+    let depth = |then: &RawDepth| {
+        let hundredths = u32::from(then.count).checked_mul(100)?;
+        let unit = u32::from(then.per_mm);
+        let whole = hundredths.checked_rem(unit)? == 0;
+        let depth = u16::try_from(hundredths.checked_div(unit)?).ok()?;
+        whole.then_some(PressDepth(depth))
+    };
+    let then = backup.depths.iter().filter(differs);
+    Ok(then
+        .map(|d| (KeyPosition(d.position.into()), depth(d)))
+        .collect())
+}
+
+/// Writes back every place that differs from `backup`, then compares the whole map. It can be run again when it
+/// was broken off.
+///
+/// It is never refused for having been written to often: it writes only what changed since.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent.
+pub fn restore(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    check(model, backup)?;
+    let dialog: Box<dyn KeyDialog> = match model.family {
+        Family::Razer => {
+            Box::new(buttons::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
+        }
+        Family::RongYuan => Box::new(keymap::Keys::restore(model, backup)),
+        Family::Via => Box::new(via::Keys::restore(backup).ok_or(NotChanged::Model)?),
+        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+            return Err(NotChanged::Model);
+        }
+    };
+    backup.note(now);
+    Ok(dialog)
+}
+
+pub(in crate::input) mod printed;
+#[cfg(test)]
+mod tests;

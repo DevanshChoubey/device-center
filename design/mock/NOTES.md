@@ -82,7 +82,7 @@ Home and tray all use them.
 | Device without controls | Sidebar > Field Mic | Says plainly there are no controls for this model and where its battery comes from |
 | Sub pages | Any row in More | Sound (EQ preset, 5 bands, Clear Bass, DSEE), Controls, Battery, Connection, About, Ear detection, Notifications, Health |
 | Add device | Sidebar footer | Nearby devices while scanning, supported or audio-only |
-| Settings | Sidebar footer or tray | Appearance (System / Light / Dark; System follows the desktop and is the default), tray, login, low-battery alerts, privacy (no network, update check off, log hides addresses) |
+| Settings | Sidebar footer or tray | Appearance (System / Light / Dark; System follows the desktop and is the default), tray, login, low-battery alerts, privacy (network only for the update check, log hides addresses) |
 | Confirmations | Find My Buds, Find My Watch, Forget | Device, model, part and effect named before acting (rule A4) |
 
 ## Behaviour the mock demonstrates
@@ -1251,3 +1251,175 @@ page for every model of the family. In the place of the settings, the banner of 
 until it knows the model." while they are being asked or are not connected. New copy: "The earbuds did not say which model they are, so Device Center shows no controls"
 once the first read is over, and "Device Center does not know this model yet, so it shows no controls" for a product id that is not in
 the table. The battery they send is shown, with the parts it names. No scene of its own.
+
+## OPPO-family earbuds recognised by their name (approved 2026-12-23 by the coordinator, under the owner's delegation, gap G156)
+
+Some earbuds never say which model they are (issue 207). When they are on the family's service and their Bluetooth name is, letter for
+letter, the full name of one model, they have that model's page, **read only**: the values-only page of `oppo-unconf`, for each setting a
+value or a dash, no control, no "Find My Buds…". New copy, one sentence, in an info banner right under the hero
+(changed from a footnote on 2026-12-23 by the coordinator, under the owner's delegation, so that it is seen) and as the footnote of Touch Controls: "These earbuds are recognised by their
+name, so changes are off until they say which model they are."
+- A value is what the earbuds reported. Everything else is a dash with the approved line "{name} did not report this setting."
+- The line under the name stays "OPPO, OnePlus, Realme or DIZO earbuds": the earbuds have named no model.
+- Once they do, the page is the model's usual one, without a restart.
+- Renamed earbuds, and a name two models share, are not guessed: G155's line stays.
+- Earbuds that are connected and send nothing at all have the approved "Not responding…" banner until a byte comes; the link is
+  opened again meanwhile.
+
+Scenes: `oppo-byname`, `oppo-byname-none`, `oppo-byname-touch`. Pictures: `review/oppo-byname*.png`. The mock's sidebar and back button keep its
+device's name, Trail Buds; in the app the name is the same everywhere.
+
+## Mice and keyboards (approved 2026-12-23 by the owner)
+
+`inputs.js`, 66 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
+
+**What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
+`read_only` is its value and the reason, without a control. On the page about what a key does, names, reasons and actions are those of
+`crates/dc-core/src/input_keys.rs`. How deep a key must go is set for **one key at a time**, as the service takes it, and only where `InputKeys::limits` is there; elsewhere it is only
+shown. The page that sets several keys at once is approved and is **for later**.
+
+| Page | Scenes |
+|---|---|
+| Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
+| Its profiles | `in-mouse-profile`, `-wait`, `-failed`, `-reading`, `-one`, `-unsaid`, `-stages` |
+| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
+| Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
+| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro` |
+| The original is not known; several layers | `in-keys-older`, `-older-two`, `-layers` |
+| Key depth | `in-depth`, `-wait`, `-failed`, `-shallow`, `-unplugged`, `-reset`, `-read` |
+| Depth of several keys (for later) | `in-depth-several`, `-all`, `-wait`, `-failed`, `-reset` |
+| Cannot be controlled yet | `in-other`, `in-other-battery` |
+| Home and Batteries | `in-home`, `-attention`, `-asleep`; `in-batteries`, `-asleep` |
+
+**Behaviour.**
+
+- A change waits with a dashed outline and "Waiting for {name} to confirm …"; the old value stays marked. If it is not confirmed: "{name} did not confirm …. Still …."
+  and "Try again". While one change waits, the others are off, as in the page kit.
+- **DPI now:** a slider, finer at the low end, and a number with − and +. When the mouse reports two values, for left-right and forward-back, both are shown and set
+  apart; the app does not offer to split one value.
+- **DPI stages:** a click uses a stage now. "Add or change…" opens the list: a value per stage, remove, add. Nothing is sent until "Save", then the whole list goes in
+  one write, because that is what the type and the mouse take. The last stage cannot be removed; at the most stages of the offer, "Add a stage" is off.
+- **Lighting:** one button per part with its light now; the settings under them are of the chosen part. Colour and speed are there only for an effect that uses them.
+  A colour the device does not report: a dash and no mark. "Other colour…" sends nothing until "Use it".
+- **Asleep or unplugged:** old values stay, off, with "Values from 14:29". **Not read yet, no access, no answer, error:** no settings are drawn, because which ones the
+  device has is not known.
+- **Battery by cable:** a keyboard that does not give it says "The battery can't be read by cable." in place of a number.
+- **What a key does:** choose a key in the drawing, then an action from a list. The app does not ask to press a key, because it never reads what is typed. A key that
+  cannot be changed says why and has no list: of the 13 buttons of a Basilisk V3 Pro seven can be changed, and the left click never. An action that cannot be chosen
+  here (a macro, a DPI step) is named in words, and no action is marked in its place. "The original" is what a key did before the first change made here. "Put the
+  original back" is for the chosen key, at once; "Put every original back…" asks first, with device, part and effect, also when it is tried again.
+- **Key depth:** choose a key, then move the slider; it asks once, where it is let go. "Put every original back…" is one for what the keys do and how deep they go.
+  Whether a key reacts to a change of direction (rapid trigger) is only shown. Where depths are only read, the page says so and has no slider.
+- **Which ones are the original?** When a copy of the keys is there under another name (another USB port, or another keyboard of the model) and differs, nothing can be
+  changed before one is chosen. No button is the first choice, and no copy is deleted.
+- **Layers:** a keyboard with several shows one at a time.
+- **Profiles of a mouse:** the first group. Each profile has the colour of the light under the mouse, in words and as a dot, where the sources tell it for the model;
+  otherwise only its number. Choosing asks nothing first and waits for the mouse. Then the page shows the values of that profile, and "Reading…" while they are not
+  read, never those of the profile before. With one profile, or when the mouse did not say, there is the reason and no choice. Profiles 2 to 5 always have five DPI
+  stages: in their list a value can be changed, and none added or removed.
+- **Depth of several keys (for later):** choose one key, several, W A S D or all, then one slider. Keys with different depths show the range and no slider thumb.
+- **An effect the device has and the app does not know** is "Another effect": it can be read, never chosen, and no option is marked.
+- **Sleep per connection:** a keyboard with a timer for each step and way of connecting has a group "Sleep" with one row each; one with a single timer has one row.
+- **W A S D and the arrow keys** change places with one switch.
+- **Way back:** "‹ Home" is at the top left of every page but Home, now on Batteries, Settings and Add a device too (G154 left them out). On the pages about keys,
+  "‹ {device}" stands beside it.
+- **Sidebar, Home, Batteries:** listed with the other devices, with the battery ring, or "Keyboard · by cable" and "Can't be controlled yet". Asleep and unplugged ones
+  are under "Not connected". A device without a battery is not on the Batteries page (the coordinator, 2026-12-23; the picture the owner approved had one there). Every row there opens the device's page. "Needs attention" has a low battery and a change that was not confirmed.
+
+**Changed after the approval (2026-12-23), as the coordinator asked:** the buttons and reasons are those a Basilisk V3 Pro really has (13, not 9), with the names of the
+service; the keyboard on the pages about keys is the FUN60 Ultra, whose keys can be changed; "DPI and wheel" is no list to choose from, and a keyboard
+has no list of mouse buttons, because the service takes neither; "Super" is "Left Win" and Fn cannot be chosen; a depth is set for one key at a time.
+
+**Approved 2026-12-23 by the coordinator, under the owner's delegation, as the coordinator says:** the slider for the depth of one key, the choice between older copies,
+the layers, and the profiles of a mouse.
+
+**Decided by the owner, 2026-12-23:** Home on Settings and Add a device too; both capsules on the pages about keys; a new action is chosen from a list; a sleeping mouse
+is under "Not connected".
+
+**Built (2026-12-23):** the mouse and keyboard pages, their states, "can't be controlled yet", Home, the sidebar and Batteries (`view/input`, `screens/input`,
+`widgets/entry.rs`; snapshots `input_*`), and Home on Batteries, Settings and Add a device. Then what each key or button does and
+how deep each key must go (`view/input/keys.rs` and `names.rs`, `screens/input/keys.rs` and `depth.rs`; snapshots `input_keys*`, `input_buttons*`,
+`input_depth*`). In the app only: a device's colour is that of its place in the list, as for every device; the reasons are the service's own; a device that is only
+listed says "Connected", because the system does not say whether it is on; the number of a keyboard's layers is shown, and its layout options are not, because what they
+mean differs from model to model. The settings are read when the page opens and then once a minute.
+The profiles of a mouse too (snapshots `input_profile*`): when its settings could not be read with the profile that was chosen, they are asked for again at once.
+What the keys do is read once when the page of the device opens, for the rows that lead there, after the settings, and once a minute on the pages about keys. Until then the row says "Reading…"; a change goes before the rest of that reading. A row leads there only when the
+device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
+keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order
+of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
+lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
+change made here has the colour.
+
+## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
+
+- **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row
+  with where the update stands, when GitHub was last asked and the buttons ("Check now", "Update", "Install and restart", on macOS
+  "Open download"). A Flatpak or a distribution's package has one row, "Updates come from your software centre".
+- **Privacy:** the "Check for updates" row is gone; "Network" says "Only to check for updates", "Only when you check for updates" (switch off) or
+  "None · works fully offline" (software centre).
+- **Home:** one quiet row above the groups when there is a newer version, with "Update" or "Install and restart". Nothing otherwise.
+- **First run:** "fully offline" became "No account, no cloud."
+- **Notification:** once per new version, when low-battery alerts are on: "Device Center 0.1.21 is available" / "Open Device Center to update."
+- Scenes: group "Updates" (upd-*).
+
+## Check my device (approved 2026-12-23 by the coordinator, under the owner's delegation)
+
+When something does not work for a person far away, one press has to say which step failed. The person needs no terminal; what they get is
+plain text they can send to somebody.
+
+**Where** (`check.js`; `CHK` in `index.html`): the row "Check my device" above Disconnect on every device page, also on one without settings
+or that never connected, and on the page of a mouse or keyboard; and in Settings, Privacy, in the place of "Diagnostics log", a row that
+opened nothing.
+
+| What | Scenes |
+|---|---|
+| The row | `check-page`, `check-page-lost`, `check-settings` |
+| From Settings: which device | `check-choose`, `check-choose-none`, `check-computer` |
+| Running, all well, a step failed | `check-running`, `check-well`, `check-failed` |
+| Saved, copied, not saved | `check-saved`, `check-copied`, `check-notsaved` |
+
+**Behaviour.**
+
+- On a device page the check starts at once: it changes nothing, so nothing is asked first. It takes at most about 30 seconds and runs on the
+  app's own connection. Leaving the page ends it and drops the report.
+- The banner is the report's first line: what failed, in words, or that all is well. Then "Save report", "Copy report", "Check again".
+- **Save** writes a new file into the Downloads folder, `device-center-check-<day>.txt`, and never over another one. If that fails the page
+  says so and points to Copy. The app sends the report to nobody.
+- The report is shown whole, so the person can read what they are about to send. It has no names, addresses or serial numbers.
+- From Settings the person chooses the device first, from every device the system lists, or checks this computer's Bluetooth alone when the
+  device is not listed.
+- "‹ Home" is at the top left, and "‹ {device}" or "‹ Settings" beside it.
+- A headset with a USB dongle has no row yet: there is no check for one.
+
+**Built (2026-12-23):** all of it (`checks.rs`, `screens/check.rs`; snapshots `check_*`; the reports: `dc-api/src/check`). `dcx check <device>`
+prints the same report.
+
+## Wide windows (approved 2026-12-23 by the coordinator, under the owner's delegation)
+
+The owner, on an ultrawide screen: "why doesn't it automatically scale the middle view on my ultrawide?" Every page now uses a wide window by itself; there is
+no setting. `wide.js` lays a drawn page out again; "Window size" in the panel and `#win=1600`, `2560` (× 1080) and `3440` (× 1440) show it. Pictures:
+`review/wide-*.jpg`, some of them; the scenes draw every page in both themes. **Below 1144 pt of content (a window of 1472) nothing changes**; at 1140 × 780 the pages are pixel for pixel as before.
+
+| Content | A device's page | Pages without a hero | Home |
+|---|---|---|---|
+| under 1144 | one column of 700, as before | the same | two cards in a row, at most 760 |
+| from 1144 | hero across the top, two columns | two columns | cards of 380 to 440, up to six in a row |
+| from 1700 | hero as a column of its own (440 to 520), two columns | three columns (from 1728), if it has three groups | |
+| from 2192 | hero, three columns | | |
+
+- **A column** is 560 to 720 wide, 24 apart, so a switch stays near its label. What is left over stands at both sides.
+- **The hero as a column** has the drawing (220) over the name, the freshness and the batteries, with the banners under it. It stays in view while the groups scroll, in a
+  window at least 760 tall; in a lower one it scrolls along. Across the top it has its batteries at the right, over the second column.
+- **Which column a group is in** comes from its title (`PLACE` in `wide.js`), never from its height or its values. A group is in the column of the one before it or in the next,
+  so the order of reading and of the Tab key is that of one column: the first column from top to bottom, then the next.
+- **Keys, buttons and key depth:** the drawing takes the width (up to 1180) and its keys grow with it; the chosen key and its list stand beside it (520 to 640).
+- **Home:** "Needs attention" is as wide as two cards.
+- **Batteries** always has two columns: headphones and earbuds, then all else. Its groups come and go with the devices, and nothing moves
+  sideways then: while the only headphones are not connected, the first column stays free if there are other devices.
+- **Text and dialogs keep their width:** Add a device, Check my device, a page with one group (About), first run and every dialog.
+
+**Built (2026-12-23):** one module for all pages, `screens/columns.rs`; the hero in `screens/hero.rs`; tests in `tests/wide.rs`, pictures `wide_*`. A page's part of a
+device that has no controls yet, or whose settings are not read, follows the same rule. A page about keys that is only a line of text keeps the width of one column.
+A title that is not in the table goes one column further than the group before it, if there is one; no group is left out. The question "Which ones are the original?"
+stands above the drawing, no wider than a column, and Home's line for a newer version is as wide as two cards.

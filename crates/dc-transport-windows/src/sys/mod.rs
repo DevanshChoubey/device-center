@@ -3,10 +3,13 @@
 
 mod adapter;
 mod cancel;
-// Only the console module needs unsafe; the WinRT modules stay under the crate's deny.
+// The Win32 modules need unsafe; the WinRT modules stay under the crate's deny.
 #[allow(unsafe_code, reason = "Win32 console FFI")]
 mod console;
 mod forget;
+// USB HID: configuration manager, hid.dll and overlapped transfers.
+#[allow(unsafe_code, reason = "Win32 HID FFI")]
+mod hid;
 // The audio driver's one-shot connect and disconnect go through Core Audio and kernel streaming,
 // COM APIs whose every call is unsafe in the windows crate; only this module gets the allowance.
 #[allow(unsafe_code, reason = "Core Audio and kernel-streaming COM FFI")]
@@ -19,11 +22,13 @@ mod watch;
 use std::future::Future;
 use std::time::Duration;
 
+use dc_core::steps::LinkNotes;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use windows::core::Error;
 
 pub use self::console::attach_parent_console;
+pub use self::hid::{FeatureLink, ReportLink, hid_collections, next_reports};
 use crate::error::{WinError, from_hresult};
 
 /// Maps a WinRT error to a [`WinError`]; no OS string is kept.
@@ -123,12 +128,15 @@ impl WinBluetooth {
     /// # Errors
     /// [`WinError::NotPaired`], [`WinError::NotConnected`], [`WinError::ServiceNotFound`], the
     /// `BluetoothError` mapping, [`WinError::Timeout`] or Windows' own failure.
+    ///
+    /// Each step on the way, and how the link ends, is told to `notes`.
     pub async fn open_rfcomm(
         &self,
         addr: [u8; 6],
         service: [u8; 16],
+        notes: LinkNotes,
     ) -> Result<crate::RawLink, WinError> {
-        open::open_rfcomm(&self.handle, addr, service).await
+        open::open_rfcomm(&self.handle, addr, service, notes).await
     }
 
     /// Watches the paired devices: a connected or disconnected device, and any other change to
@@ -139,4 +147,16 @@ impl WinBluetooth {
     pub fn events(&self) -> mpsc::Receiver<crate::RawEvent> {
         watch::events(&self.handle)
     }
+}
+
+/// The version of Windows as it tells every app: the four parts of `DeviceFamilyVersion`, a number of
+/// 64 bits written as text.
+///
+/// derived-doc: MicrosoftDocs/winrt-api `windows.system.profile/analyticsversioninfo_devicefamilyversion.md`
+/// (read 2026-12-23).
+#[must_use]
+pub fn system_version() -> Option<String> {
+    let info = windows::System::Profile::AnalyticsInfo::VersionInfo().ok()?;
+    let version = info.DeviceFamilyVersion().ok()?.to_string();
+    crate::raw::version_of(&version)
 }

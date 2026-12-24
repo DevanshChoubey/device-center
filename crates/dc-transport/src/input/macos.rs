@@ -1,0 +1,260 @@
+//! macOS: mice and keyboards through `IOKit` (`dc_transport_macos`'s `hid_rule` and `sys::hid`).
+//!
+//! As on Linux, everything is read from the system's registry before a device is opened, and one that is not the
+//! listed interface of a listed device is never opened. It is opened shared, for its feature reports, or for the
+//! input reports of a device whose every collection is the maker's own: what is typed or moved is never read.
+//!
+//! macOS wants the "Input Monitoring" permission for each interface that has a mouse, keyboard or touchpad
+//! collection, whatever is asked of it. Without the permission such a device is
+//! [`HidError::PermissionDenied`], before anything that would make macOS ask for it.
+
+use dc_protocol::headsets::descriptor;
+use dc_protocol::input::{Channel, find};
+#[cfg(target_os = "macos")]
+use dc_protocol::input::{Frame, ReportKind};
+use dc_transport_macos::{HidFailure, HidUse, RawHid};
+#[cfg(target_os = "macos")]
+use dc_transport_macos::{HidLink, hid_device, hid_devices};
+
+#[cfg(target_os = "macos")]
+use super::listed::answer_with_number;
+use super::listed::has_the_report;
+use super::{HidError, Interface};
+#[cfg(target_os = "macos")]
+use super::{InputBus, InputLink};
+
+/// The listed interface that `device` is, if it is one.
+fn inspect(device: &RawHid) -> Option<Interface> {
+    let model = find(device.vendor, device.product)?;
+    if !device.usb
+        || device.interface != Some(model.interface)
+        || !has_the_report(model, &descriptor::parse(&device.descriptor)?)
+    {
+        return None;
+    }
+    Some(Interface {
+        model,
+        ids: (device.vendor, device.product),
+        name: None,
+        identity: identity(device)?,
+        node: device.entry.to_string(),
+    })
+}
+
+/// See [`Interface::identity`]. The place is part of it because some makers give every device the same serial number.
+fn identity(device: &RawHid) -> Option<Vec<u8>> {
+    let RawHid {
+        vendor, product, ..
+    } = device;
+    let location = device.location?;
+    let serial = device.serial.as_deref().map_or("", str::trim);
+    Some(format!("{vendor:04x}:{product:04x} location {location:08x} serial {serial}").into_bytes())
+}
+
+/// What a failure means for the device's state.
+fn problem(failure: HidFailure) -> HidError {
+    match failure {
+        HidFailure::NeedsPermission => HidError::PermissionDenied,
+        HidFailure::Gone => HidError::Unplugged,
+        HidFailure::CarriesInput => HidError::NotTheListedInterface,
+        HidFailure::InUse
+        | HidFailure::TimedOut
+        | HidFailure::Stopped
+        | HidFailure::IoReturn(_) => HidError::Os(failure.to_string()),
+    }
+}
+
+/// What a device is opened for.
+fn purpose(channel: Channel) -> HidUse {
+    match channel {
+        Channel::Feature(_) => HidUse::Features,
+        // Output reports can only be sent to a device that is listened to; what it sends is dropped.
+        Channel::Interrupt { .. } | Channel::Both { .. } => HidUse::Reports,
+    }
+}
+
+/// Whether what is at a node `now` is still the interface that was found before.
+fn same(now: Option<Interface>, before: &Interface) -> Result<(), HidError> {
+    match now {
+        Some(now) if now == *before => Ok(()),
+        Some(_) => Err(HidError::NotTheListedInterface),
+        None => Err(HidError::Unplugged),
+    }
+}
+
+/// The mice and keyboards of a Mac.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy)]
+pub struct MacInput;
+
+#[cfg(target_os = "macos")]
+impl InputBus for MacInput {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let devices = hid_devices(|vendor, product| find(vendor, product).is_some());
+        let mut found: Vec<Interface> = devices
+            .map_err(problem)?
+            .iter()
+            .filter_map(inspect)
+            .collect();
+        found.sort_by(|a, b| a.identity.cmp(&b.identity));
+        Ok(found)
+    }
+
+    fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        let entry: u64 = interface.node.parse().map_err(|_| HidError::Unplugged)?;
+        // A registry entry never becomes another device, so nothing can change between this and opening it.
+        same(hid_device(entry).as_ref().and_then(inspect), interface)?;
+        let channel = interface.model.channel;
+        let link = HidLink::open(entry, purpose(channel)).map_err(problem)?;
+        Ok(Box::new(Device { link, channel }))
+    }
+}
+
+/// An open device.
+#[cfg(target_os = "macos")]
+struct Device {
+    link: HidLink,
+    channel: Channel,
+}
+
+#[cfg(target_os = "macos")]
+impl InputLink for Device {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        let bytes = frame.bytes();
+        let kind = self.channel.kind_of(bytes);
+        match kind.ok_or(HidError::NotTheListedInterface)? {
+            ReportKind::Feature => self.link.set_feature(bytes),
+            ReportKind::Output => self.link.write(bytes),
+        }
+        .map_err(problem)
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        match self.channel {
+            Channel::Feature(length)
+            | Channel::Both {
+                feature: length, ..
+            } => self.link.feature(length),
+            Channel::Interrupt { reports, limit } => self
+                .link
+                .read(limit)
+                .map(|report| answer_with_number(reports, report)),
+        }
+        .map_err(problem)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Synthetic, as in `hidraw.rs`: a mouse collection with an unnumbered feature report of `length` bytes.
+    fn descriptor(length: u8) -> Vec<u8> {
+        vec![
+            0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x06, 0x00, 0xFF, 0x09, 0x02, 0x15, 0x00, 0x25,
+            0x01, 0x75, 0x08, 0x95, length, 0xB1, 0x01, 0xC0,
+        ]
+    }
+
+    /// A made-up Basilisk V3 Pro receiver.
+    fn mouse() -> RawHid {
+        RawHid {
+            entry: 4_294_968_000,
+            vendor: 0x1532,
+            product: 0x00AB,
+            usb: true,
+            interface: Some(0),
+            location: Some(0x0114_0000),
+            serial: Some("MADE-UP".to_owned()),
+            descriptor: descriptor(90),
+            usages: vec![(1, 2)],
+        }
+    }
+
+    #[test]
+    fn only_the_listed_interface_with_the_listed_report_is_found() {
+        let found = inspect(&mouse()).unwrap();
+        assert_eq!(found.model.name, "Basilisk V3 Pro");
+        assert_eq!(found.node, "4294968000");
+        let others: [fn(&mut RawHid); 6] = [
+            |d| d.product = 0xFFFF,
+            |d| d.usb = false,
+            |d| d.interface = Some(1),
+            |d| d.interface = None,
+            |d| d.descriptor = descriptor(32),
+            |d| d.descriptor.clear(),
+        ];
+        for (at, change) in others.iter().enumerate() {
+            let mut device = mouse();
+            change(&mut device);
+            assert_eq!(inspect(&device), None, "{at}");
+        }
+    }
+
+    #[test]
+    fn the_identity_is_of_the_port_and_the_device_and_not_of_the_run() {
+        let identity = |change: fn(&mut RawHid)| {
+            let mut device = mouse();
+            change(&mut device);
+            inspect(&device).map(|i| i.identity)
+        };
+        let ours = identity(|_| {});
+        assert!(ours.is_some());
+        assert_eq!(identity(|d| d.entry = 7), ours);
+        assert_ne!(identity(|d| d.location = Some(1)), ours);
+        assert_ne!(identity(|d| d.serial = None), ours);
+        // Without a place two of one model could not be told apart.
+        assert_eq!(identity(|d| d.location = None), None);
+        let shown = format!("{:?}", inspect(&mouse()).unwrap());
+        assert!(!shown.contains("MADE-UP"), "{shown}");
+    }
+
+    #[test]
+    fn a_device_that_was_plugged_in_again_is_not_the_one_that_was_found() {
+        let before = inspect(&mouse()).unwrap();
+        assert_eq!(same(inspect(&mouse()), &before), Ok(()));
+        let mut again = mouse();
+        again.entry = 7;
+        assert_eq!(
+            same(inspect(&again), &before),
+            Err(HidError::NotTheListedInterface)
+        );
+        assert_eq!(same(None, &before), Err(HidError::Unplugged));
+    }
+
+    #[test]
+    fn no_permission_unplugged_and_the_rest_are_told_apart() {
+        assert_eq!(
+            problem(HidFailure::NeedsPermission),
+            HidError::PermissionDenied
+        );
+        assert_eq!(problem(HidFailure::Gone), HidError::Unplugged);
+        assert_eq!(
+            problem(HidFailure::CarriesInput),
+            HidError::NotTheListedInterface
+        );
+        for other in [
+            HidFailure::InUse,
+            HidFailure::TimedOut,
+            HidFailure::Stopped,
+            HidFailure::IoReturn(0xE000_02BC),
+        ] {
+            assert_eq!(problem(other), HidError::Os(other.to_string()));
+        }
+    }
+
+    #[test]
+    fn a_device_asked_by_feature_reports_is_never_listened_to() {
+        assert_eq!(purpose(Channel::Feature(90)), HidUse::Features);
+        let interrupt = Channel::Interrupt {
+            reports: &[(0, 64)],
+            limit: std::time::Duration::ZERO,
+        };
+        assert_eq!(purpose(interrupt), HidUse::Reports);
+        let both = Channel::Both {
+            feature: 256,
+            output: 64,
+        };
+        assert_eq!(purpose(both), HidUse::Reports);
+    }
+}

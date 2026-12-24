@@ -9,6 +9,7 @@ use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
+use crate::screens::columns;
 use crate::theme::tokens::Palette;
 use crate::view::device::{LinkView, Scope, fresh_line, link_view_for, model_label};
 use crate::view::galaxy::find::find_banner;
@@ -47,12 +48,15 @@ pub fn show(
     // (mock :1076), so no page can forget either.
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let stop = find_banner_of(ui, core, device, svgs, pal);
+    columns::begin(ui, columns::Sheet::Groups(groups_of(device, page)));
+    let mut above = columns::top(ui);
+    let stop = find_banner_of(&mut above, core, device, svgs, pal);
     let open = status(device)
         .and_then(|st| gs_banner(device, st, &now, core.link_request(device.id)))
-        .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
+        .and_then(|n| note_banner(&mut above, core, device.id, &n, svgs, pal));
     let open = stop.or(open);
-    bluetooth_error(ui, core, svgs, pal);
+    bluetooth_error(&mut above, core, svgs, pal);
+    drop(above);
     // Sound correction is this computer's: a state that replaces the device's settings does not
     // replace it.
     if page == SubPage::SoundCorrection {
@@ -63,7 +67,14 @@ pub fn show(
     }
     // The link's banner opens every Galaxy sub page, once, here (mock :914, `linkBanner`;
     // :997-1002), so no page has to remember to draw it.
-    let open = open.or(link_banner_of(ui, core, device, page, svgs, pal));
+    let open = open.or(link_banner_of(
+        &mut columns::top(ui),
+        core,
+        device,
+        page,
+        svgs,
+        pal,
+    ));
     let intent = match page {
         SubPage::GalaxyNoise => noise::show(ui, core, device, svgs, pal),
         SubPage::GalaxySound => sound::show(ui, core, device, svgs, pal),
@@ -83,6 +94,31 @@ pub fn show(
         | SubPage::OppoTouch => None,
     };
     open.or(intent)
+}
+
+/// How many groups `page` has at most, for its columns. In a state that replaces the settings there is only
+/// About.
+fn groups_of(device: &DeviceSnapshot, page: SubPage) -> usize {
+    let settings = status(device) == Some(GalaxyStatus::Ready);
+    match page {
+        SubPage::SoundCorrection => 2,
+        SubPage::GalaxyControls | SubPage::Connection if settings => 3,
+        SubPage::GalaxySound if settings => sound::groups(device),
+        SubPage::GalaxyNoise | SubPage::GalaxyAmbient | SubPage::Microphone if settings => 2,
+        SubPage::GalaxyNoise
+        | SubPage::GalaxySound
+        | SubPage::GalaxyAmbient
+        | SubPage::GalaxyControls
+        | SubPage::GalaxyEar
+        | SubPage::Connection
+        | SubPage::Microphone
+        | SubPage::About
+        | SubPage::Sound
+        | SubPage::Controls
+        | SubPage::Battery
+        | SubPage::SonyTouch
+        | SubPage::OppoTouch => 1,
+    }
 }
 
 /// The banner of find my earbuds (mock `gxBanner`, G129), first on every page of the device, so Stop
@@ -239,6 +275,7 @@ pub(crate) fn grp_gated(
     (line, can_change): (&WriteLine, bool),
     note: Option<&str>,
 ) -> bool {
+    let ui = &mut *columns::next(ui);
     group_title(ui, title, pal);
     group(ui, pal, rows);
     let retry = write_line(ui, line, can_change, pal);
@@ -262,6 +299,7 @@ pub(crate) fn gs_about(
         return false;
     };
     let sub = about_firmware_sub(st);
+    let ui = &mut *columns::at(ui, "About");
     group_title(ui, "About", pal);
     group(ui, pal, |ui| {
         let model = model_label(device);

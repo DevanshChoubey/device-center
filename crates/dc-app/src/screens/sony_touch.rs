@@ -12,6 +12,7 @@ use egui::{Color32, Ui, UiBuilder, vec2};
 use super::Intent;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::WriteLine;
@@ -56,6 +57,7 @@ pub fn show(
     let tone = hero_tone(core.devices(), device);
     let mut write = None;
     if let Some(body) = &model.touch {
+        let ui = &mut *columns::next(ui);
         group_title(ui, TOUCH_GROUP, pal);
         group(ui, pal, |ui| {
             write = touch_rows(ui, svgs, body, tone, pal);
@@ -65,6 +67,7 @@ pub fn show(
         }
     }
     if let Some(body) = &model.cycle {
+        let ui = &mut *columns::next(ui);
         group_title(ui, CYCLE_GROUP, pal);
         group(ui, pal, |ui| {
             if let Some(w) = cycle_rows(ui, svgs, body, tone, pal) {
@@ -205,6 +208,7 @@ pub(crate) fn pick<V>(
             on: c.on,
             pending: c.pending,
             enabled,
+            dot: None,
         })
         .collect();
     pick_specs(ui, &specs, names, tone, pal)
@@ -258,7 +262,7 @@ pub(crate) fn note_line(ui: &mut Ui, text: &str, pal: &Palette) {
 
 /// The line about a write inside the card (`fmsg`): waiting, not confirmed with "Try again", or
 /// refused. Returns what "Try again" sends when it was clicked.
-pub(crate) fn write_line<S: Copy>(
+pub(crate) fn write_line<S: Clone>(
     ui: &mut Ui,
     line: &WriteLine,
     retry: Option<&S>,
@@ -288,5 +292,5 @@ pub(crate) fn write_line<S: Copy>(
     };
     let clicked = status_line_in_card(ui, &status, pal);
     not_a_row(ui);
-    clicked.then(|| retry.copied()).flatten()
+    clicked.then(|| retry.cloned()).flatten()
 }

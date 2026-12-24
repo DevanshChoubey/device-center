@@ -126,6 +126,12 @@ impl fmt::Debug for GalaxyScrubber {
 }
 
 impl GalaxyScrubber {
+    /// The framing of its stream.
+    #[must_use]
+    pub fn framing(&self) -> Framing {
+        self.framing
+    }
+
     /// A scrubber for a stream with this framing.
     pub fn new(rules: ScrubRules, framing: Framing) -> Self {
         let longest = rules

@@ -19,6 +19,7 @@ use super::headphones::footnote_of;
 use super::sony_touch::{note_line, pick, write_line};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::screens::columns;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
@@ -26,9 +27,10 @@ use crate::view::oppo::extras::groups;
 use crate::view::oppo::{
     BASS_RANGE, BASS_ROW, BassRow, CONTROLS_GROUP, Control, EQ_ROW, EqChips, Groups, LEVEL_ROW,
     Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage, READING_NOTE, SETTINGS_GROUP, SOUND_GROUP,
-    Skeleton, SwitchRow, bass_words, page,
+    Skeleton, SwitchRow, bass_words, by_name_banner, page,
 };
 use crate::view::time::Now;
+use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
@@ -62,6 +64,9 @@ pub fn show(
     let now = Now { at, tz };
     let model = page(device, &core.writes, &now)?;
     let tone = hero_tone(core.devices(), device);
+    if let Some(text) = by_name_banner(device, &model) {
+        banner(&mut columns::top(ui), BannerKind::Info, "", text, svgs, pal);
+    }
     let write = ui
         .push_id(("oppo", device.id), |ui| {
             let write = match &model {
@@ -72,6 +77,7 @@ pub fn show(
                 OppoPage::Lines { rows, note } => {
                     // A model with no data has no row (G125).
                     if !rows.is_empty() {
+                        let ui = &mut *columns::at(ui, SETTINGS_GROUP);
                         group_title(ui, SETTINGS_GROUP, pal);
                         group(ui, pal, |ui| {
                             for (title, line) in rows {
@@ -80,7 +86,7 @@ pub fn show(
                         });
                     }
                     if let Some(note) = note {
-                        footnote_of(ui, note, pal);
+                        footnote_of(&mut columns::stay(ui), note, pal);
                     }
                     None
                 }
@@ -96,6 +102,7 @@ pub fn show(
 /// `oppo-reading`: the strip and each row's value are skeletons; changes are off.
 fn reading(ui: &mut Ui, skeleton: &Skeleton, svgs: &mut Svgs, pal: &Palette) {
     if skeleton.segments > 0 {
+        let ui = &mut *columns::at(ui, NOISE_GROUP);
         group_title(ui, NOISE_GROUP, pal);
         group(ui, pal, |ui| {
             modes_loading(ui, skeleton.segments, false, pal);
@@ -108,6 +115,7 @@ fn reading(ui: &mut Ui, skeleton: &Skeleton, svgs: &mut Svgs, pal: &Palette) {
         if rows.is_empty() {
             continue;
         }
+        let ui = &mut *columns::at(ui, title);
         group_title(ui, title, pal);
         group(ui, pal, |ui| {
             for (row_title, width) in rows {
@@ -121,7 +129,7 @@ fn reading(ui: &mut Ui, skeleton: &Skeleton, svgs: &mut Svgs, pal: &Palette) {
             }
         });
     }
-    footnote_of(ui, READING_NOTE, pal);
+    footnote_of(&mut columns::stay(ui), READING_NOTE, pal);
 }
 
 fn groups_of(
@@ -138,6 +146,7 @@ fn groups_of(
     let mut write = None;
     // A model no owner has confirmed whose noise control is not read has no such group (G125).
     if let Some(noise_control) = &groups.noise {
+        let ui = &mut *columns::at(ui, NOISE_GROUP);
         group_title(ui, NOISE_GROUP, pal);
         group(ui, pal, |ui| match noise_control {
             Noise::Strip(strip) => write = noise(ui, device, strip, tone, svgs, pal),
@@ -174,6 +183,7 @@ fn groups_of(
         if controls.is_empty() {
             continue;
         }
+        let ui = &mut *columns::at(ui, title);
         group_title(ui, title, pal);
         group(ui, pal, |ui| {
             for c in controls {
@@ -183,7 +193,9 @@ fn groups_of(
             }
         });
     }
-    footnote_of(ui, &groups.note, pal);
+    if !groups.note.is_empty() {
+        footnote_of(&mut columns::stay(ui), &groups.note, pal);
+    }
     write
 }
 

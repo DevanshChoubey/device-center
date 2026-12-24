@@ -725,6 +725,20 @@ pub fn model_by_label(brand: Brand, name: &str) -> Option<&'static OppoModel> {
     by_label(all_models(), brand, name)
 }
 
+/// The one model whose full name ([`OppoModel::label`]) a device's Bluetooth name is, letter for
+/// letter. `None` for a renamed device, for a name two rows share and for one a speaker has too: a
+/// name is only what somebody wrote, so nothing is guessed from a part of it. The earbuds have not
+/// said that they are this model: what is taken from here is only shown, never changed.
+#[must_use]
+pub fn model_by_full_name(name: &str) -> Option<&'static OppoModel> {
+    if SPEAKERS.iter().any(|s| s.label == name) {
+        return None;
+    }
+    let mut found = all_models().filter(|m| m.label() == name);
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
 /// The one row of `rows` with this brand and name; `None` for none or more than one.
 fn by_label<'a>(
     rows: impl Iterator<Item = &'a OppoModel>,
@@ -792,6 +806,37 @@ mod tests {
             "Studio Buds",
         ] {
             assert_eq!(on_shared_service(name), None, "{name}");
+        }
+    }
+
+    // provenance: our rule (docs/oppo-id-audit.md, "Earbuds that never name their model"): the names are
+    // the table's own, and the shared one is its two rows "Buds Wireless 3" (200005 and 050812).
+    #[test]
+    fn a_full_name_finds_a_model_only_when_it_is_the_only_one() {
+        for (name, id) in [
+            ("OnePlus Nord Buds 4", 0x06_7014),
+            ("OnePlus Nord Buds 4 Pro", 0x06_6814),
+        ] {
+            assert_eq!(
+                model_by_full_name(name).map(|m| m.product_id),
+                Some(id),
+                "{name}"
+            );
+        }
+        for name in [
+            "",
+            "Nord Buds 4",
+            "OnePlus Nord Buds",
+            "OnePlus Nord Buds 4 ",
+            "oneplus nord buds 4",
+            "Someone's OnePlus Nord Buds 4",
+            "Realme Buds Wireless 3",
+            "Realme Cobble Speaker",
+        ] {
+            // "OnePlus Nord Buds" is a model of its own, never one of the longer names.
+            let found = model_by_full_name(name).map(OppoModel::label);
+            let own = (name == "OnePlus Nord Buds").then(|| name.to_owned());
+            assert_eq!(found, own, "{name}");
         }
     }
 

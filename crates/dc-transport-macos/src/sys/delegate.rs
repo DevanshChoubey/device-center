@@ -13,6 +13,7 @@
 use crate::inbox::{ChannelNote, Inbox};
 use crate::open_state::{OpenStep, open_complete};
 use crate::sink::{Delivery, LinkSink};
+use dc_core::steps::{LinkEnd, LinkNotes, LinkStep, SystemCall};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
@@ -32,6 +33,8 @@ pub(super) struct Ivars {
     id: u64,
     /// Where the callbacks leave the work for `dc-iobluetooth`.
     inbox: Arc<Inbox>,
+    /// Where the channel's steps are told.
+    notes: LinkNotes,
 }
 
 // Callbacks arrive on another thread than the sweeps: no `RefCell` or `Cell` may come back here.
@@ -72,7 +75,7 @@ define_class!(
             _channel: Option<&IOBluetoothRFCOMMChannel>,
             status: i32,
         ) {
-            autoreleasepool(|_| self.answer(open_complete(status)));
+            autoreleasepool(|_| self.on_open_complete(status));
         }
 
         #[unsafe(method(rfcommChannelClosed:))]
@@ -90,12 +93,14 @@ impl DcRfcommDelegate {
         sink: LinkSink,
         answer: oneshot::Sender<OpenStep>,
         inbox: Arc<Inbox>,
+        notes: LinkNotes,
     ) -> Retained<Self> {
         let this = Self::alloc().set_ivars(Ivars {
             sink: Mutex::new(sink),
             open_answer: Mutex::new(Some(answer)),
             id,
             inbox,
+            notes,
         });
         // SAFETY: `init` on a freshly allocated object whose ivars are set, as `define_class!`
         // requires; `NSObject`'s `init` takes no arguments and returns the same object.
@@ -121,6 +126,17 @@ impl DcRfcommDelegate {
         }
     }
 
+    /// The open ended: told with macOS's own code, which [`OpenStep`] groups.
+    fn on_open_complete(&self, status: i32) {
+        let notes = &self.ivars().notes;
+        if status == 0 {
+            notes.note(LinkStep::Opened);
+        } else {
+            notes.failed(SystemCall::Open, status.cast_unsigned());
+        }
+        self.answer(open_complete(status));
+    }
+
     /// Delivers bytes read from the device; a full or closed sink closes the channel.
     fn on_data(&self, data: *mut c_void, length: usize) {
         if data.is_null() || length == 0 {
@@ -137,6 +153,9 @@ impl DcRfcommDelegate {
         match delivery {
             Delivery::Delivered => {}
             Delivery::Overflow | Delivery::Closed => {
+                if delivery == Delivery::Overflow {
+                    self.ivars().notes.note(LinkStep::Ended(LinkEnd::TooFast));
+                }
                 // The sink closed itself (or the host dropped `rx`): the OS channel is closed at
                 // the thread's next turn. The delegate is released on the main thread, after this
                 // callback returned (review I1).
@@ -149,6 +168,7 @@ impl DcRfcommDelegate {
 
     /// The device (or the system) closed the channel.
     fn on_closed(&self) {
+        self.ivars().notes.note(LinkStep::Ended(LinkEnd::ByDevice));
         // A close before the open completed is `OpenStep::Closed`; after it, there is no pending
         // answer and this is a no-op.
         self.answer(OpenStep::Closed);
@@ -190,7 +210,13 @@ mod tests {
         let (to_host, mut rx) = mpsc::channel(4);
         let (sink, _ended) = LinkSink::new(to_host);
         let (answer, mut opened) = oneshot::channel();
-        let delegate = OnAnotherThread(DcRfcommDelegate::new(7, sink, answer, Arc::clone(&inbox)));
+        let delegate = OnAnotherThread(DcRfcommDelegate::new(
+            7,
+            sink,
+            answer,
+            Arc::clone(&inbox),
+            LinkNotes::none(),
+        ));
         std::thread::spawn(move || {
             let delegate = delegate;
             let d: &DcRfcommDelegate = &delegate.0;

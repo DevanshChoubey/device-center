@@ -18,6 +18,7 @@ use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::tokens::Palette;
 use crate::view::device::{display_name, model_label};
+use crate::view::input::{self, Shown};
 use crate::widgets::button::BtnKind;
 use crate::widgets::dialog::{DialogOutcome, DialogSpec, dialog};
 
@@ -41,6 +42,9 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     // The OPPO family's is `screens::oppo::find::dialog`.
     if let Some(device) = core.find_dialog().filter(|d| d.galaxy.is_some()) {
         return find(ctx, device, svgs, pal);
+    }
+    if let Some(device) = core.input_devices.put_back_dialog() {
+        return put_back(ctx, device, svgs, pal);
     }
     let device = core.forget_dialog()?;
     let name = display_name(device);
@@ -90,6 +94,29 @@ fn find(ctx: &Context, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) 
         confirm_kind: BtnKind::Primary,
     };
     outcome(ctx, &spec, Intent::Find(FindIntent::Confirm), svgs, pal)
+}
+
+/// "Put every original back?" of a mouse or keyboard (design/mock/inputs.js `dialog`).
+fn put_back(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let asks = input::put_back(device)?;
+    let name = input::name(device);
+    let facts = [
+        ("Device", name.as_str()),
+        ("Part", asks.part.as_str()),
+        ("Effect", asks.effect.as_str()),
+        ("Stays as it is", "Other profiles, lights, settings"),
+    ];
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red_text,
+        title: "Put every original back?",
+        body: &[(&asks.text, false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Put back",
+        confirm_kind: BtnKind::Red,
+    };
+    outcome(ctx, &spec, Intent::PutKeysBack, svgs, pal)
 }
 
 fn outcome(

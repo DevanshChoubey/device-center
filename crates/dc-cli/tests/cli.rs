@@ -3471,9 +3471,10 @@ fn batteries_watch_prints_the_whole_list_on_a_line_until_interrupted() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    // Kept until the end: with the pipe closed, a line printed before the interrupt could not be written.
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
     let mut seen = Vec::new();
-    for line in lines {
+    for line in lines.by_ref() {
         let line: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
         let reading = line["devices"][0]["parts"][0]["reading"].clone();
         seen.push(line);
@@ -3484,6 +3485,7 @@ fn batteries_watch_prints_the_whole_list_on_a_line_until_interrupted() {
     assert!(seen.iter().all(|l| l["format"] == 1), "{seen:?}");
     interrupt(&child);
     assert_eq!(child.wait().unwrap().code(), Some(0));
+    drop(lines);
 }
 
 // `--passive` never opens the control channel: the replayed headphones are connected, and what only
@@ -3505,4 +3507,49 @@ fn passive_batteries_say_what_only_the_app_can_read() {
     }
     let text = stdout(&env.run(&args));
     assert!(text.contains("only Device Center can read this"), "{text}");
+}
+
+/// `dcx check` prints the app's report (`dc_api::check`, whose own tests cover every failure): the
+/// report alone on stdout, the device's name only on stderr, and an exit code that says whether
+/// all is well.
+#[test]
+fn check_prints_a_report_without_the_devices_name() {
+    let env = Env::new();
+    let busy = env.fixture("busy.txt", &format!("# replay: busy\n{INIT}"));
+    let out = env.run(&["--replay", path(&busy), "check", "Studio Cans"]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("The device is connected, but its channel did not open"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\nSTEPS\n") && text.contains("FAILED"),
+        "{text}"
+    );
+    assert!(!text.contains("Studio Cans"), "{text}");
+    assert!(
+        stderr(&out).contains("Checking Studio Cans"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn check_without_bluetooth_says_so_on_stdout() {
+    let env = Env::new();
+    let out = env
+        .dc()
+        .env("DC_TEST_NO_SYSTEM_BLUETOOTH", "1")
+        .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
+        .args(["check", "Studio Cans"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("This app could not reach the computer's Bluetooth"),
+        "{text}"
+    );
+    assert_eq!(stderr(&out), "");
 }

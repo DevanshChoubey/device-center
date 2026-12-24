@@ -21,7 +21,74 @@ Researched 2026-12-23. Documentation only. Facts in our own words; no code or te
 
 Verdicts: **1R** = one source, seen on a real keyboard (Q defines it, and a client written from Q or Vial recorded an answer). **1** = one source, no recorded answer. **D** = sources disagree.
 
-So, strictly, **no VIA command has two independent sources**. A looser reading (the keyboard's own answer counts as the second source) would turn the 1R rows into "two sources, one real". We take the strict one; changing it is a decision for the owner or reviewer.
+So, from these sources alone, no VIA command has two independent ones. Others were found later the same day: next section.
+
+## Sources for changes
+
+Added 2026-12-23, after the owner asked that keys and lights can be changed. What was looked for: programs and firmware that other people wrote, and where somebody says what a real keyboard did.
+
+| Key | Project, commit | Licence | Derived from | Real keyboard |
+|---|---|---|---|---|
+| P | PRK Firmware: picoruby/picoruby `3e161879`, [via.rb](https://github.com/picoruby/picoruby/blob/3e161879fb6f03486d11b339ebf4d6ca37623d79/mrbgems/picoruby-prk-via/mrblib/via.rb) | MIT | Own firmware in Ruby; follows the protocol, no code of Q | OLSK60 (Adafruit KB2040), see R |
+| R | remap-keys/remap `6f41d2f4` | AGPL-3.0, not for commercial use without leave; read for facts only | Own web client in TypeScript; names Q as its reference | "loaded correctly from Remap and rewritten with no problems", with P: [prk_firmware issue 116](https://github.com/picoruby/prk_firmware/issues/116#issuecomment-1187302191) |
+| M | HaoboGu/rmk `a7f3bf40` | MIT or Apache-2.0 | Own firmware in Rust | Many boards run it; no report of a single change was found |
+| U | Univa/rumcake `d73468f7` | MIT | Own firmware in Rust, version 12 | None found |
+| K | puppe1990/keychron-control `068ecf25` | MIT | Own client in Rust | Keychron K3 Pro: keys "with readback", light "apply and save to EEPROM" ([README.md L3-L25](https://github.com/puppe1990/keychron-control/blob/068ecf257014710c05f244da641d97b90f11d593/README.md#L3-L25)) |
+| O | daefron-cmd/DOIO-KB03-01-editor `5d17c418` | GPL-2.0 | Own client in Python | DOIO KB03-01: ["Verified behavior"](https://github.com/daefron-cmd/DOIO-KB03-01-editor/blob/5d17c41880840b33db98862eda32ca86e6457018/docs/KB03_led_findings.md#L3-L14), light read, set and kept; keys read ([core.py L15-L22](https://github.com/daefron-cmd/DOIO-KB03-01-editor/blob/5d17c41880840b33db98862eda32ca86e6457018/core.py#L15-L22)) |
+| L | linder3hs/lofree-flow-2 `ebf12833` | MIT | Own client in Swift | Lofree Flow 2, version 12: backlight set, and kept "across mode switches and reboots" ([README.md L44-L46](https://github.com/linder3hs/lofree-flow-2/blob/ebf1283358d14427b133aa9c725f710f514d5d98/README.md#L44-L46)) |
+| H | FrameworkComputer/qmk_hid `621ef711` | BSD-3-Clause | Own client in Rust, by the maker of the keyboards | Framework 16 numpad, and one Keychron: backlight read ([README.md L111-L121](https://github.com/FrameworkComputer/qmk_hid/blob/621ef71153b118ca5bf81620af2e6a1e7f11786b/README.md#L111-L121)) |
+
+Not counted: srwi/qmk-via-api, whose README says that parts come from the VIA app; Vial (V, VQ), a fork of Q; juarendra/VIA-Arduino `17b5d097`, own firmware that was only compiled. All of them had Q's definition of the protocol before them, as every speaker of a protocol has. What makes two of them count is that they were written apart and that a real keyboard did what they say.
+
+| Command | Real keyboard | Second | Result |
+|---|---|---|---|
+| 04 read one key | O | P | on |
+| 05 set one key | R with P (version 9) | K (version 12, reads back) | on, versions 9, 12 and 13 |
+| 12 read the map | Y | M | on |
+| 07/08 03, RGB matrix | B, O, K | K, H, U | on, from version 11 |
+| 09 03, keep it | O | K, H | on, from version 11 |
+| 07/08 01, backlight | L (set), H (read) | R | on, from version 11 |
+| 09 01, keep it | L | R | on, from version 11 |
+| 07 80 to 83, light up to version 10 | B (Keychron K8 Pro) | V only | **off**: see below |
+| 09 alone, keep it up to version 10 | Y says "persisted" on a Corne v4, not that it was there after a restart | V only | **off** |
+| 07/09 02, light below (rgblight) | none | R, U | **off** |
+| 07/09 05, LED matrix | none | U | **off** |
+| 14/15 knobs | O says it reads and sets them | none that is not a fork | **off** |
+
+Without 09, a change of the light before version 11 would be gone after the keyboard was unplugged, and nothing would say so. So the light of these keyboards is only read.
+
+Vial keyboards with an RGB matrix have commands of their own (`07 41`, `08 41`, then `09`). Y set the effect and the speed on a Corne v4 and read them back; it says "persisted", not that they were there after a restart. **Off** for the same reason as version 10.
+
+### Tests an owner could run
+
+Each settles one row. With any VIA program (not Device Center), and the keyboard on its cable:
+
+1. **Light up to version 10** (for example a Keychron K8 Pro or Q1 with its first firmware): change the brightness, save, unplug the keyboard, plug it in again. Is the brightness still the new one? The program should be one that is not a fork of VIA, or the bytes it sent should be recorded: `07 80 xx`, then `09`.
+2. **rgblight** (a light under the keyboard, version 11 or higher): set brightness, effect and colour with Remap, unplug, plug in, look. Remap sends `07 02 ..` and `09 02`.
+3. **LED matrix**: the same with `07 05 ..` and `09 05`.
+4. **Knobs**: read a knob with `14`, set it with `15`, read it again, and turn it.
+5. **Versions 10 and 11**: change one key and read it back.
+6. **Light of a Vial keyboard**: `vitaly rgb -e 6 -p`, unplug, plug in, `vitaly rgb -i`. Is the effect still 6?
+
+### Which key is it
+
+VIA answers by row and column, and tells neither how many there are nor what is printed on a key.
+
+- **How many**: from D, by USB ids. Only numbers are taken: ids, rows, columns, and which places have a key (`via/boards.txt`, 2051 boards, made by `scripts/via-boards.py`). D is GPL-3.0; numbers are facts, as with the other sources in `LICENSING.md`, and the app needs no network for it. The coordinator decided on 2026-12-23 that the list ships (not the owner): this project is AGPL-3.0-or-later, and section 13 of GPL-3.0 allows the combination even if the list is more than facts. It is named in `NOTICE`.
+- **USB ids are not unique**, so the size is checked before the map is believed (`via/size.rs`). The first key of every row and layer is read with 04 and compared with 12. Then:
+  - From version 12 on, the places just inside and just outside the matrix are asked for. Q, M and U say 0 outside ([nvm_dynamic_keymap.c L85-L92](https://github.com/qmk/qmk_firmware/blob/8994cbebf5784968a835ca128e154bf2ea82a5c5/quantum/nvm/eeprom/nvm_dynamic_keymap.c#L85-L92)), and that proves the size. P has no such check and may stop, so version 9 is not asked.
+  - Otherwise, for every other size up to 32 rows and columns, a key is looked for that would answer something else. If there is none, that size stays possible, and only the keys that are the same with both are changed: as a rule those of the first layer, when the upper ones are unused. The others are read only and say why.
+  - If the map after a change shows that another key changed, that is reported with the key, nothing more is sent, and no key of that keyboard is changed any more.
+  - What is left: a keyboard with the same USB ids and another size that gives the same answers to all of this in its first layer.
+- **What is printed**: not in D either. A key is named after what it types in the first layer, with its row and column: "Layer 2, row 2, column 1: Q".
+- **A keyboard that is not in D** and says version 9 is asked whether it is a Vial one. That holds its own definition: `FE 00` gives the version of Vial (4 bytes, lowest first; only 6 is followed), `FE 01` its length, `FE 02` with a number each part of 32 bytes. It is JSON in an xz file with a checksum: rows, columns and layout. Real: Y reads it from a silakka54 and a Corne v4 ([README.md L389](https://github.com/bskaplou/vitaly/blob/e851da22228fe29515d0849b2208feb8682dab02/README.md#L389)); second: M answers the same way ([vial.rs L24-L51](https://github.com/HaoboGu/rmk/blob/a7f3bf408193121722dce00477af4b1034a5bd85/rmk/src/host/via/vial.rs#L24-L51)). These answers do not repeat the question, so a keyboard in D is not asked.
+- **Any other keyboard** is not changed.
+
+### Codes of keys
+
+Plain keys, held modifiers and media keys have the same codes in P (version 9), M, U (version 12) and Q. Keys for layers and macros changed their codes with version 12, and Vial uses the new ones with version 9. They are named from version 12 only; before, they are "unknown". They can be put back in any version, because the bytes are.
+
+The codes that start the firmware update or erase the memory when pressed (7C00 to 7DFF; before version 12, 5C00 to 5FFF) are never written, not even back. A key that has one is left alone.
 
 ## Detection
 
@@ -135,7 +202,7 @@ Do not send A4: the same id can mean something else (A3 is default layer there).
 | A keyboard id over VIA | **None.** Only firmware version (02 04), meant to match a definition ([via.h L44-52](https://github.com/qmk/qmk_firmware/blob/8994cbebf5784968a835ca128e154bf2ea82a5c5/quantum/via.h#L44-L52)) | 1: Q |
 | Vial id | `FE 00` -> Vial version (4 bytes LE) and 8-byte uid; `FE 01/02` -> size and LZMA definition from the keyboard | 1 (one family): V [keyboard_comm.py L125-126](https://github.com/vial-kb/vial-gui/blob/aef8222a2d0429a183b2ed692d5f9efcfd383f08/src/main/python/protocol/keyboard_comm.py#L125-L126), VQ [vial.h L36-51](https://github.com/vial-kb/vial-qmk/blob/dd43959ae5c08d8a28d38a1acf7b04e86b14a344/quantum/vial.h#L36-L51) |
 
-VID/PID are not unique: many hobby boards reuse or invent ids. Ask the version too and show the name as "per definition". D is GPL-3.0: compatible with AGPL-3.0 in combination, but copying its files needs a licence decision (`LICENSING.md`).
+VID/PID are not unique: many hobby boards reuse or invent ids. Ask the version too and show the name as "per definition". D is GPL-3.0; see "Which key is it" above for what is taken from it.
 
 ## Dangerous: denylist
 
@@ -148,7 +215,7 @@ VID/PID are not unique: many hobby boards reuse or invent ids. Ask the version t
 | 0F, 13 | overwrite macro / keymap buffers. A clears all macros before writing them ([keyboard-api.ts L621-622](https://github.com/the-via/app/blob/f97a673828a4b0fbd24b716b9b8724bbd4cb38bc/src/utils/keyboard-api.ts#L621-L622)) |
 | 02 03 | matrix state: keylogger risk; `VIA_INSECURE` builds answer freely ([via.c L25-27](https://github.com/qmk/qmk_firmware/blob/8994cbebf5784968a835ca128e154bf2ea82a5c5/quantum/via.c#L25-L27), [via.c L329-338](https://github.com/qmk/qmk_firmware/blob/8994cbebf5784968a835ca128e154bf2ea82a5c5/quantum/via.c#L329-L338)) |
 | Keychron AA, AB | wireless firmware update, factory test ([keychron_raw_hid.c L175-186](https://github.com/Keychron/qmk_firmware/blob/666862cb8123b64a6b96718d739c6203ad99031f/keyboards/keychron/common/keychron_raw_hid.c#L175-L186)) |
-| FE | Vial commands, including unlock/lock; only the two id reads if we ever support Vial |
+| FE 03 and up | Vial: knobs, unlock and lock, settings. Only FE 00 to FE 02 are sent |
 | Reading macros (0E) | not harmful to the device, but macros may hold passwords: do not read unless the user asks; never log |
 
 ## Vial differences
@@ -166,10 +233,10 @@ VID/PID are not unique: many hobby boards reuse or invent ids. Ask the version t
 - v3 RGB matrix get (channel 3) and v2 80-83 get, only where the definition says the board has it.
 - Battery: `Unsupported`.
 
+**Built since** (see "Sources for changes"): keys in every layer, RGB matrix and backlight, both read, set and kept.
+
 **Not ready:**
-- All writes (keymap, macros, lighting save): 1 source or no recorded read-back. RGB matrix set is 1R and needs the scaling rule.
-- Backlight, rgblight, LED matrix, audio, encoders, keycode get by position.
-- Keycode names: they depend on the keycodes version (not researched).
+- Macros, the light up to version 10, rgblight, LED matrix, audio, encoders.
 
 **Risky:**
 - Custom firmware may reuse any id.

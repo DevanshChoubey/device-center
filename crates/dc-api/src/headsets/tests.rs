@@ -205,7 +205,9 @@ fn without_access_nothing_is_read_and_the_reason_says_what_to_do() {
         Err(ApiError::Refused { reason: NO_ACCESS })
     );
     // The file the text names is the one the packages install.
-    assert!(NO_ACCESS.contains("60-device-center-headsets.rules"));
+    if cfg!(not(windows)) {
+        assert!(NO_ACCESS.contains("60-device-center-headsets.rules"));
+    }
     let s = rig.again(&format!("{NOVA}{NOVA_READ}"));
     assert_eq!(s.state, HeadsetState::On);
 }

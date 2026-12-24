@@ -1,0 +1,383 @@
+//! Mice and keyboards on USB, as text.
+
+use std::fmt::Write as _;
+
+use dc_api::input_devices::{
+    DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
+    KeyMap, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth, SleepTimer,
+    effect_word, key_action_word, wheel_word, zone_word,
+};
+use dc_api::peripherals::{Charge, Level, PeripheralBattery};
+
+use crate::render;
+
+/// One line about a device.
+pub(crate) fn line(s: &InputSnapshot) -> String {
+    format!(
+        "{}  {}  {}  {}",
+        s.peripheral.id.short(),
+        s.peripheral.name.as_deref().unwrap_or("Mouse or keyboard"),
+        state(s),
+        battery(s)
+    )
+}
+
+const fn state(s: &InputSnapshot) -> &'static str {
+    match &s.state {
+        InputState::NotReadYet => "not read yet",
+        InputState::On => "on",
+        InputState::Off => "asleep, off or out of reach",
+        InputState::NoAnswer => "no answer (it may be asleep)",
+        InputState::NoAccess => "no access",
+        InputState::Unplugged => "unplugged",
+        InputState::Failed(_) => "failed",
+    }
+}
+
+fn battery(s: &InputSnapshot) -> String {
+    if s.state == InputState::NoAccess {
+        // The reason is long and is said once, on stderr.
+        return "—".to_owned();
+    }
+    s.battery().map_or_else(
+        || "no battery".to_owned(),
+        |b| {
+            render::reading(b, |PeripheralBattery { charge, charging }| {
+                let level = match charge {
+                    Charge::Percent(p) => format!("{}%", p.get()),
+                    Charge::Level(level) => word(*level).to_owned(),
+                };
+                match charging {
+                    Some(true) => format!("{level}, charging"),
+                    Some(false) | None => level,
+                }
+            })
+        },
+    )
+}
+
+const fn word(level: Level) -> &'static str {
+    match level {
+        Level::Critical => "critical",
+        Level::Low => "low",
+        Level::Normal => "normal",
+        Level::High => "high",
+        Level::Full => "full",
+    }
+}
+
+/// The light the device shows for the profile `setting` is, as " (red light)".
+fn light_of(s: &InputSnapshot, setting: &InputSetting) -> String {
+    let InputSetting::Profile(number) = setting else {
+        return String::new();
+    };
+    let lights = s.settings.as_ref().map(|all| &all.profile_lights);
+    let colour = lights.and_then(|lights| lights.get(number));
+    colour.map_or_else(String::new, |c| format!(" ({c} light)"))
+}
+
+/// The line of one setting.
+pub(crate) fn setting_line(s: &InputSnapshot, offer: &Offer) -> String {
+    let reading = s
+        .settings
+        .as_ref()
+        .and_then(|all| all.values.get(&offer.field));
+    let text = reading.map_or_else(
+        || "—".to_owned(),
+        |r| {
+            render::reading(r, |w| {
+                render::write_state(w, |v| value(v) + &light_of(s, v))
+            })
+        },
+    );
+    render::value_line(&label(offer.field), &text)
+}
+
+fn label(field: InputField) -> String {
+    match field {
+        InputField::Dpi => "DPI".to_owned(),
+        InputField::DpiStages => "DPI stages".to_owned(),
+        InputField::PollingRate => "Polling rate".to_owned(),
+        InputField::SleepAfter => "Sleep after".to_owned(),
+        InputField::Sleep(timer) => match timer {
+            SleepTimer::LightsReceiver => "Lights off, receiver",
+            SleepTimer::LightsBluetooth => "Lights off, Bluetooth",
+            SleepTimer::DeepReceiver => "Sleep, receiver",
+            SleepTimer::DeepBluetooth => "Sleep, Bluetooth",
+        }
+        .to_owned(),
+        InputField::ArrowSwap => "WASD and arrows swapped".to_owned(),
+        InputField::Layers => "Layers".to_owned(),
+        InputField::LayoutOptions => "Layout options".to_owned(),
+        InputField::Debounce => "Debounce".to_owned(),
+        InputField::Wheel => "Wheel".to_owned(),
+        InputField::WheelAcceleration => "Wheel acceleration".to_owned(),
+        InputField::SmartReel => "Smart reel".to_owned(),
+        InputField::Profile => "Profile".to_owned(),
+        InputField::Light(zone) => format!("Light, {}", zone_word(zone)),
+        InputField::Brightness(zone) => format!("Brightness, {}", zone_word(zone)),
+    }
+}
+
+fn dpi(d: Dpi) -> String {
+    if d.x == d.y {
+        d.x.to_string()
+    } else {
+        format!("{}x{}", d.x, d.y)
+    }
+}
+
+/// A number of a setting, as people say it.
+fn number(field: InputField, v: u16) -> String {
+    match field {
+        InputField::PollingRate => format!("{v} Hz"),
+        InputField::SleepAfter | InputField::Sleep(_) => match (v, v.checked_rem(60)) {
+            (0, _) => "never".to_owned(),
+            (60, _) => "1 minute".to_owned(),
+            (_, Some(0)) => format!("{} minutes", v.checked_div(60).unwrap_or(v)),
+            (_, Some(_) | None) => format!("{v} seconds"),
+        },
+        InputField::Debounce => format!("{v} ms"),
+        InputField::Profile => v.saturating_add(1).to_string(),
+        InputField::Brightness(_) => format!("{v}%"),
+        InputField::Dpi
+        | InputField::DpiStages
+        | InputField::ArrowSwap
+        | InputField::Layers
+        | InputField::LayoutOptions
+        | InputField::Wheel
+        | InputField::WheelAcceleration
+        | InputField::SmartReel
+        | InputField::Light(_) => v.to_string(),
+    }
+}
+
+fn value(setting: &InputSetting) -> String {
+    let field = setting.field();
+    let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
+    match setting {
+        InputSetting::Dpi(d) => dpi(*d),
+        InputSetting::DpiStages(s) => {
+            let all: Vec<String> = s.stages.iter().copied().map(dpi).collect();
+            let active = u16::from(s.active).saturating_add(1);
+            format!("{}, stage {active} in use", all.join(", "))
+        }
+        InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
+            number(field, *v)
+        }
+        InputSetting::Debounce(v) | InputSetting::Profile(v) | InputSetting::Brightness(_, v) => {
+            number(field, u16::from(*v))
+        }
+        InputSetting::Layers(v) => v.to_string(),
+        // The firmware's own number: what a bit means differs per model.
+        InputSetting::LayoutOptions(v) => format!("number {v}"),
+        InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
+        InputSetting::WheelAcceleration(on)
+        | InputSetting::SmartReel(on)
+        | InputSetting::ArrowSwap(on) => on_off(*on),
+        InputSetting::Light(_, l) => light(*l),
+    }
+}
+
+fn light(l: Light) -> String {
+    let mut text = match l.effect {
+        LightEffect::Unknown(number) => format!("unknown effect {number}"),
+        LightEffect::Off
+        | LightEffect::Static
+        | LightEffect::Breathing
+        | LightEffect::Spectrum
+        | LightEffect::Wave
+        | LightEffect::Reactive
+        | LightEffect::Other => effect_word(l.effect).to_owned(),
+    };
+    if let Some(c) = l.colour {
+        let _ = write!(text, ", {:02x}{:02x}{:02x}", c.r, c.g, c.b);
+    }
+    if let Some(speed) = l.speed {
+        let _ = write!(text, ", speed {speed}");
+    }
+    text
+}
+
+/// The values an offer takes, or why it takes none.
+pub(crate) fn allowed(offer: &Offer) -> String {
+    if let Some(why) = &offer.read_only {
+        return format!("read only: {why}");
+    }
+    let shown = |v: u16| number(offer.field, v);
+    match &offer.limits {
+        Limits::Fixed if offer.field == InputField::Wheel => "steps or free".to_owned(),
+        Limits::Fixed => "on or off".to_owned(),
+        Limits::Choices(all) => all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join(", "),
+        Limits::Range { min, max, step } => {
+            let steps = steps(offer.field, *step);
+            format!("{} to {}{steps}", shown(*min), shown(*max))
+        }
+        Limits::Dpi {
+            min,
+            max,
+            step,
+            stages,
+        } => {
+            let steps = steps(offer.field, *step);
+            let several = match offer.field {
+                InputField::DpiStages => format!("1 to {stages} stages, each "),
+                InputField::Dpi
+                | InputField::PollingRate
+                | InputField::SleepAfter
+                | InputField::Sleep(_)
+                | InputField::ArrowSwap
+                | InputField::Layers
+                | InputField::LayoutOptions
+                | InputField::Debounce
+                | InputField::Wheel
+                | InputField::WheelAcceleration
+                | InputField::SmartReel
+                | InputField::Profile
+                | InputField::Light(_)
+                | InputField::Brightness(_) => String::new(),
+            };
+            format!("{several}{min} to {max}{steps}")
+        }
+        Limits::Light {
+            effects,
+            speeds,
+            colours,
+        } => {
+            let effects: Vec<&str> = effects.iter().map(|e| effect_word(*e)).collect();
+            let effects = effects.join(", ");
+            let speeds = match speeds {
+                0 => String::new(),
+                speeds => format!("; speed 0 to {speeds}"),
+            };
+            let colours = if *colours {
+                ""
+            } else {
+                "; no choice of colour"
+            };
+            format!("{effects}{speeds}{colours}")
+        }
+    }
+}
+
+fn steps(field: InputField, step: u16) -> String {
+    match step {
+        1 => String::new(),
+        // A distance between numbers, not a profile's number.
+        step if field == InputField::Profile => format!(", in steps of {step}"),
+        step => format!(", in steps of {}", number(field, step)),
+    }
+}
+
+/// What a key does, in the word that asks for it, or in brackets when nobody can.
+fn does(offer: &KeyOffer, map: &KeyMap) -> String {
+    map.action(offer.position).map_or_else(
+        || "—".to_owned(),
+        |action| {
+            let word = key_action_word(action);
+            match action {
+                KeyAction::Other(_) => format!("({word})"),
+                KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Off => {
+                    word
+                }
+            }
+        },
+    )
+}
+
+fn mm(PressDepth(depth): PressDepth) -> String {
+    let whole = depth.checked_div(100).unwrap_or(0);
+    let rest = depth.checked_rem(100).unwrap_or(0);
+    format!("{whole}.{rest:02}")
+}
+
+/// The depths a device takes.
+pub(crate) fn depth_limits(limits: DepthLimits) -> String {
+    format!("{} to {} mm", mm(limits.min), mm(limits.max))
+}
+
+/// What a key does now, and how far it is pressed.
+fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
+    let depth = keys.depths.iter().find(|d| d.position == offer.position);
+    let at = depth.map_or_else(String::new, |d| format!(", at {} mm", mm(d.press)));
+    does(offer, map) + &at
+}
+
+/// The lines about the keys: how current they are, then one for each.
+pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
+    let copy = if keys.has_backup {
+        "there is a copy to put back"
+    } else if !keys.older.is_empty() {
+        "there is an older copy; choose first"
+    } else {
+        "never changed from here"
+    };
+    let mut lines = vec![render::value_line(
+        "Keys",
+        &render::reading(&keys.map, |_| copy.to_owned()),
+    )];
+    for older in &keys.older {
+        let made = older.made.map_or_else(
+            || "of a day not known".to_owned(),
+            |t| format!("of {}", render::day_time(t)),
+        );
+        let names: Vec<&str> = keys
+            .offers
+            .iter()
+            .filter(|o| older.differing.contains(&o.position))
+            .map(|o| o.name.as_str())
+            .collect();
+        let text = format!(
+            "{}, {made}; different now: {}",
+            older.id.short(),
+            names.join(", ")
+        );
+        lines.push(render::value_line("Older copy", &text));
+    }
+    if let Some(limits) = keys.limits {
+        lines.push(render::value_line("Depth", &depth_limits(limits)));
+    }
+    let Some(map) = keys.map.value() else {
+        return lines;
+    };
+    for offer in &keys.offers {
+        let mut text = now(keys, offer, map);
+        if let Some(why) = &offer.read_only {
+            let _ = write!(text, "  (read only: {why})");
+        }
+        lines.push(render::value_line(&offer.name, &text));
+    }
+    lines
+}
+
+/// After a change of the keys the device did not confirm.
+pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
+    let mut start = "Not confirmed by the device.";
+    let keys = s.keys.as_ref();
+    let differing = keys.and_then(|k| match &k.change {
+        Some(KeyWrite::NotConfirmed { differing, .. }) if !differing.is_empty() => {
+            Some((k, differing))
+        }
+        Some(KeyWrite::OtherChanged { changed, .. }) => {
+            start = "Another key was changed than the one that was asked for, and nothing more was sent.";
+            Some((k, changed))
+        }
+        Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
+    });
+    let Some((keys, differing)) = differing else {
+        return format!("{start} What its keys do now is not known; see `dcx input keys`.");
+    };
+    let told: Vec<String> = keys
+        .offers
+        .iter()
+        .filter(|o| differing.contains(&o.position))
+        .map(|o| {
+            let now = keys
+                .map
+                .value()
+                .map_or_else(|| "—".to_owned(), |m| now(keys, o, m));
+            format!("{} does {now}", o.name)
+        })
+        .collect();
+    format!("{start} {}.", told.join("; "))
+}

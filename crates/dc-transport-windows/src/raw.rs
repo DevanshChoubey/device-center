@@ -87,3 +87,27 @@ pub struct RawLink {
     /// Bytes to write to the device.
     pub tx: mpsc::Sender<Vec<u8>>,
 }
+
+/// `DeviceFamilyVersion` as people write it: four 16-bit parts of one number, so 10 << 48 and
+/// 17763 << 16 are `10.0.17763.0`. The page of the property does not describe the parts; that they
+/// are these is `pending` until a Windows computer's report is compared with `winver`.
+#[must_use]
+pub fn version_of(number: &str) -> Option<String> {
+    let bits: u64 = number.parse().ok()?;
+    let part = |shift: u32| (bits >> shift) & 0xFFFF;
+    let (major, minor, build, revision) = (part(48), part(32), part(16), part(0));
+    Some(format!("{major}.{minor}.{build}.{revision}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_version_is_four_parts_of_one_number() {
+        // 10 * 2^48 + 17763 * 2^16, worked out by hand (see `version_of`).
+        let number = "2814750931222528";
+        assert_eq!(version_of(number).as_deref(), Some("10.0.17763.0"));
+        assert_eq!(version_of("Windows"), None);
+    }
+}

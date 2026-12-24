@@ -59,17 +59,28 @@ terminal. Controls for a newly paired device are the ones listed under [Status](
 
 ## Mice and keyboards on USB
 
-On Linux, device-center reads the battery (nothing else) of the mice and keyboards listed in
-[docs/input-id-audit.md](docs/input-id-audit.md), on their own USB receiver or cable: Razer mice and
-keyboards, and the wireless receivers of MonsGeek, Akko and related keyboards. It is not tested by us on real hardware. If Linux denies access, see
+device-center lists every mouse and keyboard on USB, and for the models in
+[docs/input-id-audit.md](docs/input-id-audit.md) reads the battery and settings (DPI, polling rate, lights, keys), by their
+own receiver or cable: Razer, Logitech, MonsGeek, Akko and related keyboards, VIA and Vial keyboards, and some by SteelSeries
+and Corsair. A setting can be changed only on models where that is known to work. Two were tried by us, on Linux
+([which](docs/devices.md#mice-and-keyboards-on-usb)); on Windows and macOS nobody has tried it yet. If the system denies access, see
 [docs/devices.md](docs/devices.md#when-access-is-denied).
+
+## When something does not work
+
+Open the device's page and choose **Check my device** (or Settings, **Check my device**, when the device is not listed). It finds
+out which step between this computer and the device fails, changes nothing, and shows a report you can read, save or copy. The
+report has no names, addresses or serial numbers, and the app sends it to nobody; attach it when you report a problem. On the
+command line, `dcx check <device>` prints it.
 
 ## Principles
 
 - Shows only what the device actually reported, with how fresh it is. Unknown is shown as
   unknown, and a disconnected device never looks connected.
 - A setting counts as changed only when the device confirms it.
-- Local only: no account, no cloud, no telemetry.
+- Local: no account, no cloud, no telemetry. The only use of the network is the
+  [update check](docs/updates.md): it asks GitHub once a day for a newer version, sends nothing
+  about you or your devices, and can be turned off in Settings.
 
 The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
 
@@ -132,6 +143,10 @@ one shared `Apache-2.0.txt` for the crates that ship no text and are used under 
 their row says); and `SOURCE`, which says where the corresponding source is (the `.deb` puts
 them in `/usr/share/doc/device-center`, the `.dmg` in its "Licences and source" folder). The release page
 also carries `device-center-<version>-vendor.tar.gz`, the project source with all crate sources.
+
+The app tells you when there is a newer release, and where it was installed from the `.deb`, the setup `.exe` or the
+`.dmg` it can install it for you once releases are signed with the project's key. See [docs/updates.md](docs/updates.md),
+also for `dcx update check` and for turning the check off.
 
 ## Code signing policy
 
@@ -260,8 +275,8 @@ To report a security problem, see [SECURITY.md](SECURITY.md). Do not open a publ
 
 AGPL-3.0-or-later. device-center ports BudsLink (GPL-3.0-or-later), and some of the Sony and Nothing
 code it ported traces through BudsLink to AGPL-3.0 projects (Gadgetbridge, ear-web and earctl), so
-the whole work is AGPL-3.0-or-later. Releases up to 0.1.6 were labelled GPL-3.0-or-later. The app has
-no network interaction, so the AGPL's network clause has no practical effect. See
+the whole work is AGPL-3.0-or-later. Releases up to 0.1.6 were labelled GPL-3.0-or-later. The app serves
+nothing over a network, so the AGPL's network clause has no practical effect. See
 [LICENSING.md](LICENSING.md) and [NOTICE](NOTICE).
 
 device-center is not affiliated with BudsLink or with any headphone manufacturer. Brand and product

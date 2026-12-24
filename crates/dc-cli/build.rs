@@ -66,7 +66,7 @@ fn macos_plist() -> ExitCode {
 <key>CFBundleIdentifier</key><string>me.devanshchoubey.device-center.dcx</string>\n\
 <key>CFBundleName</key><string>dcx</string>\n\
 <key>CFBundleVersion</key><string>{version}</string>\n\
-<key>NSBluetoothAlwaysUsageDescription</key><string>device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices or use the network.</string>\n\
+<key>NSBluetoothAlwaysUsageDescription</key><string>device-center connects to the Bluetooth headphones you paired, to show their battery and change their settings. It does not scan for other devices, and nothing about them goes over the network.</string>\n\
 </dict>\n</plist>\n"
     );
     let Ok(out_dir) = std::env::var("OUT_DIR") else {

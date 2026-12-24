@@ -93,7 +93,18 @@ make_dmg() {
     -format UDZO "$out/$name.dmg" > /dev/null
 }
 make_dmg || { echo "package: hdiutil failed, trying once more" >&2; sleep 5; make_dmg; }
-hdiutil verify "$out/$name.dmg" > /dev/null
+# Right after it was made the image can still be held by the system ("Resource temporarily unavailable").
+# A damaged one fails every time.
+verified=0
+for wait in 0 5 15 30; do
+  sleep "$wait"
+  if hdiutil verify "$out/$name.dmg" > /dev/null; then
+    verified=1
+    break
+  fi
+  echo "package: hdiutil could not verify the .dmg" >&2
+done
+[[ $verified -eq 1 ]] || exit 1
 
 # Check what was written: mount it read-only and look.
 mnt="$work/mnt"

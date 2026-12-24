@@ -6,6 +6,7 @@ use dc_core::DeviceId;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
+use crate::check::Report;
 use crate::{ApiError, DeviceSnapshot, LinkChange, Setting, WriteOutcome};
 
 /// The longest message.
@@ -31,6 +32,8 @@ pub(super) enum Call {
     Set(DeviceId, Setting),
     Connect(DeviceId),
     Disconnect(DeviceId),
+    /// Checks a device on the app's own link (`dcx check`). It changes nothing.
+    Check(DeviceId),
     /// Brings the app's window to the front.
     Show,
     /// The headphones the app's Connect shortcut uses (`dcx shortcut connect`).
@@ -47,6 +50,7 @@ pub(super) struct Request {
 pub(super) enum Reply {
     Write(WriteOutcome),
     Link(LinkChange),
+    Report(Box<Report>),
     Done,
     /// The headphones the app's Connect shortcut uses, if any.
     Last(Option<DeviceId>),

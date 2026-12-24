@@ -31,6 +31,11 @@ fn hh_mm(at: DateTime) -> String {
     format!("{:02}:{:02}", at.hour(), at.minute())
 }
 
+/// The day of `at` in `tz`, as a file's name has it: `2026-12-23`.
+pub fn day(at: Timestamp, tz: &TimeZone) -> String {
+    civil(at, tz).map_or_else(|| "undated".to_owned(), |c| c.date().to_string())
+}
+
 /// The time of day in `tz`, as "14:29".
 pub fn clock_time(at: Timestamp, tz: &TimeZone) -> String {
     civil(at, tz).map_or_else(|| UNKNOWN_TIME.to_owned(), hh_mm)

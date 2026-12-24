@@ -1,0 +1,382 @@
+# What keys and buttons do: changing, keeping, putting back
+
+Research for `dc_protocol::input::keys`. Read on 2026-12-23 from clones at the commits in the links. Facts only, in our
+words. Nothing was sent to a device by us.
+
+## In short
+
+| Device | Read | Change and put back |
+|---|---|---|
+| Razer Basilisk V3 Pro (00AA, 00AB) | 13 buttons | wheel click, back, forward, thumb, both tilts, DPI |
+| Razer Basilisk V3 Pro 35K (00CC, 00CD) | 13 | wheel click, back, forward, thumb, both tilts |
+| Razer Naga Pro (008F, 0090) | 30 | wheel click, both tilts, all plates |
+| Razer Naga V2 Pro (00A7, 00A8) | 30 | wheel click, both tilts, all plates |
+| Razer Naga V3 Pro (00E7, 00E8) | 33 | wheel click, both tilts, the 12-button plate |
+| Razer Naga V2 HyperSpeed (00B4) | 21 | both tilts, the two buttons at the left button |
+| Razer Viper V3 Pro (00C0, 00C1) | 8 | wheel click, back, forward |
+| Razer Viper V2 Pro (00A5, 00A6), Viper V3 Pro SE (00DE, 00DF), Viper Mini SE receiver (009F), Pro Click V2 Vertical receiver (00C8) | all | no: one source each |
+| Razer Basilisk V4 HyperSpeed receiver (00EA), Basilisk V3 X HyperSpeed (00B9), Basilisk Mobile (00D3, 00D4) | all | no: one source each |
+| MonsGeek M1 V5 TMR ISO 4211 (38EE:0040), firmware 5.xx | 83 keys, press depth | every key but Fn; press depth |
+| MonsGeek FUN60 Ultra 2307, firmware 3.xx and 4.xx | 61 keys, press depth | every key but Fn; press depth |
+| Akko RAY68 2924 (5.xx), Akko MOD007S V3 HE UK 2704 (5.xx), Attack Shark R85HE 3123 (5.xx), AJAZZ ALUX68 MAX 2403 (3.xx, 4.xx), Veekos Shine60 2744, Nyfter HE 82K 4258 | keys, press depth | every key but Fn; press depth |
+| MonsGeek FUN60 PRO 2785 (3.xx, 4.xx), MonsGeek M1 V5 HE 2819 (5.xx), Akko MOD68 HE 3163 (5.xx), EPOMAKER HE65 V2 3417 (3.xx, 4.xx) | keys, press depth | every key but Fn |
+| Akko Air01 3013 (3151:5002) and 4010 (38EE:0005) | keys; they are not magnetic | every key but Fn |
+| MonsGeek FUN60 PRO 2304 (3.xx, 4.xx), EPOMAKER HE75 V2 3518 (5.xx) | keys, press depth | press depth |
+| MonsGeek FUN60 Ultra 2352 and 2387, M1 V5 TMR 2949 | keys, press depth | no: nobody changed one |
+| Razer Huntsman V2 (026C) | 104 keys | every key but Fn |
+| Razer BlackWidow V4 Pro 75% (02B3), on its cable | 79 keys | those 79; Fn and left Win have no known number |
+| Everything else | no | no |
+
+On every mouse the two main buttons and the wheel's steps are never written. Only the normal layer is written.
+
+**The rule for a mouse button.** Two projects that do not depend on each other change it on that model, or list it as one to
+change, and one of them did so on a real mouse and read it back. **The rule for reading.** The command has two sources, and
+someone read that very model.
+
+**The rule for a key or a depth** of a keyboard. Two projects that do not depend on each other send that command and read it back on real
+keyboards, one of them on that very model, and two lists have every key of the model in the same place.
+
+Keyboards are reached only on their cable, and only when its id is in our list of models.
+
+## Razer Basilisk V3 Pro
+
+Sources. **OS** gh123man/OpenSnek (Apache-2.0): its own probes on 1532:00AB. **BH** bhattyash32/razer-basilisk-v3-pro
+(no licence: facts only): write and read-back on the receiver, 2026-12-05. **FD** freddirty/basilisk-profiler
+(GPL-2.0): USB capture of the maker's app writing to a V3 Pro on a Mouse Dock Pro (1532:00A4), 2026-11-01. **QD**
+geezmolycos/razerqdhid (MIT): captures on the wired Basilisk V3. BH took the layout from QD and then tried it. FD made
+its own capture. OS and FD do not name each other. So FD and BH, or FD and OS, are two sources.
+
+### Commands
+
+| Command | What | Arguments | Sources, all on a real V3 Pro |
+|---|---|---|---|
+| `02/8C` | what a button does | profile, button, layer, 7 zeros | [OS USB_PROTOCOL.md:195-208](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L195-L208), [BH PHASE3.md:42-77](https://github.com/bhattyash32/razer-basilisk-v3-pro/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/PHASE3.md?plain=1#L42-L77) |
+| `02/0C` | set it | profile, button, layer, function, length, 5 bytes | [BH PHASE3.md:81-95](https://github.com/bhattyash32/razer-basilisk-v3-pro/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/PHASE3.md?plain=1#L81-L95), FD capture [session2_cmds.txt](https://github.com/freddirty/basilisk-profiler/blob/3257c3ef68a580d80436da17bde7eb6b2c59ea0d/data/session2/session2_cmds.txt#L106-L191), [OS USB_PROTOCOL.md:195-208](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L195-L208) |
+| `05/84` | stored profile in use | none | [OS USB_PROTOCOL.md:630-641](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L630-L641), [FD basilisk-v3-pro-protocol.md:131-132](https://github.com/freddirty/basilisk-profiler/blob/3257c3ef68a580d80436da17bde7eb6b2c59ea0d/docs/basilisk-v3-pro-protocol.md?plain=1#L131-L132) |
+
+- **Profile.** 0 is what the mouse does now, not stored. 1 to 5 are stored in flash. Writing the stored profile in use
+  changes 0 as well; writing 0 does not change the stored one ([BH PHASE3.md:87-95](https://github.com/bhattyash32/razer-basilisk-v3-pro/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/PHASE3.md?plain=1#L87-L95); the same on the 35K,
+  [OS USB_PROTOCOL.md:300-312](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L300-L312)). Writing a stored profile that is not in use changes nothing you can feel
+  ([FD basilisk-v3-pro-protocol.md:127-132](https://github.com/freddirty/basilisk-profiler/blob/3257c3ef68a580d80436da17bde7eb6b2c59ea0d/docs/basilisk-v3-pro-protocol.md?plain=1#L127-L132)).
+- **Layer.** 0 is normal, 1 is while a layer button is held.
+- **Answer.** Profile and button come back. The third byte is **not** the layer that was asked: it is a mark of the
+  button, with an unknown meaning ([BH PHASE3.md:48-52](https://github.com/bhattyash32/razer-basilisk-v3-pro/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/PHASE3.md?plain=1#L48-L52)). OS warns of answers that belong to an earlier question
+  ([OS USB_PROTOCOL.md:276](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L276)).
+- **Functions seen written to a V3 Pro** (FD capture): `00 00` off; `01 01 n` mouse button (3, 4, 5, 9); `02 02 m k`
+  key; `06 01 06` and `06 01 01` DPI; `06 05 05 X X Y Y` another DPI while held; `07 01 04` next profile;
+  `0A 02 hi lo` media; `0E 03 68/69 00 14` wheel tilt. The other mouse buttons (1, 2, 10) were read on a real one
+  ([BH PHASE3.md:54-68](https://github.com/bhattyash32/razer-basilisk-v3-pro/blob/67d6a782da7b04595ab6a6d45d13b4c7d1e851140cb8834dca8e7ade2dea8ff4/probe/PHASE3.md?plain=1#L54-L68)). Key and media numbers are those of the USB HID usage tables.
+- **Kept after a power cycle:** yes, as KL (below) saw on a V3 Pro. Profile 0 is lost (BH).
+
+### Buttons
+
+| Number | Button | Written to a V3 Pro by | Here |
+|---|---|---|---|
+| 03, 04, 05 | wheel click, back, forward | FD, OS | changed |
+| 0F | thumb button | FD, OS | changed |
+| 34 | wheel tilt left | FD, BH, OS | changed |
+| 35 | wheel tilt right | FD, OS | changed |
+| 60 | DPI button | FD, OS (its app offers it) | changed |
+| 01, 02, 09, 0A | left, right, wheel up, wheel down | OS; FD and BH leave the left one out on purpose | read only, on every mouse |
+| 0E | profile button (BH, FD) or wheel mode (OS) | FD | read only: sources disagree |
+| 6A | wheel mode (BH, FD) or profile button (OS) | FD; OS saw the mouse stop answering after some writes ([OS USB_PROTOCOL.md:285](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L285)) | read only |
+
+### What can go wrong, and what the code does
+
+| Danger | Rule |
+|---|---|
+| No left click is left | The left button is never written. A change is refused when afterwards no button among left, right, wheel click, back and forward has the left click. A restore gives a button its left click first and skips a write that would take the last one. |
+| The old function is lost | A change needs a backup of the whole map. It is refused when the button's bytes, in the backup or now, are not in a form that was seen written. Macros and system keys are such forms. |
+| The other profile is changed | `05/84` is asked first and again right before the write; it must be the profile of the backup. |
+| A late answer is taken for another | Profile and button must match. All buttons of layer 0 are asked before layer 1. |
+| The write is lost, or the mouse keeps another value | A write is sent once. Then the whole map and profile 0 are read and compared. Without that reading the result is "not confirmed". |
+| Flash wears out | One change a second, 100 a day. The times are kept in the backup, so they survive a restart. No source gives the number of writes the flash takes: the limits are our choice. |
+| A wrong number is sent | The dialog takes only buttons of the table of the mouse in hand. The guard, which sees only bytes, takes `02/0C` only for profiles 1 to 5, buttons that some table changes, layer 0 and the listed forms. |
+
+The limit and the backup hold as long as the caller stores the backup it was given back. `dc-protocol` does no I/O, so
+it cannot check that.
+
+### Left out, and what is missing
+
+- **"Try it without saving"** (profile 0): BH showed that it works and is lost without power. It would spare the flash.
+  Not built.
+- **More forms.** `0E 01 68/69 00 14` was written back to a real Naga V2 HyperSpeed ([OM razer-testing.md:398-412](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L398-L412))
+  and a Naga V2 Pro (OS); `0C 01 01` was written on the first and tried by hand (OM), and seen from the maker's app on a
+  Viper V4 Pro ([FR razer_switch.py:267](https://github.com/JSa25/FreeRazer/blob/8d42e801ed4bae53157e712e410366264bc9812e/razer_switch.py#L267)); `02 01 00 k`, the makers' form of a key, was written back by OS (Naga Pro) and
+  [NE ledger.toml:2078](https://github.com/worflor/neuron/blob/7adc2dab4a2333fbce7be6df2d57f1f00adbf86b/crates/neuron-core/protocol/ledger.toml#L2078) (Naga V2 Pro). Not taken: `06 01 05 X X Y Y`, the 35K's own thumb button, and
+  `0E 01 09/0A 00 14`, the Naga Pro's own tilt: a button that still has it is shown and not changed.
+- **The held layer.** Read and kept, never written. Missing: a second write on a real V3 Pro.
+- **Selecting a profile** (`05/04`) is a setting since 2026-12-23: `docs/input-id-audit.md`, "Profiles". After it all buttons are read again.
+- **Creating, deleting, naming profiles** (`05/02`, `05/03`, `05/08`). A name written in part
+  damaged a profile ([OS USB_PROTOCOL.md:738](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L738)). `05/02`, `05/03`, `05/08` and erasing the macros (`06/0A`) are on
+  `NEVER_SENT`.
+- **The maker's app running at the same time** can write the buttons again after us.
+
+## Other Razer mice
+
+The commands and forms are the same. Each model has its own table in `razer/buttons/tables.rs`. "Real" is what the source says it
+did on that model.
+
+| Mouse | Sources | Not changed, and why |
+|---|---|---|
+| Basilisk V3 Pro 35K | [SK README.md:11](https://github.com/shreyk273/basilisk-v3-pro-ctl/blob/8433475496d3fd418b6d4597f6ffc1c048ec2e87/README.md?plain=1#L11) (real, cable), [RZ PROTOCOL.md:175-240](https://github.com/cemozkeser/rz3/blob/0d5ef35c30b68511a19b38b5d1b988039e28e13c/docs/PROTOCOL.md?plain=1#L175-L240) (real; writes with `02/0C`, reads with `02/8E`) | 60 and 6A: RZ calls 60 the free-spin button, SK the DPI button. 0E: as on the V3 Pro |
+| Naga Pro | [RN PROTOCOL.md:166](https://github.com/Renari/naga-synapse/blob/75329d1f8452076c951751cb9c23ecc7fb9d32e3/PROTOCOL.md?plain=1#L166) (real), OS PARITY (real, a contributor) | DPI buttons 0B, 0C and the profile button: RN only |
+| Naga V2 Pro | [RN PROTOCOL.md:80-103](https://github.com/Renari/naga-synapse/blob/75329d1f8452076c951751cb9c23ecc7fb9d32e3/PROTOCOL.md?plain=1#L80-L103) (real), NE (real: 4B by cable, 50 to 55 by receiver), [BM 2026-06-21-naga-button-remap-design.md:356-362](https://github.com/Bmwascher/razer-naga-companion/blob/7e7f69d857504d02e02ed9c1be2a9b2b0348304f/docs/superpowers/specs/2026-06-21-naga-button-remap-design.md?plain=1#L356-L362) (real: 40 to 4B and the wheel click, kept after a power cycle), OS (real, a contributor) | 60, 6D, 0E: OS keeps them read only |
+| Naga V3 Pro | [SP PROTOCOL.md:46-65](https://github.com/darkside-dave/Serpentis/blob/5215dcd5d5f60aeeaa948435dc38841507833da0/docs/PROTOCOL.md?plain=1#L46-L65) (real), [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-10-17-naga-v3-pro/README.md) (real), [BM 2026-08-19-naga-v3pro-dual-support-design.md:48-51](https://github.com/Bmwascher/razer-naga-companion/blob/7e7f69d857504d02e02ed9c1be2a9b2b0348304f/docs/superpowers/specs/2026-08-19-naga-v3pro-dual-support-design.md?plain=1#L48-L51) (real: 40 to 4B) | 39 is the pinky button for OS and the one behind the wheel for SP. The other plates and buttons: OS only |
+| Naga V2 HyperSpeed | [ON onboard-verification-2026-09-11.md](https://github.com/Zer0codestuff/OpenNaga/blob/10d1a953ca49832fbeda74b55a9c78266c0959d6/Documentation/onboard-verification-2026-09-11.md), OM, FN, [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-12-07-naga-v2-hyperspeed/README.md) (all real) | Side buttons: with transaction id 1F, OS saw them change only after a power cycle, OM and ON at once. Wheel click: no source says that it wrote it |
+| Viper V3 Pro | FN (real, both ids), [OM devices.ts:471-476](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/src/razer/devices.ts#L471-L476) (real, both ids) | DPI button: FN only |
+| Viper V2 Pro | [FN FEATURES.md:161](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L161) (real, both ids). Its wheel answers with nothing stored | all |
+| Viper V3 Pro SE | [FN FEATURES.md:117](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L117) (real, both ids) | all |
+| Pro Click V2 Vertical | [FN FEATURES.md:224](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L224) (real, receiver) | all |
+| Viper Mini SE | [RC onboard-button-protocol.md:60-85](https://github.com/Dromares/razerctl/blob/e27bd93282c7be9ac52ec0bf39e41c5da00468e2/docs/onboard-button-protocol.md?plain=1#L60-L85) (real, receiver; kept after a replug) | all |
+| Basilisk V4 HyperSpeed | [OS BASILISK_V4_HYPERSPEED_USB.md:35](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/research/BASILISK_V4_HYPERSPEED_USB.md?plain=1#L35) (real, all 12 written and put back) | all |
+| Basilisk V3 X HyperSpeed | [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-11-30-basilisk-v3x-slot57/README.md) (real) | all |
+| Basilisk Mobile | [OS README.md](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/captures/usb/2026-11-23-basilisk-mobile/README.md) (real, a contributor; the buttons by cable) | all |
+
+- **More on the V3 Pro.** [KL protocol.md:60-103](https://github.com/kev-landry/basilisk-configurator/blob/2bb8b3c81a201465e2b888bafa46b6cbb05ad9ae/docs/protocol.md?plain=1#L60-L103) (real, 00AB; kept after a power cycle) and FN (real, 00AA) agree with FD and BH on 60, 6A
+  and 0E. OS still saw the mouse stop answering after writes to 6A, so 6A and 0E stay read only.
+- **Mice with one stored profile** (Vipers, Naga V2 HyperSpeed, Pro Click) do not answer `05/84` (RC, OS). Profile 1 is read and written, and
+  what the mouse does now is not checked apart.
+- **V4 HyperSpeed, V3 X and Mobile** are read at profile 0, what the mouse does now, because no source says which stored profile is
+  in use there.
+
+### Razer: what is missing for the rest
+
+| Device | What there is | What is missing |
+|---|---|---|
+| DeathAdder V4 Pro (00BE, 00BF) | [JR buttons.go:105-120](https://github.com/JohnsonRan/OpenSynapse/blob/a7986f14475cb7338a0047955fa605b3a1634f9c/internal/razer/buttons.go#L105-L120), real: a change stored in profile 1 is accepted and **has no effect**, only profile 0 works | a way to store it; a list of its buttons |
+| DeathAdder V2 Pro (007D), Viper V4 Pro (00E6) | FR, real, profile 1 | which stored profile is in use |
+| DeathAdder V2 X HyperSpeed (009C) | FR, one owner's reading | the same |
+| Viper V3 HyperSpeed (00B8) | [OM razer-testing.md:131-171](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L131-L171), real, written and kept | the same. The next best candidate |
+| DeathAdder V3 Pro (00B6, 00B7) | FN lists it "being tested by its owner" | a reading of its buttons |
+| Basilisk V3 Pro 35K Phantom Green (00D6, 00D7) | OS over Bluetooth only | a reading over USB |
+| Basilisk V4 Pro, Cobra Pro, Cobra HyperSpeed, Orochi V2, Basilisk Ultimate, Viper Ultimate, Mambas, Lanceheads and others in our list | nothing that names their buttons over USB | everything |
+| Wired Basilisk V3 (0099) | QD, real: captures of its commands | a second source that tried it on this mouse; the V3 Pro sources do not count for it |
+| Cable of the Viper Mini SE, Pro Click V2 Vertical, Basilisk V4 HyperSpeed | their receiver only (the last cable is not in our list) | a reading by cable |
+| BlackWidow V4 Pro (028D) | [tsuba STATUS.md:24-26](https://github.com/Jenari-Dev/tsuba/blob/9f3e38a44157f0a454bd6e8225c6905daef580d8/docs/STATUS.md?plain=1#L13-L26): keys changed on a real one, the same commands | the model is not in our list: its interface and settings need their own evidence there |
+| Huntsman V3 Pro and other analog keyboards | [OpenMouse razer-support.md](https://github.com/OpenMouse-Project/keyboard-protocol/blob/93160d9/docs/razer-support.md?plain=1): another command, `02/12`, which also carries the depth; "no Razer keyboard has been exercised" | someone who changed a key or depth in storage and read it back |
+| Every other Razer keyboard | nothing that names the model | a reading and a change on one |
+
+## Razer keyboards
+
+Sources. **RP** [xp3z41x/OpenRazerProfiler](https://github.com/xp3z41x/OpenRazerProfiler/blob/d7ac6710d7df47a797f02c4b48ebe02619ad6394/docs/PROTOCOLO.md): a Huntsman V2, 1532:026C, firmware 1.00, each command marked with how it was
+checked. **UN** [justinthevoid/uncoil](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L243-L304): a BlackWidow V4 Pro 75%, 1532:02B3. **TS** Jenari-Dev/tsuba: a BlackWidow V4 Pro, 1532:028D.
+They do not name each other.
+
+| Command | What | Sources |
+|---|---|---|
+| `02/8D` | what a key does: profile, key, layer | [RP line 70](https://github.com/xp3z41x/OpenRazerProfiler/blob/d7ac6710d7df47a797f02c4b48ebe02619ad6394/docs/PROTOCOLO.md?plain=1#L70), [UN line 253](https://github.com/justinthevoid/uncoil/blob/18c6b69f1e46fe281d4c2f76e9995895bb795ba4/docs/PROTOCOL.md?plain=1#L253), TS |
+| `02/0D` | set it: profile, key, layer, function, length, 5 bytes | the same; written and read back by all three |
+| `05/84` | stored profile in use | RP line 62: seen to follow a change. UN: 1, on a keyboard with one profile |
+
+- The functions are those of the mice. New: Fn is `11 01`; a modifier can be a mask (`02 02 01 00`) or a key (`02 02 00 E0`), and
+  both work (RP). We write the mask and keep the other form when it is in the backup.
+- **How many bytes are announced:** 10 for the Huntsman V2 (RP), 80 for the BlackWidow (UN). Each gets what was tried on it.
+- **Where the keys are.** The numbers are those of the first PC keyboards. RP read all 104 from the keyboard's own map; UN's list
+  of the maker's names has the same number for each, and all 79 of the BlackWidow are among them. Compared by a script.
+- **Weaker point.** UN wrote to the BlackWidow in its Fn layer and only read the normal one, which we write. The report differs in
+  that one byte, and RP and TS wrote the normal layer of theirs.
+- As on the other keyboards: Fn is never written, the keyboard's own map must agree with our table, no macro and no mouse button.
+  Only the normal layer of the stored profile in use is read, kept and changed.
+
+## MonsGeek, Akko and other RongYuan keyboards
+
+Sources: **OF** inarisound/OpenFun60 (MIT), written and read back on a FUN60 Ultra, id 2307, firmware v306. **SF**
+dniminenn/sharkfin (GPL-3.0-or-later), marks what it saw on hardware. **EP** ravileal/epomaker-linux (MIT), an Epomaker
+HE65 V2. **HB** GKihlstadius/hallboard (MIT), a Gamakay TK75 V5. **MA** echtzeit-solutions/monsgeek-akko-linux (facts only), a
+MonsGeek M1 V5. **HJ** PashOK7/HallJoy: reads how deep each key is pressed, with logs of testers on many boards. **PB** [PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/ui/PROTOCOLLO.md) (GPL-3.0): a
+MonsGeek M1 V5 TMR ISO, 38EE:0040, firmware 5.01; also read that firmware itself. All of them
+started from the maker's software (`rongyuan-settings.md`).
+
+### Read
+
+| Command | What | Sources |
+|---|---|---|
+| `8F` | model id and firmware, always first | [SF PROTOCOL.md:168-170](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L168-L170), [OF PROTOCOL.md:26](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L26) |
+| `84` | profile in use, 0 to 3 | [OF PROTOCOL.md:27](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L27), [SF PROTOCOL.md:414-425](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L414-L425) |
+| `8A` profile FF page layer | 8 pages of 16 keys, 4 bytes a key | [OF PROTOCOL.md:35](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L35), [SF PROTOCOL.md:213-219](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L213-L219) (seen on hardware), [EP README.md:158](https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L158) |
+| `E5` table 1 page | table 0 press depth (4 pages), table 7 mode (2 pages) | [OF PROTOCOL.md:70-80](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L70-L80), [SF PROTOCOL.md:648](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L648) |
+
+- **A wrong layer byte in `8A` hung a keyboard** until it was replugged ([EP README.md:158](https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L158)). The guard takes only
+  layer 0.
+- **Table FE of `E5` is how deep each key is pressed now.** That is what a person types. The guard refuses it.
+- **Pages have no mark.** A busy keyboard gives the question back; an unknown question can give the old answer
+  ([SF PROTOCOL.md:1299-1301](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L1299-L1301)). So `84` is asked before each page, with EE as its argument: OF uses that to
+  tell an answer from an echo ([OF PROTOCOL.md:18](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L18)).
+- **Unit of the depth**, by firmware: below 3.00 tenths of a millimetre, below 5.00 hundredths, from 5.00 halves of a
+  hundredth ([SF PROTOCOL.md:640](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L640), HB on v505; hundredths seen by OF on v306). We read 3.00 to
+  5.FF. A depth that is not a whole hundredth is left out, not rounded.
+- **Limits:** 0.10 to 3.30 mm, what the maker's list has for 4211 ([PB line 107](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/ui/PROTOCOLLO.md?plain=1#L107)) and hallboard for all boards of this
+  kind; to 3.40 mm for the FUN60 Ultra, from OF's reading of the maker's software. 0.10 mm was set and felt on two keyboards. 0, or more than 4 mm, is an error.
+- **Table 1** (release) is neither read nor set. OF says that its exact meaning is not known; hallboard's text counts it from
+  the bottom, PB from the top.
+- **Mouse buttons on a key:** OF numbers them 240 to 244, MA from 1. They are shown as unknown.
+
+### Where the keys are
+
+| Board | Places from | On a real one |
+|---|---|---|
+| 2307 FUN60 Ultra | [OF LayoutData.cs](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/src/Core/LayoutData.cs#L4-L66) and HJ, equal for all 61 keys | OF; [HJ RONGYUAN_MARS68_SK75_FUN60_2026-10-21.md:9-16](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/current/RONGYUAN_MARS68_SK75_FUN60_2026-10-21.md?plain=1#L9-L16) |
+| 2352 FUN60 Ultra | OF ("as on 2307") and HJ, equal | [HJ FUN60_ULTRA_2352_2026-10-10.md](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/current/FUN60_ULTRA_2352_2026-10-10.md), a tester's third log |
+| 2387 FUN60 Ultra | OF ("shifted") and HJ, equal | [HJ SUPPORTED_HARDWARE.md:65](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/SUPPORTED_HARDWARE.md?plain=1#L65) |
+| 2949 M1 V5 TMR | MA `builtin.rs`, SF (firmware v410) and HJ, equal | MA; [HJ MONSGEEK_M1V5_TMR_LAG_2026-10-16.md:14-20](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/current/MONSGEEK_M1V5_TMR_LAG_2026-10-16.md?plain=1#L14-L20) |
+| 3163 MOD68 HE | MA `device_matrices.json` (exact name) and HJ, equal but for Fn, which MA leaves empty | [HJ SUPPORTED_HARDWARE.md:163](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/SUPPORTED_HARDWARE.md?plain=1#L163) |
+
+MA's table for 2307 differs in four places (right Alt, Fn, Menu, right Ctrl). It is marked there as a fallback by layout name; OF
+and HJ, each with a real keyboard, agree against it.
+
+For the models added later, every place was compared by a script: our table with each of the lists. All keys were equal.
+
+| Board | Places from |
+|---|---|
+| 4211 | PB `ui/js/layout.js`, from the factory map in the flash of the real keyboard; HJ; ItsTatsuya/monsgeek-app. MA has another keyboard's map for it ("similar name"), wrong in 80 places |
+| 2785, 2304 | MA (exact name for 2785), ItsTatsuya/monsgeek-app; HJ for 2785 |
+| 2819 | MA (exact name), ItsTatsuya/monsgeek-app; enthru/monsgeek draws the same |
+| 2924 | neotheman/ray68-studio, HJ, MA |
+| 2704, 3417, 3518 | HJ, MA (exact name) |
+| 3123 | MA (exact name) and yokyznt/yokeyz, both from the maker's software |
+| 3013 | GhadiSaab/akko-air01-linux, checked against the map of the real one; MA (exact name) |
+| 4010, 2403, 2744, 4258 | SF, from the map the owner's keyboard gave, laid over the maker's picture; the owner confirmed it. MA has the map of 3013 for 4010 |
+
+**The keyboard has the last word.** Before anything is written the dialog compares the keyboard's own map with our table: more
+than half of the keys must still type what is printed on them. With a wrong table hardly one would.
+
+### Who changed what on which model
+
+| Model | Keys (`0A`) | Depth (`65`, table 0) |
+|---|---|---|
+| 4211 | PB [lines 121 to 163](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/ui/PROTOCOLLO.md?plain=1#L121-L163): written, read back, put back, 5.01 | PB [traffic.rs:300-301](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/crates/m1c-web/src/traffic.rs#L300-L301): 1.0 mm is 200 |
+| 2307 | OF [line 35](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L35), 3.06 | OF [lines 70 to 74](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L70-L74) |
+| 2924 | [ray68-studio selftest.rs](https://github.com/neotheman/ray68-studio/blob/ca5f5fdea5d35b3fc225b814d8ff1954694e0443/src/selftest.rs#L111-L118): writes, compares, puts back; "tested on one RAY68", 5.03 | the same file, 0.25 mm |
+| 2704 | [gauss COMPATIBILITY.md:12-27](https://github.com/ItzBrooksFTW/gauss/blob/29172065536d2d0f4ef4a152fc7a4ea2ea253a10/COMPATIBILITY.md?plain=1#L12-L27): "proven", 5.09 | the same |
+| 3123 | [attackshark-r85he-linux README.md:55-63](https://github.com/TarikTopalovic/attackshark-r85he-linux/blob/0a57d2081844e601c3bac74883dc45d0498e766b/README.md?plain=1#L55-L63); yokeyz, tried on the same model, 5.11 | the same |
+| 3163, 4010 | SF [devices.extra.json](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/app/src-tauri/data/devices.extra.json), `_evidence`: an owner's setup wrote a key, read it back, felt it and undid it | not tried |
+| 2744, 4258 | the same; the firmware is not told | the same: Space to 0.1 mm, read back, felt, put back |
+| 2403 | the same file: the owner's own tool wrote and read back, 3.03 | the same |
+| 2785 | [fun60ctl README.md:13 and 181](https://github.com/parMaster/fun60ctl/blob/a904101f6626506fdcf1eae0c285484845e5931a/README.md?plain=1#L163-L181), 4.07 | not tried |
+| 2819 | [enthru PROTOCOL.md:26-30](https://github.com/enthru/monsgeek/blob/d46f207f40e543174f3b2a1909a1d46bc5e7fdfb/PROTOCOL.md?plain=1#L26-L30), 5.08, **through its receiver only**: the same report, which the receiver passes on. The weakest of these | from the maker's software only |
+| 3417 | EP, 4.09 | not tried |
+| 3013 | [akko-air01-linux PROTOCOL.md:12-20](https://github.com/GhadiSaab/akko-air01-linux/blob/e70559dcde2ede541e36a1cd56afd39bff70ca5d/docs/PROTOCOL.md?plain=1#L12-L20), 1.10 | none |
+| 3518 | not told | [he75-toolkit README.md:8-11](https://github.com/masternazz/he75-toolkit/blob/a057e151fec2f3e7a6127a5d370f0285decc7ccf/README.md?plain=1#L8-L11), 5.04 |
+| 2304 | writes that changed nothing | [monsgeek-app README.md:108-109](https://github.com/ItsTatsuya/monsgeek-app/blob/f3f159067f6fbe56e9285219512ce60613190b2a/README.md?plain=1#L108-L109), 3.09 |
+
+2505 (FUN60 PRO UK) had its depth changed too (SF), but only one list has its places.
+
+### Change one key
+
+`0A`, profile, key, 0, 0, store, layer, and the value from byte 8. Not answered. OF wrote and read it back on this model
+([PROTOCOL.md:35](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L35)); EP did on another board of the same family, with the same bytes
+([README.md:159](https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L159)).
+
+The guard takes this report only for a place that is a key, not Fn, on one of the keyboards above. It does not know which
+keyboard is there, so the dialog asks once more right before each report: this model, this firmware, this key.
+
+### Change one depth
+
+`65`, 0 (the table), 0 (one key), key, store, and from byte 8 the depth, low byte first. Sources: the table above. Nothing else of
+`65` is ever sent: not another table, not all keys at once. **The release point stays as it is.** SF's owners set only this table
+and felt the change, with the release point at its factory value.
+
+| Danger | Rule |
+|---|---|
+| The number means something else on another board | The dialog asks `8F` first, every time, and goes on only for the model of the backup, with a firmware like the one that was tried |
+| Our table is wrong, or the maker moved keys | The keyboard's own map must agree with it (above) |
+| Another unit after a firmware update | A backup keeps the unit with each depth. In another unit it is left out of a restore and said so |
+| A depth so small that the key goes off by itself, or so large that it never does | 0.10 to 3.30 mm. SF read in one firmware that fewer than 10 counts become 15 |
+| A key of several steps (tap and hold, and so on) | Its depth means something else there; it is not changed |
+| A person holds the key while it changes | The firmware looks up what a key does when it is let go as well (PB line 174), so it could hang until it is pressed again. The app should say so |
+| Another program muted keys in the memory that is not stored | Storing one key stores all of them (PB lines 165 to 169). Every key is compared afterwards, so it is seen |
+| Keys written to a profile that is not in use copy the one in use over it (OF) | The profile is asked right before the write and must be the one of the backup |
+| The keyboard's own functions are out of reach | Fn is never written |
+| A restore is broken off | Only the last write says "store". Before it, nothing is used or stored |
+| The old function is lost | As for the mice: a backup, and no change of a macro or an unknown function |
+| A write is lost | It is sent once, then every key is read and compared |
+
+A key takes one modifier at most here, and no mouse button.
+
+### Keyboards: what is missing for the rest
+
+| Board | Missing |
+|---|---|
+| 2352, 2387, 2949: to change them | someone who changed a key on one and read it back |
+| 2785, 2819, 3163, 3417: press depth | someone who changed it on one |
+| 2304, 3518: keys | the same for a key |
+| 4212 M1 V5 TMR (also 38EE:0040) | anyone who tried it. HJ and MA have its places |
+| 2845 M2 V5 HE | HJ has one line that it works; the kind of trial is not told |
+| 3951 Akko 5075 V5 HE-B, 4088 FUN87 HE (38EE:0001) | the cable id in our list, and a second table that agrees. MA's for 3951 is a fallback and differs |
+| 2811, 3091 FUN68 HE; 2306, 2600, 2785, 2304 FUN60 Max and Pro | 3091: MA's table is a fallback and differs. The others: a tester who tried the keys |
+| 1674 MG75S HE, 5075B Plus, 5108B Plus and other older boards | someone who changed a key on one, and its places from a second source |
+| 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | a trial of one key alone. Their firmware drops `13`; a whole layer would have to be written |
+| 1074, 1768 (older) | the places come only from pictures |
+| 2379 (older) | 82 of its 84 keys matched; which are the other two |
+| 1215 M7W (older) | a trial by cable; it was changed over Bluetooth and by a web page, and the pause it needs is not settled |
+| Any keyboard by its receiver | the sources differ on how to pick the keyboard and read the status |
+| Other ids (about 1,400 in SF's list) | places tried on a real one. Lists made from the maker's data are one source |
+
+## Older RongYuan keyboards
+
+They have other commands (SF calls the set yc500). `89` and `13` mean something else on the newer ones, so the model decides,
+and `8F` is asked first as always.
+
+| Command | What | Sources |
+|---|---|---|
+| `85` | profile in use | [SF PROTOCOL.md:421](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L421) |
+| `89` profile page | 8 pages of 16 keys, 4 bytes a key | [kuaner protocol-notes.md:126-151](https://github.com/kuaner/monsgeek-webdriver/blob/8f396ccf4410ffdfa643db2c0de7c31e005a0176/docs/protocol-notes.md?plain=1#L126-L151), [sherlockholmese PROTOCOL.md:99-105](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/PROTOCOL.md?plain=1#L99-L105), [SF PROTOCOL.md:181](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L181) |
+| `13` profile key, value at byte 8 | set one key; stored at once | the same three; written and read back on real ones |
+
+| Model | Who changed a key and read it back | Places from |
+|---|---|---|
+| 983 MonsGeek M1W | kuaner (F12 and a combination, put back) and sherlockholmese, each on a real one by cable, 1.04 and 1.08 | both |
+| 742 EPOMAKER TH80 | SF [devices.extra.json](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/app/src-tauri/data/devices.extra.json), `_evidence`: an owner's Caps Lock to Esc, read back, felt, undone | SF: the keyboard's own map; two owners |
+| 655 Keydous NJ80 AP500 | the same, Caps Lock to Esc | SF: the keyboard's own map; the owner agreed with the picture |
+| 1819 Gamakay TK75-PRO | the same, Caps Lock to Esc | the same |
+| 1798 Akko MU01, European | the same, right Ctrl to Menu | the same |
+
+- **Weaker point.** The last four have one source each that names the model; the second source for the commands is the M1W. The
+  keyboard itself shows that it has this set: `89` gives a map that agrees with our table. On a newer one it gives options.
+- **No mark in an answer.** The page has none, and the answer about profile 0 is the same as the question. So `8F` is asked before
+  every page, and the profile is asked twice with `8F` between. If the two differ, nothing is read or written.
+- **No "store" flag.** Every write is stored at once. A restore that breaks off leaves some keys changed; the app says how far
+  it came, and the backup can be used again. kuaner waits 500 ms after a write; we wait as long as for a stored key.
+- **Only the profile in use.** sherlockholmese asked a real M1W for a change in profile 3 while 0 was in use: the keyboard
+  changed 0 instead ([VALIDATION.md:161-165](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/VALIDATION.md?plain=1#L161-L165)). So the profile is asked right before the first write, and all keys are read
+  afterwards. A person who changes the profile with keys in that moment can still get one key changed in the other one; the
+  read-back then says that it is not confirmed.
+- SF could not find `13` in every firmware. A keyboard without it drops the write; the read-back shows that.
+- An all-zero write (place 0, profile 0, off) looks like an empty report. It is refused before anything is sent.
+
+## Logitech keyboards
+
+**Nothing is changed.** Two ways exist:
+
+| Way | Keyboards | What is missing |
+|---|---|---|
+| Feature `1C00`, keys remapped in the keyboard | Craft, K600 TV, K780, K850 | [Solaar](https://github.com/pwr-Solaar/Solaar) is the only source we found. The keyboards connect by a Unifying receiver, which we do not open, or by Bluetooth |
+| Feature `8100`, profiles in the memory of G keyboards | G keyboards | Only the G keys are in it, not the others. We found no one who wrote a keyboard's profile and read it back; it is written as a whole sector of flash |
+
+Keys that only send an event to the computer (`1B04`) need a program that runs and types for them. That is not a stored change.
+
+## The smallest trial, for the owner's 38EE:0040
+
+Part 4 of `crates/dc-transport/examples/rongyuan_trial` does these steps. It asks for them on their own, saves to
+`rongyuan-keys-saved.txt` and can put that file back with `restore FILE`.
+
+By the rule this model needs no trial: PB changed keys and depth on one and read them back. It is still wise once, because we
+never sent anything ourselves. Only if `8F` says 4211 and firmware 5.xx:
+
+1. Read everything (`8F`, `84`, `8A` pages 0 to 7, `E5` tables 7 and 0), twice. Both must be equal. Save the first to a file.
+2. Write key 3 (Caps Lock) with **the same** four bytes it has: `0A p 03 00 00 01 00 ck`, value at byte 8. Wait 0.6 s. Read all
+   keys: nothing may differ.
+3. Write key 78 (Delete) as F24: `00 00 73 00`. Wait, read: only place 78 differs. Press it.
+4. Write key 78 with its saved bytes. Wait, read: equal to the file.
+5. The same three steps for the depth of key 78: `65 00 00 4E 01 00 00 ck`, depth at byte 8: the same value, then 1.50 mm
+   (`2C 01`), then the saved one; after each, read `E5` table 0 and compare every key.
+6. Unplug, plug in, read everything once more: equal to the file.
+
+At the first difference: stop, write back the saved value of that one key, read, and send nothing more. Keep a second keyboard
+connected.
+
+## Not checked
+
+No hardware was used. Whether an older RongYuan board minds `8F` between all pages. Whether a mouse accepts 26 to 60 questions in a row at our pace. How the FUN60 Ultra answers 14 pages in a row at
+ours, and whether 0.35 s is always enough after a write. The Basilisk V3 Pro 35K through its own receiver was tried by SK only a little.

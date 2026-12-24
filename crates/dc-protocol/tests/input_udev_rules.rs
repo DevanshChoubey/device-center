@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::models;
+use dc_protocol::input::{logitech, models};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -28,12 +28,17 @@ const HEADER: &str = r#"# Device Center: access to mice and keyboards on USB, to
 # Two steps, because udev matches all ATTRS of one rule on one parent device: the interface number is
 # on the USB interface, the ids are on the USB device above it. The first rules note the number.
 #
+# A Logitech Unifying receiver that the kernel's own driver runs gets no access: what is typed reaches that
+# interface.
+#
 # Install by hand: copy to /etc/udev/rules.d/, run `sudo udevadm control --reload`, then unplug the
 # device or its receiver and plug it in again.
 "#;
 
 const NODE: &str = r#"SUBSYSTEM=="hidraw", KERNEL=="hidraw*""#;
 const NOTE: &str = "DEVICE_CENTER_USB_INTERFACE";
+const SPLIT: &str = "DEVICE_CENTER_KERNEL_RECEIVER";
+const LOGITECH: u16 = 0x046D;
 
 /// The whole rule file.
 fn rules() -> String {
@@ -47,6 +52,12 @@ fn rules() -> String {
         )
         .unwrap_or_default();
     }
+    out.push_str("\n# A receiver that the kernel splits into its devices.\n");
+    writeln!(
+        out,
+        r#"{NODE}, DRIVERS=="logitech-djreceiver", ENV{{{SPLIT}}}="1""#
+    )
+    .unwrap_or_default();
     let devices: BTreeSet<(&str, u16, u16, u8)> = models()
         .map(|m| (m.maker, m.vendor, m.product, m.interface))
         .collect();
@@ -56,9 +67,14 @@ fn rules() -> String {
             maker = name;
             writeln!(out, "\n# {maker}").unwrap_or_default();
         }
+        let unsplit = if vendor == LOGITECH && logitech::sends_typed_input(product) {
+            format!(r#"ENV{{{SPLIT}}}!="1", "#)
+        } else {
+            String::new()
+        };
         writeln!(
             out,
-            r#"{NODE}, ENV{{{NOTE}}}=="{n:02x}", ATTRS{{idVendor}}=="{vendor:04x}", ATTRS{{idProduct}}=="{product:04x}", TAG+="uaccess""#
+            r#"{NODE}, {unsplit}ENV{{{NOTE}}}=="{n:02x}", ATTRS{{idVendor}}=="{vendor:04x}", ATTRS{{idProduct}}=="{product:04x}", TAG+="uaccess""#
         )
         .unwrap_or_default();
     }
@@ -95,4 +111,29 @@ fn no_listed_interface_is_one_a_keyboard_types_on() {
             model.name
         );
     }
+}
+
+// The receivers that are listed, and no access to one that would carry what is typed.
+#[test]
+fn a_unifying_receiver_is_given_access_only_while_the_kernel_does_not_run_it() {
+    let rules = rules();
+    for product in [
+        "c52b", "c532", "c539", "c53a", "c53f", "c541", "c545", "c547", "c54d", "c548",
+    ] {
+        let line = rules
+            .lines()
+            .find(|l| {
+                l.contains(&format!(r#"ATTRS{{idProduct}}=="{product}""#)) && l.contains("046d")
+            })
+            .unwrap_or_else(|| panic!("no rule for {product}"));
+        let guarded = line.contains(r#"ENV{DEVICE_CENTER_KERNEL_RECEIVER}!="1""#);
+        assert_eq!(guarded, ["c52b", "c532"].contains(&product), "{line}");
+        assert!(
+            line.contains(r#"ENV{DEVICE_CENTER_USB_INTERFACE}=="02""#),
+            "{line}"
+        );
+    }
+    assert!(
+        rules.contains(r#"DRIVERS=="logitech-djreceiver", ENV{DEVICE_CENTER_KERNEL_RECEIVER}="1""#)
+    );
 }

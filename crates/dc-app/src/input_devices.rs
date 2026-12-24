@@ -1,20 +1,246 @@
 //! The mice and keyboards on USB, as the app holds them.
 //!
-//! `dc_api::input_devices` finds and reads them on a thread of its own; this type keeps the last list
-//! it gave. Nothing here waits: `InputHub::tick` looks at what is there. Nothing can be changed.
+//! `dc_api::input_devices` finds, reads and changes them on a thread of its own; this type keeps the last
+//! list it gave, one change in flight per device, and how the last one ended. The settings of the device
+//! whose page is open are read when it opens, when the device is back, and once a minute; between those the
+//! service follows what is changed on the device itself, while somebody looks at the page. Nothing here
+//! waits: `InputHub::tick` looks at what is there. A change shows as made only when the device's reading
+//! says so (rule A5).
+//!
+//! `dc_api::connected_inputs` lists every mouse and keyboard that is connected, also one that Device Center
+//! cannot control yet. Those are kept beside the others, so that each device is shown once ([`InputHub::each`]).
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+use std::time::{Duration, Instant};
 
-use dc_api::input_devices::{InputDevices, InputSnapshot};
-use dc_api::{ApiError, Repaint};
-use dc_core::Clock;
+use dc_api::check::Report;
+use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
+use dc_api::input_devices::{
+    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
+    KeyWrite,
+};
+use dc_api::peripherals::Peripheral;
+use dc_api::{ApiError, Repaint, WriteOutcome};
+use dc_core::{Clock, DeviceId, Reading, WriteState};
 
-/// The mice and keyboards of this computer.
+use crate::view::input::{Ask, KeyAsks, Shown, profile_is_unread, put_back};
+
+/// How often the settings are read again while their page is open: the device's own buttons change them too.
+const READ_AGAIN: Duration = Duration::from_mins(1);
+/// How long the keys are read before the page says so.
+const A_MOMENT: Duration = Duration::from_millis(200);
+
+/// The answer to a request, once there is one. It is asked every frame and never waits.
+pub type Answer<T> = Box<dyn Fn() -> Option<Result<T, ApiError>> + Send>;
+
+/// What the app needs of the service: [`InputDevices`], or a fake one in a test.
+pub trait InputService: Send {
+    /// What is known about every device.
+    fn snapshots(&self) -> Vec<InputSnapshot>;
+    /// Every mouse and keyboard that is connected, also one that is only listed; none while that is not known.
+    /// `system` is the system's list of batteries.
+    fn connected(&self, system: &[Peripheral]) -> Vec<ConnectedInput>;
+    /// Reads the settings of a device.
+    fn read(&self, id: DeviceId) -> Answer<()>;
+    /// Changes a setting of a device.
+    fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome>;
+    /// Reads what the keys of a device do.
+    fn read_keys(&self, id: DeviceId) -> Answer<()>;
+    /// Changes what a key does, or puts every key back.
+    fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome>;
+    /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
+    fn follow(&self, _id: Option<DeviceId>) {}
+    /// Says which copy of what its keys did is the original. Nothing is sent to the device.
+    fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()>;
+    /// Checks which step between this computer and a device fails.
+    fn check(&self, id: DeviceId) -> Answer<Report>;
+}
+
+/// The two services of dc-api together.
+struct Services {
+    devices: InputDevices,
+    /// `None` where this system's list cannot be read.
+    connected: Option<ConnectedInputs>,
+}
+
+impl Services {
+    /// The copies of what keys did are kept in `data_dir`; without it no key is changed.
+    fn start(
+        key: [u8; 32],
+        data_dir: Option<&Path>,
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        let connected = match ConnectedInputs::start(key, repaint.clone()) {
+            Ok(connected) => Some(connected),
+            Err(ApiError::NotSupported { .. }) => None,
+            Err(error) => {
+                tracing::warn!(%error, "the connected mice and keyboards are not listed");
+                None
+            }
+        };
+        let devices = InputDevices::start(key, clock, repaint)?;
+        if let Some(dir) = data_dir {
+            devices.keep_backups_in(dir);
+        }
+        Ok(Self { devices, connected })
+    }
+}
+
+impl InputService for Services {
+    fn snapshots(&self) -> Vec<InputSnapshot> {
+        self.devices.snapshots()
+    }
+
+    fn connected(&self, system: &[Peripheral]) -> Vec<ConnectedInput> {
+        let list = self.connected.as_ref();
+        match list.map(|c| c.list(&self.devices.snapshots(), system)) {
+            Some(InputList::Listed(devices)) => devices,
+            // Nothing is known of what is connected; the devices that are read are shown all the same.
+            Some(InputList::NotReadYet | InputList::Failed(_)) | None => Vec::new(),
+        }
+    }
+
+    fn read(&self, id: DeviceId) -> Answer<()> {
+        InputService::read(&self.devices, id)
+    }
+
+    fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        InputService::set(&self.devices, id, setting)
+    }
+
+    fn read_keys(&self, id: DeviceId) -> Answer<()> {
+        InputService::read_keys(&self.devices, id)
+    }
+
+    fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome> {
+        InputService::set_keys(&self.devices, id, requested)
+    }
+
+    fn follow(&self, id: Option<DeviceId>) {
+        self.devices.follow(id);
+    }
+
+    fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
+        InputService::choose_copy(&self.devices, id, choice)
+    }
+
+    fn check(&self, id: DeviceId) -> Answer<Report> {
+        InputService::check(&self.devices, id)
+    }
+}
+
+impl InputService for InputDevices {
+    fn snapshots(&self) -> Vec<InputSnapshot> {
+        self.snapshots()
+    }
+
+    fn connected(&self, _system: &[Peripheral]) -> Vec<ConnectedInput> {
+        Vec::new()
+    }
+
+    fn read(&self, id: DeviceId) -> Answer<()> {
+        let ticket = self.read_settings(id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn set(&self, id: DeviceId, setting: InputSetting) -> Answer<WriteOutcome> {
+        let ticket = InputDevices::set(self, id, setting);
+        Box::new(move || ticket.poll())
+    }
+
+    fn read_keys(&self, id: DeviceId) -> Answer<()> {
+        let ticket = InputDevices::read_keys(self, id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn set_keys(&self, id: DeviceId, requested: KeyRequest) -> Answer<WriteOutcome> {
+        let ticket = match requested {
+            KeyRequest::One(position, change) => self.set_key(id, position, change),
+            KeyRequest::Depth(position, change) => self.set_depth(id, position, change),
+            KeyRequest::PutAllBack => self.restore_keys(id),
+        };
+        Box::new(move || ticket.poll())
+    }
+
+    fn follow(&self, id: Option<DeviceId>) {
+        InputDevices::follow(self, id);
+    }
+
+    fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
+        let ticket = self.choose_key_copy(id, choice);
+        Box::new(move || ticket.poll())
+    }
+
+    fn check(&self, id: DeviceId) -> Answer<Report> {
+        let ticket = InputDevices::check(self, id);
+        Box::new(move || ticket.poll())
+    }
+}
+
+/// What a page shows, and so what is read for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// The page of the device: its settings, and once what its keys do, for the rows that lead there.
+    Settings,
+    /// A page about its keys.
+    Keys,
+}
+
+/// A reading for the open page.
+#[derive(Default)]
+struct Reads {
+    waits: Option<Answer<()>>,
+    /// When it was last asked for.
+    asked: Option<Instant>,
+}
+
+impl Reads {
+    /// How long until it is due; `None` when it is.
+    fn left(&self, now: Instant) -> Option<Duration> {
+        let gone = now.saturating_duration_since(self.asked?);
+        READ_AGAIN.checked_sub(gone).filter(|left| !left.is_zero())
+    }
+}
+
+/// What was asked of a device.
+#[derive(Debug, Clone, PartialEq)]
+enum Change {
+    Setting(InputSetting),
+    Keys(KeyRequest),
+    /// Which copy is the original: kept here, not on the device.
+    Copy(KeyCopyChoice),
+}
+
+/// The device whose page is open, and the readings for it.
+struct Open {
+    id: DeviceId,
+    /// It answered when it was last looked at.
+    on: bool,
+    settings: Reads,
+    keys: Reads,
+}
+
+/// The mice and keyboards of this computer and the changes asked for here.
 #[derive(Default)]
 pub struct InputHub {
-    starting: Option<Receiver<InputDevices>>,
-    service: Option<InputDevices>,
+    starting: Option<Receiver<Services>>,
+    service: Option<Box<dyn InputService>>,
     list: Vec<InputSnapshot>,
+    each: Vec<Shown>,
+    open: Option<Open>,
+    /// The device the service follows.
+    followed: Option<DeviceId>,
+    /// How the last reading of each device's settings ended.
+    read: BTreeMap<DeviceId, Result<(), ApiError>>,
+    /// The same for what its keys do.
+    keys_read: BTreeMap<DeviceId, Result<(), ApiError>>,
+    asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
+    ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
+    /// The device whose dialog "Put every original back?" is open.
+    putting_back: Option<DeviceId>,
 }
 
 impl InputHub {
@@ -23,6 +249,7 @@ impl InputHub {
     #[must_use]
     pub fn start(
         key: impl FnOnce() -> Option<[u8; 32]> + Send + 'static,
+        data_dir: Option<PathBuf>,
         clock: Clock,
         repaint: Repaint,
     ) -> Self {
@@ -31,10 +258,10 @@ impl InputHub {
             .name("dc-input-devices".to_owned())
             .spawn(move || {
                 let Some(key) = key() else { return };
-                match InputDevices::start(key, clock, repaint.clone()) {
-                    Ok(devices) => {
+                match Services::start(key, data_dir.as_deref(), clock, repaint.clone()) {
+                    Ok(services) => {
                         // The app is gone when this fails; dropping them closes every device.
-                        let _ = tx.send(devices);
+                        let _ = tx.send(services);
                         repaint();
                     }
                     Err(ApiError::NotSupported { .. }) => {}
@@ -53,35 +280,369 @@ impl InputHub {
     /// The hub on a service that runs already (tests).
     #[cfg(any(test, feature = "test-seams"))]
     #[must_use]
-    pub fn on(service: InputDevices) -> Self {
+    pub fn on(service: impl InputService + 'static) -> Self {
         Self {
-            service: Some(service),
+            service: Some(Box::new(service)),
             ..Self::default()
         }
     }
 
-    /// The devices as of the last tick.
+    /// The devices as of the last tick, one by its cable and by its receiver twice.
     #[must_use]
     pub fn list(&self) -> &[InputSnapshot] {
         &self.list
     }
 
+    /// The devices as of the last tick, each once: by the way that reaches it, then those that are only listed.
+    #[must_use]
+    pub fn each(&self) -> &[Shown] {
+        &self.each
+    }
+
+    /// The device with this id, as it is shown.
+    #[must_use]
+    pub fn get(&self, id: DeviceId) -> Option<&Shown> {
+        self.each.iter().find(|s| s.peripheral.id == id)
+    }
+
+    /// The device whose page belongs to the entry `id` of the list of batteries.
+    #[must_use]
+    pub fn page_of(&self, id: DeviceId) -> Option<DeviceId> {
+        let of = |s: &&Shown| s.peripheral.id == id || s.stands_for.contains(&id);
+        self.each.iter().find(of).map(|s| s.peripheral.id)
+    }
+
+    /// What is shown for `id` now: itself, or the same device by its other way.
+    #[must_use]
+    pub fn stand_in(&self, id: DeviceId) -> Option<DeviceId> {
+        if self.get(id).is_some() {
+            return Some(id);
+        }
+        let wanted = self.list.iter().find(|s| s.peripheral.id == id)?;
+        let same = |s: &&Shown| {
+            s.peripheral.name == wanted.peripheral.name && s.by_cable != wanted.by_cable
+        };
+        self.each.iter().find(same).map(|s| s.peripheral.id)
+    }
+
+    /// Joins the devices that are read with those that are only listed.
+    fn join(
+        list: &[InputSnapshot],
+        connected: Vec<ConnectedInput>,
+        system: &[Peripheral],
+    ) -> Vec<Shown> {
+        // Where the system reads the battery, `beside` has it.
+        let with_system = input_devices::beside(list, system.to_vec());
+        let read = |s: &InputSnapshot| {
+            let id = s.peripheral.id;
+            let theirs = with_system
+                .iter()
+                .find(|p| p.id == id)
+                .filter(|_| s.battery_from_system);
+            let shown = Shown::read(s.clone());
+            match theirs {
+                Some(p) => shown.with_batteries(&p.batteries),
+                None => shown,
+            }
+        };
+        let mut each: Vec<Shown> = input_devices::once_each(list).iter().map(read).collect();
+        let ours = |id: &DeviceId| list.iter().any(|s| s.peripheral.id == *id);
+        let only_listed = connected
+            .into_iter()
+            .filter(|c| !c.shown_as.iter().any(ours))
+            .filter_map(|c| Shown::listed(c, system));
+        each.extend(only_listed);
+        each
+    }
+
+    /// How the last reading of its settings ended; `None` before the first.
+    #[must_use]
+    pub fn read_ended(&self, id: DeviceId) -> Option<&Result<(), ApiError>> {
+        self.read.get(&id)
+    }
+
+    /// How the last reading of what its keys do ended; `None` before the first.
+    #[must_use]
+    pub fn keys_read_ended(&self, id: DeviceId) -> Option<&Result<(), ApiError>> {
+        self.keys_read.get(&id)
+    }
+
+    /// Whether what its keys do is being read for the first time, and has been for a moment. A device whose keys are
+    /// not known says so at once: a row for it would come and go, and move what the person is about to click.
+    #[must_use]
+    pub fn reads_keys(&self, id: DeviceId) -> bool {
+        let open = self.open.as_ref().filter(|o| o.id == id);
+        let reads = open.map(|o| &o.keys).filter(|k| k.waits.is_some());
+        let long = reads
+            .and_then(|k| k.asked)
+            .is_some_and(|at| at.elapsed() >= A_MOMENT);
+        long && !self.keys_read.contains_key(&id)
+    }
+
+    /// Which setting was last asked for here.
+    #[must_use]
+    pub fn ask(&self, id: DeviceId) -> Ask<'_> {
+        match (self.asked.get(&id), self.ended.get(&id)) {
+            (Some((Change::Setting(setting), _)), _) => Ask::Waiting(setting),
+            (Some((Change::Keys(_) | Change::Copy(_), _)), _) => Ask::Busy,
+            (None, Some((Change::Setting(setting), answer))) => Ask::Ended(setting, answer),
+            (None, Some((Change::Keys(_) | Change::Copy(_), _)) | None) => Ask::Nothing,
+        }
+    }
+
+    /// What was last asked of its keys here.
+    #[must_use]
+    pub fn ask_keys(&self, id: DeviceId) -> KeyAsks<'_> {
+        let (asked, ended) = (self.asked.get(&id), self.ended.get(&id));
+        KeyAsks {
+            change: match (asked, ended) {
+                (Some((Change::Keys(requested), _)), _) => Ask::Waiting(requested),
+                (Some((Change::Setting(_) | Change::Copy(_), _)), _) => Ask::Busy,
+                (None, Some((Change::Keys(requested), answer))) => Ask::Ended(requested, answer),
+                (None, Some((Change::Setting(_) | Change::Copy(_), _)) | None) => Ask::Nothing,
+            },
+            copy: match (asked, ended) {
+                (Some((Change::Copy(choice), _)), _) => Ask::Waiting(choice),
+                (Some((Change::Setting(_) | Change::Keys(_), _)), _) => Ask::Busy,
+                (None, Some((Change::Copy(choice), answer))) => Ask::Ended(choice, answer),
+                (None, Some((Change::Setting(_) | Change::Keys(_), _)) | None) => Ask::Nothing,
+            },
+        }
+    }
+
+    /// Asks for a change of a setting. One at a time: nothing is sent while another waits.
+    pub(crate) fn request(&mut self, id: DeviceId, setting: InputSetting) {
+        self.send(id, Change::Setting(setting));
+    }
+
+    /// Asks for a change of one key, at once: its original can be put back at any time. For all of them the dialog
+    /// asks first.
+    pub(crate) fn request_keys(&mut self, id: DeviceId, requested: KeyRequest) {
+        match requested {
+            KeyRequest::One(..) | KeyRequest::Depth(..) => self.send(id, Change::Keys(requested)),
+            KeyRequest::PutAllBack => self.putting_back = Some(id),
+        }
+    }
+
+    /// Says which copy is the original.
+    pub(crate) fn choose_copy(&mut self, id: DeviceId, choice: KeyCopyChoice) {
+        self.send(id, Change::Copy(choice));
+    }
+
+    fn send(&mut self, id: DeviceId, change: Change) {
+        if self.asked.contains_key(&id) {
+            return;
+        }
+        match &self.service {
+            Some(service) => {
+                self.ended.remove(&id);
+                let answer = match &change {
+                    Change::Setting(setting) => service.set(id, setting.clone()),
+                    Change::Keys(requested) => service.set_keys(id, *requested),
+                    Change::Copy(choice) => {
+                        let kept = service.choose_copy(id, *choice);
+                        Box::new(move || kept().map(|end| end.map(|()| WriteOutcome::Confirmed)))
+                    }
+                };
+                self.asked.insert(id, (change, answer));
+            }
+            None => {
+                self.ended.insert(id, (change, Err(ApiError::NotConnected)));
+            }
+        }
+    }
+
+    /// Checks a device of this list; `None` when it is not one.
+    pub(crate) fn check(&self, id: DeviceId) -> Option<Answer<Report>> {
+        self.get(id)?;
+        Some(self.service.as_ref()?.check(id))
+    }
+
+    /// The device of the open dialog, as it is now. `None` when it is gone or off, or nothing is to be put back.
+    #[must_use]
+    pub fn put_back_dialog(&self) -> Option<&Shown> {
+        let device = self.get(self.putting_back?)?;
+        let can = device.state == InputState::On && put_back(device).is_some();
+        (can && !self.asked.contains_key(&device.peripheral.id)).then_some(device)
+    }
+
+    /// Closes the dialog; nothing is sent.
+    pub(crate) fn keep_changes(&mut self) {
+        self.putting_back = None;
+    }
+
+    /// The dialog was confirmed: every key is put back, once.
+    pub(crate) fn put_back(&mut self) {
+        if let Some(id) = self.put_back_dialog().map(|s| s.peripheral.id) {
+            self.send(id, Change::Keys(KeyRequest::PutAllBack));
+        }
+        self.putting_back = None;
+    }
+
+    /// Says whose page is open, and which one, so that what it shows is read. When that is next due.
+    pub(crate) fn show(
+        &mut self,
+        page: Option<(DeviceId, Part)>,
+        now: Instant,
+    ) -> Option<Duration> {
+        let part = page.map(|(_, part)| part);
+        // One that is only listed has nothing to read.
+        let device = page
+            .and_then(|(id, _)| self.get(id))
+            .filter(|s| s.way.is_none());
+        let device = device.map(|s| (s.peripheral.id, s.state == InputState::On));
+        // Before it is read, so that a change while it is read is seen too.
+        let shown = device.map(|(id, _)| id);
+        if let Some(service) = &self.service
+            && self.followed != shown
+        {
+            service.follow(shown);
+            self.followed = shown;
+        }
+        let Some((id, on)) = device else {
+            self.open = None;
+            return None;
+        };
+        let service = self.service.as_ref()?;
+        let open = match &mut self.open {
+            Some(open) if open.id == id => open,
+            other => other.insert(Open {
+                id,
+                on: false,
+                settings: Reads::default(),
+                keys: Reads::default(),
+            }),
+        };
+        let back = on && !open.on;
+        open.on = on;
+        if back {
+            (open.settings.asked, open.keys.asked) = (None, None);
+        }
+        if !on || self.asked.contains_key(&id) {
+            return None;
+        }
+        // One at a time: a conversation about keys can take some seconds.
+        if open.settings.waits.is_some() {
+            return None;
+        }
+        if open.keys.waits.is_some() {
+            // Draw again when the page is to say that they are being read.
+            let gone = open.keys.asked.map(|at| now.saturating_duration_since(at));
+            return gone.and_then(|gone| A_MOMENT.checked_sub(gone));
+        }
+        let on_keys = part == Some(Part::Keys);
+        let (settings, keys) = (open.settings.left(now), open.keys.left(now));
+        if !on_keys && settings.is_none() {
+            open.settings.asked = Some(now);
+            open.settings.waits = Some(service.read(id));
+            None
+        } else if keys.is_none() && (on_keys || open.keys.asked.is_none()) {
+            open.keys.asked = Some(now);
+            open.keys.waits = Some(service.read_keys(id));
+            Some(A_MOMENT)
+        } else if on_keys {
+            keys
+        } else {
+            settings
+        }
+    }
+
+    /// Whether a change waits for a device: its page turns a spinner then.
+    #[must_use]
+    pub fn waiting(&self) -> bool {
+        let pending =
+            |r: &Reading<WriteState<_>>| matches!(r.value(), Some(WriteState::Pending { .. }));
+        !self.asked.is_empty()
+            || self
+                .list
+                .iter()
+                .filter_map(|s| s.settings.as_ref())
+                .any(|s| s.values.values().any(pending))
+            || self
+                .list
+                .iter()
+                .filter_map(|s| s.keys.as_ref())
+                .any(|k| matches!(k.change, Some(KeyWrite::Pending { .. })))
+    }
+
     /// Takes in what happened since the last call; whether there is anything new to draw.
-    pub(crate) fn tick(&mut self) -> bool {
+    /// `system` is the system's list of batteries.
+    pub(crate) fn tick(&mut self, system: &[Peripheral]) -> bool {
         match self.starting.as_ref().map(Receiver::try_recv) {
             None | Some(Err(TryRecvError::Empty)) => {}
             Some(Ok(service)) => {
-                self.service = Some(service);
+                self.service = Some(Box::new(service));
                 self.starting = None;
             }
             Some(Err(TryRecvError::Disconnected)) => self.starting = None,
         }
-        let Some(service) = &self.service else {
-            return false;
+        let answered: Vec<_> = self
+            .asked
+            .iter()
+            .filter_map(|(id, (_, answer))| Some((*id, answer()?)))
+            .collect();
+        let mut changed = !answered.is_empty();
+        // The devices of which another profile was chosen.
+        let mut chosen = Vec::new();
+        for (id, answer) in answered {
+            if let Some((change, _)) = self.asked.remove(&id) {
+                // What the keys do now is not known then: they are read again.
+                if matches!(change, Change::Keys(_) | Change::Copy(_))
+                    && answer != Ok(WriteOutcome::Confirmed)
+                    && let Some(open) = self.open.as_mut().filter(|o| o.id == id)
+                {
+                    open.keys.asked = None;
+                }
+                chosen.extend(
+                    matches!(change, Change::Setting(InputSetting::Profile(_))).then_some(id),
+                );
+                self.ended.insert(id, (change, answer));
+            }
+        }
+        if let Some(open) = &mut self.open {
+            for (reads, ends) in [
+                (&mut open.settings, &mut self.read),
+                (&mut open.keys, &mut self.keys_read),
+            ] {
+                if let Some(answer) = reads.waits.as_ref().and_then(|answer| answer()) {
+                    reads.waits = None;
+                    if answer == Err(ApiError::WritePending) {
+                        // A change went first. It is asked again after that.
+                        reads.asked = None;
+                        continue;
+                    }
+                    changed |= ends.insert(open.id, answer.clone()) != Some(answer);
+                }
+            }
+        }
+        // After the answers: a reading an answer came with is in this list then.
+        if let Some(service) = &self.service {
+            let list = service.snapshots();
+            let each = Self::join(&list, service.connected(system), system);
+            if list != self.list || each != self.each {
+                self.list = list;
+                self.each = each;
+                changed = true;
+            }
+        }
+        // The settings of another profile that could not be read with it are asked for at once.
+        if let Some(open) = self.open.as_mut().filter(|o| chosen.contains(&o.id))
+            && let Some(device) = self.list.iter().find(|s| s.peripheral.id == open.id)
+            && profile_is_unread(device)
+        {
+            open.settings.asked = None;
+        }
+        // How a change ended belongs to the time the device was on.
+        let list = &self.list;
+        let on = |id: &DeviceId| {
+            list.iter()
+                .any(|s| s.peripheral.id == *id && s.state == InputState::On)
         };
-        let list = service.snapshots();
-        let changed = list != self.list;
-        self.list = list;
+        self.ended.retain(|id, _| on(id));
+        if self.putting_back.is_some() && self.put_back_dialog().is_none() {
+            self.putting_back = None;
+            changed = true;
+        }
         changed
     }
 }

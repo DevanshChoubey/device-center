@@ -19,6 +19,7 @@ use crate::paint::gradient::Radial;
 use crate::paint::skeleton::paint_block;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::Route;
+use crate::screens::columns;
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH};
 use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
@@ -32,8 +33,8 @@ use crate::widgets::battery::{mini_batteries_loading, mini_batteries_of};
 use crate::widgets::button::{BtnKind, btn, btn_sized};
 use crate::widgets::empty_state::centred;
 use crate::widgets::fresh::fresh;
-use crate::widgets::group::{group, group_title};
-use crate::widgets::row::{RowSpec, row};
+use crate::widgets::group::{group_of, group_title};
+use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::{count, galley, radius};
 
 /// `.home-head padding`, top (design/mock/index.html:278).
@@ -43,7 +44,7 @@ const HEAD_PAD_X: f32 = 4.0;
 /// `.home-head p margin`, top (design/mock/index.html:280).
 pub(super) const HEAD_SUB_MARGIN_TOP: f32 = 4.0;
 /// `.cards gap` (design/mock/index.html:281).
-const CARDS_GAP: f32 = 12.0;
+pub(super) const CARDS_GAP: f32 = 12.0;
 /// `.card padding` (design/mock/index.html:283).
 const CARD_PAD: f32 = 18.0;
 /// `.card gap` (design/mock/index.html:283).
@@ -80,6 +81,11 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     let now = Now { at, tz };
     let view = home(core.devices(), &now)
         .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
+        .with_inputs(
+            core.input_devices.each(),
+            |id| core.input_devices.read_ended(id),
+            &now,
+        )
         .with_boot_error(core.boot_error().map(str::to_owned))
         .with_link_requests(|id| core.link_request(id))
         .with_find_notes(|id| core.find_note(id));
@@ -90,7 +96,19 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         available: core.bluetooth_settings_available(),
         error: core.bluetooth_settings_error(),
     };
-    draw(ui, &view, core.devices(), counted, &settings, svgs, pal)
+    let update = core
+        .updates
+        .status()
+        .and_then(crate::view::updates::home_line);
+    draw(
+        ui,
+        &view,
+        core.devices(),
+        counted,
+        (&settings, update),
+        svgs,
+        pal,
+    )
 }
 
 /// What Home needs to know about "Open Bluetooth settings" (P0-3): whether this system has a panel
@@ -107,7 +125,7 @@ fn draw(
     view: &HomeView,
     devices: &[DeviceSnapshot],
     counted: bool,
-    settings: &SettingsButton,
+    (settings, update): (&SettingsButton, Option<UpdateLine>),
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -119,13 +137,13 @@ fn draw(
     // failed: zero would be a guess), the first-run state replaces everything under the title.
     let first_run = counted && view.is_first_run();
     head(ui, &view.head, counted && !first_run, pal);
+    let mut intent = update.and_then(|line| update_line(ui, line, svgs, pal));
     if first_run {
-        return first_run_state(ui, svgs, pal);
+        return intent.or_else(|| first_run_state(ui, svgs, pal));
     }
     if let Some(line) = &settings.error {
         banner(ui, BannerKind::Err, line, "", svgs, pal);
     }
-    let mut intent = None;
     for group_kind in view.visible_groups() {
         group_title(ui, group_kind.title(), pal);
         let go = match group_kind {
@@ -137,6 +155,42 @@ fn draw(
     }
     intent
 }
+
+/// What Home's update line says, and its button.
+type UpdateLine = (String, Option<crate::view::updates::Button>);
+
+/// The one quiet line for a newer version (mock `updHome`): a group of one row.
+fn update_line(
+    ui: &mut Ui,
+    (text, button): UpdateLine,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let mut intent = None;
+    let spec = RowSpec {
+        icon: None,
+        title: &text,
+        sub: None,
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    ui.add_space(UPDATE_LINE_TOP);
+    let width = two_cards(ui.available_width());
+    group_of(ui, width, pal, |ui| {
+        row_with(ui, svgs, &spec, pal, |ui| {
+            if let Some(button) = button
+                && btn(ui, button.label, BtnKind::Plain, true, true, pal).clicked()
+            {
+                intent = Some(Intent::Update(button.command));
+            }
+        });
+    });
+    intent
+}
+
+/// The gap above the update line (`.home-head` to the group).
+const UPDATE_LINE_TOP: f32 = 14.0;
 
 /// `.first-run` margin-top as a share of the window's height (`12vh`, design/mock/index.html:470).
 const FIRST_RUN_TOP_SHARE: f32 = 0.12;
@@ -180,7 +234,7 @@ const FIRST_RUN_SMALL_MARGIN_TOP: f32 = 14.0;
 pub(crate) const FIRST_RUN_HEADING: &str = "Add your headphones or earbuds";
 /// The one line under the heading.
 pub(crate) const FIRST_RUN_TEXT: &str =
-    "Device Center shows battery and changes settings on supported models, fully offline.";
+    "Device Center shows battery and changes settings on supported models. No account, no cloud.";
 /// The honest line under the button: what works today.
 pub(crate) const FIRST_RUN_WORKS_WITH: &str = "Works with Galaxy Buds and Sony WH-1000XM4 today";
 /// The button's label.
@@ -310,7 +364,8 @@ fn alert_icon(kind: AlertKind, pal: &Palette) -> (Icon, Color32) {
 /// The Needs attention group's rows. An alert with a target is a link row.
 fn alerts(ui: &mut Ui, alerts: &[Alert], svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let mut intent = None;
-    group(ui, pal, |ui| {
+    let width = two_cards(ui.available_width());
+    group_of(ui, width, pal, |ui| {
         for (index, alert) in alerts.iter().enumerate() {
             let spec = RowSpec {
                 icon: Some(alert_icon(alert.kind, pal)),
@@ -337,7 +392,23 @@ fn height_key(ui: &Ui, id: DeviceId) -> egui::Id {
     ui.id().with(("dc-card-main-height", id))
 }
 
-/// The cards of one group: two columns of equal width, a row as tall as its tallest card
+/// The width of two cards in a row of `width`: all of it, unless the window is wide.
+fn two_cards(width: f32) -> f32 {
+    let across = columns::cards_across(width);
+    if across > 2 {
+        2.0 * card_width(width, across) + CARDS_GAP
+    } else {
+        width
+    }
+}
+
+/// The width of each of `across` cards in a row of `width`.
+fn card_width(width: f32, across: u8) -> f32 {
+    let n = f32::from(across);
+    ((width - CARDS_GAP * (n - 1.0)) / n).max(0.0)
+}
+
+/// The cards of one group: two columns of equal width (more in a wide window), a row as tall as its tallest card
 /// (design/mock/index.html:281, a grid whose items stretch).
 fn cards(
     ui: &mut Ui,
@@ -348,9 +419,10 @@ fn cards(
     pal: &Palette,
 ) -> Option<Intent> {
     let width = ui.available_width();
-    let column = ((width - CARDS_GAP) / 2.0).max(0.0);
+    let across = columns::cards_across(width);
+    let column = card_width(width, across);
     let mut intent = None;
-    for (index, pair) in cards.chunks(2).enumerate() {
+    for (index, pair) in cards.chunks(usize::from(across)).enumerate() {
         if index > 0 {
             ui.add_space(CARDS_GAP);
         }
@@ -368,12 +440,9 @@ fn cards(
             let left = strip.left() + (column + CARDS_GAP) * count(slot);
             let rect = Rect::from_min_size(pos2(left, strip.top()), vec2(column, height));
             let art = devices.iter().find(|d| d.id == card.id).map_or_else(
-                || {
-                    if card.via == Via::Dongle {
-                        Art::Headphones
-                    } else {
-                        art_for(None)
-                    }
+                || match card.via {
+                    Via::Usb(art) => art,
+                    Via::Bluetooth => art_for(None),
                 },
                 art_of,
             );
@@ -680,8 +749,15 @@ mod tests {
                     UiBuilder::new().max_rect(Rect::from_min_size(origin, vec2(COLUMN, 3000.0))),
                     |ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        if let Some(i) = draw(ui, &view, &devices, counted, &panel, &mut svgs, &pal)
-                        {
+                        if let Some(i) = draw(
+                            ui,
+                            &view,
+                            &devices,
+                            counted,
+                            (&panel, None),
+                            &mut svgs,
+                            &pal,
+                        ) {
                             out.set(Some(i));
                         }
                     },

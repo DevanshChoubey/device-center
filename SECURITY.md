@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-There are no releases yet. Security fixes go to the `main` branch; once releases start, they also
-go to the latest release.
+Security fixes go to the `main` branch and into the next release. Only the latest release is supported.
 
 ## What counts as a security issue
 
@@ -20,6 +19,9 @@ radio range pretending to be it, controls. We treat these as security issues:
 - Bluetooth addresses, device names or other personal data reaching logs, crash reports or any
   network host.
 - A vulnerability in a release artifact or in the release process.
+- The update check (`docs/updates.md`) installing or running a file that the project's key did not sign, installing
+  an older version as a newer one, sending anything about the user, computer or devices, or using the network while it
+  is turned off or in a package that must never use it. It is the only use of the network.
 
 Protocol issues that also affect BudsLink should be reported to BudsLink too.
 

@@ -13,16 +13,18 @@ use egui::{
 };
 
 use super::bar::{Bar, bar_of, main_bar};
+use super::check::CheckIntent;
+use super::columns::{self, Room};
 use super::sidebar::sidebar;
 use super::{
-    FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, chrome, confirm, galaxy,
+    FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
     galaxy_sub, headphones, headset, home, settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::Svgs;
-use crate::route::{Route, SubPage};
+use crate::route::{InputSub, Route, SubPage};
 use crate::theme::effect::{FLOAT_SHADOW_DARK, FLOAT_SHADOW_LIGHT, RgbaShadow};
 use crate::theme::frame::{RAIL_COL, RAIL_CONTENT_PAD_X};
 use crate::theme::size::{
@@ -33,8 +35,8 @@ use crate::theme::size::{
 };
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::is_galaxy;
-use crate::view::nav;
 use crate::view::time::Now;
+use crate::view::{input, nav};
 use crate::widgets;
 use crate::widgets::{focus, radius, to_u8};
 use crate::window::{Chrome, is_rail};
@@ -63,6 +65,11 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         let now = Now { at, tz };
         nav::nav(core.devices(), &now)
             .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
+            .with_inputs(
+                core.input_devices.each(),
+                |id| core.input_devices.read_ended(id),
+                &now,
+            )
             .with_find_notes(|id| core.find_note(id))
             .with_low(core.batteries_page().low)
     };
@@ -118,6 +125,24 @@ fn apply_find(ui: &Ui, core: &mut AppCore, find: FindIntent) -> Option<Route> {
     None
 }
 
+/// Applies a step of "Check my device".
+fn apply_check(ui: &Ui, core: &mut AppCore, step: CheckIntent) -> Option<Route> {
+    match step {
+        CheckIntent::Open(id) => core.open_check(id),
+        CheckIntent::Choose => return Some(Route::Check(None)),
+        CheckIntent::Start(target) => core.start_check(target),
+        CheckIntent::Again => core.checks.again(),
+        CheckIntent::Copy => {
+            if let Some(text) = core.checks.copy() {
+                ui.ctx().copy_text(text);
+            }
+        }
+        CheckIntent::Save => core.save_check(),
+    }
+    ui.ctx().request_repaint();
+    None
+}
+
 /// Asks the OS to connect (`true`) or disconnect device `id`; it asks for no page.
 fn apply_link(ui: &Ui, core: &mut AppCore, id: DeviceId, connect: bool) -> Option<Route> {
     core.request_link(id, connect);
@@ -143,6 +168,26 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         }
         Some(Intent::WriteHeadset(id, setting)) => {
             core.headsets.request(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::WriteInput(id, setting)) => {
+            core.input_devices.request(id, setting);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::ChangeKeys(id, requested)) => {
+            core.input_devices.request_keys(id, requested);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::ChooseKeyCopy(id, choice)) => {
+            core.input_devices.choose_copy(id, choice);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::PutKeysBack) => {
+            core.input_devices.put_back();
             ui.ctx().request_repaint();
             None
         }
@@ -176,6 +221,15 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         Some(Intent::SetAlerts(on)) => {
             core.set_alerts(on);
             ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetUpdates(on)) => {
+            core.set_updates(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Update(command)) => {
+            core.updates.send(command);
             None
         }
         Some(Intent::SetEar(ear)) => {
@@ -223,6 +277,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Check(step)) => apply_check(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
         Some(Intent::Disconnect(id)) => apply_link(ui, core, id, false),
@@ -252,7 +307,8 @@ struct Frame {
 /// pages and sub pages; the rule keeps every route answerable).
 fn back_of(route: Route) -> Route {
     match route {
-        Route::Sub(id, _) => Route::Device(id),
+        Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
+        Route::Check(None) => Route::Settings,
         Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
             Route::Home
         }
@@ -264,8 +320,35 @@ fn back_of(route: Route) -> Route {
 fn leave_a_device_that_is_gone(core: &mut AppCore) {
     let id = match *core.route() {
         Route::Device(id) if core.headsets.get(id).is_some() => return,
+        // Its cable was put in or pulled out: the page follows the device to its other way.
+        Route::Device(id) if let Some(now) = core.input_devices.stand_in(id) => {
+            if now != id {
+                core.go(Route::Device(now));
+            }
+            return;
+        }
+        Route::Input(id, page) => {
+            let now = core.input_devices.stand_in(id);
+            let there = now.filter(|now| {
+                let read = core.input_devices.keys_read_ended(*now);
+                core.input_devices.get(*now).is_some_and(|s| match page {
+                    InputSub::Keys => input::has_keys(s, read),
+                    InputSub::Depth => input::has_depths(s, read),
+                })
+            });
+            match (now, there) {
+                (_, Some(there)) if there == id => {}
+                (_, Some(there)) => core.go(Route::Input(there, page)),
+                (Some(now), None) => core.go(Route::Device(now)),
+                (None, None) => core.go(Route::Home),
+            }
+            return;
+        }
         Route::Device(id) | Route::Sub(id, _) => id,
-        Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => return,
+        // The report about a device that is gone is still the person's.
+        Route::Check(_) | Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => {
+            return;
+        }
     };
     if device(core, id).is_none() {
         core.go(Route::Home);
@@ -279,9 +362,13 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 fn redirect_a_mismatched_route(core: &mut AppCore) {
     let (id, page) = match *core.route() {
         Route::Sub(id, page) => (id, page),
-        Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
-            return;
-        }
+        Route::Home
+        | Route::Batteries
+        | Route::Device(_)
+        | Route::Input(..)
+        | Route::Check(_)
+        | Route::Settings
+        | Route::AddDevice => return,
     };
     let Some(device) = device(core, id) else {
         return;
@@ -441,7 +528,15 @@ fn content(
                 bottom: margin(CONTENT_PAD_BOTTOM),
             })
             .show(ui, |ui| {
+                let room = Room {
+                    left: ui.max_rect().left(),
+                    width: ui.available_width(),
+                    top: rect.top() + top,
+                    window: ui.ctx().content_rect().height(),
+                };
+                columns::set_room(ui.ctx(), Some(room));
                 intent = page_column(ui, route, core, svgs, pal);
+                columns::set_room(ui.ctx(), None);
             });
     });
     // The device page names itself in the bar once scrolled past 150 px (design/mock/index.html:
@@ -454,7 +549,8 @@ fn content(
     intent
 }
 
-/// The centred column of the page, and the screen in it. Returns what the screen asked for.
+/// The centred column of the page, and the screen in it. In a wide window the screen draws around it, in
+/// the parts of `columns`. Returns what the screen asked for.
 fn page_column(
     ui: &mut Ui,
     route: Route,
@@ -466,7 +562,7 @@ fn page_column(
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let available = ui.available_width();
     let max = if matches!(route, Route::Home) {
-        HOME_CONTENT_MAX
+        columns::home_width(available).unwrap_or(HOME_CONTENT_MAX)
     } else {
         CONTENT_MAX
     };
@@ -509,6 +605,8 @@ fn route_kind(route: Route) -> u8 {
         Route::Settings => 3,
         Route::AddDevice => 4,
         Route::Batteries => 5,
+        Route::Input(..) => 6,
+        Route::Check(_) => 7,
     }
 }
 
@@ -528,6 +626,9 @@ fn screen(
         Route::Device(id) if let Some(headset) = core.headsets.get(id) => {
             headset::show(ui, core, headset, svgs, pal)
         }
+        Route::Device(id) if let Some(input) = core.input_devices.get(id) => {
+            super::input::show(ui, core, input, svgs, pal)
+        }
         Route::Device(id) => device(core, id).and_then(|d| {
             if is_galaxy(d) {
                 galaxy::show(ui, core, d, svgs, pal)
@@ -538,7 +639,12 @@ fn screen(
         Route::Sub(id, page) => {
             device(core, id).and_then(|d| sub_screen(ui, core, d, page, svgs, pal))
         }
+        Route::Input(id, page) => core.input_devices.get(id).and_then(|s| match page {
+            InputSub::Keys => super::input::keys(ui, core, s, svgs, pal),
+            InputSub::Depth => super::input::depth(ui, core, s, svgs, pal),
+        }),
         Route::Settings => settings::show(ui, core, svgs, pal),
+        Route::Check(_) => check::show(ui, core, svgs, pal),
         Route::AddDevice => add::show(ui, core, svgs, pal),
     }
 }

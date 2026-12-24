@@ -1,0 +1,308 @@
+use dc_core::Timestamp;
+use proptest::prelude::*;
+
+use super::*;
+use crate::input::find;
+use crate::input::keys::{back_up, change, change_depth, read, restore};
+
+const PRODUCTS: [u16; 2] = [0x026C, 0x02B3];
+
+fn model(product: u16) -> &'static Model {
+    find(VENDOR, product).unwrap()
+}
+
+fn at(ms: i64) -> Timestamp {
+    Timestamp::from_millis(ms)
+}
+
+/// A keyboard built from the behaviour the sources describe. Synthetic.
+struct Keyboard {
+    model: &'static Model,
+    keys: std::collections::BTreeMap<u8, Block>,
+    profile: u8,
+    writes: Vec<Vec<u8>>,
+    /// Holds this instead of what is written.
+    stubborn: Option<Block>,
+    /// Takes a write and does not answer.
+    silent: bool,
+}
+
+impl Keyboard {
+    /// Every key types what is printed on it.
+    fn new(product: u16) -> Self {
+        let model = model(product);
+        let keys = super::mouse(model)
+            .unwrap()
+            .buttons
+            .iter()
+            .map(|(place, name, _)| {
+                let types = |usage| [2, 2, 0, usage, 0, 0, 0];
+                (
+                    *place,
+                    printed::usage(name).map_or([0x11, 1, 1, 0, 0, 0, 0], types),
+                )
+            });
+        Self {
+            model,
+            keys: keys.collect(),
+            profile: 1,
+            writes: Vec::new(),
+            stubborn: None,
+            silent: false,
+        }
+    }
+
+    fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
+        let (_, _, length) = super::mouse(self.model).unwrap().commands();
+        let mut answer = frame.to_vec();
+        match u16::from_be_bytes([frame[CLASS], frame[ID]]) {
+            PROFILE => answer[ARGS] = self.profile,
+            GET_KEY => {
+                assert_eq!(
+                    (frame[LENGTH], frame[8], frame[10]),
+                    (length, self.profile, 0)
+                );
+                answer[11..18].copy_from_slice(&self.keys[&frame[9]]);
+            }
+            SET_KEY => {
+                assert_eq!(
+                    (frame[LENGTH], frame[8], frame[10]),
+                    (length, self.profile, 0)
+                );
+                let block = frame[11..18].try_into().unwrap();
+                self.keys.insert(frame[9], self.stubborn.unwrap_or(block));
+                self.writes.push(frame[8..18].to_vec());
+                if self.silent {
+                    return Vec::new();
+                }
+            }
+            other => panic!("{other:04X}"),
+        }
+        answer[STATUS] = 2;
+        answer[CHECKSUM] = checksum(&answer);
+        answer
+    }
+
+    fn run(&mut self, mut dialog: Box<dyn KeyDialog>) -> KeyOutcome {
+        let mut last = Vec::new();
+        for _ in 0..2_000 {
+            let Some(next) = dialog.next() else {
+                return dialog.outcome();
+            };
+            if let Some(frame) = next.frame {
+                last = self.respond(frame.bytes());
+            }
+            dialog.answer(&last);
+        }
+        panic!("it never ends");
+    }
+
+    fn backup(&mut self) -> KeyBackup {
+        let KeyOutcome::Read(reading) = self.run(read(self.model, (0, 0)).unwrap()) else {
+            panic!("not read");
+        };
+        back_up(&reading).unwrap()
+    }
+}
+
+fn stroke(modifiers: u8, usage: u8) -> KeyChange {
+    KeyChange::Key(KeyStroke::new(modifiers, usage).unwrap())
+}
+
+// derived-upstream: uncoil 18c6b69f, docs/PROTOCOL.md line 254 and the bytes it wrote to a real keyboard, but in the
+// normal layer; OpenRazerProfiler d7ac6710, docs/PROTOCOLO.md lines 70 and 100 to 110.
+#[test]
+fn a_change_is_the_one_of_the_sources() {
+    let mut keyboard = Keyboard::new(0x02B3);
+    let mut backup = keyboard.backup();
+    let print = stroke(0, 0x46);
+    let talk = change(keyboard.model, &mut backup, KeyPosition(26), print, at(0)).unwrap();
+    assert!(matches!(keyboard.run(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(keyboard.writes, [[1, 26, 0, 2, 2, 0, 0x46, 0, 0, 0]]);
+}
+
+#[test]
+fn a_key_is_changed_and_put_back_to_the_exact_bytes() {
+    for product in PRODUCTS {
+        let mut keyboard = Keyboard::new(product);
+        keyboard.profile = 3;
+        let before = keyboard.keys.clone();
+        let mut backup = keyboard.backup();
+        for (n, wish) in [
+            KeyChange::Off,
+            stroke(3, 0x69),
+            KeyChange::Media(MediaKey::VolumeUp),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = at(i64::try_from(n).unwrap() * 2_000);
+            let place = KeyPosition([30, 1, 44][n]);
+            let talk = change(keyboard.model, &mut backup, place, wish, now).unwrap();
+            let KeyOutcome::Confirmed(reading) = keyboard.run(talk) else {
+                panic!("not confirmed");
+            };
+            assert!(reading.map.action(place).is_some());
+        }
+        assert_ne!(keyboard.keys, before);
+        let talk = restore(keyboard.model, &mut backup, at(10_000)).unwrap();
+        assert!(matches!(keyboard.run(talk), KeyOutcome::Confirmed(_)));
+        assert_eq!(keyboard.keys, before);
+    }
+}
+
+#[test]
+fn a_keyboard_that_keeps_another_value_or_says_nothing_is_not_called_done() {
+    let mut keyboard = Keyboard::new(0x026C);
+    let mut backup = keyboard.backup();
+    keyboard.stubborn = Some([2, 2, 0, 4, 0, 0, 0]);
+    keyboard.silent = true;
+    let talk = change(
+        keyboard.model,
+        &mut backup,
+        KeyPosition(30),
+        KeyChange::Off,
+        at(0),
+    );
+    let KeyOutcome::Differs(_, wrong) = keyboard.run(talk.unwrap()) else {
+        panic!("it does not say so");
+    };
+    assert_eq!(wrong, [KeyPosition(30)]);
+    assert_eq!(keyboard.writes.len(), 1, "a write is never sent twice");
+}
+
+#[test]
+fn what_a_keyboard_does_not_do_is_refused() {
+    let mut keyboard = Keyboard::new(0x026C);
+    let mut backup = keyboard.backup();
+    let click = KeyChange::Mouse(MouseButton::Left);
+    let mut ask = |place, wish| {
+        let refused = change(keyboard.model, &mut backup, KeyPosition(place), wish, at(0));
+        refused.err()
+    };
+    assert_eq!(ask(30, click), Some(NotChanged::NotPossible));
+    assert!(matches!(
+        ask(59, KeyChange::Off),
+        Some(NotChanged::ReadOnly(_))
+    ));
+    for place in [0, 14, 45, 0xA0, 0xC8, 0xFF] {
+        assert_eq!(ask(place, KeyChange::Off), Some(NotChanged::NoSuchKey));
+    }
+    let depth = dc_core::input_keys::DepthChange::Original;
+    let refused = change_depth(keyboard.model, &mut backup, KeyPosition(30), depth, at(0));
+    assert_eq!(refused.err(), Some(NotChanged::Model));
+    // What it does now could not be put back: a macro, or a function of the firmware.
+    for block in [[4, 2, 0, 1, 0, 0, 0], [0x11, 1, 4, 0, 0, 0, 0]] {
+        keyboard.keys.insert(30, block);
+        let talk = change(
+            keyboard.model,
+            &mut backup,
+            KeyPosition(30),
+            KeyChange::Off,
+            at(0),
+        );
+        let refused = KeyOutcome::Refused(NotChanged::NoWayBack);
+        assert_eq!(keyboard.run(talk.unwrap()), refused);
+        backup = Keyboard::new(0x026C).backup();
+    }
+    assert_eq!(keyboard.writes, Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_keyboard_whose_keys_are_somewhere_else_is_not_changed() {
+    let mut keyboard = Keyboard::new(0x02B3);
+    let mut backup = keyboard.backup();
+    let moved = keyboard
+        .keys
+        .values()
+        .copied()
+        .cycle()
+        .skip(1)
+        .take(keyboard.keys.len());
+    keyboard.keys = keyboard
+        .keys
+        .keys()
+        .copied()
+        .zip(moved.collect::<Vec<_>>())
+        .collect();
+    let talk = change(
+        keyboard.model,
+        &mut backup,
+        KeyPosition(30),
+        KeyChange::Off,
+        at(0),
+    );
+    let refused = KeyOutcome::Refused(NotChanged::OtherPlaces);
+    assert_eq!(keyboard.run(talk.unwrap()), refused);
+    assert_eq!(keyboard.writes, Vec::<Vec<u8>>::new());
+    let KeyOutcome::Read(reading) = keyboard.run(read(keyboard.model, (0, 0)).unwrap()) else {
+        panic!("not read");
+    };
+    assert!(back_up(&reading).is_none());
+    assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
+}
+
+#[test]
+fn only_exact_changes_of_listed_keys_pass_the_guard() {
+    let passes = |id, length, args: [u8; 10]| {
+        let bytes = report(OURS, &Command::new(id, length, args.to_vec()));
+        Frame::new(Family::Razer, bytes).is_ok()
+    };
+    let a = [2, 2, 0, 4, 0, 0, 0];
+    let args = |profile, place, layer, [x, y, z, v, w, s, t]: Block| {
+        [profile, place, layer, x, y, z, v, w, s, t]
+    };
+    assert!(passes(SET_KEY, 10, args(1, 30, 0, a)));
+    assert!(passes(SET_KEY, 80, args(5, 30, 0, a)));
+    assert!(passes(GET_KEY, 10, args(1, 30, 0, [0; 7])));
+    // No profile that is stored, no key there, Fn, the other layer, a length nobody used, a key only the other has.
+    for (length, wrong) in [
+        (10, args(0, 30, 0, a)),
+        (10, args(6, 30, 0, a)),
+        (10, args(1, 14, 0, a)),
+        (10, args(1, 59, 0, a)),
+        (10, args(1, 30, 1, a)),
+        (11, args(1, 30, 0, a)),
+        (80, args(1, 90, 0, a)),
+    ] {
+        assert!(!passes(SET_KEY, length, wrong), "{length} {wrong:?}");
+    }
+    // A macro, a click, functions of the firmware, the power key.
+    for block in [
+        [4, 2, 0, 1, 0, 0, 0],
+        [1, 1, 1, 0, 0, 0, 0],
+        [0x11, 1, 3, 0, 0, 0, 0],
+        [9, 1, 0x81, 0, 0, 0, 0],
+        [2, 2, 0, 0x66, 0, 0, 0],
+    ] {
+        assert!(!passes(SET_KEY, 10, args(1, 30, 0, block)), "{block:?}");
+    }
+    // The commands of a mouse do not reach a key that only keyboards have.
+    assert!(!passes(SET, 10, args(1, 30, 0, a)));
+}
+
+#[test]
+fn the_tables_name_every_key_once() {
+    for keyboard in KEYBOARDS {
+        let mut places: Vec<u8> = keyboard.buttons.iter().map(|b| b.0).collect();
+        let all = places.len();
+        places.sort_unstable();
+        places.dedup();
+        assert_eq!(places.len(), all);
+        let unnamed = keyboard
+            .buttons
+            .iter()
+            .filter(|b| printed::usage(b.1).is_none());
+        assert!(unnamed.eq(keyboard.buttons.iter().filter(|b| b.1 == "Fn")));
+    }
+}
+
+proptest! {
+    #[test]
+    fn what_is_chosen_is_what_is_read(modifiers in any::<u8>(), usage in any::<u8>()) {
+        let Some(key) = KeyStroke::new(modifiers, usage) else { return Ok(()) };
+        let block = encode(KeyChange::Key(key)).unwrap();
+        prop_assert!(can_write_key(block));
+        prop_assert_eq!(decode_key(block), KeyAction::Key(key));
+    }
+}

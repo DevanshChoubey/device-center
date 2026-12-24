@@ -333,6 +333,11 @@ impl Connection {
             Call::Disconnect(device) => {
                 self.wait_for(id, self.manager.disconnect(&device), Reply::Link);
             }
+            Call::Check(device) => {
+                self.wait_for(id, self.manager.check(&device), |report| {
+                    Reply::Report(Box::new(report))
+                });
+            }
             Call::Show => {
                 let (shown, answer) = oneshot::channel();
                 (self.hooks.show)(shown);

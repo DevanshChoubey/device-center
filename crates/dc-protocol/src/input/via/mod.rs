@@ -1,0 +1,478 @@
+//! Keyboards that speak VIA: their light, and what their keys do in every layer.
+//!
+//! Any USB id can speak it, so such a keyboard is recognised by its report descriptor ([`recognise`]) and then by
+//! its answer to one question, the protocol version. Other firmware uses the same collection and may use any
+//! number for something else: until that answer is right, nothing else is asked.
+//!
+//! A message is 32 bytes: the command, its arguments, zeros. The answer is the same message with the values filled
+//! in, or with FF as its first byte when the firmware does not know the command. It carries no number of the
+//! question, and every program that has the interface open gets it, so an answer to something else is skipped.
+//!
+//! An answer that only repeats a change does not show that the change was made: firmware that ignores one sends it back
+//! all the same. So everything that is changed is read again.
+//!
+//! VIA has no battery reading. Layout and sources: `docs/input-id-audit.md`, `docs/research/input/via.md`.
+
+use std::time::Duration;
+
+use super::guard::Frame;
+use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
+use crate::headsets::descriptor::{Collection, Descriptor};
+
+mod boards;
+mod keycode;
+pub(in crate::input) mod keymap;
+pub(in crate::input) mod light;
+mod never;
+mod read;
+mod sent;
+mod size;
+mod vial;
+
+pub use never::NEVER_SENT;
+pub use read::Read;
+pub use sent::SENT;
+
+/// The length of a message.
+const MESSAGE: usize = 32;
+/// The collection.
+const RAW: Collection = Collection {
+    page: 0xFF60,
+    usage: 0x61,
+};
+
+/// Stands for every keyboard that [`recognise`] accepts. It has no USB ids, interface number or name of its own:
+/// those are the ones of the keyboard that was found.
+pub static MODEL: Model = Model {
+    vendor: 0,
+    product: 0,
+    maker: "VIA",
+    name: "keyboard",
+    kind: Kind::Keyboard,
+    plug: Plug::Cable,
+    family: Family::Via,
+    interface: 0,
+    usage: (RAW.page, RAW.usage),
+    channel: Channel::Interrupt {
+        reports: &[(0, MESSAGE)],
+        limit: Duration::from_millis(250),
+    },
+    variant: 0,
+    charging: false,
+    wait: Duration::ZERO,
+};
+
+/// Whether an interface with this descriptor may speak VIA: the one collection and the one output report, and
+/// nothing beside them.
+#[must_use]
+pub fn recognise(descriptor: &Descriptor) -> bool {
+    let reports: Vec<_> = descriptor.outputs.iter().map(|o| (o.id, o.len())).collect();
+    descriptor.collections == [RAW] && reports == [(0, MESSAGE)] && descriptor.features.is_empty()
+}
+
+/// A value of the light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LightValue {
+    Brightness,
+    Effect,
+    Speed,
+    /// Hue and saturation.
+    Colour,
+}
+
+impl LightValue {
+    const ALL: [Self; 4] = [Self::Brightness, Self::Effect, Self::Speed, Self::Colour];
+
+    /// Its place in [`Self::ALL`].
+    fn place(self) -> u8 {
+        match self {
+            Self::Brightness => 0,
+            Self::Effect => 1,
+            Self::Speed => 2,
+            Self::Colour => 3,
+        }
+    }
+}
+
+/// Which light, and how it is asked for, which changed with version 11.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LightForm {
+    /// Up to version 10: whichever light the firmware has. It is only read.
+    One,
+    /// From version 11: channel 3, the RGB matrix.
+    Matrix,
+    /// From version 11: channel 1, a light of one colour.
+    Backlight,
+}
+
+impl LightForm {
+    const ALL: [Self; 3] = [Self::One, Self::Matrix, Self::Backlight];
+
+    /// The values it has.
+    fn values(self) -> &'static [LightValue] {
+        match self {
+            Self::One | Self::Matrix => &LightValue::ALL,
+            Self::Backlight => &[LightValue::Brightness, LightValue::Effect],
+        }
+    }
+
+    /// Its channel; `None` for the form without channels.
+    fn channel(self) -> Option<u8> {
+        match self {
+            Self::One => None,
+            Self::Matrix => Some(3),
+            Self::Backlight => Some(1),
+        }
+    }
+
+    /// The bytes that name one of its values.
+    fn name(self, value: LightValue) -> Vec<u8> {
+        match self.channel() {
+            None => vec![0x80 | value.place()],
+            Some(channel) => vec![channel, value.place().saturating_add(1)],
+        }
+    }
+}
+
+/// The place of a key: layer, row and column.
+type At = [u8; 3];
+
+/// What is sent: a question, or a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    Version,
+    Layers,
+    LayoutOptions,
+    Light(LightForm, LightValue),
+    /// The bytes of the whole key map from this one on, and how many.
+    Keys(u16, u8),
+    Key(At),
+    Vial(vial::Part),
+    SetKey(At, u16),
+    /// A value of the light until the power goes. Only a colour has a second byte.
+    SetLight(LightForm, LightValue, [u8; 2]),
+    /// Keeps the light as it is now.
+    SaveLight(LightForm),
+}
+
+/// The most bytes of the key map in one answer.
+const PIECE: u8 = 28;
+/// The most layers, and the most rows and columns.
+const MOST: u8 = 32;
+
+impl Ask {
+    /// The bytes that name it. The answer starts with the same ones.
+    fn head(self) -> Vec<u8> {
+        let light = |command: u8, form: LightForm, value| {
+            let mut head = vec![command];
+            head.extend(form.name(value));
+            head
+        };
+        match self {
+            Self::Version => vec![0x01],
+            Self::Layers => vec![0x11],
+            Self::LayoutOptions => vec![0x02, 0x02],
+            Self::Light(form, value) => light(0x08, form, value),
+            Self::Keys(from, count) => {
+                let [high, low] = from.to_be_bytes();
+                vec![0x12, high, low, count]
+            }
+            Self::Key([layer, row, col]) => vec![0x04, layer, row, col],
+            Self::Vial(vial::Part::Id) => vec![0xFE, 0x00],
+            Self::Vial(vial::Part::Size) => vec![0xFE, 0x01],
+            Self::Vial(vial::Part::Definition(part)) => {
+                let [low, high] = part.to_le_bytes();
+                vec![0xFE, 0x02, low, high]
+            }
+            Self::SetKey([layer, row, col], _) => vec![0x05, layer, row, col],
+            Self::SetLight(form, value, _) => light(0x07, form, value),
+            Self::SaveLight(form) => [0x09].into_iter().chain(form.channel()).collect(),
+        }
+    }
+
+    /// The report: its number, which is 0, and the message.
+    fn report(self) -> Vec<u8> {
+        let mut report = vec![0];
+        report.extend(self.head());
+        match self {
+            Self::SetKey(_, code) => report.extend(code.to_be_bytes()),
+            Self::SetLight(_, _, value) => report.extend(value),
+            Self::Version
+            | Self::Layers
+            | Self::LayoutOptions
+            | Self::Light(..)
+            | Self::Keys(..)
+            | Self::Key(_)
+            | Self::Vial(_)
+            | Self::SaveLight(_) => {}
+        }
+        report.resize(MESSAGE.saturating_add(1), 0);
+        report
+    }
+
+    /// Whether it changes something. Such a one is sent once and never again.
+    fn changes(self) -> bool {
+        match self {
+            Self::SetKey(..) | Self::SetLight(..) | Self::SaveLight(_) => true,
+            Self::Version
+            | Self::Layers
+            | Self::LayoutOptions
+            | Self::Light(..)
+            | Self::Keys(..)
+            | Self::Key(_)
+            | Self::Vial(_) => false,
+        }
+    }
+
+    /// What has this report, when it is one that we send.
+    fn of(report: &[u8]) -> Option<Self> {
+        let Some((&[0, command], rest)) = report.split_first_chunk() else {
+            return None;
+        };
+        let args: [u8; 5] = *rest.first_chunk()?;
+        let lights = || {
+            let forms = LightForm::ALL.into_iter();
+            forms.flat_map(|form| form.values().iter().map(move |value| (form, *value)))
+        };
+        let at = [args[0], args[1], args[2]];
+        let inside = at.iter().all(|n| *n < MOST);
+        let same = |ask: &Self| ask.report() == report;
+        match command {
+            0x01 => Some(Self::Version),
+            0x02 => Some(Self::LayoutOptions),
+            0x04 => inside.then_some(Self::Key(at)),
+            0x05 => {
+                let code = u16::from_be_bytes([args[3], args[4]]);
+                (inside && keycode::can_write(code)).then_some(Self::SetKey(at, code))
+            }
+            0x07 => lights()
+                .filter(|(form, _)| form.channel().is_some())
+                .map(|(form, value)| match value {
+                    LightValue::Colour => Self::SetLight(form, value, [args[2], args[3]]),
+                    LightValue::Brightness | LightValue::Effect | LightValue::Speed => {
+                        Self::SetLight(form, value, [args[2], 0])
+                    }
+                })
+                .find(same),
+            0x08 => lights().map(|(f, value)| Self::Light(f, value)).find(same),
+            0x09 => [LightForm::Matrix, LightForm::Backlight]
+                .map(Self::SaveLight)
+                .into_iter()
+                .find(same),
+            0x11 => Some(Self::Layers),
+            0x12 => {
+                let (from, count) = (u16::from_be_bytes([args[0], args[1]]), args[2]);
+                let whole = from % 2 == 0 && count % 2 == 0 && (2..=PIECE).contains(&count);
+                whole.then_some(Self::Keys(from, count))
+            }
+            0xFE => match args[0] {
+                0x00 => Some(vial::Part::Id),
+                0x01 => Some(vial::Part::Size),
+                0x02 => {
+                    let part = u16::from_le_bytes([args[1], args[2]]);
+                    let inside = part < vial::parts(vial::MOST_PACKED);
+                    inside.then_some(vial::Part::Definition(part))
+                }
+                _ => None,
+            }
+            .map(Self::Vial),
+            _ => None,
+        }
+        .filter(same)
+    }
+}
+
+/// The command of `bytes`, when it is exactly a report we build.
+#[must_use]
+pub fn command_of(bytes: &[u8]) -> Option<u16> {
+    let ask = Ask::of(bytes)?;
+    let head = ask.head();
+    let byte = |at: usize| head.get(at).copied().unwrap_or(0);
+    // The arguments of these are a place, which does not make it another command.
+    let argument = match ask {
+        Ask::Keys(..) | Ask::Key(_) | Ask::SetKey(..) => 0,
+        Ask::Version
+        | Ask::Layers
+        | Ask::LayoutOptions
+        | Ask::Light(..)
+        | Ask::Vial(_)
+        | Ask::SetLight(..)
+        | Ask::SaveLight(_) => byte(1),
+    };
+    Some(u16::from_be_bytes([byte(0), argument]))
+}
+
+/// What came of a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Outcome {
+    /// The bytes after those that name the question.
+    Values(Vec<u8>),
+    /// The firmware does not know it.
+    Refused,
+    /// No answer to it came.
+    Silent,
+}
+
+/// Reads an answer; `None` when it is one to something else.
+fn outcome(ask: Ask, report: &[u8]) -> Option<Outcome> {
+    let [0, message @ ..] = report else {
+        return None;
+    };
+    if message.len() != MESSAGE {
+        return None;
+    }
+    let mut refused = ask.report();
+    if let Some(command) = refused.get_mut(1) {
+        *command = 0xFF;
+    }
+    if report == refused {
+        return Some(Outcome::Refused);
+    }
+    if let Ask::Vial(_) = ask {
+        // Nothing in it says what it answers. The question itself comes back from firmware that is not Vial.
+        return Some(if report == ask.report() {
+            Outcome::Refused
+        } else {
+            Outcome::Values(message.to_vec())
+        });
+    }
+    let values = message.strip_prefix(ask.head().as_slice())?;
+    Some(Outcome::Values(values.to_vec()))
+}
+
+/// How often a question is sent. A change is sent once.
+const SENDS: u8 = 2;
+/// How many reports are read for each time.
+const READS: u8 = 4;
+
+/// How long the light gets after its effect was changed: some firmware sets the colour and the brightness itself, up to
+/// 300 ms later (Sora-bluesky/kbd-signal 09a3e26f, `kbd_signal/via.py` L274-L276 and L336).
+const SETTLE: Duration = Duration::from_millis(400);
+
+/// A question on its way.
+#[derive(Debug, Clone)]
+struct Question {
+    ask: Ask,
+    sends: u8,
+    reads: u8,
+    /// How long the keyboard gets before its answer is read.
+    wait: Duration,
+}
+
+impl Question {
+    fn new(ask: Ask) -> Self {
+        Self {
+            ask,
+            sends: if ask.changes() { 1 } else { SENDS },
+            reads: 0,
+            wait: if matches!(ask, Ask::SetLight(_, LightValue::Effect, _)) {
+                SETTLE
+            } else {
+                Duration::ZERO
+            },
+        }
+    }
+
+    /// What to do next; `None` when nothing more is tried.
+    fn next(&mut self) -> Option<Exchange> {
+        let frame = if self.reads == 0 {
+            self.sends = self.sends.checked_sub(1)?;
+            self.reads = READS;
+            Some(Frame::new(Family::Via, self.ask.report()).ok()?)
+        } else {
+            None
+        };
+        self.reads = self.reads.saturating_sub(1);
+        let wait = if frame.is_some() {
+            self.wait
+        } else {
+            Duration::ZERO
+        };
+        Some(Exchange {
+            frame,
+            wait,
+            read: true,
+        })
+    }
+
+    /// Takes a report; the outcome, when it is the answer.
+    fn answer(&mut self, report: &[u8]) -> Option<Outcome> {
+        if report.is_empty() {
+            // Nothing came in time, so nothing more is on its way.
+            self.reads = 0;
+        }
+        outcome(self.ask, report)
+    }
+}
+
+/// The versions whose questions are known. 9, 12 and 13 were seen on real keyboards.
+const VERSIONS: std::ops::RangeInclusive<u8> = 9..=13;
+
+/// The version, when the answer is right: a known one, and nothing after it.
+fn version(outcome: &Outcome) -> Option<u8> {
+    match outcome {
+        Outcome::Values(values) => match values.as_slice() {
+            [0, version, rest @ ..]
+                if VERSIONS.contains(version) && rest.iter().all(|b| *b == 0) =>
+            {
+                Some(*version)
+            }
+            _ => None,
+        },
+        Outcome::Refused | Outcome::Silent => None,
+    }
+}
+
+/// Asks whether the keyboard speaks VIA. There is no battery to ask for.
+#[derive(Debug)]
+pub struct Battery {
+    question: Option<Question>,
+    version: Option<u8>,
+}
+
+impl Battery {
+    /// Starts asking.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            question: Some(Question::new(Ask::Version)),
+            version: None,
+        }
+    }
+}
+
+impl Default for Battery {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Conversation for Battery {
+    fn next(&mut self) -> Option<Exchange> {
+        self.question.as_mut()?.next()
+    }
+
+    fn answer(&mut self, report: &[u8]) {
+        if let Some(outcome) = self.question.as_mut().and_then(|q| q.answer(report)) {
+            self.version = version(&outcome);
+            self.question = None;
+        }
+    }
+
+    fn found(&self) -> Vec<Found> {
+        vec![Found {
+            slot: 0,
+            kind: Kind::Keyboard,
+            name: None,
+            presence: match self.version {
+                Some(_) => Presence::On,
+                None => Presence::NoAnswer,
+            },
+            percent: None,
+            charging: None,
+        }]
+    }
+}
+
+#[cfg(test)]
+mod tests;

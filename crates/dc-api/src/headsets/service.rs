@@ -79,11 +79,11 @@ impl Headsets {
     /// [`crate::load_or_create_id_key`]; `repaint` is called on every change.
     ///
     /// # Errors
-    /// [`ApiError::NotSupported`] on Windows and macOS, [`ApiError::Startup`] when the thread cannot
+    /// [`ApiError::NotSupported`] on macOS, [`ApiError::Startup`] when the thread cannot
     /// start.
     pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
-            reason: "headsets with a USB dongle are only supported on Linux for now",
+            reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
         Self::on(bus, key, clock, repaint)
     }
@@ -117,7 +117,7 @@ impl Headsets {
     /// As [`Self::start`].
     pub fn start_passive(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
-            reason: "headsets with a USB dongle are only supported on Linux for now",
+            reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
         Self::with(bus, key, clock, repaint, false)
     }

@@ -1,17 +1,26 @@
 //! Mice and keyboards on USB, by their cable or their own receiver: which ones are known, and what they are
-//! asked. Batteries only: nothing here changes a device.
+//! asked. What changes a device is in [`settings`] and [`keys`].
 //!
-//! Every family is asked the same way: a feature report goes out, the device takes a moment, and its
-//! answer is read as a feature report. A [`Conversation`] says what to send next and reads the answers; it
+//! Every family is asked the same way: a report goes out, the device takes a moment, and its answer is read
+//! ([`Channel`]). A [`Conversation`] says what to send next and reads the answers; it
 //! does no I/O. Every report it sends is a [`Frame`], which only [`guard`] makes.
 //!
 //! Which models, and from which sources: `docs/input-id-audit.md`.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
+use crate::headsets::descriptor::Descriptor;
+
+pub mod corsair;
 pub mod guard;
+pub mod keys;
+pub mod logitech;
 pub mod razer;
 pub mod rongyuan;
+pub mod settings;
+pub mod steelseries;
+pub mod via;
 
 pub use guard::Frame;
 
@@ -22,6 +31,8 @@ pub enum Kind {
     Mouse,
     /// A keyboard.
     Keyboard,
+    /// Something else, or not known: a receiver that may carry either, a presenter.
+    Other,
 }
 
 /// How a device is talked to.
@@ -31,6 +42,16 @@ pub enum Family {
     Razer,
     /// Keyboards and mice on `RongYuan` hardware: `MonsGeek`, Akko and others ([`rongyuan`]).
     RongYuan,
+    /// Logitech's HID++ 2.0 ([`logitech`]).
+    Logitech,
+    /// `SteelSeries` mice and keyboards ([`steelseries`]).
+    SteelSeries,
+    /// Corsair's Bragi protocol ([`corsair`]).
+    Corsair,
+    /// Corsair's older wired mice ([`corsair::nxp`]).
+    CorsairNxp,
+    /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
+    Via,
 }
 
 /// How it is plugged in.
@@ -40,6 +61,64 @@ pub enum Plug {
     Cable,
     /// Its wireless receiver.
     Receiver,
+}
+
+/// How reports go to a device and back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// Feature reports without number, of this length. A [`Frame`] and an answer have no number either.
+    Feature(usize),
+    /// Output reports; the answers are input reports. A [`Frame`] and an answer start with the report's number,
+    /// which is 0 on an interface that numbers no reports. Only for a collection of the maker's own usage page
+    /// (FF00 and up): what is typed or moved is never read.
+    Interrupt {
+        /// The reports the interface must take: number, and length without it.
+        reports: &'static [(u8, usize)],
+        /// The longest wait for an answer. Without one the conversation gets an empty answer.
+        limit: Duration,
+    },
+    /// Two kinds beside each other: feature reports, which are asked and answered as with [`Channel::Feature`], and
+    /// output reports, which get no answer. No input report is read. Only for an interface whose every collection
+    /// is the maker's own.
+    Both {
+        /// The length of the feature report. Its [`Frame`] and answer have no number.
+        feature: usize,
+        /// The length of the output report without its number, 0, with which its [`Frame`] starts. With the number
+        /// it must differ from `feature`: that is how the two are told apart.
+        output: usize,
+    },
+}
+
+/// The kinds of report that are sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportKind {
+    /// A feature report, sent without a number.
+    Feature,
+    /// An output report, which starts with its number.
+    Output,
+}
+
+impl Channel {
+    /// Which report of this channel `bytes` are, exactly as long as the device wants it; `None` when they are none.
+    #[must_use]
+    pub fn kind_of(self, bytes: &[u8]) -> Option<ReportKind> {
+        let output = |number: u8, length: usize| {
+            bytes.first() == Some(&number) && Some(bytes.len()) == length.checked_add(1)
+        };
+        let (feature, output) = match self {
+            Self::Feature(length) => (bytes.len() == length, false),
+            Self::Interrupt { reports, .. } => (false, reports.iter().any(|r| output(r.0, r.1))),
+            Self::Both {
+                feature,
+                output: length,
+            } => (bytes.len() == feature, output(0, length)),
+        };
+        match (feature, output) {
+            (true, false) => Some(ReportKind::Feature),
+            (false, true) => Some(ReportKind::Output),
+            (true, true) | (false, false) => None,
+        }
+    }
 }
 
 /// What is plugged in: a device, or the receiver of one.
@@ -64,8 +143,8 @@ pub struct Model {
     pub interface: u8,
     /// The usage page and usage a top-level collection of that interface must have.
     pub usage: (u16, u16),
-    /// The length of the feature report without number that interface must have.
-    pub feature_len: usize,
+    /// How reports go to it and back.
+    pub channel: Channel,
     /// What its family needs to know about it: Razer, the transaction id.
     pub variant: u8,
     /// Whether it can say if it charges. If not, it is not asked.
@@ -104,7 +183,7 @@ pub struct Found {
     /// What kind of device it is.
     pub kind: Kind,
     /// Its own name, when it said which model it is.
-    pub name: Option<&'static str>,
+    pub name: Option<Cow<'static, str>>,
     /// Whether it is there.
     pub presence: Presence,
     /// Its battery in percent; `None` when it reported none. Never 0 for "not known" (rule A1).
@@ -123,6 +202,12 @@ pub trait Conversation: Send {
 
     /// What was learned.
     fn found(&self) -> Vec<Found>;
+
+    /// The slots that gave no answer or were not asked, and are not in [`Self::found`]: whether a device is
+    /// there is not known.
+    fn unheard(&self) -> Vec<u8> {
+        Vec::new()
+    }
 }
 
 /// Every device and receiver that is known.
@@ -130,7 +215,12 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
     razer::mice::MODELS
         .iter()
         .chain(razer::keyboards::MODELS)
+        .chain(razer::wired::MODELS)
         .chain(rongyuan::MODELS)
+        .chain(logitech::MODELS)
+        .chain(steelseries::MODELS)
+        .chain(corsair::MODELS)
+        .chain(corsair::nxp::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -139,12 +229,83 @@ pub fn find(vendor: u16, product: u16) -> Option<&'static Model> {
     models().find(|m| (m.vendor, m.product) == (vendor, product))
 }
 
+/// Why the battery of `model` cannot be read this way; `None` when it can.
+#[must_use]
+pub fn no_battery(model: &Model) -> Option<&'static str> {
+    match (model.family, model.plug) {
+        (Family::RongYuan, Plug::Cable) => Some(rongyuan::NO_BATTERY_BY_CABLE),
+        (Family::RongYuan, Plug::Receiver)
+        | (
+            Family::Razer
+            | Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair
+            | Family::CorsairNxp
+            | Family::Via,
+            _,
+        ) => None,
+    }
+}
+
+/// Whether `model` has a battery. One without is only asked whether it is there; it is listed for its settings.
+#[must_use]
+pub fn has_battery(model: &Model) -> bool {
+    match model.family {
+        Family::Razer => razer::has_battery(model),
+        Family::Via | Family::CorsairNxp => false,
+        Family::SteelSeries => steelseries::has_battery(model),
+        Family::RongYuan | Family::Logitech | Family::Corsair => true,
+    }
+}
+
+/// What a device whose USB ids [`find`] does not know may be, by the report descriptor of one of its interfaces.
+/// Only its answers show that it is: until a [`Found`] says [`Presence::On`], it is a device like any other.
+#[must_use]
+pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
+    via::recognise(descriptor).then_some(&via::MODEL)
+}
+
+/// Starts asking `model` which devices it has, for one whose battery the system already reads. A family whose
+/// batteries the system never reads asks as [`ask`] does.
+#[must_use]
+pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
+    match model.family {
+        Family::Logitech => Box::new(logitech::Battery::without_battery(model)),
+        Family::Razer
+        | Family::RongYuan
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => ask(model),
+    }
+}
+
+/// The colour of the light `model` shows while it uses `profile`, counted from 0. `None` when it has none, or its colours
+/// are not known from two sources.
+#[must_use]
+pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
+    match model.family {
+        Family::Razer => razer::profile_light(model, profile.checked_add(1)?),
+        Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Via => None,
+    }
+}
+
 /// Starts asking `model` for its battery.
 #[must_use]
 pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
     match model.family {
         Family::Razer => Box::new(razer::Battery::new(model)),
         Family::RongYuan => Box::new(rongyuan::Battery::new(model)),
+        Family::Logitech => Box::new(logitech::Battery::new(model)),
+        Family::SteelSeries => Box::new(steelseries::Battery::new(model)),
+        Family::Corsair => Box::new(corsair::Battery::new(model)),
+        Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
+        Family::Via => Box::new(via::Battery::new()),
     }
 }
 
@@ -162,6 +323,39 @@ mod tests {
     }
 
     #[test]
+    fn input_reports_are_read_only_from_a_makers_own_collection() {
+        for model in models() {
+            if let Channel::Interrupt { .. } | Channel::Both { .. } = model.channel {
+                assert!(model.usage.0 >= 0xFF00, "{}", model.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_two_kinds_of_one_device_cannot_be_mixed_up() {
+        let both = Channel::Both {
+            feature: 8,
+            output: 4,
+        };
+        assert_eq!(both.kind_of(&[0; 8]), Some(ReportKind::Feature));
+        assert_eq!(both.kind_of(&[0; 5]), Some(ReportKind::Output));
+        for bytes in [&[1, 0, 0, 0, 0][..], &[0; 4], &[0; 9], &[]] {
+            assert_eq!(both.kind_of(bytes), None);
+        }
+        // Were they equally long, nothing would be sent.
+        let same = Channel::Both {
+            feature: 5,
+            output: 4,
+        };
+        assert_eq!(same.kind_of(&[0; 5]), None);
+        for model in models() {
+            if let Channel::Both { feature, output } = model.channel {
+                assert_ne!(feature, output + 1, "{}", model.name);
+            }
+        }
+    }
+
+    #[test]
     fn every_model_is_asked_only_what_the_guard_allows_and_stops_without_an_answer() {
         for model in models() {
             let mut talk = ask(model);
@@ -171,10 +365,14 @@ mod tests {
                 assert!(exchanges < 100, "{} never ends", model.name);
                 if let Some(frame) = next.frame {
                     assert!(guard::allowed(model.family, frame.bytes()));
-                    assert_eq!(frame.bytes().len(), model.feature_len, "{}", model.name);
+                    assert!(
+                        model.channel.kind_of(frame.bytes()).is_some(),
+                        "{}",
+                        model.name
+                    );
                 }
                 if next.read {
-                    talk.answer(&vec![0; model.feature_len]);
+                    talk.answer(&[0; 64]);
                 }
             }
             for found in talk.found() {

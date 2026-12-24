@@ -3,6 +3,59 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Checked on real devices by the owner, on Ubuntu 26.10, with test builds of this work: the settings and lights of a Razer Basilisk V3 Pro by
+its receiver, and the lights of a MonsGeek M1 V5 TMR. Everything else in this section was not checked on a real device by us.
+
+### Added
+
+- Mice and keyboards on USB have a page of their own, as far as the model has the setting: DPI and DPI stages, polling rate, wheel, sleep,
+  lights with effect, colour and brightness. It shows what the device says, and a change counts only when the device confirms it. A setting
+  that nobody has shown to work on that model can be seen but not changed, and the page says why.
+- Which ones: many Razer mice and keyboards; MonsGeek, Akko and related keyboards; Logitech mice and keyboards; keyboards that work with
+  VIA or Vial; a few by SteelSeries and Corsair, of which most are read only. The full list is in `docs/input-id-audit.md`.
+- What each button or key does can be changed on models where this is known to work, and on some magnetic keyboards how deep a key must
+  go. Before the first change a copy of all keys is kept on this computer, and they can be put back.
+- Every other mouse and keyboard on USB is listed too, by the name it gives itself.
+- `dcx input`: the same on the command line (`list`, `status`, `set`, `keys`, `key`, `depth`).
+- USB mice, keyboards and the dongles of gaming headsets are reached on Windows as well, and mice and keyboards on macOS, where most need
+  a permission. Not checked on a real device on either.
+- Device Center looks for a new version by itself: after it starts and then once a day it asks GitHub for the latest
+  release. Nothing about you or your devices is sent. It is on by default and can be turned off in Settings. A new
+  version is shown on Home and in Settings, with one notification.
+- Once the releases are signed with the project's key (`docs/updates.md`), a newer version is downloaded and checked,
+  and installed after one click: the setup `.exe` on Windows, the `.deb` on Linux; on macOS the disk image is opened.
+  Until then the app only tells and opens the release page. Flatpak and distribution packages never ask.
+- `dcx update check`, with `--json`. `dcx` never checks by itself.
+- "Check my device", on every device's page and in Settings: when something does not work, it finds out in about 30 seconds at
+  most which step failed: the Bluetooth permission, the radio, the connection, the service, the channel, the first answer, each
+  question, or the model. The report is plain text to save or copy. It changes nothing on the device, has no names, addresses or
+  serial numbers in it, and the app sends it to nobody. For a mouse or keyboard on USB it also says whether the last change was
+  sent at all.
+- `dcx check <device>` prints the same report.
+- Razer mice with several stored profiles: the page shows which one is in use, with the colour of its light, and lets you choose another.
+  When the profile or the DPI is changed on the mouse itself, the open page follows within a few seconds.
+
+### Changed
+
+- When a change to a mouse or keyboard never left the computer, the app says that it was not sent, not that it was not confirmed.
+- Every page has the Home button at the top left.
+- Pages use the whole width of a wide window: two columns from about 1470 points, and from about 2000 the device stands beside its settings.
+- The app is no longer "no network at all": the update check is its one use of the network.
+- Settings: the row "Diagnostics log", which opened nothing, is gone.
+
+### Fixed
+
+- OnePlus Nord Buds 4 that never say which model they are (issue 207) showed their battery and nothing else. Earbuds of this family
+  whose Bluetooth name is a model's full name now have that model's page with the values they report. Changes are off, and the
+  page and `dcx status` say why, until they say their model; then the page is the usual one, without a restart.
+- They are asked for their model a few times more, and a late answer counts.
+- OnePlus Nord Buds 4 and Nord Buds 4 Pro: all settings are asked for in one request only when the earbuds say that they take it, and
+  one by one when they do not answer it.
+- OnePlus, OPPO, realme and DIZO earbuds: a connection on which nothing at all arrives is opened again also when the earbuds were renamed,
+  and shows "Not responding" until something does.
+
 ## 0.1.20
 
 Checked on a real device: the battery of a Razer Basilisk V3 Pro by its receiver, in the app on Linux. Nothing else in this

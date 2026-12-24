@@ -3,7 +3,7 @@
 //!
 //! [`Headsets`] runs one background thread that finds the dongles, reads each headset from time to
 //! time and makes the changes asked for. A dongle is open only while it is being read or changed. A
-//! change counts only when the headset's own answer says so (rule A5). Linux only for now:
+//! change counts only when the headset's own answer says so (rule A5). On Linux and Windows for now:
 //! elsewhere [`Headsets::start`] says that it is not supported.
 //!
 //! Which models, and what each can do: `docs/headset-id-audit.md`.
@@ -27,6 +27,12 @@ mod session;
 pub use service::Headsets;
 
 /// What to do when the system does not let this user open a dongle.
+#[cfg(windows)]
+pub const NO_ACCESS: &str = "Windows does not let Device Center open this headset's dongle. Unplug \
+                             the dongle and plug it in again. If that does not help, close the \
+                             maker's own program: it may keep the dongle for itself";
+/// What to do when the system does not let this user open a dongle.
+#[cfg(not(windows))]
 pub const NO_ACCESS: &str = "Linux does not let Device Center open this headset's dongle. Unplug \
                              the dongle and plug it in again. If that does not help, install the \
                              rule file that comes with Device Center, \
@@ -60,7 +66,7 @@ pub enum HeadsetState {
 
 /// The ids the system's list may have for one battery of the kernel's, the most exact first.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SystemEntryIds(Vec<dc_core::DeviceId>);
+pub struct SystemEntryIds(pub(crate) Vec<dc_core::DeviceId>);
 
 /// The headsets and the other devices the system lists (`system`), each device once: the system's own
 /// entry for a dongle that is read here is left out, whatever the headset says now.
@@ -94,7 +100,7 @@ pub fn shows_the_same(a: &[HeadsetSnapshot], b: &[HeadsetSnapshot]) -> bool {
 /// The ids of a kernel entry, as `peripherals::system` makes them of the system's list. Two devices with one
 /// serial number are told apart there by the entry's name, so that form comes first.
 #[cfg(feature = "desktop")]
-fn system_entry_ids(key: &[u8; 32], entry: &SystemEntry) -> SystemEntryIds {
+pub(crate) fn system_entry_ids(key: &[u8; 32], entry: &SystemEntry) -> SystemEntryIds {
     let id = |bytes: &[u8]| peripheral_id(key, Source::System, bytes);
     let keys = |serial: &String| {
         dc_desktop::power::Identity::new(serial, &entry.name)
@@ -113,7 +119,7 @@ fn system_entry_ids(key: &[u8; 32], entry: &SystemEntry) -> SystemEntryIds {
 
 /// Without the feature `desktop` there is no list of the system's to leave anything out of.
 #[cfg(not(feature = "desktop"))]
-fn system_entry_ids(_key: &[u8; 32], _entry: &SystemEntry) -> SystemEntryIds {
+pub(crate) fn system_entry_ids(_key: &[u8; 32], _entry: &SystemEntry) -> SystemEntryIds {
     SystemEntryIds(Vec::new())
 }
 

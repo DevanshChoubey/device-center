@@ -1,0 +1,150 @@
+//! Questions paired with their answers, for each family that says which is which. The messages are
+//! those of the recorded exchanges in `tests/fixtures`, which carry their own provenance.
+
+// clippy's test allowances cover `#[test]` functions only; the helper here is test code too.
+#![allow(
+    clippy::unwrap_used,
+    clippy::arithmetic_side_effects,
+    reason = "test helpers outside #[test] functions"
+)]
+
+use dc_transport::{Dir, parse};
+
+use super::wire::{Family, Role, asked, holds_text, pairs, tell};
+use crate::frames::FrameDirection;
+
+/// How many questions of a recorded exchange have a name, and how many are paired with an answer.
+fn paired(family: Family, fixture: &str) -> (usize, usize, usize) {
+    let mut open: Vec<u32> = Vec::new();
+    let (mut questions, mut named, mut answered) = (0, 0, 0);
+    for line in parse(fixture).unwrap().lines {
+        let direction = match line.dir {
+            Dir::In => FrameDirection::FromDevice,
+            Dir::Out => FrameDirection::ToDevice,
+        };
+        let Some(told) = tell(family, direction, &line.bytes) else {
+            continue;
+        };
+        match told.role {
+            Role::Asks if direction == FrameDirection::ToDevice => {
+                questions += 1;
+                named += usize::from(asked(family, &told).is_some());
+                open.push(told.key);
+            }
+            Role::Answers => {
+                if let Some(at) = open.iter().position(|k| *k == told.key) {
+                    open.remove(at);
+                    answered += 1;
+                }
+            }
+            Role::Asks | Role::Tells => {}
+        }
+    }
+    (questions, named, answered)
+}
+
+macro_rules! fixture {
+    ($name:literal) => {
+        include_str!(concat!("../../tests/fixtures/", $name, ".txt"))
+    };
+}
+
+/// `silent` is how many questions the exchange itself leaves without an answer: the Ear is not
+/// known to answer the two about the protocol.
+#[test]
+fn every_question_of_a_recorded_start_is_named_and_paired() {
+    for (family, name, silent, text) in [
+        (Family::Sony, "xm4", 0, fixture!("xm4_init_derived")),
+        (Family::Sony, "wf xm5", 0, fixture!("wf_xm5_init_derived")),
+        (Family::Oppo, "air 7", 0, fixture!("oppo_air7_init_derived")),
+        (
+            Family::Oppo,
+            "buds 4",
+            0,
+            fixture!("oppo_buds4_init_derived"),
+        ),
+        (
+            Family::Nothing,
+            "ear",
+            2,
+            fixture!("nothing_ear_init_derived"),
+        ),
+        (
+            Family::Soundcore,
+            "liberty",
+            0,
+            fixture!("liberty_4_nc_init_derived"),
+        ),
+        (
+            Family::Bose,
+            "ultra",
+            0,
+            fixture!("qc_ultra_headphones_init_derived"),
+        ),
+        (Family::Gfps, "buds", 0, fixture!("gfps_buds_init_derived")),
+        (
+            Family::Cambridge,
+            "a100",
+            0,
+            fixture!("cambridge_a100_init_derived"),
+        ),
+        (
+            Family::Xiaomi,
+            "buds 6",
+            0,
+            fixture!("redmi_buds_6_play_init_derived"),
+        ),
+        (
+            Family::Sennheiser,
+            "momentum",
+            0,
+            fixture!("momentum_4_init_derived"),
+        ),
+        (
+            Family::Vivo,
+            "tws 4",
+            0,
+            fixture!("vivo_tws_4_init_derived"),
+        ),
+        (
+            Family::Jabra,
+            "elite 8",
+            0,
+            fixture!("elite_8_active_init_derived"),
+        ),
+    ] {
+        assert!(pairs(family));
+        let (questions, named, answered) = paired(family, text);
+        assert!(questions > 0, "{name}");
+        assert_eq!(named, questions, "{name}: names");
+        assert_eq!(answered + silent, questions, "{name}: answers");
+    }
+}
+
+#[test]
+fn text_is_told_from_numbers() {
+    for text in ["Mias", "Мо", "電話"] {
+        assert!(holds_text(text.as_bytes()), "{text}");
+    }
+    assert!(holds_text(b"\x01M\0i\0a\0s\0\x02"));
+    // All batteries full; a version; masked names.
+    assert!(!holds_text(&[0x64, 0x64, 0x64, 0x64]));
+    assert!(!holds_text(b"\x00143.143.101"));
+    assert!(!holds_text(b"\x00****"));
+}
+
+#[test]
+fn only_exactly_one_whole_message_is_told() {
+    let battery = [0xAA, 0x07, 0, 0, 0x06, 0x01, 5, 0, 0];
+    let to = FrameDirection::ToDevice;
+    assert!(tell(Family::Oppo, to, &battery).is_some());
+    assert_eq!(tell(Family::Oppo, to, &battery[..8]), None);
+    for more in [
+        [&battery[..], &[1]].concat(),
+        [&[1][..], &battery].concat(),
+        [&[0xAA, 0x41][..], &battery].concat(),
+        [&battery[..], &battery].concat(),
+    ] {
+        assert_eq!(tell(Family::Oppo, to, &more), None, "{more:02x?}");
+    }
+}

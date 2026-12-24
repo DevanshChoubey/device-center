@@ -217,6 +217,7 @@ fn chip_state(on: bool, pending: bool, enabled: bool) -> Harness<'static, Option
             on,
             pending,
             enabled,
+            dot: None,
         }];
         if let Some(i) = chips(ui, &items, GALAXY_TONE, &pal) {
             *got = Some(i);

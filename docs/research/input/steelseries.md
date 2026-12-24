@@ -153,3 +153,96 @@ Rival Pro / Sensei Pro (1880): a reader exists ([ferloom/WDBM steelseries.rs 308
 - One wrong DPI write made a Rival 3 Wireless Gen 2 unusable until fixed ([rivalcfg README.rst 82](https://github.com/flozz/rivalcfg/blob/189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/README.rst?plain=1#L82)).
 - A sleeping mouse gives `40 FF` or silence; never show the last value as current (rule A2). Some projects keep it; we must not.
 - GG running at the same time mixes its replies into ours.
+
+## Reading settings back (searched again 2026-12-23)
+
+**Result: no setting is read and none is changed.**
+
+| Source | What it shows | Why it is not enough |
+|---|---|---|
+| [milescoviello/steelmc](https://github.com/milescoviello/steelmc) `aerox/src/device.rs`, `aerox/README.md` 40-64, MIT | Aerox 9 Wireless, firmware 1.2.4: reads for report rate `EB`, DPI `ED`, sleep `E9`, low power `E8`, lights `E3`, `E6`, buttons `EA`; writes read back through the receiver (real) | one origin. Taken from the mouse's firmware |
+| [ovurrsl/webGG](https://github.com/ovurrsl/webGG) | the same kind of reads for Aerox 3 Gen 2 and Aerox 5 | says it was taken from the maker's app: not used |
+
+**Safety:** steelmc says `91` and `D1` look like reads and restore the defaults, saving them to flash
+(`aerox/src/protocol.rs` 86). Both are on our never-sent list. Never probe for a read by trying the "read" bit.
+
+### What a write without confirmation would allow, for the owner
+
+No write below can be read back by two sources. A change would be shown as sent, never as applied, and there is no
+way to put the old value back.
+
+| Model | Writes with two sources, one real | What it would give | Risk |
+|---|---|---|---|
+| Aerox 3 Wireless, `1838` | report rate `6B`, sleep `69`, DPI `6D`, zone colour `61` (table "Settings" above) | set rate, sleep time, DPI stages, three colours (lost at power off) | a DPI write replaces all stages, which cannot be read first. A rate write drops the link for a moment |
+| Aerox 9 Wireless, `1858` | report rate `6B`, sleep `69`, DPI `6D`, colour `61` (rivalcfg `aerox9_wireless_wired.py` 29, 43, 58-76, 94; [mouseforge PROTOCOL.md 23-45](https://github.com/WilliamWinterDev/mouseforge/blob/049f45a0f64b17a6d1291fc07e68bef79462461a/docs/PROTOCOL.md?plain=1#L23-L45), seen in the maker's app's traffic) | the same as the Aerox 3 | the same; mouseforge says a rate write also resets the DPI |
+| Rival 3 Wireless, `1830` | report rate `17`, DPI `20` (second source takes its commands from the maker's device description) | rate, DPI | a wrong DPI write made the newer Rival 3 Wireless unusable until repaired |
+
+The cheapest way to more: a second, independent confirmation of steelmc's reads on an Aerox 9 with firmware 1.2.4
+(a capture of our own would do). That would allow report rate, DPI and sleep to be read and then changed.
+
+## Third search: who can read a setting back (2026-12-23)
+
+Read this part first: where it differs from the text above, this is newer. About 100 projects were
+searched, and those with commands of their own read, with libratbag, OpenRGB and the issues named below. What is built from it is in `docs/input-id-audit.md`.
+
+**Counting.** The maker's software (GG) is one source, whoever read it. The mouse part of these projects comes from
+rivalcfg and adds nothing: PeriHub, steel-mouse, mouse-monitor, squeak's checks, Aerox-5-control, aerox-gestures,
+ratcommander-linux, justfaked/aerox9ctl, Cricetus-Imperator, rivalgui, Tune and steelseriesgg-rs (except what they ran on
+a mouse), and every `rivalcfg` front end.
+
+### Which mice can be read back
+
+| Mouse | Reads | By | Status |
+|---|---|---|---|
+| Rival 3 Gen 2 `1870` | report rate `AB` | steelseriesgg-rs on the mouse; rival_re from the firmware | **built, with the change** |
+| the same | DPI stages `B4`, active stage `AE`, brightness `A3`, buttons `AA` | rival_re only (`AGENTS.md` 22-34, `decomp.c` 3543, 3655) | one source, never run |
+| Aerox 3 Wireless Gen 2 `1890` | DPI stages `ED`, report rate `EB`, buttons `EA` | webGG on the mouse, with values recorded before and after a change of the first two; an owner in rivalcfg issue 276 (`AD`) | **built, with both changes**; buttons not |
+| the same by cable, `1892` | `AD`, `AB`, `AA` | webGG read the last two on the mouse | **built, read only**: no change by cable was read back |
+| Rival Pro `1880` | DPI stages `B4` | rivalcfg pull request 294; GG by mousework | **built, read only** |
+| the same | report rate `AD` | the same two; the meaning of the codes from the captures in the pull request | **built, read only** |
+| the same | sleep `A9`, debounce `9C` and others | pull request 294 | one source |
+| Rival 3 Wireless `1830` | DPI stages `A0`, report rate `97`, sleep `AB`, debounce `9E` | ssmouse, with captured answers; mousework from GG | **built, read only** (not the debounce) |
+| Aerox 9 Wireless `1858` | report rate `EB`, DPI `ED`, sleep `E9`, lights `E3`, buttons `EA` | steelmc, changed and read back on the mouse, firmware 1.2.4 | one source |
+| Aerox 3, 5 and Prime Wireless | the same is likely | nobody. alloyctl searched an Aerox 3 Wireless and found no read | none |
+| Rival 310, Sensei 310 | DPI of both stages and colours `92` | FFY00, who also wrote it in libratbag and rivald | one source |
+| Rival 600 | active stage `16` | libratbag only | one source |
+| Rival 100, 110, 300 | nothing | rivalcfg's author tried them (issue 117) | cannot |
+| Rival 3 `1824`, `184C`, Rival 700, 710 | nothing seen; only the firmware version answers | alloyctl (`184C`); PeriHub issue 97 (`1730`) | cannot, as far as known |
+
+### Which keyboards can be read back
+
+| Keyboard | Setting | Status |
+|---|---|---|
+| Apex 3 TKL `1622` | brightness, `23 level` (0 to 16) and `A3` | **two sources, both real**: OpenRGB (write) and PeriHub on its author's keyboard (write, and read by a 256-byte feature report); apex-3-tkl reads it the same way on another. **Built** |
+| the same | keys, `2A` and `AA` | PeriHub took it from apex-3-tkl: one source, run on two keyboards. It writes the keyboard's memory with `11` |
+| Apex 9 Mini `1620` | brightness `23` (0 to 10), `A3` | OpenRGB, change 3432, on the keyboard: one source. Apex 9 TKL `1634`: the same code, never run |
+| Apex Pro, 7, 7 TKL, 5 | brightness | an Apex 5 and an Apex 7 TKL never answer `A3` (DeviceHub, PeriHub issue 364) |
+| Apex Pro TKL Wireless `1630`, `1632` | battery `D2`, `92` | steelmc, and two owners with it (issues 52, 103): one source for the command |
+
+### Changes that cannot be confirmed yet
+
+| Change | What is missing | The smallest test an owner can run |
+|---|---|---|
+| Rival 3 Wireless `1830`, DPI `20`, report rate `17`, sleep `2B` | a recorded value read after a change. ssmouse says that all of them were verified, and shows only single readings | with ssmouse: `info --json`, `set polling 500`, `info --json`; the same for `set dpi` and `set sleep`. Send the six outputs |
+| Aerox 3 Wireless Gen 2 by cable, `2D`, `2B` | the same | by cable: `AD`, `AB`, change both in GG, close it, `AD`, `AB` |
+| Rival Pro, DPI `34`, report rate `2D`, sleep `29` | the same: only alexandru-g | record GG while changing each once (USBPcap), and send `B4`, `AD`, `A9` before and after |
+| Rival 3 Gen 2, DPI `34`, brightness `23` | a device that answered `B4` and `A3` | send `B4` and `A3`, change the DPI and brightness in GG, close it, send them again; send the four answers |
+| Aerox 9 Wireless, report rate, DPI, sleep | a second source for `EB`, `ED`, `E9` | with the receiver and GG closed: send `EB`, `ED`, `E9`; change the three in GG, close it, send them again |
+| Aerox 3, 5, Prime Wireless | any source for a read | the same as the Aerox 9, on this mouse |
+| Rival 310, Sensei 310, DPI `53` | a second source for `92` | send `92`, press the DPI button, send `92`; change a stage in GG, send `92` |
+| Apex 9 Mini, brightness | a second source | send `A3`, press the brightness keys, send `A3` |
+| Apex Pro TKL Wireless `1630`, battery | a second source for `D2` | send `BC` and `D2`, and say what GG shows |
+| Rival 650, battery | which usage page its interface 0 has | send its report descriptors |
+
+Never try the "read" form of an unknown command to find one: `91`, `D1` and `FD` erase settings.
+
+### Decided (the coordinator, 2026-12-23)
+
+1. **When GG and an owner's device are two sources:** see `docs/input-id-audit.md`, "SteelSeries". By that rule the Aerox 3
+   Wireless Gen 2 is changed through its receiver. The Rival 3 Wireless is not yet: nobody recorded a value after a
+   change.
+2. **Mice that cannot be read back** stay without settings. The proposal before the owner: a button "Send" and never a switch
+   that shows a state; beside it "Sent at 14:05. This mouse cannot tell what it is set to."; no value before the first
+   change, none after a restart, never "applied", and no DPI stages, because sending them replaces stages that nobody
+   could read first.
+3. **Two kinds of report on one device** are allowed, each command as one kind only.

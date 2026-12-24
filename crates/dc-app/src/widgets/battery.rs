@@ -164,6 +164,55 @@ pub fn batteries_with(
         return;
     }
     let available = ui.available_width();
+    let is_loading = |index: usize| loading.get(index).copied().unwrap_or(false);
+    let Lines {
+        per_row,
+        width,
+        number_height,
+        height,
+        columns,
+    } = lines(ui, parts, loading, available, pal);
+    let rows = parts.len().div_ceil(per_row);
+    let across = count(per_row.min(parts.len()));
+    let (area, _) = ui.allocate_exact_size(
+        vec2(
+            width * across + BATT_GAP * (across - 1.0),
+            height * count(rows) + BATT_GAP * (count(rows) - 1.0),
+        ),
+        Sense::hover(),
+    );
+    for (index, (part, column)) in parts.iter().zip(columns).enumerate() {
+        let (line, slot) = (index.div_euclid(per_row), index.rem_euclid(per_row));
+        let rect = Rect::from_min_size(
+            pos2(
+                area.left() + (width + BATT_GAP) * count(slot),
+                area.top() + (height + BATT_GAP) * count(line),
+            ),
+            vec2(width, height),
+        );
+        let response = ui.interact(rect, ui.id().with(("dc-battery", index)), Sense::hover());
+        if is_loading(index) {
+            let text = format!("{} battery: not read yet", part.label);
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text.clone()));
+            paint_loading_column(ui, rect, number_height, column, pal);
+            continue;
+        }
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
+        paint_column(ui, svgs, rect, number_height, (part, column), pal);
+    }
+}
+
+/// The batteries, measured for the width they have.
+struct Lines {
+    /// How many are in a row, and how wide and how tall each is.
+    per_row: usize,
+    width: f32,
+    number_height: f32,
+    height: f32,
+    columns: Vec<Column>,
+}
+
+fn lines(ui: &Ui, parts: &[BatteryView], loading: &[bool], available: f32, pal: &Palette) -> Lines {
     let mut per_row = parts.len();
     let mut width = column_width(available, per_row);
     let is_loading = |index: usize| loading.get(index).copied().unwrap_or(false);
@@ -195,34 +244,29 @@ pub fn batteries_with(
         .fold(0.0, f32::max);
     let label_height = columns.iter().map(|c| c.label.size().y).fold(0.0, f32::max);
     let height = number_height + bar_room(parts) + label_height;
-    let rows = parts.len().div_ceil(per_row);
-    let across = count(per_row.min(parts.len()));
-    let (area, _) = ui.allocate_exact_size(
-        vec2(
-            width * across + BATT_GAP * (across - 1.0),
-            height * count(rows) + BATT_GAP * (count(rows) - 1.0),
-        ),
-        Sense::hover(),
-    );
-    for (index, (part, column)) in parts.iter().zip(columns).enumerate() {
-        let (line, slot) = (index.div_euclid(per_row), index.rem_euclid(per_row));
-        let rect = Rect::from_min_size(
-            pos2(
-                area.left() + (width + BATT_GAP) * count(slot),
-                area.top() + (height + BATT_GAP) * count(line),
-            ),
-            vec2(width, height),
-        );
-        let response = ui.interact(rect, ui.id().with(("dc-battery", index)), Sense::hover());
-        if is_loading(index) {
-            let text = format!("{} battery: not read yet", part.label);
-            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text.clone()));
-            paint_loading_column(ui, rect, number_height, column, pal);
-            continue;
-        }
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, spoken(part)));
-        paint_column(ui, svgs, rect, number_height, (part, column), pal);
+    Lines {
+        per_row,
+        width,
+        number_height,
+        height,
+        columns,
     }
+}
+
+/// The height [`batteries_with`] takes in `available`, without the margin above them.
+pub(crate) fn height(
+    ui: &Ui,
+    parts: &[BatteryView],
+    loading: &[bool],
+    available: f32,
+    pal: &Palette,
+) -> f32 {
+    if parts.is_empty() {
+        return 0.0;
+    }
+    let lines = lines(ui, parts, loading, available, pal);
+    let rows = count(parts.len().div_ceil(lines.per_row));
+    lines.height * rows + BATT_GAP * (rows - 1.0)
 }
 
 /// The skeleton of one column (mock :679): a block 72% of the column wide and 34 px tall where the

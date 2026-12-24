@@ -1,6 +1,7 @@
 //! What `dcx` prints for OPPO-family readings: every value with its freshness, or a dash and the
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
+use dc_api::DeviceSnapshot;
 use dc_api::oppo::{
     AncLevel, CustomPreset, Host, HostState, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting,
     Side,
@@ -8,6 +9,23 @@ use dc_api::oppo::{
 use dc_core::{Freshness, Reading, WriteState};
 
 use crate::render::{printable, reading, switch, write_state};
+
+/// The line of earbuds that have not said which model they are and are recognised by their name: the
+/// model, and that nothing is changed. None for every other device.
+pub(crate) fn by_name(s: &DeviceSnapshot) -> Vec<(String, String)> {
+    dc_api::oppo::recognised_by_name(s)
+        .map(|model| {
+            (
+                "Recognised by name".to_owned(),
+                format!(
+                    "{}; changes are off until the earbuds say which model they are",
+                    model.label()
+                ),
+            )
+        })
+        .into_iter()
+        .collect()
+}
 
 /// The OPPO lines of a status block, as (label, text).
 pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
@@ -234,6 +252,8 @@ mod tests {
             hosts: e(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
+            by_name: None,
+            silent_link: false,
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
         }
@@ -632,6 +652,8 @@ mod tests {
             hosts: unsupported(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,
+            by_name: None,
+            silent_link: false,
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
         });
@@ -644,6 +666,37 @@ mod tests {
                 "—  this device's model is not recognised".to_owned()
             ))
         );
+    }
+
+    // Issue 207: the CLI says what the app's page says, once, and only while it is so.
+    #[test]
+    fn earbuds_known_by_name_say_that_changes_are_off() {
+        use dc_core::DeviceId;
+        let mut s = dc_api::DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([0xab; 16]),
+            Some("OnePlus Nord Buds 4".to_owned()),
+            Some(dc_api::oppo::FAMILY_LABEL),
+            None,
+        );
+        let mut o = all_not_connected();
+        s.oppo = Some(o.clone());
+        let label = "Recognised by name";
+        let line = |s: &dc_api::DeviceSnapshot| {
+            crate::render::status_lines(s)
+                .into_iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, text)| text)
+        };
+        assert_eq!(line(&s), None);
+        o.by_name = Some(0x06_7014);
+        s.oppo = Some(o);
+        assert_eq!(
+            line(&s).as_deref(),
+            Some("OnePlus Nord Buds 4; changes are off until the earbuds say which model they are")
+        );
+        s.brand = Some(dc_core::Brand::OnePlus);
+        s.model = Some("Nord Buds 4");
+        assert_eq!(line(&s), None);
     }
 
     #[test]

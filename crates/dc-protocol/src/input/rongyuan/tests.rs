@@ -68,7 +68,7 @@ fn a_level_and_the_model_of_the_keyboard() {
         ]
     );
     assert_eq!(found.len(), 1, "the receiver has no mouse");
-    assert_eq!(found[0].name, Some("MonsGeek M1 V5 TMR"));
+    assert_eq!(found[0].name.as_deref(), Some("MonsGeek M1 V5 TMR"));
     assert_eq!(
         (found[0].presence, found[0].percent),
         (Presence::On, Some(96))
@@ -86,7 +86,7 @@ fn a_keyboard_and_a_mouse_have_a_slot_each() {
     );
     let short: Vec<_> = found
         .iter()
-        .map(|f| (f.slot, f.kind, f.name, f.percent))
+        .map(|f| (f.slot, f.kind, f.name.as_deref(), f.percent))
         .collect();
     assert_eq!(
         short,
@@ -185,4 +185,32 @@ fn the_names_are_in_order_and_found_by_id() {
     assert!(names::NAMES.windows(2).all(|w| w[0].0 < w[1].0));
     assert_eq!(name_of(4208), Some("Akko 5098 V5 HE TMR"));
     assert_eq!(name_of(0), None);
+}
+
+// 38EE:0040 is the cable id of a MonsGeek M1 V5 TMR ISO (models.rs). The answers are synthetic; 4211 is that model in both
+// lists of `names`, 7 an id nobody lists.
+#[test]
+fn a_keyboard_on_its_cable_is_listed_by_name_without_a_level() {
+    let cable = find(0x38EE, 0x0040).unwrap();
+    for (id, name) in [
+        (4211_u32, "MonsGeek M1 V5 TMR ISO"),
+        (7, "MonsGeek or Akko keyboard"),
+    ] {
+        let mut answer = vec![INFO];
+        answer.extend(id.to_le_bytes());
+        // The first time it is busy and sends the question back.
+        let (found, sent) = talk(cable, &[packet(INFO, 0), report(&answer)]);
+        assert_eq!(sent, [(INFO, 0); 2]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].name.clone(), found[0].presence, found[0].percent),
+            (Some(name.into()), Presence::On, None)
+        );
+    }
+    let (found, sent) = talk(cable, &[report(&[]), report(&[STATUS]), vec![INFO]]);
+    assert_eq!(sent.len(), 3);
+    assert_eq!(
+        (found.len(), found[0].kind, found[0].presence),
+        (1, Kind::Keyboard, Presence::NoAnswer)
+    );
 }

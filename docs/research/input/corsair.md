@@ -151,3 +151,40 @@ Bragi firmware update commands: none found; ckb-next turns firmware update off f
 - No one has shown a read on a Linux receiver that never saw vendor software. Capture that first.
 - Mode switching changes how buttons work; do not copy the start-up of ckb-next or OpenLinkHub.
 - Not checked: Bluetooth, headsets, mouse pads; OpenRGB was not used as a fact source.
+
+## Settings without software mode (searched again 2026-12-23)
+
+**Result: every Bragi setting is read only for us.** No source shows a write that a device took in hardware mode
+and then reported.
+
+| Source | What it says |
+|---|---|
+| [OpenMouse README.md 29-30](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/corsair-ironclaw-rgb-wireless/README.md?plain=1#L29-L30) | Ironclaw RGB Wireless, on its cable: hardware mode refuses every set (status 3). Real |
+| [OpenMouse sweeps.txt 7-44](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/corsair-scimitar-elite-wireless-se/sweeps.txt?plain=1) | Scimitar Elite Wireless SE, cable and receiver, hardware mode: gets of `01`, `02` answer; `1F`, `21`, `22` answer status 5. Real |
+| Skyttehehe/peripheral-lite `NOTES.md` 304-305 | a Corsair headset refuses writes in hardware mode (status 9) and takes them in software mode. Real, headset only |
+
+Read-only values that two independent sources agree on: report rate `01`, brightness `02`, resolution `21`/`22`.
+Report rate code 7: ckb-next's list and OpenLinkHub's (8000 Hz) do not give it the same rate
+([ckb-next structures.h 227-236](https://github.com/ckb-next/ckb-next/blob/e22eaf2fba7f93764b4c6d4413bb83eeca75d10a/src/daemon/structures.h#L227-L236)).
+
+A second source was found for the K57 RGB Wireless receiver `1B62`: captured replies in
+[BatteryWatch 374-383](https://github.com/itayavra/batterywatch/blob/6defd151/contents/bin/tests/test_read_hid_devices.py#L374-L383)
+(built on ckb-next and OpenLinkHub, so it counts as the real device, not as a source).
+
+**Wired devices without a battery** were not added: the app lists a device by its battery, and needs a way to
+show one that has none first.
+
+## Writes without a mode switch: older wired mice (2026-12-23)
+
+The "NXP" mice take resolution writes to the settings in use, and answer reads of them. Evidence and commands are in
+`docs/input-id-audit.md`, "Corsair wired mice without a battery".
+
+Derived from one another, and counted once: OpenMouse's NXP commands come from ckb-next. OpenLinkHub is separate.
+
+Owner reports read in ckb-next issues 346, 347, 558, 575, 716, 909 added no receiver whose battery level was seen.
+[Issue 347](https://github.com/ckb-next/ckb-next/issues/347#issuecomment-460018029) says DPI selection works on an
+M65 RGB Elite (`1B5A`) under ckb-next; nothing shows how that mouse answers our reads, so it is not added.
+
+The wider search also read GitHub code and issues and GitLab. Codeberg refused this machine and lore.kernel.org is
+not reachable from it, so neither was searched. GitLab's projects for Corsair mice and keyboards that came up were
+mostly copies of OpenRGB, which sets lights only.

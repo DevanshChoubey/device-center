@@ -11,6 +11,7 @@ use bluer::Uuid;
 use bluer::l2cap::SeqPacket;
 use bluer::rfcomm::stream::{OwnedReadHalf, OwnedWriteHalf};
 use bluer::rfcomm::{ReqError, Stream};
+use dc_core::steps::{LinkEnd, LinkNotes, LinkStep, SystemCall, SystemCode};
 use futures_util::FutureExt as _;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
@@ -26,6 +27,47 @@ use crate::TransportError;
 const BUSY_RETRY: Duration = Duration::from_millis(500);
 /// How long shutting the stream down may take before nobody waits for it any more.
 const CLOSE_LIMIT: Duration = Duration::from_secs(1);
+
+/// Tells `notes` the number of an I/O error.
+fn failed(notes: &LinkNotes, call: SystemCall, error: &std::io::Error) {
+    if let Some(number) = error.raw_os_error() {
+        let code = SystemCode::Number(i64::from(number));
+        notes.note(LinkStep::Status { call, code });
+    }
+}
+
+/// The messages BlueZ answers a failed connect with.
+///
+/// derived-doc: bluez `fc302ab` src/error.h, the `ERR_BREDR_CONN_*` texts.
+const BLUEZ_MESSAGES: [&str; 20] = [
+    "br-connection-already-connected",
+    "br-connection-page-timeout",
+    "br-connection-profile-unavailable",
+    "br-connection-sdp-search",
+    "br-connection-create-socket",
+    "br-connection-invalid-argument",
+    "br-connection-adapter-not-powered",
+    "br-connection-not-supported",
+    "br-connection-bad-socket",
+    "br-connection-memory-allocation",
+    "br-connection-busy",
+    "br-connection-concurrent-connection-limit",
+    "br-connection-timeout",
+    "br-connection-refused",
+    "br-connection-aborted-by-remote",
+    "br-connection-aborted-by-local",
+    "br-connection-lmp-protocol-error",
+    "br-connection-canceled",
+    "br-connection-key-missing",
+    "br-connection-unknown",
+];
+
+/// BlueZ's answer as one of its known messages. Any other text can hold a device's path, so it is
+/// only "another BlueZ error" (rule D7).
+fn code_of(error: &bluer::Error) -> SystemCode {
+    let known = BLUEZ_MESSAGES.iter().find(|m| error.message.contains(**m));
+    SystemCode::Named(known.copied().unwrap_or("another BlueZ error"))
+}
 
 /// Whether BlueZ refused `ConnectProfile` because it is still connecting something else on this
 /// device, its audio for example. Nothing was started, so asking again is safe.
@@ -65,8 +107,13 @@ pub(super) async fn connect_and_accept(
     mut handle: Registration,
     uuid: Uuid,
     deadline: Instant,
+    notes: &LinkNotes,
 ) -> Result<(Stream, Registration), TransportError> {
-    let conn_err = |e: bluer::Error| map_bluer_error(&e, Stage::Connect);
+    let conn_err = |e: bluer::Error| {
+        let (call, code) = (SystemCall::Open, code_of(&e));
+        notes.note(LinkStep::Status { call, code });
+        map_bluer_error(&e, Stage::Connect)
+    };
     let busy = AtomicBool::new(false);
     let connect = while_busy(|| device.connect_profile(&uuid), &busy);
     tokio::pin!(connect);
@@ -113,11 +160,12 @@ pub(super) async fn supervise(
     mut profile: Registration,
     from_host: mpsc::Receiver<Vec<u8>>,
     to_host: mpsc::Sender<Vec<u8>>,
+    notes: LinkNotes,
 ) {
     let (reader, writer) = stream.into_split();
-    let mut reading = tokio::spawn(read_loop(Quiet::new(reader), to_host));
+    let mut reading = tokio::spawn(read_loop(Quiet::new(reader), to_host, notes.clone()));
     let (stop, stopped) = oneshot::channel();
-    let mut writing = tokio::spawn(write_loop(writer, from_host, stopped));
+    let mut writing = tokio::spawn(write_loop(writer, from_host, stopped, notes));
     let mut read = false;
     let mut written = None;
     loop {
@@ -190,7 +238,7 @@ impl<R: Forget> Drop for Quiet<R> {
 }
 
 /// Device to host: chunks of up to [`READ_CHUNK`] bytes, until EOF, an error or `rx` closing.
-async fn read_loop<R>(mut half: Quiet<R>, to_host: mpsc::Sender<Vec<u8>>)
+async fn read_loop<R>(mut half: Quiet<R>, to_host: mpsc::Sender<Vec<u8>>, notes: LinkNotes)
 where
     R: AsyncRead + Forget + Unpin,
 {
@@ -202,8 +250,18 @@ where
         tokio::select! {
             () = to_host.closed() => break,
             read = reader.read(&mut buf) => {
-                let Ok(n) = read else { break };
-                let Some(chunk) = buf.get(..n).filter(|c| !c.is_empty()) else { break };
+                let n = match read {
+                    Ok(n) => n,
+                    Err(e) => {
+                        failed(&notes, SystemCall::Read, &e);
+                        notes.note(LinkStep::Ended(LinkEnd::ReadFailed));
+                        break;
+                    }
+                };
+                let Some(chunk) = buf.get(..n).filter(|c| !c.is_empty()) else {
+                    notes.note(LinkStep::Ended(LinkEnd::ByDevice));
+                    break;
+                };
                 // Fails as soon as `rx` is dropped, even while the queue is full.
                 if to_host.send(chunk.to_vec()).await.is_err() {
                     break;
@@ -262,10 +320,13 @@ async fn write_loop(
     mut writer: OwnedWriteHalf,
     mut from_host: mpsc::Receiver<Vec<u8>>,
     stopped: oneshot::Receiver<()>,
+    notes: LinkNotes,
 ) -> OwnedWriteHalf {
     let write = async {
         while let Some(chunk) = from_host.recv().await {
-            if writer.write_all(&chunk).await.is_err() {
+            if let Err(e) = writer.write_all(&chunk).await {
+                failed(&notes, SystemCall::Write, &e);
+                notes.note(LinkStep::Ended(LinkEnd::WriteFailed));
                 break;
             }
         }
@@ -390,7 +451,11 @@ mod tests {
         // Stopped while it waits for bytes.
         let (tx, given_up) = std::sync::mpsc::channel();
         let (to_host, _rx) = mpsc::channel(1);
-        let reading = tokio::spawn(read_loop(Quiet::new(Fake(Some(tx))), to_host));
+        let reading = tokio::spawn(read_loop(
+            Quiet::new(Fake(Some(tx))),
+            to_host,
+            LinkNotes::none(),
+        ));
         tokio::task::yield_now().await;
         reading.abort();
         assert!(reading.await.is_err());
@@ -400,7 +465,7 @@ mod tests {
         let (tx, given_up) = std::sync::mpsc::channel();
         let (to_host, rx) = mpsc::channel(1);
         drop(rx);
-        read_loop(Quiet::new(Fake(Some(tx))), to_host).await;
+        read_loop(Quiet::new(Fake(Some(tx))), to_host, LinkNotes::none()).await;
         assert_eq!(given_up.recv(), Ok("forgotten"));
     }
 

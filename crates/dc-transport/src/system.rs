@@ -49,6 +49,20 @@ pub fn system_backend() -> &'static str {
     }
 }
 
+/// The version of Windows (`10.0.26100.1`), or `None` when it does not say and on every other
+/// system.
+#[must_use]
+pub fn system_version() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        dc_transport_windows::system_version()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
 /// Runs `work` while the main thread serves the OS Bluetooth stack's callbacks, for a program
 /// with no UI loop of its own; call it from the main thread. On macOS, IOBluetooth delivers every
 /// callback on the main thread's run loop, so `work` runs on a new thread while the main thread

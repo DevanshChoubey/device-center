@@ -1,0 +1,73 @@
+//! The words for settings, the same in `dcx` and in its JSON.
+
+use super::{InputField, LightEffect, LightZone, SleepTimer, WheelMode};
+
+/// The word for a setting. The zone of a light, or which sleep timer, is not in it.
+#[must_use]
+pub const fn field_word(field: InputField) -> &'static str {
+    match field {
+        InputField::Dpi => "dpi",
+        InputField::DpiStages => "dpi-stages",
+        InputField::PollingRate => "polling-rate",
+        InputField::SleepAfter => "sleep-after",
+        InputField::Sleep(_) => "sleep",
+        InputField::ArrowSwap => "arrow-swap",
+        InputField::Layers => "layers",
+        InputField::LayoutOptions => "layout-options",
+        InputField::Debounce => "debounce",
+        InputField::Wheel => "wheel",
+        InputField::WheelAcceleration => "wheel-acceleration",
+        InputField::SmartReel => "smart-reel",
+        InputField::Profile => "profile",
+        InputField::Light(_) => "light",
+        InputField::Brightness(_) => "brightness",
+    }
+}
+
+/// The word for a part of the device with its own light.
+#[must_use]
+pub const fn zone_word(zone: LightZone) -> &'static str {
+    match zone {
+        LightZone::Whole => "whole",
+        LightZone::Logo => "logo",
+        LightZone::Wheel => "wheel",
+        LightZone::Strip => "strip",
+        LightZone::Keys => "keys",
+        LightZone::Sides => "sides",
+    }
+}
+
+/// The word for what a light does. The number of an unknown effect is not in it.
+#[must_use]
+pub const fn effect_word(effect: LightEffect) -> &'static str {
+    match effect {
+        LightEffect::Off => "off",
+        LightEffect::Static => "static",
+        LightEffect::Breathing => "breathing",
+        LightEffect::Spectrum => "spectrum",
+        LightEffect::Wave => "wave",
+        LightEffect::Reactive => "reactive",
+        LightEffect::Other => "other",
+        LightEffect::Unknown(_) => "unknown",
+    }
+}
+
+/// The word for one of the sleep timers of a keyboard.
+#[must_use]
+pub const fn timer_word(timer: SleepTimer) -> &'static str {
+    match timer {
+        SleepTimer::LightsReceiver => "lights-receiver",
+        SleepTimer::LightsBluetooth => "lights-bluetooth",
+        SleepTimer::DeepReceiver => "deep-receiver",
+        SleepTimer::DeepBluetooth => "deep-bluetooth",
+    }
+}
+
+/// The word for how the wheel turns.
+#[must_use]
+pub const fn wheel_word(mode: WheelMode) -> &'static str {
+    match mode {
+        WheelMode::Steps => "steps",
+        WheelMode::Free => "free",
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "dc-transport-macos"
-description = "IOBluetooth backend for device-center (RFCOMM)."
+description = "macOS backend for device-center: IOBluetooth (RFCOMM) and USB HID devices."
 version = "0.1.20"
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+dc-core.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
@@ -34,8 +35,15 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
   "std",
   "CFRunLoop",
   "CFDate",
+  "CFArray",
+  "CFData",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
   "block2",
 ] }
+# USB mice and keyboards: the IO registry and IOHIDDevice. `libc` is what gates the registry calls.
+objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "hid", "hidsystem", "libc"] }
 objc2-io-bluetooth = { version = "0.3.2", default-features = false, features = [
   "std",
   "objc2",

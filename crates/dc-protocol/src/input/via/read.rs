@@ -1,0 +1,337 @@
+//! Asks a VIA keyboard for what it has: its light, its layers and its layout options.
+
+use dc_core::ReadError;
+use dc_core::input::{
+    Colour, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
+};
+
+use super::{Ask, LightForm, LightValue, Outcome, Question, version};
+use crate::input::Exchange;
+use crate::input::settings::{Dialog, Settings};
+
+/// Why these can only be read.
+const READ_ONLY: &str = "Device Center only reads this setting of VIA keyboards";
+const BEFORE_11: &str = "Device Center only reads the light of keyboards with this version of VIA: it is not known \
+                         that they keep a change";
+
+/// From this version on, each light has a channel.
+pub(super) const CHANNELS: u8 = 11;
+/// The effect that is no light.
+pub(super) const OFF: u8 = 0;
+/// The effect of an RGB matrix that is one colour all over: Sora-bluesky/kbd-signal 09a3e26f, `README.md` L249, on two
+/// Keychron keyboards, and `FrameworkComputer/qmk_hid` 621ef711, `README.md` L177-L181. The other numbers depend on what
+/// the maker built in.
+pub(super) const ONE_COLOUR: u8 = 1;
+/// The two effects of a backlight: linder3hs/lofree-flow-2 ebf12833, `Sources/Flow2Kit/ViaReport.swift` L32-L48, and
+/// remap-keys/remap 6f41d2f4, `src/services/hid/WebHid.ts` L643-L650.
+pub(super) const STEADY: u8 = 0;
+pub(super) const BREATHING: u8 = 1;
+/// The steps the brightness is chosen in, in percent. A keyboard rounds what it is told, by up to 2 percent.
+const STEP: u16 = 5;
+
+/// The dialog. It asks for the version first, and for nothing else unless the answer is right.
+#[derive(Debug)]
+pub struct Read {
+    question: Option<Question>,
+    version: Option<u8>,
+    layers: Option<Outcome>,
+    layout: Option<Outcome>,
+    form: LightForm,
+    /// The first two bytes of each value of the light, in order, up to the first that did not come.
+    light: Vec<[u8; 2]>,
+}
+
+impl Read {
+    /// Starts asking.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            question: Some(Question::new(Ask::Version)),
+            version: None,
+            layers: None,
+            layout: None,
+            form: LightForm::One,
+            light: Vec::new(),
+        }
+    }
+
+    /// Keeps what came of `ask`, and says what to ask next.
+    fn after(&mut self, ask: Ask, outcome: Outcome) -> Option<Ask> {
+        match ask {
+            Ask::Version => {
+                self.version = version(&outcome);
+                self.version.map(|_| Ask::Layers)
+            }
+            Ask::Layers => {
+                self.layers = Some(outcome);
+                Some(Ask::LayoutOptions)
+            }
+            Ask::LayoutOptions => {
+                self.layout = Some(outcome);
+                if self.version.is_some_and(|v| v >= CHANNELS) {
+                    self.form = LightForm::Matrix;
+                }
+                Some(Ask::Light(self.form, LightValue::Brightness))
+            }
+            Ask::Light(form, _) => {
+                if let Outcome::Values(values) = outcome {
+                    self.light.push(*values.first_chunk()?);
+                    if let Some(next) = form.values().get(self.light.len()) {
+                        return Some(Ask::Light(form, *next));
+                    }
+                }
+                if form != LightForm::Matrix || says_something(&self.light) {
+                    return None;
+                }
+                // It has no such light, or none that it tells of. It may have the simpler one.
+                self.form = LightForm::Backlight;
+                self.light.clear();
+                Some(Ask::Light(self.form, LightValue::Brightness))
+            }
+            // Not asked here.
+            Ask::Keys(..)
+            | Ask::Key(_)
+            | Ask::Vial(_)
+            | Ask::SetKey(..)
+            | Ask::SetLight(..)
+            | Ask::SaveLight(_) => None,
+        }
+    }
+
+    fn done(&mut self, ask: Ask, outcome: Outcome) {
+        self.question = self.after(ask, outcome).map(Question::new);
+    }
+}
+
+/// Whether these values are of a light. Firmware that does not know a value may send the question back as it was, with
+/// zeros: only one that is not 0 shows that there is a light, and then a 0 beside it is a real one.
+fn says_something(light: &[[u8; 2]]) -> bool {
+    light.iter().flatten().any(|b| *b != 0)
+}
+
+/// Which part of the keyboard a light is.
+pub(super) fn zone(form: LightForm) -> LightZone {
+    match form {
+        LightForm::One => LightZone::Whole,
+        LightForm::Matrix | LightForm::Backlight => LightZone::Keys,
+    }
+}
+
+/// How bright the light is, from its values.
+pub(super) fn brightness(form: LightForm, light: &[[u8; 2]]) -> Option<InputSetting> {
+    let [raw, _] = light.first()?;
+    Some(InputSetting::Brightness(zone(form), percent(*raw)))
+}
+
+/// What the light does, from its values.
+pub(super) fn effect(form: LightForm, light: &[[u8; 2]]) -> Option<InputSetting> {
+    let value = |v: LightValue| light.get(usize::from(v.place())).copied();
+    let [number, _] = value(LightValue::Effect)?;
+    let plain = |effect| Light {
+        effect,
+        colour: None,
+        speed: None,
+    };
+    let tint = value(LightValue::Colour).map(|[hue, saturation]| colour(hue, saturation));
+    let light = match (form, number) {
+        (LightForm::One | LightForm::Matrix, OFF) => plain(LightEffect::Off),
+        (LightForm::Matrix, ONE_COLOUR) => Light {
+            colour: tint,
+            ..plain(LightEffect::Static)
+        },
+        (LightForm::Backlight, STEADY) => plain(LightEffect::Static),
+        (LightForm::Backlight, BREATHING) => plain(LightEffect::Breathing),
+        (LightForm::Backlight, number) => plain(LightEffect::Unknown(number)),
+        (LightForm::One | LightForm::Matrix, number) => Light {
+            effect: LightEffect::Unknown(number),
+            colour: tint,
+            speed: value(LightValue::Speed).map(|[speed, _]| speed),
+        },
+    };
+    Some(InputSetting::Light(zone(form), light))
+}
+
+type Offered = (Offer, Result<InputSetting, ReadError>);
+
+/// The brightness and the effect of the light, and what they can be.
+fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
+    if !says_something(light) {
+        return Vec::new();
+    }
+    let read_only = (form == LightForm::One).then(|| BEFORE_11.to_owned());
+    let does = effect(form, light);
+    let (mut effects, speeds) = match form {
+        LightForm::One => (Vec::new(), u8::MAX),
+        LightForm::Matrix => (vec![LightEffect::Off, LightEffect::Static], u8::MAX),
+        LightForm::Backlight => (vec![LightEffect::Static, LightEffect::Breathing], 0),
+    };
+    // Only the number of the others is known. The one it has now can keep it with another colour or speed.
+    if let (Some(InputSetting::Light(_, now)), None) = (&does, &read_only)
+        && !effects.contains(&now.effect)
+    {
+        effects.push(now.effect);
+    }
+    let bright = Offer {
+        field: InputField::Brightness(zone(form)),
+        limits: Limits::Range {
+            min: 0,
+            max: 100,
+            step: if read_only.is_some() { 1 } else { STEP },
+        },
+        read_only: read_only.clone(),
+        kept: true,
+    };
+    let does_what = Offer {
+        field: InputField::Light(zone(form)),
+        limits: Limits::Light {
+            effects,
+            speeds,
+            // A backlight has one colour of its own.
+            colours: form != LightForm::Backlight,
+        },
+        read_only,
+        kept: true,
+    };
+    vec![
+        (bright, brightness(form, light).ok_or(ReadError::NoReply)),
+        (does_what, does.ok_or(ReadError::NoReply)),
+    ]
+}
+
+impl Default for Read {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `raw` of 255, in percent. One that is on is never 0.
+fn percent(raw: u8) -> u8 {
+    let raw = u32::from(raw);
+    u8::try_from(raw.saturating_mul(100).div_ceil(255)).unwrap_or(100)
+}
+
+/// The byte for a brightness; [`percent`] gives the same percent back.
+pub(super) fn raw(percent: u8) -> u8 {
+    let percent = u32::from(percent.min(100));
+    u8::try_from(percent.saturating_mul(255) / 100).unwrap_or(u8::MAX)
+}
+
+/// The hue and the saturation of a colour. How dark it is, is lost: that is the brightness. `None` for black.
+pub(super) fn hue_and_saturation(Colour { r, g, b }: Colour) -> Option<[u8; 2]> {
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    let range = i32::from(most.saturating_sub(least));
+    let near = |part: i32, whole: i32| {
+        let half = whole / 2;
+        part.saturating_add(half).checked_div_euclid(whole)
+    };
+    let saturation = near(range.saturating_mul(255), i32::from(most))?;
+    if range == 0 {
+        return Some([0, 0]);
+    }
+    let [red, green, blue] = [r, g, b].map(i32::from);
+    // 256 for each sixth of the circle.
+    let (from, part) = if most == r {
+        (0, green.saturating_sub(blue))
+    } else if most == g {
+        (512, blue.saturating_sub(red))
+    } else {
+        (1024, red.saturating_sub(green))
+    };
+    let along = near(part.saturating_mul(256), range)?.saturating_add(from);
+    let hue = near(along, 6)?.rem_euclid(256);
+    Some([u8::try_from(hue).ok()?, u8::try_from(saturation).ok()?])
+}
+
+/// The colour of a hue and a saturation, both of 255, at full brightness.
+pub(super) fn colour(hue: u8, saturation: u8) -> Colour {
+    let six = u16::from(hue).saturating_mul(6);
+    let [sector, along] = six.to_be_bytes();
+    // 255 without `part` of 255 of the saturation.
+    let less = |part: u8| {
+        let taken = u16::from(saturation).saturating_mul(u16::from(part)) / 255;
+        u8::MAX.saturating_sub(u8::try_from(taken).unwrap_or(u8::MAX))
+    };
+    let (low, falling, rising) = (
+        less(u8::MAX),
+        less(along),
+        less(u8::MAX.saturating_sub(along)),
+    );
+    let (r, g, b) = match sector {
+        0 => (u8::MAX, rising, low),
+        1 => (falling, u8::MAX, low),
+        2 => (low, u8::MAX, rising),
+        3 => (low, falling, u8::MAX),
+        4 => (rising, low, u8::MAX),
+        _ => (u8::MAX, low, falling),
+    };
+    Colour { r, g, b }
+}
+
+/// The value in what came of a question. `read` gives `None` for one that says nothing.
+fn value(
+    outcome: &Outcome,
+    read: impl Fn(&[u8]) -> Option<InputSetting>,
+) -> Result<InputSetting, ReadError> {
+    match outcome {
+        Outcome::Values(values) => read(values).ok_or(ReadError::NotReported),
+        Outcome::Refused => Err(ReadError::NotReported),
+        Outcome::Silent => Err(ReadError::NoReply),
+    }
+}
+
+impl Dialog for Read {
+    fn next(&mut self) -> Option<Exchange> {
+        loop {
+            let question = self.question.as_mut()?;
+            let ask = question.ask;
+            if let Some(exchange) = question.next() {
+                return Some(exchange);
+            }
+            self.done(ask, Outcome::Silent);
+        }
+    }
+
+    fn answer(&mut self, report: &[u8]) {
+        let Some(question) = self.question.as_mut() else {
+            return;
+        };
+        let ask = question.ask;
+        if let Some(outcome) = question.answer(report) {
+            self.done(ask, outcome);
+        }
+    }
+
+    fn settings(&self) -> Settings {
+        let mut settings = Settings::default();
+        for (offer, value) in light(self.form, &self.light) {
+            settings.values.push((offer.field, value));
+            settings.offers.push(offer);
+        }
+        let mut all = Vec::new();
+        if let Some(outcome) = &self.layers {
+            // 0 layers cannot be: it is the question sent back.
+            let layers = value(outcome, |v| match v {
+                [0, ..] | [] => None,
+                [count, ..] => Some(InputSetting::Layers(*count)),
+            });
+            all.push((InputField::Layers, layers));
+        }
+        if let Some(outcome) = &self.layout {
+            let layout = value(outcome, |v| {
+                let raw = u32::from_be_bytes(*v.first_chunk()?);
+                Some(InputSetting::LayoutOptions(raw))
+            });
+            all.push((InputField::LayoutOptions, layout));
+        }
+        for (field, value) in all {
+            settings.offers.push(Offer {
+                field,
+                limits: Limits::Fixed,
+                read_only: Some(READ_ONLY.to_owned()),
+                kept: true,
+            });
+            settings.values.push((field, value));
+        }
+        settings
+    }
+}

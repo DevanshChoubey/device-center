@@ -72,6 +72,7 @@ use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
+use crate::check::journal::Ended;
 use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
@@ -705,6 +706,10 @@ impl Supervisor {
         self.answered();
         let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
+        let named = crate::check::is_named(&self.state.borrow());
+        let ready = end.initialised;
+        let journal = &self.shared.journal;
+        journal.session_ended(self.target.id, Ended { ready, named });
         if end.initialised && matches!(self.target.kind, SessionKind::Jbl { .. }) {
             self.discovery.link_lost();
         }
@@ -884,6 +889,9 @@ impl Supervisor {
     /// disconnected. Always `Err`: the supervisor ends then, or on shutdown.
     async fn no_channel(&mut self) -> Result<(), Exit> {
         info!("no control channel found; waiting for the device to connect again");
+        let why = "the device has no channel this app can use, or did not say that it is one of \
+                   those it may be; the app tries again when it next connects";
+        self.shared.journal.stopped(self.target.id, why);
         self.parked = true;
         let now = self.now();
         let kind = self.target.kind;
@@ -967,11 +975,16 @@ impl Supervisor {
     async fn back_off(&mut self) -> Result<(), Exit> {
         let delay = self.shared.config().backoff_ms(self.attempt);
         self.attempt = self.attempt.saturating_add(1);
+        let wait = Duration::from_millis(delay);
+        self.shared.journal.next_try(self.target.id, wait);
+        let mut checks = self.shared.check_now.subscribe();
         tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
             () = gone(&mut self.os_connected) => return Err(Exit::Gone),
-            () = tokio::time::sleep(Duration::from_millis(delay)) => {}
+            // The person asked for a check: the same attempt, made now.
+            () = asked_for(&mut checks, self.target.id) => {}
+            () = tokio::time::sleep(wait) => {}
         }
         if self.listed_connected().await? {
             Ok(())
@@ -982,6 +995,14 @@ impl Supervisor {
 
     /// The final snapshot once no session will run.
     fn finish(&mut self, exit: Exit) {
+        let why = match exit {
+            Exit::Shutdown => "the app is closing",
+            Exit::Gone => "the system says that the device is no longer connected",
+            Exit::Refused(_) => {
+                "the system refused the connection, and asking again would not help"
+            }
+        };
+        self.shared.journal.stopped(self.target.id, why);
         self.set_control(match exit {
             Exit::Refused(refusal) => Control::Refused(refusal),
             Exit::Gone | Exit::Shutdown => Control::Idle,
@@ -1078,6 +1099,17 @@ fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
         | TransportError::AdapterOff
         | TransportError::NotOnThisPlatform => None,
     }
+}
+
+/// Resolves once a check runs for `device`.
+async fn asked_for(checks: &mut watch::Receiver<Option<DeviceId>>, device: DeviceId) {
+    // Without the sender the manager is gone, and the caller learns of that by itself.
+    while checks.changed().await.is_ok() {
+        if *checks.borrow_and_update() == Some(device) {
+            return;
+        }
+    }
+    std::future::pending::<()>().await;
 }
 
 /// Resolves once the OS no longer reports the device connected (or the device was removed).

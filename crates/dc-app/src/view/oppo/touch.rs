@@ -15,8 +15,8 @@ use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Reading, WriteState};
 
 use super::{
-    CONFIRMED_NOTE, Ctx, EARLIER_NOTE, READING_NOTE, drawn_model, no_value_line, refused_write,
-    stale, unconfirmed,
+    BY_NAME_NOTE, CONFIRMED_NOTE, Ctx, EARLIER_NOTE, READING_NOTE, drawn_model, no_value_line,
+    refused_write, stale, unconfirmed,
 };
 use crate::view::device::{can_write, link_is_connected};
 use crate::view::galaxy::WriteLine;
@@ -246,6 +246,9 @@ fn note(ctx: &Ctx<'_>, sides: &[SideGroup; 2], any_stale: bool) -> Option<String
     if has(|b| matches!(b, Body::Reading)) {
         return Some(READING_NOTE.to_owned());
     }
+    if ctx.by_name {
+        return Some(BY_NAME_NOTE.to_owned());
+    }
     if any_stale {
         return Some(EARLIER_NOTE.to_owned());
     }
@@ -282,6 +285,12 @@ fn body(
         return Body::Dash(no_value_line(ctx.s, r));
     };
     let shown = *value.shown();
+    if ctx.by_name {
+        return Body::Value {
+            value: capital(&action_words(shown)),
+            line: None,
+        };
+    }
     if !changes_gesture(ctx.model, side, gesture) {
         // The footnote says why unless the earbuds' other gestures can be changed: then this one
         // is a hold that only steps through noise control (`Hold::NoiseCycle`).

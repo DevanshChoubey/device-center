@@ -1,0 +1,773 @@
+//! What the keys and buttons of a device do: reading it, changing one, putting one or all back.
+//!
+//! Before the first change of a profile its whole map is kept on disk (`backups.rs`), and nothing is sent before
+//! that. When there is only a copy under another name that is not what the keys do now, the person says first which
+//! one counts ([`InputDevices::choose_key_copy`]). The rules that keep a mouse usable are in `dc_protocol::input::keys`.
+
+use std::path::Path;
+use std::sync::{Arc, PoisonError};
+use std::time::Instant;
+
+use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
+use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
+use dc_transport::input::HidError;
+
+use super::backups::{Backups, Failure, Kept, older};
+use super::check::{ChangeNote, changes_something};
+use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
+use super::{
+    DepthChange, DepthLimits, InputDevices, InputSnapshot, KeyBinding, KeyChange, KeyDepth, KeyMap,
+    KeyOffer, KeyPosition, Known, Order, PressDepth, Shared, Worker, exchange,
+};
+use crate::session::reading::update;
+use crate::{ApiError, Ticket, WriteOutcome};
+
+const NO_KEYS: &str = "Device Center does not know the keys of this model, or not by this way of \
+                       connecting it";
+const NO_FOLDER: &str =
+    "there is no place to keep a copy of what the keys do, so nothing is changed";
+const NOT_KEPT: &str = "the copy of what the keys do could not be written, so nothing was changed";
+const UNREADABLE: &str = "the copy of what the keys did cannot be read, so nothing was changed. It is \
+                          left as it is, in the folder key-backups of Device Center's data";
+const NO_COPY: &str =
+    "nothing was changed from here in this profile, so there is nothing to put back";
+const REACHED_ANOTHER: &str = "the last change reached another key than the one that was asked for, so Device Center \
+                               changes no more keys of this device. Put that key right with another program";
+const OTHER_PROFILE: &str = "the device changed to another profile meanwhile; try again";
+
+const OLDER: &str = "there is an older copy of what the keys of such a device did, and it is not what they do \
+                     now. Choose first: use that copy, or make a new one of what they do now";
+const HAS_COPY: &str = "there is a copy of this profile already, and it is never replaced";
+const DEPTH_READ_ONLY: &str = "how far the keys of this device are pressed cannot be changed here";
+const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
+
+/// A copy of the same profile of such a device that was made under another id: this device at another USB port or by
+/// its other way, cable or receiver, or another device of the same model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OlderCopy {
+    /// Names the copy.
+    pub id: DeviceId,
+    /// When it was made; `None` when that is not known.
+    pub made: Option<Timestamp>,
+    /// The keys that do something else now, or are pressed to another depth.
+    pub differing: Vec<KeyPosition>,
+}
+
+/// Which copy is the one a device goes back to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCopyChoice {
+    /// This [`OlderCopy`]. It stays where it is, too.
+    Older(DeviceId),
+    /// A new one, of what the keys do now.
+    New,
+}
+
+/// The keys and buttons of a device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputKeys {
+    /// Its keys, in the order they are shown.
+    pub offers: Vec<KeyOffer>,
+    /// What each does, in the profile that was in use when it was read.
+    pub map: Reading<KeyMap>,
+    /// How far magnetic keys are pressed; empty when it has none.
+    pub depths: Vec<KeyDepth>,
+    /// The depths it takes; `None` when they are only read.
+    pub limits: Option<DepthLimits>,
+    /// Copies that may be of this device. Not empty: nothing can be changed or put back before
+    /// [`InputDevices::choose_key_copy`].
+    pub older: Vec<OlderCopy>,
+    /// Whether there is a copy of this profile to go back to: one is kept before the first change.
+    pub has_backup: bool,
+    /// The keys that do something else than in that copy, each with what it did then. Empty without a copy.
+    pub changed: Vec<KeyBinding>,
+    /// The keys that are pressed to another depth than in that copy, each with its depth then; `None` when that
+    /// cannot be told exactly.
+    pub changed_depths: Vec<(KeyPosition, Option<PressDepth>)>,
+    /// The last change, unless the device confirmed it.
+    pub change: Option<KeyWrite>,
+}
+
+impl InputDevices {
+    /// Keeps copies of key maps in the app's data folder `dir`, where the id key is too. Without it no key can be
+    /// changed.
+    pub fn keep_backups_in(&self, dir: &Path) {
+        let mut backups = self
+            .shared
+            .backups
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *backups = Some(Backups::in_data_dir(dir));
+    }
+
+    /// Reads what the keys and buttons of a device do. It is then in its snapshot.
+    ///
+    /// Answered as [`Self::read_settings`]. A mouse can take some seconds. A change of the device that is asked for
+    /// meanwhile goes first: this is then answered with [`ApiError::WritePending`], and is to be asked again.
+    #[must_use]
+    pub fn read_keys(&self, id: DeviceId) -> Ticket<()> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::ReadKeys { id, done });
+        ticket
+    }
+
+    /// Changes what one key or button does, in the profile in use; [`KeyChange::Original`] puts it back. Before the
+    /// first change of a profile, a copy of all its keys is kept on disk; when that fails, nothing is sent.
+    ///
+    /// Answered as [`Self::set`], and one at a time with it.
+    #[must_use]
+    pub fn set_key(
+        &self,
+        id: DeviceId,
+        position: KeyPosition,
+        change: KeyChange,
+    ) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::One(position, change))
+    }
+
+    /// Puts every key of the profile in use back as it was before the first change.
+    ///
+    /// Not confirmed when some key could not be put back; [`KeyWrite::NotConfirmed`] says which.
+    #[must_use]
+    pub fn restore_keys(&self, id: DeviceId) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::PutAllBack)
+    }
+
+    /// Changes how far one magnetic key is pressed when it counts as pressed; [`DepthChange::Original`] puts it back.
+    ///
+    /// As [`Self::set_key`], with the same copy.
+    #[must_use]
+    pub fn set_depth(
+        &self,
+        id: DeviceId,
+        position: KeyPosition,
+        change: DepthChange,
+    ) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::Depth(position, change))
+    }
+
+    /// Says which copy a device goes back to, when [`InputKeys::older`] has some. Nothing is sent that changes the
+    /// device, and no copy is replaced or deleted.
+    #[must_use]
+    pub fn choose_key_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Ticket<()> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::ChooseKeyCopy { id, choice, done });
+        ticket
+    }
+
+    fn change_keys(&self, id: DeviceId, requested: KeyRequest) -> Ticket<WriteOutcome> {
+        if !self.shared.changing().insert(id) {
+            return Ticket::ready(Err(ApiError::WritePending));
+        }
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::ChangeKeys {
+            id,
+            requested,
+            done,
+        });
+        ticket
+    }
+}
+
+impl Shared {
+    pub(super) fn backups(&self) -> Option<Backups> {
+        let backups = self.backups.lock();
+        backups.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// What was asked of the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRequest {
+    /// One key.
+    One(KeyPosition, KeyChange),
+    /// How far one key is pressed.
+    Depth(KeyPosition, DepthChange),
+    /// Every key as in the copy, and how far it is pressed.
+    PutAllBack,
+}
+
+/// A change of the keys that the device has not confirmed. [`InputKeys::map`] is still what it last said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyWrite {
+    /// It is on its way.
+    Pending {
+        /// What was asked.
+        requested: KeyRequest,
+        /// Since when.
+        since: Timestamp,
+    },
+    /// The device did not say that it did all of it.
+    NotConfirmed {
+        /// What was asked.
+        requested: KeyRequest,
+        /// The keys that do something else than was asked, as the device said afterwards. Empty when it did not
+        /// say.
+        differing: Vec<KeyPosition>,
+    },
+    /// Another key was changed than the one that was asked for. Nothing more was sent, and no key of this device is
+    /// changed any more until its keys do something else.
+    OtherChanged {
+        /// What was asked.
+        requested: KeyRequest,
+        /// The keys that were changed and should not have been.
+        changed: Vec<KeyPosition>,
+    },
+}
+
+/// The profile whose keys were read, and when.
+pub(super) struct KeysRead {
+    profile: u8,
+    at: Instant,
+}
+
+impl InputKeys {
+    /// The device cannot be asked as of `now`.
+    pub(super) fn are_old(&mut self, now: Timestamp) {
+        update(&mut self.map, |r| r.make_stale(now));
+    }
+}
+
+fn refused(reason: &'static str) -> ApiError {
+    ApiError::Refused { reason }
+}
+
+/// Nothing was sent that changes the device, for this reason.
+fn not_changed(why: NotChanged) -> ApiError {
+    match why {
+        NotChanged::Model => refused("the keys of this device cannot be changed here"),
+        NotChanged::NoSuchKey => ApiError::InvalidValue { what: "key" },
+        NotChanged::ReadOnly(why) => refused(why),
+        NotChanged::OtherDevice => refused("the copy of what the keys did is of another device"),
+        NotChanged::OtherProfile => refused(OTHER_PROFILE),
+        NotChanged::BadBackup => refused(UNREADABLE),
+        NotChanged::LeftClick => refused("no button would be left for the left click"),
+        NotChanged::NoWayBack => refused("what this key does could not be put back later"),
+        NotChanged::OtherPlaces => {
+            refused("the keys of this keyboard are not where they are expected")
+        }
+        NotChanged::Depth => ApiError::InvalidValue { what: "depth" },
+        NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
+        NotChanged::TooOften => refused(
+            "the memory of the device was written to a moment ago, or too often today; try again \
+             later",
+        ),
+    }
+}
+
+fn not_kept(failure: Failure) -> ApiError {
+    // Without the path, which has the name of the user.
+    tracing::warn!(?failure, "a copy of the keys was not read or written");
+    refused(match failure {
+        Failure::Unreadable => UNREADABLE,
+        Failure::Io(_) => NOT_KEPT,
+    })
+}
+
+impl InputSnapshot {
+    fn take_keys(
+        &mut self,
+        reading: &KeyReading,
+        backup: Option<&KeyBackup>,
+        older: Vec<OlderCopy>,
+        now: Timestamp,
+    ) {
+        let old = self.keys.take();
+        // The depths are not read again when only a key was changed.
+        let same_profile = |old: &&InputKeys| {
+            let profile = old.map.value().map(|m| m.profile);
+            profile == Some(reading.map.profile)
+        };
+        let (depths, changed_depths) = match old.as_ref().filter(same_profile) {
+            Some(old) if reading.depths.is_empty() => {
+                (old.depths.clone(), old.changed_depths.clone())
+            }
+            Some(_) | None => {
+                let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
+                (reading.depths.clone(), changed.unwrap_or_default())
+            }
+        };
+        let changed = backup.and_then(|b| keys::changed(b, reading).ok());
+        // A change that failed is told until the device says something new.
+        let change = old
+            .filter(|old| old.map.value() == Some(&reading.map) && old.depths == depths)
+            .and_then(|old| old.change);
+        self.keys = Some(InputKeys {
+            offers: reading.offers.clone(),
+            map: Reading::Value {
+                value: reading.map.clone(),
+                freshness: Freshness::Snapshot { read_at: now },
+            },
+            depths,
+            limits: reading.limits,
+            older,
+            has_backup: backup.is_some(),
+            changed: changed.unwrap_or_default(),
+            changed_depths,
+            change,
+        });
+    }
+}
+
+impl Worker {
+    pub(super) fn read_keys(&mut self, id: DeviceId) -> Result<(), ApiError> {
+        let backups = self.shared.backups();
+        let (desk, known) = self.at(id)?;
+        let slot = desk.awake(known, id)?;
+        // A change that is asked for meanwhile does not wait for the rest of the questions.
+        let read = desk.read_keys(known, slot, backups.as_ref(), Some(id));
+        read.map(|_| ())
+    }
+
+    pub(super) fn choose_key_copy(
+        &mut self,
+        id: DeviceId,
+        choice: KeyCopyChoice,
+    ) -> Result<(), ApiError> {
+        let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
+        let (desk, known) = self.at(id)?;
+        let slot = desk.awake(known, id)?;
+        desk.choose_key_copy(known, slot, id, choice, &backups)
+    }
+
+    pub(super) fn change_keys(
+        &mut self,
+        id: DeviceId,
+        requested: KeyRequest,
+    ) -> Result<WriteOutcome, ApiError> {
+        let mut note = ChangeNote::of_keys();
+        let outcome = self.change_keys_noted(id, requested, &mut note);
+        note.ended(&outcome);
+        self.changes.insert(id, note);
+        outcome
+    }
+
+    fn change_keys_noted(
+        &mut self,
+        id: DeviceId,
+        requested: KeyRequest,
+        note: &mut ChangeNote,
+    ) -> Result<WriteOutcome, ApiError> {
+        let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
+        let (desk, known) = self.at(id)?;
+        let keys = known.find(id).and_then(|(_, s)| s.keys.as_ref());
+        if let Some(KeyWrite::OtherChanged { .. }) = keys.and_then(|k| k.change.as_ref()) {
+            return Err(refused(REACHED_ANOTHER));
+        }
+        // What is known not to be possible is not worth waking it for.
+        if let Some(keys) = known.find(id).and_then(|(_, s)| s.keys.as_ref()) {
+            keys.possible(requested)?;
+        }
+        let slot = desk.awake(known, id)?;
+        desk.change_keys(known, (slot, id), requested, &backups, note)
+    }
+}
+
+impl InputKeys {
+    /// Whether `requested` can be asked for, by what is known.
+    fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
+        match requested {
+            KeyRequest::PutAllBack => Ok(()),
+            KeyRequest::One(position, _) => {
+                let offer = self.offers.iter().find(|o| o.position == position);
+                let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+                match &offer.read_only {
+                    Some(why) => Err(refused(super::settings::reason(why))),
+                    None => Ok(()),
+                }
+            }
+            KeyRequest::Depth(position, change) => {
+                if self.offers.iter().all(|o| o.position != position) {
+                    return Err(ApiError::InvalidValue { what: "key" });
+                }
+                let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
+                if self.depths.iter().all(|d| d.position != position) {
+                    return Err(refused(NO_DEPTH));
+                }
+                match change {
+                    DepthChange::To(depth) if !limits.contains(depth) => {
+                        Err(ApiError::InvalidValue { what: "depth" })
+                    }
+                    DepthChange::To(_) | DepthChange::Original => Ok(()),
+                }
+            }
+        }
+    }
+}
+
+/// How a conversation about keys went.
+struct Heard {
+    outcome: KeyOutcome,
+    /// How many reports that change something were given to the system.
+    changes: usize,
+    error: Option<HidError>,
+    stopped: bool,
+    /// It was a reading, and ended for a change that is asked for.
+    gave_way: bool,
+}
+
+impl Heard {
+    /// Why the device could not be asked, or asked again.
+    fn fault(&self) -> Fault {
+        match &self.error {
+            _ if self.stopped => Fault::Stopping,
+            Some(error) => Fault::Hid(error.clone()),
+            None => Fault::Silent,
+        }
+    }
+}
+
+impl Desk<'_> {
+    /// `gives_way` ends it between two questions once a change of that device is asked for: only for a reading.
+    fn talk_keys(
+        &self,
+        known: &Known,
+        mut dialog: Box<dyn KeyDialog>,
+        gives_way: Option<DeviceId>,
+    ) -> Heard {
+        let mut error = None;
+        let mut gave_way = false;
+        let mut changes = 0usize;
+        match self.bus.open(&known.interface) {
+            Err(e) => error = Some(e),
+            Ok(mut link) => {
+                while !self.pausing()
+                    && let Some(next) = dialog.next()
+                {
+                    if gives_way.is_some_and(|id| self.shared.changing().contains(&id)) {
+                        gave_way = true;
+                        break;
+                    }
+                    changes = changes.saturating_add(usize::from(changes_something(&next)));
+                    match exchange(&mut *link, &next, self.stop()) {
+                        Ok(Some(report)) => dialog.answer(&report),
+                        Ok(None) => {}
+                        Err(e) => {
+                            error = Some(e);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Heard {
+            outcome: dialog.outcome(),
+            changes,
+            error,
+            stopped: self.pausing(),
+            gave_way,
+        }
+    }
+
+    /// Reads the whole map of the profile in use and publishes it.
+    pub(super) fn read_keys(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        backups: Option<&Backups>,
+        gives_way: Option<DeviceId>,
+    ) -> Result<KeyReading, ApiError> {
+        // The conversation is with the device of the interface itself, not with others of its receiver.
+        let dialog = (slot == 0)
+            .then(|| keys::read(known.interface.model, known.interface.ids))
+            .flatten();
+        let dialog = dialog.ok_or(ApiError::NotSupported { reason: NO_KEYS })?;
+        let heard = self.talk_keys(known, dialog, gives_way);
+        if heard.gave_way {
+            // What was read before stands.
+            return Err(ApiError::WritePending);
+        }
+        let result = match &heard.outcome {
+            KeyOutcome::Read(reading)
+            | KeyOutcome::Confirmed(reading)
+            | KeyOutcome::Differs(reading, _)
+            | KeyOutcome::OtherChanged(reading, _) => {
+                self.keys_are(known, slot, reading, backups);
+                Ok(reading.clone())
+            }
+            KeyOutcome::Refused(why) => Err(not_changed(*why)),
+            // It answered, and is not the model it looked like.
+            KeyOutcome::NotRead(ReadError::ModelNotRecognised) if heard.error.is_none() => {
+                known.keys_are_old(slot, self.clock.now());
+                Err(ApiError::NotSupported { reason: NO_KEYS })
+            }
+            KeyOutcome::NotRead(_) | KeyOutcome::NotConfirmed(_) => {
+                Err(self.keys_unknown(known, slot, heard.fault()))
+            }
+        };
+        self.shared.publish(known);
+        result
+    }
+
+    /// The device said this about its keys just now.
+    fn keys_are(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        reading: &KeyReading,
+        backups: Option<&Backups>,
+    ) {
+        let profile = reading.map.profile;
+        if let Some(snapshot) = known.snapshots.get_mut(&slot) {
+            let id = snapshot.peripheral.id;
+            let kept = backups.map(|b| b.load(id, profile));
+            let backup = match &kept {
+                Some(Ok(Some(kept))) => Some(kept.backup.clone()),
+                Some(Ok(None) | Err(_)) | None => None,
+            };
+            let older = match (kept, backups) {
+                (Some(Ok(None)), Some(backups)) => older(reading, backups, id),
+                (_, Some(_) | None) => Vec::new(),
+            };
+            snapshot.take_keys(reading, backup.as_ref(), older, self.clock.now());
+        }
+        let at = Instant::now();
+        known.keys_read.insert(slot, KeysRead { profile, at });
+    }
+
+    /// The device could not be asked for its keys: what it said before is not current any more.
+    fn keys_unknown(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
+        known.keys_are_old(slot, self.clock.now());
+        match fault {
+            Fault::Silent => {
+                // It may be only this conversation that failed; the battery is asked next.
+                known.next = None;
+                refused(NO_ANSWER)
+            }
+            Fault::Away | Fault::Hid(_) | Fault::Stopping => self.give_up(known, slot, fault),
+        }
+    }
+
+    /// The copy for the profile in use. For a change (`make`), the first one is made when there is none.
+    fn backup(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        id: DeviceId,
+        backups: &Backups,
+        make: bool,
+    ) -> Result<Kept, ApiError> {
+        let fresh = |r: &&KeysRead| r.at.elapsed() < FRESH;
+        if let Some(read) = known.keys_read.get(&slot).filter(fresh) {
+            if let Some(kept) = backups.load(id, read.profile).map_err(not_kept)? {
+                return Ok(kept);
+            }
+            if !make {
+                return Err(known.no_copy(slot));
+            }
+        }
+        let reading = self.read_keys(known, slot, Some(backups), None)?;
+        let profile = reading.map.profile;
+        if let Some(backup) = backups.load(id, profile).map_err(not_kept)? {
+            return Ok(backup);
+        }
+        let choose = known.keys(slot).is_some_and(|k| !k.older.is_empty());
+        if choose || !make {
+            return Err(known.no_copy(slot));
+        }
+        self.first_copy(known, slot, id, backups, &reading)
+    }
+
+    /// Keeps what the keys do now as the copy to go back to.
+    fn first_copy(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        id: DeviceId,
+        backups: &Backups,
+        reading: &KeyReading,
+    ) -> Result<Kept, ApiError> {
+        let new = Kept {
+            backup: keys::back_up(reading).ok_or(not_changed(NotChanged::Model))?,
+            made: Some(self.clock.now()),
+        };
+        let first = backups.keep_first(id, new).map_err(not_kept)?;
+        known.has_copy(slot);
+        Ok(first)
+    }
+
+    fn choose_key_copy(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        id: DeviceId,
+        choice: KeyCopyChoice,
+        backups: &Backups,
+    ) -> Result<(), ApiError> {
+        let reading = self.read_keys(known, slot, Some(backups), None)?;
+        let profile = reading.map.profile;
+        if backups.load(id, profile).map_err(not_kept)?.is_some() {
+            return Err(refused(HAS_COPY));
+        }
+        match choice {
+            KeyCopyChoice::New => {
+                self.first_copy(known, slot, id, backups, &reading)?;
+            }
+            KeyCopyChoice::Older(other) => {
+                let kept = backups.load(other, profile).map_err(not_kept)?;
+                let kept = kept.ok_or(ApiError::InvalidValue { what: "copy" })?;
+                keys::plan(&kept.backup, &reading).map_err(not_changed)?;
+                backups.keep_first(id, kept).map_err(not_kept)?;
+                known.has_copy(slot);
+            }
+        }
+        self.shared.publish(known);
+        Ok(())
+    }
+
+    fn change_keys(
+        &self,
+        known: &mut Known,
+        (slot, id): (u8, DeviceId),
+        requested: KeyRequest,
+        backups: &Backups,
+        note: &mut ChangeNote,
+    ) -> Result<WriteOutcome, ApiError> {
+        let make = match requested {
+            KeyRequest::One(_, KeyChange::Original)
+            | KeyRequest::Depth(_, DepthChange::Original)
+            | KeyRequest::PutAllBack => false,
+            KeyRequest::One(..) | KeyRequest::Depth(..) => true,
+        };
+        if known.keys(slot).is_none() {
+            self.read_keys(known, slot, Some(backups), None)?;
+        }
+        if let Some(keys) = known.keys(slot) {
+            keys.possible(requested)?;
+        }
+        let mut kept = self.backup(known, slot, id, backups, make)?;
+        let (model, now) = (known.interface.model, self.clock.now());
+        let dialog = match requested {
+            KeyRequest::One(position, change) => {
+                keys::change(model, &mut kept.backup, position, change, now)
+            }
+            KeyRequest::Depth(position, change) => {
+                keys::change_depth(model, &mut kept.backup, position, change, now)
+            }
+            KeyRequest::PutAllBack => keys::restore(model, &mut kept.backup, now),
+        };
+        let dialog = dialog.map_err(not_changed)?;
+        // It has the time of this change now, which must outlive this program.
+        backups.update(id, &kept).map_err(not_kept)?;
+        if let Some(keys) = known.keys(slot) {
+            keys.change = Some(KeyWrite::Pending {
+                requested,
+                since: now,
+            });
+        }
+        self.shared.publish(known);
+        let heard = self.talk_keys(known, dialog, None);
+        note.sent = Some(heard.changes);
+        let result = self.changed(known, slot, requested, &heard, backups);
+        self.shared.publish(known);
+        result
+    }
+
+    /// Takes in how a change ended.
+    fn changed(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        requested: KeyRequest,
+        heard: &Heard,
+        backups: &Backups,
+    ) -> Result<WriteOutcome, ApiError> {
+        let ended = |known: &mut Known, change| {
+            if let Some(keys) = known.keys(slot) {
+                keys.change = change;
+            }
+        };
+        let not_confirmed = |differing| {
+            Some(KeyWrite::NotConfirmed {
+                requested,
+                differing,
+            })
+        };
+        // Nothing can be confirmed that never went out.
+        let unsent = heard.changes == 0;
+        match &heard.outcome {
+            // `Read`: it did already what was asked, and nothing had to be written.
+            KeyOutcome::Read(reading) | KeyOutcome::Confirmed(reading) => {
+                self.keys_are(known, slot, reading, Some(backups));
+                ended(known, None);
+                Ok(WriteOutcome::Confirmed)
+            }
+            KeyOutcome::Differs(reading, places) => {
+                self.keys_are(known, slot, reading, Some(backups));
+                if unsent {
+                    ended(known, None);
+                    return Err(refused(NOT_SENT));
+                }
+                ended(known, not_confirmed(places.clone()));
+                Ok(WriteOutcome::NotConfirmed)
+            }
+            KeyOutcome::OtherChanged(reading, places) => {
+                tracing::warn!(keys = places.len(), "a change reached other keys");
+                self.keys_are(known, slot, reading, Some(backups));
+                let changed = places.clone();
+                ended(known, Some(KeyWrite::OtherChanged { requested, changed }));
+                Ok(WriteOutcome::NotConfirmed)
+            }
+            KeyOutcome::Refused(why) => {
+                ended(known, None);
+                if *why == NotChanged::OtherProfile {
+                    // What is shown is of a profile that is not in use any more.
+                    known.keys_are_old(slot, self.clock.now());
+                }
+                Err(not_changed(*why))
+            }
+            KeyOutcome::NotRead(_) => {
+                ended(known, None);
+                let error = self.keys_unknown(known, slot, heard.fault());
+                Err(if error == refused(NO_ANSWER) {
+                    refused(NOT_SENT)
+                } else {
+                    error
+                })
+            }
+            KeyOutcome::NotConfirmed(_) => {
+                let change = if unsent {
+                    None
+                } else {
+                    not_confirmed(Vec::new())
+                };
+                ended(known, change);
+                let error = self.keys_unknown(known, slot, heard.fault());
+                if error == ApiError::Shutdown {
+                    return Err(error);
+                }
+                if unsent {
+                    return Err(refused(NOT_SENT));
+                }
+                Ok(WriteOutcome::NotConfirmed)
+            }
+        }
+    }
+}
+
+impl Known {
+    /// Why there is nothing to go back to.
+    fn no_copy(&mut self, slot: u8) -> ApiError {
+        let choose = self.keys(slot).is_some_and(|k| !k.older.is_empty());
+        refused(if choose { OLDER } else { NO_COPY })
+    }
+
+    /// There is a copy of its own now.
+    fn has_copy(&mut self, slot: u8) {
+        if let Some(keys) = self.keys(slot) {
+            keys.has_backup = true;
+            keys.older.clear();
+        }
+    }
+
+    fn keys(&mut self, slot: u8) -> Option<&mut InputKeys> {
+        self.snapshots.get_mut(&slot)?.keys.as_mut()
+    }
+
+    /// What the device in `slot` said of its keys is not current any more.
+    pub(super) fn keys_are_old(&mut self, slot: u8, now: Timestamp) {
+        self.keys_read.remove(&slot);
+        if let Some(keys) = self.keys(slot) {
+            keys.are_old(now);
+        }
+    }
+}

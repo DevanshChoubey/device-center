@@ -53,6 +53,11 @@ impl SystemStatus {
                 "The system's battery service (UPower) did not answer, so the batteries of other \
                  wireless devices are not current.",
             ),
+            Self::NotOnThisSystem if cfg!(windows) => Some(
+                "The system's own list of batteries is not read on this system yet, only on Linux. \
+                 Of the other wireless devices, only some mice, keyboards and gaming headsets on USB \
+                 are listed.",
+            ),
             Self::NotOnThisSystem => Some(
                 "The batteries of other wireless devices are not available on this system yet, \
                  only on Linux.",
