@@ -134,7 +134,17 @@ jobs:
       # No replay or test seams: the shipped binaries carry only the system Bluetooth backend
       # (BlueZ on Linux, WinRT on Windows, IOBluetooth on macOS), and the update check
       # (docs/updates.md). Warnings are gated by ci.yml's lint job.
-      - run: cargo build --release --locked --no-default-features --features dc-app/update,dc-cli/update --target "$TARGET" -p dc-app -p dc-cli
+      # `--features update`, not `dc-app/update`: dc-app is also its own dev-dependency, and cargo
+      # then turns the feature on for that one and not for the app.
+      - run: cargo build --release --locked --no-default-features --features update --target "$TARGET" -p dc-app -p dc-cli
+      - name: Check that the app can update itself
+        run: |
+          exe=""
+          [ "$RUNNER_OS" = Windows ] && exe=.exe
+          if ! grep -aqF SHA256SUMS.minisig "$BIN_DIR/device-center$exe"; then
+            echo "::error::device-center was built without the update check (feature \`update\`)"
+            exit 1
+          fi
       - name: Smoke test (needs no device)
         if: matrix.native
         run: |
