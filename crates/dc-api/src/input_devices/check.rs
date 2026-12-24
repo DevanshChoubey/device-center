@@ -181,12 +181,13 @@ impl Worker {
             let model = k.interface.model;
             let (vendor, product) = k.interface.ids;
             let plug = match model.plug {
-                Plug::Cable => "by its cable",
-                Plug::Receiver => "by its receiver",
+                Plug::Cable => "by its cable, USB",
+                Plug::Receiver => "by its receiver, USB",
+                Plug::Bluetooth => "by Bluetooth,",
             };
             Some(Reached {
                 model: format!(
-                    "{} {}, {plug}, USB {vendor:04x}:{product:04x}, interface {}",
+                    "{} {}, {plug} {vendor:04x}:{product:04x}, interface {}",
                     model.maker, model.name, model.interface
                 ),
                 snapshot: snapshot.clone(),
@@ -236,7 +237,11 @@ fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, person
             Err(format!("{}: unplugged", reached.model)),
         );
         page.not_reached(&[OPENED, ANSWERS, SETTINGS]);
-        page.fail("The device, or its receiver, is not plugged in.");
+        page.fail(if snapshot.by_bluetooth {
+            "The device is not connected by Bluetooth."
+        } else {
+            "The device, or its receiver, is not plugged in."
+        });
         return;
     }
     page.step(plugged.0, plugged.1, Ok(reached.model.clone()));

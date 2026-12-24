@@ -269,6 +269,9 @@ impl Talk {
     /// Whether two separate sources say how `field` is changed, but nobody was seen to do it on this device
     /// (`docs/input-id-audit.md`, "Logitech").
     fn not_tried(&self, field: InputField) -> bool {
+        if self.model.plug == Plug::Bluetooth {
+            return true;
+        }
         let lacks = |feature| matches!(self.line.has(feature), Ok(false));
         let unseen = |part| matches!(self.line.decides(), Ok(Decides::Profile(held)) if !was_seen(&held.name, part));
         match field {
@@ -584,7 +587,7 @@ impl Talk {
         }
         let by = match self.model.plug {
             Plug::Cable => 0,
-            Plug::Receiver => 1,
+            Plug::Receiver | Plug::Bluetooth => 1,
         };
         let value = self.line.call_in(round, EXTENDED_RATE, 2, vec![by, 0, 0])?;
         let value = value.and_then(|p| {

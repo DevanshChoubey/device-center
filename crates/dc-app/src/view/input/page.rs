@@ -266,6 +266,9 @@ fn is_old(r: &Reading<WriteState<InputSetting>>) -> bool {
 pub(super) fn off_note(s: &InputSnapshot) -> String {
     let it = word(s);
     match &s.state {
+        InputState::Unplugged if s.by_bluetooth => {
+            format!("Changes are off until the {it} is connected.")
+        }
         InputState::Unplugged if !s.by_cable => {
             "Changes are off until the receiver is plugged in.".to_owned()
         }

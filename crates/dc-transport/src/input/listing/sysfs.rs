@@ -171,7 +171,8 @@ struct Function {
     can: Can,
 }
 
-fn ids_on(uevent: &str, bus: &str) -> Option<(u16, u16)> {
+/// The ids of a HID device on `bus`, by the kernel's number of that.
+pub(in crate::input) fn ids_on(uevent: &str, bus: &str) -> Option<(u16, u16)> {
     let id = uevent.lines().find_map(|l| l.strip_prefix("HID_ID="))?;
     let (found, ids) = id.trim().split_once(':')?;
     let (vendor, product) = ids.split_once(':')?;
@@ -296,6 +297,12 @@ pub(in crate::input) fn unique(uevent: &str) -> Option<String> {
     (!number.is_empty()).then(|| number.to_owned())
 }
 
+/// [`Listed::identity`] of a device on Bluetooth.
+pub(in crate::input) fn own_identity((vendor, product): (u16, u16), uevent: &str) -> Vec<u8> {
+    let number = unique(uevent).unwrap_or_default();
+    format!("bluetooth {vendor:04x}:{product:04x} place  serial {number}").into_bytes()
+}
+
 /// The parts of one device, by their interface.
 struct Group {
     way: Way,
@@ -341,16 +348,16 @@ impl Group {
         let slot = above.and_then(|_| slot_of(&first.hid, &first.uevent));
         let identity = match self.way {
             Way::Usb => identity(vendor, product, device)?,
-            Way::Receiver | Way::Bluetooth => {
+            Way::Bluetooth => own_identity(first.ids, &first.uevent),
+            Way::Receiver => {
                 // Behind a receiver the end of the path is the device's place there.
                 let path = first
                     .uevent
                     .lines()
                     .find_map(|l| l.strip_prefix("HID_PHYS="));
                 let place = path.and_then(|p| p.rsplit_once(':')).map_or("", |(_, p)| p);
-                let place = if receiver.is_some() { place } else { "" };
                 let number = number.as_deref().unwrap_or_default();
-                let mut own = receiver.clone().unwrap_or_else(|| b"bluetooth".to_vec());
+                let mut own = receiver.clone()?;
                 own.extend_from_slice(
                     format!(" {vendor:04x}:{product:04x} place {place} serial {number}").as_bytes(),
                 );

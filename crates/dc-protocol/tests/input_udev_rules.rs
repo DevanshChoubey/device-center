@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{logitech, models};
+use dc_protocol::input::{Model, Plug, logitech};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -39,6 +39,11 @@ const NODE: &str = r#"SUBSYSTEM=="hidraw", KERNEL=="hidraw*""#;
 const NOTE: &str = "DEVICE_CENTER_USB_INTERFACE";
 const SPLIT: &str = "DEVICE_CENTER_KERNEL_RECEIVER";
 const LOGITECH: u16 = 0x046D;
+
+/// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
+fn models() -> impl Iterator<Item = &'static Model> {
+    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth)
+}
 
 /// The whole rule file.
 fn rules() -> String {
@@ -137,4 +142,19 @@ fn a_unifying_receiver_is_given_access_only_while_the_kernel_does_not_run_it() {
     assert!(
         rules.contains(r#"DRIVERS=="logitech-djreceiver", ENV{DEVICE_CENTER_KERNEL_RECEIVER}="1""#)
     );
+}
+
+// On Linux a device on Bluetooth has one node for everything it sends, also for what is typed.
+#[test]
+fn no_rule_is_for_a_device_on_bluetooth() {
+    let rules = rules();
+    let on_bluetooth = dc_protocol::input::models().filter(|m| m.plug == Plug::Bluetooth);
+    let mut some = false;
+    for model in on_bluetooth {
+        some = true;
+        let id = format!(r#"ATTRS{{idProduct}}=="{:04x}""#, model.product);
+        assert!(!rules.contains(&id), "{}", model.name);
+    }
+    assert!(some);
+    assert!(!rules.contains("0005:"));
 }

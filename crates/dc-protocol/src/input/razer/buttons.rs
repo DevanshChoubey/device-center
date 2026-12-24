@@ -110,7 +110,8 @@ impl Mouse {
     /// The transaction id of its questions when it is plugged in as `model`.
     fn transaction(&self, model: &Model) -> u8 {
         match (self.kind, model.plug) {
-            (Kind::Keyboard(_), Plug::Receiver) => RECEIVER,
+            // None of them is listed on Bluetooth.
+            (Kind::Keyboard(_), Plug::Receiver | Plug::Bluetooth) => RECEIVER,
             (Kind::Keyboard(_), Plug::Cable) => OURS,
             // The one that its battery is asked with, unless buttons were changed with another.
             (Kind::Mouse, _) => self.id.unwrap_or(model.variant),

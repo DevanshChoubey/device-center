@@ -319,9 +319,8 @@ impl InputHub {
             return Some(id);
         }
         let wanted = self.list.iter().find(|s| s.peripheral.id == id)?;
-        let same = |s: &&Shown| {
-            s.peripheral.name == wanted.peripheral.name && s.by_cable != wanted.by_cable
-        };
+        let same =
+            |s: &&Shown| s.peripheral.name == wanted.peripheral.name && !s.connected_like(wanted);
         self.each.iter().find(same).map(|s| s.peripheral.id)
     }
 

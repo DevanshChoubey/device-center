@@ -819,6 +819,63 @@ assumed. No source used here saw these USB ids on a real device.
 046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
 Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
 
+### On Bluetooth
+
+Added 2026-12-24. The same HID++ 2.0, with the device index 0xFF and long reports (0x11) only. Low Energy only. More sources, all read 2026-12-24:
+
+- **FW** fwupd/fwupd f35a5096: `plugins/logitech-hidpp/README.md` L142-L144, `logitech-hidpp.quirk`, `fu-logitech-hidpp-common.c` L92-L96: devices on Bluetooth
+  "require all the reports to be long".
+- **CS** MikalaiBarysevich/CleverSwitch: `docs/architecture/macos-ble.md`, `src/cleverswitch/gateway/gatt_channel.py`. Used with real keyboards and mice.
+- **MS** mironiasty/mac-mx-switch: `README.md`, "How it works" (MX Keys, MX Master 4).
+- **MXC** spenceriam/MXControl: `docs/BLE_STATUS.md`, an MX Master 2S on Linux through BlueZ.
+- **ME** sorrynofocus/MxErgoProbe: `docs/start-chat-with-chat-gippity.md`, the HID collections of a real MX Ergo on Windows.
+- **RM** report maps of real devices: hifihedgehog/HIDMaestro `profiles/logitech/mx-master-3s.json`, `mx-anywhere-3s.json` (from libinput recordings);
+  darthcloud/bt_traces `hid_descriptors/MXS2_mouse.txt`, `K600_KBM.txt`.
+
+The files of CS, MS, MXC, ME and RM were read at the head of their main branch; the commit was not noted.
+
+**What is typed is never read.** This decides the way on each system:
+
+| System | Way | Why what is typed cannot arrive |
+|---|---|---|
+| Linux | the maker's GATT characteristic, through BlueZ | It is another service than the HID service with the keys. One characteristic is asked for by its UUID, and its notifications come through a socket of their own (`AcquireNotify`). No signal of the bus is subscribed to |
+| Windows | the HID collection FF43:0202 | Windows makes a device of every top-level collection. The one of the keys is another device, and is not opened |
+| macOS | none yet | IOKit has one device for all collections, as Linux has: OL `crates/openlogi-hid/src/transport.rs` L73-L83 |
+
+On Linux `hidraw` is **not** used: a device on Bluetooth has one node for all its reports, for a keyboard also what is typed (P `crates/perihub-core/src/hidpp/direct.rs`
+L38-L55; RM: keyboard, mouse and FF43:0202 in one report map), and `hidraw` hands every report to everyone who has it open (K `hidraw.c`,
+`hidraw_report_event`). So there is **no udev rule** for these devices, and a test sees to it that none is made.
+
+| Part | Value | Sources |
+|---|---|---|
+| Service, characteristic | `00010000-0000-1000-8000-011f2000046d`, `00010001-…` | CS, MS, MXC |
+| Bytes | 18: feature index, function and software id, 16 parameters. Not 0x11 and 0xFF | CS, MS. MXC sent another layout; read as this one, its answers fit: index 2, function 0 gives the ids B019 and 4069 of that mouse |
+| An answer comes the way its question went | | CS |
+| Written with response | without it, writes were lost | CS |
+| On HID: collection FF43:0202, report 0x11 of 19 bytes | | OL `transport.rs` L239-L279, ME, RM |
+
+The Linux way was seen to work by MXC only, and the steps were tried here only against a BlueZ of our own (`bluetooth.rs`, tests).
+A device is never connected, disconnected or paired by us. One that is not connected is not asked.
+
+**Which devices.** The id on Bluetooth has a kind and a name in one of these, most in two: S `docs/devices/` ("btleid"), K `hid-logitech-hidpp.c` L4984-L5030, R
+`data/devices/`, FW. An id on "btid" (classic Bluetooth) is not taken.
+
+- Mice: B012, B017, B01E MX Master; B013, B018, B01F MX Anywhere 2; B015 M720; B019 MX Master 2S; B01A MX Anywhere 2S; B01B M585/M590; B01D MX Ergo; B020 MX
+  Vertical; B021 M350; B023 MX Master 3; B025 MX Anywhere 3; B027 M575; B028 MX Master 3 for Business; B02A, B02B, B02C, B032 Signature M650, M550, M750, M650 for
+  Business; B02D MX Anywhere 3 for Business; B031, B033 Lift; B034, B035 MX Master 3S; B037, B038 MX Anywhere 3S; B042 MX Master 4.
+- Keyboards: B33B K780; B34D K850; B350 Craft; B353 K600 TV; B35B, B363 MX Keys; B365 POP Keys; B366, B367 MX Mechanical; B369 MX Keys Mini; B36F, B370 K650; B377
+  K380s; B378 MX Keys S; B383 Wave Keys; B391 K980.
+
+**One device, one entry.** On Linux the kernel has the address of the device (`HID_UNIQ`), and so has the system's entry of its battery: that joins them, not the name. The same
+device at its receiver is another entry, off while it is connected by Bluetooth: of two with one name, the one that is on is listed. Nothing else ties them together, because
+the number that would is with feature 0003, which is never asked. With two devices of one model, the one that is off is then not listed for each that is on.
+
+**Not read:** the firmware version. It is feature 0003, on `NEVER_SENT` because it carries serial numbers.
+
+**Known to do harm:** a K380 (046D:B362, classic Bluetooth) ends its link when it is sent a HID++ ping
+([patatabollente/k380-mac-linux-fix](https://github.com/patatabollente/k380-mac-linux-fix), README, "Solaar Conflict"). It and B342 are not on the list. Left out too: gaming
+devices on Bluetooth (B024, B354, B35F, B389 and others), and B34E, which FW calls MX Mechanical and S does not.
+
 ### Linux: the kernel's part
 
 The kernel's `hid-logitech-hidpp` already gives the batteries of most of these, and the app lists the system's
@@ -857,7 +914,7 @@ decide. If another device is in the slot than before, the old name is dropped an
 same USB device count, for every maker.
 
 Still listed twice, because nothing ties them together: a device whose receiver the kernel does not split, by another name than
-the system's (Bolt over Bluetooth at the same time, receivers of other makers); a mouse on a cable that we do not list (G502 X) while its receiver is in.
+the system's (receivers of other makers); a mouse on a cable that we do not list (G502 X) while its receiver is in.
 
 **Kind.** At a Lightspeed receiver the kernel gives every device a keyboard with lights, for the macros of a mouse, but a pointer only to mice and to
 the keyboards B309 and B30C (K `logi_hidpp_recv_queue_notif`, `logi_hidpp_dev_conn_notif_equad`, `kbd_builtin_touchpad_ids`). So there one with
@@ -966,7 +1023,7 @@ P says that a PRO X 2 loses what its buttons do. A setting can be changed there 
 | Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
 | 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface. They work through the receiver |
 | Cabled devices not in K's list | One source for the id, or no battery |
-| Bluetooth devices | Another path; the system lists their batteries |
+| Classic Bluetooth (K380, K480 and older) | No channel of its own beside what is typed; a K380 is harmed ([On Bluetooth](#on-bluetooth)) |
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
 | Cabled G devices on interface 1 (C07D, C08B, C099, C332 and others) | What is typed can arrive there too |

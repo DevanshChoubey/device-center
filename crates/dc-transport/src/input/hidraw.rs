@@ -1,4 +1,4 @@
-//! Linux: mice and keyboards through `hidraw` and `sysfs`.
+//! Linux: mice and keyboards on USB through `hidraw` and `sysfs`; those on Bluetooth are in the `bluetooth` module.
 //!
 //! As for the headsets (`crate::hid`), everything is read from `sysfs`, which needs no permission, before a node
 //! is opened, and a node that is not the listed interface of a listed device is never opened. The node is opened
@@ -15,6 +15,7 @@ use dc_protocol::headsets::descriptor;
 use dc_protocol::input::{Channel, Family, Frame, Plug, ReportKind, find, logitech, recognise};
 use rustix::fs::OFlags;
 
+use super::bluetooth::BluetoothInput;
 use super::listed::{answer_with_number, has_the_report};
 use super::listing::{batteries, hid_name, slot_of, uevent, unique};
 use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
@@ -53,6 +54,8 @@ impl HidrawInput {
         let descriptor = descriptor::parse(&fs::read(hid.join("report_descriptor")).ok()?)?;
         // A listed device is only what the list says, whatever its descriptor looks like.
         let (model, name) = match find(vendor, product) {
+            // Its id on Bluetooth is not one it has on USB.
+            Some(model) if model.plug == Plug::Bluetooth => return None,
             Some(model) if number == model.interface => (model, None),
             Some(_) => return None,
             None => (recognise(&descriptor)?, hid_name(&uevent)),
@@ -147,11 +150,16 @@ impl InputBus for HidrawInput {
             .iter()
             .filter_map(|node| self.inspect(node))
             .collect();
+        found.extend(BluetoothInput::at(&self.sys).interfaces());
         found.sort_by(|a, b| a.identity.cmp(&b.identity));
         Ok(found)
     }
 
     fn system_has_battery(&self, interface: &Interface) -> bool {
+        // Ours says whether it charges, and goes with the settings; the system's entry is known by its address.
+        if interface.model.plug == Plug::Bluetooth {
+            return false;
+        }
         let class = self.sys.join("class/hidraw").join(&interface.node);
         let Ok(hid) = fs::canonicalize(class.join("device")) else {
             return false;
@@ -162,10 +170,16 @@ impl InputBus for HidrawInput {
     }
 
     fn system_devices(&self, interface: &Interface) -> Option<Vec<SystemDevice>> {
+        if interface.model.plug == Plug::Bluetooth {
+            let device = BluetoothInput::at(&self.sys).system_device(interface)?;
+            return Some(vec![device]);
+        }
         let class = self.sys.join("class/hidraw").join(&interface.node);
         let hid = fs::canonicalize(class.join("device")).ok()?;
         let usb = hid.parent()?.parent()?;
         match interface.model.plug {
+            // Answered above.
+            Plug::Bluetooth => None,
             Plug::Cable => {
                 let all = hid_devices(usb);
                 let entries: Vec<_> = all.iter().flat_map(|hid| batteries(hid, None)).collect();
@@ -185,6 +199,9 @@ impl InputBus for HidrawInput {
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        if interface.model.plug == Plug::Bluetooth {
+            return BluetoothInput::at(&self.sys).open(interface);
+        }
         let same = |bus: &Self| match bus.inspect(&interface.node) {
             Some(now) if now == *interface => Ok(()),
             Some(_) => Err(HidError::NotTheListedInterface),

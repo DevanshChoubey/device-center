@@ -1,4 +1,4 @@
-//! USB HID devices on Windows, the part that is plain data: what a path says, what an error code means, and how
+//! HID devices on USB and on Bluetooth Low Energy on Windows, the part that is plain data: what a path says, what an error code means, and how
 //! long a report must be. The calls are in `sys::hid`.
 //!
 //! Windows shows every top-level collection of a HID device as a device of its own, with its own path. Mice and
@@ -93,16 +93,21 @@ pub fn settle(failure: HidFailure, still_listed: bool) -> HidFailure {
     }
 }
 
-/// The ids of a USB device's HID interface.
+/// The ids of a HID interface, on USB or on Bluetooth Low Energy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HidIds {
     /// USB vendor id.
     pub vendor: u16,
     /// USB product id.
     pub product: u16,
-    /// The number of the USB interface.
+    /// The number of the USB interface; 0 on Bluetooth, which has none.
     pub interface: u8,
+    /// Whether it is on Bluetooth Low Energy: then the ids are those the device has there.
+    pub bluetooth: bool,
 }
+
+/// The HID service of Bluetooth Low Energy, as Windows puts it into names.
+const HID_SERVICE: &str = "{00001812-0000-1000-8000-00805f9b34fb}";
 
 impl HidIds {
     /// Reads them from a collection's path, `\\?\hid#vid_1532&pid_00ab&mi_00&col01#…#{…}`, in any letter case.
@@ -131,7 +136,35 @@ impl HidIds {
             vendor,
             product,
             interface: interface.unwrap_or(0),
+            bluetooth: false,
         })
+    }
+
+    /// The same for a device on Bluetooth Low Energy, `\\?\hid#{00001812-…}_dev_vid&02046d_pid&b01d_rev&0016_…&col02#…`.
+    /// The two digits before the vendor say who gave the number: 02, the USB makers' body. No other is taken.
+    ///
+    /// derived-doc (read 2026-12-24): sorrynofocus/MxErgoProbe `docs/start-chat-with-chat-gippity.md`, the paths of a
+    /// real MX Ergo; `MertBak/battray` `src/providers/logitech.rs`, those of a Signature M650.
+    #[must_use]
+    pub fn of_bluetooth_path(path: &str) -> Option<Self> {
+        let path = path.to_ascii_lowercase();
+        let device = path.strip_prefix(r"\\?\hid#")?.split('#').next()?;
+        let named = device.strip_prefix(HID_SERVICE)?;
+        let ids = named.strip_prefix("_dev_vid&02")?;
+        let (vendor, rest) = ids.split_once("_pid&")?;
+        let product = rest.split(['_', '&']).next()?;
+        Some(Self {
+            vendor: hex4(vendor)?,
+            product: hex4(product)?,
+            interface: 0,
+            bluetooth: true,
+        })
+    }
+
+    /// Those of either kind of path.
+    #[must_use]
+    pub fn of_any_path(path: &str) -> Option<Self> {
+        Self::of_path(path).or_else(|| Self::of_bluetooth_path(path))
     }
 }
 
@@ -147,7 +180,29 @@ fn hex4(text: &str) -> Option<u16> {
 /// builds it from the serial number or, without one, from where the device is plugged in (derived-doc:
 /// windows-driver-docs c779498a, `install/instance-ids.md`, read 2026-12-23).
 #[must_use]
-pub fn usb_device(parents: &[String], ids: HidIds) -> Option<String> {
+pub fn device(parents: &[String], ids: HidIds) -> Option<String> {
+    if ids.bluetooth {
+        bluetooth_device(parents, ids)
+    } else {
+        usb_device(parents, ids)
+    }
+}
+
+/// [`device`] on Bluetooth Low Energy: the HID service of the device, whose instance id has its address.
+fn bluetooth_device(parents: &[String], ids: HidIds) -> Option<String> {
+    let service = HID_SERVICE.to_ascii_uppercase();
+    let name = format!(
+        r"BTHLEDEVICE\{service}_DEV_VID&02{:04X}_PID&{:04X}",
+        ids.vendor, ids.product
+    );
+    parents.iter().map(|p| p.to_ascii_uppercase()).find(|p| {
+        p.strip_prefix(&name)
+            .is_some_and(|own| own.starts_with('_'))
+    })
+}
+
+/// [`device`] on USB.
+fn usb_device(parents: &[String], ids: HidIds) -> Option<String> {
     let device = format!(r"USB\VID_{:04X}&PID_{:04X}\", ids.vendor, ids.product);
     parents
         .iter()
@@ -201,7 +256,7 @@ pub struct HidCollection {
     pub path: String,
     /// The ids of the device and its interface.
     pub ids: HidIds,
-    /// [`usb_device`]. Personal data: it can be the serial number.
+    /// [`device`]. Personal data: it can be the serial number or the Bluetooth address.
     pub usb: String,
     /// What it declares.
     pub caps: HidCaps,
@@ -267,6 +322,7 @@ mod tests {
             vendor,
             product,
             interface,
+            bluetooth: false,
         }
     }
 
@@ -303,6 +359,51 @@ mod tests {
         ] {
             assert_eq!(HidIds::of_path(path), None, "{path}");
         }
+    }
+
+    // derived-doc: see `of_bluetooth_path` (read 2026-12-24). The addresses and instance parts are made up.
+    #[test]
+    fn a_device_on_bluetooth_low_energy_is_named_by_its_service() {
+        let service = "{00001812-0000-1000-8000-00805f9b34fb}";
+        let on_bluetooth = |product| HidIds {
+            bluetooth: true,
+            ..ids(0x046D, product, 0)
+        };
+        for (device, product) in [
+            (
+                "_dev_vid&02046d_pid&b01d_rev&0016_020000000001&col02",
+                0xB01D,
+            ),
+            ("_Dev_VID&02046d_PID&b02a", 0xB02A),
+        ] {
+            let path = format!(r"\\?\HID#{service}{device}#9&0&0&0001#{HID}");
+            assert_eq!(
+                HidIds::of_bluetooth_path(&path),
+                Some(on_bluetooth(product))
+            );
+            assert_eq!(HidIds::of_any_path(&path), Some(on_bluetooth(product)));
+            assert_eq!(HidIds::of_path(&path), None);
+        }
+        for path in [
+            // USB; a number of the Bluetooth body; classic Bluetooth; cut off.
+            r"\\?\hid#vid_046d&pid_b01d#1#{}".to_owned(),
+            format!(r"\\?\hid#{service}_dev_vid&01046d_pid&b01d#1#{HID}"),
+            r"\\?\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002046d_pid&b342#1#{}".to_owned(),
+            format!(r"\\?\hid#{service}_dev_vid&02046d"),
+        ] {
+            assert_eq!(HidIds::of_bluetooth_path(&path), None, "{path}");
+        }
+        let parents = [
+            r"BTHLEDEVICE\{00001812-0000-1000-8000-00805F9B34FB}_DEV_VID&02046D_PID&B034_REV&0012_020000000001\8&0&0&0015"
+                .to_owned(),
+            r"BTHLE\DEV_020000000001\7&0&0&020000000001".to_owned(),
+        ];
+        assert_eq!(
+            super::device(&parents, on_bluetooth(0xB034)).as_ref(),
+            parents.first()
+        );
+        assert_eq!(super::device(&parents, on_bluetooth(0xB033)), None);
+        assert_eq!(super::device(&parents, ids(0x046D, 0xB034, 0)), None);
     }
 
     // derived-doc: windows-driver-docs c779498a install/standard-usb-identifiers.md (read 2026-12-23): an interface

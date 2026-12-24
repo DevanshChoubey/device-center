@@ -29,6 +29,7 @@ const fn state(s: &InputSnapshot) -> &'static str {
         InputState::Off => "asleep, off or out of reach",
         InputState::NoAnswer => "no answer (it may be asleep)",
         InputState::NoAccess => "no access",
+        InputState::Unplugged if s.by_bluetooth => "not connected",
         InputState::Unplugged => "unplugged",
         InputState::Failed(_) => "failed",
     }

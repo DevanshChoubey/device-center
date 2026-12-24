@@ -52,7 +52,11 @@ fn entry(s: &InputSnapshot) -> Map<String, Value> {
         InputState::Failed(_) => "failed",
     };
     o.insert("state".to_owned(), json!(state));
-    let by = if s.by_cable { "cable" } else { "receiver" };
+    let by = match (s.by_cable, s.by_bluetooth) {
+        (true, _) => "cable",
+        (false, true) => "bluetooth",
+        (false, false) => "receiver",
+    };
     o.insert("by".to_owned(), json!(by));
     o
 }

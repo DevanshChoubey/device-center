@@ -707,9 +707,38 @@ fn light_command(params: &[u8]) -> Option<u16> {
     (shape && after.iter().all(|b| *b == 0)).then_some(LIGHT_SET)
 }
 
-/// The number in [`SENT`] of `bytes`, a report to `feature`, when it is one as the builder makes it.
+/// `report` for a device that takes long reports only, which is every one on Bluetooth: the same parameters, and zeros
+/// up to the end. One that is long already stays as it is.
+pub(super) fn stretched(mut report: Vec<u8>) -> Vec<u8> {
+    if let Some(number) = report.first_mut() {
+        *number = LONG;
+    }
+    report.resize(LONG_LENGTH, 0);
+    report
+}
+
+/// The short report that `bytes` are a long form of, for a device without a receiver: then only the first three
+/// parameters may say something.
+fn shortened(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (head, rest) = bytes.split_at_checked(SHORT_LENGTH)?;
+    let long = bytes.len() == LONG_LENGTH && head.starts_with(&[LONG, DIRECT]);
+    if !long || rest.iter().any(|b| *b != 0) {
+        return None;
+    }
+    let mut report = head.to_vec();
+    *report.first_mut()? = SHORT;
+    Some(report)
+}
+
+/// The number in [`SENT`] of `bytes`, a report to `feature`, when it is one as the builder makes it, short or
+/// [`stretched`].
 #[must_use]
 pub fn command_of_feature(feature: u16, bytes: &[u8]) -> Option<u16> {
+    let stretched = || exact_command(feature, &shortened(bytes)?);
+    exact_command(feature, bytes).or_else(stretched)
+}
+
+fn exact_command(feature: u16, bytes: &[u8]) -> Option<u16> {
     if feature == ROOT_FEATURE {
         return root_command(bytes);
     }
