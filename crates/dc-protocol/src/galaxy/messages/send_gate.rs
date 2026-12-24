@@ -99,9 +99,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             ..none
         },
         GalaxyModelId::Buds2Pro => Disputes {
-            // BudsLink: no ambient volume, highest 2; GalaxyBudsClient: no feature, highest 2;
-            // derived-private: PN-SAM-2: a real Buds2 Pro state holds 3.
-            ambient_level: true,
+            // The ambient level has no flag since 2026-12-24: 0 to 2, GalaxyBudsClient's highest step, and
+            // furkanisikay/BudsSwitch (4e6f679, `docs/PROTOCOL.md` L122) saw a real one take it. The 3 a real state holds
+            // (derived-private: PN-SAM-2) is the step of the extra high volume (0x96, a setting of its own): read as out of range, never sent.
             cycle_order: true,
             ..none
         },
@@ -134,10 +134,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             ..none
         },
         GalaxyModelId::Buds3Pro => Disputes {
-            // BudsLink: ambient volume up to 4, noise cancelling levels 0 to 4; GalaxyBudsClient:
-            // ambient volume not listed, highest step 2, no level adjustment.
-            ambient_level: true,
-            anc_level: true,
+            // Neither level has a flag since 2026-12-24. Samsung's own plugin has 0 to 4 for both (shu-vro/openbuds 80cc97a,
+            // `re/vendors/samsung/PROTOCOL.md` L183-184), as BudsLink, and linziyou0601/galaxy-buds-mac-control (f1ec18f,
+            // `README.md` L71) has the five steps of both verified on a real one. GalaxyBudsClient's table has 2 and none.
             // The adaptive mode has no flag since 2026-12-21: BudsLink and
             // jcarmog/galaxybook-settings (277defa, `PLAN.md:81`: acknowledged by a real Buds3 Pro)
             // both write 3, and GalaxyBudsClient, which does not list it, is the source of neither.
@@ -164,9 +163,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // BudsLink: no level adjustment; GalaxyBudsClient: feature.
             anc_level: true,
             cycle_order: true,
-            // Samsung's app (`pianomgr`) has the switch, PairFree PROTOCOL.md:421-422;
-            // GalaxyBudsClient's BudsCoreDeviceSpec.cs does not list `AdjustSoundSync`.
-            low_latency: true,
+            // Low latency has no flag since 2026-12-24: Samsung's app (`pianomgr`) has the switch (PairFree
+            // PROTOCOL.md:421-422), and a real one acknowledged it (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L489,
+            // `docs/FUNCIONALIDADES.md` L38). GalaxyBudsClient's BudsCoreDeviceSpec.cs does not list it.
             ..none
         },
         GalaxyModelId::Buds4 => Disputes {
@@ -263,11 +262,19 @@ pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
         //
         // Buds4. derived-doc: PairFree docs/samsung/PROTOCOL.md:321-323 (commit 0ebba78), read from
         // Samsung's own Buds4 plugin and not from GalaxyBudsClient. No capture of a Buds4 itself.
+        //
+        // Read 2026-12-24. Buds Core: Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L455: `86 01` sent to a real one, answered
+        // `42 [86 01]`, and 1 in the next 0x61; `docs/FUNCIONALIDADES.md` L23: all six. Buds3: Sliv3er/Silverbud fd579bb,
+        // `docs/PROTOCOL.md` L117: a real one answers `[134, 02]`. Buds FE: agentsc07/buds-sidekick 0c9cc51,
+        // `docs/research/buds-hardware-findings.md` L16, and Oak-Master/PerfectSound bed3636, `README.md` L20, two owners.
         GalaxyModelId::Buds2
         | GalaxyModelId::Buds2Pro
         | GalaxyModelId::Buds3Pro
         | GalaxyModelId::Buds4
-        | GalaxyModelId::Buds4Pro => Ok(()),
+        | GalaxyModelId::Buds4Pro
+        | GalaxyModelId::BudsCore
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::BudsFe => Ok(()),
         // The Buds Pro waits for a check on a real one (the audit's rule after the RF test
         // incident); the first Buds use another payload; for the rest GalaxyBudsClient, or a
         // project that may have copied it, is the only source.
@@ -275,9 +282,6 @@ pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
         | GalaxyModelId::BudsPlus
         | GalaxyModelId::BudsLive
         | GalaxyModelId::BudsPro
-        | GalaxyModelId::BudsFe
-        | GalaxyModelId::BudsCore
-        | GalaxyModelId::Buds3
         | GalaxyModelId::Buds3Fe => Err(MessageError::Disabled { what: "equalizer" }),
     }
 }

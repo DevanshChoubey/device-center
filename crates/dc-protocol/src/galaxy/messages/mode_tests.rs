@@ -215,12 +215,17 @@ fn an_acknowledgement_confirms_the_mode_byte_on_other_models() {
 fn ambient_level_per_model() {
     // Buds 0 to 4 (BudsLink GalaxyBuds.js:13; PairFree max_ambient_volume 4), Buds+ 0 to 2, Buds
     // Pro 0 to 3, Buds4 Pro 0 to 4: the sources agree. provenance: observed for the Buds2, 0 to 2:
-    // galaxy/captures/buds2_ambient_level.txt.
+    // galaxy/captures/buds2_ambient_level.txt. provenance: derived-doc for the Buds2 Pro, 0 to 2:
+    // GalaxyBudsClient and furkanisikay/BudsSwitch (4e6f679, docs/PROTOCOL.md L122: a real one); for
+    // the Buds3 Pro, 0 to 4: Samsung's plugin (shu-vro/openbuds 80cc97a, re/vendors/samsung/
+    // PROTOCOL.md L183-184) and linziyou0601/galaxy-buds-mac-control (f1ec18f, README.md L71: real).
     for (id, max) in [
         (M::Buds, 4),
         (M::BudsPlus, 2),
         (M::Buds2, 2),
+        (M::Buds2Pro, 2),
         (M::BudsPro, 3),
+        (M::Buds3Pro, 4),
         (M::Buds4Pro, 4),
     ] {
         let payload: &'static [u8] = match max {
@@ -233,14 +238,7 @@ fn ambient_level_per_model() {
         expect(id, Request::SetAmbientLevel(max + 1), OutOfRange(max + 1));
     }
     // The sources give these models different maximums, or only one has the setting.
-    for id in [
-        M::BudsLive,
-        M::Buds2Pro,
-        M::Buds3,
-        M::Buds3Pro,
-        M::Buds3Fe,
-        M::Buds4,
-    ] {
+    for id in [M::BudsLive, M::Buds3, M::Buds3Fe, M::Buds4] {
         expect(id, Request::SetAmbientLevel(0), NotPorted);
         expect(id, Request::SetAmbientLevel(2), NotPorted);
     }
@@ -270,7 +268,11 @@ fn noise_cancelling_level_per_model() {
     expect(M::Buds4Pro, Request::SetAncLevel(0), Sent(0x83, &[0]));
     expect(M::Buds4Pro, Request::SetAncLevel(4), Sent(0x83, &[4]));
     expect(M::Buds4Pro, Request::SetAncLevel(5), OutOfRange(5));
-    for id in [M::BudsFe, M::Buds3Pro, M::Buds3Fe, M::BudsCore] {
+    // provenance: derived-doc: the Buds3 Pro, by the two sources of its ambient level.
+    expect(M::Buds3Pro, Request::SetAncLevel(0), Sent(0x83, &[0]));
+    expect(M::Buds3Pro, Request::SetAncLevel(4), Sent(0x83, &[4]));
+    expect(M::Buds3Pro, Request::SetAncLevel(5), OutOfRange(5));
+    for id in [M::BudsFe, M::Buds3Fe, M::BudsCore] {
         expect(id, Request::SetAncLevel(0), NotPorted);
         expect(id, Request::SetAncLevel(1), NotPorted);
     }
@@ -387,7 +389,8 @@ fn one_earbud_sidetone_and_double_tap_per_model() {
 // provenance: derived-doc. Sent where both sources have the switch for the model: GalaxyBudsClient
 // lists `AdjustSoundSync` (Model/Specifications/*DeviceSpec.cs, 9896f5e; one boolean byte in
 // AdvancedPageViewModel.cs:104-105) and Samsung's own app writes 133 with 1 or 0 (PairFree
-// docs/samsung/PROTOCOL.md:410-422, 0ebba78). Only Samsung's app has it for the Pro, FE and Core, and
+// docs/samsung/PROTOCOL.md:410-422, 0ebba78). The Core: Samsung's app, and a real one acknowledged it
+// (Mr-L3gne/buds-studio a0ef0a2, docs/PROTOCOLO.md L489). Only Samsung's app has it for the Pro and FE, and
 // only GalaxyBudsClient for the Buds4 family.
 #[test]
 fn low_latency_per_model() {
@@ -399,11 +402,12 @@ fn low_latency_per_model() {
         M::Buds3,
         M::Buds3Pro,
         M::Buds3Fe,
+        M::BudsCore,
     ] {
         expect(id, Request::SetLowLatency(true), Sent(0x85, &[1]));
         expect(id, Request::SetLowLatency(false), Sent(0x85, &[0]));
     }
-    for id in [M::BudsPro, M::BudsFe, M::BudsCore, M::Buds4, M::Buds4Pro] {
+    for id in [M::BudsPro, M::BudsFe, M::Buds4, M::Buds4Pro] {
         expect(id, Request::SetLowLatency(true), NotPorted);
         expect(id, Request::SetLowLatency(false), NotPorted);
     }

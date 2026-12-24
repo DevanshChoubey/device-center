@@ -278,7 +278,8 @@ fn recorded_galaxy_buds2_pro() {
             touch: touch(2, 2),
             noise_control: Present(NoiseControl::Off),
             noise_cycle: Present(cycle),
-            ambient_level: NotInLayout,
+            // 3 is the extra high volume (0x96, a setting of its own), above the three levels.
+            ambient_level: OutOfRange { raw: 3 },
             anc_level: NotInLayout,
             detect_conversations: Present(true),
             conversation_timeout: Present(ConversationTimeout::Seconds10),
