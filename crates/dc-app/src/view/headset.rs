@@ -9,17 +9,21 @@ use dc_api::headsets::{
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
-use dc_core::{Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{Freshness, LinkState, Part, ReadError, Reading, Timestamp, WriteState};
 use egui::Color32;
 
 use super::device::{BatteryView, FreshKind, FreshLine, Level, level, read_error_note};
 use super::galaxy::WriteLine;
-use super::home::{Alert, AlertKind, AlertSub, Card, Standing, Via, tone};
+use super::home::{Card, Standing, Via, tone};
 use super::kit::{
     Choice, Group, Opt, Page, Range, Row, SETTINGS_GROUP, Skeleton, Slider, VALUE_SKELETON, Value,
     read_error_words, sentence,
 };
 use super::nav::{NavItem, NavSub, ring};
+use super::notices::{
+    self, About, Alert, AlertKind, AlertSub, Attention, Event, Key, Notice, is_well, severity,
+    stand,
+};
 use super::time::{Now, at_phrase, day_time};
 use crate::paint::svg::Art;
 use crate::route::Route;
@@ -668,33 +672,40 @@ pub(super) fn nav_item(s: &HeadsetSnapshot, position: usize, now: &Now) -> NavIt
     }
 }
 
-/// Its rows in Home's "Needs attention" (`dongleAlerts` in design/mock/index.html): a low battery that
-/// is current, and each change it did not confirm while it is on. One that is off or unplugged has
+/// What needs attention on it (`dongleAlerts` in design/mock/index.html): a low battery that is
+/// current, and each change it did not confirm while it is on. One that is off or unplugged has
 /// none: it was switched off.
-pub(super) fn alerts(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Vec<Alert> {
-    let (name, view) = (name(s), battery(s));
-    let row = |kind, title: String, sub: String| Alert {
+pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attention {
+    let (name, view, device) = (name(s), battery(s), s.peripheral.id);
+    let row = |kind, title: String, sub: String, about, event| Alert {
         kind,
         title,
         sub: AlertSub::Text(sub),
-        target: Some(Route::Device(s.peripheral.id)),
+        target: Some(Route::Device(device)),
+        notice: Notice::new(device, about, event),
     };
-    let mut rows = Vec::new();
+    let mut out = Attention::default();
+    let about = About::Battery(Part::Single);
     if view.level == Level::Low
-        && let Some(at) = s.battery().and_then(time_of)
+        && let Some(reading @ Reading::Value { value, .. }) = s.battery()
+        && let Some(at) = time_of(reading)
     {
         let low = match (view.percent, view.word) {
             (Some(percent), _) => format!("low ({percent}%)"),
             (None, word) => word.unwrap_or("low").to_lowercase(),
         };
-        rows.push(row(
+        out.alerts.push(row(
             AlertKind::BatteryLow,
             format!("{name} battery is {low}"),
             format!("Read {}", at_phrase(at, now)),
+            about,
+            Event::Low(severity(value.charge)),
         ));
+    } else if is_well(&view) {
+        out.over.push(Key { device, about });
     }
     if s.state != HeadsetState::On {
-        return rows;
+        return out;
     }
     let side = |v| sidetone_words(s.sidetone_max, v);
     let settings: [Setting<'_>; 2] = [
@@ -702,6 +713,7 @@ pub(super) fn alerts(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Vec<Alert>
         (POWER_OFF, &s.power_off, &minutes, HeadsetSetting::PowerOff),
     ];
     for (title, reading, words, to) in settings {
+        let about = About::Change(title.to_owned());
         let sub = match (reading.value(), ask) {
             (Some(WriteState::NotConfirmed { last_confirmed, .. }), _) => {
                 format!("{title}: still {}", words(*last_confirmed))
@@ -712,18 +724,32 @@ pub(super) fn alerts(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Vec<Alert>
             {
                 title.to_owned()
             }
-            (Some(WriteState::Confirmed(_) | WriteState::Pending { .. }) | None, _) => continue,
+            (value, ask) => {
+                let asked_again =
+                    value.is_none() && matches!(ask, Ask::Waiting(a) if same(a, to).is_some());
+                if asked_again || matches!(stand(reading), notices::Stand::Settled) {
+                    out.over.push(Key { device, about });
+                }
+                continue;
+            }
         };
-        rows.push(row(
+        let asked = match (reading.value(), ask) {
+            (Some(WriteState::NotConfirmed { requested, .. }), _) => Some(*requested),
+            (_, Ask::Ended(asked, _)) => same(asked, to),
+            (_, Ask::Nothing | Ask::Waiting(_)) => None,
+        };
+        out.alerts.push(row(
             AlertKind::NotConfirmed,
             format!("{name} did not confirm a change"),
             sub,
+            about,
+            Event::Asked(format!("{asked:?}")),
         ));
     }
-    rows
+    out
 }
 
-/// A setting for [`alerts`]: its title, its reading, its words and what sets it.
+/// A setting for [`attention`]: its title, its reading, its words and what sets it.
 type Setting<'a> = (
     &'a str,
     &'a Reading<WriteState<u8>>,

@@ -42,8 +42,9 @@ fn a_pixel_card_shows_battery_and_link() {
         assert!(rig.has(text), "{text}");
     }
     assert!(!rig.has("40%"), "a part no longer reported is not shown");
-    assert!(rig.has("Pocket Buds case: battery not reported"));
     assert!(!rig.has("not available on"), "no Sony reason on the card");
+    rig.open_notices();
+    assert!(rig.has("Pocket Buds case: battery not reported"));
 }
 
 // The fixture's header: Volume EQ on, bands +5 +3 0 0 0 (Bass boost, googleBudsConfig.js:62-71),

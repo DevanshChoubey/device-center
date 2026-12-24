@@ -17,7 +17,7 @@ use super::check::CheckIntent;
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
-    galaxy_sub, headphones, headset, home, settings, sub,
+    galaxy_sub, headphones, headset, home, notices, settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
@@ -63,7 +63,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
     let nav = {
         let now = Now { at, tz };
         nav::nav(core.devices(), &now)
-            .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
+            .with_headsets(core.headsets.list(), &now)
             .with_inputs(
                 core.input_devices.each(),
                 |id| core.input_devices.read_ended(id),
@@ -77,8 +77,11 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
     chrome::drag_region(ui, window, chrome);
     let frame = Frame { chrome, rail };
     // What was clicked is applied once both halves are drawn, so one frame shows one page.
-    let went = sidebar(ui, sidebar_rect, &nav, route, svgs, pal, rail);
+    let notices = core.notices();
+    let bell = (notices.len(), core.notices_open());
+    let (went, bell) = sidebar(ui, sidebar_rect, (&nav, bell), route, svgs, pal, rail);
     let (back, intent) = main_area(ui, main_rect, core, svgs, pal, frame);
+    let opened = notices::show(ui.ctx(), core, bell, &notices, svgs, pal);
     // An open dialog is over everything, so only it can be clicked this frame.
     let intent = confirm::show(ui.ctx(), core, svgs, pal)
         .or_else(|| super::oppo::find::dialog(ui.ctx(), core, svgs, pal))
@@ -90,7 +93,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         intent
     };
     let screen = apply(ui, core, route, intent);
-    if let Some(route) = went.or(back).or(screen) {
+    if let Some(route) = went.or(back).or(opened).or(screen) {
         core.go(route);
         ui.ctx().request_repaint();
     }
@@ -401,7 +404,7 @@ pub(super) fn device(core: &AppCore, id: DeviceId) -> Option<&DeviceSnapshot> {
 }
 
 /// The colour of a `--float` shadow.
-fn shadow_color(spec: RgbaShadow) -> Color32 {
+pub(super) fn shadow_color(spec: RgbaShadow) -> Color32 {
     let [r, g, b] = spec.rgb;
     Color32::from_rgba_unmultiplied(r, g, b, to_u8(spec.alpha * 255.0))
 }

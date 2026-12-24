@@ -3,6 +3,18 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Changed
+
+- What needs attention (a low battery, a lost connection, a change that was not confirmed) is no longer a list on Home. It is behind a new bell button
+  beside Search, on every page, with the number of notices on it. Each notice can be cleared, or all at once. Clearing only hides the notice: device
+  pages and the Batteries page stay as they are, and it comes back when the same thing happens again.
+
+### Fixed
+
+- In the light theme, the selected row in the sidebar had no line along its top. Its border is now the same on all four sides.
+
 ## 0.1.24
 
 0.1.23 was never published; its changes are in this version.

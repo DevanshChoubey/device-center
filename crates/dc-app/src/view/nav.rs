@@ -1,4 +1,4 @@
-//! The sidebar: the Home badge and one row per device (design/mock/index.html:767-798).
+//! The sidebar: the count on Batteries and one row per device (design/mock/index.html:767-798).
 
 use dc_api::DeviceSnapshot;
 use dc_api::headsets::HeadsetSnapshot;
@@ -14,8 +14,8 @@ use super::device::{
 };
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
-use super::headset::{self, Ask};
-use super::home::{alerts, device_standing, is_live_for, mode_line, recognised, tone};
+use super::headset;
+use super::home::{device_standing, is_live_for, mode_line, recognised, tone};
 use super::input::{self, ReadEnd, Shown};
 use super::loading::first_read;
 use super::time::{Now, at_phrase};
@@ -131,8 +131,6 @@ pub struct Nav {
     pub connected: Vec<NavItem>,
     /// Devices whose link is not up (lost, reconnecting, connecting, not connected), in that order.
     pub not_connected: Vec<NavItem>,
-    /// The Needs attention count on Home. The same list as the Home page's.
-    pub badge: usize,
     /// How many devices have a low battery now: the badge on Batteries, that page's count.
     pub low: usize,
 }
@@ -160,20 +158,12 @@ impl Nav {
     /// The same sidebar with the headsets with a USB dongle (gap G152), each after the Bluetooth
     /// devices of its group.
     #[must_use]
-    pub fn with_headsets<'a>(
-        mut self,
-        headsets: &[HeadsetSnapshot],
-        ask: impl Fn(DeviceId) -> Ask<'a>,
-        now: &Now,
-    ) -> Self {
+    pub fn with_headsets(mut self, headsets: &[HeadsetSnapshot], now: &Now) -> Self {
         let first = self
             .connected
             .len()
             .saturating_add(self.not_connected.len());
         for (position, s) in (first..).zip(headsets) {
-            self.badge = self
-                .badge
-                .saturating_add(headset::alerts(s, ask(s.peripheral.id), now).len());
             let row = headset::nav_item(s, position, now);
             if headset::is_live(s) {
                 self.connected.push(row);
@@ -200,7 +190,6 @@ impl Nav {
             .len()
             .saturating_add(self.not_connected.len());
         for (position, s) in (first..).zip(inputs) {
-            self.badge = self.badge.saturating_add(input::alerts(s, now).len());
             let row = input::nav_item(s, read(s.peripheral.id), position, now);
             if input::is_live(s) {
                 self.connected.push(row);
@@ -341,7 +330,6 @@ fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
 /// The sidebar for `devices`: only recognised devices, tones by position.
 pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
     let listed = recognised(devices);
-    let snapshots: Vec<&DeviceSnapshot> = listed.iter().map(|(_, d)| *d).collect();
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let row = item(snapshot, position, now);
@@ -358,7 +346,6 @@ pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
     Nav {
         connected,
         not_connected,
-        badge: alerts(&snapshots, now).len(),
         low: 0,
     }
 }
@@ -373,6 +360,7 @@ mod tests {
     use crate::view::fixtures::{
         at, commute_buds, gym_buds, live_at, lost, now, percent, read_at, setting, studio_cans,
     };
+    use crate::view::notices::attention;
 
     // derived-doc: design/mock/index.html:786, commit 2428585 (`<b>72%</b> · what`).
     #[test]
@@ -648,12 +636,12 @@ mod tests {
 
     #[test]
     fn badge_counts_alerts() {
-        // derived-doc: design/mock/index.html:799-805, commit 2428585 (`homeAlertCount`: the case, plus low
-        // battery, plus lost link, plus unconfirmed), the same list the Home page draws.
+        // derived-doc: design/mock/index.html `homeAlertCount` (the case, plus low battery, plus lost
+        // link, plus unconfirmed), now the count on the bell.
         let devices = [commute_buds(), studio_cans(12)];
-        assert_eq!(nav(&devices, &now()).badge, 2);
-        assert_eq!(crate::view::home::home(&devices, &now()).alerts.len(), 2);
-        assert_eq!(nav(&[studio_cans(72)], &now()).badge, 0);
+        let count = |devices: &[DeviceSnapshot]| attention(devices, &now()).rows().len();
+        assert_eq!(count(&devices), 2);
+        assert_eq!(count(&[studio_cans(72)]), 0);
         let mut unconfirmed = studio_cans(72);
         unconfirmed.listening = Reading::Value {
             value: WriteState::NotConfirmed {
@@ -662,7 +650,7 @@ mod tests {
             },
             freshness: live_at("2026-11-25T14:32:00Z"),
         };
-        assert_eq!(nav(&[unconfirmed], &now()).badge, 1);
+        assert_eq!(count(&[unconfirmed]), 1);
     }
 
     #[test]
@@ -671,11 +659,12 @@ mod tests {
         let n = nav(&[phone(), studio_cans(12)], &now());
         assert_eq!(n.connected.len(), 1);
         assert_eq!(n.not_connected.len(), 0);
-        assert_eq!(n.badge, 1);
+        let count = attention(&[phone(), studio_cans(12)], &now()).rows().len();
+        assert_eq!(count, 1);
         assert_eq!(n.connected[0].tone, tone_for(0));
         let none = nav(&[phone()], &now());
         assert_eq!(none.connected.len() + none.not_connected.len(), 0);
-        assert_eq!(none.badge, 0);
+        assert_eq!(attention(&[phone()], &now()).rows(), []);
     }
 
     #[test]

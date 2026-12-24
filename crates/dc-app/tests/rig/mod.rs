@@ -1329,14 +1329,37 @@ impl Rig {
         reason = "test support: a size in pixels to points"
     )]
     pub fn resize(&mut self, width: f32, height: f32, scale: f32) {
+        // The scale first: egui drops a size that comes in the same frame as another scale.
+        self.harness.set_pixels_per_point(scale);
+        self.harness.run_steps(1);
         self.harness
             .set_size(egui::vec2(width / scale, height / scale));
-        self.harness.set_pixels_per_point(scale);
         // A size or a scale applies on the next frame, and a card measures its text one frame
         // before it draws it at the height it found.
         self.harness.run_steps(6);
         // A page with a spinner behind a dialog never rests; the sizes are taken by now.
         let _ = self.harness.try_run();
+    }
+
+    /// The name of the bell button, which says how many things need attention.
+    ///
+    /// # Panics
+    /// When there is no bell, or more than one.
+    pub fn bell_name(&self) -> String {
+        self.harness
+            .get_by(|n| {
+                n.role() == egui::accesskit::Role::Button
+                    && n.label().is_some_and(|l| l.starts_with("Notifications"))
+            })
+            .accesskit_node()
+            .label()
+            .unwrap_or_default()
+    }
+
+    /// Opens the notifications popover with a click on the bell.
+    pub fn open_notices(&mut self) {
+        let name = self.bell_name();
+        self.click(&name);
     }
 
     /// How many widgets have exactly this label.
@@ -1457,12 +1480,17 @@ impl Rig {
     }
 
     /// Scrolls the content by `points`, with the pointer over it.
+    pub fn scroll(&mut self, points: f32) {
+        self.scroll_at(egui::pos2(700.0, 400.0), points);
+    }
+
+    /// Scrolls what is at `at` by `points`.
     #[expect(
         clippy::float_arithmetic,
         reason = "a scroll distance in points, as egui takes it"
     )]
-    pub fn scroll(&mut self, points: f32) {
-        self.harness.hover_at(egui::pos2(700.0, 400.0));
+    pub fn scroll_at(&mut self, at: egui::Pos2, points: f32) {
+        self.harness.hover_at(at);
         self.harness.event(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
             delta: egui::vec2(0.0, -points),

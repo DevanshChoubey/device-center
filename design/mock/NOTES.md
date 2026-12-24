@@ -50,7 +50,7 @@ duration picker; add one only for a model that really has a timer.
 "5 minutes", "30 minutes", "1 hour", "3 hours", with the kit's waiting and "did not confirm" lines. There is no "when taken off":
 these headphones have no wear sensor. No new words.
 
-Sidebar: Home carries an orange badge with the number of Needs attention items. Each device row has
+Sidebar: the bell beside Search carries an orange badge with the number of things that need attention ("Notifications button"). Each device row has
 its icon in a tone chip inside a battery ring (lowest known part; green, orange at 30% or less, red
 at 15% or less; dashed when nothing is reported; grey when not live; a green bolt while charging),
 the name, and one status line: "61% · Ambient Sound", "Link lost at 14:29" in orange, or "Last seen
@@ -74,7 +74,7 @@ Home and tray all use them.
 | Surface | How to reach it | What it shows |
 | --- | --- | --- |
 | Tray / menu-bar popover | Right of the window (headphone icon in the fake menu bar toggles it) | Each connected device: battery per part, freshness, one-click listening mode; not-connected devices (and link-lost ones, with their dated values) with Open Bluetooth settings, no Connect yet (gap G6) |
-| Home | Sidebar > Home | Needs attention (low battery, link lost, unconfirmed change, unreported reading), Connected and Not connected device cards grouped by link (see Sidebar groups); with no devices, the first-run state |
+| Home | Sidebar > Home | Connected and Not connected device cards grouped by link (see Sidebar groups); with no devices, the first-run state |
 | Headphones page | Sidebar > Studio Cans | Header with battery and freshness, listening mode (Noise Cancelling / Wind / Ambient / Off, full names in the tooltip, ambient level, focus on voice), More: Sound, Controls & Gestures, Battery, Connection, About; Forget |
 | Earbuds page | Sidebar > Commute Buds | Left / right / case battery (case not reported), ear state, listening mode, Ear Detection, Find My Buds (confirmed, hearing warning) |
 | Watch page | Sidebar > Run Watch | Steps, heart rate, sleep with sync time; health data stays on this computer; Notifications opt-in per category; Health & Activity export/delete; Find My Watch |
@@ -89,7 +89,7 @@ Home and tray all use them.
 
 - A listening-mode change shows as pending (dashed outline, spinner, "Waiting for … to confirm")
   until the device confirms it. With "Never confirms", it fails with "Still on …" and Try again,
-  and Home lists it under Needs attention (rule A5).
+  and the notifications list it (rule A5).
 - Unknown battery shows "—" with "not reported", never 0% (rule A1).
 - Link dropped: orange freshness line, banner with Open Bluetooth settings, grey battery, controls disabled (rule A2).
 - Not responding (a connected device that stopped answering; "Not responding" in the Link control;
@@ -278,7 +278,7 @@ filled-button labels use new tokens (hex, light / dark):
 | `--on-tone` | `#14163A` | `#14163A` | label on the selected mode, any device tone |
 | `--on-accent` | `#FFFFFF` | `#14163A` | label on a primary button (`--accent` fill: `#4F5DFF` / `#8090FF`) |
 | `--on-status` | `#FFFFFF` | `#14163A` | label or glyph on a `--red-text` or `--green-text` fill |
-| `--on-orange` | `#1F1100` | `#1F1100` | Home badge number on the orange fill |
+| `--on-orange` | `#1F1100` | `#1F1100` | number of the bell's and the Batteries badge on the orange fill |
 | `--focus` | `#4F5DFF` | `#8090FF` | focus ring (the accent) |
 | `--text-2a` | 66% of `#12141B` | 80% of `#ECEEF6` | secondary text; replaces `--text-2` (60% / 62%, kept in `:root` only because the app's token test pins it) |
 | `--text-3a` | 54% of `#12141B` | 54% of `#ECEEF6` | large or UI-part grey only; replaces `--text-3` (36% / 36%); never small text (Search, counts and the code field now use `--text-2`) |
@@ -314,7 +314,7 @@ Link lost), warning banner text 9.0 to 16.5:1.
 | light | primary button: --on-accent on --accent | button fill | 4.84:1 | 4.5:1 |
 | light | red button: --on-status on --red-text | button fill | 5.52:1 | 4.5:1 |
 | light | charging bolt: --on-status on --green-text | glyph on badge | 6.62:1 | 3:1 |
-| light | Home badge: --on-orange on --orange | badge fill | 7.33:1 | 4.5:1 |
+| light | Bell and Batteries badge: --on-orange on --orange | badge fill | 7.33:1 | 4.5:1 |
 | light | selected mode: --on-tone on tone | Sony #6c7bff | 4.91:1 | 4.5:1 |
 | light | selected mode: --on-tone on tone | Galaxy #ec6aa5 | 5.95:1 | 4.5:1 |
 | light | selected mode: --on-tone on tone | Buds #b67cff | 6.07:1 | 4.5:1 |
@@ -348,7 +348,7 @@ Link lost), warning banner text 9.0 to 16.5:1.
 | dark | primary button: --on-accent on --accent | button fill | 6.1:1 | 4.5:1 |
 | dark | red button: --on-status on --red-text | button fill | 5.67:1 | 4.5:1 |
 | dark | charging bolt: --on-status on --green-text | glyph on badge | 9.68:1 | 3:1 |
-| dark | Home badge: --on-orange on --orange | badge fill | 9.71:1 | 4.5:1 |
+| dark | Bell and Batteries badge: --on-orange on --orange | badge fill | 9.71:1 | 4.5:1 |
 | dark | selected mode: --on-tone on tone | Sony #6c7bff | 4.91:1 | 4.5:1 |
 | dark | selected mode: --on-tone on tone | Galaxy #ec6aa5 | 5.95:1 | 4.5:1 |
 | dark | selected mode: --on-tone on tone | Buds #b67cff | 6.07:1 | 4.5:1 |
@@ -1474,6 +1474,37 @@ width**, in the same order, and the column grows with the window by itself; ther
 
 - **The hero:** from a width of 1100 the batteries stand at its right, beside the name.
 - **The drawing of a keyboard** grows with the page, its keys and their letters too, up to 1180; it stands in the middle of its group.
-- **Home:** "Needs attention" and the line for a newer version are as wide as two cards.
+- **Home:** the line for a newer version is as wide as two cards.
 
 **Built:** the width in `screens/shell.rs` (`column_width`), Home's in `screens/home.rs`, the hero in `screens/hero.rs`; tests in `tests/wide.rs`, pictures `wide_*`.
+
+## The ring of the selected row (approved 2026-12-24 by the coordinator, under the owner's delegation, at the owner's request)
+
+The owner: "when selected battery the highlight is broken above". The lit top edge (`--glass-hi`) lay on the ring's own top line, and in the light
+theme it is nearly solid white. It is now a line below the ring (`.nav-item.active::before`), as on the sidebar's panel: the ring is the same on all
+four sides, for Home, Batteries and every device, also in the rail.
+
+**Built:** `widgets/nav_item.rs`; the pixels are checked by `tests/highlight.rs`.
+
+## Notifications button (approved 2026-12-24 by the coordinator, under the owner's delegation, at the owner's request)
+
+The owner: "move notification into a notification button and clearing them". Older parts of these notes that speak of "Needs attention" on Home,
+or of Home's badge, now mean this popover and the bell's badge. The badge of Batteries stays.
+
+- **Where:** a bell right of Search, on every page. In the rail (under 900 wide) there is no Search, so the bell is alone in its place, above Home.
+- **Badge:** orange, with the number of notices on it. No badge at 0. The button's name says the number too: "Notifications: 2 need attention".
+- **Popover:** under the bell, 360 wide, at least 12 from the window's edges; more rows than fit scroll. "Needs attention" and "Clear all" on top,
+  then the rows Home had: icon, title, second line. A click on a row goes where it went before and closes the popover. Each row has an x. With nothing in
+  it: "Nothing needs attention". A click beside it, Escape or the bell closes it, and that click does nothing else.
+- **Clearing** hides the notice and nothing else: pages, battery colours, the Batteries badge and the notifications of the system stay as they are, and
+  a change that was not confirmed is still told of on its device's page. It is kept while the app runs and is never written to disk.
+- **A cleared notice comes back** when the condition ended and began again (the battery was above 20% and is low again), when it is a new event (another
+  change that was not confirmed, the link lost again), or when a battery gets worse: at the levels of the low-battery alerts (20, 10 and 5%), or
+  from "low" to "critical" for one that says only that. A value that is not known for a while, or a device that is away, has not recovered.
+- **Keyboard:** the bell is the first stop, then Home. Enter opens it, on "Clear all"; Tab stays inside; Escape closes it and goes back to the bell.
+  After an x, the next row's x has the focus. An x is named "Clear: <title>".
+
+In the mock: `#notices=1` opens it, `#notices=cleared` shows it empty. The mock brings a cleared notice back only when it was gone in between.
+
+**Built:** the rules in `view/notices.rs` and `view/notices/cleared.rs`, the state in `core/notices.rs`, the drawing in `screens/notices.rs`, the sizes in
+`theme/notices.rs`; tests in `tests/notices.rs`, pictures `notices_*`.

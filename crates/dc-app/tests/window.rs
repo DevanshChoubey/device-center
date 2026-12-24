@@ -154,12 +154,19 @@ fn mac_chrome_keeps_the_page_where_it_was() {
 // ---- Tab order ----
 
 #[test]
-fn the_first_tab_stop_is_home_and_nothing_is_focused_before_it() {
+fn the_first_tab_stops_are_the_bell_and_home_and_nothing_is_focused_before_them() {
     // derived-doc: design/mock/NOTES.md "P0-4 Keyboard focus" ("the title bar is not focusable;
-    // focus starts on the first sidebar item (Home); the window buttons are ... last").
+    // focus starts on the first sidebar item (Home); the window buttons are ... last"), with the
+    // bell above Home first ("Notifications button").
     for chrome in [Chrome::Right, Chrome::Mac] {
         let mut rig = Rig::state("home.dark").with_chrome(chrome);
         assert_eq!(rig.focused_label(), None, "{chrome:?}");
+        rig.press_tab();
+        assert_eq!(
+            rig.focused_label().as_deref(),
+            Some("Notifications"),
+            "{chrome:?}"
+        );
         rig.press_tab();
         assert_eq!(rig.focused_label().as_deref(), Some("Home"), "{chrome:?}");
     }
@@ -251,6 +258,9 @@ fn a_focused_control_draws_one_ring_two_points_wide_and_two_out() {
     // outline-offset: 2px }`), :48 (`--focus: var(--accent)`).
     let mut rig = Rig::state("home.dark");
     assert_eq!(rig.focus_rings(ACCENT_DARK), Vec::<Rect>::new());
+    rig.press_tab();
+    let rings = rig.focus_rings(ACCENT_DARK);
+    assert_eq!(rings, [ring_around(rig.rect_of("Notifications"))]);
     rig.press_tab();
     let rings = rig.focus_rings(ACCENT_DARK);
     assert_eq!(rings, [ring_around(rig.rect_of("Home"))]);
@@ -415,8 +425,14 @@ fn the_rail_is_82_wide_and_its_buttons_sit_where_the_mock_puts_them() {
     // :87 (titlebar 46), :454 (`.nav` padding 8), :125 (Home 40 high), :460 (Add 44 x 44), :136
     // (gear 38), :459 (the foot a column, centred), `.sidebar-foot` padding 10 and gap 8.
     let rig = rail("home.dark", 760.0, 640.0);
+    // The bell is between them: 2 + 32 + 8 (`.search-row margin`, `.bell-btn height`).
+    let bell = rig.rect_of("Notifications");
+    assert_eq!(bell, Rect::from_min_max(pos2(30.0, 59.0), pos2(62.0, 91.0)));
     let home = rig.rect_of("Home");
-    assert_eq!(home, Rect::from_min_max(pos2(19.0, 57.0), pos2(73.0, 97.0)));
+    assert_eq!(
+        home,
+        Rect::from_min_max(pos2(19.0, 99.0), pos2(73.0, 139.0))
+    );
     let add = rig.rect_of("Add device");
     assert_eq!(add.size(), vec2(44.0, 44.0));
     assert_eq!(add.center().x, 46.0);
@@ -507,6 +523,8 @@ mod snapshots {
     #[test]
     fn focus_ring_nav_item() {
         each_theme("focus_nav_item", |rig, _| {
+            // The bell, Home, and the row the picture is of.
+            rig.press_tab();
             rig.press_tab();
             rig.press_tab();
         });

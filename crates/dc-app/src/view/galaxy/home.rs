@@ -13,8 +13,9 @@ use super::{
 };
 use crate::route::Route;
 use crate::view::device::{BatteryView, display_name, link_is_connected};
-use crate::view::home::{
-    Alert, AlertKind, AlertSub, LOST_SUB, LOW_AT, NOT_RESPONDING_SUB, RECONNECTING_SUB,
+use crate::view::notices::{
+    About, Alert, AlertKind, AlertSub, Attention, Event, Key, LOST_SUB, LOW_AT, NOT_RESPONDING_SUB,
+    Notice, RECONNECTING_SUB, severity_of,
 };
 use crate::view::time::{Now, at_phrase};
 
@@ -128,19 +129,25 @@ pub fn card_fresh_text(s: &DeviceSnapshot) -> Option<&'static str> {
         .and_then(|copy| copy.fresh_short)
 }
 
-/// The Needs attention rows of a Galaxy device, in the order of the mock's `galaxyAlerts`
-/// (:988-996): in use by another app, lost connection, a low earbud. A case that does not report
+/// Whether the control channel of a Galaxy device answers.
+pub(in crate::view) fn is_ready(s: &DeviceSnapshot) -> bool {
+    status(s) == Some(GalaxyStatus::Ready)
+}
+
+/// The notices of a Galaxy device, in the order of the mock's `galaxyAlerts`
+/// (:988-996): in use by another app, lost connection, each low earbud. A case that does not report
 /// is never a row (spec §3). Empty for a device that is not a Galaxy one.
 pub fn alerts(s: &DeviceSnapshot, now: &Now) -> Vec<Alert> {
     let Some(st) = status(s) else {
         return Vec::new();
     };
     let name = display_name(s);
-    let row = |kind, title: String, sub: &str| Alert {
+    let row = |kind, title: String, sub: &str, about, event| Alert {
         kind,
         title,
         sub: AlertSub::Text(sub.to_owned()),
         target: Some(Route::Device(s.id)),
+        notice: Notice::new(s.id, about, event),
     };
     let mut out = Vec::new();
     if st == GalaxyStatus::Busy {
@@ -149,6 +156,8 @@ pub fn alerts(s: &DeviceSnapshot, now: &Now) -> Vec<Alert> {
             AlertKind::ChannelBusy,
             format!("{name} is in use by another app"),
             BUSY_SUB,
+            About::Channel,
+            Event::Lasting,
         ));
     }
     let silent = match (s.silence, s.link) {
@@ -161,6 +170,8 @@ pub fn alerts(s: &DeviceSnapshot, now: &Now) -> Vec<Alert> {
             AlertKind::LinkLost,
             format!("{name} stopped responding {}", at_phrase(last_frame, now)),
             NOT_RESPONDING_SUB,
+            About::Link,
+            Event::At(last_frame),
         ));
     }
     let lost = match s.link {
@@ -179,27 +190,31 @@ pub fn alerts(s: &DeviceSnapshot, now: &Now) -> Vec<Alert> {
             AlertKind::LinkLost,
             format!("{name} lost connection {}", at_phrase(at, now)),
             sub,
+            About::Link,
+            Event::At(at),
         ));
     }
-    if st == GalaxyStatus::Ready
-        && link_is_connected(s)
-        && let Some((side, percent)) = low_bud(s)
-    {
+    if st == GalaxyStatus::Ready && link_is_connected(s) {
         // design/mock/index.html:993
-        out.push(row(
-            AlertKind::BatteryLow,
-            format!("{name} {side} earbud battery is low ({percent}%)"),
-            LOW_SUB,
-        ));
+        out.extend(low_buds(s).map(|(part, side, percent)| {
+            row(
+                AlertKind::BatteryLow,
+                format!("{name} {side} earbud battery is low ({percent}%)"),
+                LOW_SUB,
+                About::Battery(part),
+                Event::Low(severity_of(percent)),
+            )
+        }));
     }
     out
 }
 
-/// The first earbud, left then right, with a current value of 15% or less (mock :992-993).
-fn low_bud(s: &DeviceSnapshot) -> Option<(&'static str, u8)> {
+/// The earbuds, left then right, with a current value of 15% or less (mock :992-993, which shows the
+/// first).
+fn low_buds(s: &DeviceSnapshot) -> impl Iterator<Item = (Part, &'static str, u8)> {
     [(Part::Left, "left"), (Part::Right, "right")]
         .into_iter()
-        .find_map(|(part, side)| {
+        .filter_map(|(part, side)| {
             let reading = s.battery.iter().find(|r| r.part == part)?;
             match &reading.reading {
                 Reading::Value { value, freshness } => {
@@ -208,7 +223,7 @@ fn low_bud(s: &DeviceSnapshot) -> Option<(&'static str, u8)> {
                         Freshness::Stale { .. } => false,
                     };
                     let percent = value.percent.get();
-                    (current && percent <= LOW_AT).then_some((side, percent))
+                    (current && percent <= LOW_AT).then_some((part, side, percent))
                 }
                 Reading::Unsupported { .. } | Reading::Error(_) => None,
             }
@@ -245,29 +260,39 @@ fn field_freshness(g: &GalaxyReadings, f: Field) -> Option<Freshness> {
 }
 
 /// One row for each setting the device did not confirm, in the order of the mock's `GN`: "<setting>:
-/// still <value>" with the value the device confirmed, read now (mock :662, rule A5). Only on a
-/// connected link, and only a failure seen on it. Empty for a device that is not a Galaxy one.
-pub(in crate::view) fn not_confirmed(s: &DeviceSnapshot) -> Vec<Alert> {
-    let Some(g) = s.galaxy.as_ref() else {
-        return Vec::new();
+/// still <value>" with the value the device confirmed, read now (mock :662, rule A5); and the settings
+/// that are settled. Only on a connected link, and only what was seen on it. Empty for a device that is
+/// not a Galaxy one.
+pub(in crate::view) fn changes(s: &DeviceSnapshot) -> Attention {
+    let mut out = Attention::default();
+    let Some(g) = s.galaxy.as_ref().filter(|_| link_is_connected(s)) else {
+        return out;
     };
-    if !link_is_connected(s) {
-        return Vec::new();
-    }
-    FIELDS
-        .iter()
-        .filter_map(|f| {
-            let (Phase::NotConfirmed, shown) = phase(g, *f)? else {
-                return None;
-            };
-            let old = matches!(field_freshness(g, *f), Some(Freshness::Stale { .. }));
-            (!old).then(|| Alert {
+    for f in FIELDS {
+        let Some((phase, shown)) = phase(g, f) else {
+            continue;
+        };
+        let old = matches!(field_freshness(g, f), Some(Freshness::Stale { .. }));
+        let about = About::Change(format!("{f:?}"));
+        match phase {
+            Phase::NotConfirmed { asked } if !old => out.alerts.push(Alert {
                 kind: AlertKind::NotConfirmed,
                 // design/mock/index.html:662
                 title: format!("{} did not confirm a change", display_name(s)),
-                sub: AlertSub::Text(format!("{}: still {}", field_name(*f), value_label(&shown))),
+                sub: AlertSub::Text(format!("{}: still {}", field_name(f), value_label(&shown))),
                 target: Some(Route::Device(s.id)),
-            })
-        })
-        .collect()
+                notice: Notice::new(s.id, about, Event::Asked(format!("{asked:?}"))),
+            }),
+            Phase::Confirmed if !old => out.over.push(Key {
+                device: s.id,
+                about,
+            }),
+            Phase::Pending => out.over.push(Key {
+                device: s.id,
+                about,
+            }),
+            Phase::NotConfirmed { .. } | Phase::Confirmed => {}
+        }
+    }
+    out
 }

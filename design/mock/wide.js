@@ -11,8 +11,6 @@ const WIDE = (() => {
       if (w < CARDS) return;
       const n = clampW(Math.floor((w + 12) / 392), 2, 6);
       page.classList.add("w-page"); page.style.width = Math.min(w, n * 440 + (n - 1) * 12) + "px"; page.style.setProperty("--w-cards", n);
-      const title = [...page.querySelectorAll(".group-title")].find(t => t.textContent === "Needs attention");
-      if (title) title.nextElementSibling.style.width = `calc((100% - ${(n - 1) * 12}px) / ${n} * 2 + 12px)`;
       return;
     }
     const width = clampW(w * SHARE, MIN, MAX);

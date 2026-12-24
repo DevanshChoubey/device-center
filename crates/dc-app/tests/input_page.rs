@@ -746,7 +746,13 @@ fn they_are_in_the_sidebar_on_home_and_on_the_batteries_page() {
 #[test]
 fn a_low_battery_and_a_failed_change_need_attention() {
     let s = failed(charged(mouse(), 9), InputSetting::PollingRate(500));
-    let rig = home(&Fake::with(vec![s]), ThemeMode::Dark);
+    let mut rig = home(&Fake::with(vec![s]), ThemeMode::Dark);
+    assert_eq!(rig.bell_name(), "Notifications: 2 need attention");
+    assert!(
+        !rig.has("Razer Basilisk V3 Pro battery is low"),
+        "not on Home"
+    );
+    rig.open_notices();
     shows(
         "attention",
         &rig,
@@ -758,8 +764,11 @@ fn a_low_battery_and_a_failed_change_need_attention() {
         ],
     );
     let asleep = away(charged(mouse(), 9), InputState::Off);
-    let rig = home(&Fake::with(vec![asleep]), ThemeMode::Dark);
+    let mut rig = home(&Fake::with(vec![asleep]), ThemeMode::Dark);
+    assert_eq!(rig.bell_name(), "Notifications");
+    rig.open_notices();
     assert!(!rig.has("Needs attention"));
+    assert!(rig.has("Nothing needs attention"));
 }
 
 fn listed(id: u8, name: &str, kind: Kind, way: Way) -> ConnectedInput {

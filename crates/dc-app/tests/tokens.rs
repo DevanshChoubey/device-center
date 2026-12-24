@@ -1130,7 +1130,7 @@ fn shell_sizes_match_mock_css() {
     assert_eq!(size::DOT_SIZE, px(".dots i", "width"));
     assert_eq!(size::DOT_SIZE, px(".dots i", "height"));
     assert_eq!(
-        nums(".search", "margin"),
+        nums(".search-row", "margin"),
         [
             size::SEARCH_MARGIN_TOP,
             size::SEARCH_MARGIN_X,
@@ -1270,4 +1270,41 @@ fn the_check_page_matches_the_mock_css() {
         size::CHECK_LEAD_BOTTOM
     );
     assert_eq!(css(".chk-lead", "margin"), lead);
+}
+
+/// `design/mock/NOTES.md`, "Notifications button".
+#[test]
+fn the_bell_and_its_popover_have_the_mocks_sizes() {
+    use dc_app::theme::notices as n;
+    for (name, value, selector, prop) in [
+        ("BELL_SIZE", n::BELL_SIZE, ".bell-btn", "width"),
+        ("BELL_SIZE", n::BELL_SIZE, ".bell-btn", "height"),
+        ("BELL_ICON", n::BELL_ICON, ".bell-btn svg", "width"),
+        ("BELL_GAP", n::BELL_GAP, ".search-row", "gap"),
+        ("BADGE_SIDE", n::BADGE_SIDE, ".bell-badge", "min-width"),
+        ("BADGE_SIDE", n::BADGE_SIDE, ".bell-badge", "height"),
+        ("BADGE_OUT", -n::BADGE_OUT, ".bell-badge", "top"),
+        ("BADGE_OUT", -n::BADGE_OUT, ".bell-badge", "right"),
+        ("POPOVER_WIDTH", n::POPOVER_WIDTH, ".notices", "width"),
+        (
+            "POPOVER_PAD",
+            f32::from(n::POPOVER_PAD),
+            ".notices",
+            "padding",
+        ),
+        ("ROW_PAD", n::ROW_PAD, ".notice", "padding"),
+        ("ROW_GAP", n::ROW_GAP, ".notice", "gap"),
+        ("ROW_RADIUS", n::ROW_RADIUS, ".notice", "border-radius"),
+        ("CLEAR_SIZE", n::CLEAR_SIZE, ".notice-x", "width"),
+        ("CLEAR_SIZE", n::CLEAR_SIZE, ".notice-x", "height"),
+        ("CLEAR_GLYPH", n::CLEAR_GLYPH, ".notice-x svg", "width"),
+    ] {
+        assert_eq!(value, px(selector, prop), "{name}: {selector} {prop}");
+    }
+    assert_eq!(nums(".bell-badge", "padding"), [0.0, n::BADGE_PAD_X]);
+    assert_eq!(
+        nums(".notices-head", "padding"),
+        [n::HEAD_PAD_Y, n::HEAD_PAD_X]
+    );
+    assert_eq!(nums(".notices-empty", "padding"), [n::EMPTY_PAD_Y, 0.0]);
 }

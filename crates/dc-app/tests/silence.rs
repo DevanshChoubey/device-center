@@ -61,6 +61,7 @@ fn a_device_that_stopped_answering_is_drawn_not_responding_with_stale_values() {
     assert!(!rig.has("Reconnecting"), "nothing is reconnecting");
     assert!(!rig.has("live, updated"));
     rig.show(Screen::Home);
+    rig.open_notices();
     assert!(rig.has("Studio Cans stopped responding at 14:28"));
     assert_eq!(
         rig.description_of("Studio Cans stopped responding at 14:28"),
