@@ -9,7 +9,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - Mice and keyboards: a setting, button or key can now be changed when two separate sources say how, also when nobody was seen to do it
   on that model. The page and `dcx input` then say that nobody has tried it there, as far as we know. A change still counts only when the
-  device confirms it.
+  device confirms it. Not checked on a real device by us.
+  - Razer mice: what the buttons do, on nearly every model of our list whose buttons are known, among them the Viper V3 HyperSpeed, DeathAdder V2 Pro,
+    Viper V4 Pro and the wired Basilisk V3. Not on the DeathAdder V4 Pro and the Naga Trinity: they accept a change and do not use it.
+  - Razer keyboards: what the keys do, on 13 more by cable or receiver, such as the BlackWidow V3 Pro and the Huntsman Mini.
+  - Razer mice: DPI steps and the sleep time on most models, and the scroll wheel on the Basilisk V3 35K and the Phantom Green Edition. The Viper V2 Pro and
+    the cables of the Viper V3 Pro and DeathAdder V3 Pro now have settings.
+  - Razer keyboards: lights on eight more, by cable or receiver, and the polling rate up to 1000 Hz on the BlackWidow V4 Tenkeyless HyperSpeed models.
 - On macOS, "Install and restart" now puts the new version in the place of the old one and starts it. If that is not possible, the disk
   image is opened and you drag the app, as before. Not checked on a real Mac by us.
   - From 0.1.22 you drag the app one last time.
@@ -18,6 +24,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- Razer Viper Ultimate: its buttons are asked in the way this mouse answers. Not checked on a real device.
 - OnePlus Nord Buds 4 and other confirmed earbuds of this family that never say which model they are, but carry a model's full name: the
   settings they report can now be changed, with the same checks and confirmation as on any other earbuds. Before, every change was off. The page and `dcx status`
   say that the earbuds are recognised by their name. If they say later that they are another model, a waiting change is not sent.

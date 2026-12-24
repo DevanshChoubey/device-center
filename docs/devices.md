@@ -739,8 +739,12 @@ Device Center lists the mice and keyboards that are on USB, by their own wireles
 knows it reads the battery and the settings, and it changes a setting when you do. What you type or move is never read.
 
 - **Which ones:** the models in [input-id-audit.md](input-id-audit.md), which says for each what is read and what can be
-  changed. A setting can be changed only where two independent sources agree on how, one of them a real device, and the
+  changed. A setting can be changed only where two independent sources agree on how, and the
   device is asked afterwards whether it took it. Every other mouse or keyboard is only listed by its name.
+- **"Nobody has tried it"**: on many models nobody was seen to change that setting, button or key. The page and `dcx input` say so there.
+- **Razer buttons and keys:** 83 mouse ids and 15 keyboard ids of our list, by cable or receiver. The DeathAdder V4 Pro and the Naga Trinity show their buttons
+  and cannot change them: they accept a change and do not use it. Which models, and why the others cannot, is in
+  [remapping.md](research/input/remapping.md).
 - MonsGeek, Akko and related keyboards have no known way to give their battery by cable.
 - **Linux, Windows and macOS.** On Windows and macOS **nobody has tried it** with a real device yet, and on macOS most
   of these devices need a [permission](#on-macos) that is off by default.
