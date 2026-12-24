@@ -1,7 +1,7 @@
 [package]
 name = "dc-transport-macos"
 description = "macOS backend for device-center: IOBluetooth (RFCOMM) and USB HID devices."
-version = "0.1.22"
+version = "0.1.23"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
