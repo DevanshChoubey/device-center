@@ -99,6 +99,7 @@ pub mod microphone;
 mod notices;
 pub mod oppo;
 mod rail;
+pub mod report;
 pub mod settings;
 pub mod settings_keys;
 pub mod shell;
@@ -193,6 +194,8 @@ pub enum Intent {
     Disconnect(DeviceId),
     /// "Check my device": a step of it.
     Check(check::CheckIntent),
+    /// "Report that it works": a step of it.
+    Report(report::ReportIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).
     Keys(KeysIntent),
 }
