@@ -116,7 +116,7 @@ cd device-center-<version>-<target>
 
 **macOS** (`aarch64-apple-darwin` for Apple silicon, `x86_64-apple-darwin` for Intel): open
 `device-center-<version>-<target>.dmg` and drag Device Center to Applications; `dcx` is next to it in
-the disk image. The app is signed ad hoc only, so the first launch is blocked: choose Open Anyway
+the disk image. A version can come without the Intel files. The app is signed ad hoc only, so the first launch is blocked: choose Open Anyway
 in System Settings > Privacy & Security, then open it again. macOS is not yet tested on real
 hardware.
 
