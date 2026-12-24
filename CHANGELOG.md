@@ -3,6 +3,14 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Every device page says how many owners confirmed the model, or that nobody has yet.
+- "Report that it works": say which settings work on your device, read the text, and open a filled-in form on GitHub in your browser. Device Center
+  sends nothing itself. Also after "Check my device", and as `dcx report`. Not there yet for headsets with a USB dongle.
+
 ## 0.1.25
 
 ### Changed
