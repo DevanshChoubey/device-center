@@ -137,7 +137,8 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 |---|---|---|---|
 | Noise control, equalizer 1 to 5, low latency, two devices, gestures | CMF Buds Neo | kbmod/earlink 2748530, BudsLink pull request 97, two owners; PairFree 629c1344 with a real reply | **Open** |
 | Bass; Immersion Boost; spatial sound | CMF Buds Neo | a real pair answers 05, which "twice the level" cannot give; one byte against two | Closed. Opens: a phone's Bluetooth log of the maker's app moving each |
-| Noise control, low latency | CMF Buds | YTArmen/cmf-buds-linux 1e4dc03; the maker's list | **Open** |
+| Low latency | CMF Buds | YTArmen/cmf-buds-linux 1e4dc03 L131-141; BudsLink | **Open** |
+| Noise control | CMF Buds | the same owner has 01 to 03, 05, 07; the maker's list has one strength | Closed. Opens: the answer to `C01E` after the maker's app set each mode |
 | Bass, low latency | CMF Buds 2a | abhinavbahadursingh/cmfBuds2 9772e36, FRSRD/BudsControl 85150a0, two owners | **Open** |
 | Low latency, gestures | Nothing Ear (open) | a log of the maker's app in PairFree; BudsLink | **Open** |
 | Dynamic bass | Nord Buds 3 Pro, Buds Pro 3 | S1M0N38/opnb3p c034d1b, chirag3082/nordbuds 4eba62d; nic0manz/oneplus_buds3_pro_dotnet ecb5ab8; the maker's data | **Open** |

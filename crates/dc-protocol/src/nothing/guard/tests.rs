@@ -427,10 +427,11 @@ fn a_buds_2a_gets_twice_the_level_and_two_bytes_of_low_latency() {
 // derived-doc: the vendor's list for each model in Omega-Destroyer/PairFree `data/nothing/devices.json` (commit 629c1344); real pairs
 // in kbmod/earlink (2748530) and YTArmen/cmf-buds-linux (1e4dc03).
 #[test]
-fn the_noise_modes_of_a_neo_and_of_the_first_cmf_buds() {
+fn the_noise_modes_of_a_neo_and_none_for_the_first_cmf_buds() {
     for (id, taken) in [
         (0xB193, &[1, 2, 3, 4, 5, 7][..]),
-        (0xB168, &[1, 5, 7]),
+        // Off on this model: the sources disagree on its strengths (`OFF_ON_MODEL`).
+        (0xB168, &[]),
         (0xB185, &[1, 5, 7]),
     ] {
         for raw in 0..=u8::MAX {

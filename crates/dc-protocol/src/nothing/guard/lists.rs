@@ -396,6 +396,14 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         NOISE_OFF,
         "BudsLink: off 01, noise cancelling 04. ear-web: off 05, noise cancelling 01",
     ),
+    // One owner (YTArmen/cmf-buds-linux 1e4dc03, `README.md` L134) has 01 to 03, 05 and 07, the vendor's list has one strength
+    // (Omega-Destroyer/PairFree 629c1344, `data/nothing/devices.json`). Kept closed by the coordinator, 2026-12-24.
+    off(
+        0xB168,
+        Feature::Noise,
+        NOISE_OFF,
+        "BudsLink: noise cancelling 04. A real pair, ear-web and the vendor mask (49): 01; only the real pair has 02 and 03 too",
+    ),
     off(
         0xB171,
         Feature::PersonalizedAnc,

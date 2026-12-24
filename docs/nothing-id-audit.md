@@ -193,6 +193,7 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | Ear (Stick) | `B157` | noise control | BudsLink: off 01, noise cancelling 04. ear-web: off 05, noise cancelling 01 |
 | Nothing Ear | `B171` | personalised noise cancelling | BudsLink lists it. The vendor config does not, and a real one does not answer C020 (SebastienDuruz/nothing-ear-linux) |
 | Nothing Ear (3) | `B173` | personalised noise cancelling | BudsLink lists it. The vendor config does not |
+| CMF Buds | `B168` | noise control | BudsLink: noise cancelling 04. A real pair (YTArmen/cmf-buds-linux `1e4dc03`), ear-web and the vendor mask (49): 01. The real pair has weaker 02 and 03, the vendor's list one strength. Opens: `C01E` before and after the vendor's app sets each mode |
 | CMF Buds Neo | `B193` | the Dirac and custom presets | 06: BudsLink has it as custom, a real pair said it while the maker's app showed Immersion Boost (kbmod/earlink). 00: BudsLink alone |
 | CMF Headphone Pro | `B175` | enhanced bass | BudsLink lists five levels. The vendor config has no bass enhancement for it |
 | Nothing Headphone (a) | `B186` | enhanced bass | BudsLink: twice the level (02, 04, 06). ear-web: 00, 05, 0A |
@@ -209,8 +210,8 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | All models on `0xC01F` except B155, B170 and B175 | 12 ids | the Voice and More bass presets | BudsLink: 01 voice, 03 more bass. something-x (and nothing-ear-linux for B171): the other way round. Real devices settle BudsLink's order for B155 and B170 only |
 
 **Opened on 2026-12-24** (sources, commits and lines: `guard/lists.rs`, `models.rs`, `gesture.rs` and [unblock.md](research/unblock.md)). CMF Buds
-Neo (B193): noise control with six modes, equalizer 1 to 5, low latency, two devices, gestures. CMF Buds (B168): noise control
-(`01`, `05`, `07`) and low latency. CMF Buds 2a (B185): bass and low latency. Ear (open) (B174): low latency and gestures. Nothing was
+Neo (B193): noise control with six modes, equalizer 1 to 5, low latency, two devices, gestures. CMF Buds (B168): low
+latency. CMF Buds 2a (B185): bass and low latency. Ear (open) (B174): low latency and gestures. Nothing was
 tried by us.
 
 The CMF Buds 2a (B185) was here for noise control until 2026-12-21. BudsLink has 04 for noise
@@ -310,9 +311,9 @@ all of it ends within the same 5 s.
   answered `01 0A`. Two others still differ: `goesbyabhi/cmf_buds_control` has `00`, `05`, `0A` and names no read-back;
   `howsillyistoosilly/nothingBluetooth` has the level itself, which `0A` on a scale to 5 rules out. A change is read back.
 - **CMF Buds (B168):** `YTArmen/cmf-buds-linux` (`1e4dc03`, a real one) also uses `02` and `03` for weaker noise cancelling; the maker's
-  list has one strength. They are left out.
+  list has one strength. Noise control stays off on this model until that is settled.
 - **No other row shows a value whose meaning is disputed on that model** (checked 2026-12-21): the noise
-  control of B157 is not read at all, and a disputed preset number is shown as a number,
+  control of B157 and B168 is not read at all, and a disputed preset number is shown as a number,
   not a name. Bass levels elsewhere are twice the level in every source run on those models (the vendor config gives the other scheme to
   B186, B189, B195, B197 and B198 only). On the B168 `YTArmen/cmf-buds-linux` reads the equalizer through
   another command (`0xC01F`) with other names, marked not verified; we read `0xC050`, where BudsLink and

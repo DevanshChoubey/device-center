@@ -531,7 +531,7 @@ battery and firmware only.
 | Earbuds | CMF Buds 2a | 0xB185 | on, transparency, off | 7 presets | to 5 | — | yes | — | — | yes |
 | Earbuds | CMF Buds 2 | 0xB179 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | — | yes | — | yes | yes |
 | Earbuds | Buds Pro | 0xB163 | high, mid, low, transparency, off | 5 presets | — | yes | yes | — | — | — |
-| Earbuds | CMF Buds | 0xB168 | on, transparency, off | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
+| Earbuds | CMF Buds | 0xB168 | disabled | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
 | Earbuds | CMF Buds Neo | 0xB193 | high, mid, low, adaptive, transparency, off | 5 presets (no Dirac) | on or off shown only | — | yes | — | disabled | yes |
 | Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | disabled | disabled | yes | — | — | yes |
 | Neckband | Neckband Pro | 0xB164 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | — | yes | — | disabled | read only (restarts) |

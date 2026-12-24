@@ -218,7 +218,8 @@ const NC_EAR_1: NoiseTable = NoiseTable(&[
 ///
 /// The first CMF Buds, too: YTArmen/cmf-buds-linux `README.md` L134 (commit 1e4dc03, a real pair, firmware 1.0.5.050) has 01
 /// for the strongest, 05 and 07; the vendor's list has one strength (Omega-Destroyer/PairFree `data/nothing/devices.json`, commit 629c1344).
-/// Its 02 and 03 are weaker ones by the first and none by the second, so they are left out. Read 2026-12-24.
+/// Its 02 and 03 are weaker ones by the first and none by the second, so noise control stays off on it
+/// (`guard::OFF_ON_MODEL`). Read 2026-12-24.
 const NC_BUDS_2A: NoiseTable =
     NoiseTable(&[(0x01, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
 /// Ear (Stick) (`EarStick.js`): off is 01.
