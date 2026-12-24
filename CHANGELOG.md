@@ -3,13 +3,14 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.25
 
 ### Changed
 
 - What needs attention (a low battery, a lost connection, a change that was not confirmed) is no longer a list on Home. It is behind a new bell button
   beside Search, on every page, with the number of notices on it. Each notice can be cleared, or all at once. Clearing only hides the notice: device
   pages and the Batteries page stay as they are, and it comes back when the same thing happens again.
+- A version can now come without files for Intel Macs, when they could not be built. The app on an Intel Mac then stays on the version it has.
 
 ### Fixed
 
