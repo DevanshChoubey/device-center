@@ -18,6 +18,10 @@ const MAC: System = System {
     held_by_app: true,
 };
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a reading is a result: the page takes it so"
+)]
 fn reading(quality: Option<Quality>, keep: Keep, other_mic: bool) -> Reading {
     Ok(MicReading {
         headsets: quality.map_or_else(BTreeMap::new, |quality| {
@@ -44,8 +48,9 @@ fn state(r: &Reading) -> MicState<'_> {
 
 const CALL: Option<Quality> = Some(Quality::Call);
 
-fn fix(r: &Reading, system: System) -> Option<Option<Fix>> {
-    call(&studio_cans(72), state(r), system).map(|c| c.fix)
+/// The button of a headset that is in call quality.
+fn fix(r: &Reading, system: System) -> Option<Fix> {
+    call(&studio_cans(72), state(r), system).unwrap().fix
 }
 
 #[test]
@@ -74,18 +79,15 @@ fn nothing_is_said_unless_the_sound_system_reads_call_quality_now() {
 #[test]
 fn the_button_is_there_only_when_it_can_help() {
     let off = reading(CALL, Keep::Off, true);
-    assert_eq!(fix(&off, LINUX), Some(Some(Fix::Keep)));
+    assert_eq!(fix(&off, LINUX), Some(Fix::Keep));
     let alone = reading(CALL, Keep::Off, false);
-    assert_eq!(fix(&alone, LINUX), Some(Some(Fix::Ask)));
+    assert_eq!(fix(&alone, LINUX), Some(Fix::Ask));
     let kept = reading(CALL, Keep::On, true);
-    assert_eq!(fix(&kept, LINUX), Some(Some(Fix::Back)));
-    assert_eq!(fix(&kept, MAC), Some(None));
-    assert_eq!(
-        fix(&reading(CALL, Keep::NoOtherMic, false), MAC),
-        Some(None)
-    );
+    assert_eq!(fix(&kept, LINUX), Some(Fix::Back));
+    assert_eq!(fix(&kept, MAC), None);
+    assert_eq!(fix(&reading(CALL, Keep::NoOtherMic, false), MAC), None);
     let windows = reading(CALL, Keep::NotOnThisSystem, true);
-    assert_eq!(fix(&windows, MAC), Some(None));
+    assert_eq!(fix(&windows, MAC), None);
     let said = call(&studio_cans(72), state(&windows), MAC).unwrap();
     assert!(said.rest.contains("Windows does not let Device Center"));
     assert_eq!(said.tray, "In call quality");

@@ -215,7 +215,7 @@ mod snapshots {
     ) {
         let mut results = egui_kittest::SnapshotResults::new();
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
-            let (mut rig, remote) = on(mode, screen.clone(), r);
+            let (mut rig, remote) = on(mode, screen, r);
             remote.commands();
             act(&mut rig, &remote);
             rig.snapshot(&format!("{name}_{}", theme_id(mode)));
