@@ -720,6 +720,8 @@ impl Keys {
                     .collect(),
             },
             not_tried: !SEEN.contains(&self.ids),
+            functions: Vec::new(),
+            layer_not_tried: false,
             depths_not_tried: false,
             offers: keys().map(offer).collect(),
             depths: Vec::new(),
@@ -728,6 +730,7 @@ impl Keys {
             raw: self.raw.clone(),
             raw_depths: Vec::new(),
             stored: Vec::new(),
+            name: String::new(),
         }
     }
 

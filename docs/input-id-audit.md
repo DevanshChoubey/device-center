@@ -816,6 +816,10 @@ only (`base.py`). A device keeps its name while it sleeps; one that never answer
 Id in K's `hidpp_devices` list; interface 2 from S (`descriptors.py`, `base.py` L170-L173). Collection FF00:0001 is
 assumed. No source used here saw these USB ids on a real device.
 
+**On interface 1:** 046D:C08B G502 Hero (S `descriptors.py` L419; MO on a real one) and C099 G502 X (OA on a real one), both collection FF00:0001:
+[popular-mice.md](popular-mice.md), note 3. What the mouse's own buttons type can arrive there too; nothing of it is kept or shown. No keyboard of this
+kind is listed.
+
 046D:C081 G900, C082 G403 Wireless, C086 G903, C087 G703, C088 G Pro Wireless, C08A MX Vertical, C08D G502
 Lightspeed, C090 G703 Hero, C091 G903 Hero, C094 G Pro X Superlight, C343 G915 TKL (keyboard).
 
@@ -929,25 +933,31 @@ A change is sent once. The value shown is what the device says when asked again.
 
 ### Stored profiles
 
-DPI, DPI stages, polling rate and buttons of a mouse with profiles of its own (feature 8100). Layout, checksum and the way it is
+DPI, DPI stages, the shift and the first stage, polling rate, buttons in both layers, on two mice and the G502 X Plus the lights, and in format 7 the lift-off distance,
+of a mouse with profiles of its own (feature 8100). Layout, checksum and the way it is
 written each have two separate sources (`docs/research/input/logitech.md`, "Stored profiles").
 
 - **Which mice:** the mouse decides, not a list of models: memory 1, macro format 1, one to five profiles, up to 16 buttons, and one of these
-  format/size pairs: 1/256, 2/256, 3/255, 4/255, 5/255, 10/255. Any other pair is read only. They are one family because the
+  format/size pairs: 1/256, 2/256, 3/255, 4/255, 5/255, 7/255 (another layout), 10/255. Any other pair is read only. They are one family because the
   mouse itself names the format, and P, R and S decide by the same number.
 - **Only a whole, known profile is written:** its checksum must be right before, the list of profiles too, it must be switched on
   in the list, and it must not be the factory's. The bytes of the change and the checksum differ, nothing else.
-- **A copy first:** the whole profile, kept as for the buttons. "Put every original back" returns DPI steps, rate and buttons.
+- **A copy first:** the whole profile, kept as for the buttons. "Put every original back" returns all that is changed here.
 - **Read back whole.** If it is neither the new nor the old one, the old one is stored once more. Then the mouse
   is made to load it, by choosing another switched-on profile and this one again. At least 1 second lies between two writes, and
   at most 100 are made a day.
-- **Never written:** left and right button, macros, lights, names, the list of profiles, the factory's profiles.
+- **Never written:** left and right button in both layers, macros, the lights of any other mouse, names, the list of profiles, the factory's profiles.
 
 | Part | Seen on a real device | All others |
 |---|---|---|
-| DPI, stages | G502 X Lightspeed (P 385, OL 2663), G502 X Plus (P 149), G502 Lightspeed (OL 1892, G), G305 (P 363) | "nobody has tried it" |
-| Polling rate | G502 Lightspeed (OL 1892) | "nobody has tried it" |
-| Buttons | G502 X Lightspeed (P 15), G502 Lightspeed (G), G502 Hero (C) | "nobody has tried it" |
+| DPI, stages | G502 X (OA), G502 X Lightspeed (P 385, OL 2663), G502 X Plus (P 149), G502 Lightspeed (OL 1892, G), G502 Hero (OA, MO), G305 (P 363), G Pro X Superlight 2 (FE) | "nobody has tried it" |
+| Polling rate | G502 Lightspeed (OL 1892), G502 X, G502 X Lightspeed, G502 Hero (OA), G Pro X Superlight 2 (FE) | "nobody has tried it" |
+| Buttons, with what they do to the mouse itself | G502 X, G502 X Lightspeed (P 15, OA), G502 X Plus (HI), G502 Lightspeed (G, OA), G502 Hero (C, OA) | "nobody has tried it" |
+| Second layer; shift and first stage | the same five (OA; MO; OE for the G502 X Plus) | "nobody has tried it" |
+| Lights | G502 Hero (MO), G502 Lightspeed (P 28, KI), G502 X Plus (OE) | not offered |
+| Lift-off distance (format 7) | nobody with a log | "nobody has tried it" |
+
+OA, MO, OE, HI, KI and FE are in [popular-mice.md](popular-mice.md), "Sources", with links to what they did.
 
 **A mouse without a profile of its own** uses its factory's, which cannot be written, and no list is made for it. It has the switch
 "Onboard profiles": off gives DPI and rate to the computer until the mouse is switched off. It is never switched by itself.
@@ -958,9 +968,9 @@ P says that a PRO X 2 loses what its buttons do. A setting can be changed there 
 
 | What | Why |
 |---|---|
-| Formats 6, 7, 8 and unknown ones, other sizes | Another layout; P only reads 6 and 7, and S refuses them |
+| Formats 6, 8 and unknown ones, other sizes | 6: one source for its layout (R). The others: none |
 | Stored profiles of keyboards | No second source for their layout |
-| Lights in stored profiles | The sources disagree which light belongs to which part |
+| Lights in the stored profiles of any other mouse | No two sources say which block is which light |
 | Switching onboard profiles off on a mouse that has its own | Known to do harm (above) |
 | Buttons by 1B04, 1C00, 8110 | 1B04 and 8110 need a program that runs all the time; 1C00 has one source |
 | Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
@@ -969,7 +979,7 @@ P says that a PRO X 2 loses what its buttons do. A setting can be changed there 
 | Bluetooth devices | Another path; the system lists their batteries |
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
-| Cabled G devices on interface 1 (C07D, C08B, C099, C332 and others) | What is typed can arrive there too |
+| Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
 | 0x1982 keyboard backlight | S and OL disagree on the fourth fade time and the width of the mode |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |

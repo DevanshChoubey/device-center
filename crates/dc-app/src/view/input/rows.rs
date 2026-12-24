@@ -1,7 +1,8 @@
 //! The rows the page kit does not have: resolutions, DPI stages and lights; and every setting in words.
 
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
+    WheelMode,
 };
 use dc_core::input::SleepTimer;
 
@@ -369,6 +370,7 @@ pub(super) fn zone_name(zone: LightZone) -> &'static str {
         LightZone::Strip => "Strip",
         LightZone::Keys => "Keys",
         LightZone::Sides => "Sides",
+        LightZone::Stages => "DPI lights",
     }
 }
 
@@ -378,6 +380,9 @@ pub(super) fn title(field: InputField) -> String {
     match field {
         InputField::Dpi => "DPI now",
         InputField::DpiStages => "DPI stages",
+        InputField::DpiShift => "Shift DPI",
+        InputField::DpiStart => "DPI at the start",
+        InputField::LiftOff => "Lift-off distance",
         InputField::PollingRate => "Polling rate",
         InputField::SleepAfter => "Sleep when not used",
         InputField::Sleep(SleepTimer::LightsReceiver) => "Lights go off, with the receiver",
@@ -449,6 +454,12 @@ pub(super) fn words(setting: &InputSetting) -> String {
     match setting {
         InputSetting::Dpi(d) => format!("{} DPI", dpi_words(*d)),
         InputSetting::DpiStages(s) => list_words(&s.stages),
+        InputSetting::DpiShift(stage) | InputSetting::DpiStart(stage) => {
+            format!("stage {}", u16::from(*stage).saturating_add(1))
+        }
+        InputSetting::LiftOff(LiftOff::Low) => "Low".to_owned(),
+        InputSetting::LiftOff(LiftOff::Medium) => "Medium".to_owned(),
+        InputSetting::LiftOff(LiftOff::High) => "High".to_owned(),
         InputSetting::PollingRate(rate) => format!("{rate} a second"),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => time_words(*s),
         InputSetting::Debounce(ms) => format!("{ms} ms"),

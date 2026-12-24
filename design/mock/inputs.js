@@ -63,7 +63,7 @@ const INP = (() => {
     }
     if (st === "unplugged" && x.by === "cable") d.battLine = null;
     d.cardLine = x.none ? `${KIND[x.kind]} · can't be controlled yet` : x.noBattery && !gone ? `${KIND[x.kind]} · battery can't be read by cable` : KIND[x.kind];
-    d.navSub = gone ? null : x.none ? "Can't be controlled yet" : x.noBattery ? `${KIND[x.kind]} · by cable` : d.parts[0].pct == null ? "Reading…" : null;
+    d.navSub = gone ? null : x.none ? "Can't be controlled yet" : x.noBattery || !d.parts[0] ? `${KIND[x.kind]} · by cable` : d.parts[0].pct == null ? "Reading…" : null;
   };
   const fresh = (d, short) => {
     const F = (c, t) => `<span class="fresh ${c}"><i></i>${t}</span>`, x = X(d);
@@ -170,7 +170,7 @@ const INP = (() => {
       ${own ? `<div class="in-own"><span class="in-own-sw" style="background:#${own}" role="img" aria-label="The colour you are choosing"></span><div>${["Red", "Green", "Blue"].map((n, i) => { const p = own.match(/../g), dec = parseInt(p[i], 16); return `<label class="in-rgb"><span>${n}</span><input type="range" min="0" max="255" value="${dec}" aria-label="${n}" data-inhex="${i}"><b>${dec}</b></label>`; }).join("")}</div><div class="in-own-end"><span class="in-num" role="textbox" tabindex="0" aria-label="Colour as a code">#${own}</span><button class="btn small primary" data-insave="${k}:${v.now}:${enc({ colour: own })}">Use it</button></div></div>` : ""}`;
     const speed = uses.includes("speed") && x.speeds ? fr("Speed", "", `<span class="row-value">${l.speed} of ${x.speeds}</span>`) + `<div class="slider-row"><input type="range" min="0" max="${x.speeds}" value="${l.speed}" aria-label="Speed" aria-valuetext="${l.speed} of ${x.speeds}" data-inslide="${k}:${v.now}:${l.e}/${l.colour}/@" ${c.lock ? "disabled" : ""}></div>` : "";
     return [tabs, `<div class="row noicon side"><span class="row-main"><span class="row-title">Effect</span></span></div><div class="f-pick"><span class="chips">${x.effects.map(e => `<button class="chip ${w.e === e && e !== l.e ? "pending" : ""}" aria-label="Effect: ${EF[e]}" aria-pressed="${e === l.e}" ${e === l.e ? "" : `data-fx="${fto(k, v.now, enc({ e, colour: l.colour || "34d058" }))}"`} ${c.lock ? "disabled" : ""}>${EF[e]}</button>`).join("")}</span></div>`, odd,
-      colour, speed, status(d, key, say, c), ...kitRow(d, { type: "slider", key: "bri." + z, title: "Brightness", value: X(d).vals["bri." + z], min: 0, max: 100, words: b => b + "%" }, c)];
+      colour, speed, status(d, key, say, c), ...x.logi ? [] : kitRow(d, { type: "slider", key: "bri." + z, title: "Brightness", value: X(d).vals["bri." + z], min: 0, max: 100, words: b => b + "%" }, c)];
   };
 
   /* ---------- What a key or button does ---------- */

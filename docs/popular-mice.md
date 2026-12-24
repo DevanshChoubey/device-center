@@ -1,13 +1,13 @@
 # Popular mice: can G HUB and Synapse go?
 
-What a person with one of these mice can do here, what they cannot, and why. Read 2026-12-24, on `main` (0.1.25). The rules are in
+What a person with one of these mice can do here, what they cannot, and why. Read and changed 2026-12-24, after 0.1.25. The rules are in
 [input-id-audit.md](input-id-audit.md), "When something can be changed"; the commands, their bytes and older sources there and in `research/input/`.
 
 **Nothing in this file was tried on a mouse by us**, but for what `docs/devices.md` says of the Basilisk V3 Pro.
 
 - **yes**: read, and can be changed. **yes\***: the same, and nobody was seen to change it on that model; the app says so.
 - **read**: shown, cannot be changed. **no**: not shown. **–**: the mouse has none.
-- **→ yes**: missing in 0.1.25, closed in this branch. The number is the reason or the source below the table.
+- **In bold**: missing or only read in 0.1.25, and can be changed since. The number is the reason or the source below the table.
 
 ## Logitech
 
@@ -15,19 +15,19 @@ All settings are those of the profile in the mouse's memory that is in use. A mo
 
 | Mouse, connection | Battery | DPI, stages | DPI shift step, first step | Polling rate | Buttons: keys, media, mouse | Buttons: DPI, profile, scroll sideways | Second layer (G-Shift) | Lights | Sleep | Lift-off distance | Profile in use |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| G502 X Lightspeed, receiver | yes | yes | no → yes | yes\* | yes | no → yes | no → yes | – | no [5] | no [6] | yes |
+| G502 X Lightspeed, receiver | yes | yes | **yes** | yes | yes | **yes** | **yes** | – | no [5] | no [6] | yes |
 | G502 X Lightspeed, cable (C098) | no [2] | no [2] | no | no | no | no | no | – | no | no | no |
-| G502 X Plus, receiver | yes | yes | no → yes | yes\* | yes\* → yes | no → yes | no → yes | no → yes [4] | no [5] | – | yes |
+| G502 X Plus, receiver | yes | yes | **yes** | yes\* | **yes** | **yes** | **yes** | **yes** [4] | no [5] | – | yes |
 | G502 X Plus, cable (C095) | no [2] | no [2] | no | no | no | no | no | no | no | – | no |
-| G502 X, cable only (C099) | – | no → yes [3] | no → yes | no → yes | no → yes | no → yes | no → yes | – | – | – | no → yes |
-| G502 Hero, cable only (C08B) | – | no → yes [3] | no → yes | no → yes | no → yes | no → yes | no → yes | no → yes [4] | – | – | no → yes |
-| G502 Lightspeed, receiver and cable (C08D) | Linux [7] | yes | no → yes | yes | yes | no → yes | no → yes | no → yes [4] | no [5] | – | yes |
-| G Pro Wireless, receiver and cable (C088) | Linux [7] | yes\* | no → yes\* | yes\* | yes\* | no → yes\* | no → yes\* | no [4] | no [5] | – | yes |
-| G Pro X Superlight, receiver and cable (C094) | yes | yes\* | no → yes\* | yes\* | yes\* | no → yes\* | no → yes\* | – | no [5] | – | yes |
-| G Pro X Superlight 2, receiver, profile format 7 | yes | read → yes [8] | no → yes\* | read → yes | no → yes\* | no → yes\* | no → yes\* | – | no [5] | no → yes [8] | no → yes\* |
+| G502 X, cable only (C099) | – | **yes** [3] | **yes** | **yes** | **yes** | **yes** | **yes** | – | – | – | **yes** |
+| G502 Hero, cable only (C08B) | – | **yes** [3] | **yes** | **yes** | **yes** | **yes** | **yes** | **yes** [4] | – | – | **yes** |
+| G502 Lightspeed, receiver and cable (C08D) | Linux [7] | yes | **yes** | yes | yes | **yes** | **yes** | **yes** [4] | no [5] | – | yes |
+| G Pro Wireless, receiver and cable (C088) | Linux [7] | yes\* | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | no [4] | no [5] | – | yes |
+| G Pro X Superlight, receiver and cable (C094) | yes | yes\* | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | – | no [5] | – | yes |
+| G Pro X Superlight 2, receiver, profile format 7 | yes | **yes** [8] | **yes\*** | **yes** | **yes\*** | **yes\*** | **yes\*** | – | no [5] | **yes\*** [8] | **yes\*** |
 | G Pro X Superlight 2, receiver, profile format 6 | yes | read [9] | no | read | no | no | no | – | no | no | no |
 | G Pro X Superlight 2, cable (C09B) | no [2] | no [2] | no | no | no | no | no | – | no | no | no |
-| G305, receiver | yes | yes | no → yes\* | yes\* | yes\* | no → yes\* | no → yes\* | – | no [5] | – | – |
+| G305, receiver | yes | yes | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | – | no [5] | – | – |
 
 ### Logitech notes
 
@@ -64,18 +64,18 @@ All settings are those of the profile in the mouse's memory that is in use. A mo
 
 | Mouse, connection | Battery | DPI, stages | Polling rate | Buttons: keys, media, mouse | Buttons: DPI, scroll sideways | Second layer (Hypershift) | Lights | Sleep | Lift-off distance | Profile in use |
 |---|---|---|---|---|---|---|---|---|---|---|
-| DeathAdder V2 (0084) | – | yes | yes | yes\* | no → yes\* | no → yes\* | yes [10] | – | no [11] | no [12] |
-| DeathAdder V2 Pro, cable (007C) | yes | yes, stages\* | yes | yes | no → yes | no → yes | yes | yes\* | no [11] | no [12] |
-| DeathAdder V2 Pro, receiver (007D) | yes | yes | yes | yes | no → yes | no → yes | yes | yes | no [11] | no [12] |
-| DeathAdder V3 (00B2) | – | yes, stages\* | yes, to 8000 | yes | no → yes | no → yes | – | – | no [11] | no [12] |
-| DeathAdder V3 Pro (00B6, 00B7) | yes | yes, stages\* → yes | yes | yes\* → yes | no → yes | no → yes | – | yes | no [11] | – |
-| DeathAdder V3 Pro, newer cable (00C2) | yes | yes\* | no [13] | yes\* | no → yes\* | no → yes\* | – | yes\* | no [11] | – |
-| DeathAdder V3 Pro, newer receiver (00C3) | yes | yes, stages\* | no [13] | yes\* | no → yes\* | no → yes\* | – | yes\* | no [11] | – |
-| DeathAdder V3 HyperSpeed (00C4, 00C5) | yes | yes, stages\* | yes | yes\* | no → yes\* | no → yes\* | – | yes\* | no [11] | – |
-| Viper Ultimate (007A, 007B) | yes | yes, stages\* | yes | yes | no → yes | no → yes | yes | yes | no [11] | no [12] |
-| Viper V2 Pro (00A5, 00A6) | yes | yes, DPI\* | yes | yes | no → yes | no → yes\* | – | yes | no [11] | – |
-| Viper V3 Pro (00C0, 00C1) | yes | yes | yes, to 8000 by receiver | yes | no → yes | no → yes | – | yes | no [11] | – |
-| Basilisk V3 Pro (00AA, 00AB) | yes | yes | yes | yes | no → yes | no → yes | yes | yes | no [11] | yes |
+| DeathAdder V2 (0084) | – | yes | yes | yes\* | **yes\*** | **yes\*** | yes [10] | – | no [11] | no [12] |
+| DeathAdder V2 Pro, cable (007C) | yes | yes, stages\* | yes | yes | **yes** | **yes\*** | yes | yes\* | no [11] | no [12] |
+| DeathAdder V2 Pro, receiver (007D) | yes | yes | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | no [12] |
+| DeathAdder V3 (00B2) | – | yes, stages\* | yes, to 8000 | yes | **yes** | **yes\*** | – | – | no [11] | no [12] |
+| DeathAdder V3 Pro (00B6, 00B7) | yes | yes, stages\* | yes | **yes** | **yes** | **yes** | – | yes | no [11] | – |
+| DeathAdder V3 Pro, newer cable (00C2) | yes | yes\* | no [13] | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
+| DeathAdder V3 Pro, newer receiver (00C3) | yes | yes, stages\* | no [13] | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
+| DeathAdder V3 HyperSpeed (00C4, 00C5) | yes | yes, stages\* | yes | yes\* | **yes\*** | **yes\*** | – | yes\* | no [11] | – |
+| Viper Ultimate (007A, 007B) | yes | yes, stages\* | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | no [12] |
+| Viper V2 Pro (00A5, 00A6) | yes | yes, DPI\* | yes | yes | **yes** | **yes\*** | – | yes | no [11] | – |
+| Viper V3 Pro (00C0, 00C1) | yes | yes | yes, to 8000 by receiver | yes | **yes** | **yes** | – | yes | no [11] | – |
+| Basilisk V3 Pro (00AA, 00AB) | yes | yes | yes | yes | **yes** | **yes\*** | yes | yes | no [11] | yes |
 
 **1532:00C2 to 00C5 are not empty.** The table of the audit has "nobody" under "Seen on it by" for 00C2, which means that nobody was seen to change it. Battery, DPI, stages, sleep and
 buttons are there for all four in 0.1.25.
@@ -94,9 +94,18 @@ buttons are there for all four in 0.1.25.
 | Logitech, functions `90 01` to `90 0B` | OA wrote each of them, in both layers, to a G502 X, a G502 Hero and a G502 X Lightspeed, and read them back ([L355-L421](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L355-L421), [L22-L39](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L22-L39)) | S [hidpp20.py L1419-L1437](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1419-L1437), R [hidpp20.h L595-L613](https://github.com/libratbag/libratbag/blob/f77322f9c8fa3d6ef27685628a5bed8080954ac9/src/hidpp20.h#L595-L613) |
 | Logitech, second layer at byte 96 | MO: each button typed its own letter while G-Shift was held, on a G502 Hero ([STATUS.md L355-L359](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L355-L359)); OA | S [hidpp20.py L1567](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/hidpp20.py#L1567) |
 | Logitech, first step (byte 1) and shift step (byte 2) | OA ([L113-L130](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L113-L130)); OE | S, R |
-| Razer, second layer (third byte of `02/0C` is 1) | RT on a Viper V4 Pro ([protocol.md L353](https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#L353)); OM on a Naga V2 HyperSpeed ([razer-testing.md L391-L415](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L391-L415)); FN on a Viper V3 Pro SE and others ([FEATURES.md L119-L121](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L119-L121)); MV on a DeathAdder V3 Pro ([PROTOCOL.md L85-L101](https://github.com/ParkerFoundry/MotusVane/blob/88be81cc2b48ed1c0cd683fe04a009f0d47eae4f/docs/PROTOCOL.md?plain=1#L85-L101)) | the maker's list in RT has the layer for each mouse of the table |
+| Razer, second layer (third byte of `02/0C` is 1) | RT on a Viper V4 Pro ([protocol.md L353](https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#L353)); OM on a Naga V2 HyperSpeed ([razer-testing.md L391-L415](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L391-L415)); FN on a Viper V3 Pro SE and others ([FEATURES.md L119-L121](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L119-L121)); FN also on its author's Viper V3 Pro ([L281](https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L281)); MV on a DeathAdder V3 Pro ([PROTOCOL.md L85-L101](https://github.com/ParkerFoundry/MotusVane/blob/88be81cc2b48ed1c0cd683fe04a009f0d47eae4f/docs/PROTOCOL.md?plain=1#L85-L101)) | the maker's list in RT has the layer for each mouse of the table |
 | Razer, DPI functions `06 01 01`, `02`, `06` and `06 05 05 X X Y Y` | FD's capture of the maker's app; RT; OM; MV (the first three) | [remapping.md](research/input/remapping.md) |
 | Razer, the button that holds the layer, `0C 01 01` | OM, tried by hand ([L407](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/docs/razer-testing.md?plain=1#L407)); BH read it on a V3 Pro; MV, who writes it in both layers | FN |
+
+### What to know of the new parts
+
+- **The first copy is older than some of what is new.** A copy that 0.1.25 made of a mouse has the whole profile of a Logitech mouse and both layers of a Razer one, so all of it goes back. No copy is made again.
+- **Copies count per connection**, as before: by cable and by receiver are two.
+- **A macro in a second layer** stays as it is: another part of the memory has it. G HUB can leave a second layer full of them (MO saw a G502 Hero with one).
+- **Another DPI while held** is a stage on a Logitech mouse (one for the whole profile) and a DPI per button on a Razer one.
+- **Lights** have no brightness, period or power-saving light here. On a G502 X Plus the makers' own animation ends with the first change and comes back with "Put every original back".
+- **The lift-off distance** is one for all DPI stages. When they differ, or another program set another number, it is not shown.
 
 ## What the makers' programs do beyond this
 

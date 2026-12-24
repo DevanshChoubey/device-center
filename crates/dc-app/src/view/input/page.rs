@@ -2,7 +2,7 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite,
-    Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -316,7 +316,14 @@ struct Rows<'a> {
 }
 
 fn is_dpi(field: InputField) -> bool {
-    matches!(field, InputField::Dpi | InputField::DpiStages)
+    matches!(
+        field,
+        InputField::Dpi
+            | InputField::DpiStages
+            | InputField::DpiShift
+            | InputField::DpiStart
+            | InputField::LiftOff
+    )
 }
 
 fn is_light(field: InputField) -> bool {
@@ -372,7 +379,13 @@ impl Rows<'_> {
         let groups = [
             (
                 "DPI",
-                all(&[InputField::Dpi, InputField::DpiStages]),
+                all(&[
+                    InputField::Dpi,
+                    InputField::DpiStages,
+                    InputField::DpiShift,
+                    InputField::DpiStart,
+                    InputField::LiftOff,
+                ]),
                 self.forgets(is_dpi).then_some(if self.by_cable_only {
                     "A change of the DPI is lost when this mouse is unplugged."
                 } else {
@@ -486,6 +499,13 @@ impl Rows<'_> {
                 "How long a key must be quiet before it counts again. Too short, and one press can \
                  type twice."
             }
+            InputField::DpiShift => {
+                "The DPI while a button with \u{201c}Shift DPI while held\u{201d} is held"
+            }
+            InputField::DpiStart => "The stage the mouse begins with when it is switched on",
+            InputField::LiftOff => {
+                "How far above the pad the mouse still follows, for all its DPI stages"
+            }
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",
             InputField::ArrowSwap => "Each does what the other did",
@@ -537,6 +557,16 @@ impl Rows<'_> {
         vec![match field {
             InputField::Dpi => self.dpi(offer),
             InputField::DpiStages => self.stages(offer),
+            InputField::DpiShift => self.step(offer, title, InputSetting::DpiShift),
+            InputField::DpiStart => self.step(offer, title, InputSetting::DpiStart),
+            InputField::LiftOff => self.choice(
+                field,
+                title,
+                [LiftOff::Low, LiftOff::Medium, LiftOff::High]
+                    .map(InputSetting::LiftOff)
+                    .map(|s| (s.clone(), rows::words(&s)))
+                    .to_vec(),
+            ),
             InputField::Wheel => self.choice(
                 field,
                 title,
@@ -603,6 +633,9 @@ impl Rows<'_> {
             }
             InputField::Dpi
             | InputField::DpiStages
+            | InputField::DpiShift
+            | InputField::DpiStart
+            | InputField::LiftOff
             | InputField::SmartReel
             | InputField::WheelAcceleration
             | InputField::ArrowSwap
@@ -719,6 +752,24 @@ impl Rows<'_> {
                 }))
             }
         }
+    }
+
+    /// One of the DPI stages, each by its DPI.
+    fn step(&self, offer: &Offer, title: String, to: fn(u8) -> InputSetting) -> InputRow {
+        let stages = match self.shown(InputField::DpiStages) {
+            Some(InputSetting::DpiStages(now)) => now.stages.as_slice(),
+            _ => &[],
+        };
+        let Limits::Choices(all) = &offer.limits else {
+            return self.number(offer, title);
+        };
+        let option = |stage: &u16| {
+            let setting = to(u8::try_from(*stage).ok()?);
+            let dpi = stages.get(usize::from(*stage)).map(|d| rows::dpi_words(*d));
+            let label = dpi.unwrap_or_else(|| rows::words(&setting));
+            Some((setting, label))
+        };
+        self.choice(offer.field, title, all.iter().filter_map(option).collect())
     }
 
     fn choice(&self, field: InputField, title: String, options: Vec<Option_>) -> InputRow {
@@ -1127,6 +1178,9 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
@@ -1148,6 +1202,9 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         }
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
@@ -1172,6 +1229,9 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
         | InputSetting::Light(..)

@@ -86,7 +86,7 @@ pub(super) fn encode(change: KeyChange) -> Option<u16> {
             }
         }
         // The numbers of mouse buttons differ between versions.
-        KeyChange::Mouse(_) | KeyChange::Original => None,
+        KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => None,
     }
 }
 

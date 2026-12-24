@@ -85,10 +85,10 @@ fn changes(from: Block, to: Block, then: Block) -> String {
     let mut args = vec![1, BACK, 0];
     args.extend(to);
     profile()
-        + &map(1, from)
+        + &map(2, from)
         + &profile()
         + &asks([0x02, 0x0C], &args, &args)
-        + &map(1, then)
+        + &map(2, then)
         + &button(0, 0, BACK, then)
 }
 

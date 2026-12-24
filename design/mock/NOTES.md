@@ -1422,8 +1422,11 @@ the approved kind, for both makers alike; only what stands in it is new. The app
   there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
 - **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
 - **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
-- **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed: the unit of what the mouse stores is not offered.
+- **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
 - **Put every original back** names what else goes back with the buttons.
+
+**Built (2026-12-24):** all of it (`view/input`, `screens/input/keys.rs`; snapshots `popular_*`). In the app only: a button that did one of these things before says which ("Next DPI stage"), where the older
+scenes say "Changes the DPI"; on a mouse whose second layer nobody has tried, the footnote of the buttons ends with "As far as we know, nobody has tried to change layer 2 of this model yet. …".
 
 Scenes: `pop-hero`, `-dpilight`, `-shift-wait`, `-shift-failed`, `-buttons`, `-layer2`, `-layer2-main`, `-reset`; `pop-x2`, `-layer2-none`; `pop-viper`, `-layer2`, `-wait`.
 

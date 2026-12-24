@@ -328,18 +328,18 @@ fn keys_are_named_as_on_a_us_keyboard() {
 
 #[test]
 fn each_kind_offers_what_it_says() {
-    let first = |kind: Kind| kind.changes().first().copied();
+    let first = |kind: Kind| kind.changes(&[]).first().copied();
     assert_eq!(
         first(Kind::Mouse),
         Some(KeyChange::Mouse(MouseButton::Left))
     );
     assert_eq!(first(Kind::Media), Some(KeyChange::Media(MediaKey::Mute)));
-    assert_eq!(Kind::Nothing.changes(), [KeyChange::Off]);
-    let counts = [Kind::Special, Kind::Letters, Kind::FKeys].map(|k| k.changes().len());
+    assert_eq!(Kind::Nothing.changes(&[]), [KeyChange::Off]);
+    let counts = [Kind::Special, Kind::Letters, Kind::FKeys].map(|k| k.changes(&[]).len());
     assert_eq!(counts, [22, 36, 24]);
     // The original is never a chip: only its own button asks for it.
     for kind in names::OF_A_BUTTON.iter().chain(names::OF_A_KEY) {
-        assert!(!kind.changes().contains(&KeyChange::Original));
+        assert!(!kind.changes(&[]).contains(&KeyChange::Original));
     }
 }
 

@@ -39,6 +39,14 @@ impl InputSnapshot {
         (can && keys.not_tried).then(|| self.told(&format!("to change a {part} of this model yet")))
     }
 
+    /// The same for what its buttons do in the second layer, when changes in the first were seen.
+    #[must_use]
+    pub fn layer_not_tried(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        keys.layer_not_tried
+            .then(|| self.told("to change layer 2 of this model yet"))
+    }
+
     /// The same for how far its keys are pressed.
     #[must_use]
     pub fn depths_not_tried(&self) -> Option<String> {
@@ -89,6 +97,9 @@ fn name(field: InputField) -> String {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "DPI stages",
+        InputField::DpiShift => "shift DPI",
+        InputField::DpiStart => "DPI at the start",
+        InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
         InputField::SleepAfter => "sleep",
         InputField::Sleep(timer) => match timer {
@@ -120,5 +131,6 @@ const fn zone_name(zone: LightZone) -> &'static str {
         LightZone::Strip => "strip",
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
+        LightZone::Stages => "DPI lights",
     }
 }

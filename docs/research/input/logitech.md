@@ -299,7 +299,25 @@ Checked 2026-12-24. Sources that did not take it from each other: **S**, **R** (
 A button: `80 01` mouse button (bit mask), `80 02` key with modifiers, `80 03` media key, `90` the mouse's own action, `00` macro, all `FF`
 nothing (P, OL, G). Sector 0 is the list: sector, on or off, ended by `FF FF`, with the same checksum.
 
-What was done on real mice:
+**What a button does to the mouse itself** (first byte `90`, then): `01` scroll left, `02` scroll right, `03` DPI up, `04` DPI down, `05` next DPI step, `06` the first step,
+`07` the shift step while held, `08`, `09`, `0A` next, previous, next profile and round again, `0B` the second layer while held, `0C` shows the battery, `0D` a certain profile,
+`10`, `11` wheel down, up. The last two bytes say nothing: `00 00`, `FF FF` and `FF 00` were seen; we write `00 00`. Byte 9 of the memory's answer: the low two bits are 2 when there is a second layer, the next
+two are 2 when there is a shift step. Sources: [popular-mice.md](../../popular-mice.md), "Sources for the two columns that are new".
+
+**Format 7** (G Pro X Superlight 2, 255 bytes): the same things in other places.
+
+| Bytes | What |
+|---|---|
+| 0, 1 | the rate by the receiver and by cable, as a number: 0 to 6 for 125 to 8000 a second |
+| 2, 3 | the first step, the shift step |
+| 4-28 | five steps of five bytes: left-right, forward-back (low byte first), lift-off distance (1 low, 2 medium, 3 high) |
+| 48-111, 112-159 | 16 buttons, and 12 for the second layer |
+| 253, 254 | the same checksum |
+
+**Lights** (from byte 208, four blocks of eleven bytes): `00` off; `01 R G B`; `0A R G B`, period in milliseconds (high byte first), a form, brightness; `03`, five zeros, period, brightness. Which
+block is which light: [popular-mice.md](../../popular-mice.md), note 4.
+
+What was done on real mice (more in [popular-mice.md](../../popular-mice.md)):
 
 | Mouse, connection | Format/size | What | Source |
 |---|---|---|---|

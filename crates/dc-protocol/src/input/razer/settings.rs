@@ -136,6 +136,9 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         InputField::Debounce
         | InputField::Sleep(_)
         | InputField::ArrowSwap
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions => None,
@@ -157,6 +160,9 @@ pub(super) fn set(
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
@@ -214,6 +220,9 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::Debounce(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_) => None,
@@ -455,6 +464,9 @@ pub(super) fn value(
         InputField::Debounce
         | InputField::Sleep(_)
         | InputField::ArrowSwap
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
