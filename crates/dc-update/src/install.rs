@@ -24,7 +24,8 @@ impl Engine {
         match self.config.channel {
             Channel::Deb => self.deb(version, &bytes, &path),
             Channel::WindowsSetup => self.setup(version, file, &path),
-            Channel::MacApp => self.disk_image(version, &path),
+            Channel::MacApp => self.mac_app(version, &path),
+            Channel::MacDrag => self.disk_image(version, &path),
             Channel::Manual | Channel::Managed => {}
         }
     }
@@ -107,6 +108,31 @@ impl Engine {
         }
         self.set(Phase::Installing(version), None);
         self.set_restart(crate::Restart::Quit);
+    }
+
+    /// Swaps the app bundle for the one in the disk image. When that does not work, for example
+    /// because macOS lets no app change another, the installed app is untouched and the user
+    /// drags the new one. No quarantine mark here: our own signature was checked.
+    #[cfg(unix)]
+    fn mac_app(&mut self, version: crate::Version, path: &std::path::Path) {
+        self.set(Phase::Installing(version), None);
+        let (exe, current) = (&self.config.exe, self.config.current);
+        match crate::bundle::replace(self.launcher.as_ref(), exe, current, version, path) {
+            Ok(exe) => {
+                self.forget_downloads();
+                self.set(Phase::Installed(version), None);
+                self.set_restart(crate::Restart::Relaunch(exe));
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the app was not replaced: opening the disk image");
+                self.disk_image(version, path);
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn mac_app(&mut self, version: crate::Version, path: &std::path::Path) {
+        self.disk_image(version, path);
     }
 
     /// The disk image, marked as downloaded from the internet first: the app is not notarized,

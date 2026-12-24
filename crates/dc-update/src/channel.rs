@@ -22,8 +22,11 @@ pub enum Channel {
     Deb,
     /// The Windows setup program.
     WindowsSetup,
-    /// The app from the `.dmg`.
+    /// The app from the `.dmg`, which this user can replace.
     MacApp,
+    /// The app from the `.dmg`, where it cannot be replaced: another user's, in a folder this
+    /// user cannot change, or run from the disk image. The user drags the new one.
+    MacDrag,
 }
 
 impl Channel {
@@ -32,7 +35,7 @@ impl Channel {
     pub fn may_check(self) -> bool {
         match self {
             Self::Managed => false,
-            Self::Manual | Self::Deb | Self::WindowsSetup | Self::MacApp => true,
+            Self::Manual | Self::Deb | Self::WindowsSetup | Self::MacApp | Self::MacDrag => true,
         }
     }
 
@@ -46,12 +49,18 @@ impl Channel {
             (Self::WindowsSetup, "x86_64") => Some(format!(
                 "device-center-{version}-x86_64-pc-windows-msvc-setup.exe"
             )),
-            (Self::MacApp, "x86_64" | "aarch64") => {
+            (Self::MacApp | Self::MacDrag, "x86_64" | "aarch64") => {
                 Some(format!("device-center-{version}-{arch}-apple-darwin.dmg"))
             }
-            (Self::Managed | Self::Manual | Self::Deb | Self::WindowsSetup | Self::MacApp, _) => {
-                None
-            }
+            (
+                Self::Managed
+                | Self::Manual
+                | Self::Deb
+                | Self::WindowsSetup
+                | Self::MacApp
+                | Self::MacDrag,
+                _,
+            ) => None,
         }
     }
 }
@@ -88,6 +97,8 @@ pub struct Facts {
     pub uninstaller: bool,
     /// Homebrew keeps a cask of the app.
     pub cask: bool,
+    /// The program is in an app bundle that is this user's, in a folder this user may change.
+    pub replaceable: bool,
 }
 
 /// Which channel the facts show.
@@ -100,7 +111,13 @@ pub fn channel(facts: &Facts) -> Channel {
         Os::Linux => linux(facts),
         Os::Windows if facts.uninstaller => Channel::WindowsSetup,
         Os::Mac if facts.cask => Channel::Managed,
-        Os::Mac if in_app_bundle(&facts.exe) => Channel::MacApp,
+        Os::Mac if app_bundle(&facts.exe).is_some() => {
+            if facts.replaceable && !on_an_image(&facts.exe) {
+                Channel::MacApp
+            } else {
+                Channel::MacDrag
+            }
+        }
         Os::Windows | Os::Mac => Channel::Manual,
     }
 }
@@ -125,12 +142,47 @@ fn linux(facts: &Facts) -> Channel {
     }
 }
 
-fn in_app_bundle(exe: &Path) -> bool {
-    let mut up = exe.ancestors().skip(1);
-    up.next().is_some_and(|d| d.ends_with("Contents/MacOS"))
-        && up
-            .nth(1)
-            .is_some_and(|d| d.extension().is_some_and(|e| e == "app"))
+/// The macOS app bundle the program `exe` is in: `X.app` of `X.app/Contents/MacOS/program`.
+#[must_use]
+pub fn app_bundle(exe: &Path) -> Option<&Path> {
+    let programs = exe.parent().filter(|dir| dir.ends_with("Contents/MacOS"))?;
+    let bundle = programs.parent()?.parent()?;
+    bundle
+        .extension()
+        .is_some_and(|e| e == "app")
+        .then_some(bundle)
+}
+
+/// Whether macOS runs the app from a mounted disk image, or from the read-only place it shows a
+/// downloaded app at that was never moved.
+fn on_an_image(exe: &Path) -> bool {
+    exe.starts_with("/Volumes")
+        || exe
+            .components()
+            .any(|c| c.as_os_str() == "AppTranslocation")
+}
+
+/// Looks only at the owner of the bundle and the rights of its folder: macOS may tell the user
+/// when an app tries more, and this is asked at every start.
+#[cfg(unix)]
+fn replaceable(exe: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+
+    use rustix::fs::{Access, access};
+
+    let Some(bundle) = app_bundle(exe) else {
+        return false;
+    };
+    // Moving a folder out of its place needs its owner.
+    std::fs::metadata(bundle).is_ok_and(|m| m.uid() == rustix::process::geteuid().as_raw())
+        && bundle
+            .parent()
+            .is_some_and(|folder| access(folder, Access::WRITE_OK | Access::EXEC_OK).is_ok())
+}
+
+#[cfg(not(unix))]
+fn replaceable(_: &Path) -> bool {
+    false
 }
 
 /// The facts of this computer about the program `exe`. Reads files: not for the UI thread.
@@ -155,6 +207,7 @@ pub fn facts(exe: &Path) -> Facts {
     let cask = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"]
         .iter()
         .any(|root| Path::new(root).join("device-center").is_dir());
+    let replaceable = replaceable(&exe);
     Facts {
         os,
         exe,
@@ -163,5 +216,6 @@ pub fn facts(exe: &Path) -> Facts {
         deb_marker,
         uninstaller,
         cask,
+        replaceable,
     }
 }

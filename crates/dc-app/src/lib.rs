@@ -21,6 +21,7 @@ pub mod logging;
 pub mod paint;
 pub mod prefs;
 pub mod render_health;
+mod restart;
 pub mod route;
 pub mod run_loop;
 pub mod screens;
@@ -565,26 +566,6 @@ fn system_updates(
     updates::UpdateHub::default()
 }
 
-/// Starts `exe` again after an update. It waits for this process to end: its standard input is a
-/// pipe this process holds until then.
-fn relaunch(exe: &std::path::Path) {
-    let child = std::process::Command::new(exe)
-        .arg("--after-update")
-        .stdin(std::process::Stdio::piped())
-        .spawn();
-    match child {
-        // Kept, so the pipe closes when the process ends and not before.
-        Ok(child) => std::mem::forget(child),
-        Err(error) => tracing::warn!(%error, "the new version could not be started"),
-    }
-}
-
-/// Returns when the copy that started this one after an update has ended.
-fn wait_for_the_old_copy() {
-    // Nothing is ever written: the read ends when the other end of the pipe closes.
-    let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-}
-
 /// The key the device manager names devices with, so the headset microphones, the headset codecs
 /// and the default output carry the same ids. Without it (no data directory) there are none: the
 /// Microphone page and the codec say they are not available, a shortcut press finds its target
@@ -634,13 +615,18 @@ pub fn run(args: &Args) -> eframe::Result {
     }
     let watch = Some(watch);
     if args.after_update {
-        wait_for_the_old_copy();
+        restart::wait_for_the_old_copy();
     }
     // A replay uses no Bluetooth, so it runs beside the app.
     let listener = if args.is_replay() {
         None
     } else {
-        match single::start() {
+        let started = if args.after_update {
+            single::start_after_update()
+        } else {
+            single::start()
+        };
+        match started {
             Start::Open(listener) => listener,
             Start::Shown => return Ok(()),
         }
@@ -701,7 +687,7 @@ pub fn run(args: &Args) -> eframe::Result {
         )
     });
     if let Some(exe) = core.relaunch() {
-        relaunch(exe);
+        restart::relaunch(exe);
     }
     ran
 }
