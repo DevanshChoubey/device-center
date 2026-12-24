@@ -152,6 +152,7 @@ fn a_choice_becomes_check_lines_and_each_id_reads_back() {
             },
         ],
         icons: Vec::new(),
+        ..TrayModel::default()
     };
     let lines = menu_lines(&m);
     assert_eq!(lines.len(), 4);
@@ -204,4 +205,38 @@ fn a_picture_turns_to_rgba_only_when_its_size_matches() {
         None
     );
     assert_eq!(rgba_of(&TrayIcon { width: -1, ..icon }), None);
+}
+
+fn hover(lines: &[&str]) -> TrayModel {
+    TrayModel {
+        hover: lines.iter().map(|l| (*l).to_owned()).collect(),
+        ..model("Device Center")
+    }
+}
+
+// derived-doc: `NOTIFYICONDATAW.szTip`, 128 characters with the closing zero
+// (learn.microsoft.com, shellapi.h NOTIFYICONDATAW).
+#[test]
+fn the_hover_text_is_whole_lines_that_fit() {
+    assert_eq!(tooltip(&hover(&[])), "Device Center");
+    let short = ["Desk Mouse: 9%", "Studio Cans: 72%"];
+    assert_eq!(tooltip(&hover(&short)), "Desk Mouse: 9%\nStudio Cans: 72%");
+    let long = format!("{}: 62%", "M".repeat(110));
+    assert_eq!(
+        tooltip(&hover(&["Desk Mouse: 9%", &long])),
+        "Desk Mouse: 9%"
+    );
+    // One name fills it: the level is still there.
+    let name = format!("{}: right 9%, charging", "\u{1f3a7}".repeat(100));
+    let text = tooltip(&hover(&[&name]));
+    assert!(text.encode_utf16().count() <= 127, "{text}");
+    assert!(text.ends_with(": right 9%, charging"), "{text}");
+}
+
+#[test]
+fn the_icons_place_is_whole_pixels() {
+    let place = icon_place((-1919.6, 1040.0), (24, 40));
+    assert_eq!((place.x, place.y), (-1919, 1040));
+    assert_eq!((place.width, place.height), (24, 40));
+    assert_eq!(icon_place((f64::NAN, 0.0), (0, u32::MAX)).x, 0);
 }

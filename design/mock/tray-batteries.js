@@ -1,6 +1,6 @@
 /* Every battery at the top of the tray: the popover (Windows, macOS), the same list as text in the native menu (Linux, and the
    right click everywhere), the hover text, the mark on the icon and its setting. Loaded before the main script of index.html, which
-   calls it only while a scene of this file is open, so every approved scene is as before.
+   calls it only while a scene of this file is open, but for the setting's row, which every Settings scene has.
    Approved 2026-12-24 by the coordinator, under the owner's delegation. Notes: NOTES.md, "Batteries in the tray".
    Names and values are made up. A battery: { pct } or { word } or { why }, with charging, and old: "14:05" when it is not current. */
 const TBAT = (() => {
@@ -78,7 +78,7 @@ const TBAT = (() => {
       `<div class="tray-foot"><button>Open Device Center</button><button>Settings…</button><button aria-label="Quit Device Center">Quit</button></div>`;
   };
   /* The native menu: the same devices in the same order, one line each. A line opens the device's page. */
-  const line = d => { const ps = parts(d), one = ps.every(p => p.old) && ps[0].old; return `${d.name}: ${ps.map(p => `${p.part ? (p.part === "Case" ? "Case " : p.part[0] + " ") : ""}${text(p)}${p.old && !one ? ` (${p.old})` : ""}${p.charging ? ", charging" : low(p) && p.pct != null ? ", low" : ""}`).join(" · ")}${one ? ` (${one})` : ""}`; };
+  const line = d => { const ps = parts(d), one = ps.length > 1 && ps.every(p => p.old) && ps[0].old; return `${d.name}${one ? ` (${one})` : ""}: ${ps.map(p => `${p.part ? (p.part === "Case" ? "Case " : p.part[0] + " ") : ""}${text(p)}${p.old && !one ? ` (${p.old})` : ""}${p.charging ? ", charging" : low(p) && p.pct != null ? ", low" : ""}`).join(" · ")}`; };
   const menu = l => {
     const it = (t, c, a) => `<div class="${c || "h"}" role="menuitem" ${a || ""}><span>${t}</span></div>`, own = l.filter(d => /^(Headphones|Earbuds)$/.test(d.kind)), more = rest(l);
     return `<div class="f-menu" role="menu">${l.length ? l.slice(0, MOST).map(d => it(line(d))).join("") + (more ? it(more) : "") + it("All batteries") + "<hr>" : ""}` +
@@ -96,7 +96,7 @@ const TBAT = (() => {
   const icons = () => [false, true].map(m => `<div class="tb-icons">${[16, 22, 32, 64].map(px => app(px, m)).join("")}</div>`).join("");
   const html = () => { const l = LISTS[at()] || []; return { pop: () => pop(l), menu: () => menu(l), tip: () => tip(l), icon: icons }[how()](); };
   /* Settings, under "Show in menu bar / system tray": off by default, and not there while the tray is off or missing. */
-  const setting = () => at() && how() === "icon" ? fr("Mark the tray icon when a battery is low", "A red dot on the icon, until no connected device is low.", fsw(fv("s.mark", "off") === "on", `s.mark::${fv("s.mark", "off") === "on" ? "off" : "on"}:`, "Mark the tray icon")) : "";
+  const setting = () => fv("tray") !== "none" && fv("tray") !== "os" && fv("s.tray", "on") === "on" ? fr("Mark the tray icon when a battery is low", "A red dot on the icon, until no connected device is low.", fsw(fv("s.mark", "off") === "on", `s.mark::${fv("s.mark", "off") === "on" ? "off" : "on"}:`, "Mark the tray icon")) : "";
   const LABEL = { none: "No device", one: "One device", three: "Three devices", eight: "Eight devices", ten: "More than eight", long: "Long names", low: "Low", charging: "Charging", old: "Values that are not current", unknown: "Not known" };
   const scene = (id, as, view) => ({ view: view || "home", f: { tb: id, tbas: as } });
   const scenes = Object.fromEntries([...Object.entries(LABEL).map(([id, l]) => ["tb-" + id, [l, scene(id, "pop")]]), ...Object.entries(LABEL).map(([id, l]) => ["tb-menu-" + id, ["Text menu: " + l, scene(id, "menu")]]),

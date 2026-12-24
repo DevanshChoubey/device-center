@@ -55,6 +55,10 @@ pub const LOGIN_BLOCKED: &str = "Turned off in your system's startup settings. T
 pub const LOGIN_OS: &str = "Device Center cannot open at login on this system yet.";
 /// The line while a change waits for the system (`login-wait`).
 pub const LOGIN_WAIT: &str = "Waiting for the system to confirm\u{2026}";
+/// The title of the row for the mark on the tray icon (design/mock/tray-batteries.js `setting`).
+pub const TRAY_MARK: &str = "Mark the tray icon when a battery is low";
+/// Its line.
+pub const TRAY_MARK_SUB: &str = "A red dot on the icon, until no connected device is low.";
 /// The alerts row's title.
 pub const ALERTS: &str = "Low-battery alerts";
 /// Its line under the title.
@@ -280,6 +284,11 @@ fn desktop_rows(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> 
         TrayRow::Switch(on) => {
             if switch_row(ui, svgs, (TRAY, TRAY_SUB), (on, false), pal) {
                 intent = Some(Intent::SetTray(!on));
+            }
+            // Nothing to mark without the icon.
+            let mark = core.tray_mark();
+            if on && switch_row(ui, svgs, (TRAY_MARK, TRAY_MARK_SUB), (mark, false), pal) {
+                intent = Some(Intent::SetTrayMark(!mark));
             }
         }
         TrayRow::NoTray => dash_row(ui, svgs, TRAY, TRAY_NONE, pal),

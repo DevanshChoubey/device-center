@@ -1,23 +1,26 @@
 //! The tray's text menu (design/mock/index.html `fMenu`), built from confirmed device state only.
 //!
-//! Per connected pair of headphones or earbuds: its name and battery, its listening modes (the
+//! First the battery of every connected device, one line each, and "All batteries"
+//! (design/mock/tray-batteries.js; [`TrayList`]). Then,
+//! per connected pair of headphones or earbuds: its name, its listening modes (the
 //! confirmed one ticked, none when it is not known, all greyed out while a change waits), and
 //! "Mute microphone" or "Unmute microphone" (mock `fMenuMic`, G118: by the sound system's
 //! confirmed reading, left out where it cannot be changed, greyed out while not read or while a
-//! change waits), and Disconnect. Then Connect for each device that is not connected, then the
-//! other wireless devices' batteries (G151), then Open Device Center, Settings… and Quit. A click asks; the device or the system confirms (rule A5).
+//! change waits), and Disconnect. Then Connect for each device that is not connected,
+//! then Open Device Center, Settings… and Quit. A click asks; the device or the system confirms (rule A5).
 
 // The press's helpers are the menu's too: one copy, in dc-api.
-pub(crate) use dc_api::desktop::press::{answering, is_pending, is_up, listening};
-use dc_api::desktop::tray::{ActionId, TrayEvent, TrayItem};
+pub(crate) use dc_api::desktop::press::{is_pending, is_up, listening};
+use dc_api::desktop::tray::{ActionId, IconPlace, TrayEvent, TrayItem};
 pub(crate) use dc_api::is_audio;
 use dc_api::{DeviceSnapshot, NcAsmSetting, Setting};
-use dc_core::{DeviceId, Freshness, LinkState, Part, Reading};
+use dc_core::{DeviceId, LinkState};
 
 use crate::link_requests::LinkRequest;
 use crate::view::device::{can_write, display_name};
 use crate::view::labels::mode_label;
 use crate::view::microphone::{TrayMic, tray_label};
+use crate::view::tray_batteries::TrayList;
 
 /// What a menu line stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,7 +31,7 @@ pub enum TrayAction {
     Settings,
     /// Quit.
     Quit,
-    /// The device's line: opens its page.
+    /// The name of a device the battery list does not show: opens its page.
     Device(DeviceId),
     /// The device's listening modes, picked by index into its `listening_modes`.
     Modes(DeviceId),
@@ -38,11 +41,11 @@ pub enum TrayAction {
     Connect(DeviceId),
     /// Mute or unmute the device's microphone.
     Mic(DeviceId),
-    /// "Other devices", the heading: does nothing.
-    OtherDevices,
-    /// Another wireless device's battery: opens its page, or the Batteries page when it has none.
+    /// The name over a device's lines, a heading: does nothing.
+    Name(DeviceId),
+    /// A device's battery: opens its page, or the Batteries page when it has none.
     Battery(DeviceId),
-    /// "All batteries": opens the Batteries page.
+    /// "All batteries", or "2 more": opens the Batteries page.
     Batteries,
 }
 
@@ -87,19 +90,12 @@ pub struct Facts<'a> {
     pub mic: &'a dyn Fn(DeviceId) -> Option<TrayMic>,
 }
 
-/// The menu, top to bottom. `others`: the lines of the other wireless devices
-/// ([`menu_lines`](crate::view::batteries::menu_lines)).
-pub fn items(
-    facts: &Facts<'_>,
-    others: Vec<(DeviceId, String)>,
-    actions: &mut Actions,
-) -> Vec<TrayItem> {
-    let mut groups: Vec<Vec<TrayItem>> = facts
-        .devices
-        .iter()
-        .filter(|d| is_up(d) && is_audio(d))
-        .map(|d| device_group(d, facts, actions))
-        .collect();
+/// The menu, top to bottom.
+pub fn items(facts: &Facts<'_>, batteries: &TrayList, actions: &mut Actions) -> Vec<TrayItem> {
+    let mut groups = vec![battery_lines(batteries, actions)];
+    for d in facts.devices.iter().filter(|d| is_up(d) && is_audio(d)) {
+        groups.push(device_group(d, facts, batteries.shows(d.id), actions));
+    }
     let down: Vec<TrayItem> = facts
         .devices
         .iter()
@@ -111,7 +107,6 @@ pub fn items(
         })
         .collect();
     groups.push(down);
-    groups.push(other_devices(others, actions));
     groups.push(vec![
         action("Open Device Center", TrayAction::Open, actions),
         action("Settings\u{2026}", TrayAction::Settings, actions),
@@ -127,19 +122,22 @@ pub fn items(
     out
 }
 
-/// "Other devices", greyed out, a line per device and "All batteries" (design/mock/batteries.js
-/// `menu`); nothing without a device.
-fn other_devices(others: Vec<(DeviceId, String)>, actions: &mut Actions) -> Vec<TrayItem> {
-    if others.is_empty() {
+/// A line per device, "2 more" and "All batteries" (design/mock/tray-batteries.js `menu`); nothing
+/// without a device.
+fn battery_lines(batteries: &TrayList, actions: &mut Actions) -> Vec<TrayItem> {
+    if batteries.shown().is_empty() {
         return Vec::new();
     }
-    let mut group = vec![TrayItem::Action {
-        label: "Other devices".to_owned(),
-        action: actions.id(TrayAction::OtherDevices),
-        enabled: false,
-    }];
-    for (id, line) in others {
-        group.push(action(&line, TrayAction::Battery(id), actions));
+    let mut group = Vec::new();
+    for device in batteries.shown() {
+        group.push(action(
+            &device.line(),
+            TrayAction::Battery(device.id),
+            actions,
+        ));
+    }
+    if let Some(more) = batteries.more() {
+        group.push(action(&more, TrayAction::Batteries, actions));
     }
     group.push(action("All batteries", TrayAction::Batteries, actions));
     group
@@ -153,11 +151,23 @@ fn action(label: &str, action: TrayAction, actions: &mut Actions) -> TrayItem {
     }
 }
 
-fn device_group(d: &DeviceSnapshot, facts: &Facts<'_>, actions: &mut Actions) -> Vec<TrayItem> {
+/// `listed`: the device has its line among the batteries, which opens its page; its name is only a
+/// heading then.
+fn device_group(
+    d: &DeviceSnapshot,
+    facts: &Facts<'_>,
+    listed: bool,
+    actions: &mut Actions,
+) -> Vec<TrayItem> {
+    let name = if listed {
+        TrayAction::Name(d.id)
+    } else {
+        TrayAction::Device(d.id)
+    };
     let mut group = vec![TrayItem::Action {
-        label: format!("{} \u{b7} {}", display_name(d), battery_label(d)),
-        action: actions.id(TrayAction::Device(d.id)),
-        enabled: true,
+        label: display_name(d),
+        action: actions.id(name),
+        enabled: !listed,
     }];
     if let Some(choice) = modes(d, facts, actions) {
         group.push(choice);
@@ -195,46 +205,6 @@ fn modes(d: &DeviceSnapshot, facts: &Facts<'_>, actions: &mut Actions) -> Option
     })
 }
 
-/// The batteries as the mock's menu writes them: "80%", or "L 64% · R 61%" for earbuds, the case
-/// left out; only current readings; "—" when there is none.
-fn battery_label(d: &DeviceSnapshot) -> String {
-    if !answering(d) {
-        return "\u{2014}".to_owned();
-    }
-    let lettered = d.parts.len() > 1;
-    let parts: Vec<String> = d
-        .battery
-        .iter()
-        .filter_map(|r| {
-            let letter = match r.part {
-                Part::Case => return None,
-                Part::Single => "",
-                Part::Left => "L ",
-                Part::Right => "R ",
-            };
-            match &r.reading {
-                Reading::Value { value, freshness } if is_fresh(*freshness) => {
-                    let letter = if lettered { letter } else { "" };
-                    Some(format!("{letter}{}%", value.percent.get()))
-                }
-                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
-            }
-        })
-        .collect();
-    if parts.is_empty() {
-        "\u{2014}".to_owned()
-    } else {
-        parts.join(" \u{b7} ")
-    }
-}
-
-fn is_fresh(freshness: Freshness) -> bool {
-    match freshness {
-        Freshness::Live { .. } | Freshness::Snapshot { .. } => true,
-        Freshness::Stale { .. } => false,
-    }
-}
-
 /// Connect can be clicked for a device that is not connected and not being connected.
 pub(crate) fn can_connect(d: &DeviceSnapshot, facts: &Facts<'_>) -> bool {
     let idle = match d.link {
@@ -247,7 +217,7 @@ pub(crate) fn can_connect(d: &DeviceSnapshot, facts: &Facts<'_>) -> bool {
 }
 
 /// What a tray click asks the app to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Click {
     /// Open or raise the window.
     Open,
@@ -255,11 +225,12 @@ pub enum Click {
     Settings,
     /// Open the window on the Batteries page.
     Batteries,
-    /// Open the window on the page of this other wireless device, or on the Batteries page when it has
-    /// none (only a headset with a USB dongle has one).
+    /// Open the window on the page of this device, or on the Batteries page when it has none.
     Battery(DeviceId),
     /// Open the window on the device's page.
     Device(DeviceId),
+    /// Show the batteries beside the icon, which is there (Windows, macOS).
+    Beside(IconPlace),
     /// Quit: close the links, then end.
     Quit,
     /// Ask the device for this change.
@@ -276,6 +247,7 @@ pub enum Click {
 pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<Click> {
     let (id, index) = match event {
         TrayEvent::Activate => return Some(Click::Open),
+        TrayEvent::ActivateAt(place) => return Some(Click::Beside(place)),
         TrayEvent::HostGone | TrayEvent::HostBack => return None,
         TrayEvent::Action(id) => (id, None),
         TrayEvent::Choose(id, index) => (id, Some(index)),
@@ -320,13 +292,13 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
             | TrayAction::Disconnect(_)
             | TrayAction::Connect(_)
             | TrayAction::Mic(_)
-            | TrayAction::OtherDevices
+            | TrayAction::Name(_)
             | TrayAction::Battery(_)
             | TrayAction::Batteries,
             Some(_),
         )
         // The heading does nothing, and a mode is picked by its index.
-        | (TrayAction::Modes(_) | TrayAction::OtherDevices, None) => None,
+        | (TrayAction::Modes(_) | TrayAction::Name(_), None) => None,
     }
 }
 

@@ -29,6 +29,7 @@ pub mod single;
 #[cfg(feature = "test-seams")]
 pub mod testing;
 pub mod theme;
+pub mod tray_window;
 pub mod updates;
 pub mod view;
 pub mod widgets;
@@ -55,6 +56,7 @@ use crate::run_loop::Waker;
 use crate::single::{Front, Start};
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
+use crate::tray_window::{Outcome, TrayWindow};
 use crate::window::Chrome;
 use dc_api::desktop::shortcuts::MainKeys;
 use dc_api::desktop::tray::MainTray;
@@ -135,6 +137,8 @@ pub struct Window<'a> {
     tray_host: Option<&'a mut MainTray>,
     /// The macOS shortcut keys, registered on this thread; pumped every frame.
     keys_host: Option<&'a mut MainKeys>,
+    /// The batteries beside the tray icon (Windows, macOS).
+    batteries: TrayWindow,
     /// What closing to the tray does.
     close_mode: CloseMode,
     /// Whether the window is on screen or hidden in the tray ([`CloseMode::Hide`]).
@@ -173,6 +177,7 @@ impl<'a> Window<'a> {
         Self {
             core: CoreSlot::Lent(core),
             tray_host: None,
+            batteries: TrayWindow::default(),
             keys_host: None,
             close_mode: CloseMode::Close,
             visibility: Visibility::Shown,
@@ -245,7 +250,33 @@ impl<'a> Window<'a> {
         for ask in self.core.take_window_asks() {
             match ask {
                 WindowAsk::Open => self.bring_up(ctx),
+                WindowAsk::Batteries(icon) => {
+                    if !self.batteries.click(ctx, icon, Instant::now()) {
+                        self.bring_up(ctx);
+                    }
+                }
                 WindowAsk::Quit => self.closing = true,
+            }
+        }
+    }
+
+    /// Has the batteries beside the tray icon shown and kept current while they are open, and does what
+    /// was clicked in them.
+    fn step_tray_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let core = &self.core;
+        let screens = || tray_window::screens(frame);
+        let outcome = self
+            .batteries
+            .step(ctx, || core.tray_list(), screens, Instant::now());
+        match outcome {
+            None => {}
+            Some(Outcome::Picked(pick)) => {
+                self.core.tray_pick(pick);
+                self.window_asks(ctx);
+            }
+            Some(Outcome::NotShown) => {
+                tracing::warn!("the batteries beside the tray icon did not come up");
+                self.bring_up(ctx);
             }
         }
     }
@@ -389,7 +420,7 @@ impl Drop for Window<'_> {
 }
 
 impl eframe::App for Window<'_> {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Under test, a blocking call made in a frame fails (the UI thread never blocks).
         let _ui_frame = dc_api::ui_guard::Frame::enter();
         if let Some(watch) = &self.watch {
@@ -427,6 +458,7 @@ impl eframe::App for Window<'_> {
         self.core.set_window_use(covered, used, Instant::now());
         let outcome = self.core.tick();
         self.window_asks(ctx);
+        self.step_tray_window(ctx, frame);
         // A second start: a hidden window takes no focus (Windows, macOS), so it is shown first.
         if !self.closing && self.visibility != Visibility::Shown && self.front.waiting() {
             self.bring_up(ctx);
@@ -465,6 +497,9 @@ impl eframe::App for Window<'_> {
         // theme, or dark when the desktop does not say (mock `data-theme`).
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
         let pal = palette(mode, Material::native());
+        if self.tray_host.is_some() && self.core.wants_tray() {
+            self.batteries.keep(ui.ctx());
+        }
         screens::shell(ui, &mut self.core, &mut self.svgs, &pal, self.chrome);
         // A frame that painted a sweeping skeleton asks for the next one; one that painted none
         // asks for nothing (design/mock/NOTES.md, "Cost note for the Rust build").
@@ -515,7 +550,7 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
         ),
         now,
     )
-    .with_icons(desktop::icon::pictures());
+    .with_icons(desktop::icon::pictures(), desktop::icon::marked_pictures());
     (hub, host, keys)
 }
 

@@ -28,6 +28,7 @@ pub mod soundfix;
 pub mod sub;
 pub mod time;
 pub mod tray;
+pub mod tray_batteries;
 pub mod updates;
 
 #[cfg(test)]

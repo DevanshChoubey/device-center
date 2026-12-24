@@ -807,7 +807,9 @@ impl Rig {
     ) -> dc_api::desktop::fake::Remote {
         let (desktop, remote) = dc_api::desktop::fake::desktop();
         let now = std::time::Instant::now();
-        let mut hub = dc_app::desktop::DesktopHub::new(desktop, now);
+        let icons = dc_app::desktop::icon::pictures();
+        let marked = dc_app::desktop::icon::marked_pictures();
+        let mut hub = dc_app::desktop::DesktopHub::new(desktop, now).with_icons(icons, marked);
         if !patient {
             hub = hub.without_patience(now);
         }

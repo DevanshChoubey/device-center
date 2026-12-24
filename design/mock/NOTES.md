@@ -1523,7 +1523,7 @@ and keyboard. What each system shows, and why, is in `docs/tray.md`.
 - **Not current:** grey, with "from 14:05". **Not known:** a dash, a dashed ring and why; never 0%. A word has no arc. A case that says nothing is left out
   while an earbud says something. A device that is not connected is not in the list. Beside several values the state takes the place of the kind.
 - **Native menu** (`tb-menu-*`): the same lines as text on top: "Desk Mouse: 12%, low", "Sofa Controller: 35%, charging", "Desk Keyboard: Normal (14:05)",
-  "Drawing Pen: —". Then "All batteries", and under it, as before, each headphone's modes, microphone and Disconnect under its greyed-out name, the Connect
+  "Drawing Pen: —"; one time for every part stands after the name, "Commute Buds (14:05): L 64% · R 61%". Then "All batteries", and under it, as before, each headphone's modes, microphone and Disconnect under its greyed-out name, the Connect
   lines and the app's own. This replaces the "Other devices" section (`menu-bat*`) and the level beside the headphones' name.
 - **Hover text** (`tb-tip-*`): the three lowest that are known now, the low ones first, each with its part, then "1 more". With none, "Device Center".
 - **Icon** (`tb-icon`): a red dot while a connected device is low. Off by default: "Mark the tray icon when a battery is low", under the tray's switch in
@@ -1531,3 +1531,6 @@ and keyboard. What each system shows, and why, is in `docs/tray.md`.
 
 New copy: "Batteries", "3 connected · 1 low", "No batteries to show", "Connected devices appear here.", "2 more, 1 low", the menu and hover lines above, the setting.
 Pictures: `review/tray-batteries-*.png`.
+
+**Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
+`desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.
