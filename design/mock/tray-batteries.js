@@ -94,12 +94,15 @@ const TBAT = (() => {
   };
   const app = (px, mark) => `<svg viewBox="0 0 256 256" style="width:${px}px;height:${px}px"><rect width="256" height="256" rx="56" fill="#4f5dff"/><path d="M60 148V128a68 68 0 0 1 136 0V148" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round"/><rect x="44" y="132" width="52" height="80" rx="20" fill="#fff"/><rect x="160" y="132" width="52" height="80" rx="20" fill="#fff"/>${mark ? '<circle cx="196" cy="60" r="60" fill="#fff"/><circle cx="196" cy="60" r="44" fill="#ff3b30"/>' : ""}</svg>`;
   const icons = () => [false, true].map(m => `<div class="tb-icons">${[16, 22, 32, 64].map(px => app(px, m)).join("")}</div>`).join("");
-  const html = () => { const l = LISTS[at()] || []; return { pop: () => pop(l), menu: () => menu(l), tip: () => tip(l), icon: icons }[how()](); };
+  const html = () => { const l = LISTS[at()] || []; return { pop: () => pop(l), menu: () => menu(l), tip: () => tip(l), icon: icons, click: () => pop(l) }[how()](); };
   /* Settings, under "Show in menu bar / system tray": off by default, and not there while the tray is off or missing. */
-  const setting = () => fv("tray") !== "none" && fv("tray") !== "os" && fv("s.tray", "on") === "on" ? fr("Mark the tray icon when a battery is low", "A red dot on the icon, until no connected device is low.", fsw(fv("s.mark", "off") === "on", `s.mark::${fv("s.mark", "off") === "on" ? "off" : "on"}:`, "Mark the tray icon")) : "";
+  const there = () => fv("tray") !== "none" && fv("tray") !== "os" && fv("s.tray", "on") === "on";
+  /* Windows and macOS only, off by default, over the mark: while it is off a click on the icon opens the app's window. */
+  const click = () => there() && at() && how() === "click" ? fr("Show the batteries when I click the tray icon", "New, and not tried on many computers yet. While off, a click opens this window.", fsw(fv("s.click", "off") === "on", `s.click::${fv("s.click", "off") === "on" ? "off" : "on"}:`, "Show the batteries when I click the tray icon")) : "";
+  const setting = () => click() + (there() ? fr("Mark the tray icon when a battery is low", "A red dot on the icon, until no connected device is low.", fsw(fv("s.mark", "off") === "on", `s.mark::${fv("s.mark", "off") === "on" ? "off" : "on"}:`, "Mark the tray icon")) : "");
   const LABEL = { none: "No device", one: "One device", three: "Three devices", eight: "Eight devices", ten: "More than eight", long: "Long names", low: "Low", charging: "Charging", old: "Values that are not current", unknown: "Not known" };
   const scene = (id, as, view) => ({ view: view || "home", f: { tb: id, tbas: as } });
   const scenes = Object.fromEntries([...Object.entries(LABEL).map(([id, l]) => ["tb-" + id, [l, scene(id, "pop")]]), ...Object.entries(LABEL).map(([id, l]) => ["tb-menu-" + id, ["Text menu: " + l, scene(id, "menu")]]),
-    ...["none", "three", "low", "old"].map(id => ["tb-tip-" + id, ["Hover text: " + LABEL[id], scene(id, "tip")]]), ["tb-icon", ["The mark on the icon, and its setting", scene("low", "icon", "settings")]]]);
-  return { on: () => !!at(), panel: () => how() === "pop", html, setting, scenes };
+    ...["none", "three", "low", "old"].map(id => ["tb-tip-" + id, ["Hover text: " + LABEL[id], scene(id, "tip")]]), ["tb-icon", ["The mark on the icon, and its setting", scene("low", "icon", "settings")]], ["tb-click", ["The setting for the popover (Windows, macOS)", scene("three", "click", "settings")]]]);
+  return { on: () => !!at(), panel: () => how() === "pop" || how() === "click", html, setting, scenes };
 })();

@@ -264,6 +264,11 @@ impl<'a> Window<'a> {
     /// Has the batteries beside the tray icon shown and kept current while they are open, and does what
     /// was clicked in them.
     fn step_tray_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if !self.core.wants_tray_batteries() {
+            // Turned off: the window goes with the next drawing, which no longer keeps it.
+            self.batteries.forget();
+            return;
+        }
         let core = &self.core;
         let screens = || tray_window::screens(frame);
         let outcome = self
@@ -498,7 +503,7 @@ impl eframe::App for Window<'_> {
         // theme, or dark when the desktop does not say (mock `data-theme`).
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
         let pal = palette(mode, Material::native());
-        if self.tray_host.is_some() && self.core.wants_tray() {
+        if self.close_mode == CloseMode::Hide && self.core.wants_tray_batteries() {
             self.batteries.keep(ui.ctx());
         }
         screens::shell(ui, &mut self.core, &mut self.svgs, &pal, self.chrome);

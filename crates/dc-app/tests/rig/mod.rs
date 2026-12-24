@@ -987,6 +987,23 @@ impl Rig {
             .map_or_else(Vec::new, |v| v.commands.clone())
     }
 
+    /// Draws a frame with windows of their own beside the app's (the harness has none by itself), and
+    /// says whether the window for the batteries was asked for.
+    pub fn keeps_tray_batteries(&mut self) -> bool {
+        let id = dc_app::tray_window::id();
+        self.harness.ctx.set_embed_viewports(false);
+        self.harness.step();
+        let kept = self.harness.output().viewport_output.contains_key(&id);
+        // The window system lists it from then on.
+        let listed = &mut self.harness.input_mut().viewports;
+        if kept {
+            listed.entry(id).or_default();
+        } else {
+            listed.remove(&id);
+        }
+        kept
+    }
+
     /// The window's close button: one frame with a close request; returns that frame's window
     /// commands.
     pub fn close_window(&mut self) -> Vec<egui::ViewportCommand> {

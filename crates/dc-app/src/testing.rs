@@ -90,6 +90,12 @@ impl AppCore {
         self.settings = crate::prefs::Settings::new(prefs, Some(dir));
     }
 
+    /// Whether the system says where the tray icon is, as Windows and macOS do; the tests run both on
+    /// any system.
+    pub fn set_knows_icon_place(&mut self, knows: bool) {
+        self.knows_icon_place = knows;
+    }
+
     /// Makes the app ask for another frame after every frame, as an animation that never ends
     /// would (the rig must refuse to call such a page settled).
     pub fn set_repaint_forever(&mut self, on: bool) {

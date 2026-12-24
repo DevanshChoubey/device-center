@@ -187,6 +187,8 @@ pub struct AppCore {
     shown_address: Option<(DeviceId, dc_api::BluetoothAddress)>,
     /// What the tray asked of the window.
     asks: Asks,
+    /// This system says where the tray icon is, so something can be shown beside it.
+    pub(crate) knows_icon_place: bool,
     /// The headphones kept as used last, as the local connection reads them for `dcx`.
     kept_last: KeptLast,
     clock: Clock,
@@ -251,6 +253,7 @@ impl AppCore {
             relaunch: None,
             shown_address: None,
             asks: Asks::default(),
+            knows_icon_place: cfg!(any(windows, target_os = "macos")),
             kept_last: KeptLast::default(),
             clock,
             tz,
@@ -672,8 +675,10 @@ impl AppCore {
     /// Does what a click in the tray asks for.
     fn act_on(&mut self, click: Click) {
         match click {
-            Click::Beside(icon) => self.asks.pending.push(WindowAsk::Batteries(icon)),
-            Click::Open => self.asks.pending.push(WindowAsk::Open),
+            Click::Beside(icon) if self.wants_tray_batteries() => {
+                self.asks.pending.push(WindowAsk::Batteries(icon))
+            }
+            Click::Open | Click::Beside(_) => self.asks.pending.push(WindowAsk::Open),
             Click::Settings => {
                 self.go(Route::Settings);
                 self.asks.pending.push(WindowAsk::Open);
@@ -790,9 +795,21 @@ impl AppCore {
         self.settings.update(|p| p.tray = on);
     }
 
-    /// Whether the tray switch is on (Settings).
-    pub fn wants_tray(&self) -> bool {
-        self.settings.prefs().tray
+    /// Whether a click on the tray icon shows the batteries beside it (Settings); `None` where
+    /// nothing can be shown there (Linux).
+    pub fn tray_click(&self) -> Option<bool> {
+        self.knows_icon_place
+            .then_some(self.settings.prefs().tray_click)
+    }
+
+    /// The switch for that click (Settings): applies at once.
+    pub(crate) fn set_tray_click(&mut self, on: bool) {
+        self.settings.update(|p| p.tray_click = on);
+    }
+
+    /// Whether the window for the batteries beside the tray icon is to be there.
+    pub fn wants_tray_batteries(&self) -> bool {
+        self.settings.prefs().tray && self.tray_click() == Some(true)
     }
 
     /// Whether the tray icon is marked when a battery is low (Settings).

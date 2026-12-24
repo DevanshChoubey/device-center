@@ -4,8 +4,8 @@ Written 2026-12-24. "Before" is 0.1.25. Design: `design/mock/tray-batteries.js`,
 
 | System | Left click | Right click | Hover | Before |
 |---|---|---|---|---|
-| Windows | The batteries popover beside the icon | Native menu, batteries on top | The three lowest levels, a line each (Windows shows 127 characters at most) | Left click opened the app's window; hover said "Device Center" |
-| macOS | The batteries popover under the menu bar | Native menu, batteries on top | The three lowest levels | As Windows |
+| Windows | Opens the app's window; with the setting below, the batteries popover beside the icon | Native menu, batteries on top | The three lowest levels, a line each (Windows shows 127 characters at most) | The same click; hover said "Device Center" |
+| macOS | Opens the app's window; with the setting below, the batteries popover under the menu bar | Native menu, batteries on top | The three lowest levels | As Windows |
 | Linux, KDE Plasma | Opens the app's window | Native menu, batteries on top | "Device Center" and the three lowest levels | The same clicks; hover said "Device Center" |
 | Linux, GNOME with the AppIndicator extension | One click opens the native menu, batteries on top; a double click opens the app's window | The native menu | Nothing: the extension shows no hover text | The same |
 | Linux, GNOME without the extension | There is no icon: GNOME has no tray of its own. Settings says so | | | The same |
@@ -26,7 +26,10 @@ app's window is closed there, no window loop runs either (`run_loop.rs`). The na
 
 ## The popover's window (Windows, macOS)
 
-`crates/dc-app/src/tray_window.rs`. A second window of the app, made hidden with the app's first frame, then only shown and hidden. Hidden, it asks for no
+Behind "Show the batteries when I click the tray icon" in Settings, off by default, as nobody has tried it on those systems yet. While it is off the window is never
+made, and a click opens the app's window. Turning it on makes the window with the next frame, turning it off takes it away.
+
+`crates/dc-app/src/tray_window.rs`. A second window of the app, made hidden with the first frame in which the setting is on, then only shown and hidden. Hidden, it asks for no
 frame, makes no list and asks no device: everything it shows is what the app has already read. If it cannot be shown, or has drawn nothing after
 1.5 s, the click opens the app's window as before.
 

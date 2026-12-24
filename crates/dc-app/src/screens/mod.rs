@@ -154,6 +154,8 @@ pub enum Intent {
     SetAppearance(crate::prefs::Appearance),
     /// The tray switch on Settings: applies at once (only this app keeps it).
     SetTray(bool),
+    /// The switch for the batteries at a click on the tray icon on Settings: applies at once.
+    SetTrayClick(bool),
     /// The switch for the mark on the tray icon on Settings: applies at once.
     SetTrayMark(bool),
     /// The low-battery alerts switch on Settings: applies at once.

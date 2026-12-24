@@ -2,8 +2,8 @@
 //! the icon opens it, a second click, Escape or a click elsewhere closes it.
 //!
 //! It is a second egui viewport of the app's window. While that window is hidden, eframe may run only
-//! the app's logic and no drawing, and a viewport can only be made while drawing. So it is made hidden with
-//! the first frame of the window and then only shown and hidden. Hidden, it draws nothing and asks for
+//! the app's logic and no drawing, and a viewport can only be made while drawing. So it is made hidden, with
+//! the first frame in which the setting for it is on (off by default), and then only shown and hidden. Hidden, it draws nothing and asks for
 //! nothing. If it cannot be shown, the click opens the app's window instead, as it did before.
 
 // Layout maths in points and pixels (rule A8 allows floats in dc-app).
@@ -90,7 +90,8 @@ pub struct TrayWindow {
     left_at: Option<Instant>,
 }
 
-fn id() -> ViewportId {
+/// The window's id.
+pub fn id() -> ViewportId {
     ViewportId::from_hash_of("dc-tray-batteries")
 }
 
@@ -104,8 +105,8 @@ impl TrayWindow {
         self.open.is_some()
     }
 
-    /// Keeps the window in being. Call it in every drawing of the app's window while the tray is
-    /// wanted; it asks for no frame.
+    /// Keeps the window in being: call it in every drawing of the app's window while it is wanted. The
+    /// first call makes it, and a drawing without one takes it away. It asks for no frame.
     pub fn keep(&self, ctx: &Context) {
         if ctx.embed_viewports() {
             return;
@@ -149,6 +150,12 @@ impl TrayWindow {
             shown: false,
         });
         true
+    }
+
+    /// The window is not wanted any more.
+    pub fn forget(&mut self) {
+        self.open = None;
+        self.left_at = None;
     }
 
     fn close(&mut self, ctx: &Context) {

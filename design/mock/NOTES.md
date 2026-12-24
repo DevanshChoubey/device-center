@@ -1557,6 +1557,9 @@ and keyboard. What each system shows, and why, is in `docs/tray.md`.
 - **Low** (15% and under, or the words "Low" and "Critical"): red, and the word "low". **Charging:** a bolt and "charging", never low.
 - **Not current:** grey, with "from 14:05". **Not known:** a dash, a dashed ring and why; never 0%. A word has no arc. A case that says nothing is left out
   while an earbud says something. A device that is not connected is not in the list. Beside several values the state takes the place of the kind.
+- **The popover is behind a setting** (`tb-click`; Windows and macOS only, off by default; the coordinator, 2026-12-24): "Show the batteries when I click the tray
+  icon", "New, and not tried on many computers yet. While off, a click opens this window." While it is off its window is never made. The row is under the tray's
+  switch, over the one for the mark, and not there on Linux.
 - **Native menu** (`tb-menu-*`): the same lines as text on top: "Desk Mouse: 12%, low", "Sofa Controller: 35%, charging", "Desk Keyboard: Normal (14:05)",
   "Drawing Pen: —"; one time for every part stands after the name, "Commute Buds (14:05): L 64% · R 61%". Then "All batteries", and under it, as before, each headphone's modes, microphone and Disconnect under its greyed-out name, the Connect
   lines and the app's own. This replaces the "Other devices" section (`menu-bat*`) and the level beside the headphones' name.

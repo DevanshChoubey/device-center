@@ -17,7 +17,8 @@ use dc_api::desktop::tray::{TrayEvent, TrayItem};
 use dc_app::route::Route;
 use dc_app::screens::settings::{
     ALERTS, ALERTS_NONE, ALERTS_OS, ALERTS_SUB, LOGIN, LOGIN_BLOCKED, LOGIN_OS, LOGIN_SUB,
-    LOGIN_WAIT, TRAY, TRAY_NONE, TRAY_OS, TRAY_SUB, login_refused,
+    LOGIN_WAIT, TRAY, TRAY_CLICK, TRAY_CLICK_SUB, TRAY_MARK, TRAY_MARK_SUB, TRAY_NONE, TRAY_OS,
+    TRAY_SUB, login_refused,
 };
 use dc_app::view::tray_batteries::{TrayBattery, TrayList};
 use rig::Rig;
@@ -558,7 +559,6 @@ fn more_than_eight_are_counted_and_a_low_one_among_them_is_told_of() {
 #[test]
 fn the_icon_is_marked_only_when_it_was_asked_for_and_something_is_low() {
     use dc_api::peripherals::SystemStatus;
-    use dc_app::screens::settings::{TRAY_MARK, TRAY_MARK_SUB};
     use rig::batteries::{mouse, pct, system};
     let mut rig = settings();
     rig.use_batteries(system(SystemStatus::Listed, vec![mouse(pct(9))]));
@@ -635,6 +635,77 @@ fn the_tray_lists_the_other_devices_and_is_sent_only_when_they_change() {
         .unwrap();
     rig.desktop_says(&remote, Event::TrayEvent(TrayEvent::Action(all)));
     assert_eq!(rig.route(), Route::Batteries);
+}
+
+// ---- Windows and macOS: the batteries beside the icon, behind a switch that is off ----
+
+/// Settings as on Windows and macOS, with the tray icon shown.
+fn beside_the_icon() -> (Rig, dc_api::desktop::fake::Remote) {
+    let mut rig = settings();
+    rig.core_mut().set_knows_icon_place(true);
+    let remote = rig.mock_desktop();
+    rig.set_close_mode(dc_app::CloseMode::Hide, false);
+    (rig, remote)
+}
+
+fn click_on_the_icon(rig: &mut Rig, remote: &dc_api::desktop::fake::Remote) -> bool {
+    let place = dc_api::desktop::tray::IconPlace {
+        x: 1600,
+        y: 1040,
+        width: 24,
+        height: 40,
+    };
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::ActivateAt(place))));
+    shows(&rig.step_commands())
+}
+
+#[test]
+fn while_the_switch_is_off_there_is_no_second_window_and_a_click_opens_the_app() {
+    let (mut rig, remote) = beside_the_icon();
+    assert_eq!(rig.sub_of(TRAY_CLICK).as_deref(), Some(TRAY_CLICK_SUB));
+    assert!(!rig.switch_on(TRAY_CLICK));
+    assert!(!rig.keeps_tray_batteries());
+    rig.close_window();
+    assert!(!rig.keeps_tray_batteries());
+    assert!(rig.is_hidden());
+    assert!(
+        click_on_the_icon(&mut rig, &remote),
+        "the app's window comes up"
+    );
+    assert!(!rig.keeps_tray_batteries());
+}
+
+#[test]
+fn the_switch_makes_the_second_window_at_once_and_takes_it_away() {
+    let (mut rig, remote) = beside_the_icon();
+    rig.click(TRAY_CLICK);
+    assert!(rig.switch_on(TRAY_CLICK));
+    assert!(rig.keeps_tray_batteries());
+    rig.close_window();
+    assert!(rig.is_hidden());
+    assert!(
+        !click_on_the_icon(&mut rig, &remote),
+        "the app's window stays away"
+    );
+    assert!(rig.is_hidden());
+    // Back on Settings, off again.
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::Activate)));
+    rig.step();
+    rig.click(TRAY_CLICK);
+    assert!(!rig.keeps_tray_batteries());
+    // Without the icon there is nothing to click.
+    rig.click(TRAY_CLICK);
+    rig.click(TRAY);
+    assert!(!rig.has(TRAY_CLICK));
+    assert!(!rig.keeps_tray_batteries());
+}
+
+#[test]
+fn linux_has_no_switch_for_what_it_cannot_show() {
+    let mut rig = settings();
+    rig.core_mut().set_knows_icon_place(false);
+    let _desktop = rig.mock_desktop();
+    assert!(rig.has(TRAY_MARK) && !rig.has(TRAY_CLICK));
 }
 
 // ---- Windows and macOS: the window hides in the tray (its event loop runs the tray) ----
@@ -768,6 +839,15 @@ mod snapshots {
         let (mut rig, _remote) = build();
         rig.snapshot(&format!("tray_{name}_dark"));
         results.extend(rig.take_snapshot_results());
+    }
+
+    // Windows and macOS: the switch for the batteries beside the icon.
+    #[test]
+    fn tray_settings_click() {
+        scene("settings_click", || {
+            let (rig, remote) = beside_the_icon();
+            (rig, Some(remote))
+        });
     }
 
     #[test]
