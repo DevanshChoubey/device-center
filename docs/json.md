@@ -343,6 +343,29 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 }
 ```
 
+## Scenes
+
+`dcx --json scene list` prints one object:
+
+```json
+{"format":1,"library":{"format":"device-center-scenes","version":1,"scenes":[],"keys":[],"equalizers":[]}}
+```
+
+`library` is the file that `dcx scene export` and the app's Export write, so it can be saved and taken in again on
+another computer. It names models. It has no address, serial number, id or name of a device, of a person or of a
+computer; a device whose model is not known is left out.
+
+| Member | What it is |
+|---|---|
+| `scenes`, `keys`, `equalizers` | Lists of sets, each with `name`, `devices` and, for a scene, `programs` |
+| `devices[].by` | How the device is reached: `bluetooth`, `headset` (a USB dongle) or `input` (mouse or keyboard) |
+| `devices[].model` | The model, as the app names it |
+| `devices[].settings[]` | One setting, as the crates name it. `dcx scene list` without `--json` has them in words |
+
+A file is taken whole or not at all: at most 512 KB, at most 50 sets of a kind, no field this version does not know, no
+value out of range, and only settings a scene may hold (nothing that rings, resets, unpairs or updates a device).
+Importing never sends anything to a device.
+
 ## Readings
 
 Every device has `firmware` (text) and a `battery`, or `battery_left`, `battery_right` and `battery_case`:

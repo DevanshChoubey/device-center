@@ -98,7 +98,7 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
     }
 }
 
-fn start(cli: &Cli) -> Result<Headsets, Failure> {
+pub(crate) fn start(cli: &Cli) -> Result<Headsets, Failure> {
     let key = dc_api::load_or_create_id_key(&app::data_dir()?)
         .map_err(|e| Failure::new(1, e.to_string()))?;
     let failed = |e: ApiError| Failure::new(1, format!("{e}."));

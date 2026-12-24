@@ -20,6 +20,7 @@ use crate::args_xiaomi::XiaomiChange;
 use crate::headset::HeadsetCommand;
 use crate::input::InputCommand;
 use crate::oppo::OppoChange;
+use crate::scene::SceneCommand;
 use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -156,6 +157,11 @@ pub(crate) enum Command {
         /// What to do.
         #[command(subcommand)]
         command: SoundfixCommand,
+    },
+    /// Scenes: named sets of settings for one or more devices of any maker, made in the app.
+    Scene {
+        #[command(subcommand)]
+        command: SceneCommand,
     },
     /// Ask whether there is a newer version of Device Center. `dcx` never checks by itself.
     Update {
