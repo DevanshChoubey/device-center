@@ -1459,6 +1459,41 @@ opened nothing.
 **Built (2026-12-23):** all of it (`checks.rs`, `screens/check.rs`; snapshots `check_*`; the reports: `dc-api/src/check`). `dcx check <device>`
 prints the same report.
 
+## Report that it works (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+Nearly every model reads "untested", and only its owners can change that. So telling us has to take very little, and what was told has to be seen.
+
+**Where** (`report.js`, which wraps the hooks of `check.js`): a row above "Check my device" on every device page that has that row, and a button
+once a check is over.
+
+| What | Scenes |
+|---|---|
+| The row: nobody, one owner, three, only a part | `report-page-none`, `report-page-one`, `report-page-many`, `report-page-part` |
+| The button after a check | `report-button`, `report-button-failed` |
+| The page: nothing chosen, chosen, the model not known | `report-form`, `report-chosen`, `report-nameless` |
+| Opening the browser, opened, no browser, copied | `report-opening`, `report-opened`, `report-nobrowser`, `report-copied` |
+| The app plays a recording | `report-recording` |
+
+**Behaviour.**
+
+- The row says what `docs/confirmed.json` has for the model, and nothing else: a recording or a test never counts. It opens the check, and the
+  page of the report as soon as the check is over.
+- There is no row while the model is not known, nor for a name that stands for many models ("Fast Pair device", "Pixel Buds", a receiver):
+  what one owner says would stand on every other's page. The button after the check is there all the same.
+- One line for each group of settings this device has. "Not tried" is chosen at the start, never "Works". Until one line says something else, the
+  two buttons that lead out are dimmed and a line says what to do.
+- "What goes into the form" is the exact text, and changes with every choice. "Open the form in the browser" opens GitHub's form for a device
+  with this text in its fields. The person reads it there and sends it; the app sends nothing and asks nobody.
+- The app cannot see whether a browser really came up, so the line after it says "should", and what to do if not. When the system says that
+  there is none, the line is red and points to Copy.
+- After a check with all well this button is the first one, since there is nothing to send to a helper then. After a failed one it is the last.
+- A model the device did not name is not guessed: the person writes it in the form.
+- "Back to the check" goes back to the report of the check, with the choices kept.
+- A headset with a USB dongle has neither the row nor the page yet: there is no check for one.
+
+**Built (2026-12-24):** all of it (`checks.rs`, `browser.rs`, `screens/report.rs`; snapshots `report_*`; the text, the link and the counts:
+`dc-api/src/works`). `dcx report <device>` prints the same text and link, and opens nothing.
+
 ## Wide windows (second version, 2026-12-24, as the owner asked)
 
 The owner, on an ultrawide screen: "why doesn't it automatically scale the middle view on my ultrawide?" The first version (2026-12-23) put the groups

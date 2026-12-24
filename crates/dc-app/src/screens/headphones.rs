@@ -5,6 +5,7 @@
 //! [`Intent::Write`] built from the value the device last confirmed, and only while the reading
 //! can be written (`view::device::can_write`) and no request is outstanding.
 
+use dc_api::works::confirmed::of_device;
 use dc_api::{DeviceSnapshot, NcAsmSetting, Setting};
 use dc_core::{Reading, WriteState};
 use egui::{Color32, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
@@ -364,9 +365,11 @@ fn forget(
     let mut clicked = false;
     let mut disconnect = None;
     let mut find = None;
+    let mut told = None;
     let mut check = None;
     group(ui, pal, |ui| {
         find = super::oppo::find::row(ui, core, device, svgs, pal);
+        told = super::report::row(ui, device.id, of_device(device), svgs, pal);
         check = check_row(ui, CheckIntent::Open(device.id), svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
@@ -379,7 +382,8 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    find.or(check)
+    find.or(told)
+        .or(check)
         .or(disconnect)
         .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }

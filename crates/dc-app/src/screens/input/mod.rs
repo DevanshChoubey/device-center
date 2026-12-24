@@ -96,7 +96,8 @@ pub fn show(
     let asked = go
         .map(|page| Intent::Go(Route::Input(id, page)))
         .or(write.map(|setting| Intent::WriteInput(id, setting)));
-    super::check::check_group(ui, id, svgs, pal).or(asked)
+    let confirmed = dc_api::works::confirmed::of_input(device);
+    super::check::check_group(ui, id, confirmed, svgs, pal).or(asked)
 }
 
 /// The tone of the device, by its place in the sidebar, and what else the drawing of its pages needs.

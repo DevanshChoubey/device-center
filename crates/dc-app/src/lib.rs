@@ -9,6 +9,7 @@ pub mod add;
 pub mod args;
 pub mod bluetooth_settings;
 pub mod boot;
+pub mod browser;
 pub mod checks;
 pub mod core;
 pub mod desktop;
@@ -658,7 +659,7 @@ pub fn run(args: &Args) -> eframe::Result {
         .with_bluetooth(bluetooth_settings::Detection::start())
         .with_desktop(hub);
     core.updates = system_updates(args, dir.clone(), stored.updates, core_clock, &waker);
-    core.checks = checks::Checks::on_this_computer(waker.repaint());
+    core.checks = checks::Checks::on_this_computer(waker.repaint(), args.is_replay());
     if !args.is_replay() {
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
         core.input_devices = InputHub::start(id_key, dir, clock_of_inputs, waker.repaint());

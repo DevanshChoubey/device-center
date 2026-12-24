@@ -14,6 +14,7 @@ use egui::{
 
 use super::bar::{Bar, bar_of, main_bar};
 use super::check::CheckIntent;
+use super::report::ReportIntent;
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
@@ -140,6 +141,24 @@ fn apply_check(ui: &Ui, core: &mut AppCore, step: CheckIntent) -> Option<Route> 
             }
         }
         CheckIntent::Save => core.save_check(),
+    }
+    ui.ctx().request_repaint();
+    None
+}
+
+/// Applies a step of "Report that it works"; it asks for no page.
+fn apply_report(ui: &Ui, core: &mut AppCore, step: ReportIntent) -> Option<Route> {
+    match step {
+        ReportIntent::Open(id) => core.open_report(id),
+        ReportIntent::Form => core.show_report(true),
+        ReportIntent::Check => core.show_report(false),
+        ReportIntent::Say(group, answer) => core.checks.say(group, answer),
+        ReportIntent::Browser => core.checks.open_form(),
+        ReportIntent::Copy => {
+            if let Some(text) = core.checks.copy_form() {
+                ui.ctx().copy_text(text);
+            }
+        }
     }
     ui.ctx().request_repaint();
     None
@@ -280,6 +299,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             None
         }
         Some(Intent::Check(step)) => apply_check(ui, core, step),
+        Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
         Some(Intent::Disconnect(id)) => apply_link(ui, core, id, false),
