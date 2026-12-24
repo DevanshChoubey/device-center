@@ -193,31 +193,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
              update check` can print JSON.",
         ));
     }
-    // The network only: no device manager, no Bluetooth.
-    if let Command::Update {
-        command: UpdateCommand::Check,
-    } = &cli.command
-    {
-        return update::check(cli.json, replayed(cli));
-    }
-    if let Command::Headset { command } = &cli.command {
-        return headset::run(cli, command);
-    }
-    if let Command::Input { command } = &cli.command {
-        return input::run(cli, command);
-    }
-    if let Command::Batteries { watch, passive } = &cli.command {
-        return batteries(cli, *watch, *passive);
-    }
-    // The sound system only: no device manager, no Bluetooth.
-    if let Command::Soundfix { command } = &cli.command {
-        return soundfix::run(command, replayed(cli));
-    }
-    if let Command::Music { command } = &cli.command {
-        return music(cli, *command);
-    }
-    if let Some(checked) = check_on_usb(cli) {
-        return checked;
+    if let Some(done) = without_bluetooth(cli) {
+        return done;
     }
     let app = match App::start(cli, record) {
         Err(Failure {
@@ -261,6 +238,37 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     };
     app.stop();
     result
+}
+
+/// Runs a command that needs no Bluetooth and starts no device manager; `None` for any other.
+fn without_bluetooth(cli: &Cli) -> Option<Result<u8, Failure>> {
+    Some(match &cli.command {
+        // The network only.
+        Command::Update {
+            command: UpdateCommand::Check,
+        } => update::check(cli.json, replayed(cli)),
+        Command::Headset { command } => headset::run(cli, command),
+        Command::Input { command } => input::run(cli, command),
+        Command::Batteries { watch, passive } => batteries(cli, *watch, *passive),
+        // The sound system only.
+        Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
+        Command::Music { command } => music(cli, *command),
+        Command::List
+        | Command::Status { .. }
+        | Command::Set { .. }
+        | Command::Connect { .. }
+        | Command::Disconnect { .. }
+        | Command::Check { .. }
+        | Command::Report(_)
+        | Command::Watch { .. }
+        | Command::Scan { .. }
+        | Command::Pair { .. }
+        | Command::Shortcut { .. }
+        | Command::SoundPreset { .. }
+        | Command::Record { .. }
+        | Command::Waybar { .. }
+        | Command::Widget { .. } => return check_on_usb(cli),
+    })
 }
 
 /// `dcx check` and `dcx report` of a mouse or keyboard on USB; `None` for any other. It needs no Bluetooth, and is

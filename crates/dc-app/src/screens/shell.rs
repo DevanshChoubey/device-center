@@ -239,6 +239,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetTrayClick(on)) => {
+            core.set_tray_click(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetTrayMark(on)) => {
+            core.set_tray_mark(on);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetAlerts(on)) => {
             core.set_alerts(on);
             ui.ctx().request_repaint();

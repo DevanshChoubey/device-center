@@ -13,6 +13,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - When an app uses the microphone of your headset and the sound drops to call quality, its page, its Home card and the tray now say so, with one
   button to keep music quality (Linux and macOS). "Keep music quality" is now also on the headset's page. If the computer has no other microphone,
   Device Center asks first, and tells you when the other microphone goes away. On Windows it says what happens and where to change it.
+- The tray lists the battery of every connected device on top: headphones, earbuds (left, right, case), mouse, keyboard and others, in an order that
+  stays the same. The hover text of the icon names the lowest ones (not on GNOME, which shows none).
+- New setting: mark the tray icon when a battery is low (off by default).
+- Windows and macOS: a new setting shows the batteries in a small window when you click the tray icon. It is off, as nobody has tried it on those
+  systems yet.
 - Sony WH-1000XM4: sound presets stored in the headphones themselves (Voices, Less boom, Night), in Manual, with "Put the original back". Not checked
   on a real device.
 - `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
@@ -21,6 +26,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - Keep music quality, turned on during a call, could leave the headset in call quality for good (Linux).
 - Keep music quality was forgotten after a restart, and could pick a microphone that hears nothing (macOS).
+- An old battery level could be shown with the time of a newer one on the Batteries page.
 
 ## 0.1.25
 

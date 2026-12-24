@@ -18,8 +18,8 @@ use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
 use crate::checks::{Checks, Target};
-use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
+use crate::desktop::{DesktopHub, TrayFace};
 use crate::finds::Finds;
 use crate::forgets::Forgets;
 use crate::headsets::HeadsetHub;
@@ -27,10 +27,13 @@ use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
+use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
-use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, menu_lines, tray_others};
+use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, tray_others};
 use crate::view::time::Now;
+use crate::view::tray_batteries::TrayList;
 use crate::writes::Writes;
+use dc_api::desktop::tray::IconPlace;
 use dc_api::update::Restart;
 
 /// How long a close waits for the links to close before the window closes anyway.
@@ -75,6 +78,8 @@ pub enum CloseStep {
 pub enum WindowAsk {
     /// Open the window, or bring it to the front.
     Open,
+    /// Show the batteries beside the tray icon, which is there.
+    Batteries(IconPlace),
     /// Quit: close the links (rule D4), then end.
     Quit,
 }
@@ -112,6 +117,25 @@ enum OnScreen {
     Shown,
     /// Closed, or hidden in the tray.
     Away,
+}
+
+/// Whether the system says where the tray icon is, so that something can be shown beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BesideIcon {
+    /// Windows and macOS.
+    Possible,
+    /// Linux.
+    Impossible,
+}
+
+impl BesideIcon {
+    fn on_this_system() -> Self {
+        if cfg!(any(windows, target_os = "macos")) {
+            Self::Possible
+        } else {
+            Self::Impossible
+        }
+    }
 }
 
 /// The app's state.
@@ -189,6 +213,8 @@ pub struct AppCore {
     shown_address: Option<(DeviceId, dc_api::BluetoothAddress)>,
     /// What the tray asked of the window.
     asks: Asks,
+    /// Whether something can be shown beside the tray icon.
+    pub(crate) beside_icon: BesideIcon,
     /// The headphones kept as used last, as the local connection reads them for `dcx`.
     kept_last: KeptLast,
     clock: Clock,
@@ -256,6 +282,7 @@ impl AppCore {
             relaunch: None,
             shown_address: None,
             asks: Asks::default(),
+            beside_icon: BesideIcon::on_this_system(),
             kept_last: KeptLast::default(),
             clock,
             tz,
@@ -311,6 +338,12 @@ impl AppCore {
             &Now { at, tz },
         )
         .with_inputs(inputs, |id| self.input_devices.page_of(id))
+    }
+
+    /// Every connected device with a battery, as the tray lists them now.
+    pub fn tray_list(&self) -> TrayList {
+        let (at, tz) = self.now();
+        TrayList::new(&self.devices, &self.others(), &Now { at, tz })
     }
 
     /// "Other devices" in the tray popover, now.
@@ -531,11 +564,7 @@ impl AppCore {
         // Once a shutdown has begun the devices are no longer live: the tray shows nothing new.
         if self.closing.is_none() {
             let mics = self.tray_mics(now);
-            let at = Now {
-                at: clock,
-                tz: self.tz.clone(),
-            };
-            let others = menu_lines(&self.others(), &at);
+            let list = self.tray_list();
             let mut items = menu::items(
                 &Facts {
                     devices: &self.devices,
@@ -543,11 +572,16 @@ impl AppCore {
                     link_request: &|id| self.link_requests.of(id),
                     mic: &|id| mics.get(&id).copied(),
                 },
-                others,
+                &list,
                 &mut self.desktop.actions,
             );
             self.add_calls_to_tray(&mut items, now);
-            self.desktop.sync_tray(prefs.tray, items, now);
+            let face = TrayFace {
+                items,
+                hover: list.hover(),
+                marked: prefs.tray_mark && list.any_low(),
+            };
+            self.desktop.sync_tray(prefs.tray, face, now);
         }
         changed
     }
@@ -657,45 +691,65 @@ impl AppCore {
                 continue;
             };
             changed = true;
-            match click {
-                Click::Open => self.asks.pending.push(WindowAsk::Open),
-                Click::Settings => {
-                    self.go(Route::Settings);
-                    self.asks.pending.push(WindowAsk::Open);
-                }
-                Click::Batteries => {
-                    self.go(Route::Batteries);
-                    self.asks.pending.push(WindowAsk::Open);
-                }
-                Click::Battery(id) => {
-                    let headset = self.headsets.get(id).map(|_| id);
-                    let page = headset
-                        .or_else(|| self.input_devices.page_of(id))
-                        .map(Route::Device);
-                    self.go(page.unwrap_or(Route::Batteries));
-                    self.asks.pending.push(WindowAsk::Open);
-                }
-                Click::Device(id) => {
-                    self.go(Route::Device(id));
-                    self.asks.pending.push(WindowAsk::Open);
-                }
-                Click::Quit => {
-                    self.asks.quitting = true;
-                    self.asks.pending.push(WindowAsk::Quit);
-                }
-                Click::Write(id, setting) => {
-                    self.request_write(id, setting);
-                }
-                Click::Link(id, connect) => {
-                    self.request_link(id, connect);
-                }
-                Click::KeepMusic(id) => self.keep_from_tray(id),
-                Click::Mute(id, mute) => {
-                    self.set_mic(id, crate::view::microphone::Control::Mute, mute);
-                }
-            }
+            self.act_on(click);
         }
         changed
+    }
+
+    /// Does what was clicked in the batteries beside the tray icon.
+    pub(crate) fn tray_pick(&mut self, pick: Pick) {
+        self.act_on(match pick {
+            Pick::Device(id) => Click::Battery(id),
+            Pick::Batteries => Click::Batteries,
+            Pick::Open => Click::Open,
+            Pick::Settings => Click::Settings,
+            Pick::Quit => Click::Quit,
+        });
+    }
+
+    /// Does what a click in the tray asks for.
+    fn act_on(&mut self, click: Click) {
+        match click {
+            Click::Beside(icon) if self.wants_tray_batteries() => {
+                self.asks.pending.push(WindowAsk::Batteries(icon));
+            }
+            Click::Open | Click::Beside(_) => self.asks.pending.push(WindowAsk::Open),
+            Click::Settings => {
+                self.go(Route::Settings);
+                self.asks.pending.push(WindowAsk::Open);
+            }
+            Click::Batteries => {
+                self.go(Route::Batteries);
+                self.asks.pending.push(WindowAsk::Open);
+            }
+            Click::Battery(id) => {
+                let own = self.devices.iter().any(|d| d.id == id);
+                let page = (own || self.headsets.get(id).is_some())
+                    .then_some(id)
+                    .or_else(|| self.input_devices.page_of(id))
+                    .map(Route::Device);
+                self.go(page.unwrap_or(Route::Batteries));
+                self.asks.pending.push(WindowAsk::Open);
+            }
+            Click::Device(id) => {
+                self.go(Route::Device(id));
+                self.asks.pending.push(WindowAsk::Open);
+            }
+            Click::Quit => {
+                self.asks.quitting = true;
+                self.asks.pending.push(WindowAsk::Quit);
+            }
+            Click::Write(id, setting) => {
+                self.request_write(id, setting);
+            }
+            Click::Link(id, connect) => {
+                self.request_link(id, connect);
+            }
+            Click::KeepMusic(id) => self.keep_from_tray(id),
+            Click::Mute(id, mute) => {
+                self.set_mic(id, crate::view::microphone::Control::Mute, mute);
+            }
+        }
     }
 
     /// What the tray asked of the window since the last call, oldest first.
@@ -775,6 +829,35 @@ impl AppCore {
     /// The tray switch (Settings): applies at once.
     pub(crate) fn set_tray(&mut self, on: bool) {
         self.settings.update(|p| p.tray = on);
+    }
+
+    /// Whether a click on the tray icon shows the batteries beside it (Settings); `None` where
+    /// nothing can be shown there (Linux).
+    pub fn tray_click(&self) -> Option<bool> {
+        match self.beside_icon {
+            BesideIcon::Possible => Some(self.settings.prefs().tray_click),
+            BesideIcon::Impossible => None,
+        }
+    }
+
+    /// The switch for that click (Settings): applies at once.
+    pub(crate) fn set_tray_click(&mut self, on: bool) {
+        self.settings.update(|p| p.tray_click = on);
+    }
+
+    /// Whether the window for the batteries beside the tray icon is to be there.
+    pub fn wants_tray_batteries(&self) -> bool {
+        self.settings.prefs().tray && self.tray_click() == Some(true)
+    }
+
+    /// Whether the tray icon is marked when a battery is low (Settings).
+    pub fn tray_mark(&self) -> bool {
+        self.settings.prefs().tray_mark
+    }
+
+    /// The switch for that mark (Settings): applies at once.
+    pub(crate) fn set_tray_mark(&mut self, on: bool) {
+        self.settings.update(|p| p.tray_mark = on);
     }
 
     /// The low-battery alerts switch (Settings): applies at once.

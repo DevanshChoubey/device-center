@@ -1577,3 +1577,32 @@ The states are in `music-quality.js`: scenes `mq-*`, `mq-*-home`, `mq-*-tray`, b
   chose the headset itself, and only that app can change it.
 - **Windows:** the banner says what happens and that Device Center cannot change it, with where Windows lists the microphones. No button.
 - A change waits for the sound system as before: the old value stays, "Waiting for the sound system to confirm…", then the new value or "Try again".
+
+## Batteries in the tray (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+`tray-batteries.js`, scenes `tb-*` ("Batteries in the tray" in the state list). One look at the tray answers "what is empty?" for headphones, mouse
+and keyboard. What each system shows, and why, is in `docs/tray.md`.
+
+- **The list** is the same everywhere: every connected device with a battery, once. First the app's own headphones and earbuds by name, then the others by
+  name. A level never moves a row, so the eye finds a device where it was. Eight at most, then "2 more, 1 low", which opens the Batteries page.
+- **Popover** (`tb-none` … `tb-unknown`; Windows and macOS, a left click): 330 wide. A ring with the device's drawing, the name, one line, and the level at
+  the right; Left, Right and Case each have their own. The ring is the lowest earbud, never the case. A click on a row opens the device's page, or
+  the Batteries page for a device without one. A click elsewhere, Escape or the icon closes it. The older popover with listening modes (`tray`) stays undrawn by the app.
+- **Low** (15% and under, or the words "Low" and "Critical"): red, and the word "low". **Charging:** a bolt and "charging", never low.
+- **Not current:** grey, with "from 14:05". **Not known:** a dash, a dashed ring and why; never 0%. A word has no arc. A case that says nothing is left out
+  while an earbud says something. A device that is not connected is not in the list. Beside several values the state takes the place of the kind.
+- **The popover is behind a setting** (`tb-click`; Windows and macOS only, off by default; the coordinator, 2026-12-24): "Show the batteries when I click the tray
+  icon", "New, and not tried on many computers yet. While off, a click opens this window." While it is off its window is never made. The row is under the tray's
+  switch, over the one for the mark, and not there on Linux.
+- **Native menu** (`tb-menu-*`): the same lines as text on top: "Desk Mouse: 12%, low", "Sofa Controller: 35%, charging", "Desk Keyboard: Normal (14:05)",
+  "Drawing Pen: —"; one time for every part stands after the name, "Commute Buds (14:05): L 64% · R 61%". Then "All batteries", and under it, as before, each headphone's modes, microphone and Disconnect under its greyed-out name, the Connect
+  lines and the app's own. This replaces the "Other devices" section (`menu-bat*`) and the level beside the headphones' name.
+- **Hover text** (`tb-tip-*`): the three lowest that are known now, the low ones first, each with its part, then "1 more". With none, "Device Center".
+- **Icon** (`tb-icon`): a red dot while a connected device is low. Off by default: "Mark the tray icon when a battery is low", under the tray's switch in
+  Settings. "A red dot on the icon, until no connected device is low."
+
+New copy: "Batteries", "3 connected · 1 low", "No batteries to show", "Connected devices appear here.", "2 more, 1 low", the menu and hover lines above, the setting.
+Pictures: `review/tray-batteries-*.png`.
+
+**Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
+`desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.

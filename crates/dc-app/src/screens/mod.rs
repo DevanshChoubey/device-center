@@ -110,6 +110,7 @@ pub mod sound_presets;
 pub mod soundfix;
 pub mod sub;
 pub mod tray;
+pub mod tray_batteries;
 
 pub use shell::shell;
 
@@ -155,6 +156,10 @@ pub enum Intent {
     SetAppearance(crate::prefs::Appearance),
     /// The tray switch on Settings: applies at once (only this app keeps it).
     SetTray(bool),
+    /// The switch for the batteries at a click on the tray icon on Settings: applies at once.
+    SetTrayClick(bool),
+    /// The switch for the mark on the tray icon on Settings: applies at once.
+    SetTrayMark(bool),
     /// The low-battery alerts switch on Settings: applies at once.
     SetAlerts(bool),
     /// The "Check for updates automatically" switch.
