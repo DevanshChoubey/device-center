@@ -20,7 +20,18 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   systems yet.
 - Sony WH-1000XM4: sound presets stored in the headphones themselves (Voices, Less boom, Night), in Manual, with "Put the original back". Not checked
   on a real device.
-- `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
+- Mice: a button can change the DPI, scroll sideways or, on Logitech, switch the profile. On popular Logitech and Razer mice there is also a second
+  layer of buttons while one is held (G-Shift, Hypershift).
+- Logitech G502 Hero and G502 X work on their cable: DPI, polling rate, buttons, profiles; lights on the G502 Hero. On Linux this needs the new udev
+  rule file, which the packages bring.
+- Logitech G Pro X Superlight 2 (stored profiles of format 7): DPI stages, polling rate, buttons and lift-off distance can be changed.
+- Logitech: choose the DPI while a button is held and the DPI at the start; lights of the G502 Hero, G502 Lightspeed and G502 X Plus.
+- None of these mouse changes was checked on a real device. The app says so for models on which nobody was seen to do it.
+- `dcx input set` takes `dpi-shift`, `dpi-start` and `lift-off`. `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
+
+### Changed
+
+- `dcx input keys --json` names what a button does to the mouse, such as "dpi-next", where it said {"other":"dpi"}.
 
 ### Fixed
 
