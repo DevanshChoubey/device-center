@@ -41,7 +41,7 @@ its receiver, and the lights of a MonsGeek M1 V5 TMR. Everything else in this se
 
 - When a change to a mouse or keyboard never left the computer, the app says that it was not sent, not that it was not confirmed.
 - Every page has the Home button at the top left.
-- Pages use the whole width of a wide window: two columns from about 1470 points, and from about 2000 the device stands beside its settings.
+- In a wide window the page in the middle is wider, and Home has more cards in a row.
 - The app is no longer "no network at all": the update check is its one use of the network.
 - Settings: the row "Diagnostics log", which opened nothing, is gone.
 

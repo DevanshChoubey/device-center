@@ -14,11 +14,11 @@ use dc_api::input_devices::{Colour, InputSetting};
 use dc_core::DeviceId;
 use egui::{Color32, Id, Ui};
 
+use super::Intent;
 use super::headphones::footnote_of;
 use super::hero::{Hero, hero_card};
 use super::kit::draw_row;
 use super::sony_touch::{note_line, pick_specs, write_line};
-use super::{Intent, columns};
 use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::{InputSub, Route};
@@ -78,13 +78,10 @@ pub fn show(
         tone,
         off: !input::is_live(device),
     };
-    columns::begin(ui, columns::Sheet::Device);
-    let mut above = columns::top(ui);
-    hero_card(&mut above, &hero, svgs, pal);
+    hero_card(ui, &hero, svgs, pal);
     if let Some(note) = input::banner(device, &now) {
-        notice(&mut above, &note, svgs, pal);
+        notice(ui, &note, svgs, pal);
     }
-    drop(above);
     let keys_read = if hub.reads_keys(id) {
         KeysRead::Reading
     } else {
@@ -99,7 +96,7 @@ pub fn show(
     let asked = go
         .map(|page| Intent::Go(Route::Input(id, page)))
         .or(write.map(|setting| Intent::WriteInput(id, setting)));
-    super::check::check_group(&mut columns::stay(ui), id, svgs, pal).or(asked)
+    super::check::check_group(ui, id, svgs, pal).or(asked)
 }
 
 /// The tone of the device, by its place in the sidebar, and what else the drawing of its pages needs.
@@ -143,12 +140,11 @@ pub fn keys(
     let (id, hub) = (device.peripheral.id, &core.input_devices);
     let name = input::name(device);
     let draw = page_of(core, device, &name, pal);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(ui, &note, svgs, pal);
+    }
     let read = hub.keys_read_ended(id);
     let page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
-    begin_drawing(ui, &page);
-    if let Some(note) = input::keys_banner(device, &now) {
-        notice(&mut columns::top(ui), &note, svgs, pal);
-    }
     draw.keys(ui, &page, svgs)
 }
 
@@ -164,24 +160,13 @@ pub fn depth(
     let now = Now { at, tz };
     let name = input::name(device);
     let draw = page_of(core, device, &name, pal);
+    if let Some(note) = input::keys_banner(device, &now) {
+        notice(ui, &note, svgs, pal);
+    }
     let (id, hub) = (device.peripheral.id, &core.input_devices);
     let read = hub.keys_read_ended(id);
     let page = input::depth_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
-    begin_drawing(ui, &page);
-    if let Some(note) = input::keys_banner(device, &now) {
-        notice(&mut columns::top(ui), &note, svgs, pal);
-    }
     draw.depth(ui, &page, svgs)
-}
-
-/// A page that is only a line of text keeps the width of one column.
-fn begin_drawing<T>(ui: &Ui, page: &input::KeysPage<T>) {
-    match page {
-        input::KeysPage::Loading { .. } | input::KeysPage::Shown(_) => {
-            columns::begin(ui, columns::Sheet::Drawing);
-        }
-        input::KeysPage::Nothing | input::KeysPage::Notice(_) => {}
-    }
 }
 
 fn notice(ui: &mut Ui, note: &Banner, svgs: &mut Svgs, pal: &Palette) {
@@ -206,7 +191,6 @@ fn plain<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> Ro
 
 /// A group whose rows are not known yet.
 fn skeleton(ui: &mut Ui, title: &str, note: &str, svgs: &mut Svgs, pal: &Palette) {
-    let ui = &mut *columns::at(ui, title);
     group_title(ui, title, pal);
     group(ui, pal, |ui| {
         for width in SKELETON {
@@ -242,7 +226,7 @@ impl Page<'_> {
         match page {
             InputPage::Nothing => None,
             InputPage::Notice(note) => {
-                notice(&mut columns::top(ui), note, svgs, pal);
+                notice(ui, note, svgs, pal);
                 None
             }
             InputPage::Loading { title, note } => {
@@ -258,7 +242,7 @@ impl Page<'_> {
                 for g in groups {
                     write = self.group(ui, g, go, svgs).or(write);
                 }
-                footnote_of(&mut columns::stay(ui), footnote, pal);
+                footnote_of(ui, footnote, pal);
                 write
             }
         }
@@ -271,7 +255,6 @@ impl Page<'_> {
         go: &mut Option<InputSub>,
         svgs: &mut Svgs,
     ) -> Option<InputSetting> {
-        let ui = &mut *columns::at(ui, g.title);
         let mut write = None;
         group_title(ui, g.title, self.pal);
         group(ui, self.pal, |ui| write = self.rows(ui, &g.rows, go, svgs));

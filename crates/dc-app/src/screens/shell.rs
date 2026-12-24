@@ -14,7 +14,6 @@ use egui::{
 
 use super::bar::{Bar, bar_of, main_bar};
 use super::check::CheckIntent;
-use super::columns::{self, Room};
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
@@ -28,8 +27,8 @@ use crate::route::{InputSub, Route, SubPage};
 use crate::theme::effect::{FLOAT_SHADOW_DARK, FLOAT_SHADOW_LIGHT, RgbaShadow};
 use crate::theme::frame::{RAIL_COL, RAIL_CONTENT_PAD_X};
 use crate::theme::size::{
-    CONTENT_MAX, CONTENT_PAD_BOTTOM, CONTENT_PAD_TOP, CONTENT_PAD_TOP_WITH_BAR, CONTENT_PAD_X,
-    HOME_CONTENT_MAX, MAIN_BAR_HEIGHT, MAIN_BAR_SIDE, MAIN_BAR_TOP, SCROLLBAR_INSET_X,
+    COLUMN_SHARE, CONTENT_MAX, CONTENT_PAD_BOTTOM, CONTENT_PAD_TOP, CONTENT_PAD_TOP_WITH_BAR,
+    CONTENT_PAD_X, CONTENT_WIDEST, MAIN_BAR_HEIGHT, MAIN_BAR_SIDE, MAIN_BAR_TOP, SCROLLBAR_INSET_X,
     SCROLLED_AFTER, SIDEBAR_BORDER_WIDTH, SIDEBAR_COL, SIDEBAR_MARGIN_BOTTOM, SIDEBAR_MARGIN_LEFT,
     SIDEBAR_MARGIN_TOP, WINDOW_BORDER_RADIUS,
 };
@@ -528,15 +527,7 @@ fn content(
                 bottom: margin(CONTENT_PAD_BOTTOM),
             })
             .show(ui, |ui| {
-                let room = Room {
-                    left: ui.max_rect().left(),
-                    width: ui.available_width(),
-                    top: rect.top() + top,
-                    window: ui.ctx().content_rect().height(),
-                };
-                columns::set_room(ui.ctx(), Some(room));
                 intent = page_column(ui, route, core, svgs, pal);
-                columns::set_room(ui.ctx(), None);
             });
     });
     // The device page names itself in the bar once scrolled past 150 px (design/mock/index.html:
@@ -549,8 +540,7 @@ fn content(
     intent
 }
 
-/// The centred column of the page, and the screen in it. In a wide window the screen draws around it, in
-/// the parts of `columns`. Returns what the screen asked for.
+/// The centred column of the page, and the screen in it. Returns what the screen asked for.
 fn page_column(
     ui: &mut Ui,
     route: Route,
@@ -561,12 +551,7 @@ fn page_column(
     let mut intent = None;
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let available = ui.available_width();
-    let max = if matches!(route, Route::Home) {
-        columns::home_width(available).unwrap_or(HOME_CONTENT_MAX)
-    } else {
-        CONTENT_MAX
-    };
-    let column = available.min(max);
+    let column = column_width(route, available);
     ui.horizontal_top(|ui| {
         ui.add_space((available - column) / 2.0);
         ui.vertical(|ui| {
@@ -589,6 +574,21 @@ fn page_column(
         });
     });
     intent
+}
+
+/// The width of the page's column in `available`. It grows with the window (design/mock/NOTES.md, "Wide
+/// windows"). The pages that are mostly text do not: their lines would be too long to read.
+fn column_width(route: Route, available: f32) -> f32 {
+    let wide = match route {
+        Route::Home => home::column_width(available),
+        Route::AddDevice | Route::Check(_) => CONTENT_MAX,
+        Route::Batteries
+        | Route::Device(_)
+        | Route::Sub(..)
+        | Route::Input(..)
+        | Route::Settings => (available * COLUMN_SHARE).clamp(CONTENT_MAX, CONTENT_WIDEST),
+    };
+    available.min(wide)
 }
 
 /// The id the widgets of a page hang from: one per route, so per device and sub page.

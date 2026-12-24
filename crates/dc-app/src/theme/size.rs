@@ -35,6 +35,10 @@ pub const GEAR_BTN_SIZE: f32 = 38.0;
 pub const BACK_HEIGHT: f32 = 36.0;
 /// `.content-inner max-width` (design/mock/index.html:156).
 pub const CONTENT_MAX: f32 = 700.0;
+/// In a wide window the column has this share of the room, and at most this width (design/mock/wide.js).
+pub const COLUMN_SHARE: f32 = 0.8;
+/// See [`COLUMN_SHARE`].
+pub const CONTENT_WIDEST: f32 = 1800.0;
 /// `.content-inner.home max-width` (design/mock/index.html:157): Home's column, wide enough for
 /// three battery pills in a card's text column.
 pub const HOME_CONTENT_MAX: f32 = 760.0;

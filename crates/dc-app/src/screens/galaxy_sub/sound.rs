@@ -19,7 +19,6 @@ use crate::core::AppCore;
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
-use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::{MODE_DISABLED_OPACITY, MODE_ON_HIGHLIGHT_ALPHA, MODE_ON_SHADOW};
@@ -103,16 +102,6 @@ fn joined(a: Option<&str>, b: Option<String>) -> Option<String> {
         (Some(a), Some(b)) => Some(format!("{a} \u{b7} {b}")),
         (Some(a), None) => Some(a.to_owned()),
         (None, b) => b,
-    }
-}
-
-/// How many groups the page of `device` has: Games is there only on some models.
-pub(super) fn groups(device: &DeviceSnapshot) -> usize {
-    let games = |g| low_latency(device, g, &crate::writes::Writes::default()).is_some();
-    if device.galaxy.as_ref().is_some_and(games) {
-        3
-    } else {
-        2
     }
 }
 
@@ -437,7 +426,6 @@ fn games(
     pal: &Palette,
 ) -> Option<GalaxySetting> {
     let mut picked = None;
-    let ui = &mut *columns::next(ui);
     group_title(ui, GAMES_GROUP, pal);
     group(ui, pal, |ui| {
         match (&m.read_only, m.row.state) {

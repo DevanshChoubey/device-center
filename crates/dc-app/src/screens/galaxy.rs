@@ -16,7 +16,7 @@ use super::headphones::{
     FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, busy, disconnect_row, footnote_of,
 };
 use super::hero::{Hero, hero_card};
-use super::{FindIntent, Intent, bluetooth_error, columns, note_banner};
+use super::{FindIntent, Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::{Route, SubPage};
@@ -71,17 +71,14 @@ pub fn show(
     let now = Now { at, tz };
     let view = page(device, &core.writes, &now, core.link_request(device.id))?;
     ui.push_id(("galaxy", device.id), |ui| {
-        columns::begin(ui, columns::Sheet::Device);
-        let mut above = columns::top(ui);
-        hero(&mut above, core, device, &view.hero, view.status, svgs, pal);
-        let stop = find_banner_of(&mut above, core, device, svgs, pal);
+        hero(ui, core, device, &view.hero, view.status, svgs, pal);
+        let stop = find_banner_of(ui, core, device, svgs, pal);
         let open = view
             .banner
             .as_ref()
-            .and_then(|n| note_banner(&mut above, core, device.id, n, svgs, pal));
+            .and_then(|n| note_banner(ui, core, device.id, n, svgs, pal));
         let open = stop.or(open);
-        bluetooth_error(&mut above, core, svgs, pal);
-        drop(above);
+        bluetooth_error(ui, core, svgs, pal);
         if view.hero.loading {
             return open.or(loading_page(ui, core, device, svgs, pal));
         }
@@ -99,7 +96,7 @@ pub fn show(
         let go = more(ui, core, device, &view, svgs, pal);
         let gone = forget(ui, core, device, svgs, pal);
         if let Some(text) = &view.footnote {
-            footnote_of(&mut columns::stay(ui), text, pal);
+            footnote_of(ui, text, pal);
         }
         open.or(intent).or(go).or(gone)
     })
@@ -115,9 +112,8 @@ fn loading_page(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let mut part = columns::at(ui, "Earbuds");
-    group_title(&mut part, "Earbuds", pal);
-    group(&mut part, pal, |ui| {
+    group_title(ui, "Earbuds", pal);
+    group(ui, pal, |ui| {
         for title in ["Left earbud", "Right earbud"] {
             let spec = RowSpec {
                 icon: None,
@@ -130,10 +126,8 @@ fn loading_page(
             row_loading(ui, svgs, &spec, RowLoading::Value(EARBUD_WIDTH), pal);
         }
     });
-    drop(part);
-    let mut part = columns::at(ui, "Listening mode");
-    group_title(&mut part, "Listening mode", pal);
-    group(&mut part, pal, |ui| {
+    group_title(ui, "Listening mode", pal);
+    group(ui, pal, |ui| {
         // The strip has a button for each mode the model takes (the Buds Pro: Noise Cancelling,
         // Ambient and Off, design/mock/index.html:548, :555, :570), so the placeholder has as many.
         let count = match crate::view::galaxy::offered_modes(device).len() {
@@ -142,11 +136,9 @@ fn loading_page(
         };
         modes_loading(ui, count, false, pal);
     });
-    drop(part);
-    let mut part = columns::at(ui, "More");
-    group_title(&mut part, "More", pal);
+    group_title(ui, "More", pal);
     let mut go = None;
-    group(&mut part, pal, |ui| {
+    group(ui, pal, |ui| {
         for (page, icon, color, title) in [
             (SubPage::GalaxyNoise, Icon::Nc, NOISE_COLOR, "Noise Control"),
             (SubPage::GalaxySound, Icon::Sound, SOUND_COLOR, "Sound"),
@@ -176,14 +168,9 @@ fn loading_page(
         }
         go = super::soundfix::more_row(ui, core, device, svgs, pal);
     });
-    drop(part);
     super::galaxy_sub::gs_about(ui, device, true, svgs, pal);
     let gone = forget(ui, core, device, svgs, pal);
-    footnote_of(
-        &mut columns::stay(ui),
-        "Changes are off until the earbuds answer.",
-        pal,
-    );
+    footnote_of(ui, "Changes are off until the earbuds answer.", pal);
     go.or(gone)
 }
 
@@ -195,7 +182,6 @@ const EARBUD_WIDTH: f32 = 90.0;
 
 /// "Earbuds": one row per earbud (mock :1047-1048).
 fn earbuds(ui: &mut Ui, view: &GalaxyPage, svgs: &mut Svgs, pal: &Palette) {
-    let ui = &mut *columns::at(ui, "Earbuds");
     group_title(ui, "Earbuds", pal);
     group(ui, pal, |ui| {
         for e in &view.earbuds {
@@ -245,7 +231,6 @@ fn listening(
     crate::testing::clear_mode_status(ui.ctx());
     #[cfg(feature = "test-seams")]
     crate::testing::record_mode_status(ui.ctx(), &mode.block.status);
-    let ui = &mut *columns::at(ui, "Listening mode");
     group_title(ui, "Listening mode", pal);
     let mut intent = None;
     let mut ask = |s: GalaxySetting| intent = Some(Intent::Write(device.id, setting(s)));
@@ -451,7 +436,6 @@ fn more(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let ui = &mut *columns::at(ui, "More");
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
@@ -567,7 +551,6 @@ fn forget(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let ui = &mut *columns::at(ui, FORGET_TITLE);
     ui.add_space(GROUP_TITLE_MARGIN_TOP);
     let pending = core.forget_pending(device.id);
     let note = if pending {

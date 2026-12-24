@@ -9,7 +9,6 @@ use egui::Ui;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
-use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::tokens::Palette;
 use crate::view::microphone::{
@@ -37,7 +36,6 @@ pub fn show(
     crate::testing::clear_drawn_switches(ui.ctx());
     let rows = match core.mic_page(device) {
         MicPage::Dashes { mute, keep, note } => {
-            let ui = &mut *columns::next(ui);
             group_title(ui, GROUP, pal);
             group(ui, pal, |ui| {
                 dash_row(ui, svgs, MUTE_TITLE, mute, pal);
@@ -51,9 +49,8 @@ pub fn show(
         MicPage::Rows(rows) => rows,
     };
     let mut click: Click = None;
-    let mut part = columns::next(ui);
-    group_title(&mut part, GROUP, pal);
-    group(&mut part, pal, |ui| {
+    group_title(ui, GROUP, pal);
+    group(ui, pal, |ui| {
         let (value, sub) = rows.sound;
         let spec = RowSpec {
             icon: None,
@@ -67,8 +64,6 @@ pub fn show(
         click = click.or(control_row(ui, svgs, &rows.mute, Control::Mute, pal));
         click = click.or(status(ui, rows.mute_line.as_ref(), Control::Mute, pal));
     });
-    drop(part);
-    let ui = &mut *columns::next(ui);
     group_title(ui, KEEP_GROUP, pal);
     group(ui, pal, |ui| {
         click = click.or(control_row(ui, svgs, &rows.keep, Control::Keep, pal));

@@ -138,8 +138,8 @@ pub const LOOKING: &str = "Looking for other devices…";
 pub const NO_DEVICES: &str = "No wireless devices";
 /// The button of the empty page.
 pub const ADD: &str = "Add headphones or earbuds";
-/// The title of the group of all that is no headphones or earbuds.
-pub const OTHERS: &str = "Other devices";
+
+const OTHERS: &str = "Other devices";
 const UNKNOWN: &str = "—";
 
 /// The page for the app's own `devices` and the `others`. `listed` is false while the app's own

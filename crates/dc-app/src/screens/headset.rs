@@ -10,7 +10,6 @@ use super::hero::{Hero, hero_card};
 use super::kit::draw_page;
 use crate::core::AppCore;
 use crate::paint::svg::{Art, Svgs};
-use crate::screens::columns;
 use crate::theme::tokens::Palette;
 use crate::view::headset::{self, MODEL_LINE};
 use crate::view::home::recognised;
@@ -49,18 +48,15 @@ pub fn show(
         tone,
         off: !headset::is_live(headset),
     };
-    columns::begin(ui, columns::Sheet::Device);
-    let mut above = columns::top(ui);
-    hero_card(&mut above, &hero, svgs, pal);
+    hero_card(ui, &hero, svgs, pal);
     if let Some(note) = headset::banner(headset, &now) {
         let kind = if note.warn {
             BannerKind::Warn
         } else {
             BannerKind::Info
         };
-        banner(&mut above, kind, &note.title, &note.text, svgs, pal);
+        banner(ui, kind, &note.title, &note.text, svgs, pal);
     }
-    drop(above);
     let page = headset::page(headset, core.headsets.ask(id), &now);
     draw_page(ui, id, (name, tone), &page, svgs, pal)
         .map(|setting| Intent::WriteHeadset(id, setting))
