@@ -227,9 +227,15 @@ pub(super) fn severity_of(percent: u8) -> u8 {
         .fold(0, |n, step| n.saturating_add(u8::from(percent <= *step)))
 }
 
-/// Whether a battery is known now and not low.
+/// Whether a percentage is above every step of the low-battery alerts. Just above [`LOW_AT`] is not enough:
+/// a battery between two values would bring back a cleared notice again and again.
+pub(super) fn recovered(percent: u8) -> bool {
+    percent > LOW_AT && severity_of(percent) == 0
+}
+
+/// Whether a battery is known now and has recovered, or never was low.
 pub(super) fn is_well(view: &BatteryView) -> bool {
-    let known = view.percent.is_some() || view.word.is_some();
+    let known = view.percent.map_or(view.word.is_some(), recovered);
     match view.level {
         Level::Ok | Level::Mid => known,
         Level::Low | Level::Old => false,
@@ -351,7 +357,7 @@ fn well(d: &DeviceSnapshot) -> Vec<Key> {
         let Some((percent, _, _)) = current(&r.reading) else {
             continue;
         };
-        if percent > LOW_AT {
+        if recovered(percent) {
             over.push(About::Battery(r.part));
         }
         if r.part == Part::Case {

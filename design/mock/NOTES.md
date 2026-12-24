@@ -1498,7 +1498,7 @@ or of Home's badge, now mean this popover and the bell's badge. The badge of Bat
   it: "Nothing needs attention". A click beside it, Escape or the bell closes it, and that click does nothing else.
 - **Clearing** hides the notice and nothing else: pages, battery colours, the Batteries badge and the notifications of the system stay as they are, and
   a change that was not confirmed is still told of on its device's page. It is kept while the app runs and is never written to disk.
-- **A cleared notice comes back** when the condition ended and began again (the battery recovered and is low again), when it is a new event (another
+- **A cleared notice comes back** when the condition ended and began again (the battery was above 20% and is low again), when it is a new event (another
   change that was not confirmed, the link lost again), or when a battery gets worse: at the levels of the low-battery alerts (20, 10 and 5%), or
   from "low" to "critical" for one that says only that. A value that is not known for a while, or a device that is away, has not recovered.
 - **Keyboard:** the bell is the first stop, then Home. Enter opens it, on "Clear all"; Tab stays inside; Escape closes it and goes back to the bell.

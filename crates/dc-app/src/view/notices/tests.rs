@@ -302,6 +302,19 @@ fn it_comes_back_when_the_battery_recovered_and_is_low_again() {
 }
 
 #[test]
+fn a_battery_that_goes_up_and_down_around_15_has_not_recovered() {
+    let mut app = App::with(&[studio_cans(15)]);
+    app.clear();
+    for level in [16, 15, 20, 15] {
+        assert_eq!(app.see(&[studio_cans(level)]), [""; 0], "{level}%");
+    }
+    // Above the first step of the low-battery alerts it has.
+    assert_eq!(app.see(&[studio_cans(21)]), [""; 0]);
+    let title = "Studio Cans battery is low (15%)";
+    assert_eq!(app.see(&[studio_cans(15)]), [title]);
+}
+
+#[test]
 fn a_battery_at_the_next_step_of_the_low_battery_alerts_is_new() {
     // derived-code: crates/dc-api/src/alerts.rs `THRESHOLDS`, 20, 10 and 5.
     let mut app = App::with(&[studio_cans(12)]);
