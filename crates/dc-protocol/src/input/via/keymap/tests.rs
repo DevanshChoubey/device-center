@@ -147,7 +147,7 @@ impl Keyboard {
     }
 
     fn outcome(&mut self) -> KeyOutcome {
-        self.talk(read(&MODEL, self.ids).unwrap())
+        self.talk(read(&MODEL, 0, self.ids).unwrap())
     }
 
     fn reading(&mut self) -> KeyReading {
@@ -166,7 +166,7 @@ impl Keyboard {
     ) -> Result<KeyOutcome, NotChanged> {
         let mut backup = backup.clone();
         let now = Timestamp::from_millis(0);
-        let dialog = change(&MODEL, &mut backup, KeyPosition(position), to, now)?;
+        let dialog = change(&MODEL, 0, &mut backup, KeyPosition(position), to, now)?;
         Ok(self.talk(dialog))
     }
 }
@@ -245,7 +245,7 @@ fn all_keys_go_back() {
     }
     let plan = plan_of(&backup, &board.reading()).unwrap();
     assert_eq!((plan.writes.len(), plan.left_out.len()), (4, 0));
-    let dialog = restore(&MODEL, &mut backup, Timestamp::from_millis(0)).unwrap();
+    let dialog = restore(&MODEL, 0, &mut backup, Timestamp::from_millis(0)).unwrap();
     let outcome = board.talk(dialog);
     assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
     assert_eq!(board.codes, before);
@@ -273,7 +273,7 @@ fn a_key_that_erases_the_memory_is_left_as_it_is() {
         (plan.writes.len(), plan.left_out),
         (0, vec![KeyPosition(96)])
     );
-    let dialog = restore(&MODEL, &mut backup, Timestamp::from_millis(0)).unwrap();
+    let dialog = restore(&MODEL, 0, &mut backup, Timestamp::from_millis(0)).unwrap();
     let outcome = board.talk(dialog);
     let KeyOutcome::Differs(_, wrong) = outcome else {
         panic!("{outcome:?}");
@@ -361,7 +361,7 @@ fn putting_all_back_leaves_what_is_not_certain() {
     // The one key that showed where the second layer begins is gone.
     board.codes[96 + 20] = 1;
     board.codes[3] = 0;
-    let dialog = restore(&MODEL, &mut backup, Timestamp::from_millis(0)).unwrap();
+    let dialog = restore(&MODEL, 0, &mut backup, Timestamp::from_millis(0)).unwrap();
     let outcome = board.talk(dialog);
     let KeyOutcome::Differs(_, wrong) = outcome else {
         panic!("{outcome:?}");
@@ -388,7 +388,7 @@ fn a_change_that_reaches_another_key_is_told_and_is_the_last() {
         board.codes[key] = 0;
     }
     board.astray = 2;
-    let dialog = restore(&MODEL, &mut backup, Timestamp::from_millis(0)).unwrap();
+    let dialog = restore(&MODEL, 0, &mut backup, Timestamp::from_millis(0)).unwrap();
     let outcome = board.talk(dialog);
     assert!(matches!(outcome, KeyOutcome::OtherChanged(_, _)));
     assert_eq!(board.writes.len(), 1);

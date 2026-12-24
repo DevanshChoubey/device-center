@@ -191,6 +191,7 @@ fn with_option(now: &Block, setting: &InputSetting) -> Option<Block> {
         | InputSetting::Light(..)
         | InputSetting::Brightness(..)
         | InputSetting::Layers(_)
+        | InputSetting::OnboardProfiles(_)
         | InputSetting::LayoutOptions(_) => return None,
     }
     Some(new)
@@ -567,6 +568,7 @@ impl Talk {
             | InputField::Light(_)
             | InputField::Brightness(_)
             | InputField::Layers
+            | InputField::OnboardProfiles
             | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
         }
     }
@@ -641,6 +643,7 @@ impl Dialog for Talk {
             values: due.into_iter().map(|f| (f, self.value(f))).collect(),
             not_tried: offers.iter().filter(new).map(|o| o.field).collect(),
             offers,
+            stored: None,
         }
     }
 }

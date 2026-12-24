@@ -710,6 +710,8 @@ mod tests_depth;
 mod tests_keys;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_logitech;
 #[cfg(all(test, feature = "desktop"))]
 mod tests_one_entry;
 #[cfg(test)]

@@ -546,6 +546,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         depths_not_tried: false,
         older: Vec::new(),
         changed_depths: Vec::new(),
+        changed_settings: Vec::new(),
         has_backup: !changed.is_empty(),
         changed: changed
             .iter()
@@ -603,6 +604,100 @@ pub fn mouse_with_keys() -> InputSnapshot {
             (0x35, other(OtherAction::Repeat)),
         ],
     ));
+    s
+}
+
+/// A G502 X LIGHTSPEED that keeps its settings and its buttons in one stored profile. Its names and reasons are those
+/// of crates/dc-protocol/src/input/logitech; one button, the DPI and the rate were changed here.
+pub fn g502x() -> InputSnapshot {
+    const MAIN: Option<&str> = Some("the main buttons stay as they are");
+    let mut s = charged(
+        device(9, "Logitech G502 X LIGHTSPEED", Kind::Mouse, false),
+        78,
+    );
+    let dpi = |stages| Limits::Dpi {
+        min: 100,
+        max: 25600,
+        step: 50,
+        stages,
+    };
+    let mut all = settings(&[
+        (
+            can(InputField::Profile, Limits::Choices(vec![0, 1])),
+            InputSetting::Profile(0),
+        ),
+        (
+            can(InputField::Dpi, dpi(1)),
+            InputSetting::Dpi(Dpi { x: 2400, y: 2400 }),
+        ),
+        (
+            can(InputField::DpiStages, dpi(5)),
+            stages(&[800, 1200, 1600, 2400, 3200], 3),
+        ),
+        (
+            can(
+                InputField::PollingRate,
+                Limits::Choices(vec![125, 250, 500, 1000]),
+            ),
+            InputSetting::PollingRate(500),
+        ),
+    ]);
+    all.not_tried = vec![InputField::PollingRate];
+    s.settings = Some(all);
+    let click = KeyAction::Mouse;
+    let other = KeyAction::Other;
+    let mut buttons = keys(
+        vec![
+            (offer(1, "Left button", MAIN), click(MouseButton::Left)),
+            (offer(2, "Right button", MAIN), click(MouseButton::Right)),
+            (offer(3, "Wheel click", None), click(MouseButton::Middle)),
+            (offer(4, "Back button", None), click(MouseButton::Back)),
+            (
+                offer(5, "DPI shift button", None),
+                KeyAction::Media(MediaKey::Mute),
+            ),
+            (
+                offer(6, "Forward button", None),
+                click(MouseButton::Forward),
+            ),
+            (offer(7, "Wheel tilt left", None), other(OtherAction::Tilt)),
+            (offer(8, "Wheel tilt right", None), other(OtherAction::Tilt)),
+            (
+                offer(9, "Profile button", None),
+                other(OtherAction::Profile),
+            ),
+            (offer(10, "DPI up button", None), other(OtherAction::Dpi)),
+            (offer(11, "DPI down button", None), other(OtherAction::Dpi)),
+        ],
+        &[(5, other(OtherAction::Dpi))],
+    );
+    buttons.changed_settings = vec![InputField::DpiStages, InputField::PollingRate];
+    s.keys = Some(buttons);
+    s
+}
+
+/// The same mouse without a profile of its own; `on`: those of its factory decide.
+pub fn g502x_blank(on: bool) -> InputSnapshot {
+    let why = "the mouse has no stored profiles of its own yet and uses the ones of its factory, which can't be changed. \
+               Save a profile once with the maker's program";
+    let mut s = g502x();
+    s.keys = None;
+    let mut all = s.settings.take().unwrap();
+    all.offers
+        .retain(|o| matches!(o.field, InputField::Dpi | InputField::PollingRate));
+    for offer in &mut all.offers {
+        offer.read_only = on.then(|| why.to_owned());
+    }
+    let mode = settings(&[(
+        can(InputField::OnboardProfiles, Limits::Fixed),
+        InputSetting::OnboardProfiles(on),
+    )]);
+    all.offers.extend(mode.offers);
+    all.values.extend(mode.values);
+    all.values
+        .retain(|f, _| !matches!(f, InputField::Profile | InputField::DpiStages));
+    all.not_tried = vec![InputField::OnboardProfiles];
+    s.settings = Some(all);
     s
 }
 

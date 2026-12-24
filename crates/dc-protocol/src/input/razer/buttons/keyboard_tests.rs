@@ -101,7 +101,7 @@ impl Keyboard {
     }
 
     fn backup(&mut self) -> KeyBackup {
-        let KeyOutcome::Read(reading) = self.run(read(self.model, (0, 0)).unwrap()) else {
+        let KeyOutcome::Read(reading) = self.run(read(self.model, 0, (0, 0)).unwrap()) else {
             panic!("not read");
         };
         back_up(&reading).unwrap()
@@ -119,7 +119,15 @@ fn a_change_is_the_one_of_the_sources() {
     let mut keyboard = Keyboard::new(0x02B3);
     let mut backup = keyboard.backup();
     let print = stroke(0, 0x46);
-    let talk = change(keyboard.model, &mut backup, KeyPosition(26), print, at(0)).unwrap();
+    let talk = change(
+        keyboard.model,
+        0,
+        &mut backup,
+        KeyPosition(26),
+        print,
+        at(0),
+    )
+    .unwrap();
     assert!(matches!(keyboard.run(talk), KeyOutcome::Confirmed(_)));
     assert_eq!(keyboard.writes, [[1, 26, 0, 2, 2, 0, 0x46, 0, 0, 0]]);
 }
@@ -141,14 +149,14 @@ fn a_key_is_changed_and_put_back_to_the_exact_bytes() {
         {
             let now = at(i64::try_from(n).unwrap() * 2_000);
             let place = KeyPosition([30, 2, 44][n]);
-            let talk = change(keyboard.model, &mut backup, place, wish, now).unwrap();
+            let talk = change(keyboard.model, 0, &mut backup, place, wish, now).unwrap();
             let KeyOutcome::Confirmed(reading) = keyboard.run(talk) else {
                 panic!("not confirmed");
             };
             assert!(reading.map.action(place).is_some());
         }
         assert_ne!(keyboard.keys, before);
-        let talk = restore(keyboard.model, &mut backup, at(10_000)).unwrap();
+        let talk = restore(keyboard.model, 0, &mut backup, at(10_000)).unwrap();
         assert!(matches!(keyboard.run(talk), KeyOutcome::Confirmed(_)));
         assert_eq!(keyboard.keys, before);
     }
@@ -162,6 +170,7 @@ fn a_keyboard_that_keeps_another_value_or_says_nothing_is_not_called_done() {
     keyboard.silent = true;
     let talk = change(
         keyboard.model,
+        0,
         &mut backup,
         KeyPosition(30),
         KeyChange::Off,
@@ -180,7 +189,14 @@ fn what_a_keyboard_does_not_do_is_refused() {
     let mut backup = keyboard.backup();
     let click = KeyChange::Mouse(MouseButton::Left);
     let mut ask = |place, wish| {
-        let refused = change(keyboard.model, &mut backup, KeyPosition(place), wish, at(0));
+        let refused = change(
+            keyboard.model,
+            0,
+            &mut backup,
+            KeyPosition(place),
+            wish,
+            at(0),
+        );
         refused.err()
     };
     assert_eq!(ask(30, click), Some(NotChanged::NotPossible));
@@ -199,6 +215,7 @@ fn what_a_keyboard_does_not_do_is_refused() {
         keyboard.keys.insert(30, block);
         let talk = change(
             keyboard.model,
+            0,
             &mut backup,
             KeyPosition(30),
             KeyChange::Off,
@@ -230,6 +247,7 @@ fn a_keyboard_whose_keys_are_somewhere_else_is_not_changed() {
         .collect();
     let talk = change(
         keyboard.model,
+        0,
         &mut backup,
         KeyPosition(30),
         KeyChange::Off,
@@ -238,7 +256,7 @@ fn a_keyboard_whose_keys_are_somewhere_else_is_not_changed() {
     let refused = KeyOutcome::Refused(NotChanged::OtherPlaces);
     assert_eq!(keyboard.run(talk.unwrap()), refused);
     assert_eq!(keyboard.writes, Vec::<Vec<u8>>::new());
-    let KeyOutcome::Read(reading) = keyboard.run(read(keyboard.model, (0, 0)).unwrap()) else {
+    let KeyOutcome::Read(reading) = keyboard.run(read(keyboard.model, 0, (0, 0)).unwrap()) else {
         panic!("not read");
     };
     assert!(back_up(&reading).is_none());
@@ -311,7 +329,7 @@ fn a_keyboard_that_does_not_know_the_question_shows_no_keys() {
     for block in keyboard.keys.values_mut() {
         *block = [0; 7];
     }
-    let outcome = keyboard.run(read(keyboard.model, (0, 0)).unwrap());
+    let outcome = keyboard.run(read(keyboard.model, 0, (0, 0)).unwrap());
     let unknown = KeyOutcome::NotRead(ReadError::ModelNotRecognised);
     assert_eq!(outcome, unknown);
 }

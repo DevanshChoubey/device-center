@@ -727,6 +727,7 @@ impl Keys {
             kept: true,
             raw: self.raw.clone(),
             raw_depths: Vec::new(),
+            stored: Vec::new(),
         }
     }
 

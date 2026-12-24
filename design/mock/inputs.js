@@ -28,6 +28,10 @@ const INP = (() => {
       zones: { keys: ["wave", "", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4, vals: { sleep: "600", "bri.keys": "60" } },
     /* A VIA keyboard: its places are rows and columns, and it has several layers. */
     invia: { name: "Hobby Board", kind: "keyboard", by: "cable", tone: "#5b8def", noBattery: "The battery can't be read by cable.", layers: 4, zones: {}, effects: [], speeds: 0, vals: { map: "k1=F5" } },
+    /* A Logitech mouse that keeps DPI, rate and buttons in one stored profile. It has no lights and no switchable wheel. */
+    inlogi: { name: "Logitech G502 X LIGHTSPEED", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 78, logi: true,
+      dpi: { min: 100, max: 25600, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0, profiles: [1, 2],
+      vals: { profile: "1", dpi: "2400", stages: "800,1200,1600,2400,3200@3", poll: "500", onboard: "on", map: "shift=Mute" } },
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
     inotherbatt: { name: "Razer Orochi V2", kind: "mouse", by: "receiver", tone: "#93a0b8", none: true, pct: 62 }
   };
@@ -118,6 +122,7 @@ const INP = (() => {
   const LIGHTS = { 1: ["white", "ffffff"], 2: ["red", "ff3b30"], 3: ["green", "34d058"], 4: ["blue", "2f6bff"], 5: ["cyan", "32d5e6"] };
   const profileRows = (d, c) => {
     const v = val(d, "profile"), k = `${d.id}.profile`, why = fv("in.oneprofile", ""), all = why ? [+v.now] : X(d).profiles;
+    if (X(d).logi) return kitRow(d, { type: "choice", key: "profile", title: "Profile in use", sub: "Each profile has its own settings, such as DPI and lights. This page shows the one in use.", value: v.now, options: all.map(n => [String(n), `Profile ${n}`]), words: t => `profile ${t}` }, c);
     if (why) return [fr("Profile in use", why, `<span class="row-value">Profile ${v.now}${why.startsWith("It did not say") ? "" : ` · ${LIGHTS[v.now][0]} light`}</span>`)];
     return [fr("Profile in use", "Each profile has its own settings, such as DPI and lights. This page shows the one in use."),
       `<div class="f-pick"><span class="chips">${all.map(n => { const on = String(n) === v.now, t = `Profile ${n} · ${LIGHTS[n][0]} light`; return `<button class="chip in-prof ${v.wait === String(n) ? "pending" : ""}" aria-label="Profile in use: ${t}" aria-pressed="${on}" ${on ? "" : `data-fx="${fto(k, v.now, String(n))}"`} ${c.lock ? "disabled" : ""}><i style="background:#${LIGHTS[n][1]}"></i>${t}</button>`; }).join("")}</span></div>`,
@@ -189,8 +194,13 @@ const INP = (() => {
   const BUTTONS = [["left", "Left button", "Left click", 104, 82, MAIN], ["right", "Right button", "Right click", 196, 82, MAIN], ["press", "Wheel click", "Middle click", 150, 108], ["rear", "Back button", "Back", 66, 224], ["front", "Forward button", "Forward", 66, 178], ["thumb", "Thumb button", "Changes the DPI", 48, 138],
     ["tiltl", "Wheel tilt left", "Repeats while held", 126, 134], ["tiltr", "Wheel tilt right", "Repeats while held", 174, 134], ["mid", "DPI button", "Changes the DPI", 150, 168], ["up", "Wheel up", "Scroll up", 0, 0, MAIN], ["down", "Wheel down", "Scroll down", 0, 0, MAIN],
     ["mode", "Wheel mode button", "Switches the wheel mode", 0, 0, UNSETTLED], ["prof", "Profile button", "Changes the profile", 0, 0, UNSETTLED]];
+  /* A G502 X, by the profile it leaves the factory with. */
+  const MAINS = "the main buttons stay as they are";
+  const G502X = [["left", "Left button", "Left click", MAINS], ["right", "Right button", "Right click", MAINS], ["press", "Wheel click", "Middle click"], ["rear", "Back button", "Back"], ["shift", "DPI shift button", "Changes the DPI"], ["front", "Forward button", "Forward"],
+    ["tiltl", "Wheel tilt left", "Scrolls sideways"], ["tiltr", "Wheel tilt right", "Scrolls sideways"], ["prof", "Profile button", "Changes the profile"], ["up", "DPI up button", "Changes the DPI"], ["down", "DPI down button", "Changes the DPI"]].map(([id, name, does, why]) => [id, name, does, 0, 0, why]);
+  const buttons = d => X(d).logi ? G502X : BUTTONS;
   /* OtherAction: shown, never offered. */
-  const OTHER = ["Changes the DPI", "Changes the profile", "Switches the wheel mode", "Makes other keys do something else while held", "Repeats while held", "Plays a macro", "Does more than one thing, by how it is pressed", "Does something Device Center does not know"];
+  const OTHER = ["Changes the DPI", "Changes the profile", "Scrolls sideways", "Switches the wheel mode", "Makes other keys do something else while held", "Repeats while held", "Plays a macro", "Does more than one thing, by how it is pressed", "Does something Device Center does not know"];
   const LIST = {
     keys: ["Special keys", ["Escape", "Tab", "Caps Lock", "Enter", "Backspace", "Delete", "Space", "Left Ctrl", "Left Shift", "Left Alt", "Left Win", "Right Ctrl", "Right Shift", "Right Alt", "Home", "End", "Page Up", "Page Down", "Up", "Down", "Left", "Right"]],
     letters: ["Letters, digits", [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"]],
@@ -202,7 +212,7 @@ const INP = (() => {
   const parse = (t, sep) => Object.fromEntries((t || "").split(sep).filter(p => p.includes("=")).map(p => p.split("=")));
   const join = (o, sep) => Object.entries(o).map(([a, b]) => `${a}=${b}`).join(sep) || "-";
   const low = t => t[0].toLowerCase() + t.slice(1);
-  const partsOf = d => X(d).kind === "mouse" ? Object.fromEntries(BUTTONS.map(([id, full, orig, , , why]) => [id, { full, orig, why }]))
+  const partsOf = d => X(d).kind === "mouse" ? Object.fromEntries(buttons(d).map(([id, full, orig, , , why]) => [id, { full, orig, why }]))
     : Object.fromEntries(rowsOf(d).flat().filter(Boolean).map(k => [k.id, { full: k.full, orig: k.id === "fn" ? OTHER[3] : X(d).layers ? k.l : k.full, why: k.id === "fn" ? "the Fn key always stays the Fn key" : fv("in.fixed", "") ? "no second source changed the keys of this keyboard" : null }]));
   const thing = d => X(d).kind === "mouse" ? "button" : "key";
   const board = (cell, rows = ROWS) => `<div class="in-board" role="group" aria-label="The keyboard">${rows.map(r => `<div>${r.map(k => { if (!k) return `<span style="flex:1 1 0"></span>`; const c = cell(k); return `<button class="in-key ${c.cls || ""}" style="flex:${k.w} 1 0;${c.style || ""}" aria-pressed="${!!c.on}" aria-label="${c.aria}" title="${c.aria}" ${c.fx ? `data-fx="${c.fx}"` : ""}>${c.html}</button>`; }).join("")}</div>`).join("")}</div>`;
@@ -217,6 +227,8 @@ const INP = (() => {
     const here = parse(t, "~"), id = ids[0]; return t === v.now ? here[id] || P[id].orig : here[id] ? `${P[id].full} as ${here[id]}` : `the original of ${P[id].full}`; };
   /* Copies made under another name: at another port, or of another keyboard of the model. Nothing can be changed before one is chosen, and
      none is chosen in advance (approved 2026-12-23 by the coordinator). */
+  /* The settings a Logitech mouse stores with its buttons, that were changed too. */
+  const beside = d => X(d).logi && fv("in.beside", "") ? "the DPI stages and the polling rate" : "";
   const older = d => { const n = +fv("in.older", "0"), t = thing(d); if (!n) return "";
     const all = [["3 December, 14:29", 2], ["28 November, 09:12", 5]].slice(0, n), it = word(d);
     return `<div class="group-title">Which ones are the original?</div><div class="group">
@@ -230,23 +242,23 @@ const INP = (() => {
     const c = ctx(d), v = val(d, "map"), map = parse(v.now, "~"), wait = v.wait ? parse(v.wait, "~") : null, P = partsOf(d), t = thing(d), mouse = t === "button", k = `${d.id}.map`, title = `What each ${t} does`, st = fv("in.keys", "");
     if (st === "reading") return `<div class="group-title">${title}</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh(`${title}: not read yet`)}</div><p class="footnote">Waiting for the ${word(d)} to say what its ${t}s do. This can take some seconds.</p>`;
     if (st === "error") return `<div class="banner warn" role="status">${I.warn}<span class="grow"><b>Device Center could not read the ${t}s of this ${word(d)}.</b> The device does not answer. It is tried again every minute.</span></div>`;
-    const locked = c.lock || !!+fv("in.older", "0"), all = Object.keys(P), fixed = all.every(i => P[i].why), sel = fv("in.key", mouse ? "tiltl" : X(d).layers ? "k1" : "caps"), now = map[sel] || P[sel].orig, n = Object.keys(map).length, nAll = new Set([...Object.keys(map), ...(X(d).deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size;
+    const locked = c.lock || !!+fv("in.older", "0"), all = Object.keys(P), fixed = all.every(i => P[i].why), sel = fv("in.key", mouse ? X(d).logi ? "shift" : "tiltl" : X(d).layers ? "k1" : "caps"), now = map[sel] || P[sel].orig, n = Object.keys(map).length, nAll = new Set([...Object.keys(map), ...(X(d).deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size;
     const set = to => { const m = { ...map }; if (to === P[sel].orig) delete m[sel]; else m[sel] = to; return fto(k, v.now, join(m, "~")); };
     const cats = [...(mouse ? ["mouse"] : []), ...(mouse ? ["media", "keys"] : ["keys"]), "letters", "fkeys", ...(mouse ? [] : ["media"]), "none"];
     const cat = cats.includes(fv("in.cat", "")) ? fv("in.cat") : cats.find(q => LIST[q][1].includes(now)) || cats[0];
-    const drawn = BUTTONS.filter(q => q[3]).length;
-    const draw = mouse ? `<div class="in-pair">${mouseArt(sel, map)}<div class="in-list" role="group" aria-label="The buttons">${BUTTONS.map(([id, full, orig, , , why], i) => `<button aria-pressed="${id === sel}" ${id === sel ? "" : `data-fx="${ui("key", id)}"`}><i>${i + 1}</i><span>${full}<small class="${id in map ? "changed" : ""}">${map[id] || orig}${id in map ? " · changed" : why ? " · can't be changed" : ""}</small></span></button>`).join("")}</div></div>`
+    const all13 = buttons(d), drawn = all13.filter(q => q[3]).length;
+    const draw = mouse ? `<div class="in-pair">${drawn ? mouseArt(sel, map) : ""}<div class="in-list" role="group" aria-label="The buttons">${all13.map(([id, full, orig, , , why], i) => `<button aria-pressed="${id === sel}" ${id === sel ? "" : `data-fx="${ui("key", id)}"`}><i>${i + 1}</i><span>${full}<small class="${id in map ? "changed" : ""}">${map[id] || orig}${id in map ? " · changed" : why ? " · can't be changed" : ""}</small></span></button>`).join("")}</div></div>`
       : board(q => { const ch = map[q.id]; return { on: q.id === sel, cls: `${ch ? "changed" : ""} ${wait && wait[q.id] !== map[q.id] ? "pending" : ""}`, aria: `${q.full}${ch ? `, changed to ${ch}` : ""}`, fx: q.id === sel ? "" : ui("key", q.id), html: `<span>${ch ? SHORT[ch] || ch : q.l}</span>` }; }, rowsOf(d));
     const still = mapSay(d, v), want = wait ? wait[sel] || P[sel].orig : null, why = P[sel].why, does = OTHER.includes(now) ? low(now) : now === "Does nothing" ? "nothing" : now, was = P[sel].orig;
     const choose = why ? "" : `<div class="in-cats"><span class="seg g wrap" role="group" aria-label="Kind of action">${cats.map(q => `<button class="${q === cat ? "on" : ""}" aria-pressed="${q === cat}" ${q === cat ? "" : `data-fx="${ui("cat", q)}"`}>${LIST[q][0]}</button>`).join("")}</span></div>
         <div class="f-pick"><span class="chips ${cat === "letters" || cat === "fkeys" ? "in-small" : ""}">${LIST[cat][1].map(a => `<button class="chip ${want === a && a !== now ? "pending" : ""}" aria-label="${P[sel].full}: ${a}" aria-pressed="${a === now}" ${a === now ? "" : `data-fx="${set(a)}"`} ${locked ? "disabled" : ""}>${a}</button>`).join("")}</span></div>`;
     const foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : fixed ? `Each ${t} shows what the ${word(d)} last said.` : `${fv("in.forgets", "") ? `The ${word(d)} can forget a change when it is switched off.` : `The ${word(d)} keeps this itself, in the profile in use, also on another computer.`} Device Center never reads what you ${mouse ? "click" : "type"}: you choose from the list. Letters are those of a US keyboard.${fv("in.untried", "") ? ` As far as we know, nobody has tried to change a ${t} of this model yet. A change counts only when the ${word(d)} confirms it.` : ""}`;
     return `${banner(d)}${older(d)}<div class="group-title">${title}</div><div class="group">${layerPick(d)}<div class="in-draw">${draw}</div>
-        <div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} changed` : fixed || +fv("in.older", "0") ? "" : "Nothing is changed here"}<span>${mouse ? `Choose a button in the drawing or in the list. ${drawn + 1} to ${BUTTONS.length} are only in the list.` : X(d).layers ? "Choose a key. They are in the order of a list, not as on the keyboard." : "Choose a key in the drawing."}</span></div></div>
+        <div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} changed` : fixed || +fv("in.older", "0") ? "" : "Nothing is changed here"}<span>${mouse ? drawn ? `Choose a button in the drawing or in the list. ${drawn + 1} to ${all13.length} are only in the list.` : "Choose a button." : X(d).layers ? "Choose a key. They are in the order of a list, not as on the keyboard." : "Choose a key in the drawing."}</span></div></div>
       <div class="group-title">${P[sel].full}</div><div class="group">
         ${fr(`Does now: ${does}`, why ? `It can't be changed here: ${why}.` : !(sel in map) ? +fv("in.older", "0") ? CHOOSE : "Not changed here." : OTHER.includes(was) ? `The original: ${low(was)}.` : `The original is ${was}.`, why ? "" : `<button class="btn small in-back" ${locked || !(sel in map) ? "disabled" : ""} data-fx="${set(was)}">${ICO.back}Put the original back</button>`)}
         ${status(d, "map", still, c)}${choose}</div>
-      ${fixed ? "" : `<div class="group-title"> </div><div class="group">${row({ title: `Put every original back…`, sub: +fv("in.older", "0") ? CHOOSE : X(d).deep && nAll ? `${nAll} keys changed: what they do, or how deep they go` : n ? `${n} ${t}${n > 1 ? "s" : ""} changed` : "Nothing is changed here", danger: !!nAll && !locked, act: nAll && !locked ? "in-map" : "" })}</div>`}
+      ${fixed ? "" : `<div class="group-title"> </div><div class="group">${row({ title: `Put every original back…`, sub: +fv("in.older", "0") ? CHOOSE : X(d).deep && nAll ? `${nAll} keys changed: what they do, or how deep they go` : beside(d) ? `Changed: ${n ? `${n} ${t}${n > 1 ? "s" : ""}, ` : ""}${beside(d)}` : n ? `${n} ${t}${n > 1 ? "s" : ""} changed` : "Nothing is changed here", danger: (!!nAll || !!beside(d)) && !locked, act: (nAll || beside(d)) && !locked ? "in-map" : "" })}</div>`}
       <p class="footnote">${foot}</p>`;
   };
 
@@ -327,9 +339,20 @@ const INP = (() => {
       .flatMap(([k, title, all]) => kr({ type: "choice", key: "sleep." + k, title, value: x.vals["sleep." + k], options: all.map(t => [t, String(t / 60)]), words: minutes }));
     const deep = [...new Set([...(d.id === "inkeys60" ? ROWS60 : ROWS).flat().map(q => depthOf(val(d, "depth").now)(q.id))])].sort(), nMap = Object.keys(parse(val(d, "map").now, "~")).length, foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : `Every setting shows what the ${w} last confirmed.${fv("in.untried", "") ? ` As far as we know, nobody has tried these changes on this model yet: DPI stages, sleep. A change counts only when the ${w} confirms it.` : ""}`;
     const more = (go, icon, title, sub) => row({ icon, color: d.tone, title, sub, link: true, go: "sub:" + go });
-    const light = fgrp("Lighting", lightRows(d, c));
+    const light = x.logi ? "" : fgrp("Lighting", lightRows(d, c));
     const prof = w === "mouse" && x.profiles ? fgrp("Profile", profileRows(d, c), fv("in.oneprofile", "") ? "" : "The button under the mouse changes it too.") : "";
     if (fv("in.profread", "")) return out(`${prof}<div class="group-title">Settings of profile ${val(d, "profile").now}</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Reading…</p>`);
+    if (x.logi) {
+      /* A mouse without profiles of its own uses its factory's: nothing can be stored, so the computer can decide instead. */
+      const blank = fv("in.blank", ""), off = val(d, "onboard").now === "off", why = "The mouse has no stored profiles of its own yet and uses the ones of its factory, which can't be changed. Save a profile once with the maker's program.";
+      const mode = kr({ type: "switch", key: "onboard", title: "Onboard profiles", value: x.vals.onboard, sub: off ? "Off: what is chosen here counts, until the mouse is switched off. The buttons of the mouse that change its DPI or profile do nothing meanwhile. Switch this on to go back."
+        : "The mouse uses the profile of its factory. Switch this off to change the DPI and the polling rate here. Until the mouse is switched off, its buttons for DPI and profile then do nothing." });
+      const rate = poll({ options: ["125", "250", "500", "1000"].map(v => [v, v]) }), only = (title, value) => [fr(title, why, `<span class="row-value">${value}</span>`)];
+      const end = blank ? foot.replace("DPI stages, sleep", "onboard profiles") : foot.replace("these changes on this model yet: DPI stages, sleep", "these changes on this model yet: polling rate");
+      if (blank) return out(`${fgrp("Profile", mode)}${fgrp("DPI", off ? dpiRows(d, c) : only("DPI now", "1600"))}${fgrp("Connection", off ? rate : only("Polling rate", "1000 a second"))}<p class="footnote">${end}</p>`);
+      return out(`${fgrp("Profile", profileRows(d, c), "A button of the mouse can change it too.")}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)])}
+        ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}${fgrp("Connection", rate)}<p class="footnote">${end}</p>`);
+    }
     if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
       ${fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
@@ -346,6 +369,9 @@ const INP = (() => {
   const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
   const sub = d => S.sub === "in-depth" ? deepPage(d) : S.sub === "in-depth-several" ? depthPage(d) : keysPage(d);
   const dialog = d => { const depth = S.dialog.kind === "in-depth-several", key = depth ? "depth" : "map", v = val(d, key), deep = !depth && X(d).deep, n = depth ? Object.keys(parse(v.now, ",")).length : new Set([...Object.keys(parse(v.now, "~")), ...(deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size, t = depth ? "key" : thing(d), what = depth ? `Every key counts as pressed after ${ORIG} mm again.` : `Every ${t} does again what it did${deep ? ", and goes as deep as it did," : ""} before the first change made here.`;
+    if (beside(d)) return `<div class="scrim"><div class="dialog" role="dialog" aria-label="Put every original back?"><div class="dialog-icon">${I.warn}</div><h2>Put every original back?</h2><p>Every button does again what it did before the first change made here, and ${beside(d)} are as they were then, too. Your changes will be gone.</p>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>All buttons, the DPI stages and the polling rate, in the profile in use</b></div><div><span>Effect</span><b>${n ? `${n} button${n > 1 ? "s" : ""} and ` : ""}${beside(d)} put back</b></div><div><span>Stays as it is</span><b>Other profiles, lights, settings</b></div></div>
+      <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1" data-fx="${fto(`${d.id}.${key}`, v.now, "-")}">Put back</button></div></div></div>`;
     return `<div class="scrim"><div class="dialog" role="dialog" aria-label="Put every original back?"><div class="dialog-icon">${I.warn}</div><h2>Put every original back?</h2><p>${what} Your ${n} change${n > 1 ? "s" : ""} will be gone.</p>
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>${depth ? "Depth of all keys" : deep ? "All keys and depths, in this profile" : `All ${t}s, in the profile in use`}</b></div><div><span>Effect</span><b>${n} ${t}${n > 1 ? "s" : ""} put back</b></div><div><span>Stays as it is</span><b>${depth ? "Keys, lights, other settings" : "Other profiles, lights, settings"}</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1" data-fx="${fto(`${d.id}.${key}`, v.now, "-")}">Put back</button></div></div></div>`; };
@@ -355,14 +381,14 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia"].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia", "inlogi"].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
   const register = () => { for (const [id, x] of Object.entries(DEVICES)) D[id] = { id, input: true, dongle: true, link: "live", seen: "now", cls: x.kind, tone: x.tone, name: x.name, brand: "", model: `${KIND[x.kind]} · USB ${x.by}`, parts: x.pct == null ? [] : [{ key: "one", label: "Battery", pct: x.pct }], battLine: x.noBattery, about: {} };
     Object.assign(ART, ART_IN); };
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
-  const M = "inmouse", KB = "inkeys", F6 = "inkeys60", mp = { sub: "in-map" }, dp = { sub: "in-depth-several" }, rp = { sub: "in-depth" };
+  const M = "inmouse", KB = "inkeys", F6 = "inkeys60", G5 = "inlogi", mp = { sub: "in-map" }, dp = { sub: "in-depth-several" }, rp = { sub: "in-depth" };
   const scenes = {
     "Mice and keyboards: mouse": {
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
@@ -376,6 +402,10 @@ const INP = (() => {
       "in-mouse-noanswer": ["No answer", sc(M, { "in.state": "noanswer" })], "in-mouse-error": ["The system reports an error", sc(M, { "in.state": "failed" })], "in-mouse-readonly": ["Some settings cannot be changed here", sc(M, { "in.ro": "light" })],
       "in-mouse-untried": ["Some changes nobody has tried on this model", sc(M, { "in.untried": "1" })],
       "in-mouse-forgets": ["A mouse that can forget a change", sc(M, { "in.forgets": "1" })] },
+    "Mice and keyboards: a Logitech mouse": {
+      "in-logi": ["G502 X LIGHTSPEED: changed in its stored profile", sc(G5, { "in.untried": "1" })], "in-logi-blank": ["No profiles of its own: only read", sc(G5, { "in.blank": "1", "in.untried": "1" })],
+      "in-logi-off": ["No profiles of its own: the computer decides", sc(G5, { "in.blank": "1", "in.untried": "1", [G5 + ".onboard"]: "off" })], "in-logi-buttons": ["Its buttons", sc(G5, { "in.beside": "1" }, mp)],
+      "in-logi-main": ["A main button stays as it is", sc(G5, { "in.key": "left" }, mp)], "in-logi-reset": ["Put every original back, DPI and rate too", sc(G5, { "in.beside": "1" }, { ...mp, dialog: "in-map" })] },
     "Mice and keyboards: keyboard": {
       "in-keyboard": ["By cable, battery not readable", sc(KB)], "in-keyboard-battery": ["By receiver, with a battery", sc("inkeysbatt")], "in-keyboard-wait": ["Profile waiting", sc(KB, { [KB + ".profile"]: "0>1" })], "in-keyboard-failed": ["Light not confirmed", sc(KB, { [KB + ".light.keys"]: "breathing/ff9500/2!wave/ff9500/2" })],
       "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },

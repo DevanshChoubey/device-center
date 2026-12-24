@@ -159,7 +159,8 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
-        | InputSetting::ArrowSwap(on) => json!(on),
+        | InputSetting::ArrowSwap(on)
+        | InputSetting::OnboardProfiles(on) => json!(on),
         InputSetting::Profile(p) => json!(counted(*p)),
         InputSetting::Light(_, l) => light(*l),
     }
@@ -198,6 +199,10 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
     all.insert("has_copy".to_owned(), json!(k.has_backup));
     if k.memory == KeyMemory::Working {
         all.insert("kept".to_owned(), json!(false));
+    }
+    if !k.changed_settings.is_empty() {
+        let settings = k.changed_settings.iter().map(|f| field_word(*f));
+        all.insert("changed_settings".to_owned(), settings.collect());
     }
     if !k.older.is_empty() {
         let older: Vec<Value> = k

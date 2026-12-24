@@ -423,12 +423,19 @@ impl Rows<'_> {
 
     /// The group of the profile; without a row when the device does not offer it.
     fn profiles(&self) -> InputGroup {
-        let rows = self.rows(InputField::Profile);
+        let mut rows = self.rows(InputField::Profile);
         let can = matches!(rows.first(), Some(InputRow::Profiles(..)));
+        rows.extend(self.rows(InputField::OnboardProfiles));
+        // Where a Logitech mouse has that button, and whether it has one, differs by model.
+        let note = if self.name.starts_with("Logitech ") {
+            "A button of the mouse can change it too."
+        } else {
+            "The button under the mouse changes it too."
+        };
         InputGroup {
             title: "Profile",
             rows,
-            note: can.then_some("The button under the mouse changes it too."),
+            note: can.then_some(note),
         }
     }
 
@@ -492,6 +499,20 @@ impl Rows<'_> {
                     self.word
                 ));
             }
+            InputField::OnboardProfiles => {
+                return Some(match self.shown(field) {
+                    Some(InputSetting::OnboardProfiles(false)) => format!(
+                        "Off: what is chosen here counts, until the {0} is switched off. The buttons of the {0} that \
+                         change its DPI or profile do nothing meanwhile. Switch this on to go back.",
+                        self.word
+                    ),
+                    _ => format!(
+                        "The {0} uses the profile of its factory. Switch this off to change the DPI and the polling \
+                         rate here. Until the {0} is switched off, its buttons for DPI and profile then do nothing.",
+                        self.word
+                    ),
+                });
+            }
             InputField::Layers => "How many sets of keys it can switch between",
             InputField::LayoutOptions
             | InputField::Dpi
@@ -529,6 +550,7 @@ impl Rows<'_> {
                 self.switch(field, title, InputSetting::WheelAcceleration)
             }
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
+            InputField::OnboardProfiles => self.switch(field, title, InputSetting::OnboardProfiles),
             InputField::Profile if self.word == "mouse" => self
                 .mouse_profiles(&offer.limits, title.clone())
                 .unwrap_or_else(|| self.number(offer, title)),
@@ -584,6 +606,7 @@ impl Rows<'_> {
             | InputField::SmartReel
             | InputField::WheelAcceleration
             | InputField::ArrowSwap
+            | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::Brightness(_) => false,
@@ -1108,6 +1131,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::ArrowSwap
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Light(_) => None,
@@ -1128,6 +1152,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Light(..) => None,
@@ -1143,7 +1168,8 @@ fn label(setting: &InputSetting) -> String {
         InputSetting::Sleep(_, s) => rows::time_label(*s),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
-        | InputSetting::ArrowSwap(on) => on_off(*on),
+        | InputSetting::ArrowSwap(on)
+        | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::Debounce(_)

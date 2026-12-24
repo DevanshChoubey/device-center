@@ -352,6 +352,7 @@ impl Dialog for Read {
             not_tried: untried(self.has, &offers),
             offers,
             values,
+            stored: None,
         }
     }
 }
@@ -685,6 +686,7 @@ impl Dialog for Change {
             not_tried: untried(self.has, &offers),
             offers,
             values: vec![(field, self.value.clone())],
+            stored: None,
         }
     }
 }

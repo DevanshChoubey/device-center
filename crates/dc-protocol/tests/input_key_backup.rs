@@ -30,7 +30,7 @@ fn every_byte_and_every_write_is_kept() {
     let mouse = find(0x1532, 0x00AB).unwrap();
     let off = |backup: &mut KeyBackup, ms| {
         let now = Timestamp::from_millis(ms);
-        change(mouse, backup, KeyPosition(4), KeyChange::Off, now).map(|_| ())
+        change(mouse, 0, backup, KeyPosition(4), KeyChange::Off, now).map(|_| ())
     };
     assert_eq!(off(&mut backup, 5000), Ok(()));
     let mut again: KeyBackup = from_value(to_value(&backup).unwrap()).unwrap();

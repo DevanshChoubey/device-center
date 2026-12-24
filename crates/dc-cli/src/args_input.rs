@@ -52,6 +52,11 @@ pub(crate) enum InputChange {
         /// On or off.
         state: Switch,
     },
+    /// Whether the profiles stored on the mouse decide on DPI and polling rate, or the computer.
+    OnboardProfiles {
+        /// On or off.
+        state: Switch,
+    },
     /// How long a key must be quiet before it counts again, in milliseconds.
     Debounce {
         /// Milliseconds.
@@ -260,6 +265,7 @@ fn zone(
         | InputField::SleepAfter
         | InputField::Sleep(_)
         | InputField::ArrowSwap
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Debounce
@@ -293,6 +299,7 @@ impl InputChange {
             Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
             Self::SleepAfter { time } => InputSetting::SleepAfter(*time),
             Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
+            Self::OnboardProfiles { state } => InputSetting::OnboardProfiles(*state == Switch::On),
             Self::ArrowSwap { state } => InputSetting::ArrowSwap(*state == Switch::On),
             Self::Debounce { ms } => InputSetting::Debounce(*ms),
             Self::Wheel { mode } => InputSetting::Wheel(match mode {

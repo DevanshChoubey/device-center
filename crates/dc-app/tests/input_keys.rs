@@ -132,6 +132,40 @@ fn the_page_of_the_buttons_lists_what_the_mouse_has() {
 }
 
 #[test]
+fn a_mouse_that_stores_its_settings_with_its_buttons_puts_both_back() {
+    let (mut rig, _) = keys_of(&g502x());
+    shows(
+        "stored",
+        &rig,
+        &[
+            "DPI shift button",
+            "Mute \u{b7} changed",
+            "Scrolls sideways",
+            "The original: changes the DPI.",
+            "Changed: 1 button, the DPI stages and the polling rate",
+        ],
+    );
+    rig.click("Put every original back\u{2026}");
+    shows(
+        "question",
+        &rig,
+        &[
+            "Every button does again what it did before the first change made here, and the DPI stages and the polling \
+             rate are as they were then, too. Your changes will be gone.",
+            "1 button and the DPI stages and the polling rate put back",
+        ],
+    );
+    // Also when only a setting was changed.
+    let mut s = g502x();
+    let keys = s.keys.as_mut().unwrap();
+    keys.changed.clear();
+    keys.changed_settings = vec![dc_core::input::InputField::PollingRate];
+    let (rig, _) = keys_of(&s);
+    shows("rate", &rig, &["Changed: the polling rate"]);
+    assert!(!rig.disabled("Put every original back\u{2026}"));
+}
+
+#[test]
 fn an_action_is_asked_once_and_shown_when_the_mouse_says_it() {
     let (mut rig, fake) = keys_of(&mouse_with_keys());
     rig.click("Wheel tilt left: Mute");
@@ -823,7 +857,8 @@ fn the_pages_match_their_snapshots() {
     };
     let mut unread = fun60();
     unread.keys = None;
-    let scenes: [(&str, InputSnapshot, InputSub, f32); 14] = [
+    let scenes: [(&str, InputSnapshot, InputSub, f32); 15] = [
+        ("input_buttons_stored", g502x(), InputSub::Keys, 1000.0),
         ("input_keys_older", older_copies(), InputSub::Keys, 1140.0),
         ("input_keys_layers", layers(), InputSub::Keys, 800.0),
         (

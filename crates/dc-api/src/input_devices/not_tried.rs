@@ -105,6 +105,7 @@ fn name(field: InputField) -> String {
         InputField::WheelAcceleration => "acceleration",
         InputField::SmartReel => "smart reel",
         InputField::Profile => "profile",
+        InputField::OnboardProfiles => "onboard profiles",
         InputField::Light(zone) => return format!("light of the {}", zone_name(zone)),
         InputField::Brightness(zone) => return format!("brightness of the {}", zone_name(zone)),
     }

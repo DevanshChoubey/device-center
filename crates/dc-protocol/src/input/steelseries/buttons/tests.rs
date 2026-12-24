@@ -120,7 +120,7 @@ impl Mouse {
 
     fn read(&mut self) -> KeyReading {
         let model = known_model(self.product);
-        let outcome = self.run(read(model, (0, 0)).unwrap());
+        let outcome = self.run(read(model, 0, (0, 0)).unwrap());
         let KeyOutcome::Read(reading) = outcome else {
             panic!("{outcome:?}")
         };
@@ -139,7 +139,7 @@ impl Mouse {
             .saturating_mul(5_000);
         let now = Timestamp::from_millis(long);
         let model = known_model(self.product);
-        let dialog = change(model, backup, KeyPosition(slot), new, now)?;
+        let dialog = change(model, 0, backup, KeyPosition(slot), new, now)?;
         Ok(self.run(dialog))
     }
 }
@@ -184,7 +184,7 @@ fn every_one_is_read_and_only_these() {
         );
         assert!(back_up(&reading).is_some());
     }
-    let with = MODELS.iter().filter(|m| read(m, (0, 0)).is_some());
+    let with = MODELS.iter().filter(|m| read(m, 0, (0, 0)).is_some());
     assert_eq!(with.count(), ALL.len());
 }
 
@@ -280,7 +280,7 @@ fn left_and_right_are_never_changed_and_a_click_must_be_left() {
     let outcome = mouse.change(&mut backup, 3, KeyChange::Off).unwrap();
     assert_eq!(outcome, KeyOutcome::Refused(NotChanged::LeftClick));
     let now = Timestamp::from_millis(9_000_000);
-    let outcome = mouse.run(restore(known_model(0x1880), &mut backup, now).unwrap());
+    let outcome = mouse.run(restore(known_model(0x1880), 0, &mut backup, now).unwrap());
     assert!(!matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
     assert_eq!(mouse.written.len(), 0);
 }
@@ -294,7 +294,7 @@ fn everything_is_put_back_one_page_at_a_time() {
         mouse.fields[slot] = [0x61, 0xCD, 0, 0, 0];
     }
     let now = Timestamp::from_millis(0);
-    let outcome = mouse.run(restore(known_model(0x185A), &mut backup, now).unwrap());
+    let outcome = mouse.run(restore(known_model(0x185A), 0, &mut backup, now).unwrap());
     assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
     assert_eq!(mouse.fields, first);
     assert_eq!(mouse.written.len(), 3);
@@ -325,7 +325,7 @@ fn a_late_answer_is_not_taken_for_the_next_page() {
 #[test]
 fn a_mouse_that_sleeps_or_says_something_unknown_is_not_written() {
     let model = known_model(0x1858);
-    let mut dialog = read(model, (0, 0)).unwrap();
+    let mut dialog = read(model, 0, (0, 0)).unwrap();
     let mut asked = 0;
     while let Some(next) = dialog.next() {
         asked = usize::from(next.frame.is_some()).saturating_add(asked);
@@ -388,8 +388,8 @@ fn a_backup_is_a_whole_map_of_its_own_model() {
     assert_eq!(serde_json::from_str::<KeyBackup>(&text).unwrap(), backup);
     // The same mouse by cable takes it, another one does not.
     let now = Timestamp::from_millis(0);
-    assert!(restore(known_model(0x185A), &mut backup.clone(), now).is_ok());
-    let other = restore(known_model(0x1890), &mut backup.clone(), now);
+    assert!(restore(known_model(0x185A), 0, &mut backup.clone(), now).is_ok());
+    let other = restore(known_model(0x1890), 0, &mut backup.clone(), now);
     assert!(matches!(other, Err(NotChanged::OtherDevice)));
     let without = text.replacen("[1,0,0,0,0,0,0]", "[2,0,0,0,0,0,0]", 1);
     assert_ne!(without, text);
@@ -406,7 +406,7 @@ proptest! {
             let now = Timestamp::from_millis(0);
             let model = known_model(product);
             let mut dialog =
-                change(model, &mut backup, KeyPosition(3), KeyChange::Off, now).unwrap();
+                change(model, 0, &mut backup, KeyPosition(3), KeyChange::Off, now).unwrap();
             let mut answers = answers.iter();
             let mut written = Vec::new();
             for _ in 0..300 {

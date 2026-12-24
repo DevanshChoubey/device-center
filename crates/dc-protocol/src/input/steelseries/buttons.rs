@@ -501,6 +501,7 @@ impl Buttons {
             depths_not_tried: false,
             raw,
             raw_depths: Vec::new(),
+            stored: Vec::new(),
         }
     }
 

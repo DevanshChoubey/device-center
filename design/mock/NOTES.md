@@ -1399,6 +1399,18 @@ change here can be lost when it is switched off." for the others; one without a 
 "The mouse can forget a change when it is switched off." in place of "The mouse keeps this itself, …". `dcx` says it beside the values a setting takes. Before, two older
 Corsair mice said it for the DPI, by their names. The debounce of a mouse speaks of a button that can "click twice". Scenes `in-mouse-forgets`, `in-buttons-forgets`.
 
+**Logitech mice with stored profiles (approved 2026-12-24 by the coordinator, under the owner's delegation).** Such a mouse keeps DPI, polling rate and buttons in
+one profile in its memory. The page looks as for any mouse: "Profile in use" when two or more are switched on (numbers only, note "A button of the mouse can change it
+too."), "DPI now", "DPI stages" (up to five; the mouse always has at least one), "What each button does", "Polling rate" with the rates the mouse names. All of it is
+stored in the profile in use, survives switching off, and needs a copy of the profile first, as the buttons do. "Put every original back" on the page of the buttons
+brings back the DPI stages and the polling rate as well, and says so in its row and in its question. The list has the names of the G502 X's eleven buttons; another model
+has "Button 3" and up. There is no drawing. The left and right button say "the main buttons stay as they are", and one with a macro says it could not be put back.
+- **A mouse that never had a profile of its own** uses its factory's, which cannot be changed: DPI and rate say so. It alone has the switch "Onboard profiles". Off lets the
+  computer decide: DPI and rate can then be changed, until the mouse is switched off. The line under the switch says what stops working and how to go back. Nothing is
+  switched by itself. A mouse with profiles of its own has no such switch: some lose what is in them.
+- **No new look** for the brightness of a Logitech keyboard, or the DPI and rate of its newer mice: they are the usual rows.
+Scenes `in-logi`, `in-logi-blank`, `in-logi-off`, `in-logi-buttons`, `in-logi-main`, `in-logi-reset`.
+
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row

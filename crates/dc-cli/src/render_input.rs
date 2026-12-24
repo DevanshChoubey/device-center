@@ -107,6 +107,7 @@ fn label(field: InputField) -> String {
         }
         .to_owned(),
         InputField::ArrowSwap => "WASD and arrows swapped".to_owned(),
+        InputField::OnboardProfiles => "Onboard profiles".to_owned(),
         InputField::Layers => "Layers".to_owned(),
         InputField::LayoutOptions => "Layout options".to_owned(),
         InputField::Debounce => "Debounce".to_owned(),
@@ -143,6 +144,7 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Dpi
         | InputField::DpiStages
         | InputField::ArrowSwap
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Wheel
@@ -174,7 +176,8 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
-        | InputSetting::ArrowSwap(on) => on_off(*on),
+        | InputSetting::ArrowSwap(on)
+        | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Light(_, l) => light(*l),
     }
 }
@@ -240,6 +243,7 @@ fn takes(offer: &Offer) -> String {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
+                | InputField::OnboardProfiles
                 | InputField::Layers
                 | InputField::LayoutOptions
                 | InputField::Debounce

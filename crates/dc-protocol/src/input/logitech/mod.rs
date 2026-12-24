@@ -15,9 +15,13 @@ use std::time::Duration;
 use super::guard::Frame;
 use super::{Conversation, Exchange, Found, Kind, Model, Plug, Presence};
 
+pub(super) mod buttons;
 pub(super) mod dialog;
+mod line;
 mod models;
 mod never;
+mod sector;
+mod stored;
 mod wire;
 
 pub use models::MODELS;

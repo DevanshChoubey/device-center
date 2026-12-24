@@ -352,6 +352,7 @@ fn word(offer: &Offer) -> String {
         InputField::Sleep(timer) => format!("{word} {}", timer_word(timer)),
         InputField::Dpi
         | InputField::ArrowSwap
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::DpiStages

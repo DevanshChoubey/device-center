@@ -154,7 +154,7 @@ impl Board {
     }
 
     fn run(&mut self) -> KeyOutcome {
-        self.talk(read(&CABLE, (0, 0)).unwrap())
+        self.talk(read(&CABLE, 0, (0, 0)).unwrap())
     }
 
     fn talk(&mut self, mut talk: Box<dyn KeyDialog>) -> KeyOutcome {
@@ -305,7 +305,7 @@ fn values_that_cannot_be_are_not_shown() {
 #[test]
 fn a_profile_that_changes_meanwhile_ends_it() {
     let mut board = Board::new();
-    let mut talk = read(&CABLE, (0, 0)).unwrap();
+    let mut talk = read(&CABLE, 0, (0, 0)).unwrap();
     let mut last = Vec::new();
     while let Some(next) = talk.next() {
         if board.asked.len() == 5 {
@@ -336,7 +336,7 @@ fn a_change_for_one_model_is_not_sent_to_another() {
     for id in [2352, 2387, 2949] {
         let mut mine = back_up_of(&mut Board::new());
         let mut board = Board::of(id, 0x0306);
-        let talk = change(&CABLE, &mut mine, KeyPosition(9), KeyChange::Off, at(0)).unwrap();
+        let talk = change(&CABLE, 0, &mut mine, KeyPosition(9), KeyChange::Off, at(0)).unwrap();
         let refused = KeyOutcome::Refused(NotChanged::OtherDevice);
         assert_eq!(board.talk(talk), refused);
         assert_eq!(board.asked, [INFO]);
@@ -455,14 +455,14 @@ fn a_key_is_changed_and_put_back_to_the_exact_bytes() {
     let before = board.keys.clone();
     let mut backup = back_up_of(&mut board);
     let mute = KeyChange::Media(MediaKey::Mute);
-    let talk = change(&CABLE, &mut backup, KeyPosition(3), mute, at(0)).unwrap();
+    let talk = change(&CABLE, 0, &mut backup, KeyPosition(3), mute, at(0)).unwrap();
     let KeyOutcome::Confirmed(now) = board.talk(talk) else {
         panic!("not confirmed");
     };
     let action = now.map.action(KeyPosition(3));
     assert_eq!(action, Some(KeyAction::Media(MediaKey::Mute)));
     let original = KeyChange::Original;
-    let talk = change(&CABLE, &mut backup, KeyPosition(3), original, at(5000)).unwrap();
+    let talk = change(&CABLE, 0, &mut backup, KeyPosition(3), original, at(5000)).unwrap();
     assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
     assert_eq!(board.keys, before);
 }
@@ -480,14 +480,14 @@ fn a_restore_is_used_only_when_all_of_it_arrived() {
     // It goes away during the three writes.
     for leaves in reads..reads + 3 {
         board.leaves = Some(leaves);
-        let talk = restore(&CABLE, &mut backup, at(0)).unwrap();
+        let talk = restore(&CABLE, 0, &mut backup, at(0)).unwrap();
         let outcome = board.talk(talk);
         assert!(matches!(outcome, KeyOutcome::NotConfirmed(_)), "{leaves}");
         assert_eq!(board.keys, changed);
         board.waiting.clear();
     }
     board.leaves = None;
-    let talk = restore(&CABLE, &mut backup, at(0)).unwrap();
+    let talk = restore(&CABLE, 0, &mut backup, at(0)).unwrap();
     assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
     assert_eq!(board.keys, before);
     let sets: Vec<_> = board.asked.iter().filter(|c| **c == SET).collect();
@@ -499,7 +499,15 @@ fn a_keyboard_that_keeps_another_value_is_not_called_done() {
     let mut board = Board::new();
     let mut backup = back_up_of(&mut board);
     board.stubborn = Some([0, 0, 6, 0]);
-    let talk = change(&CABLE, &mut backup, KeyPosition(9), KeyChange::Off, at(0)).unwrap();
+    let talk = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(9),
+        KeyChange::Off,
+        at(0),
+    )
+    .unwrap();
     let KeyOutcome::Differs(_, wrong) = board.talk(talk) else {
         panic!("it does not say so");
     };
@@ -511,7 +519,7 @@ fn what_a_keyboard_cannot_do_or_put_back_is_refused() {
     let mut board = Board::new();
     let mut backup = back_up_of(&mut board);
     let mut ask = |place, wish| {
-        change(&CABLE, &mut backup, KeyPosition(place), wish, at(0))
+        change(&CABLE, 0, &mut backup, KeyPosition(place), wish, at(0))
             .err()
             .unwrap()
     };
@@ -529,7 +537,15 @@ fn what_a_keyboard_cannot_do_or_put_back_is_refused() {
         let mut backup = back_up_of(&mut board);
         board.modes[9] = mode;
         board.keys[36..40].copy_from_slice(&value);
-        let talk = change(&CABLE, &mut backup, KeyPosition(9), KeyChange::Off, at(0)).unwrap();
+        let talk = change(
+            &CABLE,
+            0,
+            &mut backup,
+            KeyPosition(9),
+            KeyChange::Off,
+            at(0),
+        )
+        .unwrap();
         let refused = KeyOutcome::Refused(NotChanged::NoWayBack);
         assert_eq!(board.talk(talk), refused);
         assert!(!board.asked.contains(&SET));
@@ -541,7 +557,15 @@ fn another_profile_is_left_alone() {
     let mut board = Board::new();
     let mut backup = back_up_of(&mut board);
     board.profile = 1;
-    let talk = change(&CABLE, &mut backup, KeyPosition(9), KeyChange::Off, at(0)).unwrap();
+    let talk = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(9),
+        KeyChange::Off,
+        at(0),
+    )
+    .unwrap();
     let refused = KeyOutcome::Refused(NotChanged::OtherProfile);
     assert_eq!(board.talk(talk), refused);
     assert!(!board.asked.contains(&SET));
@@ -562,7 +586,7 @@ fn every_model_with_known_places_is_changed_and_put_back() {
         let mut backup = back_up_of(&mut board);
         let caps = KeyPosition(3);
         let esc = KeyChange::Key(KeyStroke::new(0, 0x29).unwrap());
-        let talk = change(&CABLE, &mut backup, caps, esc, at(0)).unwrap();
+        let talk = change(&CABLE, 0, &mut backup, caps, esc, at(0)).unwrap();
         let KeyOutcome::Confirmed(now) = board.talk(talk) else {
             panic!("{id} is not changed");
         };
@@ -579,7 +603,7 @@ fn every_model_with_known_places_is_changed_and_put_back() {
             let halves = firmware >= 0x0500;
             assert_eq!(depth_of(&board, 3), if halves { 300 } else { 150 }, "{id}");
         }
-        let talk = restore(&CABLE, &mut backup, at(9000)).unwrap();
+        let talk = restore(&CABLE, 0, &mut backup, at(9000)).unwrap();
         assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)), "{id}");
         assert_eq!((board.keys, board.depths), before, "{id}");
     }
@@ -607,7 +631,15 @@ fn a_key_only_a_list_knows_is_changed_when_the_keyboard_says_the_same() {
     assert_eq!(first_offer(&mut board, 15).read_only, None);
     let mut backup = back_up_of(&mut board);
     let refused = NotChanged::ReadOnly(NOT_SHOWN);
-    let key = change(&CABLE, &mut backup, KeyPosition(9), KeyChange::Off, at(0)).err();
+    let key = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(9),
+        KeyChange::Off,
+        at(0),
+    )
+    .err();
     assert_eq!(key, Some(refused));
     let to = DepthChange::To(PressDepth(150));
     let depth = change_depth(&CABLE, &mut backup, KeyPosition(9), to, at(0)).err();
@@ -630,7 +662,15 @@ fn a_list_that_fits_only_two_of_three_keys_is_not_believed() {
     );
     let mut backup = back_up_of(&mut board);
     let refused = Some(NotChanged::ReadOnly(MOVED));
-    let key = change(&CABLE, &mut backup, KeyPosition(63), KeyChange::Off, at(0)).err();
+    let key = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(63),
+        KeyChange::Off,
+        at(0),
+    )
+    .err();
     assert_eq!(key, refused);
 }
 
@@ -644,7 +684,7 @@ fn a_report_that_is_only_its_command_is_never_sent() {
         board.keys[key * 4..key * 4 + 4].copy_from_slice(&[0, 0, 5, 0]);
     }
     assert!(Frame::new(Family::RongYuan, set_key(0, 0, false, [0; 4])).is_err());
-    let talk = restore(&CABLE, &mut backup, at(0)).unwrap();
+    let talk = restore(&CABLE, 0, &mut backup, at(0)).unwrap();
     assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
     assert_eq!(board.keys, before);
 }
@@ -684,7 +724,7 @@ fn an_older_board_that_is_busy_or_changes_its_profile_is_not_read() {
     }
     // The profile is asked twice with another answer between: a change in the middle is seen.
     let mut board = Board::of(983, 0x0108);
-    let mut talk = read(&CABLE, (0, 0)).unwrap();
+    let mut talk = read(&CABLE, 0, (0, 0)).unwrap();
     let mut last = Vec::new();
     while let Some(next) = talk.next() {
         if board.asked.len() == 4 {
@@ -700,13 +740,29 @@ fn an_older_board_that_is_busy_or_changes_its_profile_is_not_read() {
 fn a_change_that_would_be_an_empty_report_is_refused() {
     let mut board = Board::of(983, 0x0108);
     let mut backup = back_up_of(&mut board);
-    let talk = change(&CABLE, &mut backup, KeyPosition(0), KeyChange::Off, at(0)).unwrap();
+    let talk = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(0),
+        KeyChange::Off,
+        at(0),
+    )
+    .unwrap();
     let refused = KeyOutcome::Refused(NotChanged::NotPossible);
     assert_eq!(board.talk(talk), refused);
     assert!(!board.asked.contains(&SET_OLD));
     board.profile = 1;
     let mut backup = back_up_of(&mut board);
-    let talk = change(&CABLE, &mut backup, KeyPosition(0), KeyChange::Off, at(0)).unwrap();
+    let talk = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(0),
+        KeyChange::Off,
+        at(0),
+    )
+    .unwrap();
     assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
 }
 
@@ -715,7 +771,7 @@ fn a_backup_of_one_model_never_goes_to_another() {
     let mut backup = back_up_of(&mut Board::of(4211, 0x0501));
     let mut other = Board::of(3163, 0x0501);
     let refused = KeyOutcome::Refused(NotChanged::OtherDevice);
-    let talk = restore(&CABLE, &mut backup, at(0)).unwrap();
+    let talk = restore(&CABLE, 0, &mut backup, at(0)).unwrap();
     assert_eq!(other.talk(talk), refused);
     assert_eq!(other.asked, [INFO]);
 }
@@ -726,7 +782,15 @@ fn a_keyboard_whose_keys_are_somewhere_else_is_not_changed() {
     let mut board = Board::of(4211, 0x0501);
     let mut backup = back_up_of(&mut board);
     board.keys.rotate_left(4);
-    let talk = change(&CABLE, &mut backup, KeyPosition(3), KeyChange::Off, at(0)).unwrap();
+    let talk = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(3),
+        KeyChange::Off,
+        at(0),
+    )
+    .unwrap();
     let refused = KeyOutcome::Refused(NotChanged::OtherPlaces);
     assert_eq!(board.talk(talk), refused);
     let to = DepthChange::To(PressDepth(150));

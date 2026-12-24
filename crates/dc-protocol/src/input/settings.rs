@@ -4,9 +4,10 @@
 //! [`super::guard`] lets through. [`read`] asks for all of them. [`change`] sends one change and then asks for that
 //! setting again: only what the device then says is its value (rule H5).
 
-use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, Offer};
+use dc_core::{ReadError, Timestamp};
 
+use super::keys::{KeyBackup, NotChanged};
 use super::{Exchange, Family, Model, Plug, corsair, logitech, razer, rongyuan, steelseries, via};
 
 /// What a device said of its settings.
@@ -19,6 +20,9 @@ pub struct Settings {
     /// The offers that can be changed because two separate sources say how, and that nobody was seen to change on this
     /// model. Only [`read`] fills it.
     pub not_tried: Vec<InputField>,
+    /// The stored profile that keeps the resolution and the rate of a Logitech mouse, when they can be changed in it:
+    /// that needs a copy of it ([`change_stored`]).
+    pub stored: Option<u8>,
 }
 
 /// Talks with one device about its settings.
@@ -126,10 +130,38 @@ pub fn change(
     match model.family {
         Family::Razer => razer::dialog::change(model, known, setting),
         Family::RongYuan => rongyuan::settings::change(model, slot, known, setting),
-        Family::Logitech => logitech::dialog::change(model, slot, setting),
+        Family::Logitech => logitech::dialog::change(model, slot, known, setting),
         Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries => steelseries::settings::change(model, setting),
         Family::Corsair => None,
     }
+}
+
+/// Whether a change of `setting` is stored in a profile of the device, by what [`read`] learned of it: then it is made
+/// with [`change_stored`].
+#[must_use]
+pub fn is_stored(known: &Settings, setting: &InputSetting) -> bool {
+    known.stored.is_some() && logitech::dialog::is_stored(setting.field())
+}
+
+/// Changes `setting` in the stored profile that `copy` is of, which must be the one in use.
+///
+/// The change counts against the limit of the copy from here on, whether or not the dialog is finished: store `copy`
+/// again before running it.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent.
+pub fn change_stored(
+    model: &'static Model,
+    slot: u8,
+    known: &Settings,
+    setting: &InputSetting,
+    copy: &mut KeyBackup,
+    now: Timestamp,
+) -> Result<Box<dyn Dialog>, NotChanged> {
+    if !is_stored(known, setting) || !known.offers.iter().any(|o| o.takes(setting)) {
+        return Err(NotChanged::NotPossible);
+    }
+    logitech::dialog::change_stored(model, slot, setting, copy, now)
 }

@@ -556,6 +556,7 @@ impl Has {
             | InputSetting::ArrowSwap(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)
+            | InputSetting::OnboardProfiles(_)
             | InputSetting::LayoutOptions(_) => return None,
         };
         let mut report = vec![self.set()];
@@ -908,6 +909,7 @@ impl Dialog for Talk {
             offers: self.all.iter().map(|h| h.offer()).collect(),
             values: self.values.clone(),
             not_tried: not_tried(self.model, &self.all),
+            stored: None,
         }
     }
 }

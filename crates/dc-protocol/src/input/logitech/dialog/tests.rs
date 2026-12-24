@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 
 use super::*;
+use crate::input::logitech::stored::{NOT_A_MOUSE, UNKNOWN};
+use crate::input::logitech::{RESOURCE_ERROR, ROOT};
 use crate::input::{Family, find, guard, settings};
 
 const BOLT: u16 = 0xC548;
@@ -27,6 +29,12 @@ struct Fake {
     obeys: bool,
     written: Vec<Vec<u8>>,
 }
+
+/// The list of a PRO X 2 (derived-upstream: hex-dump/perihub b1e940cd, `logitech-pro-x-2-receiver.json`).
+const PRO_X_2: [u16; 18] = [
+    100, 0xE001, 200, 0xE002, 500, 0xE005, 1000, 0xE00A, 2000, 0xE014, 5000, 0xE032, 10000, 0xE064,
+    20000, 0xE07D, 32000, 0,
+];
 
 impl Default for Fake {
     fn default() -> Self {
@@ -72,6 +80,26 @@ impl Fake {
                 let [h, l] = self.dpi.to_be_bytes();
                 vec![0, h, l, 3, 0x20]
             }
+            // Two axes and the distance it is lifted, in two parts.
+            (EXTENDED_DPI, 1) => vec![0, 5, 3],
+            (EXTENDED_DPI, 2) => {
+                let list = PRO_X_2.iter().flat_map(|v| v.to_be_bytes());
+                let page = usize::from(p[2]).saturating_mul(13);
+                p[..3]
+                    .iter()
+                    .copied()
+                    .chain(list.skip(page).take(13))
+                    .collect()
+            }
+            (EXTENDED_DPI, 5) => {
+                let [h, l] = self.dpi.to_be_bytes();
+                vec![0, h, l, 3, 0x20, h, l, 3, 0x20, 2]
+            }
+            (EXTENDED_RATE, 1) => vec![0, 0b111_1111],
+            // By cable 1000, by the receiver what is set.
+            (EXTENDED_RATE, 2) => vec![if p[0] == 1 { self.rate_ms } else { 3 }],
+            (BRIGHTNESS, 0) => vec![0, 100, 5, 3, 0, 0],
+            (BRIGHTNESS, 1) => vec![0, self.wheel],
             (REPORT_RATE, 0) => vec![0b1000_1011],
             (REPORT_RATE, 1) => vec![self.rate_ms],
             (SMART_SHIFT, 0) | (SMART_SHIFT_ENHANCED, 1) => vec![self.wheel, 10, 0],
@@ -99,7 +127,13 @@ impl Fake {
     fn write(&mut self, feature: u16, p: &[u8]) {
         match feature {
             ADJUSTABLE_DPI => self.dpi = u16::from_be_bytes([p[1], p[2]]),
-            REPORT_RATE => self.rate_ms = p[0],
+            // The second axis and the distance as they were.
+            EXTENDED_DPI => {
+                assert_eq!((p[1..3].to_vec(), p[5]), (p[3..5].to_vec(), 2));
+                self.dpi = u16::from_be_bytes([p[1], p[2]]);
+            }
+            BRIGHTNESS => self.wheel = p[1],
+            REPORT_RATE | EXTENDED_RATE => self.rate_ms = p[0],
             SMART_SHIFT | SMART_SHIFT_ENHANCED => self.wheel = p[0],
             COLOR_LED_EFFECTS => self.light = p[1..12].to_vec(),
             other => panic!("{other:#06x} was written"),
@@ -252,6 +286,73 @@ fn each_change_is_written_once_and_read_back() {
 }
 
 #[test]
+fn the_extended_features_are_asked_their_own_way() {
+    let new = || Fake {
+        features: vec![EXTENDED_DPI, EXTENDED_RATE, BRIGHTNESS],
+        wheel: 50,
+        ..Fake::default()
+    };
+    let known = read_of(&mut new());
+    let dpi = Limits::Dpi {
+        min: 100,
+        max: 20000,
+        step: 100,
+        stages: 1,
+    };
+    assert_eq!(offer(&known, InputField::Dpi).limits, dpi);
+    assert_eq!(
+        offer(&known, InputField::PollingRate).limits,
+        Limits::Choices(vec![125, 250, 500, 1000, 2000, 4000, 8000])
+    );
+    let brightness = InputField::Brightness(LightZone::Keys);
+    assert_eq!(
+        offer(&known, brightness).limits,
+        Limits::Choices(vec![0, 13, 25, 50, 100])
+    );
+    assert_eq!(
+        values(&known)[&brightness],
+        InputSetting::Brightness(LightZone::Keys, 50)
+    );
+    let all = [InputField::Dpi, InputField::PollingRate, brightness];
+    assert!(all.iter().all(|f| known.not_tried.contains(f)));
+    for setting in [
+        InputSetting::Dpi(Dpi { x: 1600, y: 1600 }),
+        InputSetting::PollingRate(8000),
+        InputSetting::Brightness(LightZone::Keys, 13),
+    ] {
+        let mut fake = new();
+        let said = set(&mut fake, &setting).unwrap();
+        assert_eq!(fake.written.len(), 1, "{setting:?}");
+        assert_eq!(values(&said), BTreeMap::from([(setting.field(), setting)]));
+    }
+}
+
+// While the device's own profiles decide, what is asked for would not count.
+#[test]
+fn the_extended_features_are_read_only_with_profiles() {
+    let mut fake = Fake {
+        features: vec![EXTENDED_DPI, EXTENDED_RATE, ONBOARD_PROFILES],
+        mode: 1,
+        ..Fake::default()
+    };
+    let known = read_of(&mut fake);
+    for field in [InputField::Dpi, InputField::PollingRate] {
+        assert!(offer(&known, field).read_only.is_some());
+    }
+}
+
+#[test]
+fn steps_that_get_wider_have_a_grid_that_fits_all_of_them() {
+    let bytes = |list: &[u16]| -> Vec<u8> { list.iter().flat_map(|v| v.to_be_bytes()).collect() };
+    // A G309 (derived-upstream, the same source): its last part has steps of 100.
+    let g309 = [100, 0xE032, 12800, 0xE064, 25600, 0];
+    assert_eq!(resolutions(&bytes(&g309)), Some((100, 25600, 100, true)));
+    assert_eq!(resolutions(&bytes(&PRO_X_2)), Some((100, 20000, 100, true)));
+    let g502 = [100, 0xE032, 25600, 0];
+    assert_eq!(resolutions(&bytes(&g502)), Some((100, 25600, 50, true)));
+}
+
+#[test]
 fn a_device_that_keeps_its_value_says_so() {
     let mut fake = Fake {
         obeys: false,
@@ -288,11 +389,11 @@ fn onboard_profiles_make_resolution_and_rate_read_only() {
         fake.features.push(ONBOARD_PROFILES);
         fake
     };
-    for (mode, read_only) in [(1, true), (2, false), (0, true)] {
+    for (mode, reason) in [(1, Some(NOT_A_MOUSE)), (2, None), (0, Some(UNKNOWN))] {
         let settings = read_of(&mut with_profiles(mode));
         for field in [InputField::Dpi, InputField::PollingRate] {
             let why = offer(&settings, field).read_only.as_deref();
-            assert_eq!(why, read_only.then_some(PROFILES_DECIDE), "mode {mode}");
+            assert_eq!(why, reason, "mode {mode}");
         }
         assert_eq!(offer(&settings, InputField::Wheel).read_only, None);
         let lights = offer(&settings, InputField::Light(LightZone::Logo));

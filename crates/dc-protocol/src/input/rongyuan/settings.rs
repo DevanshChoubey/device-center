@@ -225,6 +225,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::Layers
+        | InputField::OnboardProfiles
         | InputField::LayoutOptions
         | InputField::SmartReel => false,
     }
@@ -260,6 +261,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::SleepAfter
         | InputField::Wheel
         | InputField::WheelAcceleration
+        | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::SmartReel => None,
@@ -290,6 +292,15 @@ fn can_be_zero(commands: Commands, command: u8) -> bool {
     match (commands, command) {
         (_, wire::GET_LIGHT | INFO) | (Commands::Old, wire::GET_SLEEP_OLD) => false,
         (Commands::New | Commands::Old, _) => true,
+    }
+}
+
+/// `report`, or nothing when it is so already.
+fn unless(so_already: bool, report: Option<Vec<u8>>) -> Result<Option<Vec<u8>>, ()> {
+    if so_already {
+        Ok(None)
+    } else {
+        report.map(Some).ok_or(())
     }
 }
 
@@ -330,21 +341,13 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
                 Commands::New => (1, wire::set_debounce(*ms)),
                 Commands::Old => (2, wire::set_debounce_old(*ms)),
             };
-            return if now.get(at) == Some(ms) {
-                Ok(None)
-            } else {
-                change.map(Some).ok_or(())
-            };
+            return unless(now.get(at) == Some(ms), change);
         }
         InputSetting::ArrowSwap(on) if board.may.options => {
             let old = wire::options(now).ok_or(())?;
             let [system, layer, slip, steady, _] = old;
             let new = [system, layer, slip, steady, u8::from(*on)];
-            return if new == old {
-                Ok(None)
-            } else {
-                wire::set_options(new).map(Some).ok_or(())
-            };
+            return unless(new == old, wire::set_options(new));
         }
         InputSetting::Light(LightZone::Keys, wanted) => {
             let old = light()?;
@@ -362,6 +365,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::Debounce(_)
         | InputSetting::PollingRate(_)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::OnboardProfiles(_)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::Wheel(_)
@@ -370,11 +374,7 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::LayoutOptions(_)
         | InputSetting::SmartReel(_) => return Err(()),
     };
-    if new == old {
-        Ok(None)
-    } else {
-        wire::set_light(new).map(Some).ok_or(())
-    }
+    unless(new == old, wire::set_light(new))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -680,6 +680,7 @@ impl Dialog for Talk {
             offers,
             values,
             not_tried,
+            stored: None,
         }
     }
 }

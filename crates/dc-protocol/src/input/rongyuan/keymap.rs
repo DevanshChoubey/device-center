@@ -172,7 +172,8 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Aerox9Wireless
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
-        | Layout::Via { .. } => None,
+        | Layout::Via { .. }
+        | Layout::Logitech { .. } => None,
     }
 }
 
@@ -960,6 +961,7 @@ impl Keys {
             kept: true,
             raw,
             raw_depths,
+            stored: Vec::new(),
         })
     }
 

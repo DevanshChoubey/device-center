@@ -259,6 +259,7 @@ impl Dialog for Change {
             offers: vec![self.offer.clone()],
             values: vec![(self.offer.field, self.value().ok_or(ReadError::NoReply))],
             not_tried: Vec::new(),
+            stored: None,
         }
     }
 

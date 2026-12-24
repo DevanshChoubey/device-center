@@ -249,6 +249,7 @@ fn what_the_device_does_not_take_is_answered_with_what_it_takes() {
         (&["profile", "4"], 2, "It takes 1, 2, 3."),
         (&["profile", "0"], 2, "The first profile is 1."),
         (&["light", "wave"], 2, "It takes off, static."),
+        (&["onboard-profiles", "off"], 2, "This device has:"),
         (
             &["smart-reel", "on"],
             2,

@@ -10,14 +10,16 @@ use std::time::Instant;
 
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
+use dc_protocol::input::settings::{self, Dialog, Settings};
 use dc_transport::input::HidError;
 
 use super::backups::{Backups, Failure, Kept, older};
 use super::check::{ChangeNote, changes_something};
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
 use super::{
-    DepthChange, DepthLimits, InputDevices, InputSnapshot, KeyBinding, KeyChange, KeyDepth, KeyMap,
-    KeyOffer, KeyPosition, Known, Order, PressDepth, Shared, Worker, exchange,
+    DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, KeyBinding,
+    KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition, Known, Order, PressDepth, Shared, Worker,
+    exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -99,6 +101,9 @@ pub struct InputKeys {
     /// The keys that are pressed to another depth than in that copy, each with its depth then; `None` when that
     /// cannot be told exactly.
     pub changed_depths: Vec<(KeyPosition, Option<PressDepth>)>,
+    /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
+    /// that stores them with its buttons. [`InputDevices::restore_keys`] puts them back as well.
+    pub changed_settings: Vec<InputField>,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -303,6 +308,7 @@ impl InputSnapshot {
             }
         };
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
+        let changed_settings = backup.and_then(|b| keys::changed_settings(b, reading).ok());
         // A change that failed is told until the device says something new.
         let change = old
             .filter(|old| old.map.value() == Some(&reading.map) && old.depths == depths)
@@ -326,6 +332,7 @@ impl InputSnapshot {
             has_backup: backup.is_some(),
             changed: changed.unwrap_or_default(),
             changed_depths,
+            changed_settings: changed_settings.unwrap_or_default(),
             change,
         });
     }
@@ -491,10 +498,7 @@ impl Desk<'_> {
         backups: Option<&Backups>,
         gives_way: Option<DeviceId>,
     ) -> Result<KeyReading, ApiError> {
-        // The conversation is with the device of the interface itself, not with others of its receiver.
-        let dialog = (slot == 0)
-            .then(|| keys::read(known.interface.model, known.interface.ids))
-            .flatten();
+        let dialog = keys::read(known.interface.model, slot, known.interface.ids);
         let dialog = dialog.ok_or(ApiError::NotSupported { reason: NO_KEYS })?;
         let heard = self.talk_keys(known, dialog, gives_way);
         if heard.gave_way {
@@ -509,7 +513,10 @@ impl Desk<'_> {
                 self.keys_are(known, slot, reading, backups);
                 Ok(reading.clone())
             }
-            KeyOutcome::Refused(why) => Err(not_changed(*why)),
+            KeyOutcome::Refused(why) => {
+                known.keys_are_old(slot, self.clock.now());
+                Err(not_changed(*why))
+            }
             // It answered, and is not the model it looked like.
             KeyOutcome::NotRead(ReadError::ModelNotRecognised) if heard.error.is_none() => {
                 known.keys_are_old(slot, self.clock.now());
@@ -560,6 +567,35 @@ impl Desk<'_> {
             }
             Fault::Away | Fault::Hid(_) | Fault::Stopping => self.give_up(known, slot, fault),
         }
+    }
+
+    /// A change of a setting that is stored in the profile in use, with its buttons, once there is a copy of it.
+    pub(super) fn stored_change(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        settings: &Settings,
+        setting: &InputSetting,
+    ) -> Result<Box<dyn Dialog>, ApiError> {
+        let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
+        let id = known.snapshots.get(&slot).map(|s| s.peripheral.id);
+        let id = id.ok_or(ApiError::DeviceUnknown)?;
+        let mut kept = self.backup(known, slot, id, &backups, true)?;
+        let (model, now) = (known.interface.model, self.clock.now());
+        let copy = &mut kept.backup;
+        let dialog = settings::change_stored(model, slot, settings, setting, copy, now);
+        let dialog = dialog.map_err(not_changed)?;
+        // It has the time of this change now, which must outlive this program.
+        backups.update(id, &kept).map_err(not_kept)?;
+        Ok(dialog)
+    }
+
+    /// After such a change: how the profile stands beside its copy now.
+    pub(super) fn after_stored_change(&self, known: &mut Known, slot: u8) {
+        known.keys_are_old(slot, self.clock.now());
+        let backups = self.shared.backups();
+        // A failure is told by the page of the buttons.
+        let _ = self.read_keys(known, slot, backups.as_ref(), None);
     }
 
     /// The copy for the profile in use. For a change (`make`), the first one is made when there is none.
@@ -663,12 +699,12 @@ impl Desk<'_> {
         let (model, now) = (known.interface.model, self.clock.now());
         let dialog = match requested {
             KeyRequest::One(position, change) => {
-                keys::change(model, &mut kept.backup, position, change, now)
+                keys::change(model, slot, &mut kept.backup, position, change, now)
             }
             KeyRequest::Depth(position, change) => {
                 keys::change_depth(model, &mut kept.backup, position, change, now)
             }
-            KeyRequest::PutAllBack => keys::restore(model, &mut kept.backup, now),
+            KeyRequest::PutAllBack => keys::restore(model, slot, &mut kept.backup, now),
         };
         let dialog = dialog.map_err(not_changed)?;
         // It has the time of this change now, which must outlive this program.
@@ -682,7 +718,17 @@ impl Desk<'_> {
         self.shared.publish(known);
         let heard = self.talk_keys(known, dialog, None);
         note.sent = Some(heard.changes);
+        let others = |known: &mut Known| {
+            known
+                .keys(slot)
+                .is_some_and(|k| !k.changed_settings.is_empty())
+        };
+        let had = requested == KeyRequest::PutAllBack && others(known);
         let result = self.changed(known, slot, requested, &heard, backups);
+        if had && result.is_ok() {
+            // The DPI and the polling rate went back with the buttons. A failure is told by the settings.
+            let _ = self.read(known, slot);
+        }
         self.shared.publish(known);
         result
     }

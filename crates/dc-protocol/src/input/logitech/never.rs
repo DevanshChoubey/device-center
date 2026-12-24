@@ -7,8 +7,9 @@ const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent
     NeverSent { command, name, why }
 }
 
-/// Firmware, reset, host switching, key changes, pairing and the receiver's registers. Of onboard profiles (8100)
-/// only the mode is read ([`super::SENT`]); nothing switches or writes them.
+/// Firmware, reset, host switching, key changes, pairing and the receiver's registers. Onboard profiles (8100) are not
+/// here: which of them is used, and a whole profile of a mouse, are written ([`super::SENT`]); their list, the
+/// factory's and macros never are.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(0x00C0, "firmware update control", "firmware update"),
     never(0x00C1, "firmware update control", "firmware update"),

@@ -163,6 +163,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         InputField::Dpi
         | InputField::DpiStages
         | InputField::Profile
+        | InputField::OnboardProfiles
         | InputField::Wheel
         | InputField::SmartReel
         | InputField::Light(_)
@@ -190,6 +191,7 @@ fn name_of(field: InputField) -> Text {
         InputField::WheelAcceleration => "wheel acceleration",
         InputField::SmartReel => "smart reel",
         InputField::Profile => "profile",
+        InputField::OnboardProfiles => "onboard profiles",
         InputField::ArrowSwap => "arrow swap",
         InputField::Layers => "number of layers",
         InputField::LayoutOptions => "layout options",
@@ -246,6 +248,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
@@ -638,8 +641,12 @@ impl Desk<'_> {
             });
         };
         allowed(&read.settings.offers, setting, model)?;
-        let Some(dialog) = (self.dialogs.change)(model, slot, &read.settings, setting) else {
-            return Err(not_taken(setting));
+        let stored = settings::is_stored(&read.settings, setting);
+        let dialog = if stored {
+            let settings = read.settings.clone();
+            self.stored_change(known, slot, &settings, setting)?
+        } else {
+            (self.dialogs.change)(model, slot, &read.settings, setting).ok_or(not_taken(setting))?
         };
         if let Some(reading) = known
             .snapshots
@@ -678,6 +685,9 @@ impl Desk<'_> {
         let fault = heard.usable().err();
         // One that did not answer may still have taken it, and then the others may be different too.
         let there = matches!(fault, None | Some(Fault::Silent));
+        if stored && there && heard.changes != 0 {
+            self.after_stored_change(known, slot);
+        }
         if there && (alters_others(model.family, field) || refused.is_some()) {
             if self.read(known, slot).is_ok()
                 && let Some(now) = known.read.get(&slot).and_then(|r| r.value(field))

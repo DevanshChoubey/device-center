@@ -90,12 +90,14 @@ impl Dialog for MadeUp {
                 offers,
                 values,
                 not_tried: Vec::new(),
+                stored: None,
             };
         } else if let Ok((offers, values, not_tried)) = serde_json::from_slice::<Untried>(report) {
             self.settings = Settings {
                 offers,
                 values,
                 not_tried,
+                stored: None,
             };
         }
     }

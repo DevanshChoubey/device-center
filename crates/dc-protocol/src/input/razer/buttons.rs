@@ -490,6 +490,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         kept: true,
         raw: raw.to_vec(),
         raw_depths: Vec::new(),
+        stored: Vec::new(),
     }
 }
 
