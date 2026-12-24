@@ -278,10 +278,10 @@ fn unavailable(error: &DesktopError) -> MicPage {
 pub(crate) fn keep_line(state: MicState<'_>, kept: bool) -> Option<Line> {
     line(
         state.waiting.filter(|w| w.control == Control::Keep),
-        // A change that asked for what is there already says nothing of the switch.
+        // Asked again while it is on (to end call quality): "still switches" would be false.
         state
             .not_confirmed
-            .filter(|n| n.control == Control::Keep && n.still == kept),
+            .filter(|n| n.control == Control::Keep && (n.still || !kept)),
         keep_failed,
     )
 }
@@ -327,13 +327,13 @@ pub fn has_page(device: &DeviceSnapshot) -> bool {
     crate::view::galaxy::is_galaxy(device) || crate::view::device::generic_pages(device)
 }
 
-/// Whether the headset microphone is off because music quality is kept.
+/// Whether apps hear nothing from the headset because music quality is kept.
 fn is_off(reading: &MicReading, device: &DeviceSnapshot) -> bool {
     reading.keep == Keep::On
         && reading
             .headsets
             .get(&device.id)
-            .is_none_or(|h| h.quality == Quality::Music)
+            .is_none_or(|h| h.quality == Quality::Music || h.muted)
 }
 
 /// The "More" row's line (mock `fRows`).
