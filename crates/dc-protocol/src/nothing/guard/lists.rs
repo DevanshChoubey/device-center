@@ -334,8 +334,6 @@ const NOT_SET: &str = "not confirmed on this model yet, so Device Center does no
 const NOISE_OFF: &str = NOT_SHOWN;
 // The sources disagree on whether the model has it.
 const PERSONAL_OFF: &str = NOT_SHOWN;
-// No second source has its command.
-const EQ_OFF: &str = NOT_SHOWN;
 // The sources do not agree on its levels.
 const BASS_OFF: &str = NOT_SHOWN;
 // The sources disagree on its levels.
@@ -344,8 +342,6 @@ const BASS_READ_ONLY: &str = ONLY_SHOWN;
 const IN_EAR_OFF: &str = NOT_SHOWN;
 // The sources do not agree on its command.
 const SPATIAL_OFF: &str = NOT_SHOWN;
-const MULTIPOINT_OFF: &str = "multipoint is turned off for this model until it is checked on a real \
-    device: changing it may restart the device";
 // The sources disagree on the preset's number.
 const DIRAC_OFF: &str = NOT_SET;
 
@@ -401,18 +397,6 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         "BudsLink: off 01, noise cancelling 04. ear-web: off 05, noise cancelling 01",
     ),
     off(
-        0xB168,
-        Feature::Noise,
-        NOISE_OFF,
-        "BudsLink: noise cancelling 04. ear-web and the vendor mask (49): 01",
-    ),
-    off(
-        0xB193,
-        Feature::Noise,
-        NOISE_OFF,
-        "No second source for this model; its BudsLink table has the 04 disputed on B168 and wrong on B185",
-    ),
-    off(
         0xB171,
         Feature::PersonalizedAnc,
         PERSONAL_OFF,
@@ -423,12 +407,6 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         Feature::PersonalizedAnc,
         PERSONAL_OFF,
         "BudsLink lists it. The vendor config does not",
-    ),
-    off(
-        0xB193,
-        Feature::Eq,
-        EQ_OFF,
-        "No second source for this model",
     ),
     off(
         0xB175,
@@ -447,12 +425,6 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         Feature::Bass,
         BASS_OFF,
         "As B186: the vendor config gives both bass type 3",
-    ),
-    off(
-        0xB193,
-        Feature::Bass,
-        BASS_OFF,
-        "No second source for this model; models next to it use bass type 3",
     ),
     off(
         0xB175,
@@ -494,13 +466,7 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         0xB193,
         Feature::Spatial,
         SPATIAL_OFF,
-        "No second source for this model",
-    ),
-    off(
-        0xB193,
-        Feature::Multipoint,
-        MULTIPOINT_OFF,
-        "No second source says whether changing it restarts this model",
+        "BudsLink: one byte. kbmod/earlink, on a real pair: two",
     ),
 ];
 
@@ -510,6 +476,13 @@ pub const OFF_PRESETS: &[OffPreset] = &[
         models: &[0xB179, 0xB187],
         presets: &[EqPreset::Dirac],
         others: "BudsLink and ear-web: 00. Gadgetbridge: 07. A capture settles 00 for B172 only",
+        reason: DIRAC_OFF,
+    },
+    OffPreset {
+        models: &[0xB193],
+        presets: &[EqPreset::Dirac, EqPreset::Custom],
+        others: "06: BudsLink has it as the custom preset, a real pair said it while the vendor app showed Immersion Boost \
+            (kbmod/earlink README, commit 2748530). 00: BudsLink alone",
         reason: DIRAC_OFF,
     },
     OffPreset {
@@ -548,9 +521,15 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
         // back in ncr/omarchy-headphones docs/captures (commit a342576): nothing-ear-3.txt L84-94
         // (B173), nothing-headphone-pro.txt L75-85 (B175), nothing-cmf-buds-2.txt L68-79 (B179);
         // lucaciuc/NothingX PROTOCOL.md L106-108 (commit 95fddec, B184). Read 2026-12-21.
-        models: &[0xB155, 0xB170, 0xB171, 0xB173, 0xB175, 0xB179, 0xB184],
-        others: "Two bytes on B155 and B171. One byte on real B170, B173, B175, B179 and B184, in \
-            Gadgetbridge and in the vendor app",
+        // Read 2026-12-24, two bytes: B185, abhinavbahadursingh/cmfBuds2 `Payloads.kt` L221 (commit 9772e36) and FRSRD/BudsControl
+        // `src/app/capabilities.rs` L20-31 (commit 85150a0), both on real pairs; B168, YTArmen/cmf-buds-linux `README.md` L131-141
+        // (commit 1e4dc03, real) and BudsLink; B193, kbmod/earlink `protocol.py` L398 (commit 2748530, real) and BudsLink. One byte: B174, the vendor
+        // app itself, recorded: Omega-Destroyer/PairFree `data/nothing/reports/B174_1.0.1.28.txt` L140-142 (commit 629c1344).
+        models: &[
+            0xB155, 0xB168, 0xB170, 0xB171, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185, 0xB193,
+        ],
+        others: "Two bytes on B155, B168, B171, B185 and B193. One byte on real B170, B173, B174, B175, B179 and \
+            B184, in Gadgetbridge and in the vendor app",
         reason: LATENCY_READ_ONLY,
     },
     WriteByModel {
@@ -566,7 +545,10 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
         id: kind::GESTURES_SET,
         // derived-doc: nothing-toolbox PROTOCOL.md L145-162 (B170, written and read back); nada
         // VERIFIED.md L55 (B172, captured).
-        models: &[0xB170, 0xB172],
+        // Read 2026-12-24: B174, four writes of the vendor app, recorded (Omega-Destroyer/PairFree `data/nothing/reports/B174_1.0.1.28.txt`
+        // L112-130, commit 629c1344), and BudsLink `NothingEarOpen.js`; B193, kbmod/earlink `protocol.py` L380-392 and `session.py` (commit
+        // 2748530, on a real pair), BudsLink `CMFBudsNeo.js` (from an owner) and the vendor's list in PairFree.
+        models: &[0xB170, 0xB172, 0xB174, 0xB193],
         others: "noctalia-plugins read the table on a B155 and never wrote it",
         reason: GESTURES_READ_ONLY,
     },
@@ -574,14 +556,11 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
 
 /// Writes that are off on one model, where its sources disagree on the values. It is still read.
 pub const WRITES_OFF: &[WriteOff] = &[WriteOff {
-    model: 0xB185,
+    model: 0xB193,
     id: kind::BASS_SET,
-    // derived-doc, read 2026-12-21, each run on real buds: abhinavbahadursingh/cmfBuds2
-    // `Payloads.kt` L218 (commit 9772e36, firmware 1.0.1.60); goesbyabhi/cmf_buds_control
-    // `README.md` (commit a0b81ea); howsillyistoosilly/nothingBluetooth (commit 6896903). All read
-    // the first byte as 01 on and 00 off; no level byte means the same level in the three.
-    others: "BudsLink and cmfBuds2: twice the level. cmf_buds_control: 00, 05, 0A. \
-        nothingBluetooth: the level itself",
+    // derived-doc, read 2026-12-24: a real pair answered `00 05` (Omega-Destroyer/PairFree
+    // `data/nothing/reports/B193_1.0.1.69_0.24.2.txt`, commit 629c1344), which is no level times two.
+    others: "BudsLink and kbmod/earlink: twice the level. The vendor's list: bass type 3, 05 and 0A",
     reason: BASS_READ_ONLY,
 }];
 
@@ -590,8 +569,9 @@ pub const READS_BY_MODEL: &[ReadByModel] = &[
     ReadByModel {
         feature: Feature::CustomEq,
         // derived-doc: noctalia-plugins PROTOCOL.md L420-429 (B155); nothing-toolbox PROTOCOL.md
-        // L117 (B170); nada VERIFIED.md L51 (B172).
-        models: &[0xB155, 0xB170, 0xB172],
+        // L117 (B170); nada VERIFIED.md L51 (B172); two answers of a real B185 in Omega-Destroyer/PairFree
+        // `data/nothing/reports/` (commit 629c1344, read 2026-12-24). Not B193: a real one has half decibels.
+        models: &[0xB155, 0xB170, 0xB172, 0xB185],
         others: "nothing-ear-linux read a B171 (3500 Hz, where ear-web has 3400). Left out until a new \
             recording of a B171's connection can cover the request",
         reason: CUSTOM_EQ_UNCHECKED,
@@ -599,8 +579,9 @@ pub const READS_BY_MODEL: &[ReadByModel] = &[
     ReadByModel {
         feature: Feature::Gestures,
         // derived-doc: noctalia-plugins PROTOCOL.md L217-222 (B155); nothing-toolbox PROTOCOL.md
-        // L145-162 (B170); nada VERIFIED.md L54 (B172).
-        models: &[0xB155, 0xB170, 0xB172],
+        // L145-162 (B170); nada VERIFIED.md L54 (B172); answers of real B174, B185 and B193 in
+        // Omega-Destroyer/PairFree `data/nothing/reports/` (commit 629c1344, read 2026-12-24).
+        models: &[0xB155, 0xB170, 0xB172, 0xB174, 0xB185, 0xB193],
         others: "nothing-ear-linux read a B171. Left out until a new recording of a B171's connection \
             can cover the request",
         reason: GESTURES_UNCHECKED,
@@ -623,6 +604,7 @@ pub const ONE_BYTE: &[(u16, u16)] = &[
     (0xB170, kind::EQ_SET),
     (0xB170, kind::LATENCY_SET),
     (0xB173, kind::LATENCY_SET),
+    (0xB174, kind::LATENCY_SET),
     (0xB175, kind::LATENCY_SET),
     (0xB179, kind::LATENCY_SET),
     (0xB184, kind::LATENCY_SET),

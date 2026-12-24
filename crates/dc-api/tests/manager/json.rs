@@ -294,10 +294,10 @@ async fn nothing_readings() {
     assert_eq!(r["spatial_audio"]["state"], "unsupported");
 }
 
-// The sources disagree on every level of a CMF Buds 2a (`guard::WRITES_OFF`): it has none here.
+// The sources disagree on the levels of a CMF Buds Neo (`guard::WRITES_OFF`): it has none here.
 #[test]
 fn a_nothing_bass_level_that_is_not_known_is_left_out() {
-    let mut s = testing::nothing_snapshot("Pocket Buds", 0xB185).unwrap();
+    let mut s = testing::nothing_snapshot("Pocket Buds", 0xB193).unwrap();
     s.nothing.as_mut().unwrap().enhanced_bass = dc_core::Reading::Value {
         value: dc_core::WriteState::Confirmed(dc_api::nothing::EnhancedBass {
             enabled: true,
