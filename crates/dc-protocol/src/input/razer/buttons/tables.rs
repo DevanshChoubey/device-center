@@ -32,6 +32,17 @@ pub(super) enum Slots {
     Several,
 }
 
+/// The layer that counts while a button for it is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Second {
+    /// It is in the copy, and is not shown.
+    Kept,
+    /// It is changed: the maker's own list gives this mouse one, and two sources changed it on others.
+    NotTried,
+    /// It is changed, and somebody was seen to change it on this model.
+    Tried,
+}
+
 /// What kind of device it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -53,6 +64,8 @@ pub(super) struct Mouse {
     pub(super) id: Option<u8>,
     /// Whether somebody was seen to change one on this model.
     pub(super) tried: bool,
+    /// What is done with its second layer.
+    pub(super) second: Second,
     /// Its buttons, in the order they are shown.
     pub(super) buttons: &'static [Button],
 }
@@ -86,8 +99,15 @@ impl Mouse {
             kind: Kind::Mouse,
             id: None,
             tried,
+            second: Second::Kept,
             buttons,
         }
+    }
+
+    /// The same, for one whose second layer is changed.
+    const fn with_second(mut self, second: Second) -> Self {
+        self.second = second;
+        self
     }
 
     /// The same, for one whose buttons were changed with this transaction id.
@@ -259,6 +279,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
+        second: Second::NotTried,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -282,6 +303,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
+        second: Second::Kept,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -305,6 +327,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
+        second: Second::Kept,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -345,6 +368,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
+        second: Second::Kept,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -385,6 +409,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
+        second: Second::Kept,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -428,6 +453,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
+        second: Second::Kept,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -459,6 +485,7 @@ pub(super) static MICE: &[Mouse] = &[
         kind: Kind::Mouse,
         id: None,
         tried: true,
+        second: Second::Tried,
         buttons: &[
             (0x01, "Left button", MAIN),
             (0x02, "Right button", MAIN),
@@ -471,7 +498,7 @@ pub(super) static MICE: &[Mouse] = &[
         ],
     },
     // Viper V2 Pro, Viper V3 Pro SE, Viper Mini SE. Pro Click V2 Vertical.
-    Mouse::new(&[0x00A5, 0x00A6], TRIED, SIX).with_one_profile(),
+    Mouse::new(&[0x00A5, 0x00A6], TRIED, SIX).with_one_profile().with_second(Second::NotTried),
     Mouse::new(&[0x00DE, 0x00DF], TRIED, SIX).with_one_profile(),
     Mouse::new(&[0x009E, 0x009F], TRIED, SIX).with_one_profile(),
     Mouse::new(&[0x00C7, 0x00C8], TRIED, SIX).with_one_profile(),
@@ -481,18 +508,18 @@ pub(super) static MICE: &[Mouse] = &[
     Mouse::new(&[0x008A], TRIED, SIX),
     // Viper, Viper Ultimate, Viper 8KHz.
     Mouse::new(&[0x0078], NOT_TRIED, BOTH_SIDES),
-    Mouse::new(&[0x007A, 0x007B], TRIED, BOTH_SIDES).with_profiles(),
+    Mouse::new(&[0x007A, 0x007B], TRIED, BOTH_SIDES).with_profiles().with_second(Second::NotTried),
     Mouse::new(&[0x0091], TRIED, BOTH_SIDES).with_profiles(),
     // DeathAdder V2, V2 Pro, V2 X HyperSpeed.
-    Mouse::new(&[0x0084], NOT_TRIED, TWO_DPI).with_profiles(),
-    Mouse::new(&[0x007C, 0x007D], TRIED, TWO_DPI).with_profiles().with_id(0x1F),
+    Mouse::new(&[0x0084], NOT_TRIED, TWO_DPI).with_profiles().with_second(Second::NotTried),
+    Mouse::new(&[0x007C, 0x007D], TRIED, TWO_DPI).with_profiles().with_id(0x1F).with_second(Second::NotTried),
     Mouse::new(&[0x009C], TRIED, TWO_DPI),
     // DeathAdder V2 Mini, V3, V3 Pro with its two receivers, V3 HyperSpeed.
     Mouse::new(&[0x008C], NOT_TRIED, SIX),
-    Mouse::new(&[0x00B2], TRIED, SIX),
-    Mouse::new(&[0x00B6, 0x00B7], NOT_TRIED, SIX),
-    Mouse::new(&[0x00C2, 0x00C3], NOT_TRIED, SIX),
-    Mouse::new(&[0x00C4, 0x00C5], NOT_TRIED, SIX),
+    Mouse::new(&[0x00B2], TRIED, SIX).with_second(Second::NotTried),
+    Mouse::new(&[0x00B6, 0x00B7], TRIED, SIX).with_second(Second::Tried),
+    Mouse::new(&[0x00C2, 0x00C3], NOT_TRIED, SIX).with_second(Second::NotTried),
+    Mouse::new(&[0x00C4, 0x00C5], NOT_TRIED, SIX).with_second(Second::NotTried),
     // DeathAdder Essential.
     Mouse::new(&[0x0098], TRIED, FIVE),
     // DeathAdder V4 Pro.

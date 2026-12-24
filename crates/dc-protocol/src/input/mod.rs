@@ -254,7 +254,8 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Razer => razer::has_battery(model),
         Family::Via | Family::CorsairNxp => false,
         Family::SteelSeries => steelseries::has_battery(model),
-        Family::RongYuan | Family::Logitech | Family::Corsair => true,
+        Family::Logitech => logitech::has_battery(model),
+        Family::RongYuan | Family::Corsair => true,
     }
 }
 

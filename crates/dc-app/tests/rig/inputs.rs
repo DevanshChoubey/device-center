@@ -14,9 +14,9 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, Light, LightEffect,
-    LightZone, Limits, MediaKey, MouseButton, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth,
-    WheelMode,
+    KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
+    LightEffect, LightZone, Limits, MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer,
+    OlderCopy, OtherAction, PressDepth, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -543,6 +543,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         limits: None,
         memory: KeyMemory::Stored,
         not_tried: false,
+        layer_not_tried: false,
+        functions: Vec::new(),
         depths_not_tried: false,
         older: Vec::new(),
         changed_depths: Vec::new(),
@@ -673,6 +675,135 @@ pub fn g502x() -> InputSnapshot {
     );
     buttons.changed_settings = vec![InputField::DpiStages, InputField::PollingRate];
     s.keys = Some(buttons);
+    s
+}
+
+const FUNCTIONS: [MouseFunction; 8] = [
+    MouseFunction::DpiUp,
+    MouseFunction::DpiDown,
+    MouseFunction::DpiNext,
+    MouseFunction::DpiShift,
+    MouseFunction::ProfileNext,
+    MouseFunction::ScrollLeft,
+    MouseFunction::ScrollRight,
+    MouseFunction::LayerHeld,
+];
+
+fn map_of(reading: &mut Reading<KeyMap>) -> &mut KeyMap {
+    let map = match reading {
+        Reading::Value { value, .. } => Some(value),
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    };
+    map.unwrap()
+}
+
+/// `s` with the same buttons in the second layer, where they do nothing, and the functions of a Logitech mouse.
+fn with_second_layer(s: &mut InputSnapshot) {
+    let buttons = s.keys.as_mut().unwrap();
+    buttons.functions = FUNCTIONS.to_vec();
+    let second: Vec<KeyOffer> = buttons
+        .offers
+        .iter()
+        .map(|o| KeyOffer {
+            position: KeyPosition(o.position.0 + 0x100),
+            name: format!("Layer 2, {}", o.name),
+            read_only: o.read_only.clone(),
+        })
+        .collect();
+    let map = map_of(&mut buttons.map);
+    map.keys.extend(second.iter().map(|o| KeyBinding {
+        position: o.position,
+        action: KeyAction::Off,
+    }));
+    buttons.offers.extend(second);
+}
+
+/// A G502 HERO on its cable (design/mock/popular-mice.js `popg502`): two lights and the DPI steps in its stored profile, a
+/// button for the second layer, and two buttons of it changed here.
+pub fn g502_hero() -> InputSnapshot {
+    let mut s = g502x();
+    s.peripheral = device(10, "Logitech G502 HERO", Kind::Mouse, true).peripheral;
+    s.by_cable = true;
+    // It has only a cable (dc_protocol::input::has_battery).
+    s.peripheral.batteries.clear();
+    let all = s.settings.as_mut().unwrap();
+    all.not_tried.clear();
+    let steps = || Limits::Choices((0..5).collect());
+    let lights = || Limits::Light {
+        effects: vec![
+            LightEffect::Off,
+            LightEffect::Static,
+            LightEffect::Breathing,
+            LightEffect::Spectrum,
+        ],
+        speeds: 0,
+        colours: true,
+    };
+    let blue = Colour {
+        r: 0x2F,
+        g: 0x6B,
+        b: 0xFF,
+    };
+    let of = |zone, effect| {
+        let field = InputField::Light(zone);
+        let light = light(effect, Some(blue), None);
+        (can(field, lights()), InputSetting::Light(zone, light))
+    };
+    let more = settings(&[
+        (
+            can(InputField::DpiShift, steps()),
+            InputSetting::DpiShift(0),
+        ),
+        (
+            can(InputField::DpiStart, steps()),
+            InputSetting::DpiStart(2),
+        ),
+        of(LightZone::Logo, LightEffect::Static),
+        of(LightZone::Stages, LightEffect::Breathing),
+    ]);
+    all.offers.extend(more.offers);
+    all.values.extend(more.values);
+    with_second_layer(&mut s);
+    let buttons = s.keys.as_mut().unwrap();
+    buttons.changed_settings = vec![InputField::DpiShift, InputField::Light(LightZone::Logo)];
+    let map = map_of(&mut buttons.map);
+    for (place, action) in [
+        (5, KeyAction::Function(MouseFunction::LayerHeld)),
+        (0x104, KeyAction::Media(MediaKey::VolumeDown)),
+        (0x106, KeyAction::Media(MediaKey::VolumeUp)),
+    ] {
+        let key = map.keys.iter_mut().find(|k| k.position.0 == place);
+        key.unwrap().action = action;
+    }
+    buttons.changed = [
+        (5, KeyAction::Function(MouseFunction::DpiShift)),
+        (0x104, KeyAction::Off),
+        (0x106, KeyAction::Off),
+    ]
+    .map(|(place, action)| KeyBinding {
+        position: KeyPosition(place),
+        action,
+    })
+    .to_vec();
+    s
+}
+
+/// A PRO X SUPERLIGHT 2 (`popx2`): the lift-off distance, and no button for its second layer.
+pub fn superlight_2() -> InputSnapshot {
+    let mut s = g502x();
+    s.peripheral.name = Some("Logitech PRO X 2".to_owned());
+    let all = s.settings.as_mut().unwrap();
+    let height = can(InputField::LiftOff, Limits::Fixed);
+    let more = settings(&[(height, InputSetting::LiftOff(LiftOff::Medium))]);
+    all.offers.extend(more.offers);
+    all.values.extend(more.values);
+    all.not_tried = vec![InputField::LiftOff];
+    with_second_layer(&mut s);
+    let buttons = s.keys.as_mut().unwrap();
+    buttons.changed.clear();
+    buttons.changed_settings.clear();
+    buttons.has_backup = false;
+    buttons.layer_not_tried = true;
     s
 }
 

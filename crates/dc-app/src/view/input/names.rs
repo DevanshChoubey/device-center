@@ -1,7 +1,8 @@
 //! Keys and buttons in words, and the drawing of a keyboard.
 
 use dc_api::input_devices::{
-    KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseButton, OtherAction,
+    KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction,
+    OtherAction,
 };
 
 /// A kind of action to choose from (design/mock/inputs.js `LIST`).
@@ -9,6 +10,8 @@ use dc_api::input_devices::{
 pub enum Kind {
     /// Clicks and steps of the wheel.
     Mouse,
+    /// What the mouse does to itself (design/mock/popular-mice.js).
+    Own,
     /// Sound and playback.
     Media,
     /// Keys that type nothing.
@@ -24,6 +27,16 @@ pub enum Kind {
 /// The kinds a mouse button takes, in the page's order.
 pub(super) const OF_A_BUTTON: &[Kind] = &[
     Kind::Mouse,
+    Kind::Media,
+    Kind::Special,
+    Kind::Letters,
+    Kind::FKeys,
+    Kind::Nothing,
+];
+/// The same on a mouse whose buttons can do something to the mouse itself.
+pub(super) const OF_ITS_OWN_BUTTON: &[Kind] = &[
+    Kind::Mouse,
+    Kind::Own,
     Kind::Media,
     Kind::Special,
     Kind::Letters,
@@ -92,6 +105,7 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Mouse => "Mouse",
+            Self::Own => "DPI and more",
             Self::Media => "Media",
             Self::Special => "Special keys",
             Self::Letters => "Letters, digits",
@@ -100,8 +114,8 @@ impl Kind {
         }
     }
 
-    /// What can be chosen of it.
-    pub(super) fn changes(self) -> Vec<KeyChange> {
+    /// What can be chosen of it, on a mouse with these `functions`.
+    pub(super) fn changes(self, functions: &[MouseFunction]) -> Vec<KeyChange> {
         let keys = |usages: &mut dyn Iterator<Item = (u8, u8)>| {
             let strokes = usages.filter_map(|(modifiers, usage)| KeyStroke::new(modifiers, usage));
             strokes.map(KeyChange::Key).collect()
@@ -118,6 +132,7 @@ impl Kind {
             ]
             .map(KeyChange::Mouse)
             .to_vec(),
+            Self::Own => functions.iter().copied().map(KeyChange::Function).collect(),
             Self::Media => [
                 MediaKey::Mute,
                 MediaKey::VolumeDown,
@@ -149,6 +164,7 @@ pub(super) fn action_of(change: KeyChange) -> Option<KeyAction> {
         KeyChange::Key(key) => Some(KeyAction::Key(key)),
         KeyChange::Mouse(button) => Some(KeyAction::Mouse(button)),
         KeyChange::Media(key) => Some(KeyAction::Media(key)),
+        KeyChange::Function(function) => Some(KeyAction::Function(function)),
         KeyChange::Off => Some(KeyAction::Off),
         KeyChange::Original => None,
     }
@@ -228,6 +244,24 @@ fn stroke_name(key: KeyStroke) -> String {
     parts.join(" + ")
 }
 
+/// What the function that leads to the second layer is called.
+pub(super) const LAYER_HELD: &str = "Layer 2 while held";
+
+fn function_name(function: MouseFunction) -> String {
+    let name = match function {
+        MouseFunction::DpiUp => "DPI up",
+        MouseFunction::DpiDown => "DPI down",
+        MouseFunction::DpiNext => "Next DPI stage",
+        MouseFunction::DpiShift => "Shift DPI while held",
+        MouseFunction::DpiHeld(dpi) => return format!("{dpi} DPI while held"),
+        MouseFunction::ProfileNext => "Next profile",
+        MouseFunction::ScrollLeft => "Scroll left",
+        MouseFunction::ScrollRight => "Scroll right",
+        MouseFunction::LayerHeld => LAYER_HELD,
+    };
+    name.to_owned()
+}
+
 /// What an action is called in a list.
 pub(super) fn action_name(action: KeyAction) -> String {
     let name = match action {
@@ -250,6 +284,7 @@ pub(super) fn action_name(action: KeyAction) -> String {
             MediaKey::Previous => "Previous track",
             MediaKey::Stop => "Stop",
         },
+        KeyAction::Function(function) => return function_name(function),
         KeyAction::Off => "Does nothing",
         KeyAction::Other(other) => match other {
             OtherAction::Dpi => "Changes the DPI",
@@ -271,7 +306,9 @@ pub(super) fn action_name(action: KeyAction) -> String {
 pub(super) fn in_a_sentence(action: KeyAction) -> String {
     match action {
         KeyAction::Off => "nothing".to_owned(),
-        KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) => action_name(action),
+        KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Function(_) => {
+            action_name(action)
+        }
         KeyAction::Other(_) => {
             let name = action_name(action);
             let mut letters = name.chars();
@@ -286,7 +323,7 @@ pub(super) fn in_a_sentence(action: KeyAction) -> String {
 pub(super) fn original_line(action: KeyAction) -> String {
     let what = in_a_sentence(action);
     match action {
-        KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) => {
+        KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Function(_) => {
             format!("The original is {what}.")
         }
         KeyAction::Off | KeyAction::Other(_) => format!("The original: {what}."),
@@ -322,7 +359,7 @@ fn short(action: KeyAction) -> String {
             MediaKey::Stop => "Stop",
         },
         KeyAction::Off => "None",
-        KeyAction::Mouse(_) | KeyAction::Other(_) => "\u{2026}",
+        KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => "\u{2026}",
     };
     name.to_owned()
 }
@@ -406,7 +443,7 @@ fn layered(name: &str) -> Option<(u16, &str)> {
     Some((layer.parse().ok()?, rest))
 }
 
-/// The layer a key belongs to, on a keyboard that has several.
+/// The layer a key belongs to, on a device that has several.
 pub(super) fn layer(offer: &KeyOffer) -> Option<u16> {
     layered(&offer.name).map(|(layer, _)| layer)
 }
@@ -654,7 +691,7 @@ pub(super) fn spots(model: Option<&str>, offers: &[&KeyOffer]) -> Vec<(usize, [f
         return Vec::new();
     }
     let spot = |offer: &KeyOffer| {
-        Some(match offer.name.as_str() {
+        Some(match full_name(offer).as_str() {
             "Left button" => [104.0, 82.0],
             "Right button" => [196.0, 82.0],
             "Wheel click" => [150.0, 108.0],

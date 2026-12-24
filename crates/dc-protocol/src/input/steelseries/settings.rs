@@ -556,6 +556,9 @@ impl Has {
             | InputSetting::ArrowSwap(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)
+            | InputSetting::DpiShift(_)
+            | InputSetting::DpiStart(_)
+            | InputSetting::LiftOff(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::LayoutOptions(_) => return None,
         };

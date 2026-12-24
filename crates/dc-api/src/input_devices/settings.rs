@@ -169,6 +169,9 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Light(_)
         | InputField::Brightness(_) => true,
         InputField::PollingRate
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::SleepAfter
         | InputField::Sleep(_)
         | InputField::ArrowSwap
@@ -184,6 +187,8 @@ fn name_of(field: InputField) -> Text {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
+        InputField::DpiShift | InputField::DpiStart => "number of a DPI stage",
+        InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
         InputField::SleepAfter | InputField::Sleep(_) => "sleep time",
         InputField::Debounce => "debounce time",
@@ -244,6 +249,9 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         InputSetting::Light(..)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::PollingRate(_)
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)

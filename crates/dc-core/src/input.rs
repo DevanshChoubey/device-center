@@ -47,6 +47,19 @@ pub enum LightZone {
     Keys,
     /// The sides of a keyboard.
     Sides,
+    /// The lights that show the DPI stage.
+    Stages,
+}
+
+/// How far above the pad a mouse still follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LiftOff {
+    /// It stops soonest.
+    Low,
+    /// Between the two.
+    Medium,
+    /// It stops last.
+    High,
 }
 
 /// A colour.
@@ -112,6 +125,13 @@ pub enum InputField {
     Dpi,
     /// The resolutions of the DPI button.
     DpiStages,
+    /// Which of the stages is used while a button with
+    /// [`MouseFunction::DpiShift`](crate::input_keys::MouseFunction::DpiShift) is held, from 0.
+    DpiShift,
+    /// Which of the stages it begins with, from 0.
+    DpiStart,
+    /// How far above the pad it still follows, in every stage.
+    LiftOff,
     /// How often it reports, in Hz.
     PollingRate,
     /// Seconds without use until it sleeps; 0 is never.
@@ -149,6 +169,12 @@ pub enum InputSetting {
     Dpi(Dpi),
     /// [`InputField::DpiStages`].
     DpiStages(DpiStages),
+    /// [`InputField::DpiShift`].
+    DpiShift(u8),
+    /// [`InputField::DpiStart`].
+    DpiStart(u8),
+    /// [`InputField::LiftOff`].
+    LiftOff(LiftOff),
     /// [`InputField::PollingRate`].
     PollingRate(u16),
     /// [`InputField::SleepAfter`].
@@ -249,6 +275,9 @@ impl InputSetting {
         match self {
             Self::Dpi(_) => InputField::Dpi,
             Self::DpiStages(_) => InputField::DpiStages,
+            Self::DpiShift(_) => InputField::DpiShift,
+            Self::DpiStart(_) => InputField::DpiStart,
+            Self::LiftOff(_) => InputField::LiftOff,
             Self::PollingRate(_) => InputField::PollingRate,
             Self::SleepAfter(_) => InputField::SleepAfter,
             Self::Sleep(timer, _) => InputField::Sleep(*timer),
@@ -306,12 +335,15 @@ impl Offer {
             | InputSetting::SleepAfter(v)
             | InputSetting::Sleep(_, v) => self.number(*v),
             InputSetting::Debounce(v)
+            | InputSetting::DpiShift(v)
+            | InputSetting::DpiStart(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
             InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
             | InputSetting::OnboardProfiles(_)
+            | InputSetting::LiftOff(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {

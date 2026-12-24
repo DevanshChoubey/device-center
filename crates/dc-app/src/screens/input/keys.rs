@@ -14,7 +14,7 @@ use super::{Page, notice, plain, skeleton};
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs};
 use crate::screens::Intent;
 use crate::screens::headphones::footnote_of;
-use crate::screens::sony_touch::{pick_specs, write_line};
+use crate::screens::sony_touch::{note_line, pick_specs, write_line};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::DISABLED_OPACITY;
 use crate::theme::size::{BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, CONTENT_MAX};
@@ -146,6 +146,9 @@ impl Page<'_> {
         group(ui, pal, |ui| {
             if let Some((layers, shown)) = &view.layers {
                 self.layers(ui, layers, *shown);
+            }
+            if let Some(note) = &view.layer_note {
+                note_line(ui, note, pal);
             }
             let picked = match &view.drawing {
                 Drawing::Board(board) => {

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
     KeyMap, KeyMemory, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth,
-    SleepTimer, effect_word, key_action_word, wheel_word, zone_word,
+    SleepTimer, effect_word, function_word, key_action_word, lift_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -97,6 +97,9 @@ fn label(field: InputField) -> String {
     match field {
         InputField::Dpi => "DPI".to_owned(),
         InputField::DpiStages => "DPI stages".to_owned(),
+        InputField::DpiShift => "Shift DPI".to_owned(),
+        InputField::DpiStart => "DPI at the start".to_owned(),
+        InputField::LiftOff => "Lift-off distance".to_owned(),
         InputField::PollingRate => "Polling rate".to_owned(),
         InputField::SleepAfter => "Sleep after".to_owned(),
         InputField::Sleep(timer) => match timer {
@@ -140,9 +143,11 @@ fn number(field: InputField, v: u16) -> String {
         },
         InputField::Debounce => format!("{v} ms"),
         InputField::Profile => v.saturating_add(1).to_string(),
+        InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
         InputField::Brightness(_) => format!("{v}%"),
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::LiftOff
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -167,9 +172,12 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
             number(field, *v)
         }
-        InputSetting::Debounce(v) | InputSetting::Profile(v) | InputSetting::Brightness(_, v) => {
-            number(field, u16::from(*v))
-        }
+        InputSetting::Debounce(v)
+        | InputSetting::Profile(v)
+        | InputSetting::DpiShift(v)
+        | InputSetting::DpiStart(v)
+        | InputSetting::Brightness(_, v) => number(field, u16::from(*v)),
+        InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
         InputSetting::Layers(v) => v.to_string(),
         // The firmware's own number: what a bit means differs per model.
         InputSetting::LayoutOptions(v) => format!("number {v}"),
@@ -223,6 +231,7 @@ fn takes(offer: &Offer) -> String {
     let shown = |v: u16| number(offer.field, v);
     match &offer.limits {
         Limits::Fixed if offer.field == InputField::Wheel => "steps or free".to_owned(),
+        Limits::Fixed if offer.field == InputField::LiftOff => "low, medium or high".to_owned(),
         Limits::Fixed => "on or off".to_owned(),
         Limits::Choices(all) => all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join(", "),
         Limits::Range { min, max, step } => {
@@ -239,6 +248,9 @@ fn takes(offer: &Offer) -> String {
             let several = match offer.field {
                 InputField::DpiStages => format!("1 to {stages} stages, each "),
                 InputField::Dpi
+                | InputField::DpiShift
+                | InputField::DpiStart
+                | InputField::LiftOff
                 | InputField::PollingRate
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
@@ -294,9 +306,11 @@ fn does(offer: &KeyOffer, map: &KeyMap) -> String {
             let word = key_action_word(action);
             match action {
                 KeyAction::Other(_) => format!("({word})"),
-                KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Off => {
-                    word
-                }
+                KeyAction::Key(_)
+                | KeyAction::Mouse(_)
+                | KeyAction::Media(_)
+                | KeyAction::Function(_)
+                | KeyAction::Off => word,
             }
         },
     )
@@ -353,6 +367,10 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     }
     if keys.memory == KeyMemory::Working && keys.offers.iter().any(|o| o.read_only.is_none()) {
         lines.push(render::value_line("", FORGETS));
+    }
+    if !keys.functions.is_empty() {
+        let words: Vec<String> = keys.functions.iter().map(|f| function_word(*f)).collect();
+        lines.push(render::value_line("Of the mouse itself", &words.join(", ")));
     }
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));

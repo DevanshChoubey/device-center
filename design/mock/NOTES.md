@@ -1411,6 +1411,25 @@ has "Button 3" and up. There is no drawing. The left and right button say "the m
 - **No new look** for the brightness of a Logitech keyboard, or the DPI and rate of its newer mice: they are the usual rows.
 Scenes `in-logi`, `in-logi-blank`, `in-logi-off`, `in-logi-buttons`, `in-logi-main`, `in-logi-reset`.
 
+## Popular mice (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+`popular-mice.js`, 13 scenes "Mice and keyboards: popular mice", all named `pop-…`: what the popular Logitech and Razer mice can do that no scene had. Every row is one of
+the approved kind, for both makers alike; only what stands in it is new. The approved scenes are as before. Pictures: `review/popular-*.png`.
+
+- **What a button does to the mouse itself.** The list of kinds has "DPI and more" after "Mouse": DPI up, DPI down, Next DPI stage, Shift DPI while held (Logitech) or 400 and
+  800 DPI while held (Razer), Next profile (Logitech), Scroll left, Scroll right, Layer 2 while held. Only what the device takes is there; a device that takes none has no such kind.
+- **Second layer.** The strip "Layer 1 | Layer 2" of the keyboards, with a line under it: what layer 2 is, and whether a button leads there. The main buttons cannot be changed
+  there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
+- **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
+- **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
+- **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
+- **Put every original back** names what else goes back with the buttons.
+
+**Built (2026-12-24):** all of it (`view/input`, `screens/input/keys.rs`; snapshots `popular_*`). In the app only: a button that did one of these things before says which ("Next DPI stage"), where the older
+scenes say "Changes the DPI"; on a mouse whose second layer nobody has tried, the footnote of the buttons ends with "As far as we know, nobody has tried to change layer 2 of this model yet. …".
+
+Scenes: `pop-hero`, `-dpilight`, `-shift-wait`, `-shift-failed`, `-buttons`, `-layer2`, `-layer2-main`, `-reset`; `pop-x2`, `-layer2-none`; `pop-viper`, `-layer2`, `-wait`.
+
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row

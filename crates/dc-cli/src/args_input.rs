@@ -3,8 +3,8 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, Light, LightEffect, LightZone,
-    SleepTimer, WheelMode, field_word, zone_word,
+    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, LiftOff, Light, LightEffect,
+    LightZone, SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -27,6 +27,21 @@ pub(crate) enum InputChange {
         /// The stage to use now, from 1. Without it, the one with the same number as now.
         #[arg(long, value_name = "N")]
         active: Option<u8>,
+    },
+    /// The stage that is used while a button that does `dpi-shift` is held.
+    DpiShift {
+        /// Its number, from 1.
+        stage: u8,
+    },
+    /// The stage the mouse begins with when it is switched on.
+    DpiStart {
+        /// Its number, from 1.
+        stage: u8,
+    },
+    /// How far above the pad the mouse still follows, in every stage.
+    LiftOff {
+        /// The distance.
+        height: LiftArg,
     },
     /// How often it reports to the computer, in Hz.
     PollingRate {
@@ -137,6 +152,17 @@ impl TimerArg {
             Self::DeepBluetooth => SleepTimer::DeepBluetooth,
         }
     }
+}
+
+/// A lift-off distance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum LiftArg {
+    /// It stops following soonest.
+    Low,
+    /// Between the two.
+    Medium,
+    /// It stops following last.
+    High,
 }
 
 /// How the wheel turns.
@@ -261,6 +287,9 @@ fn zone(
         | InputField::Brightness(_)
         | InputField::Dpi
         | InputField::DpiStages
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Sleep(_)
@@ -295,6 +324,13 @@ impl InputChange {
             Self::DpiStages { stages, active } => InputSetting::DpiStages(DpiStages {
                 stages: stages.clone(),
                 active: active_stage(*active, stages.len(), has)?,
+            }),
+            Self::DpiShift { stage } => InputSetting::DpiShift(index(*stage, "stage")?),
+            Self::DpiStart { stage } => InputSetting::DpiStart(index(*stage, "stage")?),
+            Self::LiftOff { height } => InputSetting::LiftOff(match height {
+                LiftArg::Low => LiftOff::Low,
+                LiftArg::Medium => LiftOff::Medium,
+                LiftArg::High => LiftOff::High,
             }),
             Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
             Self::SleepAfter { time } => InputSetting::SleepAfter(*time),

@@ -327,7 +327,9 @@ fn encode(change: KeyChange) -> Option<[u8; 4]> {
                 [0, held, key.usage(), 0]
             }
         }
-        KeyChange::Key(_) | KeyChange::Mouse(_) | KeyChange::Original => return None,
+        KeyChange::Key(_) | KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => {
+            return None;
+        }
     })
 }
 
@@ -335,7 +337,7 @@ fn encode(change: KeyChange) -> Option<[u8; 4]> {
 fn can_write(value: [u8; 4]) -> bool {
     match decode(value) {
         KeyAction::Off | KeyAction::Key(_) | KeyAction::Media(_) => true,
-        KeyAction::Mouse(_) | KeyAction::Other(_) => false,
+        KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => false,
     }
 }
 
@@ -954,6 +956,8 @@ impl Keys {
                     .collect(),
             },
             not_tried: !tried.is_some_and(|t| t.keys),
+            functions: Vec::new(),
+            layer_not_tried: false,
             depths_not_tried: board.magnetic && tried.is_none_or(|t| t.depths.is_none()),
             offers: board.keys().map(offer).collect(),
             depths,
@@ -962,6 +966,7 @@ impl Keys {
             raw,
             raw_depths,
             stored: Vec::new(),
+            name: String::new(),
         })
     }
 

@@ -225,6 +225,9 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::Layers
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::LayoutOptions
         | InputField::SmartReel => false,
@@ -261,6 +264,9 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::SleepAfter
         | InputField::Wheel
         | InputField::WheelAcceleration
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
@@ -365,6 +371,9 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::Debounce(_)
         | InputSetting::PollingRate(_)
         | InputSetting::ArrowSwap(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)

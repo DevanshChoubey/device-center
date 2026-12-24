@@ -42,24 +42,37 @@ const SWITCHED_OFF: &str =
 /// (`docs/research/input/logitech.md`, "Stored profiles"). For any other it is marked as not tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
+    /// Which profile is used.
+    Profile,
     Resolution,
     Rate,
     Buttons,
+    /// What the buttons do in the second layer.
+    Layer,
+    /// Which resolution is used first, and which while a button for it is held.
+    Steps,
+    LiftOff,
+    Lights,
 }
 
 pub(super) fn was_seen(name: &str, part: Part) -> bool {
     let names: &[&str] = match part {
-        Part::Resolution => &[
-            "G502 X LIGHTSPEED",
-            "G502 X PLUS",
+        Part::Profile => &["G502 X", "G502 LIGHTSPEED", "G502 HERO", "G305"],
+        Part::Resolution => &["G502 X", "G502 LIGHTSPEED", "G502 HERO", "G305", "PRO X 2"],
+        Part::Rate => &[
             "G502 LIGHTSPEED",
-            "G305",
+            "G502 X LIGHTSPEED",
+            "G502 HERO",
+            "PRO X 2",
         ],
-        Part::Rate => &["G502 LIGHTSPEED"],
-        Part::Buttons => &["G502 X LIGHTSPEED", "G502 LIGHTSPEED", "G502 HERO"],
+        Part::Buttons | Part::Layer | Part::Steps => &["G502 X", "G502 LIGHTSPEED", "G502 HERO"],
+        Part::LiftOff => &[],
+        Part::Lights => &["G502 X PLUS", "G502 HERO", "G502 LIGHTSPEED"],
     };
     let name = name.strip_prefix("Logitech ").unwrap_or(name);
-    names.iter().any(|n| name.starts_with(n))
+    // The names of the others begin with the one of the G502 X on its cable.
+    let cabled = part == Part::Rate && name == "G502 X";
+    cabled || names.iter().any(|n| name.starts_with(n))
 }
 
 /// A profile in use, as it is in the memory.
@@ -230,7 +243,7 @@ impl Line {
             return Ok(Decides::Other(UNKNOWN));
         };
         let held = |number, sector: Vec<u8>, in_use| {
-            let whole = sector::is_whole(&sector) && sector::has_left(&sector, shape.buttons);
+            let whole = sector::is_whole(&sector) && shape.has_left(&sector);
             Held {
                 shape,
                 name: name.to_owned(),
@@ -284,7 +297,7 @@ impl Line {
     /// Stores `new` in place of the profile that was read, and has the mouse use it. It must be whole.
     pub(super) fn store(&self, held: &Held, new: &[u8]) -> Walk<Stored> {
         let usable = sector::is_whole(new)
-            && sector::has_left(new, held.shape.buttons)
+            && held.shape.has_left(new)
             && new.len() == usize::from(held.shape.size)
             && (1..=PROFILES).contains(&held.number);
         if !usable {
@@ -362,7 +375,7 @@ impl Line {
         if self.used(NEW)?.is_ok_and(|n| n != Some(held.number)) {
             self.use_profile(AFTER, held.number)?;
         }
-        let steps = sector::resolutions(now).map_or(0, |r| r.len());
+        let steps = held.shape.resolutions(now).map_or(0, |r| r.len());
         if let Some(step) = step.filter(|s| held.in_use && usize::from(*s) < steps) {
             self.use_step(step)?;
         }

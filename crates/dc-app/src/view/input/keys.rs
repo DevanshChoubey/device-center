@@ -7,13 +7,14 @@
 use dc_api::input_devices::{
     DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState, KeyAction,
     KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
-    KeyWrite, PressDepth,
+    KeyWrite, LightZone, MouseFunction, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
 
 use super::names::{
-    self, Board, Kind, OF_A_BUTTON, OF_A_KEY, action_name, action_of, full_name, in_a_sentence,
+    self, Board, Kind, LAYER_HELD, OF_A_BUTTON, OF_A_KEY, OF_ITS_OWN_BUTTON, action_name,
+    action_of, full_name, in_a_sentence,
 };
 use super::page::{loses_power, off_note, refusal, with};
 use super::{Ask, ReadEnd, name, time_of, word};
@@ -157,6 +158,8 @@ pub struct KeysView {
     pub older: Option<OlderCopies>,
     /// The layers, when there are several, and the one that is shown.
     pub layers: Option<(Vec<u16>, u16)>,
+    /// What the second layer of a mouse is, and whether a button leads there.
+    pub layer_note: Option<String>,
     /// Its keys, in the order of the offers.
     pub keys: Vec<KeyCell>,
     /// How they are drawn.
@@ -177,6 +180,8 @@ pub struct KeysView {
     pub footnote: String,
     /// The change that waits.
     waits: Option<KeyRequest>,
+    /// What a button can do to the mouse itself.
+    functions: Vec<MouseFunction>,
     /// Whether anything can be changed now.
     pub enabled: bool,
 }
@@ -198,7 +203,8 @@ impl KeysView {
                 pending: !on && self.waits == Some(KeyRequest::One(chosen.position, change)),
             })
         };
-        kind.changes().into_iter().filter_map(chip).collect()
+        let changes = kind.changes(&self.functions);
+        changes.into_iter().filter_map(chip).collect()
     }
 }
 
@@ -248,15 +254,37 @@ fn all_changed(keys: &InputKeys) -> usize {
     keys.changed.len().saturating_add(only_deep.count())
 }
 
-/// The settings that go back with the buttons, in a sentence; `None` when none was changed.
-fn changed_settings(keys: &InputKeys) -> Option<&'static str> {
-    let has = |field| keys.changed_settings.contains(&field);
-    match (has(InputField::DpiStages), has(InputField::PollingRate)) {
-        (true, true) => Some("the DPI stages and the polling rate"),
-        (true, false) => Some("the DPI stages"),
-        (false, true) => Some("the polling rate"),
-        (false, false) => None,
+/// The settings of these that go back with the buttons, in a sentence, in the order of the page.
+fn settings_in_words(has: impl Fn(InputField) -> bool) -> Vec<&'static str> {
+    let lights = [LightZone::Whole, LightZone::Logo, LightZone::Stages];
+    let all = [
+        (has(InputField::DpiStages), "the DPI stages"),
+        (has(InputField::DpiShift), "the shift DPI"),
+        (has(InputField::DpiStart), "the DPI at the start"),
+        (has(InputField::LiftOff), "the lift-off distance"),
+        (
+            lights.into_iter().any(|z| has(InputField::Light(z))),
+            "the lights",
+        ),
+        (has(InputField::PollingRate), "the polling rate"),
+    ];
+    let has = all.into_iter().filter(|(has, _)| *has);
+    has.map(|(_, words)| words).collect()
+}
+
+/// "a, b and c".
+fn listed(all: &[&str]) -> String {
+    match all {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
     }
+}
+
+/// The settings that go back with the buttons, in a sentence; `None` when none was changed.
+fn changed_settings(keys: &InputKeys) -> Option<String> {
+    let words = settings_in_words(|f| keys.changed_settings.contains(&f));
+    (!words.is_empty()).then(|| listed(&words))
 }
 
 /// What putting every original back does, for its dialog.
@@ -290,9 +318,16 @@ pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
                 "Every {part} does again what it did before the first change made here, and {settings} are as they were \
                  then, too. Your changes will be gone."
             ),
-            part: format!(
-                "All {part}s, the DPI stages and the polling rate, in the profile in use"
-            ),
+            part: {
+                // These two always; the others are named when they were changed.
+                let always = [InputField::DpiStages, InputField::PollingRate];
+                let words = settings_in_words(|f| {
+                    always.contains(&f) || keys.changed_settings.contains(&f)
+                });
+                let all = format!("All {part}s");
+                let parts: Vec<&str> = std::iter::once(all.as_str()).chain(words).collect();
+                format!("{}, in the profile in use", listed(&parts))
+            },
             effect: format!("{too}{settings} put back"),
         });
     }
@@ -557,8 +592,8 @@ impl<'a> Told<'a> {
         let settings = changed_settings(self.keys);
         let sub = match (n, self.keys.limits) {
             _ if !self.chose() => CHOOSE.to_owned(),
-            (0, _) if let Some(settings) = settings => format!("Changed: {settings}"),
-            (n, None) if let Some(settings) = settings => {
+            (0, _) if let Some(settings) = &settings => format!("Changed: {settings}"),
+            (n, None) if let Some(settings) = &settings => {
                 format!("Changed: {}, {settings}", some(n, part))
             }
             (0, _) => count(0).text,
@@ -628,12 +663,14 @@ impl<'a> Told<'a> {
                 "{kept} Device Center never reads what you {does}: you choose from the list. Letters are those of a \
                  US keyboard."
             );
-            with(kept, self.s.keys_not_tried())
+            let not_tried = self.s.keys_not_tried();
+            with(kept, not_tried.or_else(|| self.s.layer_not_tried()))
         };
         KeysView {
             title,
             older: self.older(copy, now),
             layers,
+            layer_note: self.layer_note(),
             keys: offers.iter().map(|o| self.cell(o)).collect(),
             hint: hint(&drawing, offers.len(), part),
             drawing,
@@ -646,8 +683,27 @@ impl<'a> Told<'a> {
             back_all: (!fixed).then(|| self.back_all()),
             footnote,
             waits: self.waits,
+            functions: self.keys.functions.clone(),
             enabled: self.enabled,
         }
+    }
+
+    /// The line under the layers of a mouse: a keyboard has its own ways to them.
+    fn layer_note(&self) -> Option<String> {
+        let held = KeyAction::Function(MouseFunction::LayerHeld);
+        let has = self.keys.functions.contains(&MouseFunction::LayerHeld);
+        let mut does = self.keys.map.value()?.keys.iter();
+        let leads = does.any(|k| k.action == held && k.position.of_layer().0 == 0);
+        let none = if leads {
+            ""
+        } else {
+            " No button does that yet."
+        };
+        has.then(|| {
+            format!(
+                "Layer 2 is what the buttons do while a button with \u{201c}{LAYER_HELD}\u{201d} is held.{none}"
+            )
+        })
     }
 
     /// The key that is shown below the drawing: the one that was chosen, or one that can be changed.
@@ -703,11 +759,13 @@ impl<'a> Told<'a> {
         };
         let kinds = match (&offer.read_only, part(self.s)) {
             (Some(_), _) => &[],
-            (None, "button") => OF_A_BUTTON,
+            (None, "button") if self.keys.functions.is_empty() => OF_A_BUTTON,
+            (None, "button") => OF_ITS_OWN_BUTTON,
             (None, _) => OF_A_KEY,
         };
         let has = |kind: &&Kind| {
-            let mut all = kind.changes().into_iter().filter_map(action_of);
+            let changes = kind.changes(&self.keys.functions);
+            let mut all = changes.into_iter().filter_map(action_of);
             all.any(|a| Some(a) == does)
         };
         let kind = kinds.iter().find(has).or(kinds.first());
@@ -847,15 +905,18 @@ fn saved(at: dc_core::Timestamp, now: &Now) -> String {
     }
 }
 
-/// The layers of a keyboard, when it has several, with the one that is shown, and the keys of that one.
+/// The layers of a device, when it has several, with the one that is shown, and the keys of that one. A mouse names only
+/// its second: a button without a layer is in the first.
 fn layer(offers: &[KeyOffer], opened: Opened) -> (Option<(Vec<u16>, u16)>, Vec<&KeyOffer>) {
-    let mut all: Vec<u16> = offers.iter().filter_map(names::layer).collect();
+    let several = offers.iter().any(|o| names::layer(o).is_some());
+    let layer_of = |o: &KeyOffer| names::layer(o).or(several.then_some(1));
+    let mut all: Vec<u16> = offers.iter().filter_map(layer_of).collect();
     all.sort_unstable();
     all.dedup();
     let shown = opened.layer.filter(|l| all.contains(l));
     match (shown.or(all.first().copied()), all.len()) {
         (Some(shown), 2..) => {
-            let keys = offers.iter().filter(|o| names::layer(o) == Some(shown));
+            let keys = offers.iter().filter(|o| layer_of(o) == Some(shown));
             (Some((all, shown)), keys.collect())
         }
         (_, _) => (None, offers.iter().collect()),

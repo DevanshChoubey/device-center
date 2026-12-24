@@ -13,7 +13,7 @@ use dc_protocol::input::{Exchange, Model, Plug};
 
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, Worker};
-use super::{effect_word, field_word, timer_word, wheel_word, zone_word};
+use super::{effect_word, field_word, lift_word, timer_word, wheel_word, zone_word};
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
 use crate::check::{FOOT, Report, System, head};
@@ -93,7 +93,11 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::SmartReel(v)
         | InputSetting::ArrowSwap(v)
         | InputSetting::OnboardProfiles(v) => on(v),
-        InputSetting::Profile(n) | InputSetting::Layers(n) => n.to_string(),
+        InputSetting::Profile(n)
+        | InputSetting::Layers(n)
+        | InputSetting::DpiShift(n)
+        | InputSetting::DpiStart(n) => n.to_string(),
+        InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::Brightness(_, percent) => format!("{percent}%"),
         InputSetting::LayoutOptions(n) => format!("{n:#x}"),
@@ -121,6 +125,9 @@ fn name(field: InputField) -> String {
         }
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Debounce

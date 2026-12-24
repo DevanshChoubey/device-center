@@ -1,6 +1,6 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
-use super::{InputField, LightEffect, LightZone, SleepTimer, WheelMode};
+use super::{InputField, LiftOff, LightEffect, LightZone, SleepTimer, WheelMode};
 
 /// The word for a setting. The zone of a light, or which sleep timer, is not in it.
 #[must_use]
@@ -8,6 +8,9 @@ pub const fn field_word(field: InputField) -> &'static str {
     match field {
         InputField::Dpi => "dpi",
         InputField::DpiStages => "dpi-stages",
+        InputField::DpiShift => "dpi-shift",
+        InputField::DpiStart => "dpi-start",
+        InputField::LiftOff => "lift-off",
         InputField::PollingRate => "polling-rate",
         InputField::SleepAfter => "sleep-after",
         InputField::Sleep(_) => "sleep",
@@ -35,6 +38,7 @@ pub const fn zone_word(zone: LightZone) -> &'static str {
         LightZone::Strip => "strip",
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
+        LightZone::Stages => "dpi-lights",
     }
 }
 
@@ -61,6 +65,16 @@ pub const fn timer_word(timer: SleepTimer) -> &'static str {
         SleepTimer::LightsBluetooth => "lights-bluetooth",
         SleepTimer::DeepReceiver => "deep-receiver",
         SleepTimer::DeepBluetooth => "deep-bluetooth",
+    }
+}
+
+/// The word for how far above the pad a mouse still follows.
+#[must_use]
+pub const fn lift_word(height: LiftOff) -> &'static str {
+    match height {
+        LiftOff::Low => "low",
+        LiftOff::Medium => "medium",
+        LiftOff::High => "high",
     }
 }
 

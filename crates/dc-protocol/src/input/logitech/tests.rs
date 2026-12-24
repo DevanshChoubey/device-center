@@ -504,3 +504,35 @@ proptest! {
         let _ = command_of(&report);
     }
 }
+
+// derived-upstream: Blue-Sky-Bandit/mousey 19c6dbe4, STATUS.md lines 184 to 187 (G502 HERO), and elberacasa/omalogi d722f076,
+// docs/hardware-tests.md lines 151 to 156 (G502 X): what is asked is on the second interface. Both have only a cable.
+#[test]
+fn a_mouse_that_has_only_a_cable_is_asked_on_its_second_interface_and_not_for_a_battery() {
+    for product in [0xC08B, 0xC099] {
+        let model = find(0x046D, product).unwrap();
+        assert_eq!((model.interface, model.usage), (1, (0xFF00, 1)));
+        assert!(!crate::input::has_battery(model));
+        let mut talk = Battery::new(model);
+        let mut asked = Vec::new();
+        let mut last = Vec::new();
+        while let Some(next) = talk.next() {
+            if let Some(frame) = next.frame {
+                last = frame.bytes().to_vec();
+                if last[2] == ROOT && last[3] >> 4 == 0 {
+                    asked.push(u16::from_be_bytes([last[4], last[5]]));
+                }
+            }
+            // It speaks HID++ 2.0, and has none of the features that are looked up.
+            let mut answer = vec![0x11, last[1], last[2], last[3], 0, 0, 0];
+            if last[3] >> 4 == 1 {
+                (answer[4], answer[6]) = (4, last[6]);
+            }
+            answer.resize(20, 0);
+            talk.answer(&answer);
+        }
+        assert_eq!(asked, [DEVICE_NAME], "a battery was looked for");
+        assert_eq!(talk.found()[0].presence, Presence::On);
+    }
+    assert!(crate::input::has_battery(find(0x046D, 0xC08D).unwrap()));
+}

@@ -10,6 +10,25 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct KeyPosition(pub u16);
 
+impl KeyPosition {
+    /// How far apart the places of two layers of a mouse are.
+    const LAYER: u16 = 0x100;
+
+    /// The place `position` of a mouse in `layer`, where 0 is the normal one.
+    #[must_use]
+    pub fn in_layer(layer: u8, position: u8) -> Self {
+        let base = u16::from(layer).saturating_mul(Self::LAYER);
+        Self(base.saturating_add(position.into()))
+    }
+
+    /// The layer and the place in it, of a mouse.
+    #[must_use]
+    pub fn of_layer(self) -> (u8, u8) {
+        let [layer, position] = self.0.to_be_bytes();
+        (layer, position)
+    }
+}
+
 impl From<u8> for KeyPosition {
     fn from(position: u8) -> Self {
         Self(position.into())
@@ -134,6 +153,30 @@ impl From<KeyStroke> for (u8, u8) {
     }
 }
 
+/// Something a button does to the mouse itself, and that can be chosen where the mouse has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum MouseFunction {
+    /// The next higher DPI stage.
+    DpiUp,
+    /// The next lower one.
+    DpiDown,
+    /// The next stage, and after the last one the first.
+    DpiNext,
+    /// The stage that the mouse keeps for this ([`InputField::DpiShift`](crate::input::InputField::DpiShift)), while
+    /// the button is held.
+    DpiShift,
+    /// This DPI while the button is held.
+    DpiHeld(u16),
+    /// The next profile, and after the last one the first.
+    ProfileNext,
+    /// The wheel's tilt to the left.
+    ScrollLeft,
+    /// The wheel's tilt to the right.
+    ScrollRight,
+    /// The other buttons do what they have in the second layer, while the button is held.
+    LayerHeld,
+}
+
 /// Something a key does that can be shown and not chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum OtherAction {
@@ -168,6 +211,8 @@ pub enum KeyAction {
     Mouse(MouseButton),
     /// It is a media key.
     Media(MediaKey),
+    /// It changes something in the mouse itself.
+    Function(MouseFunction),
     /// Nothing.
     Off,
     /// Something that cannot be chosen here.
@@ -183,6 +228,8 @@ pub enum KeyChange {
     Mouse(MouseButton),
     /// It is a media key.
     Media(MediaKey),
+    /// It changes something in the mouse itself.
+    Function(MouseFunction),
     /// Nothing.
     Off,
     /// What it did when the backup was made.
@@ -283,6 +330,15 @@ mod tests {
         for (modifiers, usage) in [(0, 0), (0, 1), (1, 3), (0, 0x66), (0, 0x74), (0, 0xE0)] {
             assert_eq!(KeyStroke::new(modifiers, usage), None);
             assert!(KeyStroke::try_from((modifiers, usage)).is_err());
+        }
+    }
+
+    #[test]
+    fn a_place_of_the_second_layer_is_its_own() {
+        for (layer, position, place) in [(0, 4, 4), (1, 4, 0x104), (1, 0x60, 0x160)] {
+            let at = KeyPosition::in_layer(layer, position);
+            assert_eq!(at, KeyPosition(place));
+            assert_eq!(at.of_layer(), (layer, position));
         }
     }
 

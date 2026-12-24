@@ -191,6 +191,9 @@ fn with_option(now: &Block, setting: &InputSetting) -> Option<Block> {
         | InputSetting::Light(..)
         | InputSetting::Brightness(..)
         | InputSetting::Layers(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::LayoutOptions(_) => return None,
     }
@@ -568,6 +571,9 @@ impl Talk {
             | InputField::Light(_)
             | InputField::Brightness(_)
             | InputField::Layers
+            | InputField::DpiShift
+            | InputField::DpiStart
+            | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
         }
