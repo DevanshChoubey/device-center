@@ -43,16 +43,16 @@ Not counted: srwi/qmk-via-api, whose README says that parts come from the VIA ap
 | Command | Real keyboard | Second | Result |
 |---|---|---|---|
 | 04 read one key | O | P | on |
-| 05 set one key | R with P (version 9) | K (version 12, reads back) | on, versions 9, 12 and 13 |
+| 05 set one key | R with P (version 9) | K (version 12, reads back); A, one way for all versions from 8 on ([keyboard-api.ts L249-L268](https://github.com/the-via/app/blob/f97a673828a4b0fbd24b716b9b8724bbd4cb38bc/src/utils/keyboard-api.ts#L249-L268)) | on, versions 9 to 13 |
 | 12 read the map | Y | M | on |
 | 07/08 03, RGB matrix | B, O, K | K, H, U | on, from version 11 |
 | 09 03, keep it | O | K, H | on, from version 11 |
 | 07/08 01, backlight | L (set), H (read) | R | on, from version 11 |
 | 09 01, keep it | L | R | on, from version 11 |
-| 07 80 to 83, light up to version 10 | B (Keychron K8 Pro) | V only | **off**: see below |
+| 07 80 to 83, light up to version 10 | B (Keychron K8 Pro) | V, Y (constants), A | **off**: on the list of what is never sent; see below |
 | 09 alone, keep it up to version 10 | Y says "persisted" on a Corne v4, not that it was there after a restart | V only | **off** |
-| 07/09 02, light below (rgblight) | none | R, U | **off** |
-| 07/09 05, LED matrix | none | U | **off** |
+| 07/09 02, light below (rgblight) | none | R ([Commands.ts L124-L345](https://github.com/remap-keys/remap/blob/6f41d2f4/src/services/hid/Commands.ts#L124-L345)) and U ([mod.rs](https://github.com/Univa/rumcake/blob/d73468f7cf7efe4559a9698a4f8fc8c53594b187/rumcake/src/via/protocol_12/mod.rs)): the same numbers for brightness, effect, speed and colour | **off**: two sources agree, but it is on the list of what is never sent |
+| 07/09 05, LED matrix | none | U and Q; R has it commented out | **off**: the same |
 | 14/15 knobs | O says it reads and sets them | none that is not a fork | **off** |
 
 Without 09, a change of the light before version 11 would be gone after the keyboard was unplugged, and nothing would say so. So the light of these keyboards is only read.
@@ -67,7 +67,7 @@ Each settles one row. With any VIA program (not Device Center), and the keyboard
 2. **rgblight** (a light under the keyboard, version 11 or higher): set brightness, effect and colour with Remap, unplug, plug in, look. Remap sends `07 02 ..` and `09 02`.
 3. **LED matrix**: the same with `07 05 ..` and `09 05`.
 4. **Knobs**: read a knob with `14`, set it with `15`, read it again, and turn it.
-5. **Versions 10 and 11**: change one key and read it back.
+5. **Versions 10 and 11**: change one key and read it back. It is on, but nobody was seen to do it.
 6. **Light of a Vial keyboard**: `vitaly rgb -e 6 -p`, unplug, plug in, `vitaly rgb -i`. Is the effect still 6?
 
 ### Which key is it
