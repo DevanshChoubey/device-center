@@ -10,6 +10,17 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Every device page says how many owners confirmed the model, or that nobody has yet.
 - "Report that it works": say which settings work on your device, read the text, and open a filled-in form on GitHub in your browser. Device Center
   sends nothing itself. Also after "Check my device", and as `dcx report`. Not there yet for headsets with a USB dongle.
+- When an app uses the microphone of your headset and the sound drops to call quality, its page, its Home card and the tray now say so, with one
+  button to keep music quality (Linux and macOS). "Keep music quality" is now also on the headset's page. If the computer has no other microphone,
+  Device Center asks first, and tells you when the other microphone goes away. On Windows it says what happens and where to change it.
+- Sony WH-1000XM4: sound presets stored in the headphones themselves (Voices, Less boom, Night), in Manual, with "Put the original back". Not checked
+  on a real device.
+- `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
+
+### Fixed
+
+- Keep music quality, turned on during a call, could leave the headset in call quality for good (Linux).
+- Keep music quality was forgotten after a restart, and could pick a microphone that hears nothing (macOS).
 
 ## 0.1.25
 

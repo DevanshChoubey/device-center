@@ -83,6 +83,7 @@ pub fn show(
             .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
         let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
+        let open = open.or(super::music::call_banner(ui, core, device, svgs, pal));
         // An OPPO-family model whose settings the approved page draws: those settings, More and
         // Forget, in place of the notice (design/mock/index.html `pageOppo`, G105).
         if crate::view::oppo::has_page(device) {
@@ -101,7 +102,8 @@ pub fn show(
         }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
-            let go = super::soundfix::more_group(ui, core, device, svgs, pal);
+            let music = super::music::switch_group(ui, core, device, svgs, pal);
+            let go = super::soundfix::more_group(ui, core, device, svgs, pal).or(music);
             let forget = forget(ui, core, device, svgs, pal);
             footnote(ui, device, pal);
             return open.or(go).or(forget);
@@ -262,6 +264,7 @@ fn more(
     } else {
         more_rows(device)
     };
+    let music = super::music::switch_group(ui, core, device, svgs, pal);
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
@@ -337,7 +340,7 @@ fn more(
             }
         }
     });
-    go
+    go.or(music)
 }
 
 /// "Forget This Device…", alone in a group of its own under "More" (:646-647). The group's title

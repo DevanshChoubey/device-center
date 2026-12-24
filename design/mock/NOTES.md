@@ -1559,3 +1559,21 @@ In the mock: `#notices=1` opens it, `#notices=cleared` shows it empty. The mock 
 - The approved Sound page (`#scene=presets-row`) is drawn again: a second function of the same name had hidden it in the mock.
 
 **Built:** `screens/sound_presets.rs`, `view/sound_presets.rs`, `core/sound_presets.rs`; tests in `tests/sound_presets.rs`, pictures `sound_presets_*`.
+
+## Music quality (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+When an app opens the microphone of a Bluetooth headset, its sound drops to call quality. "Keep music quality" was only on the Microphone page.
+The states are in `music-quality.js`: scenes `mq-*`, `mq-*-home`, `mq-*-tray`, both themes.
+
+- **While the sound is in call quality**, by the sound system's own reading: a banner under the hero with the one button that ends it, an orange line
+  and the same button on the Home card, and one line in the tray's menu under the microphone's. In music quality, or while nothing is known, none of
+  the three is there.
+- **The switch** is on the headset's page, above "More", with the words of the Microphone page, which keeps it too. It is left out where the sound
+  system cannot do it or lists no microphone for these headphones; before the first reading it is a dash.
+- **No other microphone (Linux):** the button and the switch ask first, with what it means: apps and calls hear nothing from you. After that the page
+  keeps saying so. If the other microphone goes away later, a notification says it once.
+- **No other microphone (Mac):** a dash, there is nothing to change to. **On a Mac** a footnote says it works while Device Center is running.
+- **Kept, but in call quality all the same:** on Linux the headset was set to its microphone, and the button puts music quality back. On a Mac an app
+  chose the headset itself, and only that app can change it.
+- **Windows:** the banner says what happens and that Device Center cannot change it, with where Windows lists the microphones. No button.
+- A change waits for the sound system as before: the old value stays, "Waiting for the sound system to confirm…", then the new value or "Try again".

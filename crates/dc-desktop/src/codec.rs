@@ -22,7 +22,7 @@ use crate::DesktopError;
 use crate::mic::DeviceIds;
 
 #[cfg(target_os = "linux")]
-mod wireplumber;
+pub(crate) mod wireplumber;
 #[cfg(target_os = "linux")]
 pub use wireplumber::WirePlumber;
 

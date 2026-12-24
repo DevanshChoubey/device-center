@@ -45,6 +45,7 @@ const MINUTE_MS: i64 = 60_000;
 
 mod batteries;
 mod find;
+mod music;
 mod notices;
 mod sound_presets;
 
@@ -157,6 +158,8 @@ pub struct AppCore {
     /// The Forget dialog that is open: the device it is for, and the confirmation made when it
     /// was opened (used up by Confirm, dropped by Cancel).
     forget_dialog: Option<(DeviceId, Confirmation)>,
+    /// Keep music quality: its open question, and whether apps have a microphone.
+    music: music::Music,
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
@@ -234,6 +237,7 @@ impl AppCore {
             finds: Finds::new(),
             link_requests: LinkRequests::new(),
             forget_dialog: None,
+            music: music::Music::default(),
             links: BTreeMap::new(),
             real_links: BTreeMap::new(),
             scroll_reset: false,
@@ -449,7 +453,7 @@ impl AppCore {
         if let Some(retry) = self.desktop.wake_after(Instant::now()) {
             repaint_after = repaint_after.min(retry.max(MIN_IDLE));
         }
-        if let Some(every) = self.mic_read_every() {
+        if let Some(every) = self.sound_read_every() {
             // The microphone is read again while a page or the tray shows it.
             repaint_after = repaint_after.min(every);
         }
@@ -504,7 +508,7 @@ impl AppCore {
         self.desktop.set_clock(clock);
         let mut changed = self.desktop.poll(now);
         changed |= self.handle_tray_clicks();
-        if let Some(every) = self.mic_read_every() {
+        if let Some(every) = self.sound_read_every() {
             changed |= self.desktop.want_mic(now, every);
         }
         if let Some(id) = self.soundfix_shown() {
@@ -515,6 +519,7 @@ impl AppCore {
                 .desktop
                 .want_codec(now, crate::desktop::codec::READ_EVERY);
         }
+        self.tell_silent(now);
         let prefs = self.settings.prefs();
         if devices_changed {
             let others =
@@ -531,7 +536,7 @@ impl AppCore {
                 tz: self.tz.clone(),
             };
             let others = menu_lines(&self.others(), &at);
-            let items = menu::items(
+            let mut items = menu::items(
                 &Facts {
                     devices: &self.devices,
                     write_pending: &|id| self.writes.pending(id),
@@ -541,6 +546,7 @@ impl AppCore {
                 others,
                 &mut self.desktop.actions,
             );
+            self.add_calls_to_tray(&mut items, now);
             self.desktop.sync_tray(prefs.tray, items, now);
         }
         changed
@@ -683,6 +689,7 @@ impl AppCore {
                 Click::Link(id, connect) => {
                     self.request_link(id, connect);
                 }
+                Click::KeepMusic(id) => self.keep_from_tray(id),
                 Click::Mute(id, mute) => {
                     self.set_mic(id, crate::view::microphone::Control::Mute, mute);
                 }
@@ -1039,7 +1046,9 @@ impl AppCore {
         control: crate::view::microphone::Control,
         to: bool,
     ) {
-        self.desktop.set_mic(device, control, to);
+        if !self.ask_keep(device, control, to) {
+            self.desktop.set_mic(device, control, to);
+        }
     }
 
     /// The open-at-login switch (Settings): asks the system, which confirms by its read-back.
@@ -1138,6 +1147,7 @@ impl AppCore {
     pub(crate) fn cancel_dialog(&mut self) {
         self.forget_dialog = None;
         self.finds.cancel();
+        self.music.cancel();
         self.input_devices.keep_changes();
     }
 

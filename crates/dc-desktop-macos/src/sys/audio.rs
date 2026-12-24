@@ -23,6 +23,10 @@ const RUNNING_SOMEWHERE: u32 = fourcc(b"gone");
 const BLUETOOTH: u32 = fourcc(b"blue");
 const BLUETOOTH_LE: u32 = fourcc(b"blea");
 const BUILT_IN: u32 = fourcc(b"bltn");
+// `kAudioDeviceTransportTypeVirtual`, `…Aggregate` and `…AutoAggregate` (AudioHardwareBase.h).
+const VIRTUAL: u32 = fourcc(b"virt");
+const AGGREGATE: u32 = fourcc(b"grup");
+const AUTO_AGGREGATE: u32 = fourcc(b"fgrp");
 /// Longer unique ids are not read.
 const UID_MAX: usize = 512;
 
@@ -172,6 +176,7 @@ fn transport(object: u32) -> Transport {
     match read_u32("transport", object, &address(TRANSPORT, GLOBAL)) {
         Ok(BLUETOOTH | BLUETOOTH_LE) => Transport::Bluetooth,
         Ok(BUILT_IN) => Transport::BuiltIn,
+        Ok(VIRTUAL | AGGREGATE | AUTO_AGGREGATE) => Transport::Virtual,
         Ok(_) | Err(_) => Transport::Other,
     }
 }

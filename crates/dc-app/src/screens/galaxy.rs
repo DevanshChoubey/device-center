@@ -80,6 +80,7 @@ pub fn show(
             .and_then(|n| note_banner(ui, core, device.id, n, svgs, pal));
         let open = stop.or(open);
         bluetooth_error(ui, core, svgs, pal);
+        let open = open.or(super::music::call_banner(ui, core, device, svgs, pal));
         if view.hero.loading {
             return open.or(loading_page(ui, core, device, svgs, pal));
         }
@@ -94,7 +95,8 @@ pub fn show(
         if let Some(mode) = &view.mode {
             intent = listening(ui, device, mode, tone, svgs, pal);
         }
-        let go = more(ui, core, device, &view, svgs, pal);
+        let music = super::music::switch_group(ui, core, device, svgs, pal);
+        let go = more(ui, core, device, &view, svgs, pal).or(music);
         let gone = forget(ui, core, device, svgs, pal);
         if let Some(text) = &view.footnote {
             footnote_of(ui, text, pal);

@@ -96,6 +96,7 @@ pub mod home;
 pub mod input;
 pub mod kit;
 pub mod microphone;
+pub mod music;
 mod notices;
 pub mod oppo;
 mod rail;
@@ -166,6 +167,8 @@ pub enum Intent {
     SetEar(crate::prefs::EarPrefs),
     /// Mute microphone or Keep music quality of a headset: the sound system confirms.
     SetMic(DeviceId, crate::view::microphone::Control, bool),
+    /// Keep music quality, after the question that there is no other microphone.
+    ConfirmKeep,
     /// Turn sound correction on or off: this computer does it.
     SetSoundFix(DeviceId, bool),
     /// Something on the Sound presets page of a device.
