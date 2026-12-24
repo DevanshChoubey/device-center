@@ -89,7 +89,7 @@ fn a_clock_that_was_set_back_does_not_open_the_limit_or_block_for_ever() {
 
 #[test]
 fn a_model_without_known_keys_is_refused() {
-    let other = find(0x1532, 0x007D).unwrap();
+    let other = find(0x1532, 0x0043).unwrap();
     let receiver = find(0x3151, 0x5038).unwrap();
     for model in [other, receiver] {
         assert!(read(model, (model.vendor, model.product)).is_none());

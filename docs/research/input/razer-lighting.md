@@ -19,6 +19,9 @@ Nothing was sent to a device. "Real" means the source itself says it was seen on
 | SK | shreyk273/basilisk-v3-pro-ctl `8433475496d3fd418b6d4597f6ffc1c048ec2e87` | MIT | V3 Pro 35K [SK razer.py:3](https://github.com/shreyk273/basilisk-v3-pro-ctl/blob/8433475496d3fd418b6d4597f6ffc1c048ec2e87/basiliskctl/razer.py#L3) | mixed, then own tests |
 | MR | SorcRR/MacRazer `ce948dab9f777498a80e2a2e9336b85167408ee6` | GPL-2.0 | anonymous user reports only [MR README:140](https://github.com/SorcRR/MacRazer/blob/ce948dab9f777498a80e2a2e9336b85167408ee6/README.md#L140) (weak) | OR |
 
+**Since 2026-12-24** two separate sources are enough, on whatever model they saw it (`docs/input-id-audit.md`, "When something can be changed"). The verdicts below keep the
+older, stricter wording; what each model can change now is in that file.
+
 **Verdict rule.** "Two sources, one real" = two independent sources agree and one saw it on hardware of the model
 named in the row. RGB does not count as a second source beside OR where it took the layout.
 

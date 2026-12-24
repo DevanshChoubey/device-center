@@ -168,6 +168,7 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::ViperV3Pro
         | Layout::HuntsmanV2
         | Layout::BlackWidowV4Pro75
+        | Layout::Razer(_)
         | Layout::Via { .. } => None,
     }
 }

@@ -25,6 +25,9 @@ these settings. BatteryInfo covers battery only.
 **Not used as proof:** tables taken from vendor application code. RZ and UN also read vendor logs or modules;
 only their on-device results are cited here.
 
+**Since 2026-12-24** two separate sources are enough, on whatever model they saw it (`docs/input-id-audit.md`, "When something can be changed"). The verdicts below keep the
+older, stricter wording; what each model can change now is in that file.
+
 **Verdict rule.** "Two sources, one real" = two independent sources agree on class, id and layout, and one saw it
 on a **V3 Pro** `00AA`/`00AB`. Evidence from sibling models (35K, V3 wired) is listed but does not count.
 

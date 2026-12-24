@@ -55,6 +55,8 @@ pub enum Layout {
     HuntsmanV2,
     /// Razer `BlackWidow` V4 Pro 75%.
     BlackWidowV4Pro75,
+    /// Another Razer mouse or keyboard, by the first of its USB product ids in our tables.
+    Razer(u16),
     /// A `RongYuan` keyboard, by the model id it gives itself.
     Keyboard(u32),
     /// A keyboard that speaks VIA. The map of one is not written to another, nor to one with other firmware.
@@ -85,7 +87,8 @@ fn family(layout: Layout) -> Family {
         | Layout::NagaV2HyperSpeed
         | Layout::ViperV3Pro
         | Layout::HuntsmanV2
-        | Layout::BlackWidowV4Pro75 => Family::Razer,
+        | Layout::BlackWidowV4Pro75
+        | Layout::Razer(_) => Family::Razer,
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
     }
