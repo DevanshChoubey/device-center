@@ -389,11 +389,11 @@ pub fn value_label(setting: &GalaxySetting) -> String {
 }
 
 /// Where a write of a reading stands, and the value the reading shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Phase {
     Confirmed,
     Pending,
-    NotConfirmed,
+    NotConfirmed { asked: GalaxySetting },
 }
 
 fn phase_of<T: Clone>(
@@ -404,7 +404,9 @@ fn phase_of<T: Clone>(
     let phase = match w {
         WriteState::Confirmed(_) => Phase::Confirmed,
         WriteState::Pending { .. } => Phase::Pending,
-        WriteState::NotConfirmed { .. } => Phase::NotConfirmed,
+        WriteState::NotConfirmed { requested, .. } => Phase::NotConfirmed {
+            asked: make(requested.clone()),
+        },
     };
     Some((phase, make(w.shown().clone())))
 }
@@ -609,14 +611,14 @@ pub fn write_line(
                     field_name(*f)
                 ));
             }
-            Some((Phase::NotConfirmed, shown)) if not_confirmed.is_none() => {
+            Some((Phase::NotConfirmed { .. }, shown)) if not_confirmed.is_none() => {
                 not_confirmed = Some(format!(
                     "{name} did not confirm {}. Still {}.",
                     field_name(*f),
                     value_label(&shown)
                 ));
             }
-            Some((Phase::NotConfirmed | Phase::Confirmed, _)) | None => {}
+            Some((Phase::NotConfirmed { .. } | Phase::Confirmed, _)) | None => {}
         }
     }
     if let Some(text) = not_confirmed {

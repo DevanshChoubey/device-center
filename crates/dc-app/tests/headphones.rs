@@ -299,25 +299,23 @@ fn link_drop_during_pending_mode() {
     );
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
     assert!(!rig.core().write_pending(rig.device().id));
-    // Home says the link was lost, from the same snapshot.
+    // The notifications say the link was lost, from the same snapshot.
     let (at, tz) = rig.core().now();
-    let home = dc_app::view::home::home(rig.core().devices(), &dc_app::view::time::Now { at, tz });
+    let now = dc_app::view::time::Now { at, tz };
+    let alerts = dc_app::view::notices::attention(rig.core().devices(), &now).rows();
     assert!(
-        home.alerts
+        alerts
             .iter()
-            .any(|a| a.kind == dc_app::view::home::AlertKind::LinkLost),
-        "{:?}",
-        home.alerts
+            .any(|a| a.kind == dc_app::view::notices::AlertKind::LinkLost),
+        "{alerts:?}"
     );
     // G8 hides a held NotConfirmed while the link is down (it is not the current state), so the
     // alerts name the lost link and not the unconfirmed write.
     assert!(
-        !home
-            .alerts
+        !alerts
             .iter()
-            .any(|a| a.kind == dc_app::view::home::AlertKind::NotConfirmed),
-        "{:?}",
-        home.alerts
+            .any(|a| a.kind == dc_app::view::notices::AlertKind::NotConfirmed),
+        "{alerts:?}"
     );
 }
 

@@ -1,4 +1,4 @@
-//! The sidebar: the search field, Home, Batteries and the device groups, and the Add device and Settings
+//! The sidebar: the search field and the bell ([`super::notices`]), Home, Batteries and the device groups, and the Add device and Settings
 //! buttons at its foot (design/mock/index.html:76-138, :390-405). Below 900 pt its list and foot
 //! are the rail's ([`rail`]).
 
@@ -7,6 +7,7 @@ use egui::{
     UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 
+use super::notices::{Bell, bell};
 use super::rail;
 use super::shell::{float_panel, margin};
 use crate::paint::glass::GlassSpec;
@@ -15,6 +16,7 @@ use crate::route::Route;
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::{FOOT_ACTIVE_BG_PERCENT, FOOT_ACTIVE_BORDER_PERCENT};
 use crate::theme::frame::RAIL_ADD_SIZE;
+use crate::theme::notices::{BELL_GAP, BELL_SIZE};
 use crate::theme::size::{
     ADD_BTN_GAP, ADD_BTN_HEIGHT, ADD_BTN_ICON, FOOT_BTN_BORDER, FOOT_GAP, FOOT_PAD, GEAR_BTN_SIZE,
     GEAR_ICON, NAV_BADGE_HEIGHT, NAV_CHIP_GLYPH, NAV_HOME_CHIP_SIZE, NAV_HOME_MIN_HEIGHT,
@@ -26,7 +28,7 @@ use crate::theme::size::{
 use crate::theme::text::{BODY, BTN, NAV_LABEL, NAV_LABEL_COUNT, NAV_NAME, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::nav::Nav;
-use crate::widgets::badge::{NEEDS_ATTENTION, badge_named};
+use crate::widgets::badge::badge_named;
 use crate::widgets::nav_item::{nav_item, paint_background};
 use crate::widgets::{baseline, focus, galley, paint_icon, radius, square};
 
@@ -37,16 +39,17 @@ const ADD_TEXT: &str = "Add device";
 /// The Settings button's name (design/mock/index.html:398, `aria-label`).
 const SETTINGS_NAME: &str = "Settings";
 
-/// Draws the sidebar and returns the page a click on it asks for.
+/// Draws the sidebar and returns the page a click on it asks for, and the bell. `notices` is how many there
+/// are, and whether their popover is open.
 pub(super) fn sidebar(
     ui: &mut Ui,
     rect: Rect,
-    nav: &Nav,
+    (nav, notices): (&Nav, (usize, bool)),
     route: Route,
     svgs: &mut Svgs,
     pal: &Palette,
     rail: bool,
-) -> Option<Route> {
+) -> (Option<Route>, Bell) {
     float_panel(
         ui,
         rect,
@@ -64,9 +67,7 @@ pub(super) fn sidebar(
     panel.spacing_mut().item_spacing = vec2(0.0, 0.0);
     panel.set_clip_rect(inner.intersect(ui.clip_rect()));
     titlebar(&mut panel);
-    if !rail {
-        search(&mut panel, svgs, pal);
-    }
+    let bell = search_row(&mut panel, notices, rail, svgs, pal);
     let foot_height = if rail {
         rail::FOOT_HEIGHT
     } else {
@@ -87,7 +88,7 @@ pub(super) fn sidebar(
     } else {
         footer(&mut panel, route, svgs, pal)
     };
-    went.or(settings)
+    (went.or(settings), bell)
 }
 
 /// The titlebar's room: the window's buttons are drawn over it (`chrome::window_buttons`) and
@@ -96,12 +97,30 @@ fn titlebar(ui: &mut Ui) {
     ui.allocate_space(vec2(ui.available_width(), TITLEBAR_HEIGHT));
 }
 
-/// The search field, drawn and inactive (design/mock/index.html:394; gap G12).
-fn search(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
+/// `.search-row`: the search field and the bell at its right; in the rail the bell alone, centred.
+fn search_row(
+    ui: &mut Ui,
+    notices: (usize, bool),
+    rail: bool,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Bell {
     ui.add_space(SEARCH_MARGIN_TOP);
     let (outer, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), SEARCH_HEIGHT), Sense::hover());
-    let rect = outer.shrink2(vec2(SEARCH_MARGIN_X, 0.0));
+    ui.add_space(SEARCH_MARGIN_BOTTOM);
+    if rail {
+        let at = Rect::from_center_size(outer.center(), square(BELL_SIZE));
+        return bell(ui, at, notices, svgs, pal);
+    }
+    let row = outer.shrink2(vec2(SEARCH_MARGIN_X, 0.0));
+    let at = Rect::from_min_max(pos2(row.right() - BELL_SIZE, row.top()), row.max);
+    search(ui, row.with_max_x(at.left() - BELL_GAP), svgs, pal);
+    bell(ui, at, notices, svgs, pal)
+}
+
+/// The search field, drawn and inactive (design/mock/index.html:394; gap G12).
+fn search(ui: &mut Ui, rect: Rect, svgs: &mut Svgs, pal: &Palette) {
     let response = ui.interact(rect, ui.id().with("dc-search"), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, false, SEARCH_TEXT));
     ui.painter()
@@ -120,7 +139,6 @@ fn search(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
         rect.center().y - label.size().y / 2.0,
     );
     ui.painter().galley(at, label, pal.text_2a);
-    ui.add_space(SEARCH_MARGIN_BOTTOM);
 }
 
 /// `.nav`: Home and Batteries, then the two groups of devices, scrolling (design/mock/index.html:96, :796-798).
@@ -238,8 +256,8 @@ pub(super) struct PageRow {
     pub(super) icon: Icon,
     /// Its name; in the rail, its tooltip.
     pub(super) name: &'static str,
-    /// The badge's count and what it counts, for assistive tools.
-    pub(super) badge: (usize, &'static str),
+    /// The badge's count and what it counts, for assistive tools; `None` for a page without one.
+    pub(super) badge: Option<(usize, &'static str)>,
 }
 
 /// The two pages over the devices (design/mock/index.html:795; design/mock/batteries.js `nav`).
@@ -249,13 +267,13 @@ pub(super) fn page_rows(nav: &Nav) -> [PageRow; 2] {
             route: Route::Home,
             icon: Icon::Home,
             name: "Home",
-            badge: (nav.badge, NEEDS_ATTENTION),
+            badge: None,
         },
         PageRow {
             route: Route::Batteries,
             icon: Icon::Battery,
             name: "Batteries",
-            badge: (nav.low, "Low"),
+            badge: Some((nav.low, "Low")),
         },
     ]
 }
@@ -288,6 +306,15 @@ fn page_row(ui: &mut Ui, row: PageRow, active: bool, svgs: &mut Svgs, pal: &Pale
         rect.center().y - name.size().y / 2.0,
     );
     ui.painter().galley(text_at, name, pal.text);
+    if let Some(badge) = row.badge {
+        page_badge(ui, rect, badge, pal);
+    }
+    focus::register(&response, NAV_ITEM_BORDER_RADIUS);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// The badge at the right of a page's row.
+fn page_badge(ui: &mut Ui, rect: Rect, (count, what): (usize, &str), pal: &Palette) {
     let slot = Rect::from_min_max(
         pos2(rect.left(), rect.center().y - NAV_BADGE_HEIGHT / 2.0),
         pos2(
@@ -302,10 +329,7 @@ fn page_row(ui: &mut Ui, row: PageRow, active: bool, svgs: &mut Svgs, pal: &Pale
             .max_rect(slot)
             .layout(Layout::right_to_left(Align::Center)),
     );
-    let (count, what) = row.badge;
     badge_named(&mut badge_ui, count, what, pal);
-    focus::register(&response, NAV_ITEM_BORDER_RADIUS);
-    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Whether the gear is lit: Settings, and the check opened there.

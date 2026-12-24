@@ -426,7 +426,7 @@ const INP = (() => {
       "in-depth-several-reset": ["Put every original back", sc(KB, {}, { ...dp, dialog: "in-depth-several" })] },
     "Mice and keyboards: where they are": {
       "in-other": ["Cannot be controlled yet", sc("inother")], "in-other-battery": ["Cannot be controlled yet, battery read", sc("inotherbatt")], "in-home": ["Home", sc(null, {}, { view: "home" })],
-      "in-home-attention": ["Home: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home" })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],
+      "in-home-attention": ["Notifications: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home", notices: true })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],
       "in-batteries": ["Batteries", sc(null, {}, { view: "batteries" })], "in-batteries-asleep": ["Batteries: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "batteries" })] }
   };
   return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };

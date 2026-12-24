@@ -71,6 +71,7 @@ fn assert_whole(rig: &mut Rig, theme: ThemeMode, label: &str, scale: f32) {
     }
 }
 
+/// The selected rows in a window of `width` x `height` points, at every scale.
 fn check(width: f32, height: f32) {
     for (id, theme) in [
         ("home.light", ThemeMode::Light),
@@ -81,6 +82,9 @@ fn check(width: f32, height: f32) {
         let device_row = "Studio Cans, 72% · Noise Cancelling";
         for scale in SCALES {
             rig.resize(width * scale, height * scale, scale);
+            // 10 of margin, 1 of border and 10 of padding under the gear: the window has its size.
+            let foot = rig.rect_of("Settings").bottom();
+            assert!((foot - (height - 21.0)).abs() < 1.0, "{foot} at {scale}");
             for (route, label) in [
                 (Route::Home, "Home"),
                 (Route::Batteries, "Batteries"),

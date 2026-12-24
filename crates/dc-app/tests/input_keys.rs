@@ -378,8 +378,9 @@ fn a_change_that_reached_another_key_says_which() {
                 Left Ctrl. Nothing more was sent, and no more keys are changed here.";
     shows("keys", &rig, &[text]);
     hides("again", &rig, &["Try again"]);
-    let rig = home(&Fake::with(vec![told(fun60(), change)]), ThemeMode::Dark);
-    shows("home", &rig, &["A change reached another key"]);
+    let mut rig = home(&Fake::with(vec![told(fun60(), change)]), ThemeMode::Dark);
+    rig.open_notices();
+    shows("notices", &rig, &["A change reached another key"]);
 }
 
 #[test]
@@ -684,8 +685,9 @@ fn a_depth_that_was_not_confirmed_says_what_it_still_is() {
     shows("failed", &rig, &[text]);
     rig.click("Try again");
     assert_eq!(fake.key_sets(), [requested]);
-    let rig = home(&Fake::with(vec![failed]), ThemeMode::Dark);
-    shows("home", &rig, &["W: still 0.4 mm"]);
+    let mut rig = home(&Fake::with(vec![failed]), ThemeMode::Dark);
+    rig.open_notices();
+    shows("notices", &rig, &["W: still 0.4 mm"]);
 }
 
 #[test]
@@ -831,7 +833,8 @@ fn a_key_that_was_not_confirmed_needs_attention() {
     };
     let fake = Fake::with(vec![told(mouse_with_keys(), change)]);
     let mut rig = home(&fake, ThemeMode::Dark);
-    shows("home", &rig, &["Wheel tilt left: still Volume down"]);
+    rig.open_notices();
+    shows("notices", &rig, &["Wheel tilt left: still Volume down"]);
     rig.click("Razer Basilisk V3 Pro did not confirm a change");
     let id = mouse().peripheral.id;
     assert_eq!(rig.route(), Route::Input(id, InputSub::Keys));

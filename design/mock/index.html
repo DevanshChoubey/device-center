@@ -127,11 +127,31 @@ body[data-chrome="right"] .winctl.right { display: flex; right: 14px; top: 10px;
 body[data-chrome="right"] .content { padding-top: 54px; }
 body[data-chrome="right"] .main-bar:not(:empty) + .content { padding-top: 64px; }
 body[data-chrome="right"] .main-bar { right: 170px; }
+.search-row { display: flex; align-items: center; gap: 8px; margin: 2px 12px 8px; }
 .search {
-  margin: 2px 12px 8px; height: 32px; border-radius: 999px; background: var(--fill); display: flex;
+  flex: 1; min-width: 0; height: 32px; border-radius: 999px; background: var(--fill); display: flex;
   align-items: center; gap: 7px; padding: 0 12px; color: var(--text-2a);
 }
 .search svg { width: 14px; height: 14px; }
+/* Notifications button: what needs attention, on every page. NOTES.md, "Notifications button". */
+.bell-btn { position: relative; width: 32px; height: 32px; flex-shrink: 0; padding: 0; border: 0; border-radius: 50%; background: var(--fill); color: var(--text-2a); display: grid; place-items: center; cursor: pointer; }
+.bell-btn:hover { background: var(--fill-2); }
+.bell-btn.has { color: var(--text); }
+.bell-btn.active { background: color-mix(in srgb, var(--accent) 25%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); }
+.bell-btn svg { width: 16px; height: 16px; }
+.bell-badge { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--orange); color: var(--on-orange); font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
+.notices-sheet { position: absolute; inset: 0; z-index: 30; }
+.notices { position: absolute; z-index: 31; width: 360px; padding: 8px; background: var(--window); border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--float); overflow-y: auto; backdrop-filter: blur(50px) saturate(1.8); -webkit-backdrop-filter: blur(50px) saturate(1.8); }
+.notices-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; }
+.notices-head h2 { margin: 0; font-family: var(--display); font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.notices-head button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; padding: 0; }
+.notices-empty { padding: 18px 0; text-align: center; font-size: 13.5px; font-weight: 500; color: var(--text-2a); }
+.notice { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 16px; }
+.notice.link { cursor: pointer; }
+.notice.link:hover { background: var(--surface-2); }
+.notice-x { width: 24px; height: 24px; flex-shrink: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-2a); display: grid; place-items: center; cursor: pointer; }
+.notice-x:hover { background: var(--fill-2); color: var(--text); }
+.notice-x svg { width: 12px; height: 12px; }
 .nav { overflow-y: auto; padding: 0 8px 12px; flex: 1; }
 .nav-label { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-2a); padding: 18px 10px 6px; }
 .nav-label small { font-weight: 500; color: var(--text-2a); font-size: 11.5px; }
@@ -544,6 +564,7 @@ body[data-win="3440"] .window { width: 3440px; height: 1440px; }
 /* Below 900 pt the sidebar collapses to a 72 pt rail: Home, one battery ring per device (name and status in the
    tooltip and the accessible name), a thin rule between Connected and Not connected, Add (+) and Settings. */
 body[data-rail] .window { grid-template-columns: 82px 1fr; }
+body[data-rail] .search-row { justify-content: center; }
 body[data-rail] .search, body[data-rail] .nav-text, body[data-rail] .nav-label small, body[data-rail] .nav-label.g1, body[data-rail] .nav-empty, body[data-rail] .add-btn .lbl { display: none; }
 body[data-rail] .nav { padding: 0 8px 12px; }
 body[data-rail] .nav-item { justify-content: center; padding: 6px 0; position: relative; }
@@ -657,7 +678,7 @@ body[data-motion="reduced"].has-sk { animation: none; }
 .f-menu div.dis { color: var(--text-2a); }
 .f-menu div.on::before { content: "✓"; position: absolute; left: 9px; }
 .f-menu hr { border: 0; border-top: 1px solid var(--sep); margin: 5px 4px; }
-body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter: none; }
+body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter: none; }
 </style>
 </head>
 <body data-theme="dark" data-blur="on">
@@ -666,7 +687,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <div class="window" id="window">
   <aside class="sidebar">
     <div class="titlebar"></div>
-    <div class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search</div>
+    <div class="search-row"><div class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search</div><span id="bell"></span></div>
     <nav class="nav" id="nav"></nav>
     <div class="sidebar-foot">
       <button class="add-btn" data-go="add" id="addBtn"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4.5v11M4.5 10h11"/></svg><span class="lbl">Add device</span></button>
@@ -677,6 +698,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
     <div class="main-bar" id="mainbar"></div>
     <div class="content" id="content"><div class="content-inner" id="page"></div></div>
   </section>
+  <div id="notices"></div>
   <div id="dialog"></div>
   <!-- Window buttons: last in the DOM, so last in the tab order (P0-4). Linux and Windows draw them on the right, macOS keeps traffic lights on the left (P0-1). -->
   <div class="winctl right" role="group" aria-label="Window controls">
@@ -1021,19 +1043,9 @@ function pageHome() {
       <p>Device Center shows battery and changes settings on supported models. No account, no cloud.</p>
       <button class="btn primary" data-go="add">Add device</button>
       <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
-  const xm = view("xm4");
-  const alerts = [];
-  if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
-  if (xm.link === "silent") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans stopped responding at 14:29", sub: "Not responding. Waiting for the device.", link: true, go: "dev:xm4" }));
-  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? FX() ? "Values are from before then." : "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
-  if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
-  galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
-  dongleAlerts().forEach(a => alerts.push(row({ ...a, color: "var(--red)", link: true })));
-  alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
     ${updHome()}
-    <div class="group-title">Needs attention</div><div class="group">${alerts.join("")}</div>
     ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
     ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
 }
@@ -1278,20 +1290,54 @@ function navHtml() {
       <span class="nav-text"><span class="nav-name">${d.name}</span><span class="nav-sub ${lost ? "warn" : ""}">${sub}</span></span></button>`;
   };
   const { up: on, down: off } = groups();
-  const attention = homeAlertCount();
-  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home${attention ? ", " + attention + " need attention" : ""}"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>${BATT.on() ? BATT.nav() : ""}
+  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span></button>${BATT.on() ? BATT.nav() : ""}
     ${!on.length && !off.length ? '<p class="nav-empty">No devices yet</p>' : ""}
     ${on.length ? `<div class="nav-label g1">Connected<small>${on.length}</small></div>${on.map(item).join("")}` : ""}
     ${off.length ? `<div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}` : ""}`;
 }
-function homeAlertCount() {
-  if (!order().length) return 0;
+/* What needs attention, behind the bell. Clearing one hides its row and nothing else; it comes back when it ended and began again. */
+function noticeList() {
+  if (!order().length) return [];
   const xm = view("xm4");
-  let n = 1 + galaxyAlerts().length + dongleAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
-  if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
-  if (xm.link === "stale" || xm.link === "reconnecting" || xm.link === "silent") n++;
-  if (S.pending && S.pending.state === "failed") n++;
-  return n;
+  const alerts = [];
+  if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" });
+  if (xm.link === "silent") alerts.push({ icon: I.link, color: "var(--orange)", title: "Studio Cans stopped responding at 14:29", sub: "Not responding. Waiting for the device.", link: true, go: "dev:xm4" });
+  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? FX() ? "Values are from before then." : "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" });
+  if (S.pending && S.pending.state === "failed") alerts.push({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev });
+  galaxyAlerts().forEach(a => alerts.push({ ...a, link: true, go: "dev:gbp" }));
+  dongleAlerts().forEach(a => alerts.push({ ...a, color: "var(--red)", link: true }));
+  alerts.push({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false });
+  return alerts;
+}
+function homeAlertCount() { return shownNotices().length; }
+function shownNotices() {
+  const all = noticeList();
+  S.cleared = (S.cleared || []).filter(t => all.some(a => a.title === t));
+  return all.filter(a => !S.cleared.includes(a.title));
+}
+function bellHtml() {
+  const n = homeAlertCount();
+  return `<button class="bell-btn ${n ? "has" : ""} ${S.notices ? "active" : ""}" data-bell="toggle" title="Notifications" aria-expanded="${!!S.notices}" aria-label="Notifications${n ? `: ${n} need${n === 1 ? "s" : ""} attention` : ""}">${I.bell}${n ? `<span class="bell-badge">${n}</span>` : ""}</button>`;
+}
+function noticesHtml() {
+  if (!S.notices) return "";
+  const list = shownNotices(), item = a => `<div class="notice ${a.link ? "link" : ""}" ${a.link ? `role="button" tabindex="0" data-go="${a.go}"` : ""}><span class="row-icon" style="--c:${a.color}">${a.icon}</span>
+    <span class="row-main"><span class="row-title">${a.title}</span><span class="row-sub">${a.sub}</span></span><button class="notice-x" data-bell="clear" data-title="${a.title}" aria-label="Clear: ${a.title}">${I2.cross}</button></div>`;
+  return `<div class="notices-sheet" data-bell="toggle"></div><div class="notices" role="dialog" aria-label="Notifications">${list.length ? `<div class="notices-head"><h2>Needs attention</h2><button data-bell="all">Clear all</button></div>${list.map(item).join("")}`
+    : `<div class="notices-empty">Nothing needs attention</div>`}</div>`;
+}
+/* Under the bell, 8 px from it, and at least 12 px from the window's edges. */
+function placeNotices() {
+  const box = document.querySelector(".notices"); if (!box) return;
+  const w = document.getElementById("window").getBoundingClientRect(), b = document.querySelector(".bell-btn").getBoundingClientRect();
+  box.style.left = Math.max(12, Math.min(b.left - w.left, w.width - 12 - 360)) + "px"; box.style.top = b.bottom - w.top + 8 + "px";
+  box.style.maxHeight = w.bottom - b.bottom - 20 + "px";
+}
+function bellAct(t) {
+  if (t.dataset.bell === "toggle") S.notices = !S.notices;
+  else if (t.dataset.bell === "clear") S.cleared.push(t.dataset.title);
+  else S.cleared = noticeList().map(a => a.title);
+  render(); if (!S.notices) document.querySelector(".bell-btn").focus();
 }
 function trayHtml() {
   const g = groups(), up = g.up.filter(d => !d.input), down = g.down.filter(d => !d.input);
@@ -1344,6 +1390,7 @@ function renderInner() {
   if (+S.mock.win < 900) document.body.dataset.rail = "1"; else delete document.body.dataset.rail;
   if (INP.on()) document.body.dataset.inputs = "1"; else delete document.body.dataset.inputs;
   document.getElementById("nav").innerHTML = navHtml();
+  document.getElementById("bell").innerHTML = bellHtml(); document.getElementById("notices").innerHTML = noticesHtml(); placeNotices();
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
   document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
   document.getElementById("page").style.removeProperty("--tone");
@@ -2763,7 +2810,7 @@ INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
-  Object.assign(S, { view: o.view, dev: o.dev || null, sub: o.sub || null, f: { ...(o.f || {}) }, scrolled: false });
+  Object.assign(S, { view: o.view, dev: o.dev || null, sub: o.sub || null, f: { ...(o.f || {}) }, scrolled: false, notices: !!o.notices, cleared: [] });
   Object.assign(S.mock, { feat: "on", scene: id, link: "live", glink: "live" }, o.mock);
   for (const k of ["feat", "scene", "link", "glink"]) document.getElementById("m-" + k).value = S.mock[k];
 }
@@ -2781,8 +2828,10 @@ function write(dev, field, value) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-bt],[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear],[data-fx]");
+  const t = e.target.closest("[data-bell],[data-bt],[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear],[data-fx]");
   if (!t) return;
+  if (t.dataset.bell) return bellAct(t);
+  S.notices = false;
   if (t.dataset.fx) { if (t.dataset.close) S.dialog = null; return fxRun(t.dataset.fx); }
   if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);
@@ -2828,6 +2877,8 @@ document.addEventListener("click", e => {
 /* Keyboard: Enter and Space activate the rows and cards that are not native buttons. */
 document.addEventListener("keydown", e => {
   const t = e.target;
+  if (e.key === "Escape" && S.notices) { S.notices = false; render(); document.querySelector(".bell-btn").focus(); return; }
+  if (t.dataset && t.dataset.bell) return;
   if ((e.key === "Enter" || e.key === " ") && t.matches && t.matches('[role="button"]:not(button)')) { e.preventDefault(); t.click(); }
 });
 document.addEventListener("change", e => {
@@ -2860,6 +2911,7 @@ for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   else if (k === "dialog") S.dialog = { kind: v, dev: S.dev };
   else if (k === "panel" && v === "min") document.getElementById("mockpanel").classList.add("min");
   else if (k === "h") document.getElementById("window").style.height = v + "px";
+  else if (k === "notices") { S.notices = true; if (v === "cleared") S.cleared = noticeList().map(a => a.title); }   // the open popover; #notices=cleared: with nothing in it
   else if (k === "shot") document.body.dataset.shot = "1";
   else if (k === "skt") { document.body.dataset.skt = v; document.body.style.setProperty("--sk-t", v); } // review aid: freeze the sweep at v (0 to 1)
   else if (k === "focus") focusAid = v;   // review aid: #focus=<css selector> puts keyboard focus on that element after the first draw

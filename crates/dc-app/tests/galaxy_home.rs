@@ -40,8 +40,9 @@ fn home_card_says_the_galaxy_mode() {
 // of the code under test.
 
 use dc_api::GalaxyEq;
-use dc_app::view::home::{Alert, AlertKind, AlertSub, HomeView, home};
+use dc_app::view::home::{HomeView, home};
 use dc_app::view::nav::{Nav, nav};
+use dc_app::view::notices::{Alert, AlertKind, AlertSub, attention};
 use dc_app::view::time::Now;
 use dc_core::{Reading, WriteState};
 
@@ -57,6 +58,14 @@ fn home_of(id: &str) -> (HomeView, Nav, Rig) {
     let now = now_of(&rig);
     let devices = rig.core().devices();
     (home(devices, &now), nav(devices, &now), rig)
+}
+
+/// The rows of the notifications popover for the state `id`; the bell's badge counts them.
+fn alerts_of(id: &str) -> Vec<Alert> {
+    let rig = Rig::state(id);
+    let alerts = attention(rig.core().devices(), &now_of(&rig)).rows();
+    assert_eq!(rig.core().notices(), alerts, "{id}: nothing is cleared yet");
+    alerts
 }
 
 fn texts(alerts: &[Alert]) -> Vec<(String, Option<String>)> {
@@ -87,18 +96,18 @@ fn nav_text(id: &str) -> String {
 // mock :863 (homeAlertCount) and :993 (the low-bud row)
 #[test]
 fn low_bud_alert_at_12() {
-    let (base, base_nav, _) = home_of("galaxy-home.dark");
-    assert!(base.alerts.is_empty(), "{:?}", texts(&base.alerts));
-    let (h, n, _) = home_of("galaxy-home.dark.low-bud");
+    let base = alerts_of("galaxy-home.dark");
+    assert!(base.is_empty(), "{:?}", texts(&base));
+    let alerts = alerts_of("galaxy-home.dark.low-bud");
     assert_eq!(
-        texts(&h.alerts),
+        texts(&alerts),
         vec![(
             "Galaxy Buds Pro left earbud battery is low (12%)".to_owned(),
             Some("Reported by the earbuds".to_owned())
         )]
     );
-    assert_eq!(h.alerts[0].kind, AlertKind::BatteryLow);
-    assert_eq!(n.badge, base_nav.badge + 1);
+    assert_eq!(alerts[0].kind, AlertKind::BatteryLow);
+    assert_eq!(alerts.len(), base.len() + 1);
 }
 
 // spec §3: a case that does not report is never an alert (mock :996 is the Sony example only)
@@ -111,39 +120,40 @@ fn case_not_reported_is_no_alert() {
     );
     rig.at("14:32:00");
     let now = now_of(&rig);
-    let h = home(rig.core().devices(), &now);
-    assert!(h.alerts.is_empty(), "{:?}", texts(&h.alerts));
-    assert_eq!(nav(rig.core().devices(), &now).badge, 0);
+    let alerts = attention(rig.core().devices(), &now).rows();
+    assert!(alerts.is_empty(), "{:?}", texts(&alerts));
+    assert_eq!(rig.bell_name(), "Notifications", "no count");
 }
 
 // mock :981 and :990
 #[test]
 fn busy_alert_and_nav_note() {
-    let (h, n, _) = home_of("galaxy-home.dark.busy");
+    let (_, n, rig) = home_of("galaxy-home.dark.busy");
+    let alerts = alerts_of("galaxy-home.dark.busy");
     assert_eq!(
-        texts(&h.alerts),
+        texts(&alerts),
         vec![(
             "Galaxy Buds Pro is in use by another app".to_owned(),
             Some("Device Center keeps trying".to_owned())
         )]
     );
-    assert_eq!(n.badge, 1);
+    assert_eq!(rig.bell_name(), "Notifications: 1 needs attention");
     assert_eq!(
         n.connected[0].sub.text(),
         "\u{2014} \u{b7} Control channel in use"
     );
     // mock :990 draws it with `I.warn` in `var(--red)`, not the lost link's orange `I.link`
     // (Task 14 mismatch 9).
-    assert_eq!(h.alerts[0].kind, AlertKind::ChannelBusy);
+    assert_eq!(alerts[0].kind, AlertKind::ChannelBusy);
 }
 
 // mock :991, :1247 (`FX()`, New features, approved 2026-12-05): the stale row and the
 // reconnecting row
 #[test]
 fn stale_and_reconnecting_alerts() {
-    let (h, _, _) = home_of("galaxy-home.dark.stale");
+    let alerts = alerts_of("galaxy-home.dark.stale");
     assert_eq!(
-        texts(&h.alerts),
+        texts(&alerts),
         vec![(
             "Galaxy Buds Pro lost connection at 14:29".to_owned(),
             Some("Values are from before then.".to_owned())
@@ -168,16 +178,16 @@ fn failed_row_reads_setting_still_value() {
         requested: GalaxyEq::BassBoost,
         last_confirmed: GalaxyEq::Dynamic,
     };
-    let h = home(std::slice::from_ref(&device), &now);
+    let alerts = attention(std::slice::from_ref(&device), &now).rows();
     assert_eq!(
-        texts(&h.alerts),
+        texts(&alerts),
         vec![(
             "Galaxy Buds Pro did not confirm a change".to_owned(),
             Some("equalizer: still Dynamic".to_owned())
         )]
     );
-    assert_eq!(h.alerts[0].kind, AlertKind::NotConfirmed);
-    assert!(matches!(h.alerts[0].sub, AlertSub::Text(_)));
+    assert_eq!(alerts[0].kind, AlertKind::NotConfirmed);
+    assert!(matches!(alerts[0].sub, AlertSub::Text(_)));
 }
 
 // mock :974
@@ -206,16 +216,16 @@ fn noreply2_nav_note() {
 fn xm4_alerts_unchanged() {
     let rig = Rig::state("home.dark.batt-low");
     let now = now_of(&rig);
-    let h = home(rig.core().devices(), &now);
-    assert_eq!(h.alerts[0].title, "Studio Cans battery is low (12%)");
+    let alerts = attention(rig.core().devices(), &now).rows();
+    assert_eq!(alerts[0].title, "Studio Cans battery is low (12%)");
     // mock :593: "Reported live at <time>"; the time is the fixture's, not asserted here.
     assert!(
-        h.alerts[0]
+        alerts[0]
             .sub
             .text()
             .is_some_and(|t| t.starts_with("Reported live at "))
     );
-    assert_eq!(h.alerts.len(), 1);
+    assert_eq!(alerts.len(), 1);
 }
 
 // mock :656 and :846 (the card and the sidebar say the same), :974-983

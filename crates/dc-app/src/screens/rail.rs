@@ -1,6 +1,6 @@
 //! The rail: the sidebar below 900 pt (design/mock/index.html:450-460, `body[data-rail]`).
 //!
-//! Home with its Needs attention badge, Batteries with its Low badge, one battery ring with the device's drawing per device
+//! The bell where the wide sidebar has its search field, Home, Batteries with its Low badge, one battery ring with the device's drawing per device
 //! (name and status in the hover text and the accessible name, which are the wide row's), a thin
 //! rule between Connected and Not connected, and Add (+) and Settings at the bottom. It draws the
 //! same [`Nav`] as the sidebar, so a device is in the same place in both.
@@ -119,8 +119,8 @@ fn page_row(ui: &mut Ui, row: PageRow, active: bool, svgs: &mut Svgs, pal: &Pale
         pal.text,
         Rect::from_center_size(rect.center(), square(NAV_CHIP_GLYPH)),
     );
-    if row.badge.0 > 0 {
-        rail_badge(ui, rect, row.badge, pal);
+    if let Some(badge) = row.badge.filter(|(count, _)| *count > 0) {
+        rail_badge(ui, rect, badge, pal);
     }
     focus::register(&response, crate::theme::size::NAV_ITEM_BORDER_RADIUS);
     response

@@ -705,14 +705,25 @@ fn a_low_headset_and_a_failed_change_need_attention() {
     let not = format!("{nova} did not confirm a change");
     let entry = |title: &str, sub: &str| vec![title.to_owned(), sub.to_owned()];
     let rows = |s: HeadsetSnapshot| -> Vec<String> {
-        let shown = painted(&listed(vec![s]));
+        let mut rig = listed(vec![s]);
+        assert!(
+            !painted(&rig).iter().any(|t| t == "Needs attention"),
+            "not on Home"
+        );
+        let name = rig.bell_name();
+        rig.open_notices();
+        let shown = painted(&rig);
         let Some(from) = shown.iter().position(|t| t == "Needs attention") else {
             assert!(!shown.iter().any(|t| t.contains("is low")));
+            assert_eq!(name, "Notifications");
             return Vec::new();
         };
-        // The badge beside Home counts the same rows.
-        assert_eq!(shown[2], "1", "{shown:?}");
-        shown[from + 1..].iter().take(2).cloned().collect()
+        // The bell counts the same rows, in its name and on its badge.
+        assert_eq!(name, "Notifications: 1 needs attention");
+        assert!(shown[..from].iter().any(|t| t == "1"), "{shown:?}");
+        // "Clear all" is painted beside the title.
+        let rows = shown[from + 1..].iter().filter(|t| *t != "Clear all");
+        rows.take(2).cloned().collect()
     };
     let read = "Read at 14:32";
     assert_eq!(
@@ -747,7 +758,8 @@ fn a_low_headset_and_a_failed_change_need_attention() {
     }
     let mut rig = listed(vec![scene("headset-logitech-low")]);
     let id = the_id(&rig);
-    rig.click_containing("Logitech G733 battery is low");
+    rig.open_notices();
+    rig.click("Logitech G733 battery is low");
     assert_eq!(rig.route(), Route::Device(id));
 }
 

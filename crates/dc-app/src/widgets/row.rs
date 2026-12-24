@@ -250,7 +250,13 @@ fn loading_block(ui: &Ui, row: egui::Id, block: Rect, r: f32, pal: &Palette) {
 }
 
 /// The row's round icon: its colour at 20% behind the glyph, the chip's left edge at `left_middle`.
-fn icon_chip(ui: &mut Ui, svgs: &mut Svgs, icon: Icon, color: Color32, left_middle: egui::Pos2) {
+pub(crate) fn icon_chip(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    icon: Icon,
+    color: Color32,
+    left_middle: egui::Pos2,
+) {
     let center = pos2(left_middle.x + ROW_ICON_SIZE / 2.0, left_middle.y);
     ui.painter().circle_filled(
         center,

@@ -30,15 +30,19 @@ use dc_api::input_devices::{InputSetting, InputSettings, InputSnapshot, InputSta
 use dc_api::peripherals::{Charge as Level, Kind, Peripheral, PeripheralBattery, Source};
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{
-    DeviceId, Freshness, LinkState, PartReading, ReadError, Reading, Timestamp, WriteState,
+    DeviceId, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
 };
 use egui::Color32;
 
 use super::device::{BatteryView, FreshKind, FreshLine, Level as Tone, level, read_error_note};
 use super::headset::Banner;
-use super::home::{Alert, AlertKind, AlertSub, Card, Standing, Via, tone};
+use super::home::{Card, Standing, Via, tone};
 use super::kit::sentence;
 use super::nav::{NavItem, NavSub, ring};
+use super::notices::{
+    About, Alert, AlertKind, AlertSub, Attention, Event, Key, Notice, Stand, is_well, severity,
+    stand,
+};
 use super::time::{Now, at_phrase, day_time};
 use crate::paint::svg::Art;
 use crate::route::{InputSub, Route};
@@ -481,54 +485,85 @@ pub(super) fn nav_item(s: &Shown, read: ReadEnd<'_>, position: usize, now: &Now)
     }
 }
 
-/// Its rows in Home's "Needs attention": a low battery that is current, and each change it did not
-/// confirm while it is on. One that is asleep or unplugged has none.
-pub(super) fn alerts(s: &InputSnapshot, now: &Now) -> Vec<Alert> {
-    let name = name(s);
-    let row = |kind, title: String, sub: String| Alert {
+/// What needs attention on it: a low battery that is current, and each change it did not confirm while
+/// it is on. One that is asleep or unplugged has none.
+pub(super) fn attention(s: &InputSnapshot, now: &Now) -> Attention {
+    let (name, device) = (name(s), s.peripheral.id);
+    let row = |kind, title: String, sub: String, about, event| Alert {
         kind,
         title,
         sub: AlertSub::Text(sub),
-        target: Some(Route::Device(s.peripheral.id)),
+        target: Some(Route::Device(device)),
+        notice: Notice::new(device, about, event),
     };
-    let not_confirmed = format!("{name} did not confirm a change");
-    let mut rows = Vec::new();
-    if let Some(view) = battery_view(s).filter(|v| v.level == Tone::Low)
-        && let Some(at) = s.battery().and_then(time_of)
+    let mut out = Attention::default();
+    let about = About::Battery(Part::Single);
+    let view = battery_view(s);
+    if let Some(view) = view.as_ref().filter(|v| v.level == Tone::Low)
+        && let Some(reading @ Reading::Value { value, .. }) = s.battery()
+        && let Some(at) = time_of(reading)
     {
         let low = match (view.percent, view.word) {
             (Some(percent), _) => format!("low ({percent}%)"),
             (None, word) => word.unwrap_or("low").to_lowercase(),
         };
-        rows.push(row(
+        out.alerts.push(row(
             AlertKind::BatteryLow,
             format!("{name} battery is {low}"),
             format!("Read {}", at_phrase(at, now)),
+            about,
+            Event::Low(severity(value.charge)),
         ));
+    } else if view.as_ref().is_some_and(is_well) {
+        out.over.push(Key { device, about });
     }
     if s.state != InputState::On {
-        return rows;
+        return out;
     }
-    let values = s.settings.iter().flat_map(|s| s.values.values());
-    rows.extend(values.filter_map(|reading| {
-        let Some(WriteState::NotConfirmed { last_confirmed, .. }) = reading.value() else {
-            return None;
-        };
-        Some(row(
-            AlertKind::NotConfirmed,
-            not_confirmed.clone(),
-            format!(
-                "{}: still {}",
-                rows::title(last_confirmed.field()),
-                rows::words(last_confirmed)
-            ),
-        ))
-    }));
-    rows.extend(keys::failed(s).map(|sub| Alert {
-        target: Some(Route::Input(s.peripheral.id, InputSub::Keys)),
-        ..row(AlertKind::NotConfirmed, not_confirmed, sub)
-    }));
-    rows
+    let not_confirmed = format!("{name} did not confirm a change");
+    for (field, reading) in s.settings.iter().flat_map(|s| &s.values) {
+        let about = About::Change(format!("{field:?}"));
+        match (reading.value(), stand(reading)) {
+            (
+                Some(WriteState::NotConfirmed {
+                    requested,
+                    last_confirmed,
+                }),
+                _,
+            ) => {
+                out.alerts.push(row(
+                    AlertKind::NotConfirmed,
+                    not_confirmed.clone(),
+                    format!(
+                        "{}: still {}",
+                        rows::title(last_confirmed.field()),
+                        rows::words(last_confirmed)
+                    ),
+                    about,
+                    Event::Asked(format!("{requested:?}")),
+                ));
+            }
+            (_, Stand::Settled) => out.over.push(Key { device, about }),
+            (_, Stand::Failed(_) | Stand::Unknown) => {}
+        }
+    }
+    let about = About::Change("Keys".to_owned());
+    match (keys::failed(s), keys::asked(s)) {
+        (Some(sub), Some(asked)) => out.alerts.push(Alert {
+            target: Some(Route::Input(device, InputSub::Keys)),
+            ..row(
+                AlertKind::NotConfirmed,
+                not_confirmed,
+                sub,
+                about,
+                Event::Asked(format!("{asked:?}")),
+            )
+        }),
+        // The keys were read, and no change of them is open, or a new one is on its way.
+        _ if s.keys.is_some() => out.over.push(Key { device, about }),
+        _ => {}
+    }
+    out
 }
 
 /// Its card on Home. There is nothing to connect, so it has no button.

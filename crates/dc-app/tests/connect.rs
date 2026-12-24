@@ -209,7 +209,8 @@ fn connect_home_wait_hides_the_old_batteries() {
     assert_eq!(rig.count("Reconnecting…"), 1);
     assert_eq!(rig.count(CONNECT_CARD), 0);
     assert!(!rig.has("Battery"), "no old batteries while connecting");
-    // `fView` draws the lost link `reconnecting`: Needs attention says so (:881).
+    // `fView` draws the lost link `reconnecting`: the notifications say so (:881).
+    rig.open_notices();
     assert_eq!(
         rig.description_of("Studio Cans lost connection at 14:29")
             .as_deref(),

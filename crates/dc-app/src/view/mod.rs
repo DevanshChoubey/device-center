@@ -1,8 +1,9 @@
 //! View models: what a screen shows, worked out from a [`dc_api::DeviceSnapshot`] and the clock
 //! and holding no egui types, so every line of copy can be tested without a window.
 //!
-//! Nothing here keeps state. A screen asks again each frame, so a value is never drawn from an
-//! earlier snapshot than the one it was handed.
+//! Nothing here keeps a device's state. A screen asks again each frame, so a value is never drawn from
+//! an earlier snapshot than the one it was handed. [`notices::Cleared`] keeps which notices the person
+//! cleared, and no value.
 
 pub mod add;
 pub mod batteries;
@@ -19,6 +20,7 @@ pub mod labels;
 pub mod loading;
 pub mod microphone;
 pub mod nav;
+pub mod notices;
 pub mod oppo;
 pub mod skeleton;
 pub mod sony_touch;

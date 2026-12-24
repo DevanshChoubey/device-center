@@ -96,6 +96,7 @@ pub mod home;
 pub mod input;
 pub mod kit;
 pub mod microphone;
+mod notices;
 pub mod oppo;
 mod rail;
 pub mod settings;

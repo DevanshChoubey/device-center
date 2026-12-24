@@ -32,7 +32,7 @@ const CARDS_GAP: f32 = 12.0;
 #[test]
 fn home_dark_lists_the_connected_xm4_and_nothing_to_attend_to() {
     // derived-doc: design/mock/index.html:583-602, commit 2428585 (`pageHome`): h1, the count line, the card with
-    // its mode, battery and freshness; the Needs attention group is hidden when it has no rows
+    // its mode, battery and freshness; the bell has no badge when nothing needs attention
     // (docs/m2-mock-gaps.md G9). The mock's own list has four connected devices; the app lists
     // the XM4 only (plan call 8), so the line reads "1 connected" with no zero part (design/mock
     // index.html `headLine`, commit 49b3c2b, UX review P0-2).
@@ -45,8 +45,9 @@ fn home_dark_lists_the_connected_xm4_and_nothing_to_attend_to() {
     assert_eq!(rig.count("Battery 72%"), 1);
     // Two nodes: the sidebar's group title and the card's line.
     assert_eq!(rig.count("Connected"), 2);
-    // G9: no group, so no title and no sidebar badge.
+    // G9: no group and no badge; the bell's name has no count.
     assert_eq!(rig.count("Needs attention"), 0);
+    assert_eq!(rig.bell_name(), "Notifications");
     // The groups with no devices are hidden too.
     assert_eq!(rig.count("Not connected"), 0);
 }
@@ -91,14 +92,12 @@ fn stale_home_says_the_link_was_lost_and_shows_the_values_as_old() {
     // the alert; the sidebar's "Link lost at 14:29"). The alert's second line is G16's: no
     // reconnect runs, so only the first sentence.
     let mut rig = Rig::state("home.dark.stale");
-    assert_eq!(rig.count("Studio Cans lost connection at 14:29"), 1);
+    // design/mock/NOTES.md, "Notifications button": the row is behind the bell, not on Home.
+    assert_eq!(rig.count("Studio Cans lost connection at 14:29"), 0);
+    assert_eq!(rig.count("Needs attention"), 0);
+    assert_eq!(rig.bell_name(), "Notifications: 1 needs attention");
     assert_eq!(rig.count("Link lost 14:29"), 1, "the card's freshness line");
     assert!(rig.has("Link lost at 14:29"), "the sidebar's line");
-    assert_eq!(
-        rig.count("Needs attention"),
-        2,
-        "the group title and the badge"
-    );
     // derived-doc: design/mock/index.html:589, commit 2428585: the mock keeps the mode on a card whose link was lost; the orange line
     // says the values are from before.
     assert_eq!(rig.count(CARD), 1);
@@ -111,6 +110,9 @@ fn stale_home_says_the_link_was_lost_and_shows_the_values_as_old() {
     );
     assert_eq!(rig.count("Not connected"), 1, "the sidebar's group title");
     // The alert is a link row: it opens the device.
+    rig.open_notices();
+    assert_eq!(rig.count("Needs attention"), 1, "the popover's title");
+    assert_eq!(rig.count("Studio Cans lost connection at 14:29"), 1);
     let id = rig.device().id;
     rig.click("Studio Cans lost connection at 14:29");
     assert_eq!(rig.route(), Route::Device(id));
@@ -120,8 +122,9 @@ fn stale_home_says_the_link_was_lost_and_shows_the_values_as_old() {
 fn reconnecting_home_keeps_the_full_mock_line() {
     // derived-doc: design/mock/index.html:543, :594, commit 2428585 ("Reconnecting… · values from 14:29"; the
     // alert's full sub line).
-    let rig = Rig::state("home.dark.reconnecting");
+    let mut rig = Rig::state("home.dark.reconnecting");
     assert_eq!(rig.count("Reconnecting… · values from 14:29"), 1);
+    rig.open_notices();
     assert!(rig.has("Studio Cans lost connection at 14:29"));
 }
 
@@ -129,15 +132,22 @@ fn reconnecting_home_keeps_the_full_mock_line() {
 fn a_low_battery_is_listed_and_counted() {
     // derived-doc: design/mock/index.html:593 and :795, commit 2428585 (the row; the badge counts the rows).
     let mut rig = Rig::state("home.dark.batt-low");
-    assert_eq!(rig.count("Studio Cans battery is low (12%)"), 1);
+    assert_eq!(
+        rig.count("Studio Cans battery is low (12%)"),
+        0,
+        "not on Home"
+    );
     assert_eq!(
         rig.count("Needs attention"),
-        2,
-        "the group title and the badge"
+        0,
+        "no group and no badge on Home"
     );
     assert_eq!(rig.count("Battery 12%"), 1);
-    // The badge's number is its value (the group title has none): one row, so 1.
-    assert_eq!(rig.numbers_of("Needs attention"), vec![1.0]);
+    // The badge draws the count and the bell's name says it: one row, so 1.
+    assert_eq!(rig.bell_name(), "Notifications: 1 needs attention");
+    rig.open_notices();
+    assert_eq!(rig.count("Needs attention"), 1, "the popover's title");
+    assert_eq!(rig.count("Studio Cans battery is low (12%)"), 1);
     let id = rig.device().id;
     rig.click("Studio Cans battery is low (12%)");
     assert_eq!(rig.route(), Route::Device(id));
@@ -275,7 +285,14 @@ fn boot_error_banner() {
 fn a_change_the_device_did_not_confirm_is_listed() {
     // derived-doc: design/mock/index.html:595, commit 2428585 ("<name> did not confirm a change",
     // "Still on <mode>"). The write is made on the headphones page (Task 17).
-    let rig = Rig::state("home.dark.failed");
+    let mut rig = Rig::state("home.dark.failed");
+    assert_eq!(
+        rig.count("Studio Cans did not confirm a change"),
+        0,
+        "not on Home"
+    );
+    assert_eq!(rig.bell_name(), "Notifications: 1 needs attention");
+    rig.open_notices();
     assert_eq!(rig.count("Studio Cans did not confirm a change"), 1);
     // The sub line is painted, not labelled.
     assert!(
@@ -284,11 +301,7 @@ fn a_change_the_device_did_not_confirm_is_listed() {
             .any(|(t, ..)| t == "Still on Noise Cancelling"),
         "the sub line names the mode it is still on, not the one asked for"
     );
-    assert_eq!(
-        rig.count("Needs attention"),
-        2,
-        "the group title and the badge"
-    );
+    assert_eq!(rig.count("Needs attention"), 1, "the popover's title");
 }
 
 #[cfg(feature = "snapshots")]

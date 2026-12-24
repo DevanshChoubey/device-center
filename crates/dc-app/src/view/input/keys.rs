@@ -342,7 +342,17 @@ pub(super) fn depths_sub(s: &InputSnapshot) -> Option<String> {
     })
 }
 
-/// The change of a key that the device did not confirm, for Home.
+/// The change of a key that was asked for and did not end well.
+pub(super) fn asked(s: &InputSnapshot) -> Option<&KeyRequest> {
+    match s.keys.as_ref()?.change.as_ref()? {
+        KeyWrite::NotConfirmed { requested, .. } | KeyWrite::OtherChanged { requested, .. } => {
+            Some(requested)
+        }
+        KeyWrite::Pending { .. } => None,
+    }
+}
+
+/// The change of a key that the device did not confirm, for its notice.
 pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
     let keys = s.keys.as_ref()?;
     let requested = match &keys.change {

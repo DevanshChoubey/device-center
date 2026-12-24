@@ -45,6 +45,7 @@ const MINUTE_MS: i64 = 60_000;
 
 mod batteries;
 mod find;
+mod notices;
 
 use batteries::Batteries;
 
@@ -130,6 +131,8 @@ pub struct AppCore {
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
     route: Route,
+    /// The notices that were cleared, and their popover.
+    bell: notices::Bell,
     /// The Add a device flow: scan and pair. It runs only while the route is
     /// [`Route::AddDevice`].
     pub add: AddFlow,
@@ -214,6 +217,7 @@ impl AppCore {
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
+            bell: notices::Bell::default(),
             add: AddFlow::default(),
             writes: Writes::new(),
             // The app starts it (`run`); a test gives its own.
@@ -414,6 +418,7 @@ impl AppCore {
         changed |= self.headsets.tick();
         let system = self.batteries.others(&self.devices, &[], &[]);
         changed |= self.input_devices.tick(&system);
+        self.follow_notices();
         let input_due = self.show_input();
         let booting = self.booting() || self.closing.is_some();
         changed |= self.checks.tick(
@@ -738,6 +743,7 @@ impl AppCore {
     pub fn closed_to_tray(&mut self) {
         // G123 (c): going to the tray leaves the page, so a shown address is hidden again.
         self.shown_address = None;
+        self.show_notices(false);
         self.cancel_record();
         // It leaves the Add page as a close does: scanning stops, an unconfirmed pairing is cancelled.
         if self.route == Route::AddDevice {
@@ -893,6 +899,7 @@ impl AppCore {
             // A hidden or closed window has left its page: a shown address is dropped (G123
             // (c), coordinator's ruling 2026-12-06).
             self.shown_address = None;
+            self.show_notices(false);
             OnScreen::Away
         };
     }
@@ -1173,6 +1180,7 @@ impl AppCore {
     /// Goes to a page. A different page starts at the top and unscrolled (design/mock/index.html:
     /// :881); the same page is left as it is (gap G31).
     pub fn go(&mut self, route: Route) {
+        self.show_notices(false);
         if route != self.route {
             if self.route == Route::AddDevice {
                 self.add.leave();

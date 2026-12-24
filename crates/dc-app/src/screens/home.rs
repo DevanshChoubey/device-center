@@ -1,9 +1,9 @@
-//! The Home screen: the head, Needs attention and the device cards
+//! The Home screen: the head and the device cards
 //! (design/mock/index.html:277-301, :583-602).
 //!
 //! The screen reads the devices through [`AppCore`], builds the [`HomeView`] (every word and
-//! every decision of what is current lives in `view::home`) and draws it. A click on a card or on
-//! an alert that names a device returns `Intent::Go(Route::Device(id))`.
+//! every decision of what is current lives in `view::home`) and draws it. A click on a card
+//! returns `Intent::Go(Route::Device(id))`.
 
 use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
@@ -17,14 +17,14 @@ use super::Intent;
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
 use crate::paint::skeleton::paint_block;
-use crate::paint::svg::{Art, ArtStyle, Icon, Svgs, shadow_margin};
+use crate::paint::svg::{Art, ArtStyle, Svgs, shadow_margin};
 use crate::route::Route;
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH, HOME_CONTENT_MAX};
 use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::device::{art_for, art_of};
-use crate::view::home::{Alert, AlertKind, Card, CardAction, Group, HomeView, Via, home};
+use crate::view::home::{Card, CardAction, Group, HomeView, Via, home};
 use crate::view::skeleton::MODE_NOT_READ_YET;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -33,7 +33,7 @@ use crate::widgets::button::{BtnKind, btn, btn_sized};
 use crate::widgets::empty_state::centred;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group_of, group_title};
-use crate::widgets::row::{RowSpec, row, row_with};
+use crate::widgets::row::{RowSpec, row_with};
 use crate::widgets::{count, galley, radius};
 
 /// `.home-head padding`, top (design/mock/index.html:278).
@@ -79,7 +79,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     let (at, tz) = core.now();
     let now = Now { at, tz };
     let view = home(core.devices(), &now)
-        .with_headsets(core.headsets.list(), |id| core.headsets.ask(id), &now)
+        .with_headsets(core.headsets.list(), &now)
         .with_inputs(
             core.input_devices.each(),
             |id| core.input_devices.read_ended(id),
@@ -146,7 +146,6 @@ fn draw(
     for group_kind in view.visible_groups() {
         group_title(ui, group_kind.title(), pal);
         let go = match group_kind {
-            Group::NeedsAttention => alerts(ui, &view.alerts, svgs, pal),
             Group::Connected => cards(ui, &view.connected, devices, settings, svgs, pal),
             Group::NotConnected => cards(ui, &view.not_connected, devices, settings, svgs, pal),
         };
@@ -346,44 +345,6 @@ fn head(ui: &mut Ui, counts: &str, counted: bool, pal: &Palette) {
         ui.add_space(HEAD_SUB_MARGIN_TOP);
         head_line(ui, counts, HOME_SUB, pal.text_2a, false);
     }
-}
-
-/// The icon and its colour of an alert row (design/mock/index.html:593-596).
-fn alert_icon(kind: AlertKind, pal: &Palette) -> (Icon, Color32) {
-    match kind {
-        AlertKind::BatteryLow => (Icon::Battery, pal.red),
-        AlertKind::LinkLost => (Icon::Link, pal.orange),
-        // The mock draws a busy channel (`galaxyAlerts`) and a change not confirmed (the
-        // failed `S.pending` row) with the same `I.warn` in `var(--red)`.
-        AlertKind::ChannelBusy | AlertKind::NotConfirmed => (Icon::Warn, pal.red),
-        AlertKind::PartNotReported => (Icon::Battery, pal.orange),
-    }
-}
-
-/// The Needs attention group's rows. An alert with a target is a link row.
-fn alerts(ui: &mut Ui, alerts: &[Alert], svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    let mut intent = None;
-    let width = two_cards(ui.available_width());
-    group_of(ui, width, pal, |ui| {
-        for (index, alert) in alerts.iter().enumerate() {
-            let spec = RowSpec {
-                icon: Some(alert_icon(alert.kind, pal)),
-                title: &alert.title,
-                // G18: a setting with no wording has no sub line.
-                sub: alert.sub.text(),
-                value: None,
-                chevron: alert.target.is_some(),
-                danger: false,
-            };
-            let response = ui.push_id(index, |ui| row(ui, svgs, &spec, pal)).inner;
-            if response.clicked()
-                && let Some(target) = alert.target
-            {
-                intent = Some(Intent::Go(target));
-            }
-        }
-    });
-    intent
 }
 
 /// Where a card remembers the height its text column wanted last frame.
@@ -716,8 +677,7 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use dc_api::ListeningMode;
-    use dc_core::{Reading, WriteState};
+    use dc_core::Reading;
     use egui::accesskit::Role;
     use egui::{Rect, UiBuilder, vec2};
     use egui_kittest::Harness;
@@ -726,7 +686,7 @@ mod tests {
     use super::*;
     use crate::link_requests::LinkRequest;
     use crate::theme::tokens::{Material, ThemeMode, palette};
-    use crate::view::fixtures::{commute_buds, gym_buds, live_at, now, setting, studio_cans};
+    use crate::view::fixtures::{commute_buds, gym_buds, now, studio_cans};
 
     /// The page column (design/mock/index.html:156, commit 2428585).
     const COLUMN: f32 = 700.0;
@@ -790,47 +750,13 @@ mod tests {
         (h, intent)
     }
 
-    fn unconfirmed_cans() -> DeviceSnapshot {
-        let mut s = studio_cans(72);
-        s.listening = Reading::Value {
-            value: WriteState::NotConfirmed {
-                requested: setting(ListeningMode::Off),
-                last_confirmed: setting(ListeningMode::NoiseCancelling),
-            },
-            freshness: live_at("2026-11-25T14:32:00Z"),
-        };
-        s
-    }
-
     #[test]
-    fn an_unconfirmed_change_is_a_link_row_that_opens_the_device() {
-        // derived-doc: design/mock/index.html:595, commit 2428585 (`did not confirm a change`,
-        // `Still on <mode>`, a link row to the device).
-        let cans = unconfirmed_cans();
-        let id = cans.id;
-        let view = home(std::slice::from_ref(&cans), &now());
-        assert_eq!(
-            view.alerts[0].sub.text(),
-            Some("Still on Noise Cancelling"),
-            "the sub line the screen draws"
-        );
-        let (mut h, intent) = harness(vec![cans]);
-        let row = h.get_by_label("Studio Cans did not confirm a change");
-        assert_eq!(row.accesskit_node().role(), Role::Button, "a link row");
-        row.click();
-        h.run();
-        assert_eq!(intent.take(), Some(Intent::Go(Route::Device(id))));
-    }
-
-    #[test]
-    fn the_case_row_is_not_a_link() {
-        // derived-doc: design/mock/index.html:596, commit 2428585 (`link: false`).
-        let (mut h, intent) = harness(vec![commute_buds()]);
-        let row = h.get_by_label("Commute Buds case: battery not reported");
-        assert_ne!(row.accesskit_node().role(), Role::Button);
-        row.click();
-        h.run();
-        assert_eq!(intent.take(), None);
+    fn home_has_no_row_of_what_needs_attention() {
+        // derived-doc: design/mock/NOTES.md "Notifications button": it is behind the bell.
+        let (h, _) = harness(vec![studio_cans(12), commute_buds()]);
+        assert_eq!(h.query_all_by_label_contains("battery is low").count(), 0);
+        assert_eq!(h.query_all_by_label_contains("not reported").count(), 0);
+        assert_eq!(h.query_all_by_label_contains("Needs attention").count(), 0);
     }
 
     // derived-doc: design/mock/NOTES.md, "Wide windows": cards of 380 to 440, up to six in a row.
