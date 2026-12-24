@@ -745,8 +745,10 @@ knows it reads the battery and the settings, and it changes a setting when you d
 - Tried by the owner on 2026-12-23 (a test build of 0.1.20, Ubuntu 26.10): the Razer Basilisk V3 Pro by its receiver
   (1532:00AB) shows its battery level on the Batteries page. By its cable it was not tried.
 - Tried by the owner on 2026-12-23 (test builds after 0.1.20, Ubuntu 26.10): the settings and lights of the same mouse by its
-  receiver, and the lights of a MonsGeek M1 V5 TMR. No other model was. Choosing a profile, and changing what a key or button does,
-  were not tried yet.
+  receiver, and the lights of a MonsGeek M1 V5 TMR. No other model was. Changing what a key or button does
+  was not tried yet.
+- Tried by the owner on 2026-12-24 (a test build, Ubuntu 26.10): choosing a profile of the same mouse, and the page follows a change of the
+  DPI and of the profile.
 
 ### When access is denied
 
