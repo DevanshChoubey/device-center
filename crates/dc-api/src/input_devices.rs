@@ -33,8 +33,8 @@ pub use access::{
 };
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
-    WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
+    Limits, Offer, WheelMode,
 };
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
@@ -44,7 +44,7 @@ pub use json::{device as json_device, devices as json_devices, outcome as json_o
 pub use key_words::{key_action_word, key_change};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
 pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
-pub use words::{effect_word, field_word, timer_word, wheel_word, zone_word};
+pub use words::{effect_word, field_word, lift_off_word, timer_word, wheel_word, zone_word};
 
 mod access;
 mod backups;
@@ -58,6 +58,7 @@ mod live;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
 mod not_tried;
+pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
 mod talk;
 mod words;

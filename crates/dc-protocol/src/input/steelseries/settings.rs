@@ -554,6 +554,8 @@ impl Has {
             | InputSetting::SmartReel(_)
             | InputSetting::Profile(_)
             | InputSetting::ArrowSwap(_)
+            | InputSetting::LiftOff(_)
+            | InputSetting::StraightLines(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)
             | InputSetting::OnboardProfiles(_)

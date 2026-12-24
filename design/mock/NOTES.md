@@ -1508,3 +1508,21 @@ In the mock: `#notices=1` opens it, `#notices=cleared` shows it empty. The mock 
 
 **Built:** the rules in `view/notices.rs` and `view/notices/cleared.rs`, the state in `core/notices.rs`, the drawing in `screens/notices.rs`, the sizes in
 `theme/notices.rs`; tests in `tests/notices.rs`, pictures `notices_*`.
+
+## Settings that were opened (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+The owner: "we need to make this work, search github and find sources". Where two separate sources were found, the setting gets its row on the page the
+device already has. Nothing else on that page moves.
+
+**Where** (`unblock.js`; `UNB` in `inputs.js`):
+
+| What | Scenes |
+|---|---|
+| Movement: lift-off distance, straight lines | `unb-move`, `unb-move-wait`, `unb-move-failed` |
+| A sensor with three heights: Low, Medium, High | `unb-move-three` |
+| The light below the keys of a VIA keyboard, beside the one of the keys | `unb-below`, `unb-below-failed` |
+
+- **Movement** is a group of its own between "Buttons" and "Wheel". The heights are chips; straight lines is a switch. Under each title one line says
+  what it is good for, and what it costs.
+- **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
+- A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.

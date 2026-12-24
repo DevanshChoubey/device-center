@@ -7,7 +7,7 @@
    "noanswer" | "failed", for the device of the scene. */
 const INP = (() => {
   const EF = { off: "Off", static: "One colour", breathing: "Breathing", spectrum: "All colours", wave: "Wave", reactive: "When pressed", other: "Another effect" };
-  const ZONE = { whole: "Whole device", logo: "Logo", wheel: "Wheel", strip: "Strip", keys: "Keys", sides: "Sides" };
+  const ZONE = { whole: "Whole device", logo: "Logo", wheel: "Wheel", strip: "Strip", keys: "Keys", sides: "Sides", below: "Below the keys" };
   const USES = { off: [], static: ["colour"], breathing: ["colour", "speed"], spectrum: ["speed"], wave: ["speed"], reactive: ["colour", "speed"], other: [] };
   const SWATCH = [["ff3b30", "Red"], ["ff9500", "Orange"], ["ffd60a", "Yellow"], ["34d058", "Green"], ["32d5e6", "Cyan"], ["2f6bff", "Blue"], ["a855f7", "Purple"], ["ff4fa3", "Pink"], ["ffffff", "White"]];
   const minutes = s => +s === 0 ? "Never" : +s < 60 ? `${s} seconds` : +s === 60 ? "1 minute" : `${s / 60} minutes`;
@@ -33,7 +33,8 @@ const INP = (() => {
       dpi: { min: 100, max: 25600, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0, profiles: [1, 2],
       vals: { profile: "1", dpi: "2400", stages: "800,1200,1600,2400,3200@3", poll: "500", onboard: "on", map: "shift=Mute" } },
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
-    inotherbatt: { name: "Razer Orochi V2", kind: "mouse", by: "receiver", tone: "#93a0b8", none: true, pct: 62 }
+    inotherbatt: { name: "Razer Orochi V2", kind: "mouse", by: "receiver", tone: "#93a0b8", none: true, pct: 62 },
+    ...UNB.devices
   };
   const X = d => DEVICES[d.id];
   const KIND = { mouse: "Mouse", keyboard: "Keyboard" };
@@ -339,7 +340,7 @@ const INP = (() => {
       .flatMap(([k, title, all]) => kr({ type: "choice", key: "sleep." + k, title, value: x.vals["sleep." + k], options: all.map(t => [t, String(t / 60)]), words: minutes }));
     const deep = [...new Set([...(d.id === "inkeys60" ? ROWS60 : ROWS).flat().map(q => depthOf(val(d, "depth").now)(q.id))])].sort(), nMap = Object.keys(parse(val(d, "map").now, "~")).length, foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : `Every setting shows what the ${w} last confirmed.${fv("in.untried", "") ? ` As far as we know, nobody has tried these changes on this model yet: DPI stages, sleep. A change counts only when the ${w} confirms it.` : ""}`;
     const more = (go, icon, title, sub) => row({ icon, color: d.tone, title, sub, link: true, go: "sub:" + go });
-    const light = x.logi ? "" : fgrp("Lighting", lightRows(d, c));
+    const light = x.logi || !Object.keys(x.zones).length ? "" : fgrp("Lighting", lightRows(d, c));
     const prof = w === "mouse" && x.profiles ? fgrp("Profile", profileRows(d, c), fv("in.oneprofile", "") ? "" : "The button under the mouse changes it too.") : "";
     if (fv("in.profread", "")) return out(`${prof}<div class="group-title">Settings of profile ${val(d, "profile").now}</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Reading…</p>`);
     if (x.logi) {
@@ -355,10 +356,11 @@ const INP = (() => {
     }
     if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
-      ${fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
+      ${UNB.movement(x, kr, fgrp)}${!x.vals.wheel ? "" : fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
         ...kr({ type: "switch", key: "accel", title: "Acceleration", sub: "A fast turn scrolls further", value: x.vals.accel, ...(ro ? { readOnly: "Nobody has confirmed on a real Basilisk V3 Pro that a change is kept, so it can't be changed here." } : {}) })])}
       ${light}${fgrp("Connection and power", [...poll(), ...sleep], fv("in.forgets", "") ? "A change here can be lost when it is switched off." : "")}<p class="footnote">${foot}</p>`);
+    if (x.layers && x.zones.below) return out(`${fgrp("Keys", [more("in-map", I.hand, "What each key does", "Nothing is changed here")])}${light}<p class="footnote">${foot.replace("DPI stages, sleep", "brightness of the light below the keys, light below the keys")}</p>`);
     if (!x.vals.map) return out(`${light}${fgrp("Power", sleep)}<p class="footnote">${foot}</p>`);
     return out(`${fgrp("Profile", kr({ type: "choice", key: "profile", title: "Profile in use", sub: "The keyboard keeps its keys and lights per profile. This page shows the one in use.", value: x.vals.profile, options: [["0", "1"], ["1", "2"], ["2", "3"], ["3", "4"]], words: p => `profile ${+p + 1}` }))}
       ${fgrp("Keys", [more("in-map", I.hand, "What each key does", nMap ? `${nMap} changed` : "Nothing is changed here"), more("in-depth", ICO.depth, "How deep each key must go", `${deep.length > 1 ? `${deep[0]} to ` : ""}${deep.at(-1)} mm`),
@@ -381,7 +383,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia", "inlogi"].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia", "inlogi", ...UNB.ids].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
@@ -429,5 +431,6 @@ const INP = (() => {
       "in-home-attention": ["Notifications: battery low, change not confirmed", sc(M, { "in.pct": "9", [M + ".poll"]: "1000!500" }, { view: "home", notices: true })], "in-home-asleep": ["Home: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "home" })],
       "in-batteries": ["Batteries", sc(null, {}, { view: "batteries" })], "in-batteries-asleep": ["Batteries: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "batteries" })] }
   };
+  Object.assign(scenes, UNB.scenes(sc));
   return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };
 })();

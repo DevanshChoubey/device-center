@@ -263,7 +263,7 @@ Each of the `settings` has:
 | --- | --- |
 | `setting` | Its name, as `dcx input set` takes it |
 | `timer` | For `sleep`: `lights-receiver`, `lights-bluetooth` (its lights go off), `deep-receiver` or `deep-bluetooth` (it sleeps) |
-| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys` or `sides` |
+| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys`, `sides` or `below` |
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |

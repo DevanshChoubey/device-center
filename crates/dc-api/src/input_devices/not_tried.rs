@@ -4,7 +4,8 @@
 use super::{InputField, InputSettings, InputSnapshot, LightZone, SleepTimer};
 use crate::peripherals::Kind;
 
-const START: &str = "As far as we know, nobody has tried";
+/// How each of these sentences starts.
+pub(crate) const NOT_TRIED_START: &str = "As far as we know, nobody has tried";
 
 impl InputSnapshot {
     /// That nobody has tried some changes of the settings on this model; `None` when each that can be made was seen.
@@ -59,7 +60,7 @@ impl InputSnapshot {
             | Kind::Phone
             | Kind::Other => "device",
         };
-        format!("{START} {what}. A change counts only when the {it} confirms it.")
+        format!("{NOT_TRIED_START} {what}. A change counts only when the {it} confirms it.")
     }
 }
 
@@ -104,8 +105,12 @@ fn name(field: InputField) -> String {
         InputField::Wheel => "how the wheel turns",
         InputField::WheelAcceleration => "acceleration",
         InputField::SmartReel => "smart reel",
+        InputField::LiftOff => "lift-off distance",
+        InputField::StraightLines => "straight lines",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
+        InputField::Light(LightZone::Below) => "light below the keys",
+        InputField::Brightness(LightZone::Below) => "brightness of the light below the keys",
         InputField::Light(zone) => return format!("light of the {}", zone_name(zone)),
         InputField::Brightness(zone) => return format!("brightness of the {}", zone_name(zone)),
     }
@@ -120,5 +125,6 @@ const fn zone_name(zone: LightZone) -> &'static str {
         LightZone::Strip => "strip",
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
+        LightZone::Below => "below the keys",
     }
 }

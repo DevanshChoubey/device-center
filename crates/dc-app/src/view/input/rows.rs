@@ -1,7 +1,8 @@
 //! The rows the page kit does not have: resolutions, DPI stages and lights; and every setting in words.
 
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
+    WheelMode,
 };
 use dc_core::input::SleepTimer;
 
@@ -369,6 +370,7 @@ pub(super) fn zone_name(zone: LightZone) -> &'static str {
         LightZone::Strip => "Strip",
         LightZone::Keys => "Keys",
         LightZone::Sides => "Sides",
+        LightZone::Below => "Below the keys",
     }
 }
 
@@ -388,6 +390,8 @@ pub(super) fn title(field: InputField) -> String {
         InputField::Wheel => "How the wheel turns",
         InputField::WheelAcceleration => "Acceleration",
         InputField::SmartReel => "Smart reel",
+        InputField::LiftOff => "Lift-off distance",
+        InputField::StraightLines => "Straight lines",
         InputField::Profile => "Profile in use",
         InputField::OnboardProfiles => "Onboard profiles",
         InputField::ArrowSwap => "Swap W A S D and the arrow keys",
@@ -456,9 +460,13 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::Wheel(WheelMode::Free) => "Freely".to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::StraightLines(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Profile(p) => format!("profile {}", u16::from(*p).saturating_add(1)),
+        InputSetting::LiftOff(LiftOff::Low) => "Low".to_owned(),
+        InputSetting::LiftOff(LiftOff::Medium) => "Medium".to_owned(),
+        InputSetting::LiftOff(LiftOff::High) => "High".to_owned(),
         InputSetting::Layers(n) => n.to_string(),
         InputSetting::LayoutOptions(bits) => format!("0x{bits:X}"),
         InputSetting::Light(_, light) => effect_name(light.effect).to_owned(),

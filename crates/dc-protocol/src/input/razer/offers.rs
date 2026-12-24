@@ -273,6 +273,8 @@ impl Has {
             InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::LiftOff
+            | InputField::StraightLines
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions
@@ -298,6 +300,8 @@ impl Has {
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::LiftOff
+            | InputField::StraightLines
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions
@@ -327,6 +331,8 @@ impl Has {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
+                | InputField::LiftOff
+                | InputField::StraightLines
                 | InputField::OnboardProfiles
                 | InputField::Layers
                 | InputField::LayoutOptions
@@ -367,6 +373,8 @@ impl Has {
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::LiftOff
+            | InputField::StraightLines
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LayoutOptions

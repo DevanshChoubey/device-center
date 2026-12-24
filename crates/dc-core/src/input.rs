@@ -32,6 +32,38 @@ pub enum WheelMode {
     Free,
 }
 
+/// From which height a mouse no longer follows the table when it is lifted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LiftOff {
+    /// The lowest its sensor has.
+    Low,
+    /// Between the two, on a sensor with three.
+    Medium,
+    /// The highest.
+    High,
+}
+
+impl LiftOff {
+    /// All of them, from the lowest.
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    /// Its number in [`Limits::Choices`].
+    #[must_use]
+    pub const fn number(self) -> u16 {
+        match self {
+            Self::Low => 0,
+            Self::Medium => 1,
+            Self::High => 2,
+        }
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn of_number(number: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|h| h.number() == number)
+    }
+}
+
 /// A part of the device with its own light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LightZone {
@@ -47,6 +79,8 @@ pub enum LightZone {
     Keys,
     /// The sides of a keyboard.
     Sides,
+    /// Below the keys of a keyboard: it lights the table or the case.
+    Below,
 }
 
 /// A colour.
@@ -126,6 +160,10 @@ pub enum InputField {
     WheelAcceleration,
     /// Whether a fast turn of the wheel frees it.
     SmartReel,
+    /// From which height it no longer follows the table.
+    LiftOff,
+    /// Whether it makes an almost straight movement straight.
+    StraightLines,
     /// The profile stored on the device that is used, from 0.
     Profile,
     /// Whether the profiles stored on the device decide, or the computer.
@@ -163,6 +201,10 @@ pub enum InputSetting {
     WheelAcceleration(bool),
     /// [`InputField::SmartReel`].
     SmartReel(bool),
+    /// [`InputField::LiftOff`].
+    LiftOff(LiftOff),
+    /// [`InputField::StraightLines`].
+    StraightLines(bool),
     /// [`InputField::Profile`].
     Profile(u8),
     /// [`InputField::OnboardProfiles`].
@@ -256,6 +298,8 @@ impl InputSetting {
             Self::Wheel(_) => InputField::Wheel,
             Self::WheelAcceleration(_) => InputField::WheelAcceleration,
             Self::SmartReel(_) => InputField::SmartReel,
+            Self::LiftOff(_) => InputField::LiftOff,
+            Self::StraightLines(_) => InputField::StraightLines,
             Self::Profile(_) => InputField::Profile,
             Self::OnboardProfiles(_) => InputField::OnboardProfiles,
             Self::ArrowSwap(_) => InputField::ArrowSwap,
@@ -311,8 +355,10 @@ impl Offer {
             InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
+            | InputSetting::StraightLines(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
+            InputSetting::LiftOff(height) => self.number(height.number()),
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
                 Limits::Light {

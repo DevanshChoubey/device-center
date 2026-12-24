@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyMap, KeyMemory, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth,
-    SleepTimer, effect_word, key_action_word, wheel_word, zone_word,
+    KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits, Offer, PressDepth,
+    SleepTimer, effect_word, key_action_word, lift_off_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -114,6 +114,8 @@ fn label(field: InputField) -> String {
         InputField::Wheel => "Wheel".to_owned(),
         InputField::WheelAcceleration => "Wheel acceleration".to_owned(),
         InputField::SmartReel => "Smart reel".to_owned(),
+        InputField::LiftOff => "Lift-off distance".to_owned(),
+        InputField::StraightLines => "Straight lines".to_owned(),
         InputField::Profile => "Profile".to_owned(),
         InputField::Light(zone) => format!("Light, {}", zone_word(zone)),
         InputField::Brightness(zone) => format!("Brightness, {}", zone_word(zone)),
@@ -141,8 +143,12 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Debounce => format!("{v} ms"),
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::Brightness(_) => format!("{v}%"),
+        InputField::LiftOff => {
+            LiftOff::of_number(v).map_or_else(|| v.to_string(), |h| lift_off_word(h).to_owned())
+        }
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -176,8 +182,10 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::StraightLines(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
+        InputSetting::LiftOff(height) => lift_off_word(*height).to_owned(),
         InputSetting::Light(_, l) => light(*l),
     }
 }
@@ -242,6 +250,8 @@ fn takes(offer: &Offer) -> String {
                 | InputField::PollingRate
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
+                | InputField::LiftOff
+                | InputField::StraightLines
                 | InputField::ArrowSwap
                 | InputField::OnboardProfiles
                 | InputField::Layers

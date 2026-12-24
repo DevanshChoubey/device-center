@@ -2,7 +2,7 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite,
-    Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -394,6 +394,11 @@ impl Rows<'_> {
                 lost(|f| f == InputField::Debounce),
             ),
             (
+                "Movement",
+                all(&[InputField::LiftOff, InputField::StraightLines]),
+                None,
+            ),
+            (
                 "Wheel",
                 all(&[
                     InputField::Wheel,
@@ -488,6 +493,12 @@ impl Rows<'_> {
             }
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",
+            InputField::LiftOff => {
+                "How high the mouse can be lifted before the pointer stops. Low suits a hard mat."
+            }
+            InputField::StraightLines => {
+                "Makes an almost straight movement straight. Good for drawing lines, less so for aiming."
+            }
             InputField::ArrowSwap => "Each does what the other did",
             InputField::Profile if self.word == "mouse" => {
                 "Each profile has its own settings, such as DPI and lights. This page shows the \
@@ -549,6 +560,7 @@ impl Rows<'_> {
             InputField::WheelAcceleration => {
                 self.switch(field, title, InputSetting::WheelAcceleration)
             }
+            InputField::StraightLines => self.switch(field, title, InputSetting::StraightLines),
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
             InputField::OnboardProfiles => self.switch(field, title, InputSetting::OnboardProfiles),
             InputField::Profile if self.word == "mouse" => self
@@ -558,6 +570,7 @@ impl Rows<'_> {
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::Debounce
+            | InputField::LiftOff
             | InputField::Profile
             | InputField::Light(_)
             | InputField::Layers
@@ -605,6 +618,8 @@ impl Rows<'_> {
             | InputField::DpiStages
             | InputField::SmartReel
             | InputField::WheelAcceleration
+            | InputField::LiftOff
+            | InputField::StraightLines
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
@@ -1123,6 +1138,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::SleepAfter => Some(InputSetting::SleepAfter(value)),
         InputField::Sleep(timer) => Some(InputSetting::Sleep(timer, value)),
         InputField::Debounce => small().map(InputSetting::Debounce),
+        InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::Profile => small().map(InputSetting::Profile),
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
         InputField::Dpi
@@ -1130,6 +1146,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -1146,11 +1163,13 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         InputSetting::Debounce(v) | InputSetting::Profile(v) | InputSetting::Brightness(_, v) => {
             Some(u16::from(*v))
         }
+        InputSetting::LiftOff(height) => Some(height.number()),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::StraightLines(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
@@ -1168,12 +1187,14 @@ fn label(setting: &InputSetting) -> String {
         InputSetting::Sleep(_, s) => rows::time_label(*s),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::StraightLines(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::Light(..)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)

@@ -1,6 +1,6 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
-use super::{InputField, LightEffect, LightZone, SleepTimer, WheelMode};
+use super::{InputField, LiftOff, LightEffect, LightZone, SleepTimer, WheelMode};
 
 /// The word for a setting. The zone of a light, or which sleep timer, is not in it.
 #[must_use]
@@ -19,9 +19,21 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::Wheel => "wheel",
         InputField::WheelAcceleration => "wheel-acceleration",
         InputField::SmartReel => "smart-reel",
+        InputField::LiftOff => "lift-off",
+        InputField::StraightLines => "straight-lines",
         InputField::Profile => "profile",
         InputField::Light(_) => "light",
         InputField::Brightness(_) => "brightness",
+    }
+}
+
+/// The word for a lift-off height.
+#[must_use]
+pub const fn lift_off_word(height: LiftOff) -> &'static str {
+    match height {
+        LiftOff::Low => "low",
+        LiftOff::Medium => "medium",
+        LiftOff::High => "high",
     }
 }
 
@@ -35,6 +47,7 @@ pub const fn zone_word(zone: LightZone) -> &'static str {
         LightZone::Strip => "strip",
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
+        LightZone::Below => "below",
     }
 }
 

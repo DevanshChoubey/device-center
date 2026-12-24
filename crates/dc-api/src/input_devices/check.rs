@@ -13,7 +13,7 @@ use dc_protocol::input::{Exchange, Plug};
 
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, Worker};
-use super::{effect_word, field_word, timer_word, wheel_word, zone_word};
+use super::{effect_word, field_word, lift_off_word, timer_word, wheel_word, zone_word};
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
 use crate::check::{FOOT, Report, System, head};
@@ -90,8 +90,10 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
+        | InputSetting::StraightLines(v)
         | InputSetting::ArrowSwap(v)
         | InputSetting::OnboardProfiles(v) => on(v),
+        InputSetting::LiftOff(height) => lift_off_word(*height).to_owned(),
         InputSetting::Profile(n) | InputSetting::Layers(n) => n.to_string(),
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::Brightness(_, percent) => format!("{percent}%"),
@@ -127,6 +129,8 @@ fn name(field: InputField) -> String {
         | InputField::WheelAcceleration
         | InputField::SmartReel
         | InputField::Profile
+        | InputField::LiftOff
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers

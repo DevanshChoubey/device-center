@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
     KeyMemory, KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word,
-    key_action_word, timer_word, wheel_word, zone_word,
+    key_action_word, lift_off_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -159,8 +159,10 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::StraightLines(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => json!(on),
+        InputSetting::LiftOff(height) => json!(lift_off_word(*height)),
         InputSetting::Profile(p) => json!(counted(*p)),
         InputSetting::Light(_, l) => light(*l),
     }

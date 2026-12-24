@@ -1,4 +1,5 @@
-//! The settings of a mouse, through its receiver: polling rate, debounce, sleep and the DPI stages.
+//! The settings of a mouse, through its receiver: polling rate, debounce, sleep, lift-off distance, straight lines
+//! and the DPI stages.
 //!
 //! They lie in two blocks of 64 bytes. A change reads the whole block, puts one value into it and writes it back.
 //! Two projects found the blocks apart from each other, each on a real mouse: `OpenMouse-Project/mouse-protocol` da38edb5
@@ -6,15 +7,23 @@
 //! (`Sources/InnoX2/Protocol.swift`). ravileal/epomaker-linux 792cf516 read the same out of the maker's app
 //! (`crates/pan1080-codec/src/options.rs`), without a mouse.
 //!
+//! The lift-off distance (byte 52) is a place in the list of the sensor. `OpenMouse` has it from the maker's web page and wrote it to
+//! 1755, 1851 and 1893; d3m3nk0/attack-shark-r2-r3-linux a9e1841 (`r2-linux/docs/pan1080-protocol.md` lines 167 to 180) from the
+//! maker's program for Windows, and wrote it to an 1893. Straight lines (byte 53): `OpenMouse`, innox2-mac.
+//!
+//! Bit 2 of byte 12 is not offered: the projects agree on the bit and not on what it does (ripple control, or motion sync).
+//!
 //! Bytes 17 and 18 of the options: `OpenMouse` and the maker's app write FF and 08 there whatever was read, innox2-mac
 //! writes back what it read. `OpenMouse` did it on the models of [`mice::SEEN`], so it is done that way.
 //!
-//! What the buttons do is not changed: command 50, which does it on a mouse, is on the list of what is never sent.
+//! What the buttons do: [`super::buttons`].
 
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, Limits, Offer, SleepTimer};
+use dc_core::input::{
+    Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer, SleepTimer,
+};
 
 use super::line::{Heard, Line};
 use super::mice::{self, Mouse};
@@ -74,11 +83,11 @@ const DPI_MAX: u16 = 42_000;
 const DPI_STEP: u16 = 50;
 
 /// How often a question is asked before it is given up.
-const TRIES: u8 = 4;
+pub(super) const TRIES: u8 = 4;
 /// The pause before a change.
-const BEFORE: Duration = Duration::from_millis(200);
+pub(super) const BEFORE: Duration = Duration::from_millis(200);
 /// The pause after it.
-const AFTER: Duration = Duration::from_millis(500);
+pub(super) const AFTER: Duration = Duration::from_millis(500);
 
 const ONE_SOURCE: &str =
     "Device Center cannot change this on this model: it is not known well enough how";
@@ -164,8 +173,8 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
     sound && sealed(block) == block
 }
 
-/// The options with `setting` in them; `None` for one that is not among them.
-fn with_option(now: &Block, setting: &InputSetting) -> Option<Block> {
+/// The options of a mouse with these lift-off heights, with `setting` in them; `None` for one that is not among them.
+fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Option<Block> {
     let mut new = *now;
     match setting {
         InputSetting::PollingRate(rate) => {
@@ -179,6 +188,11 @@ fn with_option(now: &Block, setting: &InputSetting) -> Option<Block> {
         InputSetting::Sleep(SleepTimer::DeepBluetooth, seconds) => {
             put(&mut new, SLEEP_BLUETOOTH, &seconds.to_le_bytes());
         }
+        InputSetting::LiftOff(height) => {
+            let place = heights.iter().position(|h| h == height)?;
+            put(&mut new, LIFT_OFF, &[u8::try_from(place).ok()?]);
+        }
+        InputSetting::StraightLines(on) => put(&mut new, STRAIGHT, &[u8::from(*on)]),
         InputSetting::Sleep(SleepTimer::LightsReceiver | SleepTimer::LightsBluetooth, _)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
@@ -234,11 +248,11 @@ fn can_be_fewer(block: &Block) -> bool {
 }
 
 /// The report that makes `setting` so; `None` when that cannot be made.
-fn write(now: &Block, setting: &InputSetting) -> Option<Vec<u8>> {
+fn write(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Option<Vec<u8>> {
     let (command, mut new) = if let InputSetting::DpiStages(wanted) = setting {
         (SET_DPI, with_stages(now, wanted)?)
     } else {
-        (SET_OPTIONS, with_option(now, setting)?)
+        (SET_OPTIONS, with_option(now, setting, heights)?)
     };
     put(&mut new, 0, &[command]);
     if command == SET_OPTIONS {
@@ -424,7 +438,7 @@ impl Talk {
                 let is_so = self.value(setting.field()).as_ref() == Ok(setting);
                 self.block()
                     .filter(|_| same && !is_so)
-                    .and_then(|now| write(&now, setting))
+                    .and_then(|now| write(&now, setting, self.mouse.map_or(&[], |m| m.heights)))
             }
         };
         self.go_to(next.map_or(Stage::Done, Stage::Rest));
@@ -519,6 +533,11 @@ impl Talk {
             };
             offers.push(offer(InputField::Debounce, limits, true));
         }
+        if !mouse.heights.is_empty() {
+            let heights = mouse.heights.iter().map(|h| h.number()).collect();
+            offers.push(offer(InputField::LiftOff, Limits::Choices(heights), true));
+        }
+        offers.push(offer(InputField::StraightLines, Limits::Fixed, true));
         offers
     }
 
@@ -547,6 +566,19 @@ impl Talk {
                     }
                 };
                 Ok(InputSetting::Sleep(timer, word(options?, at)))
+            }
+            InputField::LiftOff => {
+                let raw = byte(options?, LIFT_OFF);
+                let heights = self.mouse.map_or(&[][..], |m| m.heights);
+                let height = heights.get(usize::from(raw)).copied();
+                let height = height.ok_or(ReadError::InvalidValue {
+                    what: "lift-off distance",
+                    raw: raw.into(),
+                })?;
+                Ok(InputSetting::LiftOff(height))
+            }
+            InputField::StraightLines => {
+                Ok(InputSetting::StraightLines(byte(options?, STRAIGHT) == 1))
             }
             InputField::DpiStages => {
                 let block = self.dpi.as_ref().ok_or(ReadError::NoReply)?;

@@ -227,6 +227,8 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::Layers
         | InputField::OnboardProfiles
         | InputField::LayoutOptions
+        | InputField::LiftOff
+        | InputField::StraightLines
         | InputField::SmartReel => false,
     }
 }
@@ -264,6 +266,8 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
+        | InputField::LiftOff
+        | InputField::StraightLines
         | InputField::SmartReel => None,
     }
 }
@@ -372,6 +376,8 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::WheelAcceleration(_)
         | InputSetting::Layers(_)
         | InputSetting::LayoutOptions(_)
+        | InputSetting::LiftOff(_)
+        | InputSetting::StraightLines(_)
         | InputSetting::SmartReel(_) => return Err(()),
     };
     unless(new == old, wire::set_light(new))

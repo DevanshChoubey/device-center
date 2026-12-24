@@ -3,8 +3,8 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, Light, LightEffect, LightZone,
-    SleepTimer, WheelMode, field_word, zone_word,
+    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, LiftOff, Light, LightEffect,
+    LightZone, SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -61,6 +61,16 @@ pub(crate) enum InputChange {
     Debounce {
         /// Milliseconds.
         ms: u8,
+    },
+    /// From which height the mouse no longer follows the table when it is lifted.
+    LiftOff {
+        /// Low or high; medium on a sensor with three.
+        height: LiftOffArg,
+    },
+    /// Whether the mouse makes an almost straight movement straight.
+    StraightLines {
+        /// On or off.
+        state: Switch,
     },
     /// How the wheel turns.
     Wheel {
@@ -178,6 +188,17 @@ impl EffectArg {
     }
 }
 
+/// A lift-off height that can be chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum LiftOffArg {
+    /// The lowest of its sensor.
+    Low,
+    /// Between the two, on a sensor with three.
+    Medium,
+    /// The highest.
+    High,
+}
+
 /// A part of the device with its own light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum ZoneArg {
@@ -193,6 +214,8 @@ pub(crate) enum ZoneArg {
     Keys,
     /// The sides of a keyboard.
     Sides,
+    /// Below the keys of a keyboard.
+    Below,
 }
 
 impl ZoneArg {
@@ -204,6 +227,7 @@ impl ZoneArg {
             Self::Strip => LightZone::Strip,
             Self::Keys => LightZone::Keys,
             Self::Sides => LightZone::Sides,
+            Self::Below => LightZone::Below,
         }
     }
 }
@@ -264,6 +288,8 @@ fn zone(
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Sleep(_)
+        | InputField::LiftOff
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -301,6 +327,12 @@ impl InputChange {
             Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
             Self::OnboardProfiles { state } => InputSetting::OnboardProfiles(*state == Switch::On),
             Self::ArrowSwap { state } => InputSetting::ArrowSwap(*state == Switch::On),
+            Self::LiftOff { height } => InputSetting::LiftOff(match height {
+                LiftOffArg::Low => LiftOff::Low,
+                LiftOffArg::Medium => LiftOff::Medium,
+                LiftOffArg::High => LiftOff::High,
+            }),
+            Self::StraightLines { state } => InputSetting::StraightLines(*state == Switch::On),
             Self::Debounce { ms } => InputSetting::Debounce(*ms),
             Self::Wheel { mode } => InputSetting::Wheel(match mode {
                 WheelArg::Steps => WheelMode::Steps,
