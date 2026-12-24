@@ -14,6 +14,7 @@ use egui::{
 
 use super::bar::{Bar, bar_of, main_bar};
 use super::check::CheckIntent;
+use super::columns::{self, Room};
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
@@ -527,7 +528,15 @@ fn content(
                 bottom: margin(CONTENT_PAD_BOTTOM),
             })
             .show(ui, |ui| {
+                let room = Room {
+                    left: ui.max_rect().left(),
+                    width: ui.available_width(),
+                    top: rect.top() + top,
+                    window: ui.ctx().content_rect().height(),
+                };
+                columns::set_room(ui.ctx(), Some(room));
                 intent = page_column(ui, route, core, svgs, pal);
+                columns::set_room(ui.ctx(), None);
             });
     });
     // The device page names itself in the bar once scrolled past 150 px (design/mock/index.html:
@@ -540,7 +549,8 @@ fn content(
     intent
 }
 
-/// The centred column of the page, and the screen in it. Returns what the screen asked for.
+/// The centred column of the page, and the screen in it. In a wide window the screen draws around it, in
+/// the parts of `columns`. Returns what the screen asked for.
 fn page_column(
     ui: &mut Ui,
     route: Route,
@@ -552,7 +562,7 @@ fn page_column(
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let available = ui.available_width();
     let max = if matches!(route, Route::Home) {
-        HOME_CONTENT_MAX
+        columns::home_width(available).unwrap_or(HOME_CONTENT_MAX)
     } else {
         CONTENT_MAX
     };

@@ -12,6 +12,7 @@ use egui::{Color32, Ui, UiBuilder, vec2};
 use super::Intent;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::WriteLine;
@@ -56,6 +57,7 @@ pub fn show(
     let tone = hero_tone(core.devices(), device);
     let mut write = None;
     if let Some(body) = &model.touch {
+        let ui = &mut *columns::next(ui);
         group_title(ui, TOUCH_GROUP, pal);
         group(ui, pal, |ui| {
             write = touch_rows(ui, svgs, body, tone, pal);
@@ -65,6 +67,7 @@ pub fn show(
         }
     }
     if let Some(body) = &model.cycle {
+        let ui = &mut *columns::next(ui);
         group_title(ui, CYCLE_GROUP, pal);
         group(ui, pal, |ui| {
             if let Some(w) = cycle_rows(ui, svgs, body, tone, pal) {

@@ -8,6 +8,7 @@ use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::{Route, SubPage};
 use crate::screens::Intent;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::theme::tokens::Palette;
 use crate::view::soundfix::{
@@ -71,6 +72,7 @@ pub(crate) fn more_group(
     if !has_row(device) {
         return None;
     }
+    let ui = &mut *columns::at(ui, "More");
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| go = more_row(ui, core, device, svgs, pal));
@@ -106,15 +108,25 @@ pub fn show(
             name: None,
         }];
         let actions: &[BannerButton<'_>] = if b.turn_off { &turn_off } else { &[] };
-        let (_, clicked) = banner_with_actions(ui, kind, &b.bold, &b.rest, actions, svgs, pal);
+        let (_, clicked) = banner_with_actions(
+            &mut columns::top(ui),
+            kind,
+            &b.bold,
+            &b.rest,
+            actions,
+            svgs,
+            pal,
+        );
         if clicked.is_some() {
             intent = Some(set(false));
         }
     }
-    group_title(ui, TITLE, pal);
-    group(ui, pal, |ui| {
+    let mut part = columns::next(ui);
+    group_title(&mut part, TITLE, pal);
+    group(&mut part, pal, |ui| {
         intent = first_group(ui, svgs, &head, pal).map(set).or(intent.take());
     });
+    drop(part);
     if let Some(profiles) = &profiles {
         intent = profile_group(ui, device, profiles, svgs, pal).or(intent.take());
     }
@@ -210,6 +222,7 @@ fn profile_group(
     let open_id = egui::Id::new(("soundfix-profiles", device.id));
     let mut open = ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
     let mut intent = None;
+    let ui = &mut *columns::next(ui);
     group_title(ui, PROFILE_GROUP, pal);
     group(ui, pal, |ui| {
         let (title, sub, value) = match &profiles.chosen {

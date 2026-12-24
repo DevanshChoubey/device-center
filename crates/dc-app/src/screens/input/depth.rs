@@ -11,6 +11,7 @@ use super::keys::{Cell, back_icon};
 use super::{Page, notice, plain, skeleton};
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
+use crate::screens::columns;
 use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::write_line;
 use crate::theme::color::{Mix, mix};
@@ -76,16 +77,19 @@ impl Page<'_> {
             text: "Device Center does not know a safe way to set it on this keyboard.".to_owned(),
         };
         if view.only_read {
-            notice(ui, &only_read, svgs, pal);
+            notice(&mut columns::top(ui), &only_read, svgs, pal);
         }
-        group_title(ui, DEPTH_TITLE, pal);
-        group(ui, pal, |ui| {
+        let mut part = columns::next(ui);
+        group_title(&mut part, DEPTH_TITLE, pal);
+        group(&mut part, pal, |ui| {
             let picked = self.depths(ui, view);
             self.remember(ui, picked);
             self.legend(ui, view.count.as_ref(), view.hint);
         });
+        drop(part);
         let mut write = None;
         if let Some(chosen) = &view.chosen {
+            let ui = &mut *columns::next(ui);
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
                 write = self.chosen_depth(ui, chosen, svgs);
@@ -96,6 +100,7 @@ impl Page<'_> {
                 }
             });
         }
+        let ui = &mut *columns::stay(ui);
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
         footnote_of(ui, &view.footnote, pal);
         write

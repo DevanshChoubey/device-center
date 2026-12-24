@@ -63,7 +63,12 @@ pub fn group_title(ui: &mut Ui, text: &str, pal: &Palette) -> Response {
 /// Draws `add` (rows) in a rounded surface with a 1 px border; the rows' separators and the
 /// hover fill of a link row are drawn by the rows and clipped to the rounded corners here.
 pub fn group(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui)) -> Response {
-    let inner_width = ui.available_width() - 2.0 * GROUP_BORDER_WIDTH;
+    group_of(ui, ui.available_width(), pal, add)
+}
+
+/// A [`group`] of this width.
+pub fn group_of(ui: &mut Ui, width: f32, pal: &Palette, add: impl FnOnce(&mut Ui)) -> Response {
+    let inner_width = width - 2.0 * GROUP_BORDER_WIDTH;
     let frame = egui::Frame::new()
         .fill(pal.surface)
         .stroke(Stroke::new(GROUP_BORDER_WIDTH, pal.line))

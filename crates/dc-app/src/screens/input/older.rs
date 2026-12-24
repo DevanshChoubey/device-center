@@ -7,6 +7,7 @@ use egui::{Rect, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, vec2};
 use super::{Page, plain};
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
+use crate::screens::columns;
 use crate::screens::sony_touch::write_line;
 use crate::theme::size::ROW_PAD_X;
 use crate::theme::text::BANNER;
@@ -31,6 +32,7 @@ impl Page<'_> {
         let older = older?;
         let pal = self.pal;
         let mut chosen = None;
+        let ui = &mut *columns::above(ui);
         group_title(ui, "Which ones are the original?", pal);
         group(ui, pal, |ui| {
             let width = ui.available_width();

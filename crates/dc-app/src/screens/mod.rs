@@ -17,7 +17,8 @@
 //! animates from another page's state.
 //!
 //! `ui` is the page's column: at most 700 points wide (`.content-inner`), centred, with the
-//! content padding already applied and `item_spacing` zero (the widget kit's block flow). `core`
+//! content padding already applied and `item_spacing` zero (the widget kit's block flow). In a wide
+//! window a page has more columns: it draws its groups in the parts that the module `columns` gives it. `core`
 //! is read only: a screen reads `core.devices()` and draws only what the latest snapshot says. To
 //! change the page it returns an [`Intent`]; the shell applies it after drawing, as it does its
 //! own clicks.
@@ -85,12 +86,14 @@ mod bar;
 pub mod batteries;
 pub mod check;
 mod chrome;
+mod columns;
 pub mod confirm;
 pub mod connection;
 pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
 pub mod headset;
+mod hero;
 pub mod home;
 pub mod input;
 pub mod kit;

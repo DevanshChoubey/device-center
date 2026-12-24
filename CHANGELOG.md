@@ -27,6 +27,7 @@ Nothing in this section was checked on a real device by us.
 
 ### Changed
 
+- Pages use the whole width of a wide window: two columns from about 1470 points, and from about 2000 the device stands beside its settings.
 - The app is no longer "no network at all": the update check is its one use of the network.
 - Settings: the row "Diagnostics log", which opened nothing, is gone.
 
