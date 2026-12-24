@@ -8,7 +8,14 @@
 //! 12), and those of a 983 the older one (`kaskabayev/monsgeek-m1w-switch` 5921bc42, `README.md` lines 16 and 45 to
 //! 56), and those of a 2730 (`Prog-Vinsu/k86-screen-config` 2df93f4, `README.md` line 56), a 3451
 //! (`rouri404/dorsal` 237f5c9, `docs/protocol.md`) and a 3461 (`kaiizu/openkey` 251ddea, `docs/PROTOCOL.md`) the newer
-//! one. Both lists come from the maker, so the dialog also has the keyboard prove its set
+//! one.
+//!
+//! A board whose name says YC3123 is of the newer set, too: `family` says so for all 128 of that chip, sharkfin read it in the firmware of
+//! two (`docs/PROTOCOL.md` lines 1021 to 1026), five models of it showed it themselves (2730, 2895, 3013, 3451, 3461), and
+//! ravileal/epomaker-linux 792cf516 has the same from another program of the maker (`inventory.json`, `protoFamily`). For RY6602, RY6609 and
+//! PAN1086 there is one real keyboard or none, and YC3121 is of both sets: those stay out.
+//!
+//! Both lists come from the maker, so the dialog also has the keyboard prove its set
 //! before it uses it.
 
 use dc_core::input::LightEffect;
@@ -80,23 +87,26 @@ static NEW: &[(u32, bool)] = &[
     (2381, false), (2387, true), (2453, true), (2464, false), (2472, false), (2536, true),
     (2552, false), (2581, true), (2585, true), (2600, false), (2601, true), (2619, true),
     (2633, true), (2648, false), (2650, true), (2660, true), (2679, true), (2721, true),
-    (2730, true), (2743, true), (2755, false), (2769, true), (2782, false), (2785, true),
-    (2792, true), (2793, true), (2798, true), (2811, true), (2819, true), (2833, true),
-    (2839, true), (2844, false), (2845, true), (2852, true), (2871, true), (2874, true),
-    (2881, true), (2885, true), (2901, true), (2902, false), (2903, true), (2924, false),
-    (2935, true), (2938, true), (2942, false), (2949, true), (2968, true), (2978, true),
-    (2982, false), (3013, true), (3052, false), (3086, false), (3091, true), (3099, false),
-    (3105, true), (3113, false), (3123, false), (3162, true), (3163, true), (3187, false),
-    (3200, false), (3221, true), (3269, true), (3270, false), (3273, true), (3275, true),
-    (3299, true), (3300, true), (3321, false), (3322, false), (3334, false), (3341, true),
-    (3357, true), (3359, true), (3378, false), (3401, true), (3402, false), (3424, true),
-    (3429, false), (3451, true), (3460, true), (3461, true), (3463, false), (3640, true),
-    (3643, true), (3650, false), (3722, true), (3773, true), (3779, true), (3782, true),
-    (3785, true), (3791, true), (3800, true), (3813, true), (3815, true), (3820, false),
-    (3827, true), (3842, true), (3853, true), (3869, true), (3900, true), (3906, true),
-    (3951, false), (3956, true), (3964, true), (4010, true), (4031, true), (4049, false),
-    (4060, false), (4088, false), (4158, true), (4176, true), (4177, true), (4208, true),
-    (4211, true), (4212, true), (4341, false), (4372, false),
+    (2730, true), (2739, true), (2743, true), (2755, false), (2769, true), (2782, false),
+    (2785, true), (2786, true), (2792, true), (2793, true), (2798, true), (2804, true),
+    (2811, true), (2819, true), (2833, true), (2839, true), (2844, false), (2845, true),
+    (2852, true), (2864, true), (2871, true), (2874, true), (2881, true), (2885, true),
+    (2901, true), (2902, false), (2903, true), (2924, false), (2934, true), (2935, true),
+    (2938, true), (2942, false), (2949, true), (2952, true), (2968, true), (2978, true),
+    (2982, false), (3008, true), (3013, true), (3031, true), (3034, true), (3052, false),
+    (3086, false), (3091, true), (3099, false), (3105, true), (3113, false), (3123, false),
+    (3130, false), (3147, true), (3162, true), (3163, true), (3187, false), (3200, false),
+    (3221, true), (3245, true), (3269, true), (3270, false), (3273, true), (3275, true),
+    (3285, true), (3299, true), (3300, true), (3321, false), (3322, false), (3334, false),
+    (3341, true), (3357, true), (3359, true), (3378, false), (3401, true), (3402, false),
+    (3424, true), (3429, false), (3451, true), (3452, true), (3460, true), (3461, true),
+    (3463, false), (3504, true), (3640, true), (3643, true), (3650, false), (3722, true),
+    (3773, true), (3779, true), (3782, true), (3785, true), (3791, true), (3800, true),
+    (3813, true), (3815, true), (3820, false), (3827, true), (3842, true), (3853, true),
+    (3869, true), (3900, true), (3906, true), (3951, false), (3956, true), (3964, true),
+    (4010, true), (4031, true), (4049, false), (4060, false), (4088, false), (4158, true),
+    (4176, true), (4177, true), (4208, true), (4211, true), (4212, true), (4341, false),
+    (4372, false),
 ];
 
 /// The same for the older set.
@@ -293,7 +303,7 @@ fn profiles_told(id: u32, listed: bool) -> u8 {
         1466 | 2782 | 2811 | 2845 | 2874 | 2949 | 3162 | 3163 | 3221 | 3270 | 3300 | 3341
         | 3378 | 3461 | 3518 | 4158 | 4211 | 4212 => 2,
         1168 | 1343 | 1679 | 1724 | 1882 | 1967 | 1996 | 2268 | 2552 | 2730 | 2935 | 2938
-        | 2942 | 3086 | 3334 | 3451 => 3,
+        | 2942 | 3086 | 3334 | 3451 | 2934 | 2952 | 3008 | 3031 | 3504 => 3,
         2255 | 2865 | 2895 | 3417 | 3804 => 4,
         _ if listed => 4,
         _ => 0,
@@ -385,8 +395,8 @@ mod tests {
             0,
             969,
             2408,
-            2804,
-            2739,
+            1991,
+            2655,
             3263,
             3582,
             4311,
