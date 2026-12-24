@@ -38,6 +38,8 @@ const SETTLE: Duration = Duration::from_millis(20);
 /// What is known of one model.
 #[derive(Debug, Clone, Copy)]
 struct Known {
+    /// Whether somebody was seen to change how many stages it has.
+    counts_seen: bool,
     product: u16,
     /// The firmware its settings were seen on.
     firmware: u16,
@@ -47,11 +49,13 @@ struct Known {
 
 const KNOWN: &[Known] = &[
     Known {
+        counts_seen: true,
         product: 0x1B5D,
         firmware: 0x0324,
         dpi: (200, 18_000),
     },
     Known {
+        counts_seen: false,
         product: 0x1B5C,
         firmware: 0x0341,
         dpi: (100, 18_000),

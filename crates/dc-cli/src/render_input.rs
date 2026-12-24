@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyMap, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth, SleepTimer,
-    effect_word, key_action_word, wheel_word, zone_word,
+    KeyMap, KeyMemory, KeyOffer, KeyWrite, Light, LightEffect, Limits, Offer, PressDepth,
+    SleepTimer, effect_word, key_action_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -204,6 +204,19 @@ pub(crate) fn allowed(offer: &Offer) -> String {
     if let Some(why) = &offer.read_only {
         return format!("read only: {why}");
     }
+    let takes = takes(offer);
+    if offer.kept {
+        takes
+    } else {
+        format!("{takes}; {FORGETS}")
+    }
+}
+
+/// What is said of a change that the device does not keep.
+const FORGETS: &str = "a change can be lost when it is switched off or unplugged";
+
+/// The values a setting takes.
+fn takes(offer: &Offer) -> String {
     let shown = |v: u16| number(offer.field, v);
     match &offer.limits {
         Limits::Fixed if offer.field == InputField::Wheel => "steps or free".to_owned(),
@@ -333,6 +346,9 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
             names.join(", ")
         );
         lines.push(render::value_line("Older copy", &text));
+    }
+    if keys.memory == KeyMemory::Working && keys.offers.iter().any(|o| o.read_only.is_none()) {
+        lines.push(render::value_line("", FORGETS));
     }
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));

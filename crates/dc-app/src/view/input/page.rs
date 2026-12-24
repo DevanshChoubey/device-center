@@ -24,11 +24,6 @@ use crate::view::time::{Now, day_time};
 /// The most places a slider has here; the widget counts them in an `i8`.
 const PLACES: u16 = 100;
 
-/// The mice that keep a change of their resolutions only until they are unplugged.
-///
-/// derived-doc: docs/input-id-audit.md, "Corsair", the part about the older mice, 2026-12-23.
-const FORGETS_DPI: [&str; 2] = ["Corsair Ironclaw RGB", "Corsair Nightsword RGB"];
-
 /// The settings part of the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputPage {
@@ -113,6 +108,7 @@ pub fn page(
         ask,
         name: name(s),
         word: it,
+        by_cable_only: by_cable_only(s),
         on,
         enabled: !old && !waits,
     };
@@ -139,6 +135,19 @@ pub fn page(
             }
         },
     }
+}
+
+/// When a device that does not store a change forgets it. One without a battery is on as long as it is plugged in.
+pub(super) fn loses_power(s: &InputSnapshot) -> &'static str {
+    if by_cable_only(s) {
+        "is unplugged"
+    } else {
+        "is switched off"
+    }
+}
+
+fn by_cable_only(s: &InputSnapshot) -> bool {
+    s.by_cable && s.peripheral.batteries.is_empty()
 }
 
 /// A footnote, and after it that nobody has tried something.
@@ -299,9 +308,19 @@ struct Rows<'a> {
     ask: Ask<'a>,
     name: String,
     word: &'static str,
+    /// It has no battery.
+    by_cable_only: bool,
     on: bool,
     /// It is on, its values are current and nothing waits.
     enabled: bool,
+}
+
+fn is_dpi(field: InputField) -> bool {
+    matches!(field, InputField::Dpi | InputField::DpiStages)
+}
+
+fn is_light(field: InputField) -> bool {
+    matches!(field, InputField::Light(_) | InputField::Brightness(_))
 }
 
 /// One option or place of a control: its value and its label.
@@ -314,6 +333,12 @@ impl Rows<'_> {
 
     fn has(&self, field: InputField) -> bool {
         self.offer(field).is_some()
+    }
+
+    /// Whether the device can forget a change of one of these settings.
+    fn forgets(&self, of: fn(InputField) -> bool) -> bool {
+        let mut offers = self.settings.offers.iter();
+        offers.any(|o| of(o.field) && o.read_only.is_none() && !o.kept)
     }
 
     fn groups(&self) -> Vec<InputGroup> {
@@ -337,13 +362,22 @@ impl Rows<'_> {
             (false, _) => "Power",
         };
         let keys = if keyboard { "Keys" } else { "Buttons" };
+        let lost = |of: fn(InputField) -> bool| {
+            self.forgets(of).then_some(if self.by_cable_only {
+                "A change here is lost when it is unplugged."
+            } else {
+                "A change here can be lost when it is switched off."
+            })
+        };
         let groups = [
             (
                 "DPI",
                 all(&[InputField::Dpi, InputField::DpiStages]),
-                FORGETS_DPI
-                    .contains(&self.name.as_str())
-                    .then_some("A change of the DPI is lost when this mouse is unplugged."),
+                self.forgets(is_dpi).then_some(if self.by_cable_only {
+                    "A change of the DPI is lost when this mouse is unplugged."
+                } else {
+                    "A change of the DPI can be lost when this mouse is switched off."
+                }),
             ),
             (
                 keys,
@@ -357,7 +391,7 @@ impl Rows<'_> {
                     ]),
                 ]
                 .concat(),
-                None,
+                lost(|f| f == InputField::Debounce),
             ),
             (
                 "Wheel",
@@ -368,12 +402,12 @@ impl Rows<'_> {
                 ]),
                 None,
             ),
-            ("Lighting", self.lights(), None),
+            ("Lighting", self.lights(), lost(is_light)),
             ("Sleep", all(&sleep), Some("In minutes without use.")),
             (
                 connection,
                 all(&[InputField::PollingRate, InputField::SleepAfter]),
-                None,
+                lost(|f| matches!(f, InputField::PollingRate | InputField::SleepAfter)),
             ),
         ];
         let group = |(title, rows, note): (&'static str, Vec<InputRow>, _)| {
@@ -437,6 +471,10 @@ impl Rows<'_> {
                 "Saves the battery. A touch wakes it."
             }
             InputField::SleepAfter => "Saves the battery. A key wakes it.",
+            InputField::Debounce if self.word == "mouse" => {
+                "How long a button must be quiet before it counts again. Too short, and one press \
+                 can click twice."
+            }
             InputField::Debounce => {
                 "How long a key must be quiet before it counts again. Too short, and one press can \
                  type twice."

@@ -240,7 +240,7 @@ const INP = (() => {
     const still = mapSay(d, v), want = wait ? wait[sel] || P[sel].orig : null, why = P[sel].why, does = OTHER.includes(now) ? low(now) : now === "Does nothing" ? "nothing" : now, was = P[sel].orig;
     const choose = why ? "" : `<div class="in-cats"><span class="seg g wrap" role="group" aria-label="Kind of action">${cats.map(q => `<button class="${q === cat ? "on" : ""}" aria-pressed="${q === cat}" ${q === cat ? "" : `data-fx="${ui("cat", q)}"`}>${LIST[q][0]}</button>`).join("")}</span></div>
         <div class="f-pick"><span class="chips ${cat === "letters" || cat === "fkeys" ? "in-small" : ""}">${LIST[cat][1].map(a => `<button class="chip ${want === a && a !== now ? "pending" : ""}" aria-label="${P[sel].full}: ${a}" aria-pressed="${a === now}" ${a === now ? "" : `data-fx="${set(a)}"`} ${locked ? "disabled" : ""}>${a}</button>`).join("")}</span></div>`;
-    const foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : fixed ? `Each ${t} shows what the ${word(d)} last said.` : `The ${word(d)} keeps this itself, in the profile in use, also on another computer. Device Center never reads what you ${mouse ? "click" : "type"}: you choose from the list. Letters are those of a US keyboard.${fv("in.untried", "") ? ` As far as we know, nobody has tried to change a ${t} of this model yet. A change counts only when the ${word(d)} confirms it.` : ""}`;
+    const foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : fixed ? `Each ${t} shows what the ${word(d)} last said.` : `${fv("in.forgets", "") ? `The ${word(d)} can forget a change when it is switched off.` : `The ${word(d)} keeps this itself, in the profile in use, also on another computer.`} Device Center never reads what you ${mouse ? "click" : "type"}: you choose from the list. Letters are those of a US keyboard.${fv("in.untried", "") ? ` As far as we know, nobody has tried to change a ${t} of this model yet. A change counts only when the ${word(d)} confirms it.` : ""}`;
     return `${banner(d)}${older(d)}<div class="group-title">${title}</div><div class="group">${layerPick(d)}<div class="in-draw">${draw}</div>
         <div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} changed` : fixed || +fv("in.older", "0") ? "" : "Nothing is changed here"}<span>${mouse ? `Choose a button in the drawing or in the list. ${drawn + 1} to ${BUTTONS.length} are only in the list.` : X(d).layers ? "Choose a key. They are in the order of a list, not as on the keyboard." : "Choose a key in the drawing."}</span></div></div>
       <div class="group-title">${P[sel].full}</div><div class="group">
@@ -330,12 +330,12 @@ const INP = (() => {
     const light = fgrp("Lighting", lightRows(d, c));
     const prof = w === "mouse" && x.profiles ? fgrp("Profile", profileRows(d, c), fv("in.oneprofile", "") ? "" : "The button under the mouse changes it too.") : "";
     if (fv("in.profread", "")) return out(`${prof}<div class="group-title">Settings of profile ${val(d, "profile").now}</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Reading…</p>`);
-    if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)])}
+    if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
       ${fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
         ...kr({ type: "switch", key: "accel", title: "Acceleration", sub: "A fast turn scrolls further", value: x.vals.accel, ...(ro ? { readOnly: "Nobody has confirmed on a real Basilisk V3 Pro that a change is kept, so it can't be changed here." } : {}) })])}
-      ${light}${fgrp("Connection and power", [...poll(), ...sleep])}<p class="footnote">${foot}</p>`);
+      ${light}${fgrp("Connection and power", [...poll(), ...sleep], fv("in.forgets", "") ? "A change here can be lost when it is switched off." : "")}<p class="footnote">${foot}</p>`);
     if (!x.vals.map) return out(`${light}${fgrp("Power", sleep)}<p class="footnote">${foot}</p>`);
     return out(`${fgrp("Profile", kr({ type: "choice", key: "profile", title: "Profile in use", sub: "The keyboard keeps its keys and lights per profile. This page shows the one in use.", value: x.vals.profile, options: [["0", "1"], ["1", "2"], ["2", "3"], ["3", "4"]], words: p => `profile ${+p + 1}` }))}
       ${fgrp("Keys", [more("in-map", I.hand, "What each key does", nMap ? `${nMap} changed` : "Nothing is changed here"), more("in-depth", ICO.depth, "How deep each key must go", `${deep.length > 1 ? `${deep[0]} to ` : ""}${deep.at(-1)} mm`),
@@ -374,7 +374,8 @@ const INP = (() => {
       "in-mouse-poll-wait": ["Polling rate waiting", sc(M, { [M + ".poll"]: "1000>500" })], "in-mouse-poll-failed": ["Polling rate not confirmed", sc(M, { [M + ".poll"]: "1000!500" })],
       "in-mouse-reading": ["Waiting for the first answer", sc(M, { "in.state": "reading" })], "in-mouse-asleep": ["Asleep", sc(M, { "in.state": "asleep" })], "in-mouse-unplugged": ["Receiver unplugged", sc(M, { "in.state": "unplugged" })], "in-mouse-noaccess": ["No permission", sc(M, { "in.state": "noaccess" })],
       "in-mouse-noanswer": ["No answer", sc(M, { "in.state": "noanswer" })], "in-mouse-error": ["The system reports an error", sc(M, { "in.state": "failed" })], "in-mouse-readonly": ["Some settings cannot be changed here", sc(M, { "in.ro": "light" })],
-      "in-mouse-untried": ["Some changes nobody has tried on this model", sc(M, { "in.untried": "1" })] },
+      "in-mouse-untried": ["Some changes nobody has tried on this model", sc(M, { "in.untried": "1" })],
+      "in-mouse-forgets": ["A mouse that can forget a change", sc(M, { "in.forgets": "1" })] },
     "Mice and keyboards: keyboard": {
       "in-keyboard": ["By cable, battery not readable", sc(KB)], "in-keyboard-battery": ["By receiver, with a battery", sc("inkeysbatt")], "in-keyboard-wait": ["Profile waiting", sc(KB, { [KB + ".profile"]: "0>1" })], "in-keyboard-failed": ["Light not confirmed", sc(KB, { [KB + ".light.keys"]: "breathing/ff9500/2!wave/ff9500/2" })],
       "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },
@@ -384,7 +385,8 @@ const INP = (() => {
       "in-keys-reading": ["Keys not read yet", sc(F6, { "in.keys": "reading" }, mp)], "in-keys-error": ["Keys not readable", sc(F6, { "in.keys": "error" }, mp)],
       "in-keys-older": ["An older copy: which one is the original?", sc(F6, { "in.older": "1", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-older-two": ["Two older copies", sc(F6, { "in.older": "2", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-layers": ["Several layers, places not known", sc("invia", {}, mp)],
       "in-buttons": ["Mouse buttons", sc(M, {}, mp)], "in-buttons-left": ["A button that stays as it is", sc(M, { "in.key": "left" }, mp)], "in-buttons-macro": ["A button that plays a macro", sc(M, { "in.key": "front", [M + ".map"]: "front=Plays a macro" }, mp)],
-      "in-buttons-untried": ["A model whose buttons nobody has tried to change", sc(M, { "in.untried": "1" }, mp)] },
+      "in-buttons-untried": ["A model whose buttons nobody has tried to change", sc(M, { "in.untried": "1" }, mp)],
+      "in-buttons-forgets": ["A mouse that can forget its buttons", sc(M, { "in.forgets": "1" }, mp)] },
     "Mice and keyboards: key depth": {
       "in-depth": ["Depth of one key", sc(F6, {}, rp)], "in-depth-wait": ["Waiting", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.4,s=0.4,d=0.4" }, rp)], "in-depth-failed": ["Not confirmed", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.4,s=0.4,d=0.4" }, rp)],
       "in-depth-shallow": ["A light touch", sc(F6, { [F6 + ".depth"]: "w=0.2" }, rp)], "in-depth-unplugged": ["Depth: unplugged", sc(F6, { "in.state": "unplugged" }, rp)], "in-depth-reset": ["Put every original back", sc(F6, {}, { ...rp, dialog: "in-map" })],

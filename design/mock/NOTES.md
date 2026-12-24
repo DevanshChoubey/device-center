@@ -1308,7 +1308,7 @@ its device's name, Trail Buds; in the app the name is the same everywhere.
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
-`inputs.js`, 68 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+`inputs.js`, 70 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
 changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
@@ -1320,9 +1320,9 @@ shown. The page that sets several keys at once is approved and is **for later**.
 |---|---|
 | Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
 | Its profiles | `in-mouse-profile`, `-wait`, `-failed`, `-reading`, `-one`, `-unsaid`, `-stages` |
-| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly`, `-untried` |
+| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly`, `-untried`, `-forgets` |
 | Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
-| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro`, `-untried` |
+| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro`, `-untried`, `-forgets` |
 | The original is not known; several layers | `in-keys-older`, `-older-two`, `-layers` |
 | Key depth | `in-depth`, `-wait`, `-failed`, `-shallow`, `-unplugged`, `-reset`, `-read` |
 | Depth of several keys (for later) | `in-depth-several`, `-all`, `-wait`, `-failed`, `-reset` |
@@ -1384,8 +1384,7 @@ The profiles of a mouse too (snapshots `input_profile*`): when its settings coul
 What the keys do is read once when the page of the device opens, for the rows that lead there, after the settings, and once a minute on the pages about keys. Until then the row says "Reading…"; a change goes before the rest of that reading. A row leads there only when the
 device has said that it has keys the app knows. A keyboard is drawn as it is built when its places are the grid of the RongYuan
 keyboards, also with a tall Enter; its two extra keys show what they do, because what is printed on them differs by country. Any other keyboard has its keys in the order
-of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
-lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
+of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
 change made here has the colour.
 
 **Changes nobody has tried (approved 2026-12-24 by the coordinator, under the owner's delegation).** Two separate sources are enough to offer a change, also when nobody
@@ -1393,6 +1392,12 @@ was seen to make it on that model. The footnote then ends with: "As far as we kn
 counts only when the mouse confirms it." The names are left out when it is every change of the page, and all lights together are "lights". The pages about keys say it
 with "to change a button of this model" (or "a key", or "how deep a key of this model must go"). `dcx` prints the same sentence. No control looks different.
 Scenes `in-mouse-untried`, `in-buttons-untried`.
+
+**A device that can forget a change (approved 2026-12-24 by the coordinator, under the owner's delegation).** Some mice and keyboards keep a change only in their working
+memory, and the command that saves is never sent. The group says so under its card: "A change of the DPI can be lost when this mouse is switched off." for the DPI and "A
+change here can be lost when it is switched off." for the others; one without a battery says "is lost when … unplugged". The page of the buttons starts its footnote with
+"The mouse can forget a change when it is switched off." in place of "The mouse keeps this itself, …". `dcx` says it beside the values a setting takes. Before, two older
+Corsair mice said it for the DPI, by their names. The debounce of a mouse speaks of a button that can "click twice". Scenes `in-mouse-forgets`, `in-buttons-forgets`.
 
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 

@@ -156,8 +156,10 @@ fn can_have_nothing(family: Family) -> bool {
 }
 
 /// Whether a change of `field` can change other settings too, which are then all read again.
-fn alters_others(field: InputField) -> bool {
+pub(super) fn alters_others(family: Family, field: InputField) -> bool {
     match field {
+        // One of these mice starts its sensor anew with it, and the DPI too: docs/input-id-audit.md, "SteelSeries".
+        InputField::PollingRate if family == Family::SteelSeries => true,
         InputField::Dpi
         | InputField::DpiStages
         | InputField::Profile
@@ -676,7 +678,7 @@ impl Desk<'_> {
         let fault = heard.usable().err();
         // One that did not answer may still have taken it, and then the others may be different too.
         let there = matches!(fault, None | Some(Fault::Silent));
-        if there && (alters_others(field) || refused.is_some()) {
+        if there && (alters_others(model.family, field) || refused.is_some()) {
             if self.read(known, slot).is_ok()
                 && let Some(now) = known.read.get(&slot).and_then(|r| r.value(field))
             {

@@ -30,6 +30,14 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   - Razer mice: DPI steps and the sleep time on most models, and the scroll wheel on the Basilisk V3 35K and the Phantom Green Edition. The Viper V2 Pro and
     the cables of the Viper V3 Pro and DeathAdder V3 Pro now have settings.
   - Razer keyboards: lights on eight more, by cable or receiver, and the polling rate up to 1000 Hz on the BlackWidow V4 Tenkeyless HyperSpeed models.
+- SteelSeries mice, not checked on a real device by us:
+  - Aerox 9 Wireless and its WoW Edition: DPI stages, polling rate, brightness and what each button does, by receiver and by cable.
+  - Rival Pro: DPI stages, polling rate, sleep, debounce and what each button does.
+  - Aerox 3 Wireless Gen 2: what each button does; by cable also the DPI stages and polling rate.
+  - Rival 3 Wireless: DPI stages, polling rate and sleep. Its Gen 2: polling rate and sleep.
+- Corsair Nightsword RGB: it can have 1 to 5 DPI stages. Before, their number stayed as it was. Not checked on a real device by us.
+- A mouse or keyboard that can forget a change when it is switched off or unplugged says so beside every setting it is true for, and on the
+  page of its buttons. `dcx input` says it too, and has it in its JSON as `kept`.
 
 ### Fixed
 

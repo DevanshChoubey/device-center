@@ -2,6 +2,10 @@
 
 Research notes, facts only, in our own words. Read 2026-12-23. Vendor id `1B1C`. Nothing here was run on hardware by us.
 
+
+**Newer than the rest (2026-12-24):** with the owner's new rule the Nightsword RGB can also have more or fewer DPI stages, and nothing else opened:
+the wireless devices refuse a change unless they are switched to software mode, which is not done. See `docs/input-id-audit.md`.
+
 ## How to read this
 
 - Status per model, exactly one of **two sources, one real** (two independent origins agree, at least one seen on real hardware), **one source**, **sources disagree**.

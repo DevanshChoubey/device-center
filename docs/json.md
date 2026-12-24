@@ -268,6 +268,7 @@ Each of the `settings` has:
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |
 | `not_tried` | `true` when two separate sources say how to change it, and we know of nobody who tried it on this model. Left out otherwise |
+| `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `lights` | For `profile`: the colour of the light the device shows for each, such as `{"1": "white", "2": "red"}`. Left out when not known |
 
 | `setting` | `value` | `takes` |
@@ -316,6 +317,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
 | `not_tried`, `depths_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed), and we know of nobody who tried it on this model. Left out otherwise |
+| `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `has_copy` | Whether there is a copy of this profile to put back |
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
@@ -323,7 +325,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
-`layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
+`wheel-tilt`, `layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
 
 - `off`
 - `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`

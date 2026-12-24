@@ -211,6 +211,10 @@ fn a_nightsword_gets_more_stages_and_each_is_on_before_it_is_written() {
     let mut mouse = Mouse::nightsword();
     let before = mouse.play(read(model, 0).unwrap());
     assert_eq!(before.values[0].1, Ok(stages(&[1500, 3000, 6000], 0)));
+    // Nobody was seen to do it; on the Ironclaw somebody was.
+    assert_eq!(before.not_tried, [dc_core::input::InputField::DpiStages]);
+    let ironclaw = Mouse::ironclaw().play(read(&MODELS[0], 0).unwrap());
+    assert_eq!(ironclaw.not_tried, []);
     for wanted in [stages(&[400, 800, 1600, 3200, 6400], 4), stages(&[800], 0)] {
         let after = mouse.play(change(model, 0, &before, &wanted).unwrap());
         assert_eq!(after.values, [(wanted.field(), Ok(wanted))]);

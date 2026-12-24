@@ -14,8 +14,9 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyMap, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, Light, LightEffect, LightZone,
-    Limits, MediaKey, MouseButton, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, WheelMode,
+    KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, Light, LightEffect,
+    LightZone, Limits, MediaKey, MouseButton, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth,
+    WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -540,6 +541,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         map: read(map),
         depths: Vec::new(),
         limits: None,
+        memory: KeyMemory::Stored,
         not_tried: false,
         depths_not_tried: false,
         older: Vec::new(),

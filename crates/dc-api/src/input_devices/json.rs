@@ -6,8 +6,8 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word, key_action_word,
-    timer_word, wheel_word, zone_word,
+    KeyMemory, KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word,
+    key_action_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -84,6 +84,9 @@ fn whole(s: &InputSnapshot) -> Value {
                     one.insert("read_only".to_owned(), json!(why));
                 } else if settings.not_tried.contains(&offer.field) {
                     one.insert("not_tried".to_owned(), json!(true));
+                }
+                if offer.read_only.is_none() && !offer.kept {
+                    one.insert("kept".to_owned(), json!(false));
                 }
                 Some(Value::Object(one))
             })
@@ -193,6 +196,9 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
     all.insert("map".to_owned(), map);
     all.insert("places".to_owned(), Value::Array(places));
     all.insert("has_copy".to_owned(), json!(k.has_backup));
+    if k.memory == KeyMemory::Working {
+        all.insert("kept".to_owned(), json!(false));
+    }
     if !k.older.is_empty() {
         let older: Vec<Value> = k
             .older

@@ -236,6 +236,17 @@ fn seconds(bytes: &[u8]) -> Option<u16> {
     whole.then_some(seconds)
 }
 
+/// The settings of `all` that nobody was seen to change on `model`.
+fn not_tried(model: &Model, all: &[Has]) -> Vec<InputField> {
+    let new = |has: &Has| match model.product {
+        // The mice of the same rows were changed: `docs/input-id-audit.md`.
+        0x1872 | 0x1874 | 0x1876 => true,
+        0x1892 => matches!(has, Has::Gen2Rate(_)),
+        _ => false,
+    };
+    all.iter().filter(|h| new(h)).map(|h| h.field()).collect()
+}
+
 /// How a wireless mouse is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum By {
@@ -369,10 +380,11 @@ impl Has {
             stages: MOST,
         };
         let limits = match self {
-            Self::Rate | Self::AirRate(_) | Self::PlainRate => rates(&RATES),
+            // By cable the two highest of an Aerox 3 Wireless Gen 2 are missing: they are only for the radio.
+            Self::Rate | Self::AirRate(_) | Self::PlainRate | Self::Gen2Rate(By::Cable) => {
+                rates(&RATES)
+            }
             Self::Gen2Rate(By::Receiver) => rates(&RADIO_RATES),
-            // The two highest are only for the radio.
-            Self::Gen2Rate(By::Cable) => rates(&RATES),
             Self::ProRate => rates(&PRO_RATES),
             Self::Gen2Stages(_) => stages(GEN2_DPI),
             Self::AirStages(_) | Self::PlainStages => stages(SENSOR_DPI),
@@ -393,8 +405,8 @@ impl Has {
             field: self.field(),
             limits,
             read_only: None,
-            // Only the Rival 3 Wireless keeps these without the command that saves.
-            kept: matches!(self, Self::PlainStages | Self::PlainRate | Self::PlainSleep),
+            // The command that saves is never sent.
+            kept: false,
         }
     }
 
@@ -535,7 +547,16 @@ impl Has {
                 *data.first_mut()? = level(*wanted, AIR_LEVELS)?;
                 data
             }
-            _ => return None,
+            InputSetting::Dpi(_)
+            | InputSetting::Sleep(..)
+            | InputSetting::Wheel(_)
+            | InputSetting::WheelAcceleration(_)
+            | InputSetting::SmartReel(_)
+            | InputSetting::Profile(_)
+            | InputSetting::ArrowSwap(_)
+            | InputSetting::Light(..)
+            | InputSetting::Layers(_)
+            | InputSetting::LayoutOptions(_) => return None,
         };
         let mut report = vec![self.set()];
         report.extend(data);
@@ -564,7 +585,15 @@ impl Has {
                 data.get_mut(at..)?.get_mut(..2)?.fill(code);
                 Some(data)
             }
-            _ => None,
+            Self::Gen2Stages(_)
+            | Self::AirStages(_)
+            | Self::AirBrightness(_)
+            | Self::ProStages
+            | Self::ProSleep
+            | Self::ProClick
+            | Self::PlainStages
+            | Self::PlainSleep
+            | Self::Brightness => None,
         }
     }
 
@@ -574,7 +603,16 @@ impl Has {
             Self::ProStages => PRO_STAGE,
             Self::AirStages(_) => 1,
             Self::PlainStages => 2,
-            _ => return None,
+            Self::Rate
+            | Self::Gen2Rate(_)
+            | Self::AirRate(_)
+            | Self::AirBrightness(_)
+            | Self::ProRate
+            | Self::ProSleep
+            | Self::ProClick
+            | Self::PlainRate
+            | Self::PlainSleep
+            | Self::Brightness => return None,
         };
         let count = u8::try_from(wanted.stages.len()).ok()?;
         let plain = self == Self::PlainStages;
@@ -701,7 +739,7 @@ enum Step {
 /// again.
 #[derive(Debug)]
 struct Talk {
-    channel: Channel,
+    model: &'static Model,
     /// The settings it is about.
     all: Vec<Has>,
     left: VecDeque<Has>,
@@ -720,9 +758,9 @@ struct Talk {
 }
 
 impl Talk {
-    fn new(model: &Model, asked: &[Has], change: Option<InputSetting>) -> Self {
+    fn new(model: &'static Model, asked: &[Has], change: Option<InputSetting>) -> Self {
         Self {
-            channel: model.channel,
+            model,
             all: asked.to_vec(),
             left: asked.iter().copied().collect(),
             change,
@@ -739,7 +777,7 @@ impl Talk {
 
     /// Whether the answers are input reports, of which others can come in between.
     fn listens(&self) -> bool {
-        match self.channel {
+        match self.model.channel {
             Channel::Interrupt { .. } => true,
             Channel::Feature(_) | Channel::Both { .. } => false,
         }
@@ -836,7 +874,9 @@ impl Dialog for Talk {
         (self.step, self.waiting) = (Step::Ask, true);
         self.sends = self.sends.saturating_add(1);
         Some(Exchange {
-            frame: Some(Frame::new(Family::SteelSeries, question(self.channel, has.ask())).ok()?),
+            frame: Some(
+                Frame::new(Family::SteelSeries, question(self.model.channel, has.ask())).ok()?,
+            ),
             wait: if self.listens() { SETTLE } else { LATE },
             read: true,
         })
@@ -848,7 +888,7 @@ impl Dialog for Talk {
         };
         self.reads = self.reads.saturating_add(1);
         let last = report.is_empty() || self.reads >= READS || !self.listens();
-        let body = body(self.channel, report).unwrap_or_default();
+        let body = body(self.model.channel, report).unwrap_or_default();
         if self.step == Step::Changed {
             // With or without it the setting is asked for.
             if last || body.first() == Some(&has.set()) {
@@ -867,7 +907,7 @@ impl Dialog for Talk {
         Settings {
             offers: self.all.iter().map(|h| h.offer()).collect(),
             values: self.values.clone(),
-            not_tried: Vec::new(),
+            not_tried: not_tried(self.model, &self.all),
         }
     }
 }

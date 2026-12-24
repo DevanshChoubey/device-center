@@ -19,7 +19,7 @@ struct Mouse {
     product: u16,
     pages: Vec<usize>,
     /// Its buttons.
-    fields: Vec<u8>,
+    fields: Vec<[u8; 5]>,
     /// What it answers that was not read yet.
     answers: VecDeque<Vec<u8>>,
     /// Whether it keeps the bytes behind a change that has fewer.
@@ -58,7 +58,7 @@ impl Mouse {
         Self {
             product,
             pages,
-            fields: fields.concat(),
+            fields,
             answers: VecDeque::new(),
             leaves_rest: false,
             deaf: false,
@@ -66,14 +66,6 @@ impl Mouse {
             held: Vec::new(),
             written: Vec::new(),
         }
-    }
-
-    fn field(&self, slot: usize) -> &[u8] {
-        &self.fields[slot * 5..slot * 5 + 5]
-    }
-
-    fn put(&mut self, slot: usize, field: [u8; 5]) {
-        self.fields[slot * 5..slot * 5 + 5].copy_from_slice(&field);
     }
 
     fn take(&mut self, report: &[u8]) {
@@ -86,30 +78,26 @@ impl Mouse {
         } else {
             (0, &report[2..])
         };
-        let start = self.pages.iter().take(page).sum::<usize>() * 5;
-        let place = start..start + self.pages[page] * 5;
+        let (before, rest) = self.pages.split_at(page);
+        let (first, count) = (before.iter().sum(), rest[0]);
+        let page = self.fields.iter_mut().skip(first).take(count);
         let command = report[1];
         let mut answer = vec![0, command];
         if command & 0x80 != 0 {
             answer.extend((self.product == 0x1880).then_some(0));
-            answer.extend(&self.fields[place]);
+            answer.extend(page.flat_map(|field| *field));
         } else {
             self.written.push(report.to_vec());
             answer.push(0);
-            if !self.deaf {
-                for (at, new) in place.clone().step_by(5).zip(data.chunks(5)) {
-                    let kept = if self.leaves_rest && new[0] != 0x51 {
-                        1
-                    } else {
-                        5
-                    };
-                    self.fields[at..at + kept].copy_from_slice(&new[..kept]);
-                }
+            for (field, new) in page.zip(data.chunks(5)).filter(|_| !self.deaf) {
+                let clears = !self.leaves_rest || new[0] == 0x51;
+                field[..if clears { 5 } else { 1 }]
+                    .copy_from_slice(&new[..if clears { 5 } else { 1 }]);
             }
         }
         answer.resize(REPORT + 1, 0);
         if self.slow > 0 {
-            self.slow -= 1;
+            self.slow = self.slow.saturating_sub(1);
             self.held.push(answer);
         } else {
             self.answers.extend(self.held.drain(..));
@@ -118,24 +106,25 @@ impl Mouse {
     }
 
     fn run(&mut self, mut dialog: Box<dyn KeyDialog>) -> KeyOutcome {
-        let mut exchanges = 0;
-        while let Some(next) = dialog.next() {
-            exchanges += 1;
-            assert!(exchanges < 200, "it never ends");
+        for _ in 0..200 {
+            let Some(next) = dialog.next() else {
+                return dialog.outcome();
+            };
             if let Some(frame) = next.frame {
                 self.take(frame.bytes());
             }
             dialog.answer(&self.answers.pop_front().unwrap_or_default());
         }
-        dialog.outcome()
+        panic!("it never ends")
     }
 
     fn read(&mut self) -> KeyReading {
         let model = known_model(self.product);
-        match self.run(read(model, (0, 0)).unwrap()) {
-            KeyOutcome::Read(reading) => reading,
-            other => panic!("{other:?}"),
-        }
+        let outcome = self.run(read(model, (0, 0)).unwrap());
+        let KeyOutcome::Read(reading) = outcome else {
+            panic!("{outcome:?}")
+        };
+        reading
     }
 
     /// Asks for one change, long after the last.
@@ -145,7 +134,10 @@ impl Mouse {
         slot: u16,
         new: KeyChange,
     ) -> Result<KeyOutcome, NotChanged> {
-        let now = Timestamp::from_millis(i64::try_from(self.written.len()).unwrap() * 5_000);
+        let long = i64::try_from(self.written.len())
+            .unwrap()
+            .saturating_mul(5_000);
+        let now = Timestamp::from_millis(long);
         let model = known_model(self.product);
         let dialog = change(model, backup, KeyPosition(slot), new, now)?;
         Ok(self.run(dialog))
@@ -211,9 +203,9 @@ fn a_button_is_changed_read_back_and_put_back() {
         // Only its page was written, with its other buttons as they were.
         assert_eq!(mouse.written.len(), 1);
         let mut expected = vec![0, command, 1];
-        expected.extend(&first[30..45]);
+        expected.extend(first[6..9].concat());
         expected.extend([0x51, 0x41, 0, 0, 0]);
-        expected.extend(&first[50..60]);
+        expected.extend(first[10..12].concat());
         expected.resize(REPORT + 1, 0);
         assert_eq!(mouse.written[0], expected);
         let was = changed(&backup, &reading).unwrap();
@@ -244,7 +236,7 @@ fn every_kind_of_change_fits_and_is_understood() {
             let mut backup = back_up(&mouse.read()).unwrap();
             let outcome = mouse.change(&mut backup, 4, new).unwrap();
             assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
-            assert_eq!(mouse.field(4), field);
+            assert_eq!(mouse.fields[4], field);
         }
     }
     // Four modifiers and a key do not fit.
@@ -252,7 +244,7 @@ fn every_kind_of_change_fits_and_is_understood() {
     let mut backup = back_up(&mouse.read()).unwrap();
     let outcome = mouse.change(&mut backup, 4, key(0x0F, 4));
     assert_eq!(outcome, Err(NotChanged::NotPossible));
-    assert!(mouse.written.is_empty());
+    assert_eq!(mouse.written.len(), 0);
 }
 
 // derived-upstream: ratcommander-linux 28793474, src/aerocommand/readback.py 13: the firmware does not clear the bytes
@@ -264,7 +256,7 @@ fn bytes_that_mean_nothing_are_no_difference() {
     let mut backup = back_up(&mouse.read()).unwrap();
     let outcome = mouse.change(&mut backup, 9, KeyChange::Off).unwrap();
     assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
-    assert_eq!(mouse.field(9), [0, 0x2E, 0, 0, 0]);
+    assert_eq!(mouse.fields[9], [0, 0x2E, 0, 0, 0]);
     // They do not go back when another button of the page is changed.
     mouse.change(&mut backup, 8, KeyChange::Off).unwrap();
     assert_eq!(mouse.written[1][3 + 15..3 + 20], [0; 5]);
@@ -283,14 +275,14 @@ fn left_and_right_are_never_changed_and_a_click_must_be_left() {
         Err(NotChanged::NoSuchKey)
     );
     // Another program gave the left click to the back button only.
-    mouse.put(0, [2, 0, 0, 0, 0]);
-    mouse.put(3, [1, 0, 0, 0, 0]);
+    mouse.fields[0] = [2, 0, 0, 0, 0];
+    mouse.fields[3] = [1, 0, 0, 0, 0];
     let outcome = mouse.change(&mut backup, 3, KeyChange::Off).unwrap();
     assert_eq!(outcome, KeyOutcome::Refused(NotChanged::LeftClick));
     let now = Timestamp::from_millis(9_000_000);
     let outcome = mouse.run(restore(known_model(0x1880), &mut backup, now).unwrap());
     assert!(!matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
-    assert!(mouse.written.is_empty());
+    assert_eq!(mouse.written.len(), 0);
 }
 
 #[test]
@@ -299,7 +291,7 @@ fn everything_is_put_back_one_page_at_a_time() {
     let first = mouse.fields.clone();
     let mut backup = back_up(&mouse.read()).unwrap();
     for slot in [2, 7, 8, 19] {
-        mouse.put(slot, [0x61, 0xCD, 0, 0, 0]);
+        mouse.fields[slot] = [0x61, 0xCD, 0, 0, 0];
     }
     let now = Timestamp::from_millis(0);
     let outcome = mouse.run(restore(known_model(0x185A), &mut backup, now).unwrap());
@@ -336,7 +328,7 @@ fn a_mouse_that_sleeps_or_says_something_unknown_is_not_written() {
     let mut dialog = read(model, (0, 0)).unwrap();
     let mut asked = 0;
     while let Some(next) = dialog.next() {
-        asked += usize::from(next.frame.is_some());
+        asked = usize::from(next.frame.is_some()).saturating_add(asked);
         dialog.answer(&if next.frame.is_some() {
             packet(&ASLEEP)
         } else {
@@ -348,20 +340,20 @@ fn a_mouse_that_sleeps_or_says_something_unknown_is_not_written() {
 
     let mut mouse = Mouse::new(0x1858);
     let mut backup = back_up(&mouse.read()).unwrap();
-    mouse.put(17, [0x77, 1, 0, 0, 0]);
+    mouse.fields[17] = [0x77, 1, 0, 0, 0];
     let outcome = mouse.change(&mut backup, 9, KeyChange::Off).unwrap();
     assert!(matches!(
         outcome,
         KeyOutcome::NotRead(ReadError::InvalidValue { raw: 0x77, .. })
     ));
-    assert!(mouse.written.is_empty());
+    assert_eq!(mouse.written.len(), 0);
 }
 
 #[test]
 fn the_guard_takes_only_whole_pages_with_a_click() {
     let passes = |bytes: &[u8]| Frame::new(Family::SteelSeries, packet(bytes)).is_ok();
-    let eight = Mouse::new(0x1880).fields;
-    let twenty = Mouse::new(0x1858).fields;
+    let eight = Mouse::new(0x1880).fields.concat();
+    let twenty = Mouse::new(0x1858).fields.concat();
     for command in [0x2A, 0x6A] {
         let with = |start: &[u8], data: &[u8]| passes(&[&[command], start, data].concat());
         assert!(with(&[], &eight));
@@ -415,15 +407,15 @@ proptest! {
             let model = known_model(product);
             let mut dialog =
                 change(model, &mut backup, KeyPosition(3), KeyChange::Off, now).unwrap();
-            let (mut exchanges, mut writes) = (0, 0);
             let mut answers = answers.iter();
-            while let Some(next) = dialog.next() {
-                exchanges += 1;
-                prop_assert!(exchanges < 300);
-                writes += usize::from(next.frame.is_some_and(|f| f.bytes()[1] & 0x80 == 0));
+            let mut written = Vec::new();
+            for _ in 0..300 {
+                let Some(next) = dialog.next() else { break };
+                written.extend(next.frame.filter(|f| f.bytes()[1] & 0x80 == 0));
                 dialog.answer(answers.next().map_or(&[], Vec::as_slice));
             }
-            prop_assert!(writes <= 1);
+            prop_assert!(dialog.next().is_none(), "it never ends");
+            prop_assert!(written.len() <= 1);
         }
     }
 }

@@ -330,6 +330,9 @@ impl Dialog for Talk {
                 Err(ReadError::NoReply)
             };
             settings.offers.push(self.stages_offer());
+            if !self.known.counts_seen && !change {
+                settings.not_tried.push(InputField::DpiStages);
+            }
             settings.values.push((InputField::DpiStages, value));
         }
         if let Some(rate) = self.rate().filter(|_| !change) {

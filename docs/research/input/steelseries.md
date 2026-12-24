@@ -180,6 +180,27 @@ way to put the old value back.
 The cheapest way to more: a second, independent confirmation of steelmc's reads on an Aerox 9 with firmware 1.2.4
 (a capture of our own would do). That would allow report rate, DPI and sleep to be read and then changed.
 
+## Fourth search: two separate sources are enough (2026-12-24)
+
+Read this part first. With the owner's new rule (`docs/input-id-audit.md`, "When something can be changed") the tables below were gone through
+again, model by model, and what they call "built, read only" or "one source" is newer here. What is sent, with its sources, is in the audit.
+
+| Mouse | Can be changed now | The two sources | Seen on the model |
+|---|---|---|---|
+| Aerox 9 Wireless `1858`, `185A` | DPI stages, report rate, brightness, buttons | steelmc (firmware, and the mouse); rivalcfg with its pull requests 243 and 301, asked on another mouse by ratcommander-linux | yes |
+| the same, WoW `1874`, `1876` | the same | the same: one family in rivalcfg, mousework and mouseforge | no |
+| Aerox 3 Wireless Gen 2 `1890` | also its buttons | webGG on the mouse (the reading and its layout); OpenMouse from GG's files (the change) | no |
+| the same by cable `1892` | DPI stages, report rate, buttons | OpenMouse; an owner in rivalcfg issue 276 (DPI); webGG on the mouse (the readings) | DPI only |
+| Rival Pro `1880` | DPI stages, report rate, sleep, click response, buttons | rivalcfg pull request 294 on the mouse; OpenMouse and webGG from GG | yes |
+| Rival 3 Wireless `1830` | DPI stages, report rate, sleep | ssmouse on the mouse; mousework | yes |
+| Rival 3 Wireless Gen 2 `1872` | report rate, sleep | the same: one family in mousework, the same command in rivalcfg | no |
+
+**For the owner, still open: mice that cannot be read back.** Two separate sources agree on these changes, and nothing can confirm them (by receiver, by cable):
+report rate `6B`, `2B`; DPI stages `6D`, `2D`; sleep `69`, `29`; brightness and dimming `63`, `23`; colours `61`, `21`; reactive light `66`, `26`; light at
+the start `67`, `27`; high efficiency `68`, `28`; buttons `6A`, `2A`. The models: Aerox 3 Wireless (`1838`, `183A`, `1878`, `187A`), Aerox 5 Wireless
+(`1852`, `1854`, `185C`, `185E`, `1860`, `1862`), Prime Wireless (`1840`, `1842`) and Prime Mini Wireless (`1848`, `184A`; the two have no zone
+colours of the Aerox). Their buttons could not be put back either: nobody can read what they did.
+
 ## Third search: who can read a setting back (2026-12-23)
 
 Read this part first: where it differs from the text above, this is newer. About 100 projects were

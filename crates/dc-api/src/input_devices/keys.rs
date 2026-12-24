@@ -62,6 +62,15 @@ pub enum KeyCopyChoice {
     New,
 }
 
+/// Whether a device still has a change of its keys after it was off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyMemory {
+    /// It keeps it.
+    Stored,
+    /// It can forget it when it is switched off or unplugged.
+    Working,
+}
+
 /// The keys and buttons of a device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputKeys {
@@ -73,6 +82,8 @@ pub struct InputKeys {
     pub depths: Vec<KeyDepth>,
     /// The depths it takes; `None` when they are only read.
     pub limits: Option<DepthLimits>,
+    /// Where a change of its keys goes.
+    pub memory: KeyMemory,
     /// Nobody was seen to change a key of this model: two separate sources say how
     /// ([`InputSnapshot::keys_not_tried`]).
     pub not_tried: bool,
@@ -304,6 +315,11 @@ impl InputSnapshot {
             },
             depths,
             limits: reading.limits,
+            memory: if reading.kept {
+                KeyMemory::Stored
+            } else {
+                KeyMemory::Working
+            },
             not_tried: reading.not_tried,
             depths_not_tried: reading.depths_not_tried,
             older,

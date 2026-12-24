@@ -932,15 +932,15 @@ A change is sent once. The value shown is what the device says when asked again.
 
 ## SteelSeries
 
-Vendor `1038`. Batteries of wireless mice and keyboards. Changed and read back: the report rate of the Rival 3 Gen 2, the
-report rate and DPI stages of the Aerox 3 Wireless Gen 2 through its receiver, the brightness of the Apex 3 TKL. Others
-are only read. Read 2026-12-23; nothing was tried on hardware by us. Research, with everything that stays off and
-the test that would settle it: `docs/research/input/steelseries.md`.
+Vendor `1038`. Batteries of wireless mice and keyboards, and the settings and buttons of those that can tell them. Read
+2026-12-23 and 2026-12-24; nothing was tried on hardware by us. Research, with everything that stays off and the test that
+would settle it: `docs/research/input/steelseries.md`.
 
-**When two sources are two (the coordinator, 2026-12-23).** GG, the maker's software, is one source, whoever read it. A
-real device of the very model that took the command and gave the new value back is a second one, even when its owner
-learned the command from GG: the device's answer is evidence of its own. It needs the exact model and a read-back whose
-value somebody recorded, and we read back too. "It works" without a value from the device does not count.
+**When two sources are two (2026-12-24, with the rule at the top).** Until then GG, the maker's software, was one source, whoever
+read it. Now projects that each read GG on their own (its definition files, its web app, a capture of its traffic, a
+description for a clean room) and did not take it from each other are separate, and the firmware is separate from GG. Two readings
+of GG alone are still not enough here: one of the two is a real device, a capture or the firmware. A project that took a command
+from another adds what its own device answered, not the command.
 
 Short names, with where each comes from.
 
@@ -955,12 +955,14 @@ Short names, with where each comes from.
 | S | milescoviello/steelmc `e957348f` (MIT) | the devices' firmware and GG; run on an Aerox 9 Wireless |
 | V | Ven0m0/steelseriesgg-rs `117e08f1`, `src/devices/hid_reports.rs` | report rate command from R, its question from W; both run on a Rival 3 Gen 2 by a contributor, 2026-11-17 |
 | F | MrMati/rival_re `4f5a3e12` | the firmware of the Rival 3 Gen 2, read by hand |
-| B | ovurrsl/webGG `13441a9a`, `docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md` (all rights reserved; facts only) | knows the commands from GG and R; its owner recorded answers of an Aerox 3 Wireless Gen 2 before and after changes, 2026-12-10, firmware 1.1.6. Its page on the Rival Pro is not used: taken from the maker's web app, without a device |
+| B | ovurrsl/webGG `13441a9a`, `docs/05-PHASE0-WINDOWS-VERIFICATION-PLAN.md` (all rights reserved; facts only) | knows the commands from GG and R; its owner recorded answers of an Aerox 3 Wireless Gen 2 before and after changes, 2026-12-10, firmware 1.1.6. Its page on the Rival Pro, `docs/14-SENSEI-RIVAL-PRO-8K-RE-AND-HANDOFF.md`, comes from the maker's web app, without a device: a reading of GG |
 | L | ViktorPetrov0605/ssmouse `c515a307`, `src/protocol.rs` | GG; answers captured on a Rival 3 Wireless, firmware 1.04 |
 | P | hex-dump/perihub `b8d47ad7`, `crates/perihub-core/src/apex/mod.rs` | its author's own Apex 3 TKL, firmware 3.0.4. Its key map comes from T |
 | T | gorkemgun/apex-3-tkl `2246f1c3`, `apex3_tkl/` | the firmware, and an Apex 3 TKL |
 | E | OpenRGB `a4d6ce27`, `SteelSeriesApex8ZoneController.h` | own captures |
-| H | HeyOkay/HaloBattery `ee15d11b`, C galdorork/ratcommander-linux `28793474`, K kboeckler/mouse-monitor `e05e7639`, Q OpenMouse-Project/mouse-protocol `da38edb5`, D joaoarebalo/Wireless-Device-Battery-Monitor-Fallen `770625bf` | battery commands from R or GG: they add real readings, not a source |
+| C | galdorork/ratcommander-linux `28793474`, `docs/HARDWARE-RESULTS.md` | battery and settings from R, the buttons from R pull request 243; it asked its owner's Aerox 9 Wireless by itself, by cable and by receiver, 2026-11-18 |
+| Q | OpenMouse-Project/mouse-protocol `da38edb5`, `src/steelseries/` | battery from R; the other commands from GG's definition files; for the mice below it says that it had no device |
+| H | HeyOkay/HaloBattery `ee15d11b`, K kboeckler/mouse-monitor `e05e7639`, D joaoarebalo/Wireless-Device-Battery-Monitor-Fallen `770625bf` | battery commands from R or GG: they add real readings, not a source |
 
 ### Models
 
@@ -971,17 +973,23 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | --- | --- | --- | --- | --- |
 | 1838, 183A; 1878, 187A | Aerox 3 Wireless; CS2 Dragon Lore | yes | none | G; Q 87-88 (`d2 15`, `92 95`); D for the Dragon Lore |
 | 1852, 1854; 185C, 185E; 1860, 1862 | Aerox 5 Wireless; Destiny 2; Diablo IV | yes | none | K `battery_test.go` 29-32; an owner in S issue 102 |
-| 1858, 185A; 1874, 1876 | Aerox 9 Wireless; WoW | yes | none | M 45, H 1535, C 52-54 |
+| 1858, 185A | Aerox 9 Wireless, receiver and cable | yes | DPI stages, report rate, brightness and buttons, **changed** | battery M 45, H 1535, C 52-54; settings and buttons S `aerox/README.md` 62 (receiver), C 14-20 and 37-43 (both) |
+| 1874, 1876 | the same, WoW | yes | the same, **changed; nobody was seen to do it** | the row above only |
 | 1840, 1842; 1848, 184A | Prime Wireless; Prime Mini Wireless | yes | none | the row only |
-| 1890 | Aerox 3 Wireless Gen 2, receiver | yes | DPI stages and report rate, read and **changed** | B 40-46; R issue 276: demencia89, ccoenen |
-| 1892 | the same, cable | yes | DPI stages and report rate, read | B 40-42 (rate); R issue 276: ccoenen, FoxAmes |
-| 1830 | Rival 3 Wireless | yes | DPI stages, report rate and sleep, read | L 526-545, W |
-| 1872 | Rival 3 Wireless Gen 2 | yes | none | the row above only |
-| 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, read and **changed** | V |
-| 1622 (cable only) | Apex 3 TKL | has none | brightness, read and **changed** | P, T `updater.py` 53, E 81-101 |
-| 1880 | Rival Pro | yes | DPI stages and report rate, read | R pull request 294: alexandru-g, firmware 2.14.2 |
+| 1890 | Aerox 3 Wireless Gen 2, receiver | yes | DPI stages and report rate, **changed**; buttons, **changed; nobody was seen to do it** | B 40-46 (42: the buttons read); R issue 276: demencia89, ccoenen |
+| 1892 | the same, cable | yes | DPI stages, **changed**; report rate and buttons, **changed; nobody was seen to do it** | B 40-42 (rate and buttons read); R issue 276: ccoenen, FoxAmes (DPI) |
+| 1830 | Rival 3 Wireless | yes | DPI stages, report rate and sleep, **changed** | L 526-545 and its README (all three, firmware 1.04), W |
+| 1872 | Rival 3 Wireless Gen 2 | yes | report rate and sleep, **changed; nobody was seen to do it** | the row above only |
+| 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, **changed** | V |
+| 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
+| 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
+
+**Why a model belongs to a family.** WoW Edition (1874, 1876): R gives it the profile of the Aerox 9 Wireless, W and M list it in the
+same family with the same table of commands, and S found the same command handlers in its firmware 1.5.2. Rival 3 Wireless Gen 2 (1872): W
+lists it with the Rival 3 Wireless as one family for the report rate and the power settings, and R sends it the same `17`. Its DPI is **not** the same
+(`2C`, two directions), so it is not shown. 1890 and 1892 are one mouse by receiver and by cable, whose commands differ by the bit `40`.
 
 ### Commands
 
@@ -1001,11 +1009,32 @@ the device is asleep, off or out of reach, and can come just before the answer.
 | `6D n a` and five stages | `6D 0`, received. The lift and the unused stages are sent back as they were read a moment before | B 43-44, R issue 276 comment 7663164931 |
 | `EB`; by cable `AB` | the command, `r c`: rate by radio and by cable. 0 to 5 are 4000, 2000, 1000, 500, 250, 125 Hz; 2 is the highest by cable | B 41 and 45, W 166-168 |
 | `6B r c` | `6B 0`. `c` is `r`, or 2 when `r` is less, the pairs that GG sends: a rate under 1000 Hz also holds for the cable | B 45 (`6b 02 02`, `eb 02 02`, `6b 00 02`, `eb 00 02`), S `devices/families/extras.json` 1676-1715 |
+| `2D n a` and five stages, Aerox 3 Gen 2 by cable | `2D 0`, received | R issue 276 comment 7663164931 (FoxAmes, on the mouse), Q `aerox-3-wireless-gen2.ts` 31-40 |
+| `2B r c`, the same by cable | `2B 0`. The pairs of `6B`; the rate by radio stays when the two are such a pair | Q 42-48, S `devices/families/extras.json` 1676-1715, read by B 41 |
+| `ED`; by cable `AD`, Aerox 9 | the command, `n a`, then five sensor values (one byte, the table of `A0`) | S `aerox/src/protocol.rs` 99 and 262-300, C 14 and 37 |
+| `6D n a` and five values; by cable `2D` | `6D 0`, received. The unused ones go back as they were read | S `aerox/src/device.rs` 365-379, R `aerox9_wireless_wired.py` 25-37, C 16 and 41 |
+| `EB`; by cable `AB`, Aerox 9 | the command, then 0 to 3: 1000 to 125 Hz | S 98, C 14 and 42 (500 Hz read back) |
+| `6B c`; by cable `2B` | `6B 0`. The mouse then finds its receiver again, about 1.2 s; it is asked after 1.5 s | S `device.rs` 350-363, R 38-52, C 42 |
+| `E3`; by cable `A3`, Aerox 9 | the command, `b i s 0`, then milliseconds until idle (32 bits). `b` and `i` are the brightness and that when idle, 0 to 15, `s` smart light | S 93 and 403-427, C 14 and 37 |
+| `63` and the same eight bytes; by cable `23` | `63 0`. Only `b` is ours; the others go back as they were read | S 403-427, R pull request 301 (`2749a16b`) `aerox5_wireless_wired.py` 6-13 and 114-165 |
+| `EA p`; by cable `AA p`, Aerox 9 | the command, then the buttons of page 0, 1 or 2: 6, 6 and 8, five bytes each. The page is not in the answer | S 97 and `device.rs` 341-350, C 14 and 37 |
+| `6A p` and a page; by cable `2A p` | `6A 0` | S `device.rs` 461-482, R pull request 243 (`4a8f45f1`), C 17, 39-40 (button 12 as F8, read back and pressed) |
+| `EA`; by cable `AA`, Aerox 3 Gen 2 | the command, then 8 buttons | B 42, Q 49-52 |
+| `6A` and 8 buttons; by cable `2A` | not seen | Q 49-52, B `docs/05` 42 (the layout, read on the mouse) |
+| `AA`, Rival Pro | `AA 0`, then 8 buttons | R pull request 294, B `docs/14` 99 |
+| `2A` and 8 buttons, Rival Pro | `2A 0` | R pull request 294, Q `sensei-rival-pro.ts` 50, B `docs/14` 115 |
 | `B4`, Rival Pro | `B4 0 n a`, then per stage as above and landing | R pull request 294 ("read back with command or 80"; layout of the write), W 195-202 |
+| `34 n a` and five stages | `34 0`. 1 to 65000 DPI; lift and landing go back as they were read | R pull request 294, Q 52-58, B `docs/14` 113 |
 | `AD`, Rival Pro | `AD 0 n a`, then per level the rate of the sensor and of the radio: 0 to 6 are 8000 to 125 Hz. The radio's is shown | R pull request 294 (codes and layout of the write), W 205-210 |
+| `2D n a` and five pairs, Rival Pro | `2D 0`. The pair in use gets the same rate twice, the others stay; the sensor is never faster than the radio | R pull request 294, Q 45-49, B `docs/14` 114 |
+| `A9`; `29 t`, Rival Pro | `A9 0 t`: milliseconds until it sleeps (32 bits), 1 to 20 minutes | R pull request 294, Q 63, B `docs/14` 105 and 121 |
+| `9C`; `1C t`, Rival Pro | `9C 0 t`: click response in milliseconds (32 bits), 0 to 20 | R pull request 294, B `docs/14` 107 and 123 |
 | `A0`, Rival 3 Wireless | `n a`, `a` from 1, then five sensor values (16 bits) for 100 to 18000 DPI | L 526-531, W 240; the table: L and R `dpi/truemove_air.py`, equal in all 180 values |
 | `97`, Rival 3 Wireless | 0 to 3: 1000 to 125 Hz | L 532-533, W 242 |
 | `AB`, Rival 3 Wireless | two power savings, seconds until the light dims, seconds until it sleeps (16 bits each) | L 537-545, W 243 |
+| `20 n a` and five sensor values, Rival 3 Wireless | none; it is asked twice afterwards. Unused values are 0 | L 462-482, W `protocol.py` 144-149, R `rival3_wireless.py` 15-29 |
+| `17 c`, Rival 3 Wireless and its Gen 2 | none | L 455-459, W `protocol.py` 196-199, R `rival3_wireless.py` 34 and `rival3_wireless_gen2.py` 35, Q `rival-3-wireless-v2.ts` 40-43 |
+| `2B` and the six bytes of `AB`, the same two | none. The first four go back as they were read; 1 to 20 minutes | L 484-489, W `protocol.py` 221-226 |
 | `A3`, Apex 3 TKL: **feature report of 256 bytes** | `A3 l`, brightness 0 to 16, 80 ms later | P 54 and 228-234, T `updater.py` 53 and `device.py` 44-62 |
 | `23 l`, Apex 3 TKL: output report | none | P 154-157, E 81-92 |
 
@@ -1013,15 +1042,43 @@ The answers of the Rival 3 Wireless have no echo: each counts only when all afte
 row. After a change 300 ms pass before the question (B 45). Before every change the setting is asked for once more; when
 that fails nothing is sent.
 
-**One command, one kind of report.** The Apex 3 TKL takes both kinds (`Channel::Both`). The guard knows `A3` only as a
-feature report and every other command only as an output report.
+**One command, one kind of report for each device.** The Apex 3 TKL takes both kinds (`Channel::Both`): its `A3` is a feature report.
+An Aerox 9 Wireless is asked the same with an output report by cable. The guard knows both forms, and every other command only as an output
+report.
+
+**The buttons.** Five bytes each: `00` nothing, `01` to `05` a mouse button, `30` the DPI button, `31` and `32` the wheel, `33` and `34` its
+tilt, `51` a key after up to three of its modifiers (keyboard page), `61` a media key (R pull request 243, S `aerox/src/protocol.rs`, C
+`src/aerocommand/readback.py` 135-180, Q). After a code that is no key the mouse leaves bytes of what was there before (C `readback.py` 13): they are not
+compared, and not sent back. A button with another code is not understood, and then nothing is written. The left and right buttons are never changed, and
+no map is written without a left click. The order on the Aerox 9 is left, right, wheel click, tilt left, tilt right, DPI, the side buttons 3, 6, 9, 12, 2, 5,
+8, 11, 1, 4, 7, 10, wheel up, wheel down (R pull request 243; C 15, on the mouse). On the two with 8 it is left, right, wheel click, back, forward,
+DPI, wheel up, wheel down.
+
+**The report rate can change the DPI** on an Aerox 9 Wireless (M 23), so everything is read again after it.
 
 A 0 percent without steps is not taken for a level: it is also what an empty answer says.
 
-**What is lost when it is unplugged or off** (`Offer::kept` is false): the report rate of the Rival 3 Gen 2 (V 2731), the
+**What can be lost when it is unplugged or off** (`Offer::kept` is false): the report rate of the Rival 3 Gen 2 (V 2731), the
 brightness of the Apex 3 TKL (E 51-53, P 218), and what is changed on the Aerox 3 Wireless Gen 2 (B 44: written to its
-working memory). For that mouse R's FoxAmes says that DPI set by cable stayed. The command that would save writes the
-device's memory and is not sent.
+working memory), the Aerox 9 Wireless (C 43: the report rate was back at 1000 Hz) and the Rival Pro, with their buttons. For the Aerox 3
+R's FoxAmes says that DPI set by cable stayed, so the page says "can be lost". The command that would save writes the
+device's memory and is not sent. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
+(`src/device.rs` 410), W that the mouse starts with what was saved last (`cli.py` 375-377). So it is said of them too.
+
+### What stays closed
+
+| Model | What | Why |
+| --- | --- | --- |
+| Aerox 3 Wireless, Aerox 5 Wireless, Prime Wireless, all editions | everything but the battery | nobody found a question that reads a setting (A: szymonwilczek/alloyctl `c39816d`, "no command reads the current configuration back"). Whether to offer changes that nobody can confirm is the owner's decision |
+| Aerox 9 Wireless | sleep `E9`, `69` | the question is in S only |
+| the same | colours, reactive light, light at the start | the colours (`A1`) do not answer (C 14); the others have no setting here that fits them |
+| Aerox 3 Wireless Gen 2 | high efficiency, dimming, lights | no two sources on a question and its answer, or no setting here that fits |
+| Rival 3 Wireless | buttons `19`, `1A`; debounce `1E` | the buttons cannot be read; the debounce is two values, and ours is one |
+| Rival 3 Wireless Gen 2 | DPI `2C` | **known harm:** a wrong write made the mouse unusable (R `README.rst`, 4.16.1). Its reading is in W only |
+| Rival 3 Gen 2 | DPI, brightness, debounce, buttons | the questions are in F only, and A says that they do not answer; R and Q disagree on 23 of 84 sensor values |
+| Rival Pro | scroll jump, motion sync, LAN mode, low power rate, light of the base | no setting here that fits them |
+| Apex 3 TKL | keys `2A`, `AA`; colours `21` | the keys have one origin (T) and are kept only by the command that saves; the colours cannot be read |
+| Apex Pro Mini Wireless, Apex Pro TKL Wireless Gen 3 | how deep a key goes, rapid trigger, keys | the changes have no question that reads them back; the keys are stored with whole profiles in the memory |
 
 ### Never sent
 
@@ -1078,9 +1135,12 @@ does not have it, and it is not shown. M = `captures/corsair-scimitar-elite-wire
 | `02` | brightness | 0 to 1000, shown in percent | K (`bragi_proto.h` 18, `led_bragi.c` 108-111), O (`k65plusWU.go` 134), M 30 (real) |
 | `21`, `22` | resolution | DPI, 100 to 36000 believed | K (`bragi_proto.h` 27-28), O (`m65rgbultraWU.go` 165-168), I 13-30 (real) |
 
-**Why nothing is changed:** every write a source shows is made in software mode, in which the device no longer
+**Why nothing is changed:** two sources agree on the writes, but the rule at the top does not open them, because they are known not to work
+as the device is: every write a source shows is made in software mode, in which the device no longer
 behaves as set on board and its buttons can stop working. On the one mouse where it was tried, hardware mode
-refused a write with status 3 (I 29-30). The mode is never switched.
+refused a write with status 3 (I 29-30). The mode is never switched; whether it may be is the owner's decision. It would open the report
+rate (`01`), brightness (`02`), DPI and its stages (`21`, `22`), sleep (`0E`, `37`, one origin so far), lights, and the buttons and keys, which
+the program would then have to play itself for as long as the mode lasts.
 
 Not read: DPI stages and light effects are stored in the device's memory, which is opened only in software mode.
 The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have no setting here to show them.
@@ -1139,11 +1199,12 @@ answered. Byte 3 is 0: the settings in use.
 | `0E 01 00` | firmware, ids, milliseconds between reports | K (`nxp_proto.h` 11), P (real) |
 | `0E 13 02 00`, `05`, `D1`-`D5` | stage in use, stages on, a stage (DPI high byte first, colour) | K (`dpi.c` 253-256, 280), P (real) |
 | `07 13 02 00 n` | use stage `n` | K (`dpi.c` 164), O (`ironclaw.go` `toggleDPI`), P (real) |
-| `07 13 05 00 mask` | switch stages on and off (Ironclaw only) | K (`dpi.c` 200), P (real); the maker's software sends it to a Scimitar RGB (hex-dump/perihub `docs/protocols/corsair-legacy-mouse.md`) |
+| `07 13 05 00 mask` | switch stages on and off | K (`dpi.c` 200: one code for every mouse of this kind, both of these among them), P (real, on the Ironclaw); the maker's software sends it to a Scimitar RGB (hex-dump/perihub `docs/protocols/corsair-legacy-mouse.md`) |
 | `07 13 Dn 00 f xl xh yl yh r g b` | a stage: DPI low byte first, `f` 1 when X and Y differ | K (`dpi.c` 177-195), O (`nightswordrgb.go` `updateMouseDPI`), P (real) |
 
-**What can be changed:** the DPI stages and which one is used. The Ironclaw takes 1 to 3 stages; the Nightsword keeps
-the number it has. Stage 0 (the button held to aim) and each stage's colour are left as they are. A change is lost
+**What can be changed:** the DPI stages and which one is used. The Ironclaw takes 1 to 3 stages, the Nightsword 1 to 5
+(until 2026-12-24 it kept the number it had). **Nobody was seen to change the number on a Nightsword;** P writes the command for it and did not send it
+(`captures/corsair-nightsword/PROTOCOL.md` 132, 145). A stage that is off ignores what is written to it, so the mask goes first. Stage 0 (the button held to aim) and each stage's colour are left as they are. A change is lost
 when the mouse is unplugged. The report rate is shown and not changed.
 
 **Another firmware:** only the report rate is shown, because the byte order of a stage was seen on these two

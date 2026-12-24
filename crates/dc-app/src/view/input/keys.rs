@@ -6,7 +6,8 @@
 
 use dc_api::input_devices::{
     DepthChange, DepthLimits, InputKeys, InputSnapshot, InputState, KeyAction, KeyChange,
-    KeyCopyChoice, KeyDepth, KeyMap, KeyOffer, KeyPosition, KeyRequest, KeyWrite, PressDepth,
+    KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyWrite,
+    PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -14,7 +15,7 @@ use dc_core::{DeviceId, Freshness, Reading};
 use super::names::{
     self, Board, Kind, OF_A_BUTTON, OF_A_KEY, action_name, action_of, full_name, in_a_sentence,
 };
-use super::page::{off_note, refusal, with};
+use super::page::{loses_power, off_note, refusal, with};
 use super::{Ask, ReadEnd, name, time_of, word};
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
@@ -566,9 +567,19 @@ impl<'a> Told<'a> {
             format!("Each {part} shows what the {it} last said.")
         } else {
             let does = if part == "button" { "click" } else { "type" };
+            let kept = if self.keys.memory == KeyMemory::Stored {
+                format!(
+                    "The {it} keeps this itself, in the profile in use, also on another computer."
+                )
+            } else {
+                format!(
+                    "The {it} can forget a change when it {}.",
+                    loses_power(self.s)
+                )
+            };
             let kept = format!(
-                "The {it} keeps this itself, in the profile in use, also on another computer. Device Center \
-                 never reads what you {does}: you choose from the list. Letters are those of a US keyboard."
+                "{kept} Device Center never reads what you {does}: you choose from the list. Letters are those of a \
+                 US keyboard."
             );
             with(kept, self.s.keys_not_tried())
         };

@@ -821,3 +821,13 @@ fn a_change_nobody_has_tried_on_this_model_says_so() {
          confirms it."
     );
 }
+
+// derived-upstream: mouseforge 049f45a0, docs/PROTOCOL.md 23: the report rate of an Aerox 9 Wireless starts its sensor
+// anew, and the DPI too.
+#[test]
+fn a_report_rate_that_can_change_the_dpi_has_everything_read_again() {
+    use dc_protocol::input::Family;
+    let again = |family| super::settings::alters_others(family, InputField::PollingRate);
+    assert!(again(Family::SteelSeries));
+    assert!(!again(Family::Razer) && !again(Family::CorsairNxp));
+}

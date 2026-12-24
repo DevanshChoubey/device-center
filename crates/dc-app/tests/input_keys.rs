@@ -70,6 +70,20 @@ fn a_model_whose_keys_nobody_has_tried_to_change_says_so() {
 }
 
 #[test]
+fn a_mouse_that_forgets_its_buttons_says_so() {
+    let says =
+        |s: &InputSnapshot, what: &str| painted(&keys_of(s).0).iter().any(|t| t.contains(what));
+    let (kept, lost) = (
+        "The mouse keeps this itself",
+        "The mouse can forget a change when it is switched off. Device Center never reads what you click",
+    );
+    let mut s = mouse_with_keys();
+    assert!(says(&s, kept) && !says(&s, lost));
+    s.keys.as_mut().unwrap().memory = dc_api::input_devices::KeyMemory::Working;
+    assert!(says(&s, lost) && !says(&s, kept));
+}
+
+#[test]
 fn the_page_of_the_buttons_lists_what_the_mouse_has() {
     let (mut rig, fake) = keys_of(&mouse_with_keys());
     shows(

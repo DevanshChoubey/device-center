@@ -111,8 +111,12 @@ fn answer_untried(values: &[Value], not_tried: Option<&[InputField]>) -> String 
         Some(not_tried) => serde_json::to_vec(&(offers, values, not_tried)),
         None => serde_json::to_vec(&(offers, values)),
     };
+    line(&said.unwrap())
+}
+
+fn line(said: &[u8]) -> String {
     let mut line = "in".to_owned();
-    for byte in said.unwrap() {
+    for byte in said {
         write!(line, " {byte:02x}").unwrap();
     }
     line + "\n"
@@ -335,4 +339,32 @@ fn status_says_what_nobody_has_tried_on_this_model() {
         .map(|s| s["setting"].as_str().unwrap())
         .collect();
     assert_eq!(marked, ["polling-rate", "light"]);
+}
+
+#[test]
+fn status_says_what_a_mouse_can_forget() {
+    let offer = |field, kept| Offer {
+        field,
+        limits: Limits::Choices(vec![60, 120]),
+        read_only: None,
+        kept,
+    };
+    let offers = [
+        offer(InputField::PollingRate, false),
+        offer(InputField::SleepAfter, true),
+    ];
+    let values = [
+        is(InputSetting::PollingRate(120)),
+        is(InputSetting::SleepAfter(60)),
+    ];
+    let said = serde_json::to_vec(&(offers, values)).unwrap();
+    let recording = format!("{START}{ASK}{}", line(&said));
+    let (code, out, _) = dcx(&recording, &["status", NAME]);
+    assert_eq!(code, 0);
+    let forgets = "a change can be lost when it is switched off or unplugged";
+    assert_eq!(out.matches(forgets).count(), 1, "{out}");
+    let (_, out, _) = dcx(&recording, &["status", NAME, "--json"]);
+    let settings = &json(&out)["device"]["settings"];
+    assert_eq!(settings[0]["kept"], false);
+    assert_eq!(settings[1].get("kept"), None);
 }

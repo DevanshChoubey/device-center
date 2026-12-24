@@ -37,12 +37,11 @@ fn changed(
         .unwrap();
     let plain = [0x1830, 0x1872].contains(&product);
     let times = if plain { 2 } else { 1 };
-    let again = std::iter::repeat_n(&before[at * times], times);
+    let again = before.chunks(times).nth(at).unwrap().iter();
     let mut answers = again.chain(after);
-    let (mut written, mut exchanges) = (Vec::new(), 0_usize);
-    while let Some(next) = talk.next() {
-        exchanges += 1;
-        assert!(exchanges < 60, "it never ends");
+    let mut written = Vec::new();
+    for _ in 0..60 {
+        let Some(next) = talk.next() else { break };
         written.extend(
             next.frame
                 .filter(|f| f.bytes()[1] & 0x80 == 0)
@@ -50,6 +49,7 @@ fn changed(
         );
         talk.answer(answers.next().map_or(&[], Vec::as_slice));
     }
+    assert!(talk.next().is_none(), "it never ends");
     (talk.settings(), written)
 }
 
@@ -398,7 +398,7 @@ fn light_settings_that_are_not_understood_are_not_written() {
     before[2] = input(&[0xE3, 15, 1, 7, 0, 0x30, 0x75, 0, 0]);
     let whole = InputSetting::Brightness(LightZone::Whole, 40);
     let (settings, written) = changed(0x1858, &before, &whole, &[]);
-    assert!(written.is_empty());
+    assert_eq!(written.len(), 0);
     assert_ne!(only(&settings), Ok(whole));
 }
 
@@ -517,7 +517,12 @@ fn a_rival_3_wireless_is_read_and_each_answer_must_come_twice() {
     ];
     assert_eq!(values, expected);
     assert_eq!(sent.len(), 6);
-    assert!(settings.offers.iter().all(|o| o.read_only.is_none()));
+    assert!(
+        settings
+            .offers
+            .iter()
+            .all(|o| o.read_only.is_none() && !o.kept)
+    );
     // Answers to other questions are not taken: a battery level, a firmware version, a link status.
     for other in [&[0x48, 0, 0][..], &[1, 4], &[4]] {
         let settings = asked(0x1830, &vec![input(other); 40]);
@@ -655,5 +660,20 @@ proptest! {
         let talk = change(known(0x1890), 0, &settings, &stages(&[400], 0)).unwrap();
         let (_, sent) = play(talk, &answers);
         prop_assert!(sent.iter().filter(|s| s[0] == 0x6D).count() <= 1);
+    }
+}
+
+// derived-doc: docs/input-id-audit.md, "SteelSeries", "Models", 2026-12-24.
+#[test]
+fn what_nobody_was_seen_to_change_says_so() {
+    for model in MODELS {
+        let Some(talk) = read(model, 0) else { continue };
+        let settings = talk.settings();
+        let expected = match model.product {
+            0x1872 | 0x1874 | 0x1876 => settings.offers.iter().map(|o| o.field).collect(),
+            0x1892 => vec![InputField::PollingRate],
+            _ => Vec::new(),
+        };
+        assert_eq!(settings.not_tried, expected, "{:04X}", model.product);
     }
 }

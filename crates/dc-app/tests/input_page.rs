@@ -264,9 +264,25 @@ fn the_other_profiles_always_have_five_stages() {
 fn a_mouse_that_forgets_its_dpi_says_so() {
     let note = "A change of the DPI is lost when this mouse is unplugged.";
     let mut older = mouse();
-    older.peripheral.name = Some("Corsair Nightsword RGB".to_owned());
-    shows("older", &page(older).0, &[note]);
-    hides("another", &page(mouse()).0, &[note]);
+    let forgets = |s: &mut InputSnapshot, of: fn(InputField) -> bool| {
+        let offers = s.settings.as_mut().unwrap().offers.iter_mut();
+        for offer in offers.filter(|o| of(o.field)) {
+            offer.kept = false;
+        }
+    };
+    forgets(&mut older, |f| f == InputField::DpiStages);
+    let mut wired = older.clone();
+    wired.by_cable = true;
+    wired.peripheral.batteries.clear();
+    shows("older", &page(wired).0, &[note]);
+    let off = "A change of the DPI can be lost when this mouse is switched off.";
+    shows("with a battery", &page(older).0, &[off]);
+    let more = "A change here can be lost when it is switched off.";
+    hides("another", &page(mouse()).0, &[note, off, more]);
+    let mut rate = mouse();
+    forgets(&mut rate, |f| f == InputField::PollingRate);
+    shows("another setting", &page(rate.clone()).0, &[more]);
+    hides("another setting", &page(rate).0, &[note, off]);
 }
 
 #[test]
