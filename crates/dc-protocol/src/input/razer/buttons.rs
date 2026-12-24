@@ -487,6 +487,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         offers: mouse.buttons.iter().filter(there).map(offer).collect(),
         depths: Vec::new(),
         limits: None,
+        kept: true,
         raw: raw.to_vec(),
         raw_depths: Vec::new(),
     }

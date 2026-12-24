@@ -6,6 +6,9 @@ use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LightZone};
 use proptest::prelude::*;
 
 use super::*;
+
+/// Changes the report rate of a Rival 3 Gen 2.
+const SET_RATE: u8 = 0x2B;
 use crate::input::settings::{Settings, change, read};
 
 fn input(bytes: &[u8]) -> Vec<u8> {
@@ -14,6 +17,53 @@ fn input(bytes: &[u8]) -> Vec<u8> {
 
 fn known(product: u16) -> &'static Model {
     MODELS.iter().find(|m| m.product == product).unwrap()
+}
+
+/// Changes `wanted` of `product`, which answers `before` when it is asked, by `answers` to all but the first
+/// questions. Returns what it then said, and the change that was sent.
+fn changed(
+    product: u16,
+    before: &[Vec<u8>],
+    wanted: &InputSetting,
+    after: &[Vec<u8>],
+) -> (Settings, Vec<Vec<u8>>) {
+    let known_now = asked(product, before);
+    let mut talk = change(known(product), 0, &known_now, wanted).expect("it can be changed");
+    let field = wanted.field();
+    let at = known_now
+        .offers
+        .iter()
+        .position(|o| o.field == field)
+        .unwrap();
+    let plain = [0x1830, 0x1872].contains(&product);
+    let times = if plain { 2 } else { 1 };
+    let again = std::iter::repeat_n(&before[at * times], times);
+    let mut answers = again.chain(after);
+    let (mut written, mut exchanges) = (Vec::new(), 0_usize);
+    while let Some(next) = talk.next() {
+        exchanges += 1;
+        assert!(exchanges < 60, "it never ends");
+        written.extend(
+            next.frame
+                .filter(|f| f.bytes()[1] & 0x80 == 0)
+                .map(|f| f.bytes().to_vec()),
+        );
+        talk.answer(answers.next().map_or(&[], Vec::as_slice));
+    }
+    (talk.settings(), written)
+}
+
+/// Checks that a change is sent as `report` and counts when the device says `after`.
+fn confirms(
+    product: u16,
+    before: &[Vec<u8>],
+    wanted: &InputSetting,
+    report: &[u8],
+    after: &[Vec<u8>],
+) {
+    let (settings, written) = changed(product, before, wanted, after);
+    assert_eq!(written, [packet(report)], "{product:04X} {wanted:?}");
+    assert_eq!(only(&settings).as_ref(), Ok(wanted), "{product:04X}");
 }
 
 /// Plays `answers`; after them it is silent. Returns what was learned and the first bytes of what was sent.
@@ -227,61 +277,234 @@ fn the_rate_of_the_second_aerox_3_is_changed_and_read_back() {
 }
 
 #[test]
-fn by_cable_the_second_aerox_3_is_only_read() {
-    // derived-upstream: the capture in rivalcfg issue 276 (demencia89, 2026-12-13), and webGG as above, line 41.
+fn the_second_aerox_3_is_changed_by_cable() {
+    // derived-upstream: the capture in rivalcfg issue 276 (demencia89, 2026-12-13), and webGG as above, line 41. The
+    // change: OpenMouse `da38edb5`, src/steelseries/aerox-3-wireless-gen2.ts 31-48, from the maker's definition.
     let stages_now = input(&[0xAD, 2, 1, 0xE8, 3, 0xE8, 3, 0, 0xD0, 7, 0xD0, 7, 0]);
-    let settings = asked(0x1892, &[stages_now, input(&[0xAB, 0, 2])]);
+    let before = [stages_now, input(&[0xAB, 0, 2])];
+    let settings = asked(0x1892, &before);
     assert_eq!(
         said(&settings, InputField::DpiStages),
         Ok(stages(&[1000, 2000], 1))
     );
     let rate = Ok(InputSetting::PollingRate(1000));
     assert_eq!(said(&settings, InputField::PollingRate), rate);
-    assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
-    for (_, value) in &settings.values {
-        assert!(change(known(0x1892), 0, &settings, value.as_ref().unwrap()).is_none());
+    assert!(
+        settings
+            .offers
+            .iter()
+            .all(|o| o.read_only.is_none() && !o.kept)
+    );
+    confirms(
+        0x1892,
+        &before,
+        &stages(&[400, 2000], 0),
+        &[0x2D, 2, 0, 0x90, 1, 0x90, 1, 0, 0xD0, 7, 0xD0, 7, 0],
+        &[
+            input(&[0x2D, 0]),
+            input(&[0xAD, 2, 0, 0x90, 1, 0x90, 1, 0, 0xD0, 7, 0xD0, 7, 0]),
+        ],
+    );
+    // 500 Hz by cable goes with 500 Hz by radio; for 1000 Hz the radio keeps its 2000 Hz.
+    let hertz = InputSetting::PollingRate;
+    let after = [input(&[0x2B, 0]), input(&[0xAB, 3, 3])];
+    confirms(0x1892, &before, &hertz(500), &[0x2B, 3, 3], &after);
+    let fast = [before[0].clone(), input(&[0xAB, 1, 2])];
+    let after = [input(&[0x2B, 0]), input(&[0xAB, 1, 2])];
+    confirms(0x1892, &fast, &hertz(1000), &[0x2B, 1, 2], &after);
+    // By cable it has no 2000 Hz.
+    assert!(change(known(0x1892), 0, &settings, &hertz(2000)).is_none());
+}
+
+/// What an Aerox 9 Wireless says, by the question's own command: synthetic, in the layouts of steelmc `e957348f`,
+/// `aerox/src/protocol.rs` 243-300, and ratcommander-linux `28793474`, `src/aerocommand/readback.py` 135-180.
+fn aerox_9(commands: [u8; 3]) -> [Vec<u8>; 3] {
+    let [dpi, rate, light] = commands;
+    [
+        // 400, 800 and 1600 DPI, the second in use.
+        input(&[dpi, 3, 1, 4, 9, 0x12, 7, 7]),
+        input(&[rate, 0]),
+        // 15 of 15, 1 when idle, smart, after 30 seconds.
+        input(&[light, 15, 1, 1, 0, 0x30, 0x75, 0, 0]),
+    ]
+}
+
+#[test]
+fn an_aerox_9_is_changed_by_receiver_and_by_cable() {
+    let whole = |p| InputSetting::Brightness(LightZone::Whole, p);
+    for (products, commands) in [
+        ([0x1858, 0x1874], [0xED, 0xEB, 0xE3]),
+        ([0x185A, 0x1876], [0xAD, 0xAB, 0xA3]),
+    ] {
+        let [dpi, rate, light] = commands;
+        for product in products {
+            let before = aerox_9(commands);
+            let settings = asked(product, &before);
+            assert_eq!(
+                said(&settings, InputField::DpiStages),
+                Ok(stages(&[400, 800, 1600], 1))
+            );
+            assert_eq!(
+                said(&settings, InputField::PollingRate),
+                Ok(InputSetting::PollingRate(1000))
+            );
+            assert_eq!(
+                said(&settings, InputField::Brightness(LightZone::Whole)),
+                Ok(whole(100))
+            );
+            assert!(
+                settings
+                    .offers
+                    .iter()
+                    .all(|o| o.read_only.is_none() && !o.kept)
+            );
+            // The unused stages go back as they are.
+            let new = [4, 2, 4, 9, 0x12, 0xD6, 7];
+            let after = [input(&[dpi & 0x7F, 0]), input(&[&[dpi][..], &new].concat())];
+            confirms(
+                product,
+                &before,
+                &stages(&[400, 800, 1600, 18_000], 2),
+                &[&[dpi & 0x7F][..], &new].concat(),
+                &after,
+            );
+            // It finds its receiver again first, and says so.
+            let after = [
+                input(&[rate & 0x7F, 0]),
+                input(&[0x40, 0xFF]),
+                input(&[rate, 1]),
+            ];
+            let half = InputSetting::PollingRate(500);
+            confirms(product, &before, &half, &[rate & 0x7F, 1], &after);
+            let after = [
+                input(&[light & 0x7F, 0]),
+                input(&[light, 6, 1, 1, 0, 0x30, 0x75, 0, 0]),
+            ];
+            let report = [light & 0x7F, 6, 1, 1, 0, 0x30, 0x75];
+            confirms(product, &before, &whole(40), &report, &after);
+            // The sensor has one value for both directions.
+            let mut apart = stages(&[400], 0);
+            if let InputSetting::DpiStages(s) = &mut apart {
+                s.stages[0].y = 800;
+            }
+            assert!(change(known(product), 0, &settings, &apart).is_none());
+        }
     }
 }
 
 #[test]
-fn a_rival_pro_is_only_read() {
-    let settings = asked(
+fn light_settings_that_are_not_understood_are_not_written() {
+    let mut before = aerox_9([0xED, 0xEB, 0xE3]);
+    before[2] = input(&[0xE3, 15, 1, 7, 0, 0x30, 0x75, 0, 0]);
+    let whole = InputSetting::Brightness(LightZone::Whole, 40);
+    let (settings, written) = changed(0x1858, &before, &whole, &[]);
+    assert!(written.is_empty());
+    assert_ne!(only(&settings), Ok(whole));
+}
+
+/// What a Rival Pro says: 400 by 800 and 42000 DPI; 8000 Hz for both, then 1000 Hz with the sensor at 1000 Hz; 5
+/// minutes; 8 ms. Synthetic, in the layouts of webGG `13441a9a`, docs/14 97-107.
+fn rival_pro() -> [Vec<u8>; 4] {
+    [
+        input(&[
+            0xB4, 0, 2, 0, 0x90, 1, 0x20, 3, 3, 3, 0x10, 0xA4, 0x10, 0xA4, 4, 5,
+        ]),
+        input(&[0xAD, 0, 2, 1, 0, 0, 3, 3, 1, 1]),
+        input(&[0xA9, 0, 0xE0, 0x93, 4, 0]),
+        input(&[0x9C, 0, 8]),
+    ]
+}
+
+#[test]
+fn a_rival_pro_is_read_and_changed() {
+    let before = rival_pro();
+    let settings = asked(0x1880, &before);
+    let two = |x, active| {
+        InputSetting::DpiStages(DpiStages {
+            stages: vec![
+                Dpi { x, y: 800 },
+                Dpi {
+                    x: 42_000,
+                    y: 42_000,
+                },
+            ],
+            active,
+        })
+    };
+    assert_eq!(said(&settings, InputField::DpiStages), Ok(two(400, 0)));
+    for value in [
+        InputSetting::PollingRate(1000),
+        InputSetting::SleepAfter(300),
+        InputSetting::Debounce(8),
+    ] {
+        assert_eq!(said(&settings, value.field()), Ok(value));
+    }
+    assert!(
+        settings
+            .offers
+            .iter()
+            .all(|o| o.read_only.is_none() && !o.kept)
+    );
+    // The lift and the landing of a stage stay.
+    let new = [2, 1, 0x91, 1, 0x20, 3, 3, 3, 0x10, 0xA4, 0x10, 0xA4, 4, 5];
+    let after = [input(&[0x34, 0]), input(&[&[0xB4, 0][..], &new].concat())];
+    let report = [&[0x34][..], &new].concat();
+    confirms(0x1880, &before, &two(401, 1), &report, &after);
+    // Only the pair in use changes, and the sensor goes with the radio.
+    let after = [input(&[0x2D, 0]), input(&[0xAD, 0, 2, 1, 0, 0, 1, 1, 1, 1])];
+    confirms(
+        0x1880,
+        &before,
+        &InputSetting::PollingRate(4000),
+        &[0x2D, 2, 1, 0, 0, 1, 1, 1, 1],
+        &after,
+    );
+    let after = [input(&[0x29, 0]), input(&[0xA9, 0, 0x60, 0xEA, 0, 0])];
+    let minute = InputSetting::SleepAfter(60);
+    confirms(0x1880, &before, &minute, &[0x29, 0x60, 0xEA], &after);
+    let after = [input(&[0x1C, 0]), input(&[0x9C, 0, 20])];
+    let slow = InputSetting::Debounce(20);
+    confirms(0x1880, &before, &slow, &[0x1C, 20], &after);
+    for wrong in [
+        InputSetting::Debounce(21),
+        InputSetting::SleepAfter(90),
+        InputSetting::PollingRate(750),
+        stages(&[0], 0),
+        stages(&[65_001], 0),
+    ] {
+        assert!(change(known(0x1880), 0, &settings, &wrong).is_none());
+    }
+}
+
+#[test]
+fn a_status_other_than_0_is_no_value_of_a_rival_pro() {
+    let refused = asked(
         0x1880,
         &[
-            input(&[
-                0xB4, 0, 2, 0, 0x90, 1, 0x20, 3, 3, 3, 0x10, 0xA4, 0x10, 0xA4, 3, 3,
-            ]),
-            input(&[0xAD, 0, 2, 1, 3, 3, 1, 0]),
+            input(&[0xB4, 1, 2, 0]),
+            input(&[0xAD, 1]),
+            input(&[0xA9, 1, 0x60, 0xEA]),
+            input(&[0x9C, 1, 8]),
         ],
     );
-    let two = vec![
-        Dpi { x: 400, y: 800 },
-        Dpi {
-            x: 42_000,
-            y: 42_000,
-        },
-    ];
-    let expected = InputSetting::DpiStages(DpiStages {
-        stages: two,
-        active: 0,
-    });
-    assert_eq!(said(&settings, InputField::DpiStages), Ok(expected));
-    let rate = Ok(InputSetting::PollingRate(8000));
-    assert_eq!(said(&settings, InputField::PollingRate), rate);
-    assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
-    let refused = asked(0x1880, &[input(&[0xB4, 1, 2, 0]), input(&[0xAD, 1])]);
     for (_, value) in refused.values {
         assert_eq!(value, Err(ReadError::NotReported));
     }
 }
 
-#[test]
-fn a_rival_3_wireless_is_only_read_and_each_answer_must_come_twice() {
-    // derived-upstream: ssmouse `c515a307`, `src/protocol.rs` 530-545, captured.
+/// What a Rival 3 Wireless says, each answer twice.
+///
+/// derived-upstream: ssmouse `c515a307`, `src/protocol.rs` 530-545, captured.
+fn rival_3() -> [Vec<u8>; 6] {
     let dpi = input(&[5, 2, 4, 0, 9, 0, 0x0D, 0, 0x12, 0, 0x17, 0]);
     let (rate, power) = (input(&[0]), input(&[0, 0x32, 0xB0, 4, 0x2C, 1]));
-    let twice = [&dpi, &dpi, &rate, &rate, &power, &power].map(Clone::clone);
-    let (settings, sent) = play(read(known(0x1830), 0).unwrap(), &twice);
+    [&dpi, &dpi, &rate, &rate, &power, &power].map(Clone::clone)
+}
+
+#[test]
+fn a_rival_3_wireless_is_read_and_each_answer_must_come_twice() {
+    let [dpi, ..] = rival_3();
+    let (settings, sent) = play(read(known(0x1830), 0).unwrap(), &rival_3());
     let values: Vec<_> = settings
         .values
         .iter()
@@ -294,7 +517,7 @@ fn a_rival_3_wireless_is_only_read_and_each_answer_must_come_twice() {
     ];
     assert_eq!(values, expected);
     assert_eq!(sent.len(), 6);
-    assert!(settings.offers.iter().all(|o| o.read_only.is_some()));
+    assert!(settings.offers.iter().all(|o| o.read_only.is_none()));
     // Answers to other questions are not taken: a battery level, a firmware version, a link status.
     for other in [&[0x48, 0, 0][..], &[1, 4], &[4]] {
         let settings = asked(0x1830, &vec![input(other); 40]);
@@ -306,6 +529,32 @@ fn a_rival_3_wireless_is_only_read_and_each_answer_must_come_twice() {
         said(&settings, InputField::DpiStages),
         Err(ReadError::NotReported)
     );
+}
+
+#[test]
+fn a_rival_3_wireless_is_changed_with_the_bytes_of_the_makers_app() {
+    let twice = |bytes: &[u8]| [vec![], input(bytes), input(bytes)];
+    // derived-upstream: ssmouse `c515a307`, `src/protocol.rs` 567-588: 2 stages with the first in use, 500 Hz, and the
+    // power settings with 300 seconds, here with 600.
+    let new = [2, 1, 9, 0, 0x17];
+    confirms(
+        0x1830,
+        &rival_3(),
+        &stages(&[800, 2000], 0),
+        &[&[0x20][..], &new].concat(),
+        &twice(&new),
+    );
+    let half = InputSetting::PollingRate(500);
+    let sleep = InputSetting::SleepAfter(600);
+    let new = [0, 0x32, 0xB0, 4, 0x58, 2];
+    let power = [&[0x2B][..], &new].concat();
+    confirms(0x1830, &rival_3(), &half, &[0x17, 1], &twice(&[1]));
+    confirms(0x1830, &rival_3(), &sleep, &power, &twice(&new));
+    // Its Gen 2 has the last two.
+    let before = &rival_3()[2..];
+    assert_eq!(asked(0x1872, before).offers.len(), 2);
+    confirms(0x1872, before, &half, &[0x17, 1], &twice(&[1]));
+    confirms(0x1872, before, &sleep, &power, &twice(&new));
 }
 
 #[test]
@@ -384,7 +633,12 @@ fn the_brightness_of_an_apex_3_is_set_by_one_report_and_read_by_the_other() {
 fn only_these_have_settings() {
     let with = MODELS.iter().filter(|m| read(m, 0).is_some());
     let products: Vec<_> = with.map(|m| m.product).collect();
-    assert_eq!(products, [0x1890, 0x1892, 0x1830, 0x1870, 0x1880, 0x1622]);
+    assert_eq!(
+        products,
+        [
+            0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1830, 0x1872, 0x1870, 0x1880, 0x1622
+        ]
+    );
 }
 
 proptest! {

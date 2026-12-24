@@ -1,20 +1,27 @@
 //! What a mouse or keyboard is set to.
 //!
-//! | Device | Sent | Answer |
+//! Every setting has one command: with bit 7 it asks, without it it changes. A receiver takes both with `40` added, and
+//! passes them on to the mouse. Shown is what follows the command, in the answer and in the change alike.
+//!
+//! | Device | Asks | What follows |
 //! | --- | --- | --- |
-//! | Rival 3 Gen 2 | `AB` | `AB code`, the report rate: 1 to 4 are 1000, 500, 250 and 125 Hz |
-//! | Rival 3 Gen 2 | `2B code` | `2B 00` |
-//! | Aerox 3 Wireless Gen 2 | `ED`, `AD` by cable | the command, count, active, then five times left-right, forward-back (16 bits each), lift |
-//! | the same, receiver | `6D` and the rest of that answer, changed | `6D 00` |
-//! | Aerox 3 Wireless Gen 2 | `EB`, `AB` by cable | the command, the report rate by radio, the one by cable: 0 to 5 are 4000 to 125 Hz |
-//! | the same, receiver | `6B radio cable` | `6B 00` |
-//! | Rival Pro | `B4` | `B4 status count active`, then as above with one more byte for the landing |
-//! | Rival Pro | `AD` | `AD status count active`, then five times the rate of the sensor and of the radio: 0 to 6 are 8000 to 125 Hz |
+//! | Rival 3 Gen 2 | `AB` | the report rate: 1 to 4 are 1000, 500, 250 and 125 Hz |
+//! | Aerox 3 Wireless Gen 2 | `ED`, `AD` by cable | count, active, then five times left-right, forward-back (16 bits each), lift |
+//! | the same | `EB`, `AB` by cable | the report rate by radio, the one by cable: 0 to 5 are 4000 to 125 Hz |
+//! | Aerox 9 Wireless | `ED`, `AD` by cable | count, active, then five sensor values |
+//! | the same | `EB`, `AB` by cable | the report rate: 0 to 3 are 1000 to 125 Hz |
+//! | the same | `E3`, `A3` by cable | brightness (0 to 15), brightness when idle, smart, 0, milliseconds until idle (32 bits) |
+//! | Rival Pro | `B4` | count, active, then five times left-right, forward-back, lift, landing |
+//! | the same | `AD` | count, active, then five times the rate of the sensor and of the radio: 0 to 6 are 8000 to 125 Hz |
+//! | the same | `A9` | milliseconds until it sleeps (32 bits) |
+//! | the same | `9C` | the click response in milliseconds (32 bits) |
 //! | Rival 3 Wireless | `A0` | count, active from 1, then five sensor values of 16 bits |
-//! | Rival 3 Wireless | `97` | the report rate: 0 to 3 are 1000 to 125 Hz |
-//! | Rival 3 Wireless | `AB` | two power savings, seconds until the light dims, seconds until it sleeps (16 bits each) |
-//! | Apex 3 TKL, feature report | `A3` | `A3 level`, the brightness: 0 to 16 |
-//! | Apex 3 TKL, output report | `23 level` | none |
+//! | the same, and its Gen 2 | `97` | the report rate: 0 to 3 are 1000 to 125 Hz |
+//! | the same two | `AB` | two power savings, seconds until the light dims, seconds until it sleeps (16 bits each) |
+//! | Apex 3 TKL | `A3`, a feature report | the brightness: 0 to 16. The change is an output report |
+//!
+//! An answer starts with the question, those of a Rival Pro then with a 0. Those of a Rival 3 Wireless start with
+//! neither.
 //!
 //! The answer to a change only says that it arrived, so the setting is asked for after every change. The command that
 //! saves is never sent, so what a device does not keep by itself is lost when it is unplugged ([`Offer::kept`]).
@@ -26,9 +33,8 @@ use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LightZone, Limits, Offer};
 
 use super::{
-    BRIGHTNESS, LEVELS, PLAIN_RATE, PLAIN_STAGES, POWER, RADIO_RATE, RADIO_STAGES, RATE, READS,
-    SENDS, SET_BRIGHTNESS, SET_RADIO_RATE, SET_RADIO_STAGES, SET_RATE, SETTLE, STAGES, STAGES_PRO,
-    body, packet, question,
+    AIR_LIGHT, ASKS, BRIGHTNESS, CLICK, LEVELS, PLAIN_RATE, PLAIN_STAGES, POWER, RADIO_RATE,
+    RADIO_STAGES, RATE, READS, SENDS, SETTLE, SLEEP, STAGES, STAGES_PRO, body, packet, question,
 };
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Channel, Exchange, Family, Frame, Model};
@@ -45,12 +51,30 @@ const PRO_RATES: [u16; 7] = [8000, 4000, 2000, 1000, 500, 250, 125];
 const MOST: u8 = 5;
 /// The length of a stage of an Aerox 3 Wireless Gen 2.
 const STAGE: usize = 5;
+/// That of a Rival Pro.
+const PRO_STAGE: usize = 6;
 /// Its lowest and highest DPI, and the distance between two.
 const GEN2_DPI: (u16, u16, u16) = (50, 26_000, 50);
+/// Those of a Rival Pro.
+const PRO_DPI: (u16, u16, u16) = (1, 65_000, 1);
+/// Those of the mice with sensor values.
+const SENSOR_DPI: (u16, u16, u16) = (100, 18_000, 100);
+/// The highest lift and landing of a stage of a Rival Pro.
+const PRO_LIFT: u8 = 10;
+/// The seconds until it sleeps that a mouse takes: 1 to 20 minutes.
+const SLEEPS: (u16, u16, u16) = (60, 1200, 60);
+/// The most milliseconds of its click response.
+const MOST_CLICK: u8 = 20;
+/// The highest brightness of an Aerox 9 Wireless.
+const AIR_LEVELS: u8 = 15;
+/// The longest time until it is idle, in milliseconds.
+const MOST_IDLE: u32 = 1_200_000;
 /// How long it needs after a change before it tells the new value.
 const AFTER_CHANGE: Duration = Duration::from_millis(300);
+/// The same for the report rate of an Aerox 9 Wireless: it finds its receiver again first.
+const AFTER_RADIO: Duration = Duration::from_millis(1500);
 
-/// The sensor values of a Rival 3 Wireless for 100, 200, and so on up to 18000 DPI.
+/// The sensor values of a Rival 3 Wireless and an Aerox 9 Wireless for 100, 200, and so on up to 18000 DPI.
 #[rustfmt::skip]
 const SENSOR: [u8; 180] = [
     0x00, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x10, 0x11, 0x12, 0x13, 0x14,
@@ -65,13 +89,6 @@ const SENSOR: [u8; 180] = [
     0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCF, 0xD0, 0xD1, 0xD2, 0xD3, 0xD5, 0xD6,
 ];
 
-const ONE_SOURCE: &str = "Only one independent source shows this change and its answer on this mouse. Device Center \
-                          needs two before it changes a mouse";
-const NOT_SEEN: &str = "Nobody has recorded that this mouse gives a changed value back. Device Center does not \
-                        change what it cannot confirm";
-const BY_CABLE: &str =
-    "This change was seen confirmed only through the receiver of this mouse, not by cable";
-
 fn code(rates: &[u16], hertz: u16) -> Option<u8> {
     u8::try_from(rates.iter().position(|r| *r == hertz)?).ok()
 }
@@ -82,12 +99,22 @@ fn hertz(code: u8) -> Option<u16> {
     RATES.get(at).copied()
 }
 
-/// A brightness in percent.
-fn percent(level: u8) -> Option<u8> {
-    let half = u16::from(LEVELS).checked_div(2)?;
-    let sixteenths = u16::from(level).checked_mul(100)?.checked_add(half)?;
-    let percent = sixteenths.checked_div(u16::from(LEVELS))?;
-    u8::try_from(percent).ok().filter(|_| level <= LEVELS)
+/// A brightness in percent; `None` above the highest level.
+fn percent(level: u8, highest: u8) -> Option<u8> {
+    let half = u16::from(highest).checked_div(2)?;
+    let parts = u16::from(level).checked_mul(100)?.checked_add(half)?;
+    let percent = parts.checked_div(u16::from(highest))?;
+    u8::try_from(percent).ok().filter(|_| level <= highest)
+}
+
+/// The level of a brightness that [`percent`] gives.
+fn level(wanted: u8, highest: u8) -> Option<u8> {
+    (0..=highest).find(|l| percent(*l, highest) == Some(wanted))
+}
+
+fn levels(highest: u8) -> Limits {
+    let all = (0..=highest).filter_map(|l| percent(l, highest));
+    Limits::Choices(all.map(u16::from).collect())
 }
 
 /// Whether `code` is one that `command` answers with. Only for a device without a battery.
@@ -99,44 +126,121 @@ pub(super) fn says(command: u8, code: u8) -> bool {
     }
 }
 
-/// The change that `bytes` are, built again from its values; `None` when a value is not one a device takes.
-pub(super) fn rebuilt(bytes: &[u8]) -> Option<Vec<u8>> {
-    match bytes.get(1..)? {
-        [SET_RATE, code, ..] => hertz(*code).map(|_| packet(&[SET_RATE, *code])),
-        [SET_BRIGHTNESS, level, ..] => {
-            (*level <= LEVELS).then(|| packet(&[SET_BRIGHTNESS, *level]))
-        }
-        [SET_RADIO_RATE, radio, ..] => radio_rate(*radio),
-        [SET_RADIO_STAGES, count, active, rest @ ..] => {
-            let slots = rest.get(..STAGE.checked_mul(usize::from(MOST))?)?;
-            let fits = |slot: &[u8]| match slot {
-                [a, b, c, d, _] => [[*a, *b], [*c, *d]].iter().all(|v| {
-                    let (min, max, step) = GEN2_DPI;
-                    let dpi = u16::from_le_bytes(*v);
-                    (min..=max).contains(&dpi) && dpi.checked_rem(step) == Some(0)
-                }),
-                _ => false,
-            };
-            let good = (1..=MOST).contains(count)
-                && active < count
-                && slots.chunks(STAGE).take(usize::from(*count)).all(fits);
-            good.then(|| radio_stages(*count, *active, slots))
-        }
-        _ => None,
+/// Whether `value` is one of `limits`: the lowest, the highest and the distance between two.
+fn within(value: u16, (min, max, step): (u16, u16, u16)) -> bool {
+    let steps = value.checked_sub(min).and_then(|v| v.checked_rem(step));
+    value <= max && steps == Some(0)
+}
+
+/// Whether `bytes`, a report with its number, is exactly a change of a setting, with values that a device takes. That it
+/// is one of the device in hand is checked where the dialog is made.
+pub(super) fn is_change(bytes: &[u8]) -> bool {
+    let [0, command, data @ ..] = bytes else {
+        return false;
+    };
+    if packet(&[]).len() != bytes.len() || command & ASKS != 0 {
+        return false;
+    }
+    let one = |most: u8| matches!(alone(data, 1), Some([code]) if *code <= most);
+    match command | ASKS {
+        // Two wired kinds, and the power settings of a Rival 3 Wireless.
+        RATE => one(4) || radio_rate(data) || power(data),
+        RADIO_RATE => one(3) || radio_rate(data),
+        STAGES => gen2_stages(data) || air_stages(data) || pro_rates(data),
+        RADIO_STAGES => gen2_stages(data) || air_stages(data),
+        STAGES_PRO => pro_stages(data),
+        PLAIN_STAGES => matches!(alone(data, 12).and_then(plain_stages), Some(Ok(_))),
+        PLAIN_RATE => one(3),
+        SLEEP => alone(data, 4)
+            .and_then(seconds)
+            .is_some_and(|s| within(s, SLEEPS)),
+        CLICK => matches!(alone(data, 4), Some([0..=MOST_CLICK, 0, 0, 0])),
+        BRIGHTNESS => one(LEVELS) || light(data),
+        AIR_LIGHT => light(data),
+        _ => false,
     }
 }
 
-/// The rate by cable goes along, as the maker's app sends it: the same, or its highest.
-fn radio_rate(radio: u8) -> Option<Vec<u8>> {
-    RADIO_RATES.get(usize::from(radio))?;
-    let cable = radio.max(HIGHEST_BY_CABLE);
-    Some(packet(&[SET_RADIO_RATE, radio, cable]))
+/// The count, the one in use and the five slots of `length` bytes of a change of stages.
+fn slots(data: &[u8], length: usize) -> Option<(usize, std::slice::Chunks<'_, u8>)> {
+    let all = length.checked_mul(usize::from(MOST))?.checked_add(2)?;
+    let [count @ 1..=MOST, active, slots @ ..] = alone(data, all)? else {
+        return None;
+    };
+    (active < count).then(|| (usize::from(*count), slots.chunks(length)))
 }
 
-fn radio_stages(count: u8, active: u8, slots: &[u8]) -> Vec<u8> {
-    let mut bytes = vec![SET_RADIO_STAGES, count, active];
-    bytes.extend_from_slice(slots);
-    packet(&bytes)
+/// Whether the first four bytes of a slot are two resolutions.
+fn is_dpi(slot: &[u8], limits: (u16, u16, u16)) -> bool {
+    let mut two = slot.chunks(2).take(2);
+    two.all(|v| matches!(v, [a, b] if within(u16::from_le_bytes([*a, *b]), limits)))
+}
+
+fn gen2_stages(data: &[u8]) -> bool {
+    slots(data, STAGE)
+        .is_some_and(|(used, mut all)| all.by_ref().take(used).all(|s| is_dpi(s, GEN2_DPI)))
+}
+
+fn air_stages(data: &[u8]) -> bool {
+    let used = slots(data, 1);
+    used.is_some_and(|(used, mut all)| {
+        all.by_ref()
+            .take(used)
+            .all(|s| s.iter().all(|v| SENSOR.contains(v)))
+    })
+}
+
+fn pro_stages(data: &[u8]) -> bool {
+    let lifts = |s: &[u8]| s.iter().skip(4).all(|l| *l <= PRO_LIFT);
+    slots(data, PRO_STAGE).is_some_and(|(used, all)| {
+        all.enumerate()
+            .all(|(at, s)| lifts(s) && (at >= used || is_dpi(s, PRO_DPI)))
+    })
+}
+
+/// The sensor is never faster than the radio.
+fn pro_rates(data: &[u8]) -> bool {
+    slots(data, 2).is_some_and(|(used, all)| {
+        all.enumerate().all(|(at, s)| match s {
+            [sensor @ 0..=6, radio @ 0..=6] => at >= used || sensor >= radio,
+            _ => false,
+        })
+    })
+}
+
+/// The rate by cable goes along, as the maker's app sends it: the same, or its highest.
+fn radio_rate(data: &[u8]) -> bool {
+    matches!(alone(data, 2), Some([radio @ 0..=5, cable]) if *cable == (*radio).max(HIGHEST_BY_CABLE))
+}
+
+fn power(data: &[u8]) -> bool {
+    matches!(alone(data, 6), Some([0 | 1, 0..=100, _, _, low, high])
+        if within(u16::from_le_bytes([*low, *high]), SLEEPS))
+}
+
+/// The light settings of an Aerox 9 Wireless.
+fn light(data: &[u8]) -> bool {
+    match alone(data, 8) {
+        Some([0..=AIR_LEVELS, 0..=AIR_LEVELS, 0 | 1, 0, a, b, c, d]) => {
+            u32::from_le_bytes([*a, *b, *c, *d]) <= MOST_IDLE
+        }
+        _ => false,
+    }
+}
+
+/// Whole seconds, from milliseconds of 32 bits.
+fn seconds(bytes: &[u8]) -> Option<u16> {
+    let ms = u32::from_le_bytes(*bytes.first_chunk()?);
+    let whole = ms.checked_rem(1000)? == 0;
+    let seconds = u16::try_from(ms.checked_div(1000)?).ok()?;
+    whole.then_some(seconds)
+}
+
+/// How a wireless mouse is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum By {
+    Receiver,
+    Cable,
 }
 
 /// One setting of one model.
@@ -144,15 +248,19 @@ fn radio_stages(count: u8, active: u8, slots: &[u8]) -> Vec<u8> {
 enum Has {
     /// Rival 3 Gen 2.
     Rate,
-    /// Aerox 3 Wireless Gen 2, by its receiver and by cable.
-    RadioStages,
-    RadioRate,
-    CableStages,
-    CableRate,
+    /// Aerox 3 Wireless Gen 2.
+    Gen2Stages(By),
+    Gen2Rate(By),
+    /// Aerox 9 Wireless.
+    AirStages(By),
+    AirRate(By),
+    AirBrightness(By),
     /// Rival Pro.
     ProStages,
     ProRate,
-    /// Rival 3 Wireless.
+    ProSleep,
+    ProClick,
+    /// Rival 3 Wireless, and the last two also its Gen 2.
     PlainStages,
     PlainRate,
     PlainSleep,
@@ -163,10 +271,21 @@ enum Has {
 fn has(model: &Model) -> &'static [Has] {
     match model.product {
         0x1870 => &[Has::Rate],
-        0x1890 => &[Has::RadioStages, Has::RadioRate],
-        0x1892 => &[Has::CableStages, Has::CableRate],
-        0x1880 => &[Has::ProStages, Has::ProRate],
+        0x1890 => &[Has::Gen2Stages(By::Receiver), Has::Gen2Rate(By::Receiver)],
+        0x1892 => &[Has::Gen2Stages(By::Cable), Has::Gen2Rate(By::Cable)],
+        0x1858 | 0x1874 => &[
+            Has::AirStages(By::Receiver),
+            Has::AirRate(By::Receiver),
+            Has::AirBrightness(By::Receiver),
+        ],
+        0x185A | 0x1876 => &[
+            Has::AirStages(By::Cable),
+            Has::AirRate(By::Cable),
+            Has::AirBrightness(By::Cable),
+        ],
+        0x1880 => &[Has::ProStages, Has::ProRate, Has::ProSleep, Has::ProClick],
         0x1830 => &[Has::PlainStages, Has::PlainRate, Has::PlainSleep],
+        0x1872 => &[Has::PlainRate, Has::PlainSleep],
         0x1622 => &[Has::Brightness],
         _ => &[],
     }
@@ -194,22 +313,51 @@ fn alone(body: &[u8], fields: usize) -> Option<&[u8]> {
 impl Has {
     fn ask(self) -> u8 {
         match self {
-            Self::Rate | Self::CableRate => RATE,
-            Self::RadioStages => RADIO_STAGES,
-            Self::RadioRate => RADIO_RATE,
-            // The Rival Pro has another setting under the same number.
-            Self::CableStages | Self::ProRate => STAGES,
+            // The Rival Pro has another setting under the number of the first ones by cable.
+            Self::Gen2Stages(By::Cable) | Self::AirStages(By::Cable) | Self::ProRate => STAGES,
+            Self::Gen2Stages(By::Receiver) | Self::AirStages(By::Receiver) => RADIO_STAGES,
+            Self::Rate | Self::Gen2Rate(By::Cable) | Self::AirRate(By::Cable) => RATE,
+            Self::Gen2Rate(By::Receiver) | Self::AirRate(By::Receiver) => RADIO_RATE,
+            Self::AirBrightness(By::Receiver) => AIR_LIGHT,
             Self::ProStages => STAGES_PRO,
+            Self::ProSleep => SLEEP,
+            Self::ProClick => CLICK,
             Self::PlainStages => PLAIN_STAGES,
             Self::PlainRate => PLAIN_RATE,
             Self::PlainSleep => POWER,
-            Self::Brightness => BRIGHTNESS,
+            Self::Brightness | Self::AirBrightness(By::Cable) => BRIGHTNESS,
         }
+    }
+
+    /// The command that changes it.
+    fn set(self) -> u8 {
+        self.ask() & !ASKS
     }
 
     /// Whether its answer starts with the question. If not, it counts only when it came twice.
     fn echoes(self) -> bool {
         !matches!(self, Self::PlainStages | Self::PlainRate | Self::PlainSleep)
+    }
+
+    /// How long the device needs after a change.
+    fn settles(self) -> Duration {
+        match self {
+            Self::AirRate(By::Receiver) => AFTER_RADIO,
+            Self::AirRate(By::Cable)
+            | Self::Rate
+            | Self::Gen2Stages(_)
+            | Self::Gen2Rate(_)
+            | Self::AirStages(_)
+            | Self::AirBrightness(_)
+            | Self::ProStages
+            | Self::ProRate
+            | Self::ProSleep
+            | Self::ProClick
+            | Self::PlainStages
+            | Self::PlainRate
+            | Self::PlainSleep
+            | Self::Brightness => AFTER_CHANGE,
+        }
     }
 
     fn offer(self) -> Offer {
@@ -220,82 +368,104 @@ impl Has {
             step,
             stages: MOST,
         };
-        let (limits, why) = match self {
-            Self::Rate => (rates(&RATES), None),
-            Self::RadioStages => (stages(GEN2_DPI), None),
-            Self::RadioRate => (rates(&RADIO_RATES), None),
-            Self::CableStages => (stages(GEN2_DPI), Some(BY_CABLE)),
-            Self::CableRate => (rates(&RATES), Some(BY_CABLE)),
-            Self::ProStages => (stages((1, 65_000, 1)), Some(ONE_SOURCE)),
-            Self::ProRate => (rates(&PRO_RATES), Some(ONE_SOURCE)),
-            Self::PlainStages => (stages((100, 18_000, 100)), Some(NOT_SEEN)),
-            Self::PlainRate => (rates(&RATES), Some(NOT_SEEN)),
-            Self::PlainSleep => {
-                let limits = Limits::Range {
-                    min: 60,
-                    max: 1200,
-                    step: 60,
-                };
-                (limits, Some(NOT_SEEN))
+        let limits = match self {
+            Self::Rate | Self::AirRate(_) | Self::PlainRate => rates(&RATES),
+            Self::Gen2Rate(By::Receiver) => rates(&RADIO_RATES),
+            // The two highest are only for the radio.
+            Self::Gen2Rate(By::Cable) => rates(&RATES),
+            Self::ProRate => rates(&PRO_RATES),
+            Self::Gen2Stages(_) => stages(GEN2_DPI),
+            Self::AirStages(_) | Self::PlainStages => stages(SENSOR_DPI),
+            Self::ProStages => stages(PRO_DPI),
+            Self::PlainSleep | Self::ProSleep => {
+                let (min, max, step) = SLEEPS;
+                Limits::Range { min, max, step }
             }
-            Self::Brightness => {
-                let levels = (0..=LEVELS).filter_map(percent).map(u16::from);
-                (Limits::Choices(levels.collect()), None)
-            }
+            Self::ProClick => Limits::Range {
+                min: 0,
+                max: MOST_CLICK.into(),
+                step: 1,
+            },
+            Self::Brightness => levels(LEVELS),
+            Self::AirBrightness(_) => levels(AIR_LEVELS),
         };
         Offer {
             field: self.field(),
             limits,
-            read_only: why.map(str::to_owned),
-            kept: !matches!(
-                self,
-                Self::Rate | Self::RadioStages | Self::RadioRate | Self::Brightness
-            ),
+            read_only: None,
+            // Only the Rival 3 Wireless keeps these without the command that saves.
+            kept: matches!(self, Self::PlainStages | Self::PlainRate | Self::PlainSleep),
         }
     }
 
     fn field(self) -> InputField {
         match self {
-            Self::Rate | Self::RadioRate | Self::CableRate | Self::ProRate | Self::PlainRate => {
+            Self::Rate | Self::Gen2Rate(_) | Self::AirRate(_) | Self::ProRate | Self::PlainRate => {
                 InputField::PollingRate
             }
-            Self::RadioStages | Self::CableStages | Self::ProStages | Self::PlainStages => {
+            Self::Gen2Stages(_) | Self::AirStages(_) | Self::ProStages | Self::PlainStages => {
                 InputField::DpiStages
             }
-            Self::PlainSleep => InputField::SleepAfter,
+            Self::PlainSleep | Self::ProSleep => InputField::SleepAfter,
+            Self::ProClick => InputField::Debounce,
             Self::Brightness => InputField::Brightness(LightZone::Keys),
+            Self::AirBrightness(_) => InputField::Brightness(LightZone::Whole),
+        }
+    }
+
+    /// What follows the question in an answer; `None` when it answers something else.
+    fn data(self, body: &[u8]) -> Option<&[u8]> {
+        if !self.echoes() {
+            return Some(body);
+        }
+        let (first, rest) = body.split_first()?;
+        (*first == self.ask()).then_some(rest)
+    }
+
+    /// The same without the status that a Rival Pro puts first.
+    fn values(self, body: &[u8]) -> Option<&[u8]> {
+        let data = self.data(body)?;
+        match self {
+            Self::ProStages | Self::ProRate | Self::ProSleep | Self::ProClick => data.get(1..),
+            Self::Rate
+            | Self::Gen2Stages(_)
+            | Self::Gen2Rate(_)
+            | Self::AirStages(_)
+            | Self::AirRate(_)
+            | Self::AirBrightness(_)
+            | Self::PlainStages
+            | Self::PlainRate
+            | Self::PlainSleep
+            | Self::Brightness => Some(data),
         }
     }
 
     /// The setting in an answer; `None` when it answers something else.
     fn value(self, body: &[u8]) -> Option<Result<InputSetting, ReadError>> {
-        let echoed = || {
-            let (first, rest) = body.split_first()?;
-            (*first == self.ask()).then_some(rest)
-        };
+        let data = self.data(body)?;
         Some(match self {
             Self::Rate => {
-                let code = *echoed()?.first()?;
+                let code = *data.first()?;
                 let hertz = hertz(code).map(InputSetting::PollingRate);
                 hertz.ok_or_else(|| invalid("report rate", u16::from(code)))
             }
-            Self::RadioRate => rate(&RADIO_RATES, *echoed()?.first()?),
-            Self::CableRate => rate(&RADIO_RATES, *echoed()?.get(1)?),
-            Self::RadioStages | Self::CableStages => {
-                let [count, active, slots @ ..] = echoed()? else {
+            Self::Gen2Rate(By::Receiver) => rate(&RADIO_RATES, *data.first()?),
+            Self::Gen2Rate(By::Cable) => rate(&RADIO_RATES, *data.get(1)?),
+            Self::AirRate(_) => rate(&RATES, *data.first()?),
+            Self::Gen2Stages(_) => {
+                let [count, active, slots @ ..] = data else {
                     return None;
                 };
-                stages(*count, *active, slots.chunks(STAGE), GEN2_DPI.1)
+                stages(*count, *active, slots.chunks(STAGE), two(GEN2_DPI.1))
             }
-            Self::ProStages => match echoed()? {
-                [0, count, active, slots @ ..] => stages(*count, *active, slots.chunks(6), 65_000),
-                _ => Err(ReadError::NotReported),
-            },
-            Self::ProRate => match echoed()? {
-                [0, count, active, slots @ ..] if (1..=MOST).contains(count) && active < count => {
-                    let used = slots.chunks(2).nth(usize::from(*active))?;
-                    rate(&PRO_RATES, *used.get(1)?)
-                }
+            Self::AirStages(_) => {
+                let [count, active, slots @ ..] = data else {
+                    return None;
+                };
+                stages(*count, *active, slots.chunks(1), sensor)
+            }
+            Self::ProStages | Self::ProRate | Self::ProSleep | Self::ProClick => match data {
+                [0, data @ ..] => self.pro(data)?,
                 _ => Err(ReadError::NotReported),
             },
             Self::PlainStages => plain_stages(alone(body, 12)?)?,
@@ -313,58 +483,155 @@ impl Has {
                 }
                 _ => return None,
             },
-            Self::Brightness => {
-                let level = *echoed()?.first()?;
-                percent(level)
-                    .map(|p| InputSetting::Brightness(LightZone::Keys, p))
-                    .ok_or_else(|| invalid("brightness", u16::from(level)))
-            }
+            Self::Brightness => brightness(*data.first()?, LEVELS, LightZone::Keys),
+            Self::AirBrightness(_) => brightness(*data.first()?, AIR_LEVELS, LightZone::Whole),
         })
     }
 
-    /// The report that sets `wanted`. `before` is the answer with what is set now.
+    /// The setting in an answer of a Rival Pro, after its status.
+    fn pro(self, data: &[u8]) -> Option<Result<InputSetting, ReadError>> {
+        Some(match (self, data) {
+            (Self::ProStages, [count, active, slots @ ..]) => {
+                stages(*count, *active, slots.chunks(PRO_STAGE), two(PRO_DPI.1))
+            }
+            (Self::ProRate, [count, active, slots @ ..])
+                if (1..=MOST).contains(count) && active < count =>
+            {
+                let used = slots.chunks(2).nth(usize::from(*active))?;
+                rate(&PRO_RATES, *used.get(1)?)
+            }
+            (Self::ProSleep, [_, low, high, _, ..]) => seconds(data)
+                .map(InputSetting::SleepAfter)
+                .ok_or_else(|| invalid("sleep time", u16::from_le_bytes([*low, *high]))),
+            (Self::ProClick, [ms @ 0..=MOST_CLICK, 0, 0, 0, ..]) => Ok(InputSetting::Debounce(*ms)),
+            (Self::ProClick, [ms, more, ..]) => {
+                Err(invalid("click response", u16::from_le_bytes([*ms, *more])))
+            }
+            _ => Err(ReadError::NotReported),
+        })
+    }
+
+    /// The report that sets `wanted`. `before` is the answer with what is set now: what is not ours to change goes
+    /// back as it is.
     fn change(self, wanted: &InputSetting, before: &[u8]) -> Option<Vec<u8>> {
-        match (self, wanted) {
-            (Self::Rate, InputSetting::PollingRate(rate)) => {
-                let code = code(&RATES, *rate)?.checked_add(1)?;
-                Some(packet(&[SET_RATE, code]))
+        let before = self.values(before)?;
+        let data = match wanted {
+            InputSetting::PollingRate(rate) => self.change_rate(*rate, before)?,
+            InputSetting::DpiStages(wanted) => self.change_stages(wanted, before)?,
+            InputSetting::SleepAfter(wanted) if self == Self::ProSleep => {
+                u32::from(*wanted).checked_mul(1000)?.to_le_bytes().to_vec()
             }
-            (Self::RadioRate, InputSetting::PollingRate(rate)) => {
-                radio_rate(code(&RADIO_RATES, *rate)?)
+            InputSetting::SleepAfter(wanted) => {
+                let mut data = before.get(..4)?.to_vec();
+                data.extend(wanted.to_le_bytes());
+                data
             }
-            (Self::RadioStages, InputSetting::DpiStages(wanted)) => {
-                // What is not ours to change, the lift of each stage and the unused stages, stays as it is.
-                let end = STAGE.checked_mul(usize::from(MOST))?.checked_add(3)?;
-                let mut slots = before.get(3..end)?.to_vec();
-                for (slot, dpi) in slots.chunks_mut(STAGE).zip(&wanted.stages) {
-                    let ([a, b], [c, d]) = (dpi.x.to_le_bytes(), dpi.y.to_le_bytes());
-                    slot.get_mut(..4)?.copy_from_slice(&[a, b, c, d]);
-                }
-                let count = u8::try_from(wanted.stages.len()).ok()?;
-                Some(radio_stages(count, wanted.active, &slots))
+            InputSetting::Debounce(ms) => vec![*ms],
+            InputSetting::Brightness(_, wanted) if self == Self::Brightness => {
+                vec![level(*wanted, LEVELS)?]
             }
-            (Self::Brightness, InputSetting::Brightness(LightZone::Keys, wanted)) => {
-                let level = (0..=LEVELS).find(|l| percent(*l) == Some(*wanted))?;
-                Some(packet(&[SET_BRIGHTNESS, level]))
+            InputSetting::Brightness(_, wanted) => {
+                let mut data = before.get(..8)?.to_vec();
+                *data.first_mut()? = level(*wanted, AIR_LEVELS)?;
+                data
+            }
+            _ => return None,
+        };
+        let mut report = vec![self.set()];
+        report.extend(data);
+        Some(packet(&report))
+    }
+
+    fn change_rate(self, wanted: u16, before: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::Rate => Some(vec![code(&RATES, wanted)?.checked_add(1)?]),
+            Self::AirRate(_) | Self::PlainRate => Some(vec![code(&RATES, wanted)?]),
+            Self::Gen2Rate(By::Receiver) => {
+                let radio = code(&RADIO_RATES, wanted)?;
+                Some(vec![radio, radio.max(HIGHEST_BY_CABLE)])
+            }
+            Self::Gen2Rate(By::Cable) => {
+                let cable = code(&RADIO_RATES, wanted)?;
+                // The rate by radio stays, when the two are a pair that the maker's app sends.
+                let radio = before.first().copied();
+                let radio = radio.filter(|r| (*r).max(HIGHEST_BY_CABLE) == cable);
+                Some(vec![radio.unwrap_or(cable), cable])
+            }
+            Self::ProRate => {
+                let code = code(&PRO_RATES, wanted)?;
+                let mut data = before.get(..12)?.to_vec();
+                let at = usize::from(*data.get(1)?).checked_mul(2)?.checked_add(2)?;
+                data.get_mut(at..)?.get_mut(..2)?.fill(code);
+                Some(data)
             }
             _ => None,
         }
     }
+
+    fn change_stages(self, wanted: &DpiStages, before: &[u8]) -> Option<Vec<u8>> {
+        let length = match self {
+            Self::Gen2Stages(_) => STAGE,
+            Self::ProStages => PRO_STAGE,
+            Self::AirStages(_) => 1,
+            Self::PlainStages => 2,
+            _ => return None,
+        };
+        let count = u8::try_from(wanted.stages.len()).ok()?;
+        let plain = self == Self::PlainStages;
+        let mut data = vec![count, wanted.active.checked_add(u8::from(plain))?];
+        let end = length.checked_mul(usize::from(MOST))?.checked_add(2)?;
+        data.extend_from_slice(before.get(2..end)?);
+        if plain {
+            // This one has nothing in the unused ones.
+            data.get_mut(2..)?.fill(0);
+        }
+        for (slot, dpi) in data.get_mut(2..)?.chunks_mut(length).zip(&wanted.stages) {
+            if length > 2 {
+                let ([a, b], [c, d]) = (dpi.x.to_le_bytes(), dpi.y.to_le_bytes());
+                slot.get_mut(..4)?.copy_from_slice(&[a, b, c, d]);
+            } else {
+                *slot.first_mut()? = sensor_value(*dpi)?;
+            }
+        }
+        Some(data)
+    }
+
+    /// Whether the device can hold `wanted` at all: one with sensor values has one resolution for both directions.
+    fn can_hold(self, wanted: &InputSetting) -> bool {
+        match (self, wanted) {
+            (Self::AirStages(_) | Self::PlainStages, InputSetting::DpiStages(wanted)) => {
+                wanted.stages.iter().all(|d| sensor_value(*d).is_some())
+            }
+            _ => true,
+        }
+    }
 }
 
-fn stages<'a>(
-    count: u8,
-    active: u8,
-    slots: impl Iterator<Item = &'a [u8]>,
-    highest: u16,
-) -> Result<InputSetting, ReadError> {
-    if !(1..=MOST).contains(&count) {
-        return Err(invalid("number of DPI stages", u16::from(count)));
-    }
-    if active >= count {
-        return Err(invalid("active DPI stage", u16::from(active)));
-    }
-    let one = |low: u8, high: u8| {
+fn brightness(value: u8, highest: u8, zone: LightZone) -> Result<InputSetting, ReadError> {
+    percent(value, highest)
+        .map(|p| InputSetting::Brightness(zone, p))
+        .ok_or_else(|| invalid("brightness", u16::from(value)))
+}
+
+/// The sensor value of a resolution that is the same in both directions.
+fn sensor_value(dpi: Dpi) -> Option<u8> {
+    let at = dpi.x.checked_div(100)?.checked_sub(1)?;
+    let value = SENSOR.get(usize::from(at)).copied();
+    value.filter(|_| dpi.x == dpi.y && within(dpi.x, SENSOR_DPI))
+}
+
+/// The resolution of a sensor value.
+fn sensor(slot: &[u8]) -> Result<Dpi, ReadError> {
+    let value = *slot.first().ok_or(ReadError::NotReported)?;
+    let at = SENSOR.iter().position(|s| *s == value);
+    let dpi = at.and_then(|at| u16::try_from(at.checked_add(1)?.checked_mul(100)?).ok());
+    let dpi = dpi.ok_or_else(|| invalid("resolution", u16::from(value)))?;
+    Ok(Dpi { x: dpi, y: dpi })
+}
+
+/// Reads the two resolutions of a stage, neither above `highest`.
+fn two(highest: u16) -> impl Fn(&[u8]) -> Result<Dpi, ReadError> {
+    let one = move |low: u8, high: u8| {
         let dpi = u16::from_le_bytes([low, high]);
         if (1..=highest).contains(&dpi) {
             Ok(dpi)
@@ -372,16 +639,32 @@ fn stages<'a>(
             Err(invalid("resolution", dpi))
         }
     };
-    let stages = slots
-        .take(usize::from(count))
-        .map(|slot| match slot {
-            [a, b, c, d, ..] => Ok(Dpi {
-                x: one(*a, *b)?,
-                y: one(*c, *d)?,
-            }),
-            _ => Err(ReadError::NotReported),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    move |slot| match slot {
+        [a, b, c, d, ..] => Ok(Dpi {
+            x: one(*a, *b)?,
+            y: one(*c, *d)?,
+        }),
+        _ => Err(ReadError::NotReported),
+    }
+}
+
+fn stages<'a>(
+    count: u8,
+    active: u8,
+    slots: impl Iterator<Item = &'a [u8]>,
+    dpi: impl Fn(&[u8]) -> Result<Dpi, ReadError>,
+) -> Result<InputSetting, ReadError> {
+    if !(1..=MOST).contains(&count) {
+        return Err(invalid("number of DPI stages", u16::from(count)));
+    }
+    if active >= count {
+        return Err(invalid("active DPI stage", u16::from(active)));
+    }
+    let used = slots.take(usize::from(count)).map(dpi);
+    let stages = used.collect::<Result<Vec<_>, _>>()?;
+    if stages.len() < usize::from(count) {
+        return Err(ReadError::NotReported);
+    }
     Ok(InputSetting::DpiStages(DpiStages { stages, active }))
 }
 
@@ -398,10 +681,8 @@ fn plain_stages(fields: &[u8]) -> Option<Result<InputSetting, ReadError>> {
     let stages = used
         .chunks(2)
         .map(|slot| {
-            let [value, 0] = slot else { return None };
-            let at = SENSOR.iter().position(|s| s == value)?;
-            let dpi = u16::try_from(at.checked_add(1)?.checked_mul(100)?).ok()?;
-            Some(Dpi { x: dpi, y: dpi })
+            let [_, 0] = slot else { return None };
+            sensor(slot).ok()
         })
         .collect::<Option<Vec<_>>>()?;
     Some(Ok(InputSetting::DpiStages(DpiStages { stages, active })))
@@ -527,7 +808,7 @@ pub(in crate::input) fn change(
 ) -> Option<Box<dyn Dialog>> {
     let has = has(model)
         .iter()
-        .find(|h| h.field() == setting.field() && h.offer().takes(setting))?;
+        .find(|h| h.offer().takes(setting) && h.can_hold(setting))?;
     let talk = Talk::new(model, std::slice::from_ref(has), Some(setting.clone()));
     Some(Box::new(talk))
 }
@@ -548,14 +829,14 @@ impl Dialog for Talk {
             (self.step, self.waiting) = (Step::Changed, self.listens());
             return Some(Exchange {
                 frame: Some(frame),
-                wait: AFTER_CHANGE,
+                wait: has.settles(),
                 read: self.waiting,
             });
         }
         (self.step, self.waiting) = (Step::Ask, true);
         self.sends = self.sends.saturating_add(1);
         Some(Exchange {
-            frame: Some(Frame::new(Family::SteelSeries, question(has.ask())).ok()?),
+            frame: Some(Frame::new(Family::SteelSeries, question(self.channel, has.ask())).ok()?),
             wait: if self.listens() { SETTLE } else { LATE },
             read: true,
         })
@@ -570,8 +851,7 @@ impl Dialog for Talk {
         let body = body(self.channel, report).unwrap_or_default();
         if self.step == Step::Changed {
             // With or without it the setting is asked for.
-            let sent = [SET_RATE, SET_RADIO_RATE, SET_RADIO_STAGES];
-            if last || body.first().is_some_and(|b| sent.contains(b)) {
+            if last || body.first() == Some(&has.set()) {
                 self.waiting = false;
             }
             return;

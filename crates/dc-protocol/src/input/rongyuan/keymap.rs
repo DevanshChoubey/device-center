@@ -169,6 +169,9 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::HuntsmanV2
         | Layout::BlackWidowV4Pro75
         | Layout::Razer(_)
+        | Layout::Aerox9Wireless
+        | Layout::Aerox3WirelessGen2
+        | Layout::RivalPro
         | Layout::Via { .. } => None,
     }
 }
@@ -954,6 +957,7 @@ impl Keys {
             offers: board.keys().map(offer).collect(),
             depths,
             limits: board.limits(id).filter(|_| agrees),
+            kept: true,
             raw,
             raw_depths,
         })

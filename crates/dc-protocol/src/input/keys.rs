@@ -24,6 +24,7 @@ use thiserror::Error;
 
 use super::razer::buttons;
 use super::rongyuan::keymap;
+use super::steelseries::buttons as steelseries;
 use super::via::keymap as via;
 use super::{Exchange, Family, Model, Plug};
 
@@ -57,6 +58,12 @@ pub enum Layout {
     BlackWidowV4Pro75,
     /// Another Razer mouse or keyboard, by the first of its USB product ids in our tables.
     Razer(u16),
+    /// `SteelSeries` Aerox 9 Wireless, with its `WoW` Edition.
+    Aerox9Wireless,
+    /// `SteelSeries` Aerox 3 Wireless Gen 2.
+    Aerox3WirelessGen2,
+    /// `SteelSeries` Rival Pro.
+    RivalPro,
     /// A `RongYuan` keyboard, by the model id it gives itself.
     Keyboard(u32),
     /// A keyboard that speaks VIA. The map of one is not written to another, nor to one with other firmware.
@@ -89,6 +96,9 @@ fn family(layout: Layout) -> Family {
         | Layout::HuntsmanV2
         | Layout::BlackWidowV4Pro75
         | Layout::Razer(_) => Family::Razer,
+        Layout::Aerox9Wireless | Layout::Aerox3WirelessGen2 | Layout::RivalPro => {
+            Family::SteelSeries
+        }
         Layout::Keyboard(_) => Family::RongYuan,
         Layout::Via { .. } => Family::Via,
     }
@@ -136,6 +146,8 @@ pub struct KeyReading {
     pub not_tried: bool,
     /// The same for how far a key is pressed.
     pub depths_not_tried: bool,
+    /// `false` when a change is lost once the device is switched off or unplugged.
+    pub kept: bool,
     /// The whole map in bytes; empty when it cannot be written back.
     pub(super) raw: Vec<RawKey>,
     /// Every depth in the unit of the keyboard; empty when none was read.
@@ -183,7 +195,10 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Razer => depths.is_empty() && buttons::is_whole(layout, profile, &keys),
             Family::RongYuan => keymap::is_whole(layout, profile, &keys, &depths),
             Family::Via => via::is_whole(layout, profile, &keys),
-            Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => false,
+            Family::SteelSeries => {
+                depths.is_empty() && steelseries::is_whole(layout, profile, &keys)
+            }
+            Family::Logitech | Family::Corsair | Family::CorsairNxp => false,
         };
         if !whole || written.len() > MOST {
             return Err(NotChanged::BadBackup);
@@ -370,7 +385,8 @@ pub fn read(model: &'static Model, ids: (u16, u16)) -> Option<Box<dyn KeyDialog>
         Family::RongYuan if model.plug == Plug::Receiver => None,
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
         Family::Via => Some(Box::new(via::Keys::read(ids))),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => None,
+        Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
+        Family::Logitech | Family::Corsair | Family::CorsairNxp => None,
     }
 }
 
@@ -393,7 +409,10 @@ fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
         Family::Razer => buttons::layout(model).ok_or(NotChanged::Model)? == backup.layout,
         Family::RongYuan if model.plug == Plug::Receiver => return Err(NotChanged::Model),
         Family::RongYuan | Family::Via => family(backup.layout) == model.family,
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::SteelSeries => {
+            steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
+        }
+        Family::Logitech | Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
@@ -423,7 +442,10 @@ pub fn change(
         Family::Razer => Box::new(buttons::Buttons::change(model, backup, position, change)?),
         Family::RongYuan => Box::new(keymap::Keys::change(model, backup, position, change)?),
         Family::Via => Box::new(via::Keys::change(backup, position, change)?),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::SteelSeries => Box::new(steelseries::Buttons::change(
+            model, backup, position, change,
+        )?),
+        Family::Logitech | Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
@@ -475,7 +497,8 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
         Family::Via => via::plan(backup.layout, &backup.keys, &current.raw),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
+        Family::Logitech | Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     })
@@ -515,7 +538,8 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
         Family::Via => return Ok(via::changed(backup.layout, &changed)),
         Family::Razer => buttons::decode,
         Family::RongYuan => keymap::action,
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::SteelSeries => steelseries::decode,
+        Family::Logitech | Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };
@@ -578,7 +602,10 @@ pub fn restore(
         }
         Family::RongYuan => Box::new(keymap::Keys::restore(model, backup)),
         Family::Via => Box::new(via::Keys::restore(backup).ok_or(NotChanged::Model)?),
-        Family::Logitech | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+        Family::SteelSeries => {
+            Box::new(steelseries::Buttons::restore(model, backup).ok_or(NotChanged::Model)?)
+        }
+        Family::Logitech | Family::Corsair | Family::CorsairNxp => {
             return Err(NotChanged::Model);
         }
     };

@@ -724,6 +724,7 @@ impl Keys {
             offers: keys().map(offer).collect(),
             depths: Vec::new(),
             limits: None,
+            kept: true,
             raw: self.raw.clone(),
             raw_depths: Vec::new(),
         }

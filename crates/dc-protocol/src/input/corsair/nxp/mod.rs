@@ -43,8 +43,6 @@ struct Known {
     firmware: u16,
     /// The resolutions it takes.
     dpi: (u16, u16),
-    /// Whether switching stages on and off was seen on it.
-    counts: bool,
 }
 
 const KNOWN: &[Known] = &[
@@ -52,13 +50,11 @@ const KNOWN: &[Known] = &[
         product: 0x1B5D,
         firmware: 0x0324,
         dpi: (200, 18_000),
-        counts: true,
     },
     Known {
         product: 0x1B5C,
         firmware: 0x0341,
         dpi: (100, 18_000),
-        counts: false,
     },
 ];
 
