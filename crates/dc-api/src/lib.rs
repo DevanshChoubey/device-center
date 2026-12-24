@@ -92,6 +92,7 @@ pub mod pixel;
 mod pixel_snapshot;
 mod refused;
 mod scan;
+pub mod scenes;
 pub mod sennheiser;
 mod session;
 mod snapshot;
