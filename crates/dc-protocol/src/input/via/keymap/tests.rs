@@ -433,14 +433,21 @@ fn a_map_is_only_for_the_keyboard_it_was_read_from() {
 }
 
 #[test]
-fn a_version_nobody_changed_is_only_read() {
-    for version in [10, 11] {
+fn every_version_that_is_known_is_changed_and_no_other() {
+    for version in 9..=13 {
         let mut board = Keyboard::k3();
         board.version = version;
         let reading = board.reading();
-        assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
-        assert_eq!(back_up(&reading), None);
+        let open = |o: &&KeyOffer| o.read_only.is_none();
+        let place = reading.offers.iter().find(open).unwrap().position;
+        let backup = back_up(&reading).unwrap();
+        let outcome = board.change(&backup, place.0, KeyChange::Off);
+        assert!(matches!(outcome, Ok(KeyOutcome::Confirmed(_))), "{version}");
+        assert_eq!(board.writes.len(), 1);
     }
+    // One was seen, by its owner.
+    assert!(!Keyboard::k3().reading().not_tried);
+    assert!(Keyboard::new(KB03, 12, 4, 1, 5).reading().not_tried);
     for version in [8, 14] {
         let mut board = Keyboard::k3();
         board.version = version;

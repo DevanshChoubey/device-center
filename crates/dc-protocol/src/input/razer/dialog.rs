@@ -341,6 +341,7 @@ impl Dialog for Read {
         Settings {
             offers: fields.map(|f| self.offer(f)).collect(),
             values,
+            not_tried: Vec::new(),
         }
     }
 }
@@ -672,6 +673,7 @@ impl Dialog for Change {
         Settings {
             offers: vec![offer],
             values: vec![(field, self.value.clone())],
+            not_tried: Vec::new(),
         }
     }
 }

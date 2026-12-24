@@ -61,6 +61,11 @@ fn run(recording: &str, args: &[&str]) -> (i32, String, String) {
 type Value = (InputField, Result<InputSetting, ReadError>);
 
 fn answer(values: &[Value]) -> String {
+    answer_untried(values, None)
+}
+
+/// The same, with the settings nobody has tried to change on this model.
+fn answer_untried(values: &[Value], not_tried: Option<&[InputField]>) -> String {
     let offer = |field, limits| Offer {
         field,
         limits,
@@ -102,8 +107,12 @@ fn answer(values: &[Value]) -> String {
             },
         ),
     ];
+    let said = match not_tried {
+        Some(not_tried) => serde_json::to_vec(&(offers, values, not_tried)),
+        None => serde_json::to_vec(&(offers, values)),
+    };
     let mut line = "in".to_owned();
-    for byte in serde_json::to_vec(&(offers, values)).unwrap() {
+    for byte in said.unwrap() {
         write!(line, " {byte:02x}").unwrap();
     }
     line + "\n"
@@ -301,4 +310,29 @@ fn check_reports_a_mouse_on_usb_too() {
     let (code, report, _) = run("device 1532 00ab\ndenied\n", &["check", NAME]);
     assert_eq!(code, 1);
     assert!(report.contains("does not let this app open it"), "{report}");
+}
+
+#[test]
+fn status_says_what_nobody_has_tried_on_this_model() {
+    let values = [is(InputSetting::PollingRate(500))];
+    let untried = [
+        InputField::PollingRate,
+        InputField::Light(LightZone::Logo),
+        InputField::Debounce,
+    ];
+    let recording = format!("{START}{ASK}{}", answer_untried(&values, Some(&untried)));
+    let (code, out, _) = dcx(&recording, &["status", NAME]);
+    assert_eq!(code, 0);
+    let text = "nobody has tried these changes on this model yet: polling rate, lights.";
+    assert!(out.contains(text), "{out}");
+    let (_, out, _) = dcx(&recording, &["status", NAME, "--json"]);
+    let settings = &json(&out)["device"]["settings"];
+    let marked: Vec<_> = settings
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["not_tried"] == true)
+        .map(|s| s["setting"].as_str().unwrap())
+        .collect();
+    assert_eq!(marked, ["polling-rate", "light"]);
 }

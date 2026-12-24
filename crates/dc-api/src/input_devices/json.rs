@@ -82,6 +82,8 @@ fn whole(s: &InputSnapshot) -> Value {
                 }
                 if let Some(why) = &offer.read_only {
                     one.insert("read_only".to_owned(), json!(why));
+                } else if settings.not_tried.contains(&offer.field) {
+                    one.insert("not_tried".to_owned(), json!(true));
                 }
                 Some(Value::Object(one))
             })
@@ -89,7 +91,14 @@ fn whole(s: &InputSnapshot) -> Value {
         o.insert("settings".to_owned(), Value::Array(list));
     }
     if let Some(k) = &s.keys {
-        o.insert("keys".to_owned(), keys(k));
+        let mut all = keys(k);
+        if s.keys_not_tried().is_some() {
+            all.insert("not_tried".to_owned(), json!(true));
+        }
+        if s.depths_not_tried().is_some() {
+            all.insert("depths_not_tried".to_owned(), json!(true));
+        }
+        o.insert("keys".to_owned(), Value::Object(all));
     }
     Value::Object(o)
 }
@@ -154,7 +163,7 @@ fn value(setting: &InputSetting) -> Value {
 }
 
 /// What the keys do. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
-fn keys(k: &InputKeys) -> Value {
+fn keys(k: &InputKeys) -> Map<String, Value> {
     let does = |b: &KeyBinding| {
         let word = key_action_word(b.action);
         let does = match b.action {
@@ -227,7 +236,7 @@ fn keys(k: &InputKeys) -> Value {
             all.insert("change".to_owned(), change);
         }
     }
-    Value::Object(all)
+    all
 }
 
 /// The values an offer takes.

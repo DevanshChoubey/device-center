@@ -73,6 +73,11 @@ pub struct InputKeys {
     pub depths: Vec<KeyDepth>,
     /// The depths it takes; `None` when they are only read.
     pub limits: Option<DepthLimits>,
+    /// Nobody was seen to change a key of this model: two separate sources say how
+    /// ([`InputSnapshot::keys_not_tried`]).
+    pub not_tried: bool,
+    /// The same for how far a key is pressed ([`InputSnapshot::depths_not_tried`]).
+    pub depths_not_tried: bool,
     /// Copies that may be of this device. Not empty: nothing can be changed or put back before
     /// [`InputDevices::choose_key_copy`].
     pub older: Vec<OlderCopy>,
@@ -292,13 +297,15 @@ impl InputSnapshot {
             .filter(|old| old.map.value() == Some(&reading.map) && old.depths == depths)
             .and_then(|old| old.change);
         self.keys = Some(InputKeys {
-            offers: reading.offers.clone(),
+            offers: keys::offers(reading, backup),
             map: Reading::Value {
                 value: reading.map.clone(),
                 freshness: Freshness::Snapshot { read_at: now },
             },
             depths,
             limits: reading.limits,
+            not_tried: reading.not_tried,
+            depths_not_tried: reading.depths_not_tried,
             older,
             has_backup: backup.is_some(),
             changed: changed.unwrap_or_default(),
@@ -376,8 +383,10 @@ impl InputKeys {
                 }
             }
             KeyRequest::Depth(position, change) => {
-                if self.offers.iter().all(|o| o.position != position) {
-                    return Err(ApiError::InvalidValue { what: "key" });
+                let offer = self.offers.iter().find(|o| o.position == position);
+                let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+                if let Some(why) = &offer.read_only {
+                    return Err(refused(super::settings::reason(why)));
                 }
                 let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
                 if self.depths.iter().all(|d| d.position != position) {

@@ -16,13 +16,9 @@ words. Nothing was sent to a device by us.
 | Razer Viper V3 Pro (00C0, 00C1) | 8 | wheel click, back, forward |
 | Razer Viper V2 Pro (00A5, 00A6), Viper V3 Pro SE (00DE, 00DF), Viper Mini SE receiver (009F), Pro Click V2 Vertical receiver (00C8) | all | no: one source each |
 | Razer Basilisk V4 HyperSpeed receiver (00EA), Basilisk V3 X HyperSpeed (00B9), Basilisk Mobile (00D3, 00D4) | all | no: one source each |
-| MonsGeek M1 V5 TMR ISO 4211 (38EE:0040), firmware 5.xx | 83 keys, press depth | every key but Fn; press depth |
-| MonsGeek FUN60 Ultra 2307, firmware 3.xx and 4.xx | 61 keys, press depth | every key but Fn; press depth |
-| Akko RAY68 2924 (5.xx), Akko MOD007S V3 HE UK 2704 (5.xx), Attack Shark R85HE 3123 (5.xx), AJAZZ ALUX68 MAX 2403 (3.xx, 4.xx), Veekos Shine60 2744, Nyfter HE 82K 4258 | keys, press depth | every key but Fn; press depth |
-| MonsGeek FUN60 PRO 2785 (3.xx, 4.xx), MonsGeek M1 V5 HE 2819 (5.xx), Akko MOD68 HE 3163 (5.xx), EPOMAKER HE65 V2 3417 (3.xx, 4.xx) | keys, press depth | every key but Fn |
-| Akko Air01 3013 (3151:5002) and 4010 (38EE:0005) | keys; they are not magnetic | every key but Fn |
-| MonsGeek FUN60 PRO 2304 (3.xx, 4.xx), EPOMAKER HE75 V2 3518 (5.xx) | keys, press depth | press depth |
-| MonsGeek FUN60 Ultra 2352 and 2387, M1 V5 TMR 2949 | keys, press depth | no: nobody changed one |
+| 126 newer RongYuan keyboards (MonsGeek, Akko, Attack Shark, EPOMAKER, AJAZZ and others), on their cable | keys; press depth on 120 of them, firmware 3.00 to 5.FF | every key but Fn; press depth |
+| 32 older RongYuan keyboards, on their cable | keys | every key but Fn |
+| Mice on RongYuan hardware | no | no: `50`, which sets a button, is on the list of what is never sent (`docs/input-id-audit.md`) |
 | Razer Huntsman V2 (026C) | 104 keys | every key but Fn |
 | Razer BlackWidow V4 Pro 75% (02B3), on its cable | 79 keys | those 79; Fn and left Win have no known number |
 | Everything else | no | no |
@@ -33,8 +29,8 @@ On every mouse the two main buttons and the wheel's steps are never written. Onl
 change, and one of them did so on a real mouse and read it back. **The rule for reading.** The command has two sources, and
 someone read that very model.
 
-**The rule for a key or a depth** of a keyboard. Two projects that do not depend on each other send that command and read it back on real
-keyboards, one of them on that very model, and two lists have every key of the model in the same place.
+**The rule for a key or a depth** of a keyboard, since 2026-12-24. Two projects that do not depend on each other send that command to keyboards
+of that command set. Where a key is needs two sources too; the keyboard's own map can be one of them ("Where the keys are"). Models: `rongyuan-models.md`.
 
 Keyboards are reached only on their cable, and only when its id is in our list of models.
 
@@ -238,10 +234,29 @@ For the models added later, every place was compared by a script: our table with
 | 3013 | GhadiSaab/akko-air01-linux, checked against the map of the real one; MA (exact name) |
 | 4010, 2403, 2744, 4258 | SF, from the map the owner's keyboard gave, laid over the maker's picture; the owner confirmed it. MA has the map of 3013 for 4010 |
 
-**The keyboard has the last word.** Before anything is written the dialog compares the keyboard's own map with our table: more
+**Models known from the maker's lists only.** For 134 models the places come from ItsTatsuya/monsgeek-app f3f15906
+(`assets/monsgeek.json`, by model id) or MA (`data/device_matrices.json`), where MA found the model by its exact name or driver, or by the
+layout the maker names for it. Both lists are the maker's: **one source**. The second is the map the keyboard itself gave when it was
+first read, in its own memory, before we changed anything:
+
+- three of four keys must have typed what is printed on them according to the list, or no key can be changed;
+- a key that did not is read only, and the page says why. So one wrong place in a list closes that key and no other;
+- the backup keeps that first map, so a key we changed later stays open.
+
+A key the owner had changed before with another program is closed for that reason too. That is the price.
+
+- Weaker are the models whose list goes by the layout name: 1395, 2270, 3640, 3656, 3773, 3779, 3782, 3785, 3791, 3800, 3815, 3820, 3951, 4049, 4341. Such a table was wrong in the
+  bottom row for 2307 and 3951. The check of each key is what protects them.
+- MA's tables by a similar name are not used. The one for 4211 is wrong in 80 places.
+- Left out: the knob, media keys, second places of the same key and keys only Japanese keyboards have.
+- Fn is known only from the first list. Where it is not known no key is called Fn; what Fn does is not something we write, so its place stays closed.
+
+**The keyboard has the last word.** Before anything is written the dialog compares the keyboard's own map with our table: for the models of the tables above more
 than half of the keys must still type what is printed on them. With a wrong table hardly one would.
 
 ### Who changed what on which model
+
+On every other model nobody was seen to do it, and the page and `dcx` say so.
 
 | Model | Keys (`0A`) | Depth (`65`, table 0) |
 |---|---|---|
@@ -268,7 +283,7 @@ than half of the keys must still type what is printed on them. With a wrong tabl
 ([PROTOCOL.md:35](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L35)); EP did on another board of the same family, with the same bytes
 ([README.md:159](https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L159)).
 
-The guard takes this report only for a place that is a key, not Fn, on one of the keyboards above. It does not know which
+The guard takes this report only for a place that is a key, not Fn, on one of the keyboards we have a table for. It does not know which
 keyboard is there, so the dialog asks once more right before each report: this model, this firmware, this key.
 
 ### Change one depth
@@ -279,7 +294,7 @@ and felt the change, with the release point at its factory value.
 
 | Danger | Rule |
 |---|---|
-| The number means something else on another board | The dialog asks `8F` first, every time, and goes on only for the model of the backup, with a firmware like the one that was tried |
+| The number means something else on another board | The dialog asks `8F` first, every time, and goes on only for the model of the backup, with a firmware whose unit is known (3.00 to 5.FF) |
 | Our table is wrong, or the maker moved keys | The keyboard's own map must agree with it (above) |
 | Another unit after a firmware update | A backup keeps the unit with each depth. In another unit it is left out of a restore and said so |
 | A depth so small that the key goes off by itself, or so large that it never does | 0.10 to 3.30 mm. SF read in one firmware that fewer than 10 counts become 15 |
@@ -298,20 +313,12 @@ A key takes one modifier at most here, and no mouse button.
 
 | Board | Missing |
 |---|---|
-| 2352, 2387, 2949: to change them | someone who changed a key on one and read it back |
-| 2785, 2819, 3163, 3417: press depth | someone who changed it on one |
-| 2304, 3518: keys | the same for a key |
-| 4212 M1 V5 TMR (also 38EE:0040) | anyone who tried it. HJ and MA have its places |
-| 2845 M2 V5 HE | HJ has one line that it works; the kind of trial is not told |
-| 3951 Akko 5075 V5 HE-B, 4088 FUN87 HE (38EE:0001) | the cable id in our list, and a second table that agrees. MA's for 3951 is a fallback and differs |
-| 2811, 3091 FUN68 HE; 2306, 2600, 2785, 2304 FUN60 Max and Pro | 3091: MA's table is a fallback and differs. The others: a tester who tried the keys |
-| 1674 MG75S HE, 5075B Plus, 5108B Plus and other older boards | someone who changed a key on one, and its places from a second source |
-| 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | a trial of one key alone. Their firmware drops `13`; a whole layer would have to be written |
-| 1074, 1768 (older) | the places come only from pictures |
-| 2379 (older) | 82 of its 84 keys matched; which are the other two |
-| 1215 M7W (older) | a trial by cable; it was changed over Bluetooth and by a web page, and the pause it needs is not settled |
+| Newer: 2303, 2505, 3098, 3288, 3391, 3488, 3489, 3599, 3643, 3813, 3827, 3842, 3869, 3900, 3956, 3964, 4031, 4060, 4176, 4177, 4208, 4372 | where the keys are: no list has the model, or only one by a similar name |
+| Older: 391, 524, 606, 762, 768, 840, 946, 957, 1025, 1074, 1087, 1151, 1192, 1259, 1265, 1478, 1549, 1694, 1721, 1748, 1768, 1778, 1855, 1951, 2045, 2254, 2379, 2399, 2570 | the same |
+| 69, 138, 447, 594, 909, 1033, 1386: older boards such as the Akko 3098B | **known not to work:** their firmware drops `13`; a whole layer would have to be written |
+| 1466, 1604, 1637, 1674, 3160, 3161: older boards with magnetic keys | how their magnetic keys react has one source |
+| Press depth with a firmware below 3.00 or from 6.00 | the unit |
 | Any keyboard by its receiver | the sources differ on how to pick the keyboard and read the status |
-| Other ids (about 1,400 in SF's list) | places tried on a real one. Lists made from the maker's data are one source |
 
 ## Older RongYuan keyboards
 
@@ -324,6 +331,8 @@ and `8F` is asked first as always.
 | `89` profile page | 8 pages of 16 keys, 4 bytes a key | [kuaner protocol-notes.md:126-151](https://github.com/kuaner/monsgeek-webdriver/blob/8f396ccf4410ffdfa643db2c0de7c31e005a0176/docs/protocol-notes.md?plain=1#L126-L151), [sherlockholmese PROTOCOL.md:99-105](https://github.com/sherlockholmese/monsgeek-linux/blob/ab98cd2c31f2c447781d465b6bb5759977262725/docs/PROTOCOL.md?plain=1#L99-L105), [SF PROTOCOL.md:181](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L181) |
 | `13` profile key, value at byte 8 | set one key; stored at once | the same three; written and read back on real ones |
 
+The two sources of `13` hold for the whole set: kuaner and sherlockholmese. 27 more models have their places from the lists above.
+
 | Model | Who changed a key and read it back | Places from |
 |---|---|---|
 | 983 MonsGeek M1W | kuaner (F12 and a combination, put back) and sherlockholmese, each on a real one by cable, 1.04 and 1.08 | both |
@@ -332,8 +341,7 @@ and `8F` is asked first as always.
 | 1819 Gamakay TK75-PRO | the same, Caps Lock to Esc | the same |
 | 1798 Akko MU01, European | the same, right Ctrl to Menu | the same |
 
-- **Weaker point.** The last four have one source each that names the model; the second source for the commands is the M1W. The
-  keyboard itself shows that it has this set: `89` gives a map that agrees with our table. On a newer one it gives options.
+- The keyboard itself shows that it has this set: `89` gives a map that agrees with our table. On a newer one it gives options.
 - **No mark in an answer.** The page has none, and the answer about profile 0 is the same as the question. So `8F` is asked before
   every page, and the profile is asked twice with `8F` between. If the two differ, nothing is read or written.
 - **No "store" flag.** Every write is stored at once. A restore that breaks off leaves some keys changed; the app says how far

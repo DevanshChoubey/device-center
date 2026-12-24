@@ -1308,7 +1308,7 @@ its device's name, Trail Buds; in the app the name is the same everywhere.
 
 ## Mice and keyboards (approved 2026-12-23 by the owner)
 
-`inputs.js`, 66 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
+`inputs.js`, 68 scenes in seven groups "Mice and keyboards: …" of the state list, all named `in-…`. Drawn only while one of them is open; no approved scene
 changes. Names are the models' own, values are made up. Pictures: `review/input-*.png`, both themes, one per main page; every other state is a scene.
 
 **What the controls carry.** On the two device pages every control is an `InputField` of `crates/dc-core/src/input.rs`, drawn only for an `Offer`. An offer with
@@ -1320,9 +1320,9 @@ shown. The page that sets several keys at once is approved and is **for later**.
 |---|---|
 | Mouse (Basilisk V3 Pro) | `in-mouse`, `-reactive` (colour and speed), `-colour` (any colour), `-stages` (add, change, remove), `-axes` (two DPI values) |
 | Its profiles | `in-mouse-profile`, `-wait`, `-failed`, `-reading`, `-one`, `-unsaid`, `-stages` |
-| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly` |
+| Its states | `in-mouse-wait`, `-failed`, `-poll-wait`, `-poll-failed`, `-reading`, `-asleep`, `-unplugged`, `-noaccess`, `-noanswer`, `-error`, `-readonly`, `-untried` |
 | Keyboard (MonsGeek M1 V5 HE) | `in-keyboard`, `-battery` (a Razer one with a receiver and fewer settings), `-wait`, `-failed`, `-effect` (one without a name), `-unplugged`, `-noaccess` |
-| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro` |
+| What a key or button does (FUN60 Ultra, Basilisk V3 Pro) | `in-keys`, `-letters`, `-none`, `-fn`, `-fixed`, `-wait`, `-failed`, `-reset`, `-unplugged`, `-reading`, `-error`; `in-buttons`, `-left`, `-macro`, `-untried` |
 | The original is not known; several layers | `in-keys-older`, `-older-two`, `-layers` |
 | Key depth | `in-depth`, `-wait`, `-failed`, `-shallow`, `-unplugged`, `-reset`, `-read` |
 | Depth of several keys (for later) | `in-depth-several`, `-all`, `-wait`, `-failed`, `-reset` |
@@ -1387,6 +1387,12 @@ keyboards, also with a tall Enter; its two extra keys show what they do, because
 of the service, and says so. Only the Basilisk V3 Pro has a drawing of its buttons; every other mouse has a list. Two older Corsair mice say that a change of the DPI is
 lost when they are unplugged. A key that does something else than what is printed on it shows that, also when it was not changed here; only a
 change made here has the colour.
+
+**Changes nobody has tried (approved 2026-12-24 by the coordinator, under the owner's delegation).** Two separate sources are enough to offer a change, also when nobody
+was seen to make it on that model. The footnote then ends with: "As far as we know, nobody has tried these changes on this model yet: DPI stages, sleep. A change
+counts only when the mouse confirms it." The names are left out when it is every change of the page, and all lights together are "lights". The pages about keys say it
+with "to change a button of this model" (or "a key", or "how deep a key of this model must go"). `dcx` prints the same sentence. No control looks different.
+Scenes `in-mouse-untried`, `in-buttons-untried`.
 
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 

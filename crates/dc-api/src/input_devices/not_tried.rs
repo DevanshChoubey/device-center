@@ -1,0 +1,123 @@
+//! The sentences about changes that two separate sources describe and that nobody was seen to make on this model, the same
+//! in the app and in `dcx`.
+
+use super::{InputField, InputSettings, InputSnapshot, LightZone, SleepTimer};
+use crate::peripherals::Kind;
+
+const START: &str = "As far as we know, nobody has tried";
+
+impl InputSnapshot {
+    /// That nobody has tried some changes of the settings on this model; `None` when each that can be made was seen.
+    #[must_use]
+    pub fn settings_not_tried(&self) -> Option<String> {
+        let settings = self.settings.as_ref()?;
+        let can = settings.offers.iter().filter(|o| o.read_only.is_none());
+        let (new, seen): (Vec<_>, Vec<_>) = can
+            .map(|o| o.field)
+            .partition(|f| settings.not_tried.contains(f));
+        if new.is_empty() {
+            return None;
+        }
+        let which = if seen.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", names(settings, &new).join(", "))
+        };
+        Some(self.told(&format!("these changes on this model yet{which}")))
+    }
+
+    /// The same for what its keys or buttons do.
+    #[must_use]
+    pub fn keys_not_tried(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        let can = keys.offers.iter().any(|o| o.read_only.is_none());
+        let part = if self.peripheral.kind == Kind::Mouse {
+            "button"
+        } else {
+            "key"
+        };
+        (can && keys.not_tried).then(|| self.told(&format!("to change a {part} of this model yet")))
+    }
+
+    /// The same for how far its keys are pressed.
+    #[must_use]
+    pub fn depths_not_tried(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        (keys.limits.is_some() && keys.depths_not_tried)
+            .then(|| self.told("to change how deep a key of this model must go yet"))
+    }
+
+    fn told(&self, what: &str) -> String {
+        let it = match self.peripheral.kind {
+            Kind::Mouse => "mouse",
+            Kind::Keyboard => "keyboard",
+            Kind::Headset
+            | Kind::GameController
+            | Kind::Stylus
+            | Kind::Tablet
+            | Kind::Speaker
+            | Kind::Phone
+            | Kind::Other => "device",
+        };
+        format!("{START} {what}. A change counts only when the {it} confirms it.")
+    }
+}
+
+const fn is_light(field: InputField) -> bool {
+    matches!(field, InputField::Light(_) | InputField::Brightness(_))
+}
+
+/// The names of `new`, in the order of the page. When it has every light, they are one.
+fn names(settings: &InputSettings, new: &[InputField]) -> Vec<String> {
+    let mut lights = settings.offers.iter().filter(|o| is_light(o.field));
+    let every = lights.all(|o| o.read_only.is_some() || new.contains(&o.field));
+    let mut names: Vec<String> = Vec::new();
+    for field in new {
+        let name = if every && is_light(*field) {
+            "lights".to_owned()
+        } else {
+            name(*field)
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+fn name(field: InputField) -> String {
+    match field {
+        InputField::Dpi => "DPI",
+        InputField::DpiStages => "DPI stages",
+        InputField::PollingRate => "polling rate",
+        InputField::SleepAfter => "sleep",
+        InputField::Sleep(timer) => match timer {
+            SleepTimer::LightsReceiver => "lights off with the receiver",
+            SleepTimer::LightsBluetooth => "lights off by Bluetooth",
+            SleepTimer::DeepReceiver => "sleep with the receiver",
+            SleepTimer::DeepBluetooth => "sleep by Bluetooth",
+        },
+        InputField::ArrowSwap => "swapping W A S D and the arrow keys",
+        InputField::Layers => "layers",
+        InputField::LayoutOptions => "layout options",
+        InputField::Debounce => "debounce",
+        InputField::Wheel => "how the wheel turns",
+        InputField::WheelAcceleration => "acceleration",
+        InputField::SmartReel => "smart reel",
+        InputField::Profile => "profile",
+        InputField::Light(zone) => return format!("light of the {}", zone_name(zone)),
+        InputField::Brightness(zone) => return format!("brightness of the {}", zone_name(zone)),
+    }
+    .to_owned()
+}
+
+const fn zone_name(zone: LightZone) -> &'static str {
+    match zone {
+        LightZone::Whole => "whole device",
+        LightZone::Logo => "logo",
+        LightZone::Wheel => "wheel",
+        LightZone::Strip => "strip",
+        LightZone::Keys => "keys",
+        LightZone::Sides => "sides",
+    }
+}

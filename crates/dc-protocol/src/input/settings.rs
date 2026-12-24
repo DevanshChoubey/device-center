@@ -16,6 +16,9 @@ pub struct Settings {
     pub offers: Vec<Offer>,
     /// The values it reported, each for one of the offers. After [`change`], only the setting that was changed.
     pub values: Vec<(InputField, Result<InputSetting, ReadError>)>,
+    /// The offers that can be changed because two separate sources say how, and that nobody was seen to change on this
+    /// model. Only [`read`] fills it.
+    pub not_tried: Vec<InputField>,
 }
 
 /// Talks with one device about its settings.
@@ -122,7 +125,7 @@ pub fn change(
     }
     match model.family {
         Family::Razer => razer::dialog::change(model, known, setting),
-        Family::RongYuan => rongyuan::settings::change(model, slot, setting),
+        Family::RongYuan => rongyuan::settings::change(model, slot, known, setting),
         Family::Logitech => logitech::dialog::change(model, slot, setting),
         Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),

@@ -8,6 +8,22 @@ device. Facts only: no code was taken from any source.
 What buttons and keys do, with its commands (Razer `02/8C`, `02/0C`, `02/8D`, `02/0D`; RongYuan `8A`, `E5`, `0A`, `65`), its models and its
 sources, is in `docs/research/input/remapping.md`.
 
+## When something can be changed
+
+Decided by the owner on 2026-12-24, for mice and keyboards. It replaces "one of the two sources must be a real device of that model",
+here and in `docs/research/input/`:
+
+- **Two separate sources that say the same are enough.** They must not come from each other. They agree on the command, its
+  bytes and its limits, for that model or for the family that the model demonstrably belongs to. Nobody has to have tried it on that model.
+- One source, or two that disagree: read only, or not shown.
+- **Known not to work, or known to do harm, on a model:** stays closed there, however many sources there are.
+- The device must answer the reading of the same thing in the expected form first. Without that nothing is written.
+- Every change is read back. What was not confirmed is not shown as done.
+- Buttons and keys, and all that is stored in the device: a backup of the whole map comes first, it can be put back, and the
+  left and right mouse buttons and Fn are not written.
+- A model on which nobody was seen to do it says so on its page and in `dcx`.
+- `NEVER_SENT` (firmware, reset, pairing, serial numbers and the like) is not touched by this rule.
+
 ## Rules for an entry
 
 - One line per USB id. Both the cable and the receiver id where a device has both.
@@ -533,9 +549,7 @@ Each id was seen on a real keyboard, and is in the maker's list (**M**, `data/de
 **38EE:0040.** Both lists give it to MonsGeek M1 V5 TMR (4212) and M1 V5 TMR ISO (4211), FUN60 PRO ISO (4372), Akko 5098 V5
 HE TMR (4208) and MOD007 PC HE (4341), all of the newer command set. F also lists 4466, 4467 and 4505 with no known set.
 The same keyboard with firmware 4.02 is 3151:5030 (V, line 21). It is an RY5088 board (chip AT32F405) of the new set. The owner of
-a 4211 with firmware 5.01 wrote a driver for it and tried it there (D), so 4211 and 4212 can be changed; see "Settings". The others
-with this id are read only. What its keys do and how far they are pressed is changed on 4211 alone
-(`docs/research/input/remapping.md`).
+a 4211 with firmware 5.01 wrote a driver for it and tried it there (D). What can be changed on each of them: "Settings".
 
 Ids that must be left alone, because the keyboard waits for new firmware there: `BOOTLOADERS` in `models.rs`.
 
@@ -549,6 +563,7 @@ Not listed: 38EE:0001, 0003, 0009, 000A, 0016 and 0046 and the other 3151 ids (o
 |---|---|---|
 | F7 | receiver status | F (real), M |
 | F6 0A | send the next command to the keyboard | F (real), W |
+| F6 05 | send the next command to the mouse | OM (real), IX (real) |
 | 8F | model id, a u32 little-endian after the echoed 8F | F (real), M |
 | FC | fetch the answer | F (real), M |
 
@@ -569,14 +584,21 @@ For the settings. "New" and "old" are the two command sets (`gen2` and `yc500` i
 | 06, a change | debounce | not sent | D (real), O (real) |
 | 07, a change | main light | the same | F (real), K (real) |
 | 09, a change | options | not sent: it overwrites the keys there | D (real), F (firmware) |
-| 11, a change | sleep timers | not sent | O (real), M |
+| 11, a change | sleep timers | debounce, byte 2 | new: O (real), M; old: F (real), K |
+
+For mice, **OM** OpenMouse-Project/mouse-protocol da38edb5 (AGPL-3.0, facts only) and **IX** codewithwan/innox2-mac 50500d13 (MIT):
+
+| Command | What | Sources |
+|---|---|---|
+| D3; 53, a change | options, 64 bytes, written whole: polling rate at 9, debounce at 10, sleep at 40 (Bluetooth) and 44 (receiver) | OM (real), IX (real) |
+| D4; 54, a change | DPI stages, written whole: the one in use at 2, how many at 3, from 8 left and right, from 24 forward and back, colours from 40 | OM (real), IX (real) |
 
 The status reply, without the report number: answer waiting, keyboard %, mouse %, keyboard offline, mouse
 offline, receiver ready, paired (1 keyboard, 2 mouse, 3 both). The meaning of the last byte is from F and X. A
 slot that is not paired is not shown. A level of an offline device, or outside 1 to 100, is not used.
 
 F6, 8F and FC send a question through the receiver. None writes a setting: F6 only picks the paired device
-(F, W; M reads it as a byte kept in the receiver). We pick only the keyboard. No source says whether the choice
+(F, W; M reads it as a byte kept in the receiver). We pick the keyboard, and the mouse on the receivers 3151:402D and 5007 only. No source says whether the choice
 survives unplugging the receiver. A receiver keeps one answer at a time (M), so a maker's app that asks at the
 same moment can lose its answer.
 
@@ -587,10 +609,14 @@ same moment can lose its answer.
   set, so neither is sent. The keyboard is listed by name, without a level.
 - **Charging.** M reads byte 3 of the status as "charging"; F, W and T read it as "keyboard offline", and W saw
   it on a 3151:5038. We read it as offline and report no charging.
-- **Mouse model names.** Only W lists mouse ids, so a mouse is named by its family and is not asked.
+- **Mouse model names.** A mouse is named by its family; it is asked its model id only when its settings are read.
 - **Other receivers** that T and W list (other 3151 products and other vendors): no source used here saw one work and says
   whether it belongs to a keyboard or a mouse.
-- **Settings of mice.** No source used here describes them.
+- **Mouse buttons.** OM and IX change them on real mice with the same bytes (`50`, profile, button, and four bytes from byte 8), and `D0`
+  reads them. But `50` is on the list of commands that are never sent, because it writes the model number elsewhere in the family. That
+  list is not loosened by the rule above, so the buttons stay closed until the owner decides.
+- **Lift-off distance, straight lines and ripple of mice.** OM and IX agree (bytes 52, 53 and bit 2 of 12). Device Center has no such settings yet;
+  they are written back as they were read.
 - **3151:5026** (Attack Shark X82 Pro HE): T reports a level 20 to 30 points too high while its cable charges
   it, and nothing in the reply says that the cable is in.
 
@@ -607,46 +633,46 @@ debounce in the other. A model is asked its settings only when its set is certai
 44 named models do not pass, most of them with a YC3123, RY6602 or RY6609 chip; they keep their name and get no settings.
 The keyboard then has to prove its set: 89 must come back as options on a new one, and 92 must hold timers on an old one.
 
-**What can be changed.** Only what someone changed and read back on a keyboard with that model id, and only by cable:
+**What can be changed.** By cable only. What two separate sources say of a command set can be changed on every model of that set; the reason a model
+belongs to it is above, and the keyboard proves it before anything is written. The list, model by model, with what was seen on it:
+`docs/research/input/rongyuan-models.md`.
 
-| Model | Profile | Main light | Brightness | Sleep timers | Source |
-|---|---|---|---|---|---|
-| 2307 MonsGeek FUN60 Ultra | 4 | five effects, speed, colour | yes | yes | O |
-| 4211, 4212 MonsGeek M1 V5 TMR (38EE:0040) | 4 | five effects, speed; no colour | yes | yes | D, O; see below |
-| 3123 Attack Shark R85HE | 4 | five effects, speed, colour | yes | - | TarikTopalovic/attackshark-r85he-linux 0a57d208, `README.md` |
-| 3013 Akko Air01 | 4 | static, breathing, wave, colour | - | - | GhadiSaab/akko-air01-linux e70559dc, `docs/PROTOCOL.md` |
-| 983 MonsGeek M1W | 4 | - | - | - | kaskabayev/monsgeek-m1w-switch 5921bc42, `README.md` |
-| 1778 Akko MOD007B ISO HE | - | - | yes | - | Diddlik/hallforge 96198ba4, `docs/` |
-| 1168 Attack Shark K86 | - | static, breathing, wave, colour | yes | - | mehmetnadir/keyboard-studio 0c940d7f, `.claude/docs/feature-parity.md` |
-| 3451 Attack Shark X85 PRO | - | five effects, speed, colour | yes | yes | rouri404/dorsal 237f5c9, `docs/protocol.md` |
-| 2865 YUNZII RT75 PRO | 4 | five effects, speed, colour | yes | yes | umarhamzy/rt75-studio 657f7dc, `CLAUDE.md` |
-| 3518 EPOMAKER HE75 V2 | - | five effects, speed, colour | yes | - | masternazz/he75-toolkit a057e15, `README.md` |
-| 1882 YUNZII B75 PRO | - | four effects, speed, colour | yes | - | hotross/yunzii-led 7c7c060, `README.md` |
-| 3461 Attack Shark X820 Ultra | 2 | - | yes | - | kaiizu/openkey 251ddea, `docs/PROTOCOL.md` |
-| 3804 Womier SK75 TMR | 4 | - | - | - | SqrtMz/sk75-tmr-driver 14d92c2, `PROTOCOL.md` |
-| 1967 Attack Shark X86 | - | three effects, speed, colour | yes | - | F, lines 105 to 111 |
-| 2399 Menel Nia87 | - | static and wave, colour | - | - | Y, `docs/lighting-protocol.md` |
-| 4010 Akko Air01, 1798 Akko MU01, 655 Keydous NJ80 AP500, 909 ROYALAXE Y98, 1074 Kwumsy K3, 2379 Atas A75 | 4 | static, colour | - | - | F |
-| 3163 Akko MOD68, 2505 MonsGeek FUN60 PRO UK, 742 EPOMAKER TH80, 762 FEKER IK75 PRO, 840 OUSAID DK67 V2, 1265 EPOMAKER RT100, 1768 KiiBoom81 V3, 1819 Gamakay TK75-PRO, 1855 Luminkey60 Pro, 3489 Siukie PL87W, 4258 Nyfter HE 82K | 4 | - | - | - | F |
-| 2403 AJAZZ ALUX68 MAX | - | - | yes | - | F |
+| Setting | New set, 146 models | Old set, 73 models | Sources |
+|---|---|---|---|
+| Profile | 139 | 47 | F, O, G, M; F, K, Y. How many: the smaller of the numbers in F (`profiles`) and M (`layer`). Both are the maker's, so it is a lower bound, not a proof. A model in one list only: no |
+| Light effects | five, 145 | four, 72 | F, O, G, M; F, K, Y |
+| Brightness | 145 | 72 | the same |
+| Speed | 145 | seen only | new: the same. Old: F and K, Y differ on the scale |
+| Colour | 15 | 17 | where someone saw which byte means one fixed colour, and 594, 2730, 2755, 2782, 2874, 2949, where F and M say the same |
+| Sleep timers | the 101 that work without a cable | no | O, G, M |
+| Debounce | all | 49 | D, O, G, F; F, K. 0 to 10 ms; old set 1 to 10 |
+| W A S D and arrows swapped | all | no | M, D, G, O, F |
+| Keys, press depth | 124 and 118 | 32 and none | `docs/research/input/remapping.md` |
 
-A dash is read only. F without a line is `devices.extra.json`, `_evidence` of that id. F changed the X86 through its receiver; we
-do it by cable only. Every other model is read only. 1478 VGN A75 is left out because its light did not come back.
+**Closed, and why:**
 
-Debounce (0 to 10) can be changed on 2307, 3451, 4211 and 4212, the swap of W A S D and the arrows on 2949 (M), 4211 and 4212.
+- **Sleep, old set.** Two sources set it with 12. 12 overwrites stored pictures on the new set and is never sent.
+- **Options, old set.** F, K and Y differ on a bit, and one bit locks the keyboard.
+- **Reactive, old set.** K says that one of its bytes is what sets it off, F says speed. Open where it was seen (1882).
+- **Debounce, old set:** 69, 138, 447, 768, 909, 946, 983, 1025, 1042, 1192, 1259, 1466, 1549, 1604, 1637, 1694, 1721, 1748, 1778, 1951, 2399, 2567, 3160,
+  3161. F does not list the setting for them.
+- **Colour elsewhere.** 7 or 8 is one fixed colour, depending on the board, and only the maker's app says which. On 2268 firmware and app differ; on 4211 and
+  4212 D says 7 and F says 8.
+- **Light of 1151** (known harm): it stores each colour at 40 % of what it was given, so every write makes it darker (F).
+- **Light of 2299:** the maker calls the board "no light". That is from its name alone.
+- **Report rate.** 03 is never sent. The FUN60 Ultra stores the rate and does not use it (O).
+- **44 names with an uncertain set, and the receivers of keyboards**: read as far as before, not changed.
 
 **4211 and 4212.** D switched profiles and light effects on a real 4211, and changed debounce and options and read them back.
 Its commit does not say which option; what each byte means it read in the firmware. Its transport is adapted from M, so the two are one
-source for a command; F is the second one for 09.
-It did not try the sleep timers: it read in the firmware of the 4211 what the command does, and O changed them on a 2307, which has the
-same module in the maker's app (F, `led-flags.vendor.json`). 4212 is the same entry as 4211 in F and M but for the key layout and one
-letter of the board name; nobody we know of changed one. No colour can be chosen: D says 7 is one fixed colour, F says 8.
+source for a command; F is the second one for 09. 4212 is the same entry as 4211 in F and M but for the key layout and one
+letter of the board name.
 
 - **1308 MonsGeek M5W** gets no settings: its owner reports that a question to its receiver upsets the keyboard while both are
   plugged in (TheReaperJay/monsgeek-linux-firmware-driver b75d3406, `.planning/PROJECT.md` line 39).
 - **Profiles.** No command says how many there are. For 4211 F lists two; D read four from the keyboard and from its memory.
-- **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for boards where
-  someone saw it (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86, the K86 and the B75 PRO. A light that was switched off with a key can still report its effect.
+- **Light.** Whether 7 or 8 means one fixed colour differs from board to board, so a colour is shown only for the boards named
+  above (`boards.rs`). On the old set the sources differ on the scale of the speed; it is shown for the X86, the K86 and the B75 PRO. A light that was switched off with a key can still report its effect.
 - **Sleep, old set.** It is set with 12, which overwrites stored pictures on the new set. 12 stays refused for all.
 - **Debounce.** M takes up to 50; D, F and G end at 10, and so do we.
 - **Report rate.** The FUN60 Ultra stores it and does not use it (O), so it is not shown for it and its sisters. Elsewhere it is
@@ -657,6 +683,30 @@ letter of the board name; nobody we know of changed one. No colour can be chosen
   0.5 seconds before and 1.5 seconds after it nothing is sent.
 - **Busy.** A keyboard that is saving sends the question back (O, line 18), which looks like 0. It counts only when it came twice
   with a good answer to 8F after each.
+
+### Mice
+
+Code: `rongyuan/mouse.rs`, `rongyuan/mice.rs`. A mouse is asked its model id through its receiver. 53 ids go on.
+
+- **Which family.** The maker's app has one class of commands per model. The records are in ravileal/epomaker-linux 792cf516,
+  `crates/epomaker-registry/data/inventory.json`: `CommonMsPan1080`, with the cable 3151:4026 or 402A. OM read or changed five of them on real
+  ones. 2285 (Lingbao M5 Pro) is not in the records; OM read it on a real one. The mouse must then answer D3 as such a mouse does.
+- **Separate.** OM started from the maker's web page, IX from what its owner's mouse and the maker's app do. IX came later and names no other
+  project; the two differ in how DPI down is written and in bytes 17 and 18, so neither was copied.
+- **Seen:** 1755 AJAZZ AJ159 APEX (3151:5007) and 1851 AJ179 PRO (3151:402D): OM, `docs/ajazz-*.md`, every setting written, read back and put back.
+  1893 Attack Shark R2: OM, `src/gearhub/index.ts`. The others: nobody we know of.
+- **DPI:** 50 to the lower one of the record's highest value and that of the sensor in OM, in steps of 50. Only for the sensors PAW3395 and PAW3950;
+  not on 3053, whose record says 3200. The number of stages can be changed only where the mouse reports eight places: there IX
+  switches one off with 0, and the two captures of OM show such places.
+- **Polling rate:** to 8000 Hz where the maker's name of the board says 8k, else to 1000. The name is one source; OM set or read 8000 on five of these.
+- **Sleep:** the times that both offer: never, 30 s, 1, 2 and 5 minutes.
+- **Debounce:** 0 to 10 ms. Not on 3441, which stores twice the value.
+- **Bytes 17 and 18** of the options: OM and the maker's app write FF 08, IX what it read. We do as OM did on the models of our two receivers.
+- **An old answer.** The receiver can still hold the block from before the change. So it is asked for something else first, and an unchanged
+  value is asked for again before it counts. The change itself is sent once.
+- **Closed:** 1506 VortexSeries INNO X2 PRO (IX alone knows its limits, and wrote bytes 17 and 18 the other way); 3016 Attack Shark R2, 3309, 3310 and 3485 R3
+  (other chip and command class in the maker's records, against OM's catalogue); any profile but the first; every id not listed; a mouse on its
+  cable, whose USB ids are not in our list.
 
 ### Model names
 
@@ -1065,7 +1115,7 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 
 ## VIA (QMK keyboards)
 
-Keys in every layer, and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.
+Keys in every layer (versions 9 to 13), and from version 11 the RGB matrix or the backlight, are read and changed; the rest is only read.
 Research, with every source and commit: `docs/research/input/via.md`. **Q** qmk/qmk_firmware 8994cbeb,
 **Y** bskaplou/vitaly e851da22, **B** Sora-bluesky/kbd-signal 09a3e26f, **V** vial-kb/vial-gui aef8222a. Nothing here
 was tried on a keyboard by us, and no capture exists: the test data is synthetic.
@@ -1076,6 +1126,14 @@ was tried on a keyboard by us, and no capture exists: the test data is synthetic
 research file. They are `05` (a key), `07 03` and `09 03` (RGB matrix), `07 01` and `09 01` (backlight), with `04`, `12`,
 `08 03` and `08 01` to read them back. `FE 00` to `FE 02` ask a Vial keyboard for its rows and columns. Every change is read back, because the answer repeats it also when nothing
 happened. The light is set, read, and only then kept, once.
+
+**Keys in versions 10 and 11.** The VIA app has one way to set a key for every version from 8 on, and Remap, which was written apart from it, the
+same bytes. Nobody was seen to do it on such a keyboard. Only for the Keychron K3 Pro (3434:0230) a source names the model and the read-back; on
+every other keyboard the page says that nobody has tried it.
+
+**Closed although two sources agree,** because these commands are on the list of what is never sent: the light below (`07 02`, Remap and
+rumcake), the LED matrix (`07 05`, rumcake and QMK), and the light up to version 10 (`07 80` to `83`, vial-gui, vitaly and the VIA app). The
+owner decides whether they come off it. Knobs (`15`) have one source, macros are left out.
 
 **Questions.** Each command is defined by **Q** (the light up to version 10: by **V**) and was answered by a real keyboard, as **Y** or
 **B** show. But **Y** and **B** were written from that definition. So these are two sources, one of them real, and not two

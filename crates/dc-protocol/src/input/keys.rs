@@ -128,6 +128,11 @@ pub struct KeyReading {
     pub depths: Vec<KeyDepth>,
     /// The depths it takes; `None` when depths are only read.
     pub limits: Option<DepthLimits>,
+    /// Whether keys can be changed because two separate sources say how, and nobody was seen to change one on this
+    /// model.
+    pub not_tried: bool,
+    /// The same for how far a key is pressed.
+    pub depths_not_tried: bool,
     /// The whole map in bytes; empty when it cannot be written back.
     pub(super) raw: Vec<RawKey>,
     /// Every depth in the unit of the keyboard; empty when none was read.
@@ -471,6 +476,23 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             return Err(NotChanged::Model);
         }
     })
+}
+
+/// What of `reading` can be changed, once `backup` is kept of it; without one, what could be after this reading becomes
+/// the backup. On a model whose places are known only from a list, a key is left as it is unless it did what is printed
+/// on it when the device was first read.
+#[must_use]
+pub fn offers(reading: &KeyReading, backup: Option<&KeyBackup>) -> Vec<KeyOffer> {
+    let mut offers = reading.offers.clone();
+    let Some(layout) = reading.layout.filter(|l| family(*l) == Family::RongYuan) else {
+        return offers;
+    };
+    let first = backup.filter(|b| b.layout == layout && b.profile == reading.map.profile);
+    let first = first.map_or(reading.raw.as_slice(), |b| b.keys.as_slice());
+    for offer in offers.iter_mut().filter(|o| o.read_only.is_none()) {
+        offer.read_only = keymap::not_shown(layout, offer.position, first).map(str::to_owned);
+    }
+    offers
 }
 
 /// The keys that hold something else than in `backup`, each with what it did then. Only of the normal layer, unless

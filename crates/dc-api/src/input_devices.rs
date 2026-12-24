@@ -57,6 +57,7 @@ mod list;
 mod live;
 #[cfg(any(test, feature = "testing"))]
 mod made_up;
+mod not_tried;
 mod settings;
 mod talk;
 mod words;
@@ -141,6 +142,9 @@ pub struct InputSettings {
     /// The colour of the light the device shows for a profile, such as "red", by the number of
     /// [`InputSetting::Profile`]. Only the profiles that can be chosen, and only where the colours are known.
     pub profile_lights: BTreeMap<u8, &'static str>,
+    /// The offers nobody was seen to change on this model: two separate sources say how
+    /// ([`InputSnapshot::settings_not_tried`]).
+    pub not_tried: Vec<InputField>,
 }
 
 enum Order {

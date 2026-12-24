@@ -162,6 +162,7 @@ impl Shown {
                 offers: Vec::new(),
                 values: BTreeMap::new(),
                 profile_lights: BTreeMap::new(),
+                not_tried: Vec::new(),
             }),
         };
         Some(Self {

@@ -3,16 +3,6 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## 0.1.23
-
-### Fixed
-
-- Linux: a Logitech mouse or keyboard on its Lightspeed receiver is listed once, with its battery, also when the system has another name for
-  it. A G502 X LIGHTSPEED was there twice: once with its settings, and once as "G502 X LS", a keyboard, with its battery. Of two devices on
-  one receiver, also two of one model, each has its own battery. Not checked on a real device yet.
-- Linux: a mouse with macro keys on such a receiver is shown as a mouse, also where the system takes it for a keyboard.
-- `dcx input` shows the battery of these devices too.
-
 ## Unreleased
 
 ### Changed
@@ -25,9 +15,23 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   - From 0.1.22 you drag the app one last time.
   - The `dcx` you copied from a disk image is not updated: copy it again from the new one.
   - macOS may ask for permissions again after an update, because the app has no Apple Developer ID.
+- Mice and keyboards: a setting, button or key can now be changed when two separate sources say how, also when nobody was seen to do it
+  on that model. The page and `dcx input` then say that nobody has tried it there, as far as we know. A change still counts only when the
+  device confirms it.
+- MonsGeek, Akko, Attack Shark, EPOMAKER, AJAZZ and related keyboards, on their cable: keys can be changed on 158 models (19 before) and the
+  press depth on 120. Light, brightness, debounce, profiles and sleep can be changed on nearly all of the 219 models whose commands are known. Each
+  key is changed only where the keyboard's own map agrees with ours.
+- Mice on the same hardware, such as Attack Shark R2 and R3 and AJAZZ AJ159 and AJ179, through their receiver: DPI stages, polling rate, sleep and
+  debounce can be seen and changed on 53 models. Their buttons cannot be changed yet.
+- VIA keyboards that say version 10 or 11: keys can be changed.
 
 ### Fixed
 
+- Linux: a Logitech mouse or keyboard on its Lightspeed receiver is listed once, with its battery, also when the system has another name for
+  it. A G502 X LIGHTSPEED was there twice: once with its settings, and once as "G502 X LS", a keyboard, with its battery. Of two devices on
+  one receiver, also two of one model, each has its own battery. Not checked on a real device yet.
+- Linux: a mouse with macro keys on such a receiver is shown as a mouse, also where the system takes it for a keyboard.
+- `dcx input` shows the battery of these devices too.
 - OnePlus Nord Buds 4 and other confirmed earbuds of this family that never say which model they are, but carry a model's full name: the
   settings they report can now be changed, with the same checks and confirmation as on any other earbuds. Before, every change was off. The page and `dcx status`
   say that the earbuds are recognised by their name. If they say later that they are another model, a waiting change is not sent.

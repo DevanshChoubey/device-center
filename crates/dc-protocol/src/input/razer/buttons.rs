@@ -411,6 +411,8 @@ fn reading(mouse: &Mouse, profile: u8, raw: &[RawKey]) -> KeyReading {
                 })
                 .collect(),
         },
+        not_tried: false,
+        depths_not_tried: false,
         offers: mouse.buttons.iter().map(offer).collect(),
         depths: Vec::new(),
         limits: None,
