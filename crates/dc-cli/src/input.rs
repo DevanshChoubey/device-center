@@ -139,7 +139,14 @@ fn shown(devices: &InputDevices) -> Vec<InputSnapshot> {
 /// `devices` with the batteries that the system reads: those come from the system's list, which is asked only when one
 /// of them needs it. Never beside replayed ones. Without the list the line says where the battery is.
 fn with_batteries(cli: &Cli, devices: Vec<InputSnapshot>) -> Vec<InputSnapshot> {
-    if !cli.replay.is_empty() || devices.iter().all(|s| !s.battery_from_system) {
+    #[cfg(feature = "replay")]
+    let replayed = !cli.replay.is_empty();
+    #[cfg(not(feature = "replay"))]
+    let replayed = {
+        let _ = cli;
+        false
+    };
+    if replayed || devices.iter().all(|s| !s.battery_from_system) {
         return devices;
     }
     // The devices themselves were read with the same key, so it is there.

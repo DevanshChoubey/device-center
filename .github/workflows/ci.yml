@@ -38,6 +38,8 @@ jobs:
       # The pw-dump masking script (docs/codec-capture.md), on made-up captures.
       - run: python3 -B -I scripts/test_mask_pw_dump.py
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      # What release.yml builds: without the features that only tests use.
+      - run: cargo clippy --locked --no-default-features --features update -p dc-app -p dc-cli -- -D warnings
       - run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
