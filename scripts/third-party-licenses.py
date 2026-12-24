@@ -3,7 +3,7 @@
 
 Usage: scripts/third-party-licenses.py <target-triple> <out-dir>
 
-The linked set is what `cargo tree -e normal,no-proc-macro --no-default-features --features dc-app/update,dc-cli/update -p dc-app
+The linked set is what `cargo tree -e normal,no-proc-macro --no-default-features --features update -p dc-app
 -p dc-cli --target <triple>` prints: the real release build's normal dependencies, without dev
 dependencies, build-script dependencies or proc-macro crates (which run at build time and are not
 linked). `cargo metadata` is used only for each crate's directory and licence fields. Crates are
@@ -165,7 +165,7 @@ def main() -> int:
 
     run(["cargo", "fetch", "--locked", "--target", triple])
     tree = run([
-        "cargo", "tree", "--locked", "-e", "normal,no-proc-macro", "--no-default-features", "--features", "dc-app/update,dc-cli/update",
+        "cargo", "tree", "--locked", "-e", "normal,no-proc-macro", "--no-default-features", "--features", "update",
         "--target", triple, "--prefix", "none", "--format", "{p}",
         *[a for r in ROOTS for a in ("-p", r)],
     ])
@@ -183,7 +183,7 @@ def main() -> int:
         return 1
 
     meta = json.loads(run([
-        "cargo", "metadata", "--format-version", "1", "--locked", "--no-default-features", "--features", "dc-app/update,dc-cli/update",
+        "cargo", "metadata", "--format-version", "1", "--locked", "--no-default-features", "--features", "update",
         "--filter-platform", triple,
     ]))
     pkgs = {(p["name"], p["version"]): p for p in meta["packages"] if p["source"]}

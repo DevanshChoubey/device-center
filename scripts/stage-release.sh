@@ -129,7 +129,7 @@ The release page also carries device-center-${version}-vendor.tar.gz: this proje
 ${tag} together with all crate sources fetched by 'cargo vendor' (its dependencies
 resolve offline after unpacking), so the source is available from the same place as the binaries.
 Build command of the binaries:
-  cargo build --release --locked --no-default-features --features dc-app/update,dc-cli/update --target ${target} -p dc-app -p dc-cli
+  cargo build --release --locked --no-default-features --features update --target ${target} -p dc-app -p dc-cli
 SRC
 if [ "${STAGE_SKIP_THIRD_PARTY:-0}" != 1 ]; then
   (cd "$root" && "$python_cmd" scripts/third-party-licenses.py "$target" "$(native "$dir")") >&2
