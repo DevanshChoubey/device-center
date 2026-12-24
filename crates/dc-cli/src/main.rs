@@ -877,10 +877,13 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
     }
 }
 
-/// `text` with its first character in upper case (a feature name starts a sentence).
+/// `text` with its first character in upper case (a feature name starts a sentence), unless its first word is a name
+/// with its own spelling ("macOS", "dcx").
 fn capitalised(text: &str) -> String {
+    let word = text.split_whitespace().next().unwrap_or_default();
     let mut chars = text.chars();
     match chars.next() {
+        Some(_) if word == "dcx" || word.chars().skip(1).any(char::is_uppercase) => text.to_owned(),
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => String::new(),
     }
@@ -893,6 +896,14 @@ mod tests {
 
     use super::*;
     use crate::args::{ModeArg, OnOff};
+
+    #[test]
+    fn a_name_with_its_own_spelling_keeps_it_at_the_start() {
+        assert_eq!(capitalised("macOS needs it"), "macOS needs it");
+        assert_eq!(capitalised("dcx does it"), "dcx does it");
+        assert_eq!(capitalised("the mouse sleeps"), "The mouse sleeps");
+        assert_eq!(capitalised(""), "");
+    }
 
     fn with_listening(freshness: Freshness) -> DeviceSnapshot {
         let mut s = DeviceSnapshot::not_connected(

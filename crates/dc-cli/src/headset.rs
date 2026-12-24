@@ -196,10 +196,7 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
 }
 
 fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    let first = chars.next().map(char::to_uppercase);
-    let text: String = first.into_iter().flatten().chain(chars).collect();
-    format!("{}.", text.trim_end_matches('.'))
+    format!("{}.", crate::capitalised(text).trim_end_matches('.'))
 }
 
 /// What can be asked for.
