@@ -12,9 +12,9 @@ use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 use dc_transport::input::HidError;
 
-use super::backups::{Backups, Failure, Kept};
+use super::backups::{Backups, Failure, Kept, older};
 use super::check::{ChangeNote, changes_something};
-use super::settings::{Desk, FRESH, Fault, NO_ANSWER};
+use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputSnapshot, KeyBinding, KeyChange, KeyDepth, KeyMap,
     KeyOffer, KeyPosition, Known, Order, PressDepth, Shared, Worker, exchange,
@@ -394,51 +394,6 @@ impl InputKeys {
     }
 }
 
-/// The copies under other names that can be of this device, each different one once, the oldest first. None when the
-/// keys are as in one of them: then a new copy is the same as that one.
-fn older(reading: &KeyReading, backups: &Backups, id: DeviceId) -> Vec<OlderCopy> {
-    let Some(now) = keys::back_up(reading) else {
-        return Vec::new();
-    };
-    let mut kept = backups.others(id, now.profile());
-    // Of another model, or another version of it, whose places are not the same.
-    kept.retain(|(_, k)| keys::plan(&k.backup, reading).is_ok());
-    kept.sort_by_key(|(id, k)| (k.made.is_none(), k.made, *id));
-    let mut seen: Vec<Kept> = Vec::new();
-    let mut found = Vec::new();
-    for (id, k) in kept {
-        let same =
-            |b: &keys::KeyBackup| (b.keys(), b.depths()) == (k.backup.keys(), k.backup.depths());
-        if same(&now) {
-            return Vec::new();
-        }
-        if seen.iter().any(|s| same(&s.backup)) {
-            continue;
-        }
-        let differing = differing(&k.backup, &now);
-        found.push(OlderCopy {
-            id,
-            made: k.made,
-            differing,
-        });
-        seen.push(k);
-    }
-    found
-}
-
-fn differing(old: &keys::KeyBackup, now: &keys::KeyBackup) -> Vec<KeyPosition> {
-    let keys = old.keys().iter().filter(|k| !now.keys().contains(k));
-    let depths = old.depths().iter().filter(|d| !now.depths().contains(d));
-    let mut all = Vec::new();
-    let keys = keys.map(|k| old.position_of(k));
-    for position in keys.chain(depths.map(|d| d.position.into())) {
-        if !all.contains(&position) {
-            all.push(position);
-        }
-    }
-    all
-}
-
 /// How a conversation about keys went.
 struct Heard {
     outcome: KeyOutcome,
@@ -727,6 +682,8 @@ impl Desk<'_> {
                 differing,
             })
         };
+        // Nothing can be confirmed that never went out.
+        let unsent = heard.changes == 0;
         match &heard.outcome {
             // `Read`: it did already what was asked, and nothing had to be written.
             KeyOutcome::Read(reading) | KeyOutcome::Confirmed(reading) => {
@@ -736,6 +693,10 @@ impl Desk<'_> {
             }
             KeyOutcome::Differs(reading, places) => {
                 self.keys_are(known, slot, reading, Some(backups));
+                if unsent {
+                    ended(known, None);
+                    return Err(refused(NOT_SENT));
+                }
                 ended(known, not_confirmed(places.clone()));
                 Ok(WriteOutcome::NotConfirmed)
             }
@@ -756,13 +717,26 @@ impl Desk<'_> {
             }
             KeyOutcome::NotRead(_) => {
                 ended(known, None);
-                Err(self.keys_unknown(known, slot, heard.fault()))
+                let error = self.keys_unknown(known, slot, heard.fault());
+                Err(if error == refused(NO_ANSWER) {
+                    refused(NOT_SENT)
+                } else {
+                    error
+                })
             }
             KeyOutcome::NotConfirmed(_) => {
-                ended(known, not_confirmed(Vec::new()));
+                let change = if unsent {
+                    None
+                } else {
+                    not_confirmed(Vec::new())
+                };
+                ended(known, change);
                 let error = self.keys_unknown(known, slot, heard.fault());
                 if error == ApiError::Shutdown {
                     return Err(error);
+                }
+                if unsent {
+                    return Err(refused(NOT_SENT));
                 }
                 Ok(WriteOutcome::NotConfirmed)
             }

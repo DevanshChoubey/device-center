@@ -408,3 +408,18 @@ fn one_that_forgets_or_sleeps_is_told() {
     r.1.listed().wait().unwrap();
     assert_eq!(r.set(wanted), Err(ApiError::NotConnected));
 }
+
+#[test]
+fn a_change_that_a_sleeping_mouse_never_got_is_refused_with_the_reason() {
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    // It falls asleep: the change asks for the profile first, and gets no answer.
+    r.0.with(|m| m.mood = Mood::Asleep);
+    let before = r.value(InputField::Dpi);
+    let ended = r.set(InputSetting::Dpi(Dpi { x: 1600, y: 1600 }));
+    assert_eq!(r.0.with(|m| m.writes), 0);
+    let reason = "It did not say which of its profiles it uses.";
+    assert_eq!(ended, Err(ApiError::Refused { reason }));
+    assert!(matches!(before, Some(WriteState::Confirmed(_))));
+    assert_eq!(r.value(InputField::Dpi), before);
+}

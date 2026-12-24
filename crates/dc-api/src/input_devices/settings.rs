@@ -14,6 +14,7 @@ use dc_protocol::input::{Family, Model};
 use dc_transport::input::{HidError, InputBus, Interface};
 
 use super::check::{ChangeNote, changes_something};
+use super::known::{not_requested, request};
 use super::{
     InputField, InputSetting, InputSettings, InputSnapshot, InputState, Known, LightEffect, Limits,
     NO_ACCESS_SETTINGS, Offer, Shared, VIA_NO_ACCESS, Worker, exchange,
@@ -27,6 +28,9 @@ pub(super) const FRESH: Duration = Duration::from_secs(10);
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
 pub(super) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
+/// A change that ended before anything that changes the device went out.
+pub(super) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
+     it may be asleep or out of reach. Try again";
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
                              settings are not known yet";
@@ -52,6 +56,8 @@ pub(super) struct Dialogs {
     pub(super) read: fn(&'static Model, u8) -> Option<Box<dyn Dialog>>,
     pub(super) change: Change,
     pub(super) glance: ShortLook,
+    /// Whether an exchange sends something that changes the device.
+    pub(super) alters: fn(&dc_protocol::input::Exchange) -> bool,
     /// How long an answer may be used for a change.
     pub(super) fresh: Duration,
     /// How often a followed device is looked at (`live.rs`).
@@ -63,6 +69,7 @@ impl Dialogs {
         read: settings::read,
         change: settings::change,
         glance: settings::glance,
+        alters: changes_something,
         fresh: FRESH,
         pace: super::live::PACE,
     };
@@ -492,7 +499,7 @@ impl Desk<'_> {
                 {
                     // Also when sending fails: nobody knows how far it came.
                     sent |= next.frame.is_some();
-                    changes = changes.saturating_add(usize::from(changes_something(&next)));
+                    changes = changes.saturating_add(usize::from((self.dialogs.alters)(&next)));
                     match exchange(&mut *link, &next, self.stop()) {
                         Ok(Some(report)) => dialog.answer(&report),
                         Ok(None) => {}
@@ -658,7 +665,9 @@ impl Desk<'_> {
         {
             snapshot.profile_is(now);
         }
-        self.settle(known, slot, setting, value.as_ref(), refused);
+        // Nothing can be confirmed that never went out.
+        let unsent = (heard.changes == 0 && value.as_ref() != Some(setting)).then_some(NOT_SENT);
+        self.settle(known, slot, setting, value.as_ref(), refused.or(unsent));
         if field == InputField::Profile || refused.is_some() {
             // Each profile has keys of its own, and one that was refused can be for another profile than was shown.
             known.keys_are_old(slot, self.clock.now());
@@ -682,7 +691,7 @@ impl Desk<'_> {
             }
         }
         self.shared.publish(known);
-        if let Some(reason) = refused {
+        if let Some(reason) = refused.or(unsent) {
             return Err(ApiError::Refused { reason });
         }
         Ok(if value.as_ref() == Some(setting) {
@@ -741,37 +750,6 @@ impl Read {
         self.settings.values.retain(|(f, _)| *f != field);
         self.settings.values.push((field, Ok(value)));
     }
-}
-
-/// The change to `setting` begins. Without a value the device gave there is nothing to show beside it.
-fn request(
-    reading: &mut Reading<WriteState<InputSetting>>,
-    setting: &InputSetting,
-    now: Timestamp,
-) {
-    update(reading, |old| match old {
-        Reading::Value { value, freshness } => Reading::Value {
-            // One change at a time reaches here, so no other one is pending.
-            value: WriteState::Pending {
-                requested: setting.clone(),
-                last_confirmed: value.shown().clone(),
-                since: now,
-            },
-            freshness,
-        },
-        Reading::Unsupported { .. } | Reading::Error(_) => old,
-    });
-}
-
-/// The change was not sent after all: only what the device said counts.
-fn not_requested(reading: &mut Reading<WriteState<InputSetting>>) {
-    update(reading, |old| match old {
-        Reading::Value { value, freshness } => Reading::Value {
-            value: WriteState::Confirmed(value.shown().clone()),
-            freshness,
-        },
-        Reading::Unsupported { .. } | Reading::Error(_) => old,
-    });
 }
 
 /// Why a device in this state cannot be asked for its settings; `None` when it can.

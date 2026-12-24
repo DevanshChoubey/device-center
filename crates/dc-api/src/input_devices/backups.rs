@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use dc_core::{DeviceId, Timestamp};
-use dc_protocol::input::keys::KeyBackup;
+use dc_protocol::input::keys::{self, KeyBackup, KeyReading};
+
+use super::{KeyPosition, OlderCopy};
 
 /// The folder inside the app's data folder.
 const FOLDER: &str = "key-backups";
@@ -189,4 +191,48 @@ fn create(path: &Path) -> std::io::Result<File> {
         options.mode(0o600);
     }
     options.open(path)
+}
+
+/// The copies under other names that can be of this device, each different one once, the oldest first. None when the
+/// keys are as in one of them: then a new copy is the same as that one.
+pub(super) fn older(reading: &KeyReading, backups: &Backups, id: DeviceId) -> Vec<OlderCopy> {
+    let Some(now) = keys::back_up(reading) else {
+        return Vec::new();
+    };
+    let mut kept = backups.others(id, now.profile());
+    // Of another model, or another version of it, whose places are not the same.
+    kept.retain(|(_, k)| keys::plan(&k.backup, reading).is_ok());
+    kept.sort_by_key(|(id, k)| (k.made.is_none(), k.made, *id));
+    let mut seen: Vec<Kept> = Vec::new();
+    let mut found = Vec::new();
+    for (id, k) in kept {
+        let same = |b: &KeyBackup| (b.keys(), b.depths()) == (k.backup.keys(), k.backup.depths());
+        if same(&now) {
+            return Vec::new();
+        }
+        if seen.iter().any(|s| same(&s.backup)) {
+            continue;
+        }
+        let differing = differing(&k.backup, &now);
+        found.push(OlderCopy {
+            id,
+            made: k.made,
+            differing,
+        });
+        seen.push(k);
+    }
+    found
+}
+
+fn differing(old: &KeyBackup, now: &KeyBackup) -> Vec<KeyPosition> {
+    let keys = old.keys().iter().filter(|k| !now.keys().contains(k));
+    let depths = old.depths().iter().filter(|d| !now.depths().contains(d));
+    let mut all = Vec::new();
+    let keys = keys.map(|k| old.position_of(k));
+    for position in keys.chain(depths.map(|d| d.position.into())) {
+        if !all.contains(&position) {
+            all.push(position);
+        }
+    }
+    all
 }

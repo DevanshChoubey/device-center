@@ -69,7 +69,7 @@ fn a_mouse_that_works_is_well() {
 
 #[test]
 fn a_change_that_never_left_is_told_from_one_that_was_not_confirmed() {
-    // The made-up dialog sends only questions: nothing that changes the mouse goes out.
+    // Here the made-up dialog is taken by its word: it sends only questions, and nothing that changes the mouse.
     let steps = format!(
         "{}{ASK}{}{ASK}{ASK}{}{ASK}{}",
         on(),
@@ -77,12 +77,29 @@ fn a_change_that_never_left_is_told_from_one_that_was_not_confirmed() {
         rate(500),
         rate(500)
     );
-    let service = service(&steps);
+    let dialogs = Dialogs {
+        alters: Dialogs::REAL.alters,
+        ..made_up::DIALOGS
+    };
+    let bus = dc_transport::input::RecordedInput::parse(&format!("device 1532 00ab\n{steps}"));
+    let clock = Clock::fixed(Timestamp::from_millis(1000));
+    let (bus, repaint) = (Box::new(bus.unwrap()), Arc::new(|| {}));
+    let service = InputDevices::with(bus, [7; 32], clock, repaint, true, dialogs).unwrap();
+    service.listed().wait().unwrap();
     service.read_settings(id(&service)).wait().unwrap();
     let wanted = InputSetting::PollingRate(1000);
+    let ended = service.set(id(&service), wanted).wait();
+    assert!(
+        ended
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("was not sent")),
+        "{ended:?}"
+    );
+    // The page has nothing that waits to be confirmed.
+    let settings = service.snapshots().remove(0).settings.unwrap();
     assert_eq!(
-        service.set(id(&service), wanted).wait(),
-        Ok(WriteOutcome::NotConfirmed)
+        settings.values[&InputField::PollingRate].value(),
+        Some(&WriteState::Confirmed(InputSetting::PollingRate(500)))
     );
     let report = check(&service);
     assert!(
@@ -103,7 +120,7 @@ fn a_change_that_never_left_is_told_from_one_that_was_not_confirmed() {
             .text
             .contains("The device said afterwards: polling rate 500 Hz")
     );
-    assert!(report.text.contains("It ended: not confirmed"));
+    assert!(report.text.contains("It ended: refused: "));
 }
 
 #[test]
