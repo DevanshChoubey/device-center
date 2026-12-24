@@ -21,10 +21,12 @@ fn row_of(ring: Option<Ring>) -> Row {
 #[test]
 fn only_a_model_the_guard_names_has_the_row() {
     assert!(offered(&trail()));
-    // Its owner line names no feature (PN-OPPO-257).
-    let buds4 = of(Brand::OnePlus, "Buds 4");
-    assert!(!offered(&buds4));
-    assert_eq!(row(&buds4, None, None, &now()), None);
+    // The Buds 4 since two owners rang theirs (`oppo::guard`, 2026-12-24).
+    assert!(offered(&of(Brand::OnePlus, "Buds 4")));
+    // Real ones play no tone (PN-OPPO-135 names it all the same, PN-OPPO-420).
+    let t200 = of(Brand::Realme, "Buds T200");
+    assert!(!offered(&t200));
+    assert_eq!(row(&t200, None, None, &now()), None);
 }
 
 // Rule A1: the earbuds report no ringing state, so no text says that they ring.

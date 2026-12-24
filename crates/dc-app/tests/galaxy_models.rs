@@ -630,7 +630,7 @@ fn only_a_model_whose_adaptive_is_not_checked_says_why_it_is_missing() {
     }
 }
 
-// The presets take a click on the five models dc-protocol lets write 0x86 (docs/galaxy-id-audit.md,
+// The presets take a click on the eight models dc-protocol lets write 0x86 (docs/galaxy-id-audit.md,
 // "0x86") and are a read-only strip with dc-api's reason on the others.
 // provenance: derived-doc: design/mock/index.html `gxEq` (G130) and scene `galaxy-eq-readonly`.
 #[test]
@@ -650,10 +650,10 @@ fn the_equalizer_is_usable_where_the_model_takes_it_and_its_line_is_true_for_the
         ("Galaxy Buds+", false),
         ("Galaxy Buds Live", false),
         ("Galaxy Buds Pro", false),
-        ("Galaxy Buds FE", false),
-        ("Galaxy Buds3", false),
+        ("Galaxy Buds FE", true),
+        ("Galaxy Buds3", true),
         ("Galaxy Buds3 FE", false),
-        ("Galaxy Buds Core", false),
+        ("Galaxy Buds Core", true),
     ] {
         let device = of_model(&rig, model);
         let g = device.galaxy.as_ref().expect("a Galaxy device");
@@ -760,6 +760,7 @@ fn low_latency_follows_the_gate() {
         "Galaxy Buds3",
         "Galaxy Buds3 Pro",
         "Galaxy Buds3 FE",
+        "Galaxy Buds Core",
     ] {
         let m = shown(model).expect("the Games group");
         assert!(m.row.enabled, "{model}");
@@ -769,7 +770,6 @@ fn low_latency_follows_the_gate() {
     for model in [
         "Galaxy Buds Pro",
         "Galaxy Buds FE",
-        "Galaxy Buds Core",
         "Galaxy Buds4",
         "Galaxy Buds4 Pro",
     ] {

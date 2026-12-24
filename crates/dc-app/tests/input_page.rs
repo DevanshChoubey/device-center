@@ -7,8 +7,8 @@ mod rig;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, LightEffect, LightZone, Limits,
-    NO_ACCESS,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, LiftOff, LightEffect, LightZone,
+    Limits, NO_ACCESS,
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -73,6 +73,58 @@ fn the_page_of_a_mouse_has_a_control_for_each_offer() {
     ] {
         assert!(rig.count(name) >= 1, "{name}");
     }
+}
+
+// derived-doc: the texts are the mock's (design/mock/unblock.js, scenes unb-move and unb-below, approved
+// 2026-12-24 by the coordinator, under the owner's delegation).
+#[test]
+fn how_a_mouse_moves_has_a_group_of_its_own() {
+    let mut s = mouse();
+    let heights = [LiftOff::Low, LiftOff::High].map(LiftOff::number);
+    s.settings = Some(settings(&[
+        (
+            can(InputField::LiftOff, Limits::Choices(heights.to_vec())),
+            InputSetting::LiftOff(LiftOff::Low),
+        ),
+        (
+            can(InputField::StraightLines, Limits::Fixed),
+            InputSetting::StraightLines(false),
+        ),
+    ]));
+    let (mut rig, fake) = page(s);
+    let texts = [
+        "Movement",
+        "Lift-off distance",
+        "Low",
+        "High",
+        "Straight lines",
+    ];
+    shows("movement", &rig, &texts);
+    hides("movement", &rig, &["Medium", "Ripple"]);
+    rig.click("Lift-off distance: High");
+    assert_eq!(fake.sets(), [InputSetting::LiftOff(LiftOff::High)]);
+}
+
+#[test]
+fn a_light_below_the_keys_is_named_so() {
+    let mut s = keyboard();
+    // A light is named where there is more than one.
+    s.settings = Some(settings(&[
+        (
+            percent_offer(LightZone::Keys, 1),
+            InputSetting::Brightness(LightZone::Keys, 80),
+        ),
+        (
+            percent_offer(LightZone::Below, 1),
+            InputSetting::Brightness(LightZone::Below, 40),
+        ),
+    ]));
+    let (rig, _) = page(s);
+    shows(
+        "below",
+        &rig,
+        &["Lighting", "Keys", "80%", "Below the keys", "40%"],
+    );
 }
 
 #[test]

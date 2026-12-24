@@ -914,8 +914,8 @@ are dc-api's (`crates/dc-api/src/nothing.rs`); a feature a model lacks, or that 
 - **Noise control:** Off, Transparency, Noise Cancelling, Adaptive, as on the OnePlus Buds 4, and under it the level (Low, Mid, High)
   while noise cancelling is on. Noise Cancelling from another mode asks for the highest level the model has. Then Personalised noise
   cancelling. The CMF Buds 2a has no levels, so no level row.
-- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. On the CMF Buds 2a the bass is
-  only read: on or off with the reason, and a dash for the level, "Not known on this model yet." (`nothing-cmf2a`). **Custom EQ:** three sliders from -6 to +6 dB, or one
+- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. On the CMF Buds Neo the bass is
+  only read: on or off with the reason, and a dash for the level, "Not known on this model yet." (`nothing-neo`; it was the Buds 2a until 2026-12-24). **Custom EQ:** three sliders from -6 to +6 dB, or one
   value where it is only read.
 - **Controls:** In-ear detection, Low latency, Multipoint. On a model that restarts when multipoint changes, dc-api refuses the change
   and `dcx` says why; the page shows the value and the same reason, and no switch. Elsewhere the line under the switch is the approved
@@ -1155,9 +1155,9 @@ level, equalizer presets), one that is only read, and one known by its name alon
 
 ## Gaming headsets with a USB dongle (approved 2026-12-22 by the coordinator, under the owner's delegation, G152)
 
-`brands/headsets.js`, scenes `headset`…`headset-hyperx-unsaid`, group "Gaming headsets with a USB dongle". Six headsets show every
+`brands/headsets.js`, scenes `headset`…`headset-hyperx-unsaid`, group "Gaming headsets with a USB dongle". Seven headsets show every
 combination a model can have: all four things (Arctis Nova 7 Gen 2), only read (Nova 7 with its first firmware), sidetone and timer with a
-battery in words (G733), no timer (PRO X Wireless), battery only (Void Elite), on or off only (Cloud III S). Names are the models' own, because a
+battery in words (G733, PRO X Wireless), battery only (Void Elite), on or off only and a timer without "Never" (Cloud III S), timer only (Cloud Alpha Wireless). Names are the models' own, because a
 dongle has no name of its own; values are fictional. Pictures: `review/headset*.png`.
 
 Different from a Bluetooth device's page:
@@ -1169,7 +1169,7 @@ Different from a Bluetooth device's page:
 - The balance is only read: it is a dial on the headset.
 - Four ways to be absent, each with its banner: "The headset is off or out of reach.", "The headset does not answer.", "The dongle is unplugged.",
   "Linux does not let Device Center open this headset's dongle." with what to do. The last can still have a battery, "Linux's own reading".
-- Cloud III S: it says whether you hear your own voice only after a change, so before that no option is selected and the line says why.
+- Cloud III S: asked for its sidetone since 2026-12-24. One that does not answer says it only after a change, so before that no option is selected and the line says why.
 
 Changed with the approval and while building (approved 2026-12-22 by the coordinator, under the owner's delegation): a "Low" or "Critical" word has the Batteries page's red, and "Critical" is that page's
 word ("Nearly empty" before). In the sidebar and on Home a headset is listed like any device, with the charge and nothing else, or, while it cannot
