@@ -51,9 +51,9 @@ impl Others {
     /// Takes in a reading. Returns whether to tell now that apps have no microphone.
     fn take(&mut self, reading: &MicReading, now: Instant) -> bool {
         let (next, tell) = match (reading.keep, reading.other_mic, *self) {
-            (Keep::Off | Keep::NoOtherMic | Keep::NotOnThisSystem, _, _) => (Self::Unknown, false),
+            (Keep::Off | Keep::NoOtherMic | Keep::NotOnThisSystem, _, _)
+            | (Keep::On, false, Self::Unknown) => (Self::Unknown, false),
             (Keep::On, true, _) => (Self::Here, false),
-            (Keep::On, false, Self::Unknown) => (Self::Unknown, false),
             (Keep::On, false, Self::Here) => (Self::Away(now), false),
             (Keep::On, false, Self::Away(since)) => {
                 if now.saturating_duration_since(since) >= AWAY_FOR {

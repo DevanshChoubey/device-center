@@ -90,13 +90,30 @@ pub struct Call {
     pub fix: Option<Fix>,
 }
 
+const USED: &str = "In call quality: microphone in use";
+const THOUGH: &str = "In call quality, though music is kept";
+const PLAIN: &str = "In call quality";
+const KEEP: &str = "In call quality: keep music quality";
+
+const fn said(
+    rest: &'static str,
+    card: &'static str,
+    tray: &'static str,
+    fix: Option<Fix>,
+) -> Call {
+    Call {
+        bold: NOW,
+        rest,
+        failed: false,
+        card,
+        tray,
+        fix,
+    }
+}
+
 /// The sound of `device`, if it is in call quality now.
 #[must_use]
 pub fn call(device: &DeviceSnapshot, state: MicState<'_>, system: System) -> Option<Call> {
-    const USED: &str = "In call quality: microphone in use";
-    const THOUGH: &str = "In call quality, though music is kept";
-    const PLAIN: &str = "In call quality";
-    const KEEP: &str = "In call quality: keep music quality";
     if !connected(device) {
         return None;
     }
@@ -104,14 +121,6 @@ pub fn call(device: &DeviceSnapshot, state: MicState<'_>, system: System) -> Opt
     if reading.headsets.get(&device.id)?.quality != Quality::Call {
         return None;
     }
-    let said = |rest, card, tray, fix| Call {
-        bold: NOW,
-        rest,
-        failed: false,
-        card,
-        tray,
-        fix,
-    };
     let keep_waits = state.waiting.is_some_and(|w| w.control == Control::Keep);
     if keep_waits {
         return Some(said(
@@ -139,7 +148,12 @@ pub fn call(device: &DeviceSnapshot, state: MicState<'_>, system: System) -> Opt
             fix: Some(Fix::Again),
         });
     }
-    Some(match (reading.keep, reading.other_mic) {
+    Some(said_now(reading, system))
+}
+
+/// What `reading` says of a headset in call quality, with no change in flight.
+fn said_now(reading: &MicReading, system: System) -> Call {
+    match (reading.keep, reading.other_mic) {
         (Keep::Off, true) => said(
             "An app is using the headset microphone, so music sounds worse. With Keep music \
              quality, apps use another microphone of this computer.",
@@ -182,7 +196,7 @@ pub fn call(device: &DeviceSnapshot, state: MicState<'_>, system: System) -> Opt
             PLAIN,
             None,
         ),
-    })
+    }
 }
 
 /// The switch on a headset's page.

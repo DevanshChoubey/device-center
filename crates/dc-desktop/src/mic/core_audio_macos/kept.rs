@@ -4,6 +4,7 @@
 //! A headset is named by its [`DeviceId`], never its address (rule D7). Another microphone is
 //! named by Core Audio's unique id, which stays in this file, on this Mac.
 
+use std::io::Read as _;
 use std::path::PathBuf;
 
 use dc_core::DeviceId;
@@ -56,7 +57,6 @@ impl Store {
         let Some(file) = &self.file else {
             return self.memory.clone();
         };
-        use std::io::Read as _;
         let mut text = String::new();
         std::fs::File::open(file)
             .ok()?

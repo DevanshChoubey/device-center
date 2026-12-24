@@ -214,7 +214,7 @@ mod tests {
         let refused = set(&mut mics, true, false).unwrap_err();
         assert_eq!(refused.code, 1);
         assert!(refused.message.contains("--without-microphone"));
-        assert!(mics.asked.is_empty());
+        assert_eq!(mics.asked, Vec::<bool>::new());
         mics.reading.headsets.clear();
         set(&mut mics, true, true).unwrap();
         assert_eq!(mics.asked, [true]);
@@ -236,7 +236,7 @@ mod tests {
         let mut mics = fake(Quality::Call, Keep::NotOnThisSystem, true);
         let refused = set(&mut mics, true, false).unwrap_err();
         assert!(refused.message.starts_with("Windows does not let"));
-        assert!(mics.asked.is_empty());
+        assert_eq!(mics.asked, Vec::<bool>::new());
         assert!(run(MusicCommand::Show, None).is_err());
     }
 }
