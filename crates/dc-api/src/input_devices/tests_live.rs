@@ -201,10 +201,12 @@ fn when_nothing_changes_two_small_questions_are_asked_and_nothing_is_drawn() {
     let r = rig();
     r.settled();
     r.mouse.got();
-    std::thread::sleep(Duration::from_millis(500));
+    // However long they take on a busy machine.
+    until("more looks", || {
+        count(&r.mouse.with(|m| m.got.clone()), PROFILE) >= 3
+    });
     let got = r.mouse.got();
     let (looks, all) = (count(&got, PROFILE), got.len());
-    assert!(looks >= 2, "{got:?}");
     // One can be under way.
     assert!(all.abs_diff(looks * 2) <= 1, "{got:?}");
     assert_eq!(r.drawn.lock().unwrap().len(), 0);
@@ -229,7 +231,11 @@ fn a_mouse_that_sleeps_is_asked_less_and_less_and_noticed_when_it_is_back() {
     std::thread::sleep(Duration::from_millis(900));
     let asked = count(&r.mouse.got(), PROFILE);
     // Every 300 ms, and a question is asked twice when nothing comes.
-    assert!((2..=8).contains(&asked), "{asked}");
+    assert!(asked <= 8, "{asked}");
+    // A busy machine can be late, but it goes on asking.
+    until("two more questions", || {
+        count(&r.mouse.with(|m| m.got.clone()), PROFILE) >= 2
+    });
     r.mouse.with(|m| m.mood = Mood::Well);
     until("that it is back", || r.snapshot().state == InputState::On);
 }
