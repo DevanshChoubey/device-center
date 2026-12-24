@@ -190,7 +190,7 @@ fn mute_is_set_and_read_back() {
     );
 }
 
-// Keep music quality through what really happens. Each of these failed before 2026-12-24.
+// Keep music quality through what really happens (2026-12-24): restarts, reconnects, a choice by hand.
 
 fn usb() -> InputDevice {
     InputDevice {
