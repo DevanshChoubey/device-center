@@ -6,7 +6,6 @@
 
 #![expect(
     clippy::unwrap_used,
-    clippy::float_arithmetic,
     reason = "test support: positions in points, and a page that is not there must stop the test"
 )]
 
@@ -299,7 +298,7 @@ fn a_slider_that_is_held_is_not_let_go_by_another_width() {
         // Tall enough for all of it, so that the last slider can be reached.
         size(&mut rig, (first.0, 2000.0));
         let last = rig.sliders().len() - 1;
-        let at = rig.drag_nth_slider_to_max(last);
+        rig.drag_nth_slider_to_max(last);
         size(&mut rig, (then.0, 2000.0));
         assert_eq!(
             fake.sets(),
