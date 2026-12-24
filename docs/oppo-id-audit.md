@@ -442,14 +442,13 @@ no gesture is written.
 
 ### Who may change them
 
-A gesture is changed only on a confirmed model whose owner names gestures (`guard::GESTURE_WRITES`, 42 models), and
+A gesture is changed only on a confirmed model whose owner names gestures (`guard::GESTURE_WRITES`, 43 models), and
 only where the bitmap read on the link sets bit 3 (`NO_GESTURE_SET`, else `CAPS_NOT_READ`). Every other model only
 reads them:
 
 | Model | Why it only reads |
 |---|---|
 | Unconfirmed rows | No owner confirmed the model (`NOT_CONFIRMED`) |
-| OnePlus Buds 4 `065414` | Its line says every feature was tested and names none (PN-OPPO-257); a line that names no feature opens no write, as for the T200 Lite (PN-OPPO-137) |
 | realme Buds T200 Lite `065052` | Its line names no feature (PN-OPPO-137); its hold is the both-buds one |
 | OPPO Enco X4 `06EC10` | Its owner says gestures do not work yet (PN-OPPO-93) |
 | Other confirmed rows | Their lines do not name gestures (`GESTURES_NOT_NAMED`): OnePlus Buds Ace, Buds Pro 2, Bullets Wireless Z2 ANC and Z3, realme Buds Air 3 Neo, Air 5 Pro, T100, Wireless 3 |
@@ -779,15 +778,19 @@ owner's private notes, outside the repo). Read 2026-12-17. Rows in `crates/dc-pr
 (`ADDED_MODELS`), tests beside them. No command, switch or payload rule is added: every byte these rows send already
 passes the guard. One guard change: an `OFF` row can now name the equalizer alone (`Target::Equalizer`).
 
+**Opened on 2026-12-24**, each written to a real pair by an owner (sources beside the lists in `oppo/guard`, and in
+[unblock.md](research/unblock.md)): dynamic bass (`1D`) of the Nord Buds 3 Pro and Buds Pro 3, the equalizer of the Buds Pro 2 and Nord Buds 3, gestures
+and find of the OnePlus Buds 4 (`065414`). Not tried by us.
+
 This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
-| Buds Pro 2 | `062014` | PN-OPPO-5, owner line PN-OPPO-10 | noise control | equalizer, `04`, `06`, `11`, `18`, `1D` |
+| Buds Pro 2 | `062014` | PN-OPPO-5, owner line PN-OPPO-10 | noise control, equalizer (since 2026-12-24) | `04`, `06`, `11`, `18`, `1D` |
 | Buds 3 | `063C14` | PN-OPPO-1, owner line PN-OPPO-6 | noise control, equalizer, `04` | `11`, `18`, `1B`, `1D` |
-| Buds Pro 3 | `064014` | PN-OPPO-2, owner line PN-OPPO-7 | noise control, equalizer, `04` | `11`, `18`, `1D` |
-| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04`, equalizer (since 2026-12-21) | `06`, `11`, `18`, `1B`, `1D` |
-| Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control | equalizer, `06`, `11`, `1B`, `1D` |
+| Buds Pro 3 | `064014` | PN-OPPO-2, owner line PN-OPPO-7 | noise control, equalizer, `04`, `1D` (since 2026-12-24) | `11`, `18` |
+| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04`, equalizer (since 2026-12-21), `1D` (since 2026-12-24) | `06`, `11`, `18`, `1B` |
+| Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control, equalizer with presets 3, 4, 5 (since 2026-12-24) | `06`, `11`, `1B`, `1D` |
 
 - **Tiers.** A write is on only where the owner line names the feature and the command already has a second source in
   this audit. Everything else the row has is read. All five stay Untested.

@@ -35,7 +35,7 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `AMBIENT_CUSTOM` | 0x82 | `CUSTOMIZE_AMBIENT_SOUND` / 0x82 | `CUSTOMIZE_AMBIENT_SOUND` / 130 | send | yes |
 | `ANC_LEVEL` | 0x83 | `NOISE_REDUCTION_LEVEL` / 0x83 | `NOISE_REDUCTION_LEVEL` / 131 | send | yes |
 | `AMBIENT_LEVEL` | 0x84 | `AMBIENT_VOLUME` / 0x84 | `AMBIENT_VOLUME` / 132 | send, parse | yes |
-| `LOW_LATENCY` | 0x85 | `AMBIENT_VOICE_FOCUS` / 0x85 (`LegacyMsgIds`, the 2019 Buds only) | `ADJUST_SOUND_SYNC` / 133 ("prior: AMBIENT_VOICE_FOCUS") | send (seven models, never the 2019 Buds) | yes (two non-BudsLink sources); see "0x85" |
+| `LOW_LATENCY` | 0x85 | `AMBIENT_VOICE_FOCUS` / 0x85 (`LegacyMsgIds`, the 2019 Buds only) | `ADJUST_SOUND_SYNC` / 133 ("prior: AMBIENT_VOICE_FOCUS") | send (eight models, never the 2019 Buds) | yes (two non-BudsLink sources); see "0x85" |
 | `MANAGER_INFO` | 0x88 | `MANAGER_INFO` / 0x88 | `MANAGER_INFO` / 136 | send | yes |
 | `SIDETONE` | 0x8B | `SET_SIDETONE` / 0x8B | `SET_SIDETONE` / 139 | send | yes |
 | `STEREO_BALANCE` | 0x8F | `SET_HEARING_ENHANCEMENTS` / 0x8F | `SET_HEARING_ENHANCEMENTS` / 143 | send | yes (id and upstream name); our label "stereo balance" is BudsLink's use of it, see Notes |
@@ -49,7 +49,7 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `ALL_DATA` | 0x26 | (none) | `DEBUG_GET_ALL_DATA` / 38; Budsy `debugGetAllData = 38` | send (empty request, Buds+ to Buds Core only), parse (firmware version only), mask | yes (two non-BudsLink sources); see Notes |
 | `DEBUG_SERIAL` (scrub) | 0x29 | `DEBUG_SERIAL` / 0x29 | `DEBUG_SERIAL_NUMBER` / 41 | mask (never requested) | yes |
 | `CRADLE_SERIAL` (scrub) | 0xCD | `CRADLE_SERIAL` / 0xCD | `CRADLE_SERIAL_NUMBER` / 205 | mask | yes |
-| `EQUALIZER` | 0x86 | (0x56, wrong) | `EQUALIZER` / 134 | send (five models only, see "0x86") | GalaxyBudsClient and two captures; BudsLink is not a source |
+| `EQUALIZER` | 0x86 | (0x56, wrong) | `EQUALIZER` / 134 | send (eight models only, see "0x86") | GalaxyBudsClient and two captures; BudsLink is not a source |
 | `EQUALIZER` (removed 2026-12-01) | **0x56** | `EQUALIZER` / 0x56 | **`RFTESTMODE` / 86** (also `HiddenCmds` `TWU_AT_CMD_ID_RF_TEST`); `EQUALIZER` is **134 (0x86)** | was send | **NO** |
 
 Ids our code does not use but lists in the scrubber's `KNOWN_IDS` are all in the table. `0x56` was
@@ -62,7 +62,7 @@ also in `KNOWN_IDS`; it is removed (an unknown id is zeroed in a recording).
   `MessageError::Disabled` and encodes nothing; the constant is deleted; no corrected value is
   on the wire. It comes back only after a hardware check of 0x86 on a real Galaxy Buds Pro.
   Update 2026-12-21: that sentence still binds the Buds Pro, where the write stays refused. 0x86 is
-  sent to five other models that have their own evidence (section "0x86" below). 0x56 stays
+  sent to eight other models that have their own evidence (section "0x86" below). 0x56 stays
   forbidden everywhere.
 - No other id we send or parse disagrees. No parse-only mismatch.
 - This audit does not check payloads, only ids. Payload layouts are BudsLink's and
@@ -186,7 +186,8 @@ values, any other byte is no reading.
 | Buds (2019) | no (0x85 is voice focus) | no | no | refused, not on the model |
 | Buds+, Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro | yes | yes (`:412-413`) | yes | yes |
 | Buds3 FE | yes | yes (`:421-422`) | yes | yes |
-| Buds Pro, Buds Core | no | yes (`:421-422`) | yes | refused |
+| Buds Core | no | yes (`:421-422`) | yes | yes, since 2026-12-24: a real one acknowledged it (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L489) |
+| Buds Pro | no | yes (`:421-422`) | yes | refused |
 | Buds FE | no | yes (`:412-413`) | yes | refused |
 | Buds4, Buds4 Pro | yes | not named in what PairFree read of the plugin | yes | refused |
 
@@ -229,7 +230,7 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 - mode byte (0x78): ambient on the Buds3 (an owner reports that Samsung's app offers only Off and
   Noise Cancelling there, and that BudsLink's Transparency "does nothing": BudsLink issue 15,
   2026-03-20), adaptive on the Buds3 and Buds3 FE;
-- low latency (0x85): Buds Pro, Buds FE, Buds Core, Buds4, Buds4 Pro (added 2026-12-21, see "0x85").
+- low latency (0x85): Buds Pro, Buds FE, Buds4, Buds4 Pro (added 2026-12-21, see "0x85"; the Buds Core until 2026-12-24).
 
 The Buds Pro was unchanged then except for the option-code check and low latency. Its noise cycle, which has the
 same byte order doubt, is refused like the others' since 2026-12-22.
@@ -244,6 +245,17 @@ real Buds4 Pro (R640XXU0AZD2, status revision 4) and Buds2 (revision 11).
   other models of the later layout stay unread: no recording of them has an earbud charging.
 - The case byte of a 0x61 can be 0 seconds after a 0x60 gave 100 (Buds4 Pro; a Buds3 Pro owner reports
   the same). So a 0 there does not erase a level read on this link; it keeps its own time.
+
+## Levels of the Buds2 Pro and Buds3 Pro (0x83, 0x84, added 2026-12-24)
+
+- **Buds2 Pro, ambient 0 to 2:** GalaxyBudsClient, and a real one (furkanisikay/BudsSwitch 4e6f679, `docs/PROTOCOL.md` L122). The
+  extra-loud step 3 is a setting of its own and is not written.
+- **Buds3 Pro, ambient and noise cancelling 0 to 4:** Samsung's plugin (shu-vro/openbuds 80cc97a,
+  `re/vendors/samsung/PROTOCOL.md` L183-184) and a real one (linziyou0601/galaxy-buds-mac-control f1ec18f, `README.md` L71).
+  GalaxyBudsClient's table has 2 steps and none; the two with evidence of their own count.
+
+**To look at: 0x82 (custom ambient sound) goes out with four bytes.** Real Buds2 Pro fill in two more of their own (BudsSwitch L128,
+L144-146), and on the Buds3 Pro the fourth byte is "conversation boost". Not changed here.
 
 ## Ambient level of the Buds2 (0x84, added 2026-12-21)
 
@@ -394,7 +406,10 @@ other source.
 | Buds4 | yes | Samsung's own Buds4 plugin, as PairFree read it: `docs/samsung/PROTOCOL.md:321-323`, commit 0ebba78 (134, the same numbering, 6 is custom) |
 | Buds Pro | no | See "What would settle the refused models" |
 | Buds (2019) | no | Another payload, below; no report from real earbuds read |
-| Buds+, Buds Live, Buds FE, Buds Core, Buds3, Buds3 FE | no | None that is known to be independent of GalaxyBudsClient |
+| Buds Core | yes, since 2026-12-24 | A real one answered `42 [86 01]`, and 1 in the next status (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L455) |
+| Buds3 | yes, since 2026-12-24 | A real one answers `[134, 02]` (Sliv3er/Silverbud fd579bb, `docs/PROTOCOL.md` L117) |
+| Buds FE | yes, since 2026-12-24 | Two owners: agentsc07/buds-sidekick 0c9cc51, `docs/research/buds-hardware-findings.md` L16; Oak-Master/PerfectSound bed3636, `README.md` L20 |
+| Buds+, Buds Live, Buds3 FE | no | None that is known to be independent of GalaxyBudsClient |
 
 How independent these are:
 

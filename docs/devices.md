@@ -192,8 +192,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging; where the earbuds are, in `dcx` (AirPods 1st to 4th Gen, Powerbeats Pro); Windows and macOS: L2CAP link, not available there |
 | Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in the app (G138) and `dcx`; GATT link; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
 | Headphones | Edifier | W820NB, W820NB Double Gold | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and game mode, and the equalizer preset of the Double Gold in the app (G138) and `dcx` |
-| Headphones | Edifier | W820NB Plus, W830NB, W860NB PRO | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` (W820NB Plus: not the mode the sources disagree on; W830NB: not ambient) |
-| Headphones | Edifier | Fit900NB | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and sound mode in the app (G138) and `dcx` |
+| Headphones | Edifier | W820NB Plus, W830NB, W860NB PRO | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` (W820NB Plus: not the mode the sources disagree on; W830NB: not ambient); sound mode of the first two and equalizer preset of the W820NB Plus in both |
+| Headphones | Edifier | Fit900NB | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, sound mode and equalizer preset in the app (G138) and `dcx` |
 | Headphones | Edifier | Atom Max | 🟡 | — | — | | | not tested on hardware by us; deep noise cancelling and off in the app (G138) and `dcx`; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
 | Earbuds | Edifier | 花再 Evo Pro, FitBuds Turbo, NeoBuds Evo | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` |
 | Headphones/Earbuds | Edifier | W200BT Plus, FitClip Ultra, NeoBuds Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; readings only: batteries, and the equalizer of the W200BT Plus and the game mode of the FitClip Ultra |
@@ -295,12 +295,15 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Jabra | Elite Active 75t, Elite 7 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; case battery, firmware, noise control and equalizer shown in the app (G146) and `dcx`, none changed |
 | Headphones/Earbuds | Jabra | the other 29 models ([jabra-id-audit.md](jabra-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 Gen 2 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, balance, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X, Arctis 7+ | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and balance ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X (first firmware), Arctis 7+ | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and balance ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X (newer firmware), Arctis Nova 5 and 5X | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, balance, sidetone and power-off timer; on the Nova 7 and 7X we know of nobody who tried the changes ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | G733, G933 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | Logitech | G935, G535, PRO X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words and sidetone ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | Logitech | G935, G535, PRO X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Corsair | Void Elite Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | HyperX | Cloud II Wireless (HP) | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
-| Gaming headset (USB dongle) | HyperX | Cloud III S Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only (Windows: its usage page is not one of the maker's own, so it is not opened); battery and sidetone on or off ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | HyperX | Cloud II Wireless (HP) | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone on or off and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | HyperX | Cloud III Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone on or off and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | HyperX | Cloud Alpha Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | HyperX | Cloud III S Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only (Windows: its usage page is not one of the maker's own, so it is not opened); battery, sidetone on or off and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Headphones | JBL | Live 770NC | 🟡 | — | — | | | not tested on hardware by us; noise control, equalizer preset, spatial sound and low-volume equalizer in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise control in the app (G143) and `dcx`, but its settings may not appear on Linux, because the earbuds may refuse the system's connection; then, and on Windows and macOS, read over Fast Pair only |
@@ -394,14 +397,14 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   (ambient for the Buds and Buds+, noise cancelling for the Live) and refuses the others before
   anything is sent.
 - Where the sources disagree about a model the change is refused as not supported, nothing is sent,
-  and the reading stays: the ambient level (Buds Live, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE,
-  Buds4), the noise cancelling level (Buds FE, Buds Core, Buds3 Pro, Buds3 FE), voice
+  and the reading stays: the ambient level (Buds Live, Buds3, Buds3 FE,
+  Buds4), the noise cancelling level (Buds FE, Buds Core, Buds3 FE), voice
   detection (Buds3 FE), noise control with one earbud (Buds2, Buds3), sidetone (Buds3), double tap
   for volume (Buds FE, Buds4, Buds4 Pro; the Buds4 took it up to 0.1.17), custom ambient sound
   (Buds3, Buds3 FE, Buds4, Buds4 Pro), touch and hold (Buds3, Buds3 FE, Buds4, Buds4 Pro), the
   ambient mode (Buds3) and the adaptive mode (Buds3, Buds3 FE). The exact list is
   `send_gate.rs` in dc-protocol.
-- **Ambient level of the Buds2:** 0 to 2, as a real one accepted in another project's recording.
+- **Ambient level:** Buds2 and Buds2 Pro 0 to 2; Buds3 Pro 0 to 4, and its noise cancelling level too. Real ones accepted these in other projects.
 - **Adaptive noise control** is set on the Buds3 Pro, Buds4 and Buds4 Pro, in the app (G127) and `dcx`
   (`dcx set <device> noise-control adaptive`).
 - **The modes touch and hold goes through (noise cycle)** are changed on the Buds Pro, Buds2, Buds2
@@ -409,11 +412,11 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   both off and noise cancelling, or neither: the sources give the bytes of any other set in another
   order. The Buds4 and Buds4 Pro can have adaptive in the set, and keep at least two modes for each earbud. The
   Buds3 Pro shows its set and takes no change; the Buds FE, Buds3 and Buds3 FE show none.
-- **Equalizer:** `dcx set <device> eq-preset` sets the preset of the Buds2, Buds2 Pro, Buds3 Pro, Buds4
-  and Buds4 Pro. On the other eight models, the Buds Pro among them, the change is turned off and
-  nothing is sent. The app's Sound page does the same (G130) and only shows the preset on those eight.
+- **Equalizer:** `dcx set <device> eq-preset` sets the preset of the Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3,
+  Buds3 Pro, Buds4 and Buds4 Pro. On the other five models, the Buds Pro among them, the change is turned off and
+  nothing is sent. The app's Sound page does the same (G130) and only shows the preset on those five.
 - **Low latency** (Samsung's Gaming mode) is shown in the app (Sound page, G128) and `dcx` on every model but the original Buds, and changed
-  on the Buds+, Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro and Buds3 FE (`dcx set <device>
+  on the Buds+, Buds Live, Buds Core, Buds2, Buds2 Pro, Buds3, Buds3 Pro and Buds3 FE (`dcx set <device>
   low-latency`). The others have one source for it. How much delay it removes is not known.
 - **Find my earbuds**, in the app (G129) and `dcx` (`dcx set <device> find start`), makes both earbuds of a Buds,
   Buds Live, Buds Pro, Buds2 or Buds2 Pro beep. Both ask first. Neither starts it while an earbud is in an ear, not
@@ -525,11 +528,11 @@ battery and firmware only.
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | Earbuds | CMF Buds 2 Plus | 0xB184 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | to 5 | yes | yes | — | yes | yes |
 | Earbuds | CMF Buds Pro 2 | 0xB172, 0xB187 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | yes | yes | — | disabled | read only (restarts) |
-| Earbuds | CMF Buds 2a | 0xB185 | on, transparency, off | 7 presets | on or off shown only | — | yes | — | — | yes |
+| Earbuds | CMF Buds 2a | 0xB185 | on, transparency, off | 7 presets | to 5 | — | yes | — | — | yes |
 | Earbuds | CMF Buds 2 | 0xB179 | high, mid, low, adaptive, transparency, off | 7 presets | to 5 | — | yes | — | yes | yes |
 | Earbuds | Buds Pro | 0xB163 | high, mid, low, transparency, off | 5 presets | — | yes | yes | — | — | — |
-| Earbuds | CMF Buds | 0xB168 | disabled | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
-| Earbuds | CMF Buds Neo | 0xB193 | disabled | disabled | disabled | — | yes | — | disabled | disabled |
+| Earbuds | CMF Buds | 0xB168 | on, transparency, off | 7 presets | to 5 | yes | yes | — | — | read only (restarts) |
+| Earbuds | CMF Buds Neo | 0xB193 | high, mid, low, adaptive, transparency, off | 5 presets (no Dirac) | on or off shown only | — | yes | — | disabled | yes |
 | Headphones | CMF Headphone Pro | 0xB175 | high, mid, low, adaptive, transparency, off | 6 presets (no Dirac) | disabled | disabled | yes | — | — | yes |
 | Neckband | Neckband Pro | 0xB164 | high, mid, low, adaptive, transparency, off | 5 presets | to 5 | — | yes | — | disabled | read only (restarts) |
 | Headphones | Nothing Headphone (1) | 0xB170 | high, mid, low, adaptive, transparency, off | 5 presets, Advanced shown | to 5 | yes | yes | — | — | yes |
@@ -552,10 +555,11 @@ Notes on the Nothing rows:
   named as the current one, for the same reason. So too the Voice and More bass presets on the models
   with those presets, except the Ear (2) and Headphone (1).
 - Low latency mode can be changed only on the Ear (2), Ear (3), Nothing Ear, Headphone (1), CMF Headphone Pro, CMF
-  Buds 2 and CMF Buds 2 Plus; other models show it. The equalizer can be changed on the Ear (2), Nothing Ear and
+  Buds 2, CMF Buds 2 Plus, CMF Buds, CMF Buds 2a, CMF Buds Neo and Ear (open); other models show it. The equalizer can be changed on the Ear (2), Nothing Ear and
   Headphone (1), and on the models with the CMF presets.
-- Gestures: shown on the Ear (2), Headphone (1) and the CMF Buds Pro 2 with id 0xB172, and changed on the last two.
-  The custom equalizer curve: shown on the same three, and changed on the Ear (2) and that Buds Pro 2. The paired
+- Gestures: shown on the Ear (2), Headphone (1), the CMF Buds Pro 2 with id 0xB172, the Ear (open), the CMF Buds 2a and the CMF Buds Neo, and
+  changed on these but the Ear (2) and the Buds 2a.
+  The custom equalizer curve: shown on the first three and the Buds 2a, and changed on the Ear (2) and that Buds Pro 2. The paired
   devices, names only: shown on the Headphone (1) and that Buds Pro 2. No other model has these three here yet.
 - **Less certain than the table looks.** Sources agree on the bytes of what is listed, but we found nobody who shows it working on a real one of these models:
   - Buds Pro (0xB163): noise control and in-ear detection. Neckband Pro (0xB164): noise control and bass.

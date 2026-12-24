@@ -279,6 +279,8 @@ Each of the `settings` has:
 | `sleep-after` | Seconds; 0 is never | the same |
 | `sleep` | Seconds, for one `timer`; 0 is never | the same |
 | `debounce` | Milliseconds | the same |
+| `lift-off` | How high the mouse can be lifted before it stops: `low`, `medium` or `high` | `one_of` |
+| `straight-lines` | `true` or `false`: the mouse straightens what you move | `one_of` |
 | `profile` | Its number, from 1 | the same |
 | `brightness` | Percent | the same |
 | `layers` | How many layers its keys have. Read only | `one_of` or a range, without meaning |
