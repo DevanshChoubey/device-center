@@ -116,6 +116,25 @@ enum OnScreen {
     Away,
 }
 
+/// Whether the system says where the tray icon is, so that something can be shown beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BesideIcon {
+    /// Windows and macOS.
+    Possible,
+    /// Linux.
+    Impossible,
+}
+
+impl BesideIcon {
+    fn on_this_system() -> Self {
+        if cfg!(any(windows, target_os = "macos")) {
+            Self::Possible
+        } else {
+            Self::Impossible
+        }
+    }
+}
+
 /// The app's state.
 pub struct AppCore {
     boot: Boot,
@@ -187,8 +206,8 @@ pub struct AppCore {
     shown_address: Option<(DeviceId, dc_api::BluetoothAddress)>,
     /// What the tray asked of the window.
     asks: Asks,
-    /// This system says where the tray icon is, so something can be shown beside it.
-    pub(crate) knows_icon_place: bool,
+    /// Whether something can be shown beside the tray icon.
+    pub(crate) beside_icon: BesideIcon,
     /// The headphones kept as used last, as the local connection reads them for `dcx`.
     kept_last: KeptLast,
     clock: Clock,
@@ -253,7 +272,7 @@ impl AppCore {
             relaunch: None,
             shown_address: None,
             asks: Asks::default(),
-            knows_icon_place: cfg!(any(windows, target_os = "macos")),
+            beside_icon: BesideIcon::on_this_system(),
             kept_last: KeptLast::default(),
             clock,
             tz,
@@ -676,7 +695,7 @@ impl AppCore {
     fn act_on(&mut self, click: Click) {
         match click {
             Click::Beside(icon) if self.wants_tray_batteries() => {
-                self.asks.pending.push(WindowAsk::Batteries(icon))
+                self.asks.pending.push(WindowAsk::Batteries(icon));
             }
             Click::Open | Click::Beside(_) => self.asks.pending.push(WindowAsk::Open),
             Click::Settings => {
@@ -798,8 +817,10 @@ impl AppCore {
     /// Whether a click on the tray icon shows the batteries beside it (Settings); `None` where
     /// nothing can be shown there (Linux).
     pub fn tray_click(&self) -> Option<bool> {
-        self.knows_icon_place
-            .then_some(self.settings.prefs().tray_click)
+        match self.beside_icon {
+            BesideIcon::Possible => Some(self.settings.prefs().tray_click),
+            BesideIcon::Impossible => None,
+        }
     }
 
     /// The switch for that click (Settings): applies at once.

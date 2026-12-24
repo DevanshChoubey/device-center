@@ -93,7 +93,11 @@ impl AppCore {
     /// Whether the system says where the tray icon is, as Windows and macOS do; the tests run both on
     /// any system.
     pub fn set_knows_icon_place(&mut self, knows: bool) {
-        self.knows_icon_place = knows;
+        self.beside_icon = if knows {
+            crate::core::BesideIcon::Possible
+        } else {
+            crate::core::BesideIcon::Impossible
+        };
     }
 
     /// Makes the app ask for another frame after every frame, as an animation that never ends
