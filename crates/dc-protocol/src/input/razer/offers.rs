@@ -275,6 +275,11 @@ impl Has {
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::LayoutOptions
             | InputField::Profile => false,
         }
@@ -300,6 +305,11 @@ impl Has {
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::LayoutOptions
             | InputField::Profile => false,
         }
@@ -329,6 +339,11 @@ impl Has {
                 | InputField::ArrowSwap
                 | InputField::OnboardProfiles
                 | InputField::Layers
+                | InputField::WheelRelease
+                | InputField::ScrollReversed
+                | InputField::ThumbWheelReversed
+                | InputField::PointerSpeed
+                | InputField::FnKeysFirst
                 | InputField::LayoutOptions
                 | InputField::Profile,
             ) => false,
@@ -369,6 +384,11 @@ impl Has {
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::LayoutOptions
             | InputField::Wheel
             | InputField::WheelAcceleration

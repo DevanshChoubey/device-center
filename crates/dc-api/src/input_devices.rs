@@ -33,8 +33,8 @@ pub use access::{
 };
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
-    WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits,
+    NEVER_FREED, Offer, WheelMode,
 };
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
@@ -104,6 +104,10 @@ pub enum InputState {
 }
 
 /// What is known about one mouse or keyboard.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, each asked for by itself"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSnapshot {
     /// Its id, name, link and battery, as every wireless device outside Bluetooth has them. A keyboard that speaks

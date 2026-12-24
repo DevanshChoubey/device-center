@@ -58,7 +58,7 @@ struct Effect {
 #[derive(Debug)]
 pub(super) struct Talk {
     model: &'static Model,
-    line: Line,
+    pub(super) line: Line,
     change: Option<InputSetting>,
     /// The profile the change may be stored in: there is a copy of it.
     copy: Option<Copied>,
@@ -262,7 +262,7 @@ impl Talk {
         })
     }
 
-    fn wants(&self, field: InputField) -> bool {
+    pub(super) fn wants(&self, field: InputField) -> bool {
         self.change.as_ref().is_none_or(|c| c.field() == field)
     }
 
@@ -275,7 +275,13 @@ impl Talk {
         let lacks = |feature| matches!(self.line.has(feature), Ok(false));
         let unseen = |part| matches!(self.line.decides(), Ok(Decides::Profile(held)) if !was_seen(&held.name, part));
         match field {
-            InputField::OnboardProfiles | InputField::Brightness(_) => true,
+            InputField::OnboardProfiles
+            | InputField::Brightness(_)
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst => true,
             InputField::Dpi if lacks(ADJUSTABLE_DPI) => true,
             InputField::PollingRate if lacks(REPORT_RATE) => true,
             InputField::Dpi | InputField::DpiStages | InputField::Profile => {
@@ -296,7 +302,7 @@ impl Talk {
     }
 
     /// The setting to write now: the one asked for, when `offer` takes it.
-    fn wanted_of(&self, offer: &Offer) -> Option<&InputSetting> {
+    pub(super) fn wanted_of(&self, offer: &Offer) -> Option<&InputSetting> {
         self.change.as_ref().filter(|c| offer.takes(c))
     }
 
@@ -875,6 +881,7 @@ impl Talk {
         if self.wants(InputField::Wheel) {
             self.wheel(out)?;
         }
+        self.office(out)?;
         if self.wants(InputField::Brightness(LightZone::Keys)) {
             self.brightness(out)?;
         }
@@ -886,7 +893,7 @@ impl Talk {
     }
 }
 
-fn push(out: &mut Settings, offer: Offer, value: Result<InputSetting, ReadError>) {
+pub(super) fn push(out: &mut Settings, offer: Offer, value: Result<InputSetting, ReadError>) {
     out.values.push((offer.field, value));
     out.offers.push(offer);
 }
@@ -940,6 +947,11 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::Wheel(_)
         | InputSetting::Profile(_)
         | InputSetting::OnboardProfiles(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::Brightness(..) => true,
         InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)

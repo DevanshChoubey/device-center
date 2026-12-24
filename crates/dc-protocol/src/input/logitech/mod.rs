@@ -22,6 +22,7 @@ pub(super) mod dialog;
 mod line;
 mod models;
 mod never;
+mod office;
 mod sector;
 mod stored;
 mod wire;

@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyMemory, KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word,
+    KeyMemory, KeyWrite, Light, LightEffect, Limits, NEVER_FREED, Offer, effect_word, field_word,
     key_action_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
@@ -156,6 +156,9 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
             json!(v)
         }
+        InputSetting::WheelRelease(NEVER_FREED) => json!("never"),
+        InputSetting::WheelRelease(v) => json!(v),
+        InputSetting::PointerSpeed(v) => json!(v),
         InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
             json!(v)
         }
@@ -163,6 +166,9 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::ScrollReversed(on)
+        | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => json!(on),
         InputSetting::Profile(p) => json!(counted(*p)),
@@ -264,6 +270,12 @@ fn takes(offer: &Offer) -> Value {
             json!({ "one_of": ["steps", "free"] })
         }
         Limits::Fixed => json!({ "one_of": [true, false] }),
+        // As the values are, with a word for "never".
+        Limits::Choices(all) if offer.field == InputField::WheelRelease => {
+            let all = all.iter().filter_map(|v| u8::try_from(*v).ok());
+            let all = all.map(|v| value(&InputSetting::WheelRelease(v)));
+            json!({ "one_of": all.collect::<Vec<_>>() })
+        }
         Limits::Choices(all) => {
             json!({ "one_of": all.iter().map(|v| shown(*v)).collect::<Vec<_>>() })
         }
@@ -283,6 +295,37 @@ fn takes(offer: &Offer) -> Value {
         } => {
             let effects: Vec<Value> = effects.iter().map(|e| effect(*e)).collect();
             json!({ "effects": effects, "speeds": speeds, "colours": colours })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // docs/json.md, "Settings of mice and keyboards".
+    #[test]
+    fn what_a_setting_takes_is_what_its_value_can_be() {
+        let offer = |field, limits| Offer {
+            field,
+            limits,
+            read_only: None,
+            kept: true,
+        };
+        let never = u16::from(NEVER_FREED);
+        let release = offer(
+            InputField::WheelRelease,
+            Limits::Choices(vec![2, 49, never]),
+        );
+        assert_eq!(takes(&release), json!({ "one_of": [2, 49, "never"] }));
+        for (setting, shown) in [
+            (InputSetting::WheelRelease(16), json!(16)),
+            (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
+            (InputSetting::PointerSpeed(105), json!(105)),
+            (InputSetting::ScrollReversed(true), json!(true)),
+            (InputSetting::FnKeysFirst(false), json!(false)),
+        ] {
+            assert_eq!(value(&setting), shown);
         }
     }
 }

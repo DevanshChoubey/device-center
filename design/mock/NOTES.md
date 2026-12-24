@@ -1411,6 +1411,15 @@ has "Button 3" and up. There is no drawing. The left and right button say "the m
 - **No new look** for the brightness of a Logitech keyboard, or the DPI and rate of its newer mice: they are the usual rows.
 Scenes `in-logi`, `in-logi-blank`, `in-logi-off`, `in-logi-buttons`, `in-logi-main`, `in-logi-reset`.
 
+**Logitech mice and keyboards of offices (approved 2026-12-24 by the coordinator, under the owner's delegation).** The page is the one of any mouse or keyboard, one column, "‹ Home"
+at the top left. The line under the name says "Bluetooth" in place of "USB receiver". New rows, each only for a device that has the setting (`logitech-office.js`):
+- **Wheel:** "A fast turn frees the wheel", a slider from 2 to 49 quarter turns a second with "Never" at its right end; "Scroll the other way" and "Thumb wheel the other way", two switches. The group says that
+  a change can be lost when the mouse is switched off. While another program has a wheel, its direction is only shown, with the reason.
+- **Pointer:** "Pointer speed" in percent, for a mouse whose DPI cannot be chosen.
+- **Keys:** "F1 to F12 without Fn", a switch that says what it does in both places.
+- **By Bluetooth** there is no receiver to plug in: "The mouse is not connected. … It is asleep, off, out of reach or with another computer."
+Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in-office-taken`, `in-office-gone`, `in-office-ergo`, `in-office-keys`.
+
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row

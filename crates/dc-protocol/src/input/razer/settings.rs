@@ -138,6 +138,11 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::LayoutOptions => None,
     }
 }
@@ -159,6 +164,11 @@ pub(super) fn set(
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
@@ -216,6 +226,11 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::LayoutOptions(_) => None,
     }
 }
@@ -457,6 +472,11 @@ pub(super) fn value(
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
     }
 }

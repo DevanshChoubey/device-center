@@ -247,8 +247,8 @@ fn the_offers_are_what_the_device_says_it_has() {
         light(LightEffect::Static, colour)
     );
     assert!(settings.offers.iter().all(|o| o.read_only.is_none()));
-    // Two zones: the main one and the logo.
-    assert_eq!(settings.offers.len(), 5);
+    // Two zones: the main one and the logo. The wheel has two: how it turns, and what frees it.
+    assert_eq!(settings.offers.len(), 6);
 }
 
 #[test]
@@ -491,7 +491,7 @@ fn another_programs_answers_are_not_taken() {
         }
         answer
     });
-    assert_eq!(settings.offers.len(), 5);
+    assert_eq!(settings.offers.len(), 6);
 }
 
 #[test]

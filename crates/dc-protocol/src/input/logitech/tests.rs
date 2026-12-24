@@ -380,12 +380,18 @@ fn no_register_and_no_other_function_can_be_built() {
     for report in [
         short(1, 8, 4, [1, 0, 0]),
         short(1, 8, 0, [1, 0, 0]),
-        short(1, 8, 1, [0, 1, 0]),
+        short(1, 8, 1, [0, 1, 1]),
         short(1, ROOT, 0, [0x18, 0x14, 0]),
         short(1, ROOT, 2, [0; 3]),
         short(7, 8, 0, [0; 3]),
     ] {
         assert_eq!(command_of(&report), None, "{report:?}");
+    }
+    // These bytes are a report to one feature alone, 40A3: what F1 to F12 do for the first computer.
+    let report = short(1, 8, 1, [0, 1, 0]);
+    for feature in 0..=u16::MAX {
+        let sent = command_of_feature(feature, &report).is_some();
+        assert_eq!(sent, feature == 0x40A3, "{feature:#06x}");
     }
 }
 

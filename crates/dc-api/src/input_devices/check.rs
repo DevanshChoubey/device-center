@@ -12,7 +12,7 @@ use dc_protocol::input::guard::Purpose;
 use dc_protocol::input::{Exchange, Plug};
 
 use super::settings::NO_ANSWER;
-use super::{InputField, InputSetting, InputSnapshot, InputState, Light, Worker};
+use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{effect_word, field_word, timer_word, wheel_word, zone_word};
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -87,9 +87,15 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::PollingRate(hertz) => format!("{hertz} Hz"),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => format!("{s} s"),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
+        InputSetting::WheelRelease(NEVER_FREED) => "never".to_owned(),
+        InputSetting::WheelRelease(speed) => speed.to_string(),
+        InputSetting::PointerSpeed(percent) => format!("{percent}%"),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
+        | InputSetting::ScrollReversed(v)
+        | InputSetting::ThumbWheelReversed(v)
+        | InputSetting::FnKeysFirst(v)
         | InputSetting::ArrowSwap(v)
         | InputSetting::OnboardProfiles(v) => on(v),
         InputSetting::Profile(n) | InputSetting::Layers(n) => n.to_string(),
@@ -126,6 +132,11 @@ fn name(field: InputField) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::Profile
         | InputField::ArrowSwap
         | InputField::OnboardProfiles

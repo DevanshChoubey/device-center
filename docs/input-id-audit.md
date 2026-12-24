@@ -842,6 +842,10 @@ The files of CS, MS, MXC, ME and RM were read at the head of their main branch; 
 | Windows | the HID collection FF43:0202 | Windows makes a device of every top-level collection. The one of the keys is another device, and is not opened |
 | macOS | none yet | IOKit has one device for all collections, as Linux has: OL `crates/openlogi-hid/src/transport.rs` L73-L83 |
 
+**macOS is left out**, for two reasons. `CoreBluetooth` could reach the same characteristic (CS, MS do), but it is a new binding that nobody here can run. And harm is known there: on
+macOS 26.6 HID++ questions to an MX Master 3 and an MX Mechanical by Bluetooth, sent while the radio was busy with another device, left both without any input until a system process was
+ended; Bluetooth off and on did not help (OL `docs/DECISIONS.md` L36-L50). A system's battery entry is still listed. It needs a Mac and one of these devices.
+
 On Linux `hidraw` is **not** used: a device on Bluetooth has one node for all its reports, for a keyboard also what is typed (P `crates/perihub-core/src/hidpp/direct.rs`
 L38-L55; RM: keyboard, mouse and FF43:0202 in one report map), and `hidraw` hands every report to everyone who has it open (K `hidraw.c`,
 `hidraw_report_event`). So there is **no udev rule** for these devices, and a test sees to it that none is made.
@@ -961,6 +965,12 @@ the lookup.
 | Report rate | 8060 | f0 list, f1 | f2 | S dump G502 LS | R |
 | Wheel: steps or free | 2110; 2111 | f0; f1 | f1; f2 | S dumps MX Master 3S, MX Anywhere 3 | logiops |
 | Light effect | 8070 | f0, f1, f2, f14 | f3 | S dumps G733, G502 LS | R |
+| The turn that frees the wheel | 2110; 2111 | f0; f1 | f1 `00 v 00`; f2 `00 v 00` | S dumps MX Master 3, MX Anywhere 3 | logiops; OL |
+| Scroll direction | 2121 | f0, f1 | f2 `mode 00 00` | S dump MX Master 3 | K, logiops, OL |
+| Direction of the thumb wheel | 2150 | f1 | f2 `00 i 00` | S dump MX Master 3 | logiops, OL |
+| Pointer speed | 2205 | f0 | f1 `hi lo 00` | S dump MX Ergo | OL |
+| What F1 to F12 do | 40A0; 40A2; 40A3 | f0 | f1 `s 00 00`; the same; `host s 00` | S dumps K360, K380, MX Keys S | OL |
+| Which computer it is with, for 40A3 | 1815 | f0 | never | S dump MX Keys S | OL |
 
 **logiops**: PixlOne/logiops d3a6685e, `src/logid/backend/hidpp20/features/SmartShift.cpp`, GPL-3.0, read
 2026-12-23. The dumps are decoded text: they show the value the device gave, and that S set it.
@@ -977,6 +987,21 @@ What a device offers is built from what it says:
   in the zone, **R** its id, so an effect is offered only where the two are equal. A light can be changed only on a
   device without onboard profiles (R writes them into the profile otherwise). The last byte is 0: not stored (S;
   R writes 1, to flash). Period: the one the device names, else 5 s. No speed is chosen.
+
+Added 2026-12-24, for mice and keyboards of offices, by Bluetooth and at every receiver we open. Code: `logitech/office.rs`; how each source writes them: S
+`settings_templates.py` L272-L297, L471-L476, L504-L531, L698-L742. "Nobody has tried it" is said of all of them, and of every setting over Bluetooth.
+
+- **The turn that frees the wheel:** quarter turns a second (OL `smartshift.rs` L33-L37). S sends 1 to 49 and 255 for "never", OL any but 0, and calls 255 "permanent ratchet": 2 to 49 and
+  255 are offered. 1 is left out: S shows it for a wheel that turns freely, too. The first and third byte are 0, "as it is". A wheel set to another speed can only be read: it
+  could not be put back.
+- **Scroll direction:** offered when the wheel says it can (f0, second byte, bit 3). Bit 2 is written, bit 1 (how finely it counts, which the kernel uses) goes back as it was. Bit 0 would send the
+  turns to a program: never written. If it is set, or anything the sources do not agree on, the wheel can only be read. The kernel sets the usual direction again whenever the device connects
+  (K `hid-logitech-hidpp.c` L3915-L3921), so the page says that the change can be lost.
+- **Thumb wheel:** the first byte would send its turns to a program: always 0, and only read while it is 1.
+- **Pointer speed:** 256 is the usual one. S takes 46 to 511; 20% to 195% is offered.
+- **F1 to F12:** 1 is what is printed beside them first, 0 is F1 to F12 (S, OL `write/fn_lock.rs` L1-L22). 40A3 keeps it for each computer. An MX Keys S ignores a change for "this one" (0xFF), so the
+  real number comes from 1815 (S, OL), and an answer must name the same one. Without 1815 it is 0xFF, as in both.
+- **The light of these keyboards** (1982, 1983) and their other keys (1B04) are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
 
 **Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
@@ -1030,8 +1055,7 @@ P says that a PRO X 2 loses what its buttons do. A setting can be changed there 
 | 0x1982 keyboard backlight | S and OL disagree on the fourth fade time and the width of the mode |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
-| 0x2121 fine wheel | Not the meaning of `WheelMode`; the kernel sets it |
-| SmartReel on or off (the "never free" value) | One source (S) |
+| 0x2121 how finely the wheel counts | The kernel sets it |
 | Firmware, reset, change host, key changes, pairing, register writes | Never; on `NEVER_SENT` |
 
 ## SteelSeries

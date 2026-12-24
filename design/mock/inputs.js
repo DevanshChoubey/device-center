@@ -32,6 +32,7 @@ const INP = (() => {
     inlogi: { name: "Logitech G502 X LIGHTSPEED", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 78, logi: true,
       dpi: { min: 100, max: 25600, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0, profiles: [1, 2],
       vals: { profile: "1", dpi: "2400", stages: "800,1200,1600,2400,3200@3", poll: "500", onboard: "on", map: "shift=Mute" } },
+    ...OFFICE.devices,
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
     inotherbatt: { name: "Razer Orochi V2", kind: "mouse", by: "receiver", tone: "#93a0b8", none: true, pct: 62 }
   };
@@ -69,7 +70,7 @@ const INP = (() => {
     switch (state(d.id)) {
       case "reading": return F("", "Reading…");
       case "asleep": return F("off", short ? "Asleep" : "Asleep · last read 14:29");
-      case "unplugged": return F("off", short ? "Unplugged" : "Unplugged · last read 14:29");
+      case "unplugged": if (x.by === "bluetooth") return F("off", short ? "Not connected" : "Not connected · last read 14:29"); return F("off", short ? "Unplugged" : "Unplugged · last read 14:29");
       case "noaccess": return F("off", "No access");
       case "noanswer": return F("off", "No answer");
       case "failed": return F("off", "Not readable");
@@ -81,7 +82,7 @@ const INP = (() => {
     const w = word(d), by = X(d).by, at = " Values below are from 14:29.", B = (k, t) => `<div class="banner ${k}" role="status">${k === "warn" ? I.warn : I.info}<span class="grow">${t}</span></div>`;
     switch (state(d.id)) {
       case "asleep": return B("info", `<b>The ${w} is asleep, off or out of reach.</b>${at} ${w === "mouse" ? "Move it or press one of its buttons" : "Press one of its keys"}; this page fills in when it answers.`);
-      case "unplugged": return B("info", `<b>${by === "receiver" ? `The receiver of the ${w}` : `The ${w}`} is unplugged.</b>${at} Plug it in again.`);
+      case "unplugged": if (by === "bluetooth") return B("info", `<b>The ${w} is not connected.</b>${at} It is asleep, off, out of reach or with another computer. This page fills in when it connects.`); return B("info", `<b>${by === "receiver" ? `The receiver of the ${w}` : `The ${w}`} is unplugged.</b>${at} Plug it in again.`);
       case "noanswer": return B("warn", `<b>The ${w} does not answer.</b> It is plugged in. It is asked again every minute.`);
       case "failed": return B("warn", `<b>Device Center could not read this ${w}.</b> The system reported: input/output error. It is tried again every minute.`);
       case "noaccess": return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
@@ -89,7 +90,7 @@ const INP = (() => {
     return "";
   };
   /* Changes are off: why, for the footnote. */
-  const offNote = d => ({ asleep: `Changes are off until the ${word(d)} answers.`, unplugged: `Changes are off until the ${X(d).by === "receiver" ? "receiver" : word(d)} is plugged in.` })[state(d.id)];
+  const offNote = d => ({ asleep: `Changes are off until the ${word(d)} answers.`, unplugged: X(d).by === "bluetooth" ? `Changes are off until the ${word(d)} is connected.` : `Changes are off until the ${X(d).by === "receiver" ? "receiver" : word(d)} is plugged in.` })[state(d.id)];
   const isOld = d => ["asleep", "unplugged"].includes(state(d.id));
   const noValues = d => ["reading", "noaccess", "noanswer", "failed"].includes(state(d.id));
   const busy = d => Object.entries(S.f).some(([k, v]) => k.startsWith(d.id + ".") && String(v).includes(">"));
@@ -339,7 +340,7 @@ const INP = (() => {
       .flatMap(([k, title, all]) => kr({ type: "choice", key: "sleep." + k, title, value: x.vals["sleep." + k], options: all.map(t => [t, String(t / 60)]), words: minutes }));
     const deep = [...new Set([...(d.id === "inkeys60" ? ROWS60 : ROWS).flat().map(q => depthOf(val(d, "depth").now)(q.id))])].sort(), nMap = Object.keys(parse(val(d, "map").now, "~")).length, foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : `Every setting shows what the ${w} last confirmed.${fv("in.untried", "") ? ` As far as we know, nobody has tried these changes on this model yet: DPI stages, sleep. A change counts only when the ${w} confirms it.` : ""}`;
     const more = (go, icon, title, sub) => row({ icon, color: d.tone, title, sub, link: true, go: "sub:" + go });
-    const light = x.logi ? "" : fgrp("Lighting", lightRows(d, c));
+    const light = x.logi || x.office ? "" : fgrp("Lighting", lightRows(d, c));
     const prof = w === "mouse" && x.profiles ? fgrp("Profile", profileRows(d, c), fv("in.oneprofile", "") ? "" : "The button under the mouse changes it too.") : "";
     if (fv("in.profread", "")) return out(`${prof}<div class="group-title">Settings of profile ${val(d, "profile").now}</div><div class="group" aria-busy="true">${[150, 110, 170, 130, 90].map(n => `<div class="row noicon"><span class="row-main">${sk(n, 12, 6)}</span>${sk(70, 12, 6)}</div>`).join("")}${vh("Settings: not read yet")}</div><p class="footnote">Reading…</p>`);
     if (x.logi) {
@@ -353,6 +354,7 @@ const INP = (() => {
       return out(`${fgrp("Profile", profileRows(d, c), "A button of the mouse can change it too.")}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)])}
         ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}${fgrp("Connection", rate)}<p class="footnote">${end}</p>`);
     }
+    if (x.office) return out(OFFICE.page(d, x, { kr, dpiRows: x.dpi && dpiRows(d, c), foot: isOld(d) ? foot : `Every setting shows what the ${w} last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the ${w} confirms it.` }));
     if (w === "mouse") return out(`${prof}${fgrp("DPI", [...dpiRows(d, c), ...stagesRows(d, c)], fv("in.forgets", "") ? "A change of the DPI can be lost when this mouse is switched off." : "")}
       ${fgrp("Buttons", [more("in-map", I.hand, "What each button does", nMap ? `${nMap} changed` : "Nothing is changed here")])}
       ${fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
@@ -381,11 +383,11 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia", "inlogi"].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inkeys60", "invia", "inlogi", ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
-  const register = () => { for (const [id, x] of Object.entries(DEVICES)) D[id] = { id, input: true, dongle: true, link: "live", seen: "now", cls: x.kind, tone: x.tone, name: x.name, brand: "", model: `${KIND[x.kind]} · USB ${x.by}`, parts: x.pct == null ? [] : [{ key: "one", label: "Battery", pct: x.pct }], battLine: x.noBattery, about: {} };
+  const register = () => { for (const [id, x] of Object.entries(DEVICES)) D[id] = { id, input: true, dongle: true, link: "live", seen: "now", cls: x.kind, tone: x.tone, name: x.name, brand: "", model: `${KIND[x.kind]} · ${x.by === "bluetooth" ? "Bluetooth" : `USB ${x.by}`}`, parts: x.pct == null ? [] : [{ key: "one", label: "Battery", pct: x.pct }], battLine: x.noBattery, about: {} };
     Object.assign(ART, ART_IN); };
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
   const M = "inmouse", KB = "inkeys", F6 = "inkeys60", G5 = "inlogi", mp = { sub: "in-map" }, dp = { sub: "in-depth-several" }, rp = { sub: "in-depth" };
@@ -406,6 +408,7 @@ const INP = (() => {
       "in-logi": ["G502 X LIGHTSPEED: changed in its stored profile", sc(G5, { "in.untried": "1" })], "in-logi-blank": ["No profiles of its own: only read", sc(G5, { "in.blank": "1", "in.untried": "1" })],
       "in-logi-off": ["No profiles of its own: the computer decides", sc(G5, { "in.blank": "1", "in.untried": "1", [G5 + ".onboard"]: "off" })], "in-logi-buttons": ["Its buttons", sc(G5, { "in.beside": "1" }, mp)],
       "in-logi-main": ["A main button stays as it is", sc(G5, { "in.key": "left" }, mp)], "in-logi-reset": ["Put every original back, DPI and rate too", sc(G5, { "in.beside": "1" }, { ...mp, dialog: "in-map" })] },
+    ...OFFICE.scenes(sc),
     "Mice and keyboards: keyboard": {
       "in-keyboard": ["By cable, battery not readable", sc(KB)], "in-keyboard-battery": ["By receiver, with a battery", sc("inkeysbatt")], "in-keyboard-wait": ["Profile waiting", sc(KB, { [KB + ".profile"]: "0>1" })], "in-keyboard-failed": ["Light not confirmed", sc(KB, { [KB + ".light.keys"]: "breathing/ff9500/2!wave/ff9500/2" })],
       "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },

@@ -175,6 +175,11 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Debounce
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::WheelAcceleration => false,
     }
 }
@@ -190,6 +195,11 @@ fn name_of(field: InputField) -> Text {
         InputField::Wheel => "wheel mode",
         InputField::WheelAcceleration => "wheel acceleration",
         InputField::SmartReel => "smart reel",
+        InputField::WheelRelease => "speed that frees the wheel",
+        InputField::ScrollReversed => "scroll direction",
+        InputField::ThumbWheelReversed => "direction of the thumb wheel",
+        InputField::PointerSpeed => "pointer speed",
+        InputField::FnKeysFirst => "mode of the F keys",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
         InputField::ArrowSwap => "arrow swap",
@@ -255,6 +265,11 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::Profile(_)
         | InputSetting::Brightness(..) => NOT_NOW,
     };

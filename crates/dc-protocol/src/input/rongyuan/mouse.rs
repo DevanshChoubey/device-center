@@ -186,6 +186,11 @@ fn with_option(now: &Block, setting: &InputSetting) -> Option<Block> {
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::Profile(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::Light(..)
@@ -563,6 +568,11 @@ impl Talk {
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::Profile
             | InputField::ArrowSwap
             | InputField::Light(_)
