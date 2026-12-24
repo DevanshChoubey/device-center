@@ -59,9 +59,11 @@ terminal. Controls for a newly paired device are the ones listed under [Status](
 
 ## Mice and keyboards on USB
 
-device-center reads the battery (nothing else) of the mice and keyboards listed in
-[docs/input-id-audit.md](docs/input-id-audit.md), on their own USB receiver or cable: Razer mice and
-keyboards, and the wireless receivers of MonsGeek, Akko and related keyboards. It is not tested by us on real hardware, and on Windows and macOS by nobody yet. If the system denies access, see
+device-center lists every mouse and keyboard on USB, and for the models in
+[docs/input-id-audit.md](docs/input-id-audit.md) reads the battery and settings (DPI, polling rate, lights, keys), by their
+own receiver or cable: Razer, Logitech, MonsGeek, Akko and related keyboards, VIA and Vial keyboards, and some by SteelSeries
+and Corsair. A setting can be changed only on models where that is known to work. Two were tried by us, on Linux
+([which](docs/devices.md#mice-and-keyboards-on-usb)); on Windows and macOS nobody has tried it yet. If the system denies access, see
 [docs/devices.md](docs/devices.md#when-access-is-denied).
 
 ## When something does not work

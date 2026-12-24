@@ -731,18 +731,22 @@ Liberty 4 and the Life Q30 / Q30, do items
 
 ## Mice and keyboards on USB
 
-Device Center reads the battery of some mice and keyboards that are on USB, by their own wireless receiver or
-by cable. It reads the battery only and changes nothing on the device. What you type or move is never read.
+Device Center lists the mice and keyboards that are on USB, by their own wireless receiver or by cable. Of the models it
+knows it reads the battery and the settings, and it changes a setting when you do. What you type or move is never read.
 
-- **Which ones:** only the USB ids in [input-id-audit.md](input-id-audit.md). Today those are wireless
-  Razer mice and keyboards, by receiver and by cable, and receivers of MonsGeek, Akko and related keyboards. These
-  keyboards have no known way to give their battery by cable. A device that is not listed is not opened.
+- **Which ones:** the models in [input-id-audit.md](input-id-audit.md), which says for each what is read and what can be
+  changed. A setting can be changed only where two independent sources agree on how, one of them a real device, and the
+  device is asked afterwards whether it took it. Every other mouse or keyboard is only listed by its name.
+- MonsGeek, Akko and related keyboards have no known way to give their battery by cable.
 - **Linux, Windows and macOS.** On Windows and macOS **nobody has tried it** with a real device yet, and on macOS most
   of these devices need a [permission](#on-macos) that is off by default.
-- **Not tested by us** on a real device, but for the one below. The audit file says, for each id, whether someone else saw it work.
+- **Not tested by us** on a real device, but for those below. The audit file says, for each id, whether someone else saw it work.
 - This is about USB. A mouse or keyboard paired over Bluetooth is not read this way.
 - Tried by the owner on 2026-12-23 (a test build of 0.1.20, Ubuntu 26.10): the Razer Basilisk V3 Pro by its receiver
-  (1532:00AB) shows its battery level on the Batteries page. By its cable it was not tried. No other model was.
+  (1532:00AB) shows its battery level on the Batteries page. By its cable it was not tried.
+- Tried by the owner on 2026-12-23 (test builds after 0.1.20, Ubuntu 26.10): the settings and lights of the same mouse by its
+  receiver, and the lights of a MonsGeek M1 V5 TMR. No other model was. Choosing a profile, and changing what a key or button does,
+  were not tried yet.
 
 ### When access is denied
 
