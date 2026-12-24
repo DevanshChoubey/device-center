@@ -19,12 +19,13 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::manager::{Control, Shared, or_cancelled};
 use crate::session::SessionCommand;
+use crate::works::Subject;
 use crate::{ApiError, DeviceManager, REPLY_WAIT, Ticket};
 
 pub(crate) mod journal;
 pub(crate) mod personal;
 mod report;
-mod settings;
+pub(crate) mod settings;
 pub mod system;
 mod verdict;
 pub(crate) mod wire;
@@ -61,6 +62,10 @@ pub struct Report {
     pub well: bool,
     /// The whole report, which starts with [`Report::first_line`].
     pub text: String,
+    /// The device, for "Report that it works" ([`crate::works`]); `None` in a check of the computer alone, and
+    /// from an app that is older than this.
+    #[serde(default)]
+    pub subject: Option<Subject>,
 }
 
 /// Whether the device of `snapshot` has a model, and not only a family.
@@ -166,6 +171,11 @@ async fn run(shared: &Arc<Shared>, id: DeviceId) -> Report {
         has_session: kind.session().is_some(),
         connected,
         snapshot,
+        ids: None,
+    });
+    let device = device.map(|d| DeviceFacts {
+        ids: shared.ids_of(id),
+        ..d
     });
     let system = system().await;
     let facts = Facts {

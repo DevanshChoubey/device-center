@@ -1207,6 +1207,18 @@ impl AppCore {
         self.start_check(Target::Device(id));
     }
 
+    /// Opens "Report that it works" for a device: it is written from a check, which runs first.
+    pub(crate) fn open_report(&mut self, id: DeviceId) {
+        self.open_check(id);
+        self.checks.report(true);
+    }
+
+    /// Shows "Report that it works" in the place of the check, or the check again.
+    pub(crate) fn show_report(&mut self, on: bool) {
+        self.checks.report(on);
+        self.scroll_reset = true;
+    }
+
     /// Checks `target`; the page of the check is open.
     pub(crate) fn start_check(&mut self, target: Target) {
         let name = match target {

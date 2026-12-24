@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::{DeviceId, ReadError, Reading, WriteState};
 use dc_protocol::input::guard::Purpose;
-use dc_protocol::input::{Exchange, Plug};
+use dc_protocol::input::{Exchange, Model, Plug};
 
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, Worker};
@@ -17,6 +17,7 @@ use super::{effect_word, field_word, timer_word, wheel_word, zone_word};
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
 use crate::check::{FOOT, Report, System, head};
+use crate::works::{Connection, Group, Subject, model_of_input};
 use crate::{ApiError, WriteOutcome};
 
 /// The last change that was asked of a device.
@@ -138,6 +139,7 @@ fn name(field: InputField) -> String {
 struct Reached {
     /// The model of our table, how it is plugged in, and its USB ids and interface.
     model: String,
+    subject: Subject,
     snapshot: InputSnapshot,
 }
 
@@ -176,6 +178,8 @@ impl Worker {
         let began = Instant::now();
         self.rescan();
         let read = self.read_settings(id);
+        let personal = Personal::new([]);
+        let system = System::read();
         let reached = self.known.iter().find_map(|k| {
             let (_, snapshot) = k.find(id)?;
             let model = k.interface.model;
@@ -184,7 +188,20 @@ impl Worker {
                 Plug::Cable => "by its cable",
                 Plug::Receiver => "by its receiver",
             };
+            let connection = match model.plug {
+                Plug::Cable => Connection::UsbCable,
+                Plug::Receiver => Connection::UsbReceiver,
+            };
+            // Of a receiver many models share only the device knows the model: the maker's name for it, which
+            // nobody can change (`docs/input-id-audit.md`).
+            let subject = Subject::new(
+                model_of_input(snapshot).map(|n| personal.clean(n)),
+                &system,
+                connection,
+                groups(k.interface.ids, model, snapshot),
+            );
             Some(Reached {
+                subject: subject.with_ids(k.interface.ids),
                 model: format!(
                     "{} {}, {plug}, USB {vendor:04x}:{product:04x}, interface {}",
                     model.maker, model.name, model.interface
@@ -196,7 +213,6 @@ impl Worker {
             text: "\nSTEPS\n".to_owned(),
             failed: None,
         };
-        let personal = Personal::new([]);
         if let Some(reached) = &reached {
             steps(&mut page, reached, &read, &personal);
         } else {
@@ -210,7 +226,7 @@ impl Worker {
         let first_line = page.failed.unwrap_or_else(|| {
             "All is well: the device answered and its settings could be read.".to_owned()
         });
-        let mut text = head(&first_line, &System::read());
+        let mut text = head(&first_line, &system);
         let _ = writeln!(text, "The check took {}", seconds(began.elapsed()));
         text.push_str(&page.text);
         text.push_str(FOOT);
@@ -218,8 +234,25 @@ impl Worker {
             first_line,
             well,
             text,
+            subject: reached.map(|r| r.subject),
         }
     }
+}
+
+/// What a person can speak for: what the device offers, and its keys where this app can read them.
+fn groups(ids: (u16, u16), model: &'static Model, snapshot: &InputSnapshot) -> Vec<Group> {
+    let mut out = vec![Group::Connecting];
+    if !snapshot.peripheral.batteries.is_empty() {
+        out.push(Group::Battery);
+    }
+    let offers = snapshot.settings.iter().flat_map(|s| &s.offers);
+    out.extend(offers.map(|o| Group::of_field(o.field)));
+    if dc_protocol::input::keys::read(model, snapshot.slot, ids).is_some() {
+        out.push(Group::Keys);
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 const OPENED: (u8, &str) = (2, "May be opened");

@@ -39,7 +39,19 @@ pub fn seg(
     enabled: bool,
     pal: &Palette,
 ) -> Option<usize> {
-    draw(ui, options, on, enabled, None, pal)
+    draw(ui, options, on, enabled, None, None, pal)
+}
+
+/// As [`seg`], for one of several that offer the same: `of` stands before each option for assistive tools, as
+/// "Works" alone does not say what does.
+pub fn seg_of(
+    ui: &mut Ui,
+    of: &str,
+    options: &[&str],
+    on: Option<usize>,
+    pal: &Palette,
+) -> Option<usize> {
+    draw(ui, options, on, true, None, Some(of), pal)
 }
 
 /// As [`seg`] in the Galaxy form: a control that is not `enabled` dims its segments one by one
@@ -52,7 +64,7 @@ pub fn seg_galaxy(
     galaxy: GalaxySeg,
     pal: &Palette,
 ) -> Option<usize> {
-    draw(ui, options, on, enabled, Some(galaxy), pal)
+    draw(ui, options, on, enabled, Some(galaxy), None, pal)
 }
 
 /// The lines the segments fall on: the index ranges, each as wide as `max` allows. One line when
@@ -156,6 +168,7 @@ fn draw(
     on: Option<usize>,
     enabled: bool,
     galaxy: Option<GalaxySeg>,
+    of: Option<&str>,
     pal: &Palette,
 ) -> Option<usize> {
     // `.seg.g button:disabled` dims the segment, not the pill (:372); the plain control dims
@@ -221,8 +234,9 @@ fn draw(
             super::focus::register(&response, rect.height() / 2.0);
             let selected = on == Some(i);
             let label = options.get(i).copied().unwrap_or_default();
+            let label = of.map_or_else(|| label.to_owned(), |of| format!("{of}: {label}"));
             response.widget_info(|| {
-                WidgetInfo::selected(WidgetType::RadioButton, enabled, selected, label)
+                WidgetInfo::selected(WidgetType::RadioButton, enabled, selected, &label)
             });
             let look = Look {
                 selected,

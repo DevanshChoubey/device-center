@@ -58,6 +58,7 @@ mod render_sennheiser;
 mod render_soundcore;
 mod render_vivo;
 mod render_xiaomi;
+mod report;
 mod select;
 mod shortcut;
 mod soundfix;
@@ -210,11 +211,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if let Command::Soundfix { command } = &cli.command {
         return soundfix::run(command, replayed(cli));
     }
-    // A mouse or keyboard on USB needs no Bluetooth either, and is checked while that is out of order.
-    if let Command::Check { device } = &cli.command
-        && let Some(report) = input::check(cli, device)
-    {
-        return check::print(&report?);
+    if let Some(checked) = check_on_usb(cli) {
+        return checked;
     }
     let app = match App::start(cli, record) {
         Err(Failure {
@@ -234,6 +232,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
         Command::Check { device } => check::check(&app, device),
+        Command::Report(args) => check::run(&app, &args.device)
+            .and_then(|checked| report::print(&checked, args, replayed(cli))),
         Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
@@ -251,6 +251,20 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     };
     app.stop();
     result
+}
+
+/// `dcx check` and `dcx report` of a mouse or keyboard on USB; `None` for any other. It needs no Bluetooth, and is
+/// checked while that is out of order.
+fn check_on_usb(cli: &Cli) -> Option<Result<u8, Failure>> {
+    if let Command::Check { device } = &cli.command {
+        let checked = input::check(cli, device)?;
+        return Some(checked.and_then(|report| check::print(&report)));
+    }
+    let Command::Report(args) = &cli.command else {
+        return None;
+    };
+    let checked = input::check(cli, &args.device)?;
+    Some(checked.and_then(|report| report::print(&report, args, replayed(cli))))
 }
 
 /// Refuses what a person must confirm when there is no terminal to ask on. Before anything starts: no scan, no
@@ -284,6 +298,7 @@ fn has_json(command: &Command) -> bool {
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }
+        | Command::Report(_)
         | Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Shortcut { .. }

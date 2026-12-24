@@ -108,6 +108,7 @@ pub mod update {
     pub use dc_update::*;
 }
 pub mod vivo;
+pub mod works;
 pub mod xiaomi;
 
 use std::time::Duration;

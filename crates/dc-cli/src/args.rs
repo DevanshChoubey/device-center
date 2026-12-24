@@ -1,5 +1,6 @@
 //! Command-line arguments.
 
+use crate::report;
 use std::path::PathBuf;
 
 use crate::args_airpods::AirpodsChange;
@@ -100,6 +101,10 @@ pub(crate) enum Command {
         /// keyboard on USB `dcx input list`.
         device: String,
     },
+    /// Write what works and what does not on your device, as text, and a link that opens a form on GitHub with
+    /// that text in it. Nothing is sent and no browser is opened: open the link, read the form and send it yourself.
+    /// It checks the device first, as `dcx check` does. No names, addresses or serial numbers are in it.
+    Report(report::ReportArgs),
     /// Print a line on every change until Ctrl-C.
     Watch {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
