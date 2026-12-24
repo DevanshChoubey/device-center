@@ -17,6 +17,8 @@ pub(super) enum Mood {
     Asleep,
     /// It takes a change and does not keep it.
     Forgetful,
+    /// It takes a change of the profile, answers this many questions about that, and then falls asleep.
+    AsleepAfter(u8),
 }
 
 pub(super) struct State {
@@ -81,6 +83,11 @@ impl State {
         self.got.push(command);
         let a = frame[8..88].to_vec();
         let mut answer = frame.to_vec();
+        if let Mood::AsleepAfter(left) = self.mood
+            && self.profile != 1
+        {
+            self.mood = left.checked_sub(1).map_or(Mood::Asleep, Mood::AsleepAfter);
+        }
         answer[0] = if self.mood == Mood::Asleep { 4 } else { 2 };
         let mut say = |said: &[u8]| {
             answer[8..88].fill(0);
@@ -256,6 +263,30 @@ fn another_profile_is_chosen_and_its_settings_are_changed() {
         assert_eq!((m.profile, m.writes), (3, 2));
         assert_eq!(m.says[&(0x0294, 3, 0)][..2], [3, 0]);
     });
+}
+
+// Rule A2: the settings of one profile are never shown as those of another, not even as old ones.
+#[test]
+fn without_an_answer_the_settings_of_another_profile_are_not_known() {
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    // It confirms the change, and is gone when its settings are asked for.
+    r.0.with(|m| m.mood = Mood::AsleepAfter(1));
+    let second = InputSetting::Profile(1);
+    assert_eq!(r.set(second.clone()), Ok(WriteOutcome::Confirmed));
+    let confirmed = Some(WriteState::Confirmed(second));
+    assert_eq!(r.value(InputField::Profile), confirmed);
+    let not_shown = |r: &Rig| {
+        let values = r.settings().values;
+        let mut others = values.iter().filter(|(f, _)| **f != InputField::Profile);
+        others.all(|(_, v)| v.value().is_none())
+    };
+    assert!(not_shown(&r), "{:?}", r.settings());
+    // A change that nobody confirmed leaves them as they were.
+    let r = rig();
+    r.1.read_settings(r.2).wait().unwrap();
+    assert_eq!(r.set(InputSetting::Profile(0)), Ok(WriteOutcome::Confirmed));
+    assert!(!not_shown(&r));
 }
 
 #[test]

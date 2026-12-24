@@ -292,8 +292,8 @@ impl InputDevices {
             known: Vec::new(),
             open,
             dialogs,
-            follow: None,
             changes: BTreeMap::new(),
+            follow: None,
         };
         let thread = std::thread::Builder::new()
             .name("input-devices".to_owned())
@@ -460,9 +460,9 @@ struct Worker {
     known: Vec<Known>,
     open: bool,
     dialogs: Dialogs,
-    follow: Option<Follow>,
     /// The last change asked of each device, for [`InputDevices::check`].
     changes: BTreeMap<DeviceId, ChangeNote>,
+    follow: Option<Follow>,
 }
 
 impl Worker {
@@ -515,7 +515,6 @@ impl Worker {
                 return true;
             }
             Order::Follow => self.follow_page(),
-            Order::Check { id, done } => done.complete(Ok(self.check(id))),
             Order::ReadSettings { id, done } => {
                 let read = self.read_settings(id);
                 if read.is_ok() {
@@ -533,6 +532,10 @@ impl Worker {
                 // Before the answer, which may bring the next change at once.
                 self.shared.changing().remove(&id);
                 done.complete(outcome);
+            }
+            Order::Check { id, done } => {
+                let report = self.check(id);
+                done.complete(Ok(report));
             }
             Order::ReadKeys { id, done } => {
                 let read = self.read_keys(id);

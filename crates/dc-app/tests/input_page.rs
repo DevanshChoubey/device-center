@@ -103,6 +103,144 @@ fn the_page_of_a_keyboard_says_what_can_only_be_read() {
     assert!(rig.selected("Profile in use: 1").unwrap());
 }
 
+const BUTTON: &str = "The button under the mouse changes it too.";
+
+#[test]
+fn a_profile_has_the_colour_of_its_light_and_is_chosen_at_once() {
+    let (mut rig, fake) = page(mouse_on(1));
+    let about = "Each profile has its own settings, such as DPI and lights. This page shows the one in \
+                 use.";
+    let names = ["white", "red", "green"].map(String::from);
+    shows("profiles", &rig, &["Profile", "Profile in use", BUTTON]);
+    assert!(painted(&rig).iter().any(|t| t.replace('\n', " ") == about));
+    for (n, colour) in (1..).zip(names) {
+        let name = format!("Profile in use: Profile {n} \u{b7} {colour} light");
+        assert_eq!(rig.selected(&name), Some(n == 1), "{name}");
+    }
+    // It stands first.
+    assert!(
+        rig.rect_of("Profile in use: Profile 1 \u{b7} white light")
+            .top()
+            < rig.rect_of("DPI now, less").top()
+    );
+    rig.click("Profile in use: Profile 2 \u{b7} red light");
+    assert_eq!(fake.sets(), [InputSetting::Profile(1)]);
+    // Nothing moves before the mouse says so.
+    let red = "Profile in use: Profile 2 \u{b7} red light";
+    assert_eq!(rig.selected(red), Some(false));
+    shows(
+        "waits",
+        &rig,
+        &[
+            "Waiting for Razer Basilisk V3 Pro to confirm\u{2026}",
+            "1600",
+        ],
+    );
+    assert!(rig.disabled("Polling rate: 500"));
+    fake.0.lock().unwrap().read_ends = Some(Ok(()));
+    rig.advance_ms(100);
+    // Then everything is read again, and the page is about that profile.
+    let reads = fake.0.lock().unwrap().reads.len();
+    let mut state = fake.0.lock().unwrap();
+    state.set_ends = Some(Ok(WriteOutcome::Confirmed));
+    state.list = vec![mouse_on(2)];
+    drop(state);
+    rig.advance_ms(100);
+    rig.advance_ms(100);
+    assert_eq!(rig.selected(red), Some(true));
+    shows("second", &rig, &["1200", "\u{2713} Stage 2"]);
+    // The service had read everything with it.
+    assert_eq!(fake.0.lock().unwrap().reads.len(), reads);
+    // When that failed, the settings are asked for at once.
+    fake.0.lock().unwrap().set_ends = None;
+    rig.click("Profile in use: Profile 3 \u{b7} green light");
+    let mut state = fake.0.lock().unwrap();
+    state.set_ends = Some(Ok(WriteOutcome::Confirmed));
+    state.list = vec![mouse_on_unread_profile()];
+    drop(state);
+    rig.advance_ms(100);
+    rig.advance_ms(100);
+    assert_eq!(fake.0.lock().unwrap().reads.len(), reads + 1);
+}
+
+#[test]
+fn a_profile_that_was_not_confirmed_says_so() {
+    let (rig, _) = page(failed(mouse_on(1), InputSetting::Profile(1)));
+    shows(
+        "failed",
+        &rig,
+        &["Razer Basilisk V3 Pro did not confirm the change. Still profile 1."],
+    );
+    let first = "Profile in use: Profile 1 \u{b7} white light";
+    assert_eq!(rig.selected(first), Some(true));
+}
+
+// Rule A2: nothing of the profile before stands under the new one.
+#[test]
+fn a_profile_whose_settings_are_not_read_shows_none() {
+    let s = mouse_on_unread_profile();
+    let fake = Fake::with(vec![s.clone()]);
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    let red = "Profile in use: Profile 2 \u{b7} red light";
+    assert_eq!(rig.selected(red), Some(true));
+    let reading = ["Settings of profile 2", "Reading\u{2026}"];
+    shows("reading", &rig, &reading);
+    let groups = ["DPI", "Lighting", "DPI now", "Polling rate", "\u{2013}"];
+    hides("reading", &rig, &groups);
+    let reason = "it said nothing";
+    fake.0.lock().unwrap().read_ends = Some(Err(ApiError::Refused { reason }));
+    rig.advance_ms(100);
+    let why = "Device Center could not read the settings of this mouse.";
+    shows("not read", &rig, &["Profile in use"]);
+    assert!(painted(&rig).iter().any(|t| t.starts_with(why)));
+    hides("not read", &rig, &reading);
+    // It fell asleep: the banner of the page says so, and no control is left.
+    let (rig, _) = page(away(s, InputState::Off));
+    hides("asleep", &rig, &reading);
+    hides("asleep", &rig, &groups);
+    assert!(rig.disabled("Profile in use: Profile 1 \u{b7} white light"));
+}
+
+#[test]
+fn without_a_choice_of_profiles_there_is_the_reason() {
+    let one: (_, &[u16], _) = (
+        "It has only this profile. The maker's app can add more.",
+        &[0],
+        "Profile 1 \u{b7} white light",
+    );
+    let unsaid: (_, &[u16], _) = ("It did not say which profiles it has.", &[], "Profile 1");
+    for (why, known, value) in [one, unsaid] {
+        let (rig, _) = page(mouse_with_one_profile(why, known));
+        shows(why, &rig, &["Profile in use", why, value]);
+        hides(why, &rig, &[BUTTON]);
+    }
+}
+
+#[test]
+fn a_mouse_whose_lights_are_not_known_has_only_the_numbers() {
+    let mut s = mouse_on(2);
+    s.settings.as_mut().unwrap().profile_lights.clear();
+    let (rig, _) = page(s);
+    assert_eq!(rig.selected("Profile in use: Profile 2"), Some(true));
+    shows("numbers", &rig, &[BUTTON]);
+}
+
+#[test]
+fn the_other_profiles_always_have_five_stages() {
+    let (mut rig, fake) = page(mouse_on(2));
+    hides("shut", &rig, &["Add or change\u{2026}"]);
+    rig.click("Change\u{2026}");
+    let all = painted(&rig).join(" ").replace('\n', " ");
+    let says = "Profile 2 always has five: their values can be changed, and none added or removed.";
+    assert!(all.contains(says), "{all}");
+    for name in ["Add a stage", "Remove stage 1", "Remove stage 5"] {
+        assert!(rig.disabled(name), "{name}");
+    }
+    rig.click("Stage 1, more");
+    rig.click("Save");
+    assert_eq!(fake.sets(), [stages(&[850, 1200, 1600, 2400, 3200], 1)]);
+}
+
 // Rule A5: a change that waits or failed keeps the confirmed value, and one change waits at a time.
 // Two older mice take a change of the DPI and do not store it.
 #[test]
@@ -706,7 +844,22 @@ fn every_page_leads_home() {
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     let failing = InputSetting::PollingRate(500);
-    let scenes: [(&str, InputSnapshot, f32); 8] = [
+    let scenes: [(&str, InputSnapshot, f32); 12] = [
+        ("input_profile", mouse_on(2), 1000.0),
+        (
+            "input_profile_wait",
+            pending(mouse_on(1), InputSetting::Profile(1)),
+            780.0,
+        ),
+        ("input_profile_reading", mouse_on_unread_profile(), 780.0),
+        (
+            "input_profile_one",
+            mouse_with_one_profile(
+                "It has only this profile. The maker's app can add more.",
+                &[0],
+            ),
+            780.0,
+        ),
         ("input_mouse", mouse(), 1640.0),
         (
             "input_mouse_wait",
@@ -732,11 +885,11 @@ fn the_pages_match_their_snapshots() {
         for (name, s, height) in &scenes {
             let fake = Fake::with(vec![s.clone()]);
             let reason = "no settings";
-            fake.0.lock().unwrap().read_ends = Some(if *name == "input_other" {
-                Err(ApiError::NotSupported { reason })
-            } else {
-                Ok(())
-            });
+            fake.0.lock().unwrap().read_ends = match *name {
+                "input_other" => Some(Err(ApiError::NotSupported { reason })),
+                "input_profile_reading" => None,
+                _ => Some(Ok(())),
+            };
             let mut rig = page_in(&fake, mode);
             rig.resize(1140.0, *height, 1.0);
             rig.snapshot(&format!("{name}_{theme}"));
@@ -752,6 +905,11 @@ fn the_pages_match_their_snapshots() {
         results.extend(rig.take_snapshot_results());
         rig.resize(760.0, 1900.0, 1.0);
         rig.snapshot(&format!("input_mouse_narrow_{theme}"));
+        results.extend(rig.take_snapshot_results());
+        let mut rig = page_in(&Fake::with(vec![mouse_on(2)]), mode);
+        rig.click("Change\u{2026}");
+        rig.resize(1140.0, 1100.0, 1.0);
+        rig.snapshot(&format!("input_profile_stages_{theme}"));
         results.extend(rig.take_snapshot_results());
         let fake = Fake::with(vec![mouse(), keyboard()]);
         let mut rig = home(&fake, mode);

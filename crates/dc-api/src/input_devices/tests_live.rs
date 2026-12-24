@@ -1,7 +1,7 @@
 //! An open page follows what is changed on the device itself. The mouse is the made-up one of `tests_razer.rs`, whose
 //! buttons are pressed by the test.
 
-use dc_core::{Freshness, Timestamp};
+use dc_core::{Freshness, ReadError, Timestamp};
 
 use super::tests_razer::{Mood, Mouse};
 use super::*;
@@ -134,6 +134,7 @@ fn another_profile_chosen_on_the_mouse_shows_by_itself() {
     let r = rig();
     assert_eq!(r.value(InputField::Dpi), Some(dpi(800)));
     assert_eq!(r.back_does(), Some(KeyAction::Mouse(MouseButton::Back)));
+    let before = r.snapshot();
     r.drawn.lock().unwrap().clear();
     r.mouse.press_profile(2);
     until("the DPI of profile 2", || {
@@ -144,20 +145,20 @@ fn another_profile_chosen_on_the_mouse_shows_by_itself() {
     });
     let second = InputSetting::Profile(1);
     assert_eq!(r.value(InputField::Profile), Some(second));
-    // What was shown first is that nothing is current; never new values beside old ones as current.
-    let drawn = r.drawn.lock().unwrap();
-    let old = |s: &InputSnapshot| {
-        s.settings.as_ref().unwrap().values.values().all(|v| {
-            matches!(
-                v,
-                Reading::Value {
-                    freshness: Freshness::Stale { .. },
-                    ..
-                }
-            )
-        })
-    };
-    assert!(old(&drawn[0]), "{:?}", drawn[0].settings);
+    // What was shown first is the profile alone: the values of the one before are not even shown as old (rule A2).
+    let mut drawn = r.drawn.lock().unwrap();
+    // An answer is given before its frame is drawn, so the last one from before the button can still come first.
+    let late = drawn.iter().take_while(|s| **s == before).count();
+    drawn.drain(..late);
+    let first = &drawn[0].settings.as_ref().unwrap().values;
+    for (field, reading) in first {
+        if *field == InputField::Profile {
+            let used = reading.value().map(|v| v.shown().clone());
+            assert_eq!(used, Some(InputSetting::Profile(1)));
+        } else {
+            assert_eq!(*reading, Reading::Error(ReadError::NotReadYet), "{field:?}");
+        }
+    }
     for s in drawn.iter() {
         if let Reading::Value {
             value,
@@ -194,8 +195,10 @@ fn only_the_dpi_is_read_when_only_the_dpi_changed() {
 #[test]
 fn when_nothing_changes_two_small_questions_are_asked_and_nothing_is_drawn() {
     let r = rig();
-    until("a first look", || {
-        count(&r.mouse.with(|m| m.got.clone()), PROFILE) > 3
+    // Two looks from here on: then the frame of the last answer is drawn too.
+    r.mouse.got();
+    until("two looks", || {
+        count(&r.mouse.with(|m| m.got.clone()), PROFILE) >= 2
     });
     r.mouse.got();
     r.drawn.lock().unwrap().clear();
@@ -259,6 +262,8 @@ fn a_change_goes_before_what_is_only_looked_at() {
 fn a_refused_change_has_everything_read_again() {
     let r = rig();
     r.service.follow(None);
+    // Not before that is done: one more look would find the other profile, and the change would be made there.
+    r.service.listed().wait().unwrap();
     // The wheel was only seen to be kept in profile 1, on the model as it is listed: `dc_protocol::input::razer::has`.
     r.mouse.press_profile(4);
     r.mouse.with(|m| m.says.insert((0x0296, 4, 0), vec![4, 1]));

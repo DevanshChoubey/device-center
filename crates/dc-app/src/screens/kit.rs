@@ -197,6 +197,7 @@ impl Draw<'_> {
                 on: o.on,
                 pending: o.pending,
                 enabled: c.enabled,
+                dot: None,
             })
             .collect();
         // Two choices of a page may have the same options: the name says whose it is.

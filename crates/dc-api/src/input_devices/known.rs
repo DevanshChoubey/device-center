@@ -4,16 +4,18 @@ use std::time::Duration;
 
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Part, PartReading, Percent, ReadError, Reading,
+    Timestamp, WriteState,
 };
 use dc_protocol::input::{self, Family, Found, Plug, Presence};
 use dc_transport::input::HidError;
 
 use super::talk::Heard;
 use super::{
-    InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS, POLL_OFF, RESCAN,
-    SYSTEM_BATTERY,
+    InputSetting, InputSnapshot, InputState, Known, NO_ACCESS, POLL, POLL_NOT_OURS, POLL_OFF,
+    RESCAN, SYSTEM_BATTERY,
 };
 use crate::peripherals::{Charge, Kind, Peripheral, PeripheralBattery, Source, peripheral_id};
+use crate::session::reading::update;
 
 /// The id of what is plugged in, by [`Interface::identity`].
 pub(crate) fn plugged_id(key: &[u8; 32], identity: &[u8]) -> DeviceId {
@@ -336,4 +338,35 @@ impl InputSnapshot {
             self.set_battery(reading);
         }
     }
+}
+
+/// The change to `setting` begins. Without a value the device gave there is nothing to show beside it.
+pub(super) fn request(
+    reading: &mut Reading<WriteState<InputSetting>>,
+    setting: &InputSetting,
+    now: Timestamp,
+) {
+    update(reading, |old| match old {
+        Reading::Value { value, freshness } => Reading::Value {
+            // One change at a time reaches here, so no other one is pending.
+            value: WriteState::Pending {
+                requested: setting.clone(),
+                last_confirmed: value.shown().clone(),
+                since: now,
+            },
+            freshness,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => old,
+    });
+}
+
+/// The change was not sent after all: only what the device said counts.
+pub(super) fn not_requested(reading: &mut Reading<WriteState<InputSetting>>) {
+    update(reading, |old| match old {
+        Reading::Value { value, freshness } => Reading::Value {
+            value: WriteState::Confirmed(value.shown().clone()),
+            freshness,
+        },
+        Reading::Unsupported { .. } | Reading::Error(_) => old,
+    });
 }

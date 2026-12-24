@@ -25,7 +25,7 @@ use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading, WriteState};
 
-use crate::view::input::{Ask, KeyAsks, Shown, put_back};
+use crate::view::input::{Ask, KeyAsks, Shown, profile_is_unread, put_back};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
 const READ_AGAIN: Duration = Duration::from_mins(1);
@@ -582,6 +582,8 @@ impl InputHub {
             .filter_map(|(id, (_, answer))| Some((*id, answer()?)))
             .collect();
         let mut changed = !answered.is_empty();
+        // The devices of which another profile was chosen.
+        let mut chosen = Vec::new();
         for (id, answer) in answered {
             if let Some((change, _)) = self.asked.remove(&id) {
                 // What the keys do now is not known then: they are read again.
@@ -591,6 +593,9 @@ impl InputHub {
                 {
                     open.keys.asked = None;
                 }
+                chosen.extend(
+                    matches!(change, Change::Setting(InputSetting::Profile(_))).then_some(id),
+                );
                 self.ended.insert(id, (change, answer));
             }
         }
@@ -619,6 +624,13 @@ impl InputHub {
                 self.each = each;
                 changed = true;
             }
+        }
+        // The settings of another profile that could not be read with it are asked for at once.
+        if let Some(open) = self.open.as_mut().filter(|o| chosen.contains(&o.id))
+            && let Some(device) = self.list.iter().find(|s| s.peripheral.id == open.id)
+            && profile_is_unread(device)
+        {
+            open.settings.asked = None;
         }
         // How a change ended belongs to the time the device was on.
         let list = &self.list;

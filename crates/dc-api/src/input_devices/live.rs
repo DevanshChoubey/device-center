@@ -244,7 +244,16 @@ impl Desk<'_> {
             if before.profile != Some(profile)
                 && let Some(snapshot) = known.snapshots.get_mut(&slot)
             {
-                snapshot.said_is_old(self.clock.now());
+                let now = self.clock.now();
+                snapshot.said_is_old(now);
+                if before.profile.is_some() {
+                    // What is shown is of the profile before (rule A2).
+                    let used = InputSetting::Profile(profile);
+                    snapshot.profile_is(&used);
+                    if let Some(reading) = snapshot.reading(InputField::Profile) {
+                        observe(reading, used, Freshness::Snapshot { read_at: now });
+                    }
+                }
                 follow.settings |= snapshot.settings.is_some();
                 follow.keys |= snapshot.keys.is_some();
                 known.read.remove(&slot);
