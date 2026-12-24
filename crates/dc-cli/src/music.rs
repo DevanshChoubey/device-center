@@ -100,13 +100,12 @@ fn set(mics: &mut dyn Microphones, on: bool, silent: bool) -> Result<Vec<String>
         }
         Keep::On | Keep::Off | Keep::NoOtherMic => {}
     }
-    let after = mics.set_keep(on).map_err(|error| {
+    let after = mics.set_keep(on).map_err(|_| {
         let still = if before.keep == Keep::On {
             "still kept"
         } else {
             "still not kept"
         };
-        tracing::warn!(%error, "music quality");
         Failure::new(
             NOT_CONFIRMED,
             format!("The sound system did not confirm the change. Music quality is {still}."),
