@@ -724,7 +724,7 @@ pub fn g502_hero() -> InputSnapshot {
     let mut s = g502x();
     s.peripheral = device(10, "Logitech G502 HERO", Kind::Mouse, true).peripheral;
     s.by_cable = true;
-    // It has only a cable (dc_protocol::input::has_battery).
+    // It has only a cable.
     s.peripheral.batteries.clear();
     let all = s.settings.as_mut().unwrap();
     all.not_tried.clear();
