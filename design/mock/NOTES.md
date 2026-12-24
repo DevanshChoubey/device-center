@@ -1477,3 +1477,11 @@ width**, in the same order, and the column grows with the window by itself; ther
 - **Home:** "Needs attention" and the line for a newer version are as wide as two cards.
 
 **Built:** the width in `screens/shell.rs` (`column_width`), Home's in `screens/home.rs`, the hero in `screens/hero.rs`; tests in `tests/wide.rs`, pictures `wide_*`.
+
+## The ring of the selected row (approved 2026-12-24 by the coordinator, under the owner's delegation, at the owner's request)
+
+The owner: "when selected battery the highlight is broken above". The lit top edge (`--glass-hi`) lay on the ring's own top line, and in the light
+theme it is nearly solid white. It is now a line below the ring (`.nav-item.active::before`), as on the sidebar's panel: the ring is the same on all
+four sides, for Home, Batteries and every device, also in the rail.
+
+**Built:** `widgets/nav_item.rs`; the pixels are checked by `tests/highlight.rs`.

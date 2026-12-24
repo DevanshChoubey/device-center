@@ -54,7 +54,7 @@ fn line(ui: &Ui, text: &str, spec: TextSpec, color: Color32, width: f32) -> Arc<
     ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
-/// The row's background: the active row's tone gradient, ring and lit top edge, or the hover
+/// The row's background: the active row's tone gradient, lit top edge and ring, or the hover
 /// fill.
 pub(crate) fn paint_background(
     ui: &Ui,
@@ -73,6 +73,17 @@ pub(crate) fn paint_background(
             to: mix(tone, NAV_ACTIVE_TO_PERCENT, Mix::Transparent),
         }
         .paint(painter, rect, NAV_ITEM_BORDER_RADIUS);
+        // The lit top edge, between the corners and under the ring, as on the sidebar's own panel.
+        // Not on the ring's line: in the light theme it is nearly solid white and wiped the ring's
+        // top out there.
+        let y = rect.top() + NAV_ACTIVE_RING + 0.5;
+        painter.line_segment(
+            [
+                pos2(rect.left() + NAV_ITEM_BORDER_RADIUS, y),
+                pos2(rect.right() - NAV_ITEM_BORDER_RADIUS, y),
+            ],
+            Stroke::new(1.0, pal.glass_hi),
+        );
         painter.add(RectShape::stroke(
             rect,
             corner,
@@ -82,15 +93,6 @@ pub(crate) fn paint_background(
             ),
             StrokeKind::Inside,
         ));
-        // `inset 0 1px 0 --glass-hi`: the lit top edge, inside the corners.
-        let y = rect.top() + 0.5;
-        painter.line_segment(
-            [
-                pos2(rect.left() + NAV_ITEM_BORDER_RADIUS, y),
-                pos2(rect.right() - NAV_ITEM_BORDER_RADIUS, y),
-            ],
-            Stroke::new(1.0, pal.glass_hi),
-        );
     } else if hovered {
         painter.rect_filled(rect, corner, pal.fill);
     }
