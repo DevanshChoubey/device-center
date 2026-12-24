@@ -29,6 +29,28 @@ pub fn start() -> Start {
     start_with(LIMIT, control::claim, || Client::find(Arc::new(|| {})))
 }
 
+/// How long the copy that installed an update may take to end.
+const OLD_COPY: Duration = Duration::from_secs(10);
+
+/// [`start`] after an update: the copy that installed it is closing, so its window is not asked
+/// for until it had time to end.
+#[must_use]
+pub fn start_after_update() -> Start {
+    after_update_with(OLD_COPY, control::claim, start)
+}
+
+fn after_update_with(
+    limit: Duration,
+    claim: impl Fn() -> Claim + Send + 'static,
+    otherwise: impl FnOnce() -> Start,
+) -> Start {
+    // "Nobody answers": it looks again until the lock is free.
+    match start_with(limit, claim, || Ok(None)) {
+        Start::Open(Some(listener)) => Start::Open(Some(listener)),
+        Start::Open(None) | Start::Shown => otherwise(),
+    }
+}
+
 fn start_with(
     limit: Duration,
     claim: impl Fn() -> Claim + Send + 'static,
@@ -311,6 +333,43 @@ mod tests {
                 },
             );
             assert!(matches!(start, Start::Open(Some(_))), "{start:?}");
+        }
+
+        #[test]
+        fn a_start_after_an_update_waits_for_the_old_copy_and_does_not_ask_it() {
+            let dir = tempfile::tempdir().unwrap();
+            let asked = Arc::new(AtomicUsize::new(0));
+            let count = Arc::clone(&asked);
+            let show: Show = Arc::new(move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+            });
+            let old = app(first(dir.path()), show);
+            let ends = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(old);
+            });
+            let base = dir.path().to_path_buf();
+            let start = after_update_with(
+                LONG,
+                move || control::claim_in(&base),
+                || panic!("did not wait"),
+            );
+            ends.join().unwrap();
+            assert!(matches!(start, Start::Open(Some(_))), "{start:?}");
+            assert_eq!(asked.load(Ordering::SeqCst), 0);
+        }
+
+        #[test]
+        fn an_old_copy_that_does_not_end_is_asked_for_its_window() {
+            let dir = tempfile::tempdir().unwrap();
+            let _app = app(first(dir.path()), Arc::new(|shown| shown.send(()).unwrap()));
+            let base = dir.path().to_path_buf();
+            let start = after_update_with(
+                Duration::from_millis(200),
+                move || control::claim_in(&base),
+                || start_in(dir.path(), LONG),
+            );
+            assert!(matches!(start, Start::Shown), "{start:?}");
         }
 
         #[test]

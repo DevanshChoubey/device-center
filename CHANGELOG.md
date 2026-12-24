@@ -3,6 +3,14 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+- On macOS, "Install and restart" now puts the new version in the place of the old one and starts it. If that is not possible, the disk
+  image is opened and you drag the app, as before. Not checked on a real Mac by us.
+  - From 0.1.22 you drag the app one last time.
+  - The `dcx` you copied from a disk image is not updated: copy it again from the new one.
+  - macOS may ask for permissions again after an update, because the app has no Apple Developer ID.
+
 ## 0.1.22
 
 0.1.21 was never published; its changes are here.

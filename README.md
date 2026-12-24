@@ -145,7 +145,7 @@ them in `/usr/share/doc/device-center`, the `.dmg` in its "Licences and source" 
 also carries `device-center-<version>-vendor.tar.gz`, the project source with all crate sources.
 
 The app tells you when there is a newer release, and where it was installed from the `.deb`, the setup `.exe` or the
-`.dmg` it can install it for you once releases are signed with the project's key. See [docs/updates.md](docs/updates.md),
+`.dmg` it can install it for you. See [docs/updates.md](docs/updates.md),
 also for `dcx update check` and for turning the check off.
 
 ## Code signing policy

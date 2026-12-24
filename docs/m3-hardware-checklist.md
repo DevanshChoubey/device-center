@@ -272,6 +272,15 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   to Applications. Copy `dcx`, which sits next to the app in the disk image, to a folder of your
   own (for example `~/bin`). The first launch: Finder › Applications › right-click
   `Device Center` › **Open** › Open. It is ad-hoc signed; Gatekeeper warns once.
+  This is also how an update is installed where "Install and restart" is not possible (M-0b).
+- **M-0b Update** (`pending`, needs a release newer than the installed app, and 0.1.23 or later installed). Settings ›
+  Updates › **Install and restart**.
+  - Expect the app to close and the new version to start by itself, with one window and one tray icon. Record whether
+    macOS showed anything about App Management, a first launch, or Bluetooth, and whether mice and keyboards that
+    needed Input Monitoring still work.
+  - If the disk image opens instead, record that, and what macOS said. The old app must still start.
+  - `ls -a /Applications | grep device-center-update` prints nothing.
+  - `~/bin/dcx --version` is still the old one: that is expected.
 - **M-1 Does `dcx` prompt or die** (do this first). In Terminal, run `~/bin/dcx list`.
   - Expect a Bluetooth permission prompt, for Terminal or for `dcx`. Allow it.
   - If the process instead ends with "Abort trap", or the log mentions a missing usage
