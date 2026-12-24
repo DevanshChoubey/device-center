@@ -559,7 +559,7 @@ Drawn and built together in one pull request; the new rows and copy below were a
 - **Bass level** (Buds 4 and Buds Wireless 3): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
   -5 to +5 under the EQ preset. dc-api refuses a level while dynamic bass is not confirmed on, so the slider is off then, with
   "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other.
-- **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games", Wind noise reduction and Auto answer
+- **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games" (in Sound where it is the only control, since 2026-12-24), Wind noise reduction and Auto answer
   (Controls), each as the Nord Buds 4's switches. **High-res audio read only** on every model, with the guard's reason:
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
   is a switch on the Buds Air 7 and a value on the Buds 4 (G148); "{brand}" is OnePlus or Realme.
@@ -597,9 +597,10 @@ State (`#scene=`): `oppo-unconf` (OPPO Enco Air3).
 What `dc-api` reads or changes and the page did not show. The approved scenes are unchanged; each new scene is the approved
 page with the additions. Which model has what, and what may be changed, is `dc-api`'s.
 
-- **Under the approved groups:** "Hearing" (the hearing profile switch; a value with the reason where no owner line names it),
-  "Custom EQ" (each custom preset with its bands in the earbuds' own steps; read only) and "Connected devices" (the earbuds'
-  dual connection list; read only). Dual connection is a switch since 2026-12-22 (G148).
+- **In "Sound"** (until 2026-12-24 under headings of their own, "Hearing" and "Custom EQ"; see "OPPO-family pages: fewer groups"):
+  the hearing profile switch (a value with the reason where no owner line names it) and the custom presets (each with its bands in the
+  earbuds' own steps; read only). **Under the approved groups:** "Connected devices" (the earbuds' dual connection list; read only).
+  Dual connection is a switch since 2026-12-22 (G148).
 - **Touch Controls**, a row of More and a page: a chip picker per gesture of each earbud, as on the Sony touch page, or
   values only.
 - **Find My Buds…**, above Disconnect, on a model an owner line names: the Galaxy proposal's row, states and copy (G129). The
@@ -616,12 +617,36 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 | Where | Copy |
 | --- | --- |
 | Hearing profile | "Uses the hearing record saved on the earbuds"; "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app." |
-| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
+| Custom presets | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
 | Connected devices | "This computer"; "The earbuds list no device."; "The list comes from the earbuds. Device Center only reads it. Change it in the {brand} app." |
 | Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only shows the gestures of this model. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
 | Find My Buds… | "Device Center cannot tell whether they are in your ears."; "{name} accepted the sound at 14:32. Press Stop when you have found them."; "No sound was played: {reason}." |
 
-**Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
+**Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{touch, find}` and `finds`.
+
+## OPPO-family pages: fewer groups (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+The owner, on the page of a OnePlus Nord Buds 4, asked why everything is separate: "Hearing" and "Custom EQ" were two headings over one row
+each. On every page of the family, under noise control (`opSections` in `index.html`):
+
+- **Sound:** EQ preset, custom presets directly after it, bass level, spatial audio, dynamic bass, high-res audio, vocal enhancement, and
+  the hearing profile at the end. There are no headings "Hearing" and "Custom EQ" any more.
+- **Custom presets:** one row with "None", a dash or a skeleton, as before. When the earbuds keep presets, the row "Custom presets" has the
+  sentence that was the group's footnote ("Device Center only shows custom presets. …") under it, and a row per preset follows, as before.
+- **Controls** and **Connected devices** stay. When game mode is the only control ("Less audio delay, for games"), it joins Sound, before
+  the hearing profile (`oppo-w3`, `oppo-unconf`, `oppo-t01`). With no Sound group it stays under Controls (`oppo-t110`). In-ear detection
+  or dual connection alone stays under Controls: neither is about sound, and dual connection would lose the footnote that says why it is
+  read only.
+- **A page without values** keeps its one "Settings" group; custom presets and the hearing profile are in it, in the same order
+  (`oppo-byname-none`, `oppo-extra-noanswer` when nothing else answers either).
+- **Footnotes:** the page's footnote is under the last of these groups. While only the hearing profile or the custom presets are from an
+  earlier link, "Changes are off until the earbuds send current values." is at that row, not under all of Sound. An empty list of devices
+  has no footnote, as in the app.
+
+No new words; controls, states and names for screen readers are as before. Noise control, Touch Controls and Find My Buds… did not move.
+Pictures: `review/oppo-extra.*.png`, `review/oppo-byname*.png`.
+
+**Built (2026-12-24).** `view::oppo::sections` places the rows, `screens::oppo` draws them.
 
 ## OnePlus, OPPO and Realme: every other confirmed model (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval)
 

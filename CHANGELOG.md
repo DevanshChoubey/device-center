@@ -7,6 +7,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Changed
 
+- The pages of OnePlus, OPPO, realme and DIZO earbuds have fewer groups. Custom presets (directly after the EQ preset) and the hearing
+  profile (at the end) are now in "Sound", without headings of their own. Game mode is there too when it is the only control.
+  Not checked on real earbuds by us.
 - On macOS, "Install and restart" now puts the new version in the place of the old one and starts it. If that is not possible, the disk
   image is opened and you drag the app, as before. Not checked on a real Mac by us.
   - From 0.1.22 you drag the app one last time.

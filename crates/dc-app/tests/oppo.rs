@@ -340,13 +340,16 @@ fn unconfirmed(fixture: &str) -> Rig {
 // with no control, its equalizer (presets not ported yet) is no row, and the footnote says why.
 #[test]
 fn an_unconfirmed_oppo_model_shows_its_values_only() {
-    let rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
+    let mut rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
     assert!(rig.has("Studio Cans"));
     assert!(rig.has("OPPO Enco Free4"), "the model, with its brand");
     assert!(!rig.has(NOTICE), "the values in place of the notice");
     assert!(rig.has(&unconfirmed_note("Enco Free4", "OPPO")));
     assert!(!rig.has(W3_WORDS));
-    let shown = painted(&rig);
+    let mut shown = painted(&rig);
+    // Controls is under the first window height
+    to_the_end(&mut rig);
+    shown.extend(painted(&rig));
     for text in ["Noise control", "Adaptive", "Game mode", "On", "Off"] {
         assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
     }
@@ -396,8 +399,12 @@ fn an_unconfirmed_model_with_no_data_shows_its_battery_and_the_footnote() {
 #[test]
 fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
     let mut rig = nord("oppo_nord4_init_derived.txt");
-    for title in ["Hearing", "Custom EQ", "Connected devices"] {
+    for title in ["Hearing profile", "Custom presets", "Connected devices"] {
         assert!(rig.has(title), "{title}");
+    }
+    // they are rows of Sound (design/mock/index.html `opSections`)
+    for heading in ["Hearing", "Custom EQ"] {
+        assert!(!painted(&rig).iter().any(|t| t == heading), "{heading}");
     }
     assert!(!rig.switch_on("Hearing profile"));
     let shown = painted(&rig);
@@ -431,6 +438,9 @@ fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
 fn to_the_end(rig: &mut Rig) {
     rig.scroll(3_000.0);
 }
+
+/// Scrolls the Nord Buds 3 Pro's page to "Controls", which is under all of "Sound".
+const TO_CONTROLS: f32 = 560.0;
 
 const FIND: &str = "Find My Buds\u{2026}";
 const FIND_TITLE: &str = "Play a sound on Trail Buds?";
@@ -598,7 +608,7 @@ fn game_mode_is_changed_where_the_link_lists_it() {
     rig.at("14:28:01");
     rig.show(Screen::Device);
     // Controls is under the first window height and above the end
-    rig.scroll(400.0);
+    rig.scroll(TO_CONTROLS);
     let before = rig.written_chunks().len();
     assert!(!rig.switch_on("Game mode"));
     #[cfg(feature = "snapshots")]
@@ -631,7 +641,7 @@ fn dual_connection_that_ends_the_link_is_not_shown_as_done() {
     );
     rig.at("14:28:01");
     rig.show(Screen::Device);
-    rig.scroll(400.0);
+    rig.scroll(TO_CONTROLS);
     let id = rig.device().id;
     assert!(rig.switch_on("Dual connection"));
     assert_eq!(
