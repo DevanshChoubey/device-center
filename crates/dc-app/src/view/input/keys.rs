@@ -14,7 +14,7 @@ use dc_core::{DeviceId, Freshness, Reading};
 use super::names::{
     self, Board, Kind, OF_A_BUTTON, OF_A_KEY, action_name, action_of, full_name, in_a_sentence,
 };
-use super::page::{off_note, refusal};
+use super::page::{off_note, refusal, with};
 use super::{Ask, ReadEnd, name, time_of, word};
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
@@ -566,10 +566,11 @@ impl<'a> Told<'a> {
             format!("Each {part} shows what the {it} last said.")
         } else {
             let does = if part == "button" { "click" } else { "type" };
-            format!(
+            let kept = format!(
                 "The {it} keeps this itself, in the profile in use, also on another computer. Device Center \
                  never reads what you {does}: you choose from the list. Letters are those of a US keyboard."
-            )
+            );
+            with(kept, self.s.keys_not_tried())
         };
         KeysView {
             title,
@@ -1005,8 +1006,11 @@ impl Told<'_> {
             footnote: match (self.old, can) {
                 (true, true) => format!("{from}{}", off_note(self.s)),
                 (true, false) => from.trim_end().to_owned(),
-                (false, true) => "The keyboard keeps this itself, in the profile in use, also on another computer."
-                    .to_owned(),
+                (false, true) => with(
+                    "The keyboard keeps this itself, in the profile in use, also on another computer."
+                        .to_owned(),
+                    self.s.depths_not_tried(),
+                ),
                 (false, false) => {
                     "Each key shows what the keyboard last said, for the profile in use.".to_owned()
                 }

@@ -73,6 +73,11 @@ pub struct InputKeys {
     pub depths: Vec<KeyDepth>,
     /// The depths it takes; `None` when they are only read.
     pub limits: Option<DepthLimits>,
+    /// Nobody was seen to change a key of this model: two separate sources say how
+    /// ([`InputSnapshot::keys_not_tried`]).
+    pub not_tried: bool,
+    /// The same for how far a key is pressed ([`InputSnapshot::depths_not_tried`]).
+    pub depths_not_tried: bool,
     /// Copies that may be of this device. Not empty: nothing can be changed or put back before
     /// [`InputDevices::choose_key_copy`].
     pub older: Vec<OlderCopy>,
@@ -299,6 +304,8 @@ impl InputSnapshot {
             },
             depths,
             limits: reading.limits,
+            not_tried: reading.not_tried,
+            depths_not_tried: reading.depths_not_tried,
             older,
             has_backup: backup.is_some(),
             changed: changed.unwrap_or_default(),

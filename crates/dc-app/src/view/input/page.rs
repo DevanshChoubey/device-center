@@ -133,8 +133,19 @@ pub fn page(
         footnote: match settings_read(s) {
             Some(at) if old => format!("Values from {}. {note}", day_time(at, now)),
             Some(_) | None if old => note,
-            Some(_) | None => format!("Every setting shows what the {it} last confirmed."),
+            Some(_) | None => {
+                let all = format!("Every setting shows what the {it} last confirmed.");
+                with(all, s.settings_not_tried())
+            }
         },
+    }
+}
+
+/// A footnote, and after it that nobody has tried something.
+pub(super) fn with(footnote: String, not_tried: Option<String>) -> String {
+    match not_tried {
+        Some(more) => format!("{footnote} {more}"),
+        None => footnote,
     }
 }
 

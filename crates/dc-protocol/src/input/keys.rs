@@ -128,6 +128,11 @@ pub struct KeyReading {
     pub depths: Vec<KeyDepth>,
     /// The depths it takes; `None` when depths are only read.
     pub limits: Option<DepthLimits>,
+    /// Whether keys can be changed because two separate sources say how, and nobody was seen to change one on this
+    /// model.
+    pub not_tried: bool,
+    /// The same for how far a key is pressed.
+    pub depths_not_tried: bool,
     /// The whole map in bytes; empty when it cannot be written back.
     pub(super) raw: Vec<RawKey>,
     /// Every depth in the unit of the keyboard; empty when none was read.

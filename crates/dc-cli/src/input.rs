@@ -207,6 +207,9 @@ fn status(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure
             say(&setting_line(&device, offer))?;
             say(&crate::render::value_line("", &allowed(offer)))?;
         }
+        if let Some(text) = device.settings_not_tried() {
+            say(&text)?;
+        }
     }
     read.map_err(|e| failed(&e))?;
     Ok(0)

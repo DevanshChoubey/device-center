@@ -305,6 +305,7 @@ impl InputSettings {
             offers: said.offers.clone(),
             values,
             profile_lights: profile_lights(&said.offers, model),
+            not_tried: said.not_tried.clone(),
         }
     }
 }

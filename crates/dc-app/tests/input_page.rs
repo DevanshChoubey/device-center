@@ -76,6 +76,23 @@ fn the_page_of_a_mouse_has_a_control_for_each_offer() {
 }
 
 #[test]
+fn a_change_nobody_has_tried_on_this_model_says_so() {
+    let mut s = mouse();
+    let (rig, _) = page(s.clone());
+    assert!(!painted(&rig).iter().any(|t| t.contains("nobody has tried")));
+    s.settings.as_mut().unwrap().not_tried = vec![InputField::DpiStages, InputField::SleepAfter];
+    let (rig, _) = page(s);
+    shows(
+        "not tried",
+        &rig,
+        &[
+            "Every setting shows what the mouse last confirmed. As far as we know, nobody has tried these changes on \
+             this model yet: DPI stages, sleep. A change counts only when the mouse confirms it.",
+        ],
+    );
+}
+
+#[test]
 fn the_page_of_a_keyboard_says_what_can_only_be_read() {
     let (rig, _) = page(keyboard());
     shows(

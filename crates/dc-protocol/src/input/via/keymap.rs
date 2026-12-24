@@ -726,6 +726,8 @@ impl Keys {
                     })
                     .collect(),
             },
+            not_tried: false,
+            depths_not_tried: false,
             offers: keys().map(offer).collect(),
             depths: Vec::new(),
             limits: None,

@@ -63,6 +63,7 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         values: values.collect(),
         offers: all.iter().map(|(offer, _)| offer.clone()).collect(),
         profile_lights: std::collections::BTreeMap::new(),
+        not_tried: Vec::new(),
     }
 }
 
@@ -539,6 +540,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         map: read(map),
         depths: Vec::new(),
         limits: None,
+        not_tried: false,
+        depths_not_tried: false,
         older: Vec::new(),
         changed_depths: Vec::new(),
         has_backup: !changed.is_empty(),

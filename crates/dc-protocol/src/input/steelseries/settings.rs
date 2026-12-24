@@ -587,6 +587,7 @@ impl Dialog for Talk {
         Settings {
             offers: self.all.iter().map(|h| h.offer()).collect(),
             values: self.values.clone(),
+            not_tried: Vec::new(),
         }
     }
 }

@@ -69,6 +69,15 @@ fn says(values: &[Value]) -> String {
     line + "\n"
 }
 
+/// The same, with the settings nobody has tried to change on this model.
+fn says_untried(values: &[Value], not_tried: &[InputField]) -> String {
+    let mut line = "in".to_owned();
+    for byte in serde_json::to_vec(&(offers(), values, not_tried)).unwrap() {
+        write!(line, " {byte:02x}").unwrap();
+    }
+    line + "\n"
+}
+
 fn all(dots: u16, hertz: u16, profile: u8) -> Vec<Value> {
     vec![
         is(dpi(dots)),
@@ -775,4 +784,40 @@ fn nothing_to_set_is_said_only_of_a_logitech_device_that_is_there() {
         let settings = service.snapshots().remove(0).settings;
         assert_eq!(settings.map(|s| s.offers), nothing.then(Vec::new));
     }
+}
+
+#[test]
+fn a_change_nobody_has_tried_on_this_model_says_so() {
+    let told = |not_tried: &[InputField]| {
+        let r = rig(&(ASK.to_owned() + &says_untried(&all(800, 500, 1), not_tried)));
+        r.read().unwrap();
+        r.mouse()
+    };
+    // A setting that cannot be changed is not one to try.
+    let none = [&[][..], &[InputField::Debounce]].map(told);
+    assert!(none.iter().all(|m| m.settings_not_tried().is_none()));
+    assert!(!json::device(&none[1]).contains("not_tried"));
+
+    let one = told(&[InputField::PollingRate, InputField::Debounce]);
+    assert_eq!(
+        one.settings_not_tried().unwrap(),
+        "As far as we know, nobody has tried these changes on this model yet: polling rate. A change counts only when \
+         the mouse confirms it."
+    );
+    let text: serde_json::Value = serde_json::from_str(&json::device(&one)).unwrap();
+    let settings = &text["device"]["settings"];
+    assert_eq!(settings[0].get("not_tried"), None);
+    assert_eq!(settings[1]["not_tried"], true);
+    assert_eq!(settings[3].get("not_tried"), None);
+
+    let every = told(&[
+        InputField::Dpi,
+        InputField::PollingRate,
+        InputField::Profile,
+    ]);
+    assert_eq!(
+        every.settings_not_tried().unwrap(),
+        "As far as we know, nobody has tried these changes on this model yet. A change counts only when the mouse \
+         confirms it."
+    );
 }

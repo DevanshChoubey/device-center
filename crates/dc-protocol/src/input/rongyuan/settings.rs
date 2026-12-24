@@ -723,6 +723,10 @@ impl Dialog for Talk {
                 read.cloned().unwrap_or((field, Err(ReadError::NoReply)))
             })
             .collect();
-        Settings { offers, values }
+        Settings {
+            offers,
+            values,
+            not_tried: Vec::new(),
+        }
     }
 }
