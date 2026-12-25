@@ -143,6 +143,9 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     if let Some(scenes) = super::scenes::settings_group(ui, svgs, pal) {
         intent = Some(scenes);
     }
+    if let Some(actions) = super::actions::settings_group(ui, svgs, pal) {
+        intent = Some(actions);
+    }
     if let Some(update) = updates(ui, core, svgs, pal) {
         intent = Some(update);
     }

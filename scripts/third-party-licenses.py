@@ -48,6 +48,9 @@ ELECTED = {
     "accesskit", "accesskit_atspi_common", "accesskit_consumer", "accesskit_unix",
     "accesskit_winit", "custom_debug", "ecolor", "eframe", "egui", "egui-wgpu", "egui-winit",
     "egui_extras", "emath", "epaint", "profiling", "spirv",
+    # For typing through a Linux desktop. The packages of kbvm 0.2.0, debug-fn 1.0.0, isnt 0.2.0, linearize 0.1.8 and
+    # secure-execution 0.1.0 say `MIT OR Apache-2.0` in their Cargo.toml and ship no text of their own (read 2026-12-25).
+    "debug-fn", "isnt", "kbvm", "linearize", "secure-execution",
     # Windows and macOS builds only.
     "accesskit_windows", "accesskit_macos", "objc2-app-kit", "objc2-core-foundation",
     "objc2-core-graphics", "objc2-metal", "objc2-quartz-core",

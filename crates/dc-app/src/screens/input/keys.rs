@@ -11,10 +11,11 @@ use egui::{
 };
 
 use super::{Page, notice, plain, skeleton};
+use crate::core::AppCore;
 use crate::paint::svg::{Art, ArtStyle, Icon, Svgs};
-use crate::screens::Intent;
 use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::{note_line, pick_specs, write_line};
+use crate::screens::{Intent, actions};
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::DISABLED_OPACITY;
 use crate::theme::size::{BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, CONTENT_MAX};
@@ -121,6 +122,7 @@ impl Page<'_> {
     pub(super) fn keys(
         &self,
         ui: &mut Ui,
+        core: &AppCore,
         page: &KeysPage<KeysView>,
         svgs: &mut Svgs,
     ) -> Option<Intent> {
@@ -134,11 +136,17 @@ impl Page<'_> {
                 skeleton(ui, title, note, svgs, self.pal);
                 None
             }
-            KeysPage::Shown(view) => self.shown(ui, view, svgs),
+            KeysPage::Shown(view) => self.shown(ui, core, view, svgs),
         }
     }
 
-    fn shown(&self, ui: &mut Ui, view: &KeysView, svgs: &mut Svgs) -> Option<Intent> {
+    fn shown(
+        &self,
+        ui: &mut Ui,
+        core: &AppCore,
+        view: &KeysView,
+        svgs: &mut Svgs,
+    ) -> Option<Intent> {
         let pal = self.pal;
         let chosen = view.chosen.as_ref().map(|c| c.position);
         let mut asked = self.older(ui, view.older.as_ref(), svgs);
@@ -161,14 +169,22 @@ impl Page<'_> {
             self.remember(ui, picked);
             self.legend(ui, view.count.as_ref(), &view.hint);
         });
+        let mut on_actions = false;
         if let Some(chosen) = &view.chosen {
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
-                asked = self.chosen(ui, view, chosen, svgs).or(asked.take());
+                asked = self.chosen(ui, core, view, chosen, svgs).or(asked.take());
             });
+            on_actions =
+                !chosen.kinds.is_empty() && self.opened_kind(ui, chosen) == ActionKind::Actions;
         }
         let asked = self.back_all(ui, view.back_all.as_ref(), svgs).or(asked);
-        footnote_of(ui, &view.footnote, pal);
+        if on_actions {
+            let more = actions::button::foot();
+            footnote_of(ui, &format!("{} {more}", view.footnote), pal);
+        } else {
+            footnote_of(ui, &view.footnote, pal);
+        }
         asked
     }
 
@@ -550,9 +566,19 @@ impl Page<'_> {
 
     // ---- The key that is chosen
 
+    /// The kind that was opened here, or that of what the key does.
+    fn opened_kind(&self, ui: &Ui, chosen: &ChosenKey) -> ActionKind {
+        let key = self.id.with(("kind", chosen.position));
+        let opened: Option<ActionKind> = ui.data(|d| d.get_temp(key));
+        opened
+            .filter(|k| chosen.kinds.contains(k))
+            .unwrap_or(chosen.kind)
+    }
+
     fn chosen(
         &self,
         ui: &mut Ui,
+        core: &AppCore,
         view: &KeysView,
         chosen: &ChosenKey,
         svgs: &mut Svgs,
@@ -582,15 +608,15 @@ impl Page<'_> {
         if chosen.kinds.is_empty() {
             return asked;
         }
-        // The kind that was opened here, or that of what the key does.
         let key = self.id.with(("kind", chosen.position));
-        let opened: Option<ActionKind> = ui.data(|d| d.get_temp(key));
-        let kind = opened
-            .filter(|k| chosen.kinds.contains(k))
-            .unwrap_or(chosen.kind);
+        let kind = self.opened_kind(ui, chosen);
         if let Some(kind) = self.kinds(ui, chosen.kinds, kind) {
             ui.data_mut(|d| d.insert_temp(key, kind));
             ui.ctx().request_repaint();
+        }
+        if kind == ActionKind::Actions {
+            return actions::button::show(ui, core, self.device, (view, chosen), svgs, pal)
+                .or(asked);
         }
         let chips = view.chips(kind);
         let names: Vec<String> = chips

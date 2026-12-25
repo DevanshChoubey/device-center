@@ -3,6 +3,18 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Actions: a mouse button or a key can open a program, a file or a web address, type a text, press keys with pauses, or put a scene on. Make them
+  under Settings, Actions, and give one to a button on the page of the mouse or keyboard. An action works only while Device Center runs. On Linux
+  your desktop asks you once for the keys, and once before anything is typed; on a Mac, typing needs the Accessibility permission. Not checked on a
+  real device.
+- Actions can be exported and imported in one readable file. It holds your texts, and the programs with what they are started with. Imported actions
+  are shown in full and are off until you turn each one on.
+- `dcx action` lists, shows, runs, exports and imports actions.
+
 ## 0.1.27
 
 ### Fixed

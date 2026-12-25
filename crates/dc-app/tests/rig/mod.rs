@@ -700,6 +700,13 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Clicks the switch of this name: its row has the same.
+    pub fn click_switch(&mut self, name: &str) {
+        let role = egui::accesskit::Role::CheckBox;
+        self.harness.get_by_role_and_label(role, name).click();
+        self.settle();
+    }
+
     /// Clicks the first button with this name: a page can have it twice (a banner's and a row's).
     ///
     /// # Panics
@@ -715,6 +722,29 @@ impl Rig {
             .unwrap_or_else(|| panic!("no button is named {name:?}"))
             .click();
         self.settle_spinning();
+    }
+
+    /// The whole label of the first button that starts with `name`: a button in a drawing says what it does after its name.
+    ///
+    /// # Panics
+    /// When there is none.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a button that is not there must stop the test"
+    )]
+    pub fn button_starting(&self, name: &str) -> String {
+        self.harness
+            .query_all_by_role(egui::accesskit::Role::Button)
+            .filter_map(|n| n.accesskit_node().label())
+            .find(|label| label.starts_with(name))
+            .unwrap_or_else(|| panic!("no button starts with {name:?}"))
+    }
+
+    /// The line under the first row with this title, whatever kind of row it is.
+    pub fn sub_of_row(&self, title: &str) -> Option<String> {
+        self.harness
+            .query_all_by_label(title)
+            .find_map(|n| n.accesskit_node().description())
     }
 
     /// The top edge of the widget with this label.
