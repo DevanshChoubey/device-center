@@ -1,0 +1,86 @@
+/* One colour on all devices: a page reached from Home that sends one colour, or Off, to every connected mouse and keyboard whose lights can
+   be set already. Loaded before the main script of index.html, which calls it only while a state of this file is open, so every approved
+   state is as before. Proposed 2026-12-25, waits for approval. Notes: NOTES.md, "One colour on all devices". Values are made up. */
+const ONE = (() => {
+  const at = () => FX() && S.f && S.f.one;
+  const COLOURS = [["ff3b30", "Red"], ["ff9500", "Orange"], ["ffd60a", "Yellow"], ["34d058", "Green"], ["32d5e6", "Cyan"], ["2f6bff", "Blue"], ["a855f7", "Purple"], ["ff4fa3", "Pink"], ["ffffff", "White"]];
+  const go = (k, label, cls = "small", off) => `<button class="btn ${cls}" ${off ? "disabled" : ""} data-fx="one::${k}:">${label}</button>`;
+  const dot = c => c === "off" ? `<i class="one-dot none" role="img" aria-label="Off"></i>` : c ? `<i class="one-dot" style="--sw:#${c}" role="img" aria-label="Colour"></i>` : "";
+  const tick = (on, name, off) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${name}" ${off ? "disabled" : ""} data-toggle="one"></button>`;
+  const mark = { ok: `<span class="one-mark ok">Confirmed</span>`, same: `<span class="one-mark">Nothing to do</span>`, wait: `<span class="one-mark">Waiting</span>`, sent: `<span class="spin-s"></span>`, bad: `<span class="one-mark bad">Unplugged</span>`, ref: `<span class="one-mark bad">Refused</span>`, mute: `<span class="one-mark bad">No answer</span>`, away: `<span class="one-mark bad">Not connected</span>`, none: `<span class="one-mark bad">Not confirmed</span>` };
+  const row = (title, sub, right, bad) => `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub ${bad ? "scn-err" : ""}">${sub}</span></span><span class="row-actions">${right || ""}</span></div>`;
+  const grp = (title, rows, note) => rows.length ? `<div class="group-title">${title}</div><div class="group">${rows.join("")}</div>${note ? `<p class="footnote">${note}</p>` : ""}` : "";
+  const banner = (cls, bold, rest) => `<div class="banner ${cls}" role="status">${cls === "info" ? I.info : I.warn}<span class="grow"><b>${bold}</b> ${rest}</span></div>`;
+
+  /* What each device will do. "c": blue is chosen, "o": Off is chosen. */
+  const DEV = [
+    { n: "Basilisk V3 Pro", c: ["Gets this colour: wheel, logo and strip", "2f6bff"], o: ["Goes off: wheel, logo and strip", "off"] },
+    { n: "G502 HERO", c: ["Gets this colour: logo and DPI lights. Stored in the mouse: 2 of its 100 changes a day", "2f6bff"], o: ["Goes off: logo and DPI lights. Stored in the mouse: 2 of its 100 changes a day", "off"] },
+    { n: "Keychron Q1 HE", c: ["Gets the nearest colour it can show. It keeps its brightness, 80%", "2e6aff"], o: ["Goes off: keys", "off"] },
+    { n: "Attack Shark X85 PRO", c: ["Gets this colour: keys. Its brightness goes from 0% to 100%, or it would stay dark", "2f6bff"], o: ["Is dark already. Nothing is sent", "off"] },
+    { n: "Apex 3 TKL", c: ["Has only brightness, no colour from here. Stays lit as it is", ""], o: ["Goes dark: brightness 0%", "off"] }
+  ];
+  const WAVE = { n: "Naga V2 Pro", t: "Shows a wave now, which Device Center can read and not set. It could not be put back, so it is left out unless you turn it on" };
+  const M1 = k => k === "off" ? ["Goes dark: brightness 0%", "off"] : null;
+  const OUT = [["MonsGeek M1 V5 TMR", "Which value means one colour is not certain on this model. Off works"], ["Akko 5075B Plus", "Its lights can only be changed by its cable, and it is on its receiver"], ["Basilisk V3", "Uses its stored profile 3. Its lights can only be changed in profile 1"], ["DeathAdder V2 Pro", "Asleep, off or out of reach. Move it, then look again"], ["Viper V3 Pro", "Has no light that Device Center knows"]];
+
+  const picker = (sel, own, lock) => `<div class="group-title">Colour</div><div class="group"><div class="row noicon side"><span class="row-main"><span class="row-title">${sel === "off" ? "Off" : sel ? (COLOURS.find(c => c[0] === sel) || [0, "#" + sel])[1] : "Choose a colour, or Off"}</span></span></div>
+    <div class="in-colours" role="group" aria-label="Colour">${COLOURS.map(([h, n]) => `<button class="in-sw" style="--sw:#${h}" aria-label="${n}" title="${n}" aria-pressed="${h === sel}" ${lock ? "disabled" : ""} data-fx="one::ready:"></button>`).join("")}
+      <button class="chip" aria-pressed="${sel === "off"}" ${lock ? "disabled" : ""} data-fx="one::off:">Off</button><button class="btn small" aria-expanded="${!!own}" ${lock ? "disabled" : ""} data-fx="one::${own ? "ready" : "own"}:">Other colour…</button></div>
+    ${own ? `<div class="in-own"><span class="in-own-sw" style="background:#1fb6a8" role="img" aria-label="The colour you are choosing"></span><div>${[["Red", 31], ["Green", 182], ["Blue", 168]].map(([n, v]) => `<label class="in-rgb"><span>${n}</span><input type="range" min="0" max="255" value="${v}" aria-label="${n}"><b>${v}</b></label>`).join("")}</div><div class="in-own-end"><span class="in-num" role="textbox" tabindex="0" aria-label="Colour as a code">#1fb6a8</span>${go("ready", "Use it", "small primary")}</div></div>` : ""}</div>`;
+  const HEAD = `<div class="home-head chk-head"><h1>One colour on all devices</h1></div>`;
+  const LEAD = `<p class="chk-lead">Sends one colour, or Off, to every connected mouse and keyboard whose lights Device Center can set. Nothing is sent until you press the button, and nothing by itself when a device connects.</p>`;
+  const NOTE = "A device counts only when it says that it has the colour. Colours look different from device to device.";
+
+  const plan = (k, sel, o = {}) => {
+    const will = DEV.map(d => { const [t, c] = d[k]; return row(d.n, t, d.n === "Apex 3 TKL" && k === "c" || d.n === "Attack Shark X85 PRO" && k === "o" ? dot(c) : dot(c) + tick(true, d.n)); });
+    if (k === "o") will.push(row("MonsGeek M1 V5 TMR", M1("off")[0], dot("off") + tick(true, "MonsGeek M1 V5 TMR")));
+    will.push(row(WAVE.n, WAVE.t, tick(!!o.wave, WAVE.n)));
+    const n = 4 + (k === "o" ? 1 : 0) + (o.wave ? 1 : 0);
+    return `${HEAD}${LEAD}${picker(sel, o.own)}${grp("What will happen", will, NOTE)}
+      <div class="chk-actions">${go("run", k === "o" ? `Turn off ${n} devices` : `Set on ${n} devices`, "primary")}${go("reading", "Look again", "")}</div>
+      ${grp("Left out", OUT.filter(x => k === "c" || !x[0].startsWith("MonsGeek")).map(([n, t]) => row(n, t)))}`;
+  };
+  /* While it goes and after it: the same rows, each with how it stands. */
+  const states = {
+    run: [["Basilisk V3 Pro", "Confirmed: wheel, logo and strip", "ok"], ["G502 HERO", "Waiting for it to confirm: logo", "sent"], ["Keychron Q1 HE", "Its turn comes next", "wait"], ["Attack Shark X85 PRO", "Its turn comes later", "wait"]],
+    done: [["Basilisk V3 Pro", "Wheel, logo and strip", "ok"], ["G502 HERO", "Logo and DPI lights", "ok"], ["Keychron Q1 HE", "The nearest colour it can show", "ok"], ["Attack Shark X85 PRO", "Keys, and brightness 100%", "ok"]],
+    same: [["Basilisk V3 Pro", "Had this colour already. Nothing was sent", "same"], ["G502 HERO", "Had this colour already. Nothing was sent", "same"], ["Keychron Q1 HE", "Had this colour already. Nothing was sent", "same"]],
+    part: [["Basilisk V3 Pro", "Wheel, logo and strip", "ok"], ["G502 HERO", "Unplugged before the DPI lights were set. The logo confirmed", "bad"], ["Keychron Q1 HE", "Sent, not confirmed: it did not say which colour it has now", "none"], ["Attack Shark X85 PRO", "Nothing was sent: it gave no answer and may be asleep or out of reach", "mute"], ["Cobra Pro", "The device refused this change", "ref"]],
+    backrun: [["Basilisk V3 Pro", "Confirmed: all colours, as before", "ok"], ["G502 HERO", "Waiting for it to confirm: logo", "sent"], ["Keychron Q1 HE", "Its turn comes next", "wait"]],
+    back: [["Basilisk V3 Pro", "All colours, as before", "ok"], ["G502 HERO", "Breathing, red, as before", "ok"], ["Keychron Q1 HE", "One colour, white, as before", "ok"], ["Attack Shark X85 PRO", "Dark, as before", "ok"]],
+    backpart: [["Basilisk V3 Pro", "All colours, as before", "ok"], ["G502 HERO", "Not connected. What it had is kept, so you can put it back later", "away"], ["Keychron Q1 HE", "One colour, white, as before", "ok"], ["Attack Shark X85 PRO", "Dark, as before", "ok"]]
+  };
+  const list = k => grp(k.startsWith("back") ? "Put back" : "Devices", states[k].map(([n, t, m]) => row(n, t, mark[m], ["bad", "ref", "mute", "away", "none"].includes(m))), k.startsWith("back") ? "" : NOTE);
+  const BACK = "Puts back what each device had before, read at 14:31.";
+  const after = (k, said, acts, note) => `${HEAD}${said}${picker(k.startsWith("back") ? "" : "2f6bff", false, k === "run" || k === "backrun")}${list(k)}<div class="chk-actions">${acts}</div>${note ? `<div class="chk-note">${note}</div>` : ""}`;
+  const page = () => {
+    const k = at();
+    switch (k) {
+      case "reading": return `${HEAD}${LEAD}${picker("")}<div class="group-title">Devices</div><div class="group"><div class="status-line" role="status"><span class="spin-s"></span><span>Reading the lights of 11 devices: 3 read…</span></div></div>`;
+      case "choose": return `${HEAD}${LEAD}${picker("")}${grp("Can be set", [...DEV.map(d => row(d.n, d.n === "Apex 3 TKL" ? "Only brightness" : "Colour and Off")), row("MonsGeek M1 V5 TMR", "Only Off"), row(WAVE.n, "Colour and Off")])}${grp("Left out", OUT.slice(1).map(([n, t]) => row(n, t)))}`;
+      case "off": return plan("o", "off"); case "own": return plan("c", "2f6bff", { own: true }); case "wave": return plan("c", "2f6bff", { wave: true });
+      case "none": return `${HEAD}${LEAD}${grp("Left out", OUT.slice(3).map(([n, t]) => row(n, t)))}<p class="chk-lead" style="margin-top:14px">No connected mouse or keyboard has lights that can be set here now.</p><div class="chk-actions">${go("reading", "Look again", "")}</div>`;
+      case "run": return after(k, "", go("done", "Stop after this one", ""), "A device that was sent its colour already keeps it. You can put it back.");
+      case "done": return after(k, banner("info", "Blue: 4 of 4 devices confirmed it.", "Apex 3 TKL stayed as it was."), go("backrun", "Put back", "primary") + go("saved", "Keep as a scene…", ""), BACK);
+      case "same": return after(k, banner("info", "Nothing to do.", "Every device had this colour already."), go("choose", "Choose another colour", ""));
+      case "part": return after(k, banner("warn", "Blue: 1 of 5 devices confirmed it.", "Nothing is tried again by itself."), go("run", "Try again on 4 devices", "primary") + go("backrun", "Put back", ""), BACK);
+      case "backrun": return after(k, "", "");
+      case "back": return after(k, banner("info", "Put back: 4 of 4 devices confirmed it.", "They have what they had at 14:31."), "");
+      case "backpart": return after(k, banner("warn", "Put back: 3 of 4 devices confirmed it.", "G502 HERO is not connected."), go("backrun", "Try again on 1 device", "primary"));
+      default: return plan("c", "2f6bff");
+    }
+  };
+  const V = f => ({ view: "onecolour", f: { one: f } });
+  const all = {
+    "one-home": ["Home: the row", { view: "home", f: { one: "home" } }],
+    "one-reading": ["Reading what the devices have", V("reading")], "one-choose": ["No colour chosen yet", V("choose")], "one-ready": ["Blue: what will happen", V("ready")], "one-own": ["Another colour", V("own")], "one-off": ["Off: what will happen", V("off")],
+    "one-wave": ["One that cannot be put back, turned on", V("wave")], "one-none": ["Nothing can be set", V("none")], "one-run": ["Sending", V("run")], "one-done": ["All confirmed", V("done")], "one-same": ["All had it already", V("same")],
+    "one-part": ["Unplugged, not confirmed, refused", V("part")], "one-back-run": ["Putting back", V("backrun")], "one-back": ["All put back", V("back")], "one-back-part": ["Not all put back", V("backpart")]
+  };
+  return {
+    open: () => S.view === "onecolour", page,
+    home: () => at() === "home" ? `<div class="group" style="margin-top:14px"><div class="row noicon link" role="button" tabindex="0" data-fx="one::reading:" data-one="1"><span class="row-main"><span class="row-title">One colour on all devices</span><span class="row-sub">Sets the lights of your mice and keyboards together, or turns them off</span></span>${I.chev}</div></div>` : "",
+    scenes: { "One colour on all devices": all }
+  };
+})();

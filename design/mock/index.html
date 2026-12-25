@@ -458,6 +458,8 @@ input[type=range]:disabled { opacity: .4; }
 .chk-note { margin: 10px 6px 0; font-size: 12.5px; color: var(--text-2a); }
 .chk-note.err { color: var(--red-text); }
 .scn-dim { color: var(--text-2a); } .scn-err { color: var(--red-text) !important; }
+.one-dot { width: 20px; height: 20px; border-radius: 50%; background: var(--sw); border: 1px solid var(--text-3); flex-shrink: 0; } .one-dot.none { background: linear-gradient(135deg, transparent 46%, var(--text-3a) 46% 54%, transparent 54%); }
+.one-mark { font-size: 12px; font-weight: 600; color: var(--text-2a); white-space: nowrap; } .one-mark.ok { color: var(--green-text, var(--text)); } .one-mark.bad { color: var(--red-text); }
 .scn-name { font: inherit; width: 260px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--sep); background: var(--fill); color: var(--text); }
 .chk-text { padding: 14px 16px; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .empty { text-align: center; padding: 54px 28px 50px; }
@@ -804,6 +806,8 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="check.js"></script>
 <!-- Scenes: our own named sets of settings (SCN below). -->
 <script src="profiles.js"></script>
+<!-- One colour on all devices: the row on Home and its page (ONE below). -->
+<script src="one-colour.js"></script>
 <!-- Report that it works: wraps the hooks of check.js. -->
 <script src="report.js"></script>
 <!-- Sound presets in the headphones: the row and its page (SPR below). -->
@@ -1060,7 +1064,7 @@ function pageHome() {
       <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
   return `
     <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
-    ${updHome()}${SCN.home()}
+    ${updHome()}${SCN.home()}${ONE.home()}
     ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
     ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
 }
@@ -1415,6 +1419,7 @@ function renderInner() {
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
   else if (S.view === "batteries") { bar.innerHTML = homeBar(); page.innerHTML = BATT.page(); }
   else if (S.view === "add") { bar.innerHTML = homeBar(); page.innerHTML = pageAdd(); }
+  else if (ONE.open()) { bar.innerHTML = homeBar(); page.innerHTML = ONE.page(); }
   else if (SCN.open()) { bar.innerHTML = SCN.bar(); page.innerHTML = SCN.page(); }
   else if (CHK.open()) { const d = S.view === "device" ? view(S.dev) : null; bar.innerHTML = CHK.bar(d); page.innerHTML = CHK.page(d ? d.name : "Trail Buds"); }
   else if (S.view === "settings") { bar.innerHTML = homeBar(); page.innerHTML = pageSettings(); }
@@ -2835,7 +2840,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes); Object.assign(TOASTS, SCN.toasts());
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts());
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
@@ -2861,6 +2866,7 @@ document.addEventListener("click", e => {
   if (!t) return;
   if (t.dataset.bell) return bellAct(t);
   S.notices = false;
+  if (t.dataset.one) S.view = "onecolour";
   if (t.dataset.fx) { if (t.dataset.close) S.dialog = null; return fxRun(t.dataset.fx); }
   if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);

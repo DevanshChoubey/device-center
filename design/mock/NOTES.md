@@ -1726,3 +1726,25 @@ Pictures: `review/tray-batteries-*.png`.
 
 **Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
 `desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.
+
+## One colour on all devices (proposed 2026-12-25, waits for approval)
+
+One page that sends one colour, or Off, to every connected mouse and keyboard whose lights can be set already. The states are in `one-colour.js`, group
+"One colour on all devices" (`one-*`). Pictures: `review/one-*.jpg`.
+
+| What | Scenes |
+|---|---|
+| The row on Home, only while a mouse or keyboard is connected | `one-home` |
+| Before: reading, no colour yet, a colour, another colour, Off, nothing to set | `one-reading`, `one-choose`, `one-ready`, `one-own`, `one-off`, `one-none` |
+| One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
+| Sending, and how it ended | `one-run`, `one-done`, `one-same`, `one-part` |
+| Putting back | `one-back-run`, `one-back`, `one-back-part` |
+
+- **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
+  device will report. A device that gets nothing has no switch.
+- **What cannot be put back** (a wave, an effect without a name) starts turned off, with the reason.
+- **Dark ones:** a light at 0% would take the colour and stay dark, so its brightness goes to 100% too, and the row says so.
+- **Off** is the effect Off where the device has it, or else brightness 0%.
+- **After it:** Confirmed, Refused, No answer, Not confirmed or Unplugged for each device. Only "Try again" sends again, and only to those.
+- **Put back** sends what was read before the first colour. What a device had is kept until it confirmed that it has it again.
+- "‹ Home" is at the top left; one column in every width.
