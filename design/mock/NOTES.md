@@ -1753,6 +1753,7 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 - **It works only while the app runs**, and every page about actions says so.
 - **Try it** waits 3 seconds for an action that types, so that the person can click where it should go. While Shift, Ctrl, Alt or Win is held, it waits. One action at a time;
   another press meanwhile does nothing. "Stop" is on the page and in the tray menu.
+- **A text with a new line** says, where it is written, that a terminal runs what stands before it as a command. Without a new line nothing is said.
 - **A text is not shown in the list** and only on a click on its page. The pages say that it is kept as plain text.
 - **Typing is whole or not at all** where the keyboard layout lacks a letter: nothing is typed then.
 - **Recording** hears keys only in this window, while the red dot and "Recording" are shown. It ends with its button or when the window is left.

@@ -24,7 +24,7 @@ use dc_api::desktop::shortcuts::{Bound, ShortcutError, ShortcutEvent, ShortcutRe
 use dc_api::input_devices::{
     InputSnapshot, KeyAction, KeyChange, KeyPosition, KeyRequest, KeyStroke,
 };
-use dc_app::actions::{ActionHub, ActionsPage, Deleting, Draft, Import, Programs, Shown};
+use dc_app::actions::{ActionHub, ActionsPage, Deleting, Draft, Import, Kind, Programs, Shown};
 use dc_app::route::{InputSub, Route};
 use dc_core::{DeviceId, Reading};
 use rig::inputs::{Fake, home, mouse_with_keys};
@@ -470,6 +470,27 @@ fn keys_are_heard_only_while_the_page_says_recording() {
     scene.rig.click("Record");
     scene.rig.go(Route::Home);
     assert_eq!(steps(&scene), None);
+}
+
+#[test]
+fn a_text_with_a_new_line_says_what_that_does_in_a_terminal() {
+    const RUNS: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a command.";
+    let mut scene = Scene::new();
+    scene.rig.go(LIST);
+    scene.rig.click("New action");
+    for (text, said) in [
+        ("ls", false),
+        ("ls\n", true),
+        ("a\r\nb", true),
+        ("a\tb", false),
+    ] {
+        scene.show(|hub| {
+            let draft = hub.draft.as_mut().unwrap();
+            draft.kind = Kind::Text;
+            text.clone_into(&mut draft.text);
+        });
+        assert_eq!(scene.rig.has(RUNS), said, "{text:?}");
+    }
 }
 
 #[test]

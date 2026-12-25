@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use dc_api::actions::{Ended, Now, OpenError, Played, TypeError};
-use dc_app::actions::{Done, GiveStage, Giving, Kept, Kind, Note, Recording, Tried};
+use dc_app::actions::{Done, GiveStage, Giving, Kept, Note, Recording, Tried};
 
 use super::*;
 
