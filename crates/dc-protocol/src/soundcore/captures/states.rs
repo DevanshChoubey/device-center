@@ -228,11 +228,10 @@ fn listed(model: &SoundcoreModel) -> &'static [u16] {
         SoundcoreModelId::Liberty4Pro,
         SoundcoreModelId::LifeQ30,
         SoundcoreModelId::SpaceOnePro,
-        SoundcoreModelId::Space2,
     ]
     .contains(&model.id)
     {
-        // two sources (docs/soundcore-id-audit.md, "Five models without a recording of the vendor's app")
+        // two sources (docs/soundcore-id-audit.md, "Four models without a recording of the vendor's app")
         &[0x0101, 0x0681]
     } else {
         &[0x0101]

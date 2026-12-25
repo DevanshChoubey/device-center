@@ -1237,7 +1237,6 @@ mod recognise_tests {
                 "Life Q30 / Q30",
                 "P30i / R50i NC",
                 "Q20i",
-                "Space 2",
                 "Space A40",
                 "Space One Pro"
             ]

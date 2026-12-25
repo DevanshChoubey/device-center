@@ -200,7 +200,7 @@ fn every_control_is_one_the_session_takes() {
         (LIBERTY_4, true),
         (LIFE_Q30, true),
         (SPACE_ONE_PRO, true),
-        (SPACE_2, true),
+        (SPACE_2, false),
         (LIBERTY_4_PRO, true),
         (P40I, false),
     ] {
@@ -469,7 +469,6 @@ fn a_model_that_takes_the_mode_only_says_so_once() {
         (LIBERTY_4, CONFIRMED_NOTE),
         (LIFE_Q30, CONFIRMED_NOTE_HEADPHONES),
         (SPACE_ONE_PRO, CONFIRMED_NOTE_HEADPHONES),
-        (SPACE_2, CONFIRMED_NOTE_HEADPHONES),
         (LIBERTY_4_PRO, CONFIRMED_NOTE),
     ] {
         let (groups, footnote) = drawn(&device(which));

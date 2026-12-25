@@ -84,14 +84,6 @@ const A3062_WRITE: Source = Source::Command {
     url: "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/.scratch/windows-sound-modes/issues/01-sound-mode-core.md#L32-L66",
     date: "2026-12-25",
 };
-/// The vendor's app 5.0.35: the noise control write of the Space 2 is that of the Space One Pro. `PairFree` read it there, "not from
-/// `OpenSCQ30` and not tried on the headphones"; `OpenSCQ30`'s bytes are from real ones.
-const D1402_WRITE: Source = Source::Command {
-    name: "D1402CmdService, 06 81: the six bytes of the Space One Pro",
-    id: 0x0681,
-    url: "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/data/soundcore/devices.json#L7176",
-    date: "2026-12-25",
-};
 /// The places 1, 6 and 11 with their modes, each set on a real Liberty 4 Pro with firmware 04.29 and read back: `SoundcoreNext`'s record.
 /// The vendor's app sent the same bodies (`captures/a3954_04.29.txt`, which does not have the answers).
 const A3954_WRITE: Source = Source::Command {
@@ -471,17 +463,11 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::Space2,
-        sends: Sends::Only(&[
-            state_request(
-                "OpenSCQ30 d1402.rs:24 (RequestState), b9d2bab",
-                "crates/dc-protocol/src/soundcore/captures/d1402_02.59.txt",
-            ),
-            ModelSend {
-                id: 0x0681,
-                first: "OpenSCQ30 d1402.rs:39 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab",
-                second: D1402_WRITE,
-            },
-        ]),
+        // Nobody showed a real one taking a change (docs/soundcore-id-audit.md, "The Space One Pro, which is open, and the Space 2").
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 d1402.rs:24 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/d1402_02.59.txt",
+        )]),
     },
 ];
 
@@ -742,44 +728,6 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             Carried {
                 at: 5,
                 known: &[(1, 5)],
-            },
-        ],
-    },
-    // Only what real ones were seen to report (OpenSCQ30 d1402/structures.rs:46-56 and d1402.rs:92-108, b9d2bab): the level 1 to 5 with
-    // `f` next to it, then `ff 00 00 01`. No source names the last four.
-    ModeFields {
-        model: SoundcoreModelId::Space2,
-        fields: &[FieldSend {
-            field: ModeField::Ambient,
-            first: "OpenSCQ30 d1402/structures.rs:59-70, b9d2bab",
-            second: D1402_WRITE,
-        }],
-        carried: &[
-            Carried {
-                at: 1,
-                known: &[
-                    (0x1F, 0x1F),
-                    (0x2F, 0x2F),
-                    (0x3F, 0x3F),
-                    (0x4F, 0x4F),
-                    (0x5F, 0x5F),
-                ],
-            },
-            Carried {
-                at: 2,
-                known: &[(0xFF, 0xFF)],
-            },
-            Carried {
-                at: 3,
-                known: &[(0, 0)],
-            },
-            Carried {
-                at: 4,
-                known: &[(0, 0)],
-            },
-            Carried {
-                at: 5,
-                known: &[(1, 1)],
             },
         ],
     },
