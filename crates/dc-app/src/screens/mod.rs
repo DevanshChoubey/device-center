@@ -96,17 +96,21 @@ pub mod home;
 pub mod input;
 pub mod kit;
 pub mod microphone;
+pub mod music;
 mod notices;
 pub mod oppo;
 mod rail;
+pub mod report;
 pub mod settings;
 pub mod settings_keys;
 pub mod shell;
 mod sidebar;
 pub mod sony_touch;
+pub mod sound_presets;
 pub mod soundfix;
 pub mod sub;
 pub mod tray;
+pub mod tray_batteries;
 
 pub use shell::shell;
 
@@ -152,6 +156,10 @@ pub enum Intent {
     SetAppearance(crate::prefs::Appearance),
     /// The tray switch on Settings: applies at once (only this app keeps it).
     SetTray(bool),
+    /// The switch for the batteries at a click on the tray icon on Settings: applies at once.
+    SetTrayClick(bool),
+    /// The switch for the mark on the tray icon on Settings: applies at once.
+    SetTrayMark(bool),
     /// The low-battery alerts switch on Settings: applies at once.
     SetAlerts(bool),
     /// The "Check for updates automatically" switch.
@@ -164,8 +172,12 @@ pub enum Intent {
     SetEar(crate::prefs::EarPrefs),
     /// Mute microphone or Keep music quality of a headset: the sound system confirms.
     SetMic(DeviceId, crate::view::microphone::Control, bool),
+    /// Keep music quality, after the question that there is no other microphone.
+    ConfirmKeep,
     /// Turn sound correction on or off: this computer does it.
     SetSoundFix(DeviceId, bool),
+    /// Something on the Sound presets page of a device.
+    SoundPreset(DeviceId, crate::core::PresetIntent),
     /// Choose a profile file to import (the desktop's file chooser).
     ImportProfile(DeviceId),
     /// "Change…": use another imported profile.
@@ -190,6 +202,8 @@ pub enum Intent {
     Disconnect(DeviceId),
     /// "Check my device": a step of it.
     Check(check::CheckIntent),
+    /// "Report that it works": a step of it.
+    Report(report::ReportIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).
     Keys(KeysIntent),
 }

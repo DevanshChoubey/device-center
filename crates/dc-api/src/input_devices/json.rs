@@ -6,8 +6,9 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyMemory, KeyWrite, Light, LightEffect, Limits, Offer, effect_word, field_word,
-    key_action_word, lift_off_word, timer_word, wheel_word, zone_word,
+    KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED, Offer,
+    effect_word, field_word, function_word, key_action_word, lift_word, timer_word, wheel_word,
+    zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -52,7 +53,11 @@ fn entry(s: &InputSnapshot) -> Map<String, Value> {
         InputState::Failed(_) => "failed",
     };
     o.insert("state".to_owned(), json!(state));
-    let by = if s.by_cable { "cable" } else { "receiver" };
+    let by = match (s.by_cable, s.by_bluetooth) {
+        (true, _) => "cable",
+        (false, true) => "bluetooth",
+        (false, false) => "receiver",
+    };
     o.insert("by".to_owned(), json!(by));
     o
 }
@@ -152,6 +157,9 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::PollingRate(v) | InputSetting::SleepAfter(v) | InputSetting::Sleep(_, v) => {
             json!(v)
         }
+        InputSetting::WheelRelease(NEVER_FREED) => json!("never"),
+        InputSetting::WheelRelease(v) => json!(v),
+        InputSetting::PointerSpeed(v) => json!(v),
         InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
             json!(v)
         }
@@ -160,10 +168,15 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
+        | InputSetting::ScrollReversed(on)
+        | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => json!(on),
-        InputSetting::LiftOff(height) => json!(lift_off_word(*height)),
-        InputSetting::Profile(p) => json!(counted(*p)),
+        InputSetting::Profile(p) | InputSetting::DpiShift(p) | InputSetting::DpiStart(p) => {
+            json!(counted(*p))
+        }
+        InputSetting::LiftOff(height) => json!(lift_word(*height)),
         InputSetting::Light(_, l) => light(*l),
     }
 }
@@ -174,7 +187,11 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let word = key_action_word(b.action);
         let does = match b.action {
             KeyAction::Other(_) => json!({ "other": word }),
-            KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Off => {
+            KeyAction::Key(_)
+            | KeyAction::Mouse(_)
+            | KeyAction::Media(_)
+            | KeyAction::Function(_)
+            | KeyAction::Off => {
                 json!(word)
             }
         };
@@ -198,6 +215,10 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
     let mut all = Map::new();
     all.insert("map".to_owned(), map);
     all.insert("places".to_owned(), Value::Array(places));
+    if !k.functions.is_empty() {
+        let words = k.functions.iter().map(|f| function_word(*f));
+        all.insert("functions".to_owned(), words.collect());
+    }
     all.insert("has_copy".to_owned(), json!(k.has_backup));
     if k.memory == KeyMemory::Working {
         all.insert("kept".to_owned(), json!(false));
@@ -233,35 +254,52 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
             .collect();
         all.insert("depths".to_owned(), Value::Array(depths));
     }
-    match &k.change {
-        None => {}
-        Some(KeyWrite::Pending { .. }) => {
-            all.insert("change".to_owned(), json!({ "state": "pending" }));
-        }
-        Some(KeyWrite::NotConfirmed { differing, .. }) => {
-            let differing: Vec<u16> = differing.iter().map(|p| p.0).collect();
-            let change = json!({ "state": "not-confirmed", "differing": differing });
-            all.insert("change".to_owned(), change);
-        }
-        Some(KeyWrite::OtherChanged { changed, .. }) => {
-            let changed: Vec<u16> = changed.iter().map(|p| p.0).collect();
-            let change = json!({ "state": "other-changed", "changed": changed });
-            all.insert("change".to_owned(), change);
-        }
+    if let Some(change) = k.change.as_ref().map(key_write) {
+        all.insert("change".to_owned(), change);
     }
     all
 }
 
+/// The last change of the keys, unless it was confirmed.
+fn key_write(change: &KeyWrite) -> Value {
+    let numbers = |all: &[KeyPosition]| all.iter().map(|p| p.0).collect::<Vec<u16>>();
+    match change {
+        KeyWrite::Pending { .. } => json!({ "state": "pending" }),
+        KeyWrite::NotConfirmed { differing, .. } => {
+            json!({ "state": "not-confirmed", "differing": numbers(differing) })
+        }
+        KeyWrite::OtherChanged { changed, .. } => {
+            json!({ "state": "other-changed", "changed": numbers(changed) })
+        }
+    }
+}
+
 /// The values an offer takes.
 fn takes(offer: &Offer) -> Value {
-    // A profile is counted from 1.
-    let first = u16::from(offer.field == InputField::Profile);
+    // A profile and a stage are counted from 1.
+    let first = u16::from(matches!(
+        offer.field,
+        InputField::Profile | InputField::DpiShift | InputField::DpiStart
+    ));
     let shown = |v: u16| v.saturating_add(first);
     match &offer.limits {
         Limits::Fixed if offer.field == InputField::Wheel => {
             json!({ "one_of": ["steps", "free"] })
         }
+        Limits::Fixed if offer.field == InputField::LiftOff => {
+            json!({ "one_of": ["low", "medium", "high"] })
+        }
         Limits::Fixed => json!({ "one_of": [true, false] }),
+        Limits::Choices(all) if offer.field == InputField::LiftOff => {
+            let heights = all.iter().filter_map(|v| LiftOff::of_number(*v));
+            json!({ "one_of": heights.map(lift_word).collect::<Vec<_>>() })
+        }
+        // As the values are, with a word for "never".
+        Limits::Choices(all) if offer.field == InputField::WheelRelease => {
+            let all = all.iter().filter_map(|v| u8::try_from(*v).ok());
+            let all = all.map(|v| value(&InputSetting::WheelRelease(v)));
+            json!({ "one_of": all.collect::<Vec<_>>() })
+        }
         Limits::Choices(all) => {
             json!({ "one_of": all.iter().map(|v| shown(*v)).collect::<Vec<_>>() })
         }
@@ -281,6 +319,37 @@ fn takes(offer: &Offer) -> Value {
         } => {
             let effects: Vec<Value> = effects.iter().map(|e| effect(*e)).collect();
             json!({ "effects": effects, "speeds": speeds, "colours": colours })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // docs/json.md, "Settings of mice and keyboards".
+    #[test]
+    fn what_a_setting_takes_is_what_its_value_can_be() {
+        let offer = |field, limits| Offer {
+            field,
+            limits,
+            read_only: None,
+            kept: true,
+        };
+        let never = u16::from(NEVER_FREED);
+        let release = offer(
+            InputField::WheelRelease,
+            Limits::Choices(vec![2, 49, never]),
+        );
+        assert_eq!(takes(&release), json!({ "one_of": [2, 49, "never"] }));
+        for (setting, shown) in [
+            (InputSetting::WheelRelease(16), json!(16)),
+            (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
+            (InputSetting::PointerSpeed(105), json!(105)),
+            (InputSetting::ScrollReversed(true), json!(true)),
+            (InputSetting::FnKeysFirst(false), json!(false)),
+        ] {
+            assert_eq!(value(&setting), shown);
         }
     }
 }

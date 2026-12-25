@@ -169,14 +169,21 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::Light(_)
         | InputField::Brightness(_) => true,
         InputField::PollingRate
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::SleepAfter
         | InputField::Sleep(_)
-        | InputField::LiftOff
         | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::Layers
         | InputField::LayoutOptions
         | InputField::Debounce
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::WheelAcceleration => false,
     }
 }
@@ -186,14 +193,20 @@ fn name_of(field: InputField) -> Text {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
+        InputField::DpiShift | InputField::DpiStart => "number of a DPI stage",
+        InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
         InputField::SleepAfter | InputField::Sleep(_) => "sleep time",
         InputField::Debounce => "debounce time",
         InputField::Wheel => "wheel mode",
         InputField::WheelAcceleration => "wheel acceleration",
         InputField::SmartReel => "smart reel",
-        InputField::LiftOff => "lift-off distance",
         InputField::StraightLines => "straight lines",
+        InputField::WheelRelease => "speed that frees the wheel",
+        InputField::ScrollReversed => "scroll direction",
+        InputField::ThumbWheelReversed => "direction of the thumb wheel",
+        InputField::PointerSpeed => "pointer speed",
+        InputField::FnKeysFirst => "mode of the F keys",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
         InputField::ArrowSwap => "arrow swap",
@@ -248,10 +261,12 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         InputSetting::Light(..)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::PollingRate(_)
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
-        | InputSetting::LiftOff(_)
         | InputSetting::StraightLines(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
@@ -261,6 +276,11 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::Profile(_)
         | InputSetting::Brightness(..) => NOT_NOW,
     };

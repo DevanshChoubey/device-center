@@ -85,6 +85,7 @@ pub fn more_row_loading(snapshot: &DeviceSnapshot, page: SubPage, now: &Now) -> 
         | SubPage::GalaxyEar
         | SubPage::Microphone
         | SubPage::SoundCorrection
+        | SubPage::SoundPresets
         | SubPage::Connection
         // `stSub` says "Reading…" in words (`view::sony_touch::row_sub`).
         | SubPage::SonyTouch
@@ -104,6 +105,7 @@ pub fn more_row_width(page: SubPage) -> f32 {
         SubPage::GalaxySound => 190.0,
         SubPage::Microphone
         | SubPage::SoundCorrection
+        | SubPage::SoundPresets
         | SubPage::Connection
         | SubPage::SonyTouch
         | SubPage::OppoTouch => 100.0,

@@ -5,12 +5,13 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use dc_core::Timestamp;
 use dc_core::input::{Dpi, DpiStages, InputSetting, Limits};
-use dc_core::input_keys::{KeyAction, KeyStroke, MediaKey, MouseButton, OtherAction};
+use dc_core::input_keys::{KeyAction, KeyStroke, MediaKey, MouseButton, MouseFunction};
 use proptest::prelude::*;
 
-use super::super::sector::tests::{list, profile};
+use super::super::sector::tests::{list, profile, shape};
 use super::super::wire::{
-    ADJUSTABLE_DPI, DEVICE_NAME, ONBOARD_PROFILES, REPORT_RATE, ROOT, ROOT_FEATURE,
+    ADJUSTABLE_DPI, DEVICE_NAME, EXTENDED_DPI, EXTENDED_RATE, ONBOARD_PROFILES, REPORT_RATE, ROOT,
+    ROOT_FEATURE,
 };
 use super::*;
 use crate::input::settings::{self, Settings};
@@ -30,6 +31,8 @@ enum Fault {
     LosesAPart,
     /// It is gone from the fifth part on.
     Gone,
+    /// It falls asleep then: its receiver says that it is not there.
+    Sleeps,
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +57,7 @@ struct Mouse {
     /// Every report that changes something.
     sent: Vec<Vec<u8>>,
     away: bool,
+    asleep: bool,
 }
 
 impl Default for Mouse {
@@ -75,13 +79,35 @@ impl Default for Mouse {
             stored: 0,
             sent: Vec::new(),
             away: false,
+            asleep: false,
         }
     }
 }
 
-const FEATURES: [u16; 4] = [DEVICE_NAME, ONBOARD_PROFILES, ADJUSTABLE_DPI, REPORT_RATE];
+const FEATURES: [u16; 6] = [
+    DEVICE_NAME,
+    ONBOARD_PROFILES,
+    ADJUSTABLE_DPI,
+    REPORT_RATE,
+    EXTENDED_DPI,
+    EXTENDED_RATE,
+];
 
 impl Mouse {
+    /// What its own answer makes of its memory; the classic layout for one that is not known.
+    fn shape(&self) -> Shape {
+        Shape::of(&self.says).unwrap_or_else(shape)
+    }
+
+    /// A mouse whose memory has format 7 has the extended features in place of the others.
+    fn has(&self, feature: u16) -> bool {
+        match feature {
+            ADJUSTABLE_DPI | REPORT_RATE => !self.shape().is_wide(),
+            EXTENDED_DPI | EXTENDED_RATE => self.shape().is_wide(),
+            _ => true,
+        }
+    }
+
     fn profile(&self) -> &[u8] {
         &self.memory[usize::from(self.used[1])]
     }
@@ -105,7 +131,7 @@ impl Mouse {
             Fault::Garbles if self.stored == 1 => data[100] ^= 1,
             Fault::AlwaysGarbles => data[100] ^= 1,
             Fault::Keeps => return true,
-            Fault::None | Fault::Garbles | Fault::LosesAPart | Fault::Gone => {}
+            Fault::None | Fault::Garbles | Fault::LosesAPart | Fault::Gone | Fault::Sleeps => {}
         }
         self.memory[usize::from(number)] = data;
         true
@@ -150,6 +176,10 @@ impl Mouse {
                             self.away = true;
                             return Some(Vec::new());
                         }
+                        Fault::Sleeps => {
+                            self.asleep = true;
+                            return None;
+                        }
                         Fault::None | Fault::Keeps | Fault::Garbles | Fault::AlwaysGarbles => {}
                     }
                 }
@@ -172,7 +202,7 @@ impl Mouse {
             (DEVICE_NAME, 2) => vec![self.kind],
             (ADJUSTABLE_DPI, 1) => vec![0, 0, 100, 0xE0, 50, 0x64, 0],
             (ADJUSTABLE_DPI, 2) => {
-                let steps = sector::resolutions(&sector).unwrap_or_default();
+                let steps = self.shape().resolutions(&sector).unwrap_or_default();
                 let step = steps.get(usize::from(self.step)).copied();
                 let [h, l] = step.filter(|_| decided).unwrap_or(self.dpi).to_be_bytes();
                 vec![0, h, l]
@@ -182,12 +212,22 @@ impl Mouse {
                 p.to_vec()
             }
             (REPORT_RATE, 0) => vec![0b1000_1011],
-            (REPORT_RATE, 1) if decided => vec![sector::interval(&sector)],
+            (REPORT_RATE, 1) if decided => vec![sector::rates(&sector)[0]],
             (REPORT_RATE, 1) => vec![self.rate],
             (REPORT_RATE, 2) if !decided => {
                 self.rate = p[0];
                 p.to_vec()
             }
+            (EXTENDED_DPI, 1) => vec![0, 5, 3],
+            (EXTENDED_DPI, 2) => vec![0, 0, p[2], 0, 100, 0xE0, 50, 0x64, 0],
+            (EXTENDED_DPI, 5) => {
+                // As the profile has it: both axes and the lift-off distance.
+                let at = usize::from(self.step).checked_mul(5)?.checked_add(4)?;
+                let &[xl, xh, yl, yh, height] = sector.get(at..)?.first_chunk()?;
+                vec![0, xh, xl, 3, 0x20, yh, yl, 3, 0x20, height]
+            }
+            (EXTENDED_RATE, 1) => vec![0, 0x7F],
+            (EXTENDED_RATE, 2) => vec![sector::rates(&sector)[usize::from(p[0] == 0)]],
             _ => return None,
         })
     }
@@ -196,6 +236,17 @@ impl Mouse {
         if self.away {
             return Vec::new();
         }
+        if self.asleep {
+            return vec![
+                0x10,
+                q[1],
+                0x8F,
+                q[2],
+                q[3],
+                super::super::CONNECT_FAILED,
+                0,
+            ];
+        }
         let (device, index, byte, p) = (q[1], q[2], q[3], &q[4..]);
         assert_eq!(device, 1);
         let params = if index == ROOT {
@@ -203,7 +254,7 @@ impl Mouse {
                 vec![4, 5, p[2]]
             } else {
                 let feature = u16::from_be_bytes([p[0], p[1]]);
-                let at = FEATURES.iter().position(|f| *f == feature);
+                let at = FEATURES.iter().position(|f| *f == feature && self.has(*f));
                 vec![at.map_or(0, |i| u8::try_from(i.saturating_add(1)).unwrap())]
             })
         } else {
@@ -214,6 +265,17 @@ impl Mouse {
             }
             self.params(feature, byte >> 4, p)
         };
+        if self.asleep {
+            return vec![
+                0x10,
+                device,
+                0x8F,
+                index,
+                byte,
+                super::super::CONNECT_FAILED,
+                0,
+            ];
+        }
         let Some(mut params) = params else {
             return vec![0x11, device, 0xFF, index, byte, 2]
                 .into_iter()
@@ -335,16 +397,17 @@ fn every_button_of_the_mouse_is_read() {
     let mut mouse = Mouse::default();
     let reading = read_of(&mut mouse);
     assert_eq!(reading.map.profile, 1);
-    assert_eq!(reading.map.keys.len(), 11);
+    assert_eq!(reading.map.keys.len(), 22, "both layers");
     assert_eq!(action(&reading, 4), KeyAction::Mouse(MouseButton::Back));
-    assert_eq!(action(&reading, 7), KeyAction::Other(OtherAction::Tilt));
+    let tilt = KeyAction::Function(MouseFunction::ScrollLeft);
+    assert_eq!(action(&reading, 7), tilt);
     let fixed: Vec<u16> = reading
         .offers
         .iter()
         .filter(|o| o.read_only.is_some())
         .map(|o| o.position.0)
         .collect();
-    assert_eq!(fixed, [1, 2]);
+    assert_eq!(fixed, [1, 2, 0x101, 0x102]);
     assert_eq!(reading.offers[4].name, "DPI shift button");
     assert!(!reading.not_tried);
     assert_eq!(mouse.sent, Vec::<Vec<u8>>::new());
@@ -412,7 +475,7 @@ fn every_kind_of_change_is_taken_and_the_original_comes_back() {
 #[test]
 fn the_main_buttons_and_macros_are_never_changed() {
     let mut mouse = Mouse::default();
-    mouse.put(|s| sector::set_binding(s, 0, 9, [0, 6, 0, 0]));
+    mouse.put(|s| shape().set_binding(s, 0, 9, [0, 6, 0, 0]));
     let mut copy = copy_of(&mut mouse);
     for (button, why) in [(1, MAIN), (2, MAIN), (9, MACRO)] {
         let refused = keys::change(
@@ -442,7 +505,7 @@ fn the_main_buttons_and_macros_are_never_changed() {
 #[test]
 fn a_profile_without_a_left_click_is_only_read() {
     let mut mouse = Mouse::default();
-    mouse.put(|s| sector::set_binding(s, 0, 1, [0x80, 1, 0, 2]));
+    mouse.put(|s| shape().set_binding(s, 0, 1, [0x80, 1, 0, 2]));
     let reading = read_of(&mut mouse);
     assert!(keys::back_up(&reading).is_none());
     assert!(reading.offers.iter().all(|o| o.read_only.is_some()));
@@ -519,15 +582,15 @@ fn a_repair_that_fails_is_told() {
 #[test]
 fn restoring_brings_buttons_steps_and_rate_back_and_leaves_the_rest() {
     let mut mouse = Mouse::default();
-    mouse.put(|s| sector::set_binding(s, 0, 10, [0, 6, 0, 0]));
+    mouse.put(|s| shape().set_binding(s, 0, 10, [0, 6, 0, 0]));
     let mut copy = copy_of(&mut mouse);
     // Changed elsewhere: two buttons, one of them with G-Shift, the rate, a step, a colour, a macro.
     mouse.put(|s| {
-        sector::set_binding(s, 0, 4, [0xFF; 4]);
-        sector::set_binding(s, 1, 6, [0x80, 2, 0, 9]);
-        sector::set_binding(s, 0, 10, [0x90, 3, 0, 0]);
-        sector::set_interval(s, 8);
-        sector::set_resolutions(s, &[400]);
+        shape().set_binding(s, 0, 4, [0xFF; 4]);
+        shape().set_binding(s, 1, 6, [0x80, 2, 0, 9]);
+        shape().set_binding(s, 0, 10, [0x90, 3, 0, 0]);
+        sector::set_rate(s, false, 8);
+        shape().set_resolutions(s, &[400]);
         s[14] = 7;
     });
     let now = read_of(&mut mouse);
@@ -541,9 +604,9 @@ fn restoring_brings_buttons_steps_and_rate_back_and_leaves_the_rest() {
     assert_eq!(left, [KeyPosition(10)]);
     let after = mouse.profile();
     assert_eq!(after[..13], copy.stored()[..13]);
-    assert_eq!(sector::binding(after, 0, 4), Some([0x80, 1, 0, 8]));
-    assert_eq!(sector::binding(after, 1, 6), Some([0xFF; 4]));
-    assert_eq!(sector::binding(after, 0, 10), Some([0x90, 3, 0, 0]));
+    assert_eq!(shape().binding(after, 0, 4), Some([0x80, 1, 0, 8]));
+    assert_eq!(shape().binding(after, 1, 6), Some([0xFF; 4]));
+    assert_eq!(shape().binding(after, 0, 10), Some([0x90, 3, 0, 0]));
     assert_eq!(after[14], 7);
     let now = read_of(&mut mouse);
     assert_eq!(keys::changed_settings(&copy, &now), Ok(Vec::new()));
@@ -585,7 +648,7 @@ fn a_memory_that_is_not_known_is_never_written() {
         }
         assert_eq!(mouse.sent, Vec::<Vec<u8>>::new());
     };
-    for (index, other) in [(1, 6), (1, 7), (2, 2), (8, 254)] {
+    for (index, other) in [(1, 6), (1, 8), (2, 2), (8, 254)] {
         let mut mouse = Mouse::default();
         mouse.says[index] = other;
         refused(mouse, super::super::stored::FORMAT);
@@ -631,8 +694,13 @@ fn resolution_steps_and_rate_are_stored_in_the_profile() {
     let mut mouse = Mouse::default();
     let settings = settings_of(&mut mouse);
     assert_eq!(settings.stored, Some(1));
+    assert_eq!(settings.not_tried, []);
     // Nobody was seen to change the rate on this one.
-    assert_eq!(settings.not_tried, [InputField::PollingRate]);
+    let mut other = Mouse {
+        name: "G502 X PLUS",
+        ..Mouse::default()
+    };
+    assert_eq!(settings_of(&mut other).not_tried, [InputField::PollingRate]);
     let steps = DpiStages {
         stages: [800, 1200, 1600, 2400, 3200].map(dpi).to_vec(),
         active: 3,
@@ -651,7 +719,7 @@ fn resolution_steps_and_rate_are_stored_in_the_profile() {
     let said = set(&mut mouse, &mut copy, &to);
     assert_eq!(value(&said, InputField::Dpi), to);
     assert_eq!(
-        sector::resolutions(mouse.profile()),
+        shape().resolutions(mouse.profile()),
         Some(vec![800, 1200, 1600, 2450, 3200])
     );
     let to = InputSetting::PollingRate(125);
@@ -784,7 +852,7 @@ proptest! {
         let mut mouse = Mouse::default();
         mouse.put(|s| {
             s[..253].copy_from_slice(&bytes);
-            sector::set_binding(s, 0, 1, [0x80, 1, 0, 1]);
+            shape().set_binding(s, 0, 1, [0x80, 1, 0, 1]);
         });
         let before = mouse.profile().to_vec();
         let mut copy = copy_of(&mut mouse);
@@ -796,7 +864,7 @@ proptest! {
                 let _ = run!(talk, mouse).outcome();
             }
             prop_assert!(sector::is_whole(mouse.profile()));
-            prop_assert_eq!(sector::binding(mouse.profile(), 0, 1), Some([0x80, 1, 0, 1]));
+            prop_assert_eq!(shape().binding(mouse.profile(), 0, 1), Some([0x80, 1, 0, 1]));
         }
         let _ = restore(&mut mouse, &mut copy);
         prop_assert_eq!(mouse.profile(), before.as_slice());
@@ -823,3 +891,5 @@ proptest! {
         }
     }
 }
+
+mod more;

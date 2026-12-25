@@ -17,7 +17,7 @@
 use dc_core::input::InputField;
 use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
-    PressDepth,
+    MouseFunction, PressDepth,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,8 @@ const REST_MS: i64 = 1_000;
 const DAY_MS: i64 = 86_400_000;
 /// The most changes in a day.
 const MOST: usize = 100;
+/// The DPI that a button can switch to while it is held: every mouse that takes one has a sensor for all of them.
+pub const HELD_DPI: std::ops::RangeInclusive<u16> = 100..=6400;
 
 /// Whose places a backup has: the models of which something can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +144,10 @@ pub struct RawDepth {
 
 /// All a device said of its keys. Only a dialog makes one, and only of answers it checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one device"
+)]
 pub struct KeyReading {
     /// Whose places they are; `None` for a model whose keys are only read.
     pub(super) layout: Option<Layout>,
@@ -158,7 +164,13 @@ pub struct KeyReading {
     /// Whether keys can be changed because two separate sources say how, and nobody was seen to change one on this
     /// model.
     pub not_tried: bool,
-    /// The same for how far a key is pressed.
+    /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
+    /// first.
+    pub layer_not_tried: bool,
+    /// What a button of this mouse can do to the mouse itself, in the order it is shown. One that takes a DPI takes
+    /// any of [`HELD_DPI`], not only those that are here.
+    pub functions: Vec<MouseFunction>,
+    /// The same as [`Self::not_tried`] for how far a key is pressed.
     pub depths_not_tried: bool,
     /// `false` when a change is lost once the device is switched off or unplugged.
     pub kept: bool,
@@ -168,6 +180,8 @@ pub struct KeyReading {
     pub(super) raw_depths: Vec<RawDepth>,
     /// The whole stored profile of a Logitech mouse, which is stored as one piece; empty for others.
     pub(super) stored: Vec<u8>,
+    /// What a Logitech mouse calls itself; empty for others.
+    pub(super) name: String,
 }
 
 /// The whole map of one profile, as the device reported it.
@@ -274,12 +288,11 @@ impl KeyBackup {
     pub fn position_of(&self, key: &RawKey) -> KeyPosition {
         match family(self.layout) {
             Family::Via => via::position(self.layout, key),
-            Family::Razer
-            | Family::RongYuan
-            | Family::Logitech
-            | Family::SteelSeries
-            | Family::Corsair
-            | Family::CorsairNxp => key.position.into(),
+            Family::Razer => buttons::place(self.layout, key),
+            Family::Logitech => KeyPosition::in_layer(key.layer, key.position),
+            Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
+                key.position.into()
+            }
         }
     }
 
@@ -314,8 +327,13 @@ impl KeyBackup {
 
     /// The bytes of one place in the normal layer.
     pub(super) fn block(&self, position: u8) -> Option<buttons::Block> {
+        self.block_in(0, position)
+    }
+
+    /// The bytes of one place.
+    pub(super) fn block_in(&self, layer: u8, position: u8) -> Option<buttons::Block> {
         let mut keys = self.keys.iter();
-        keys.find(|k| k.layer == 0 && k.position == position)
+        keys.find(|k| k.layer == layer && k.position == position)
             .map(|k| k.block)
     }
 
@@ -596,13 +614,15 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
             return Err(NotChanged::Model);
         }
     };
-    let normal = changed.iter().filter(|k| k.layer == 0);
-    Ok(normal
-        .map(|k| KeyBinding {
-            position: k.position.into(),
+    let offered = |p: KeyPosition| current.offers.iter().any(|o| o.position == p);
+    let shown = changed.iter().filter_map(|k| {
+        let position = backup.position_of(k);
+        (k.layer == 0 || offered(position)).then(|| KeyBinding {
+            position,
             action: did(k.block),
         })
-        .collect())
+    });
+    Ok(shown.collect())
 }
 
 /// The settings in the same stored profile that are not as in `backup`: the DPI steps, the polling rate. Empty for a
@@ -615,7 +635,12 @@ pub fn changed_settings(
     current: &KeyReading,
 ) -> Result<Vec<InputField>, NotChanged> {
     changed(backup, current)?;
-    Ok(logitech::settings_differ(&backup.stored, &current.stored))
+    Ok(logitech::settings_differ(
+        backup.layout,
+        &current.name,
+        &backup.stored,
+        &current.stored,
+    ))
 }
 
 /// The keys that are pressed to another depth than in `backup`, each with its depth then; `None` for one that is no

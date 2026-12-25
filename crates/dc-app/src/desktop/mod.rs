@@ -94,6 +94,27 @@ enum Tray {
     },
 }
 
+/// What the tray shows.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TrayFace {
+    /// The menu.
+    pub items: Vec<TrayItem>,
+    /// The hover text's lines; the app's name without any.
+    pub hover: Vec<String>,
+    /// The icon has the mark for a low battery.
+    pub marked: bool,
+}
+
+/// A menu, with nothing to say in the hover text.
+impl From<Vec<TrayItem>> for TrayFace {
+    fn from(items: Vec<TrayItem>) -> Self {
+        Self {
+            items,
+            ..Self::default()
+        }
+    }
+}
+
 /// The app's side of the desktop.
 pub struct DesktopHub {
     desktop: Desktop,
@@ -107,6 +128,8 @@ pub struct DesktopHub {
     /// The last model sent, to send only changes.
     sent: Option<TrayModel>,
     icons: Vec<TrayIcon>,
+    /// The icon with the mark for a low battery.
+    marked_icons: Vec<TrayIcon>,
     login: Option<Result<LoginState, DesktopError>>,
     login_asked: Option<bool>,
     login_refused: bool,
@@ -142,6 +165,7 @@ impl DesktopHub {
             host_gone: false,
             sent: None,
             icons: Vec::new(),
+            marked_icons: Vec::new(),
             login: None,
             login_asked: None,
             login_refused: false,
@@ -166,10 +190,11 @@ impl DesktopHub {
         self
     }
 
-    /// The pictures of the tray icon.
+    /// The pictures of the tray icon, plain and with the mark for a low battery.
     #[must_use]
-    pub fn with_icons(mut self, icons: Vec<TrayIcon>) -> Self {
+    pub fn with_icons(mut self, icons: Vec<TrayIcon>, marked: Vec<TrayIcon>) -> Self {
         self.icons = icons;
+        self.marked_icons = marked;
         self
     }
 
@@ -206,7 +231,10 @@ impl DesktopHub {
                 match event {
                     TrayEvent::HostGone => self.host_gone = true,
                     TrayEvent::HostBack => self.host_gone = false,
-                    TrayEvent::Activate | TrayEvent::Action(_) | TrayEvent::Choose(..) => {}
+                    TrayEvent::Activate
+                    | TrayEvent::ActivateAt(_)
+                    | TrayEvent::Action(_)
+                    | TrayEvent::Choose(..) => {}
                 }
                 self.clicks.push(event);
             }
@@ -293,9 +321,9 @@ impl DesktopHub {
         std::mem::take(&mut self.clicks)
     }
 
-    /// Shows the tray with `items` when `want`, or takes it away. Sends only what changed, and
+    /// Shows the tray with `face` when `want`, or takes it away. Sends only what changed, and
     /// looks again for a tray that was not there when its retry is due.
-    pub fn sync_tray(&mut self, want: bool, items: Vec<TrayItem>, now: Instant) {
+    pub fn sync_tray(&mut self, want: bool, face: impl Into<TrayFace>, now: Instant) {
         if !self.desktop.present() {
             return;
         }
@@ -306,10 +334,19 @@ impl DesktopHub {
             }
             return;
         }
+        let face = face.into();
+        let marked = face.marked && !self.marked_icons.is_empty();
+        let icons = if marked {
+            &self.marked_icons
+        } else {
+            &self.icons
+        };
         let model = TrayModel {
             title: TRAY_TITLE.to_owned(),
-            items,
-            icons: self.icons.clone(),
+            hover: face.hover,
+            items: face.items,
+            icons: icons.clone(),
+            marked,
         };
         let send = match &self.tray {
             Tray::Off => true,
@@ -420,6 +457,16 @@ impl DesktopHub {
         now: Instant,
     ) -> crate::view::microphone::MicState<'_> {
         self.mics.state(&self.desktop, device, now)
+    }
+
+    /// The sound system's last reading, while it is current.
+    pub(crate) fn mic_reading(&self, now: Instant) -> Option<&dc_api::desktop::mic::MicReading> {
+        self.mics.current(now)?.as_ref().ok()
+    }
+
+    /// Whether this app has to hold Keep music quality (a Mac) with readings, on any page.
+    pub(crate) fn holds_music(&self) -> bool {
+        dc_api::desktop::mic::HELD_BY_THE_APP && self.mics.kept()
     }
 
     /// Whether a microphone change waits for the sound system's answer.

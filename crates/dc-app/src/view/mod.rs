@@ -19,15 +19,18 @@ pub mod kit;
 pub mod labels;
 pub mod loading;
 pub mod microphone;
+pub mod music;
 pub mod nav;
 pub mod notices;
 pub mod oppo;
 pub mod skeleton;
 pub mod sony_touch;
+pub mod sound_presets;
 pub mod soundfix;
 pub mod sub;
 pub mod time;
 pub mod tray;
+pub mod tray_batteries;
 pub mod updates;
 
 #[cfg(test)]

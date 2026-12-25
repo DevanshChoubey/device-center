@@ -189,3 +189,167 @@ fn mute_is_set_and_read_back() {
         Some(true)
     );
 }
+
+// Keep music quality through what really happens (2026-12-24): restarts, reconnects, a choice by hand.
+
+fn usb() -> InputDevice {
+    InputDevice {
+        id: 30,
+        uid: "AppleUSBAudioEngine:test".to_owned(),
+        transport: Transport::Other,
+        muted: Some(false),
+        running: Some(false),
+    }
+}
+
+/// The app started again: a new backend over the same Mac and file.
+fn again(fake: &Fake, file: &std::path::Path) -> MacMicrophones {
+    let ids = DeviceIds::new(|a| DeviceId::from_bytes([a[5]; 16]));
+    MacMicrophones::with_audio(ids, Box::new(fake.clone())).kept_in(file.to_owned())
+}
+
+/// The headset went away and came back: Core Audio gives it a new id, and macOS makes it the
+/// default input.
+fn reconnect(fake: &Fake, id: u32) {
+    let mut state = fake.state();
+    for d in &mut state.devices {
+        if d.transport == Transport::Bluetooth {
+            d.id = id;
+        }
+    }
+    state.default = id;
+}
+
+#[test]
+fn it_is_still_on_after_the_app_or_the_mac_starts_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("device-center/kept.json");
+    let (_, fake) = mac_idle();
+    again(&fake, &file).set_keep(true).unwrap();
+    reconnect(&fake, 11);
+    let mut mac = again(&fake, &file);
+    assert_eq!(mac.read().unwrap().keep, Keep::On);
+    assert_eq!(fake.state().default, BUILT_IN);
+    // And off puts the headset back, though its Core Audio id is another one now.
+    assert_eq!(mac.set_keep(false).unwrap().keep, Keep::Off);
+    assert_eq!(fake.state().default, 11);
+    assert!(!file.exists());
+}
+
+#[test]
+fn the_file_holds_no_bluetooth_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("kept.json");
+    let (_, fake) = mac_idle();
+    again(&fake, &file).set_keep(true).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("02-00-00"), "{text}");
+    assert!(text.contains(&headset_id().to_string()));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_off_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("kept.json");
+    let (_, fake) = mac_idle();
+    for text in ["", "{}", "[1", r#"{"before":{"headset":"zz"},"set":null}"#] {
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(again(&fake, &file).read().unwrap().keep, Keep::Off);
+    }
+    assert_eq!(fake.state().set_defaults, Vec::<u32>::new());
+}
+
+#[test]
+fn a_reconnected_headset_is_put_back_by_off() {
+    let (mut mac, fake) = mac_idle();
+    mac.set_keep(true).unwrap();
+    reconnect(&fake, 11);
+    assert_eq!(mac.read().unwrap().keep, Keep::On);
+    mac.set_keep(false).unwrap();
+    assert_eq!(fake.state().default, 11);
+}
+
+#[test]
+fn a_headset_microphone_chosen_by_hand_stays_chosen() {
+    let (mut mac, fake) = mac_idle();
+    mac.set_keep(true).unwrap();
+    mac.connecting = Duration::ZERO;
+    // The person picks the headset in System Settings; it was connected all along.
+    fake.state().default = HEADSET;
+    assert_eq!(mac.read().unwrap().keep, Keep::Off);
+    assert_eq!(fake.state().default, HEADSET);
+    assert_eq!(mac.read().unwrap().keep, Keep::Off, "and it stays off");
+}
+
+#[test]
+fn another_microphone_chosen_by_hand_is_not_replaced() {
+    let (mut mac, fake) = mac_idle();
+    fake.state().devices.push(usb());
+    // Chosen before: no reason to change it to the built-in one.
+    fake.state().default = 30;
+    assert_eq!(mac.set_keep(true).unwrap().keep, Keep::On);
+    assert_eq!(fake.state().default, 30);
+    mac.set_keep(false).unwrap();
+    assert_eq!(fake.state().default, 30);
+    // A headset that connects does not cost the person their choice.
+    mac.set_keep(true).unwrap();
+    reconnect(&fake, 11);
+    assert_eq!(mac.read().unwrap().keep, Keep::On);
+    assert_eq!(fake.state().default, 30);
+    mac.set_keep(false).unwrap();
+    reconnect(&fake, HEADSET);
+    // Chosen while it is on: off leaves it.
+    fake.state().default = HEADSET;
+    mac.set_keep(true).unwrap();
+    fake.state().default = 30;
+    assert_eq!(mac.read().unwrap().keep, Keep::On);
+    mac.set_keep(false).unwrap();
+    assert_eq!(fake.state().default, 30);
+}
+
+#[test]
+fn a_second_headset_is_no_other_microphone() {
+    let (mut mac, fake) = mac_idle();
+    let mut second = headset(Some(false));
+    second.id = 12;
+    second.uid = "02-00-00-00-00-02:input".to_owned();
+    fake.state().devices.push(second);
+    mac.set_keep(true).unwrap();
+    // The second one connects and macOS picks it.
+    fake.state().default = 12;
+    assert_eq!(mac.read().unwrap().keep, Keep::On);
+    assert_eq!(fake.state().default, BUILT_IN);
+    fake.state().devices.retain(|d| d.id != BUILT_IN);
+    fake.state().default = 12;
+    assert_eq!(mac.read().unwrap().keep, Keep::NoOtherMic);
+    assert_eq!(fake.state().default, 12);
+}
+
+#[test]
+fn with_no_other_microphone_it_waits_and_holds_again_once_there_is_one() {
+    let (mut mac, fake) = mac_idle();
+    fake.state().devices = vec![headset(Some(false)), usb()];
+    mac.set_keep(true).unwrap();
+    fake.state().devices.retain(|d| d.id == HEADSET);
+    fake.state().default = HEADSET;
+    assert_eq!(mac.read().unwrap().keep, Keep::NoOtherMic);
+    fake.state().devices.push(usb());
+    assert_eq!(mac.read().unwrap().keep, Keep::On);
+    assert_eq!(fake.state().default, 30);
+}
+
+#[test]
+fn dcx_reads_and_never_changes_the_default_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("kept.json");
+    let (_, fake) = mac_idle();
+    again(&fake, &file).set_keep(true).unwrap();
+    reconnect(&fake, 11);
+    let set = fake.state().set_defaults.len();
+    assert_eq!(
+        again(&fake, &file).holds(false).read().unwrap().keep,
+        Keep::Off
+    );
+    assert_eq!(fake.state().set_defaults.len(), set);
+    assert!(file.exists(), "the app holds it");
+}

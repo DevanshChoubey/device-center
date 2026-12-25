@@ -82,6 +82,7 @@ fn model(title: &str) -> TrayModel {
             enabled: true,
         }],
         icons: Vec::new(),
+        ..TrayModel::default()
     }
 }
 

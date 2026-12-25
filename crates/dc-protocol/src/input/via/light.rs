@@ -68,7 +68,11 @@ fn form(offers: &[Offer], field: InputField) -> Option<LightForm> {
         LightZone::Whole => return Some(LightForm::One),
         LightZone::Below => return Some(LightForm::Below),
         LightZone::Keys => {}
-        LightZone::Logo | LightZone::Wheel | LightZone::Strip | LightZone::Sides => return None,
+        LightZone::Logo
+        | LightZone::Wheel
+        | LightZone::Strip
+        | LightZone::Sides
+        | LightZone::Stages => return None,
     }
     let light = offers
         .iter()

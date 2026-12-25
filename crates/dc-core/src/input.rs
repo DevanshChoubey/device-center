@@ -33,7 +33,7 @@ pub enum WheelMode {
 }
 
 /// From which height a mouse no longer follows the table when it is lifted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LiftOff {
     /// The lowest its sensor has.
     Low,
@@ -81,6 +81,8 @@ pub enum LightZone {
     Sides,
     /// Below the keys of a keyboard: it lights the table or the case.
     Below,
+    /// The lights that show the DPI stage.
+    Stages,
 }
 
 /// A colour.
@@ -146,6 +148,13 @@ pub enum InputField {
     Dpi,
     /// The resolutions of the DPI button.
     DpiStages,
+    /// Which of the stages is used while a button with
+    /// [`MouseFunction::DpiShift`](crate::input_keys::MouseFunction::DpiShift) is held, from 0.
+    DpiShift,
+    /// Which of the stages it begins with, from 0.
+    DpiStart,
+    /// How far above the pad it still follows, in every stage.
+    LiftOff,
     /// How often it reports, in Hz.
     PollingRate,
     /// Seconds without use until it sleeps; 0 is never.
@@ -160,10 +169,19 @@ pub enum InputField {
     WheelAcceleration,
     /// Whether a fast turn of the wheel frees it.
     SmartReel,
-    /// From which height it no longer follows the table.
-    LiftOff,
     /// Whether it makes an almost straight movement straight.
     StraightLines,
+    /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
+    WheelRelease,
+    /// Whether the wheel scrolls the other way round.
+    ScrollReversed,
+    /// The same of the wheel for the thumb.
+    ThumbWheelReversed,
+    /// How far the pointer goes for one distance of the hand, in percent of the usual. For a device whose resolution
+    /// cannot be chosen.
+    PointerSpeed,
+    /// Whether F1 to F12 are those keys, or what is printed beside it on them. The other one needs Fn.
+    FnKeysFirst,
     /// The profile stored on the device that is used, from 0.
     Profile,
     /// Whether the profiles stored on the device decide, or the computer.
@@ -187,6 +205,12 @@ pub enum InputSetting {
     Dpi(Dpi),
     /// [`InputField::DpiStages`].
     DpiStages(DpiStages),
+    /// [`InputField::DpiShift`].
+    DpiShift(u8),
+    /// [`InputField::DpiStart`].
+    DpiStart(u8),
+    /// [`InputField::LiftOff`].
+    LiftOff(LiftOff),
     /// [`InputField::PollingRate`].
     PollingRate(u16),
     /// [`InputField::SleepAfter`].
@@ -201,10 +225,18 @@ pub enum InputSetting {
     WheelAcceleration(bool),
     /// [`InputField::SmartReel`].
     SmartReel(bool),
-    /// [`InputField::LiftOff`].
-    LiftOff(LiftOff),
     /// [`InputField::StraightLines`].
     StraightLines(bool),
+    /// [`InputField::WheelRelease`].
+    WheelRelease(u8),
+    /// [`InputField::ScrollReversed`].
+    ScrollReversed(bool),
+    /// [`InputField::ThumbWheelReversed`].
+    ThumbWheelReversed(bool),
+    /// [`InputField::PointerSpeed`].
+    PointerSpeed(u16),
+    /// [`InputField::FnKeysFirst`].
+    FnKeysFirst(bool),
     /// [`InputField::Profile`].
     Profile(u8),
     /// [`InputField::OnboardProfiles`].
@@ -220,6 +252,9 @@ pub enum InputSetting {
     /// [`InputField::LayoutOptions`], as the firmware keeps them. What a bit means differs per model.
     LayoutOptions(u32),
 }
+
+/// The value of [`InputSetting::WheelRelease`] with which no turn frees the wheel.
+pub const NEVER_FREED: u8 = 255;
 
 /// What values a setting takes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +326,9 @@ impl InputSetting {
         match self {
             Self::Dpi(_) => InputField::Dpi,
             Self::DpiStages(_) => InputField::DpiStages,
+            Self::DpiShift(_) => InputField::DpiShift,
+            Self::DpiStart(_) => InputField::DpiStart,
+            Self::LiftOff(_) => InputField::LiftOff,
             Self::PollingRate(_) => InputField::PollingRate,
             Self::SleepAfter(_) => InputField::SleepAfter,
             Self::Sleep(timer, _) => InputField::Sleep(*timer),
@@ -298,8 +336,12 @@ impl InputSetting {
             Self::Wheel(_) => InputField::Wheel,
             Self::WheelAcceleration(_) => InputField::WheelAcceleration,
             Self::SmartReel(_) => InputField::SmartReel,
-            Self::LiftOff(_) => InputField::LiftOff,
             Self::StraightLines(_) => InputField::StraightLines,
+            Self::WheelRelease(_) => InputField::WheelRelease,
+            Self::ScrollReversed(_) => InputField::ScrollReversed,
+            Self::ThumbWheelReversed(_) => InputField::ThumbWheelReversed,
+            Self::PointerSpeed(_) => InputField::PointerSpeed,
+            Self::FnKeysFirst(_) => InputField::FnKeysFirst,
             Self::Profile(_) => InputField::Profile,
             Self::OnboardProfiles(_) => InputField::OnboardProfiles,
             Self::ArrowSwap(_) => InputField::ArrowSwap,
@@ -347,18 +389,28 @@ impl Offer {
             InputSetting::Dpi(dpi) => self.resolutions(&[*dpi], 0),
             InputSetting::DpiStages(s) => self.resolutions(&s.stages, s.active),
             InputSetting::PollingRate(v)
+            | InputSetting::PointerSpeed(v)
             | InputSetting::SleepAfter(v)
             | InputSetting::Sleep(_, v) => self.number(*v),
             InputSetting::Debounce(v)
+            | InputSetting::DpiShift(v)
+            | InputSetting::DpiStart(v)
+            | InputSetting::WheelRelease(v)
             | InputSetting::Profile(v)
             | InputSetting::Brightness(_, v) => self.number(u16::from(*v)),
             InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
             | InputSetting::StraightLines(_)
+            | InputSetting::ScrollReversed(_)
+            | InputSetting::ThumbWheelReversed(_)
+            | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
-            InputSetting::LiftOff(height) => self.number(height.number()),
+            // `Fixed`: every height.
+            InputSetting::LiftOff(height) => {
+                self.limits == Limits::Fixed || self.number(height.number())
+            }
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
                 Limits::Light {

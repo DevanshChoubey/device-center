@@ -1,6 +1,8 @@
 use dc_core::Timestamp;
 use proptest::prelude::*;
 
+use dc_core::input_keys::{KeyStroke, MediaKey, MouseButton};
+
 use super::*;
 use crate::input::find;
 use crate::input::keys::{back_up, change, change_depth, read, restore};

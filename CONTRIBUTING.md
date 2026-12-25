@@ -32,9 +32,42 @@ Brand and product names are used only to say what works with what.
 
 - A model is **Verified** in [docs/devices.md](docs/devices.md) only after someone runs it on
   real hardware. Report the model, firmware version, OS and what you checked.
+- The easiest way to report: on the device's page in the app, the row that says how many owners confirmed it (or
+  `dcx report <device>`). It writes the text and opens the form on GitHub; you read it and send it yourself.
 - Never attach real health or activity data. Use a synthetic series.
 - Captured frames make the best fixtures. Before you share a capture, replace the Bluetooth
   address with one from `02:00:00:xx:xx:xx` and the device name with a made-up one.
+
+### Adding a confirmation from an issue
+
+The device page says "Confirmed by 3 owners" from one file, [docs/confirmed.json](docs/confirmed.json). A maintainer
+changes it by hand, from a device report, in the same change as [docs/devices.md](docs/devices.md):
+
+1. Read the report. It counts when a person used a real device and says what works. A recording, a test or a guess
+   never counts, and neither does a report where nothing works: that one belongs in `docs/devices.md` alone.
+2. Look whether the same person is counted for this model already (an older issue, or a line in `docs/devices.md`).
+   Nobody counts twice; add only the system if it is a new one.
+3. In the model's entry add 1 to `count` and the issue's address to `issues`, and its system to `systems`, in the order
+   Linux, Windows, macOS. A new model gets a new entry:
+
+   ```json
+   {
+     "model": "Sony WF-1000XM5",
+     "count": 1,
+     "systems": ["Windows"],
+     "issues": ["https://github.com/DevanshChoubey/device-center/issues/1"],
+     "without_issue": 0
+   }
+   ```
+
+   `model` is brand and model exactly as the report has them. A mouse or keyboard also has its `id`
+   (`"1532:00AB"`) and, when it was tried one way only, its `connection` (`"receiver"` or `"cable"`).
+   `without_issue` counts people whose report is recorded in `docs/devices.md` and not in an issue.
+4. When only a part was tried, say which in `only`, as words that fit before "only": `"its lights"`. The page then says
+   "Partly confirmed". Take it out once somebody confirmed the rest.
+5. In the table of `docs/devices.md`, a model without `only` has a ✅ under each of its systems, and no other model has
+   one. Tests check this, the form of the file and that every person is accounted for:
+   `cargo nextest run -p dc-api works`.
 
 ## Before you open a pull request
 

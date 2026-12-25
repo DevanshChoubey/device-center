@@ -10,9 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use dc_api::check::{Report, file_name, without_bluetooth};
+use dc_api::works::{Answer as Said, Group, Told};
 use dc_api::{ApiError, DeviceManager, Repaint};
 use dc_core::DeviceId;
 
+use crate::browser::{self, Opener, Opening};
 use crate::input_devices::{Answer, InputHub};
 
 /// What is checked.
@@ -58,9 +60,45 @@ struct Asked {
     report: Option<Result<Report, ApiError>>,
 }
 
+/// What became of the text of "Report that it works" (design/mock/report.js).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormNote {
+    /// The system was asked to open the browser and has not answered.
+    Opening,
+    /// It took the address. Whether a window came up is not known.
+    Opened,
+    /// It could not open one.
+    NoBrowser,
+    /// The text was copied.
+    Copied,
+}
+
+/// "Report that it works", as the person has filled it in.
+struct Form {
+    told: Told,
+    note: Option<FormNote>,
+    opening: Option<Opening>,
+}
+
+/// What the page of a report shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reporting<'a> {
+    /// The lines to answer, the text, and what became of it.
+    Form(&'a Told, Option<FormNote>),
+    /// The device is a recording, so nothing it does says anything of a real one.
+    Recording,
+}
+
 /// The check of the open page.
 pub struct Checks {
     asked: Option<Asked>,
+    /// Kept while its check is there, also when the page shows the check again.
+    form: Option<Form>,
+    /// Whether the page shows the form, or will once the check is over.
+    reporting: bool,
+    /// Whether the app plays a recording.
+    recording: bool,
+    opener: Opener,
     note: Option<Note>,
     saving: Option<Receiver<Option<String>>>,
     downloads: Downloads,
@@ -74,6 +112,10 @@ impl Default for Checks {
     fn default() -> Self {
         Self {
             asked: None,
+            form: None,
+            reporting: false,
+            recording: false,
+            opener: std::sync::Arc::new(|_| Err(std::io::ErrorKind::Unsupported.into())),
             note: None,
             saving: None,
             downloads: || None,
@@ -83,10 +125,13 @@ impl Default for Checks {
 }
 
 impl Checks {
-    /// Checks that save in this person's Downloads folder; `repaint` wakes the window.
+    /// Checks that save in this person's Downloads folder and open their browser; `repaint` wakes the window.
+    /// `recording` when the devices are a recording.
     #[must_use]
-    pub fn on_this_computer(repaint: Repaint) -> Self {
+    pub fn on_this_computer(repaint: Repaint, recording: bool) -> Self {
         Self {
+            recording,
+            opener: browser::system(),
             downloads: system_downloads,
             repaint,
             ..Self::default()
@@ -99,6 +144,23 @@ impl Checks {
     pub fn saving_in(downloads: fn() -> Option<PathBuf>) -> Self {
         Self {
             downloads,
+            ..Self::default()
+        }
+    }
+
+    /// Checks that open the browser this way (tests).
+    #[cfg(feature = "test-seams")]
+    #[must_use]
+    pub fn opening_with(self, opener: Opener) -> Self {
+        Self { opener, ..self }
+    }
+
+    /// Checks of a recording (tests).
+    #[cfg(feature = "test-seams")]
+    #[must_use]
+    pub fn of_a_recording() -> Self {
+        Self {
+            recording: true,
             ..Self::default()
         }
     }
@@ -142,6 +204,83 @@ impl Checks {
         self.note.as_ref()
     }
 
+    /// What the page of a report shows; `None` while the page shows the check.
+    #[must_use]
+    pub fn reporting(&self) -> Option<Reporting<'_>> {
+        if !self.reporting || !self.can_report() {
+            return None;
+        }
+        if self.recording {
+            return Some(Reporting::Recording);
+        }
+        let form = self.form.as_ref()?;
+        Some(Reporting::Form(&form.told, form.note))
+    }
+
+    /// Whether the check found a device a person can speak for.
+    #[must_use]
+    pub fn can_report(&self) -> bool {
+        matches!(self.stage(), Stage::Done(report) if report.subject.is_some())
+    }
+
+    /// Shows "Report that it works", now or once the check is over; or the check again.
+    pub(crate) fn report(&mut self, on: bool) {
+        self.reporting = on;
+        self.fill_in();
+    }
+
+    /// Makes the form, with nothing answered, once there is a check it can be made from.
+    fn fill_in(&mut self) {
+        if self.reporting
+            && self.form.is_none()
+            && let Stage::Done(report) = self.stage()
+            && let Some(subject) = report.subject.clone()
+        {
+            self.form = Some(Form {
+                told: Told::about(subject),
+                note: None,
+                opening: None,
+            });
+        }
+    }
+
+    /// Takes in what the person says of a group.
+    pub(crate) fn say(&mut self, group: Group, said: Said) {
+        if let Some(form) = &mut self.form {
+            form.told.say(group, said);
+            // The note was of another text.
+            form.note = None;
+            form.opening = None;
+        }
+    }
+
+    /// Has the browser open the form on GitHub with the text in it. Nothing is sent by that.
+    pub(crate) fn open_form(&mut self) {
+        let Some(form) = &mut self.form else {
+            return;
+        };
+        if self.recording || !form.told.says_something() || form.opening.is_some() {
+            return;
+        }
+        let repaint = self.repaint.clone();
+        form.opening = Opening::start(&self.opener, form.told.link(), repaint);
+        form.note = Some(match form.opening {
+            Some(_) => FormNote::Opening,
+            None => FormNote::NoBrowser,
+        });
+    }
+
+    /// The text of the form, to be copied; the page then says that it was.
+    pub(crate) fn copy_form(&mut self) -> Option<String> {
+        let form = self.form.as_mut()?;
+        if self.recording || !form.told.says_something() {
+            return None;
+        }
+        form.note = Some(FormNote::Copied);
+        form.opening = None;
+        Some(form.told.text())
+    }
+
     /// Asks for a check; [`Checks::tick`] starts it. One that runs ends.
     pub(crate) fn ask(&mut self, target: Target, name: String) {
         self.leave();
@@ -156,13 +295,17 @@ impl Checks {
     /// Checks the same thing again.
     pub(crate) fn again(&mut self) {
         if let Some(asked) = self.asked.take() {
+            let reporting = self.reporting;
             self.ask(asked.target, asked.name);
+            self.reporting = reporting;
         }
     }
 
     /// The page was left: a check that runs ends, and the report is gone.
     pub(crate) fn leave(&mut self) {
         self.asked = None;
+        self.form = None;
+        self.reporting = false;
         self.note = None;
         self.saving = None;
     }
@@ -230,6 +373,18 @@ impl Checks {
                 None => Some(Err(ApiError::Shutdown)),
             };
             changed |= asked.report.is_some();
+        }
+        self.fill_in();
+        if let Some(form) = &mut self.form
+            && let Some(opened) = form.opening.as_ref().and_then(Opening::poll)
+        {
+            form.opening = None;
+            form.note = Some(if opened {
+                FormNote::Opened
+            } else {
+                FormNote::NoBrowser
+            });
+            changed = true;
         }
         match self.saving.as_ref().map(Receiver::try_recv) {
             None | Some(Err(TryRecvError::Empty)) => {}

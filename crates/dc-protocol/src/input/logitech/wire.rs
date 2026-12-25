@@ -4,6 +4,8 @@
 //! ([`command_of_feature`]): its function and parameters must be the ones listed for that feature. That the index
 //! is that feature's is up to the conversation, which uses only what the device answered to the lookup.
 
+use dc_core::input::NEVER_FREED;
+
 use crate::input::guard::{Proof, Purpose, Sent};
 
 const SHORT: u8 = 0x10;
@@ -29,10 +31,17 @@ pub(super) const ROOT_FEATURE: u16 = 0x0000;
 pub(super) const DEVICE_NAME: u16 = 0x0005;
 pub(super) const BATTERY_STATUS: u16 = 0x1000;
 pub(super) const UNIFIED_BATTERY: u16 = 0x1004;
+pub(super) const HOSTS_INFO: u16 = 0x1815;
 pub(super) const SMART_SHIFT: u16 = 0x2110;
 pub(super) const SMART_SHIFT_ENHANCED: u16 = 0x2111;
+pub(super) const HIRES_WHEEL: u16 = 0x2121;
+pub(super) const THUMB_WHEEL: u16 = 0x2150;
 pub(super) const ADJUSTABLE_DPI: u16 = 0x2201;
 pub(super) const EXTENDED_DPI: u16 = 0x2202;
+pub(super) const POINTER_SPEED: u16 = 0x2205;
+pub(super) const FN_KEYS: u16 = 0x40A0;
+pub(super) const FN_KEYS_2: u16 = 0x40A2;
+pub(super) const FN_KEYS_HOSTS: u16 = 0x40A3;
 pub(super) const BRIGHTNESS: u16 = 0x8040;
 pub(super) const REPORT_RATE: u16 = 0x8060;
 pub(super) const EXTENDED_RATE: u16 = 0x8061;
@@ -44,10 +53,17 @@ const LOOKED_UP: &[u16] = &[
     DEVICE_NAME,
     BATTERY_STATUS,
     UNIFIED_BATTERY,
+    HOSTS_INFO,
     SMART_SHIFT,
     SMART_SHIFT_ENHANCED,
+    HIRES_WHEEL,
+    THUMB_WHEEL,
     ADJUSTABLE_DPI,
     EXTENDED_DPI,
+    POINTER_SPEED,
+    FN_KEYS,
+    FN_KEYS_2,
+    FN_KEYS_HOSTS,
     BRIGHTNESS,
     REPORT_RATE,
     EXTENDED_RATE,
@@ -77,6 +93,19 @@ pub(super) const LEVELS: u8 = 5;
 pub(super) const PART: u16 = 16;
 /// The lengths of a sector whose layout is known.
 pub(super) const SECTORS: [u16; 2] = [255, 256];
+
+/// The quarter turns a second with which a turn frees the wheel, as far as the sources agree; 255 is never. Solaar says
+/// 1 of a wheel that turns freely, too, and 255 when 50 is asked for.
+pub(super) const RELEASES: std::ops::RangeInclusive<u8> = 2..=49;
+/// The bits of the wheel's mode that a change of its direction may carry: the direction, and how fine it counts, which
+/// stays as it was. Never bit 0, with which its turns go to a program instead of the system.
+pub(super) const WHEEL_REVERSED: u8 = 4;
+pub(super) const WHEEL_FINE: u8 = 2;
+/// The pointer speeds a device takes for certain, where 256 is the usual one.
+pub(super) const SPEEDS: std::ops::RangeInclusive<u16> = 0x2E..=0x1FF;
+/// The computers a device can be paired with, and the number for the one it is with now.
+const HOSTS: std::ops::RangeInclusive<u8> = 0..=3;
+pub(super) const THIS_HOST: u8 = 0xFF;
 
 /// Light effects whose parameters are built here, by their id.
 pub(super) const OFF: u8 = 0x00;
@@ -122,6 +151,13 @@ const WHEEL_GET: u16 = 0xF060;
 const WHEEL_SET: u16 = 0xF061;
 const WHEEL2_GET: u16 = 0xF062;
 const WHEEL2_SET: u16 = 0xF063;
+const RELEASE_SET: u16 = 0xF064;
+const RELEASE2_SET: u16 = 0xF065;
+const SCROLL_CAN: u16 = 0xF066;
+const SCROLL_GET: u16 = 0xF067;
+const SCROLL_SET: u16 = 0xF068;
+const THUMB_GET: u16 = 0xF069;
+const THUMB_SET: u16 = 0xF06A;
 const LIGHT_INFO: u16 = 0xF070;
 const LIGHT_ZONE: u16 = 0xF071;
 const LIGHT_EFFECT_INFO: u16 = 0xF072;
@@ -130,6 +166,15 @@ const LIGHT_SET: u16 = 0xF074;
 const BRIGHT_INFO: u16 = 0xF080;
 const BRIGHT_GET: u16 = 0xF081;
 const BRIGHT_SET: u16 = 0xF082;
+const HOST_NOW: u16 = 0xF090;
+const FN_GET: u16 = 0xF091;
+const FN_SET: u16 = 0xF092;
+const FN2_GET: u16 = 0xF093;
+const FN2_SET: u16 = 0xF094;
+const FN3_GET: u16 = 0xF095;
+const FN3_SET: u16 = 0xF096;
+const SPEED_GET: u16 = 0xF0A0;
+const SPEED_SET: u16 = 0xF0A1;
 
 macro_rules! dump {
     ($at:literal) => {
@@ -474,6 +519,110 @@ pub static SENT: &[Sent] = &[
         dump!("MX%20Anywhere%203%204090.txt#L47-L49"),
         logiops!("backend/hidpp20/features/SmartShift.cpp#L107-L117"),
     ),
+    set(
+        RELEASE_SET,
+        "set how fast a turn frees the wheel",
+        WHEEL_GET,
+        dump!("MX%20Master%203%20Wireless%20Mouse%20B023.txt#L44-L46"),
+        logiops!("backend/hidpp20/features/SmartShift.cpp#L75-L82"),
+    ),
+    set(
+        RELEASE2_SET,
+        "set how fast a turn frees the wheel, enhanced",
+        WHEEL2_GET,
+        dump!("MX%20Anywhere%203%20B025.txt#L48-L50"),
+        logiops!("backend/hidpp20/features/SmartShift.cpp#L107-L117"),
+    ),
+    ask(
+        SCROLL_CAN,
+        "what the wheel can do",
+        dump!("MX%20Master%203%20Wireless%20Mouse%20B023.txt#L47-L50"),
+        logiops!("backend/hidpp20/features/HiresScroll.cpp#L26-L34"),
+    ),
+    ask(
+        SCROLL_GET,
+        "direction of the wheel",
+        dump!("MX%20Master%203%20Wireless%20Mouse%20B023.txt#L53-L54"),
+        logiops!("backend/hidpp20/features/HiresScroll.cpp#L36-L40"),
+    ),
+    set(
+        SCROLL_SET,
+        "set direction of the wheel",
+        SCROLL_GET,
+        dump!("MX%20Master%203%20Wireless%20Mouse%20B023.txt#L53-L54"),
+        linux!("hid-logitech-hidpp.c#L2085-L2107"),
+    ),
+    ask(
+        THUMB_GET,
+        "direction of the thumb wheel",
+        dump!("MX%20Master%203%20Wireless%20Mouse%20B023.txt#L59-L61"),
+        logiops!("backend/hidpp20/features/ThumbWheel.cpp#L44-L55"),
+    ),
+    set(
+        THUMB_SET,
+        "set direction of the thumb wheel",
+        THUMB_GET,
+        dump!("MX%20Master%203%20Wireless%20Mouse%20B023.txt#L59-L61"),
+        logiops!("backend/hidpp20/features/ThumbWheel.cpp#L57-L68"),
+    ),
+    ask(
+        HOST_NOW,
+        "which of its computers it is with",
+        dump!("MX%20Keys%20S%20B378.text#L39-L42"),
+        openlogi!("hosts_info.rs#L235-L245"),
+    ),
+    ask(
+        FN_GET,
+        "what F1 to F12 do",
+        dump!("Wireless%20Keyboard%20K360%204004.txt#L32-L34"),
+        openlogi!("fn_inversion.rs#L211-L220"),
+    ),
+    set(
+        FN_SET,
+        "set what F1 to F12 do",
+        FN_GET,
+        dump!("Wireless%20Keyboard%20K360%204004.txt#L32-L34"),
+        openlogi!("fn_inversion.rs#L222-L232"),
+    ),
+    ask(
+        FN2_GET,
+        "what F1 to F12 do, with a default",
+        dump!("Bluetooth%20Multi-Device%20Keyboard%20K380%20B342.txt#L39-L43"),
+        openlogi!("fn_inversion.rs#L177-L181"),
+    ),
+    set(
+        FN2_SET,
+        "set what F1 to F12 do, with a default",
+        FN2_GET,
+        dump!("Bluetooth%20Multi-Device%20Keyboard%20K380%20B342.txt#L39-L43"),
+        openlogi!("fn_inversion.rs#L183-L195"),
+    ),
+    ask(
+        FN3_GET,
+        "what F1 to F12 do, for one computer",
+        dump!("MX%20Keys%20S%20B378.text#L46-L48"),
+        openlogi!("fn_inversion.rs#L77-L90"),
+    ),
+    set(
+        FN3_SET,
+        "set what F1 to F12 do, for one computer",
+        FN3_GET,
+        dump!("MX%20Keys%20S%20B378.text#L46-L48"),
+        openlogi!("fn_inversion.rs#L92-L117"),
+    ),
+    ask(
+        SPEED_GET,
+        "pointer speed",
+        dump!("MX%20Ergo%20Multi-Device%20Trackball%20406F.txt#L44-L47"),
+        openlogi!("pointer_motion_scaling.rs#L66-L70"),
+    ),
+    set(
+        SPEED_SET,
+        "set pointer speed",
+        SPEED_GET,
+        dump!("MX%20Ergo%20Multi-Device%20Trackball%20406F.txt#L44-L47"),
+        openlogi!("pointer_motion_scaling.rs#L72-L86"),
+    ),
     ask(
         LIGHT_INFO,
         "lights",
@@ -605,7 +754,8 @@ fn short_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (COLOR_LED_EFFECTS, 1) if one && a < ZONES => Some(LIGHT_ZONE),
         (COLOR_LED_EFFECTS, 2) if c == 0 && a < ZONES && b < EFFECTS => Some(LIGHT_EFFECT_INFO),
         (COLOR_LED_EFFECTS, 0xE) if one && a < ZONES => Some(LIGHT_GET),
-        _ => newer_command(feature, number, params),
+        _ => newer_command(feature, number, params)
+            .or_else(|| office_command(feature, number, params)),
     }
 }
 
@@ -643,6 +793,40 @@ fn newer_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (BRIGHTNESS, 0) if none => Some(BRIGHT_INFO),
         (BRIGHTNESS, 1) if none => Some(BRIGHT_GET),
         (BRIGHTNESS, 2) if a == 0 && b <= 100 && c == 0 => Some(BRIGHT_SET),
+        _ => None,
+    }
+}
+
+/// The same for what mice and keyboards of offices have.
+fn office_command(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
+    let [a, b, c] = params;
+    let none = params == [0; 3];
+    let one = b == 0 && c == 0;
+    // How the wheel turns, and its force, stay as they are: 0.
+    let release = a == 0 && c == 0 && (RELEASES.contains(&b) || b == NEVER_FREED);
+    match (feature, number) {
+        (SMART_SHIFT, 1) if release => Some(RELEASE_SET),
+        (SMART_SHIFT_ENHANCED, 2) if release => Some(RELEASE2_SET),
+        (HIRES_WHEEL, 0) if none => Some(SCROLL_CAN),
+        (HIRES_WHEEL, 1) if none => Some(SCROLL_GET),
+        (HIRES_WHEEL, 2) if one && a & !(WHEEL_REVERSED | WHEEL_FINE) == 0 => Some(SCROLL_SET),
+        (THUMB_WHEEL, 1) if none => Some(THUMB_GET),
+        // The first byte would send its turns to a program instead of the system.
+        (THUMB_WHEEL, 2) if a == 0 && b <= 1 && c == 0 => Some(THUMB_SET),
+        // The names of the computers are not asked for.
+        (HOSTS_INFO, 0) if none => Some(HOST_NOW),
+        (FN_KEYS, 0) if none => Some(FN_GET),
+        (FN_KEYS, 1) if one && a <= 1 => Some(FN_SET),
+        (FN_KEYS_2, 0) if none => Some(FN2_GET),
+        (FN_KEYS_2, 1) if one && a <= 1 => Some(FN2_SET),
+        (FN_KEYS_HOSTS, 0) if one && a == THIS_HOST => Some(FN3_GET),
+        (FN_KEYS_HOSTS, 1) if (HOSTS.contains(&a) || a == THIS_HOST) && b <= 1 && c == 0 => {
+            Some(FN3_SET)
+        }
+        (POINTER_SPEED, 0) if none => Some(SPEED_GET),
+        (POINTER_SPEED, 1) if SPEEDS.contains(&u16::from_be_bytes([a, b])) && c == 0 => {
+            Some(SPEED_SET)
+        }
         _ => None,
     }
 }
@@ -707,9 +891,38 @@ fn light_command(params: &[u8]) -> Option<u16> {
     (shape && after.iter().all(|b| *b == 0)).then_some(LIGHT_SET)
 }
 
-/// The number in [`SENT`] of `bytes`, a report to `feature`, when it is one as the builder makes it.
+/// `report` for a device that takes long reports only, which is every one on Bluetooth: the same parameters, and zeros
+/// up to the end. One that is long already stays as it is.
+pub(super) fn stretched(mut report: Vec<u8>) -> Vec<u8> {
+    if let Some(number) = report.first_mut() {
+        *number = LONG;
+    }
+    report.resize(LONG_LENGTH, 0);
+    report
+}
+
+/// The short report that `bytes` are a long form of, for a device without a receiver: then only the first three
+/// parameters may say something.
+fn shortened(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (head, rest) = bytes.split_at_checked(SHORT_LENGTH)?;
+    let long = bytes.len() == LONG_LENGTH && head.starts_with(&[LONG, DIRECT]);
+    if !long || rest.iter().any(|b| *b != 0) {
+        return None;
+    }
+    let mut report = head.to_vec();
+    *report.first_mut()? = SHORT;
+    Some(report)
+}
+
+/// The number in [`SENT`] of `bytes`, a report to `feature`, when it is one as the builder makes it: short, or
+/// for Bluetooth in the same words as a long one.
 #[must_use]
 pub fn command_of_feature(feature: u16, bytes: &[u8]) -> Option<u16> {
+    let stretched = || exact_command(feature, &shortened(bytes)?);
+    exact_command(feature, bytes).or_else(stretched)
+}
+
+fn exact_command(feature: u16, bytes: &[u8]) -> Option<u16> {
     if feature == ROOT_FEATURE {
         return root_command(bytes);
     }

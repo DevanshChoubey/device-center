@@ -158,6 +158,7 @@ impl Shown {
             system_entries: None,
             state,
             by_cable: false,
+            by_bluetooth: c.way == Way::Bluetooth,
             only_ours: false,
             battery_from_system: own.is_some(),
             keys: None,
@@ -226,6 +227,7 @@ pub fn model_line(s: &Shown) -> String {
         // The system does not say whether it is a cable or a receiver.
         Some(Way::Usb) => "USB",
         None if s.by_cable => "USB cable",
+        None if s.by_bluetooth => "Bluetooth",
         Some(Way::Receiver) | None => "USB receiver",
         Some(Way::Bluetooth) => "Bluetooth",
     };
@@ -297,6 +299,7 @@ pub fn fresh(s: &Shown, now: &Now, short: bool) -> FreshLine {
         InputState::Off => "Asleep",
         InputState::NoAnswer => "No answer",
         InputState::NoAccess => "No access",
+        InputState::Unplugged if s.by_bluetooth => "Not connected",
         InputState::Unplugged => "Unplugged",
         InputState::Failed(_) => "Not readable",
     };
@@ -410,6 +413,14 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
                 format!("{from}{wake}; this page fills in when it answers."),
             )
         }
+        InputState::Unplugged if s.by_bluetooth => (
+            false,
+            format!("The {it} is not connected."),
+            format!(
+                "{from}It is asleep, off, out of reach or with another computer. This page fills in \
+                 when it connects."
+            ),
+        ),
         InputState::Unplugged => {
             let what = if s.by_cable {
                 format!("The {it}")
@@ -425,7 +436,14 @@ fn banner_over(s: &Shown, values: bool, read: Option<Timestamp>, now: &Now) -> O
         InputState::NoAnswer => (
             true,
             format!("The {it} does not answer."),
-            format!("{from}It is plugged in. It is asked again every minute."),
+            format!(
+                "{from}It is {}. It is asked again every minute.",
+                if s.by_bluetooth {
+                    "connected"
+                } else {
+                    "plugged in"
+                }
+            ),
         ),
         InputState::NoAccess if s.no_access.is_some() || cfg!(not(target_os = "linux")) => {
             // The service's own words: what to do is not the same everywhere.

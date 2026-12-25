@@ -11,7 +11,7 @@ use dc_core::ReadError;
 use super::wire::{
     DIRECT, Heard, LAST_INDEX, MARK, ONBOARD_PROFILES, ROOT, ROOT_FEATURE, SLOTS, long, read, short,
 };
-use super::{CONNECT_FAILED, READS, RESOURCE_ERROR, UNKNOWN_DEVICE};
+use super::{CONNECT_FAILED, READS, RESOURCE_ERROR, UNKNOWN_DEVICE, framed};
 use crate::input::guard::{Frame, Purpose};
 use crate::input::{Exchange, Model, Plug};
 
@@ -58,7 +58,7 @@ pub(super) fn first(params: &[u8]) -> u8 {
 impl Line {
     pub(super) fn new(model: &'static Model, slot: u8) -> Option<Self> {
         let device = match model.plug {
-            Plug::Cable => (slot == 0).then_some(DIRECT)?,
+            Plug::Cable | Plug::Bluetooth => (slot == 0).then_some(DIRECT)?,
             Plug::Receiver => SLOTS.contains(&slot).then_some(slot)?,
         };
         Some(Self {
@@ -167,7 +167,7 @@ impl Line {
 
     /// Sends what the walk needs next.
     pub(super) fn send(&mut self, question: Question) -> Option<Exchange> {
-        let report = self.report(&question)?;
+        let report = framed(self.model, self.report(&question)?);
         let frame = Frame::logitech(question.feature, report.clone()).ok()?;
         self.changes = matches!(frame.command().purpose, Purpose::Change { .. });
         self.changed |= self.changes;

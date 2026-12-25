@@ -17,8 +17,10 @@ use dc_api::desktop::tray::{TrayEvent, TrayItem};
 use dc_app::route::Route;
 use dc_app::screens::settings::{
     ALERTS, ALERTS_NONE, ALERTS_OS, ALERTS_SUB, LOGIN, LOGIN_BLOCKED, LOGIN_OS, LOGIN_SUB,
-    LOGIN_WAIT, TRAY, TRAY_NONE, TRAY_OS, TRAY_SUB, login_refused,
+    LOGIN_WAIT, TRAY, TRAY_CLICK, TRAY_CLICK_SUB, TRAY_MARK, TRAY_MARK_SUB, TRAY_NONE, TRAY_OS,
+    TRAY_SUB, login_refused,
 };
+use dc_app::view::tray_batteries::{TrayBattery, TrayList};
 use rig::Rig;
 
 fn settings() -> Rig {
@@ -244,12 +246,14 @@ fn the_tray_menu_follows_the_device_and_its_mode_click_asks_the_device() {
     let remote = rig.mock_desktop();
     let commands = remote.commands();
     let menu = last_menu(&commands).expect("the menu was sent");
-    // derived-doc: design/mock/index.html `fMenu` and the fixture's values (the mock's xm4:
+    // derived-doc: design/mock/tray-batteries.js `menu` and the fixture's values (the mock's xm4:
     // battery 72, Noise Cancelling).
     assert_eq!(
         labels(&menu),
         [
-            "Studio Cans \u{b7} 72%",
+            "Studio Cans: 72%",
+            "All batteries",
+            "Studio Cans",
             "Noise Cancelling | Wind Noise Reduction | Ambient Sound | Off",
             // `fMenuMic` (G118): greyed out until the sound system answers.
             "Mute microphone",
@@ -443,62 +447,169 @@ fn the_tray_opens_settings_and_a_device_page() {
     assert_eq!(rig.route(), Route::Settings);
     rig.desktop_says(
         &remote,
-        Event::TrayEvent(TrayEvent::Action(action("Studio Cans \u{b7} 72%"))),
+        Event::TrayEvent(TrayEvent::Action(action("Studio Cans: 72%"))),
     );
     assert_eq!(rig.route(), Route::Device(rig.device().id));
 }
 
-// derived-doc: design/mock/batteries.js `menu`, scenes `menu-bat`, `menu-bat-low`, `menu-bat-many`,
-// `menu-bat-unknown`, `menu-bat-silent`, `menu-bat-none` (approved by the coordinator 2026-12-22).
+/// The tray's list of a state of the Batteries mock.
+fn list(id: &str) -> TrayList {
+    let state = rig::batteries::state(id);
+    TrayList::new(&state.own, &state.others, &rig::batteries::now())
+}
+
+fn menu_text(list: &TrayList) -> Vec<String> {
+    list.shown().iter().map(TrayBattery::line).collect()
+}
+
+// derived-doc: design/mock/tray-batteries.js `line` and `LISTS` (approved by the coordinator 2026-12-24),
+// over the devices of the Batteries mock: our own first, by name, then the others by name. A low one
+// stays in its place.
 #[test]
-fn the_other_devices_lines_say_what_the_mock_says() {
-    use rig::batteries::{now, state};
-    let lines = |id: &str| -> Vec<String> {
-        dc_app::view::batteries::menu_lines(&state(id).others, &now())
-            .into_iter()
-            .map(|(_, line)| line)
-            .collect()
-    };
+fn the_battery_lines_say_what_the_mock_says() {
+    let lines = |id: &str| menu_text(&list(id));
+    let (buds, cans) = ("Commute Buds: L 64% \u{b7} R 61%", "Studio Cans: 72%");
     let (pad, game) = ("Sofa Controller: 35%, charging", "Game Headset: 90%");
-    let keys = "Desk Keyboard: Normal";
-    assert_eq!(lines("bat"), ["Desk Mouse: 62%", keys, pad, game]);
-    assert_eq!(
-        lines("bat-low"),
-        ["Desk Mouse: 9%", "Desk Keyboard: Low", pad, game]
-    );
+    let (keys, mouse) = ("Desk Keyboard: Normal", "Desk Mouse: 62%");
+    assert_eq!(lines("bat"), [buds, cans, keys, mouse, game, pad]);
+    let low = ["Desk Keyboard: Low", "Desk Mouse: 9%, low"];
+    assert_eq!(lines("bat-low"), [buds, cans, low[0], low[1], game, pad]);
     assert_eq!(
         lines("bat-many"),
-        ["Travel Mouse: 12%", "Desk Mouse: 62%", keys, pad, game]
+        [
+            cans,
+            "Den Keyboard: High",
+            keys,
+            mouse,
+            "Drawing Pen: \u{2014}",
+            game,
+            pad,
+            "Travel Mouse: 12%, low"
+        ]
     );
     assert_eq!(
         lines("bat-unknown"),
-        ["Drawing Pen: \u{2014}", "Desk Keyboard: \u{2014}"]
+        [
+            buds,
+            cans,
+            "Desk Keyboard: \u{2014}",
+            "Drawing Pen: \u{2014}"
+        ]
     );
-    // Rule A2: the last known values are not shown as current.
+    // Rule A2: the last known values say from when they are.
     assert_eq!(
         lines("bat-silent"),
-        ["Desk Mouse: \u{2014}", "Desk Keyboard: \u{2014}"]
+        [
+            buds,
+            cans,
+            "Desk Keyboard: Normal (14:29)",
+            "Desk Mouse: 62% (14:29)"
+        ]
     );
-    assert_eq!(lines("bat-stale"), ["Desk Mouse: 62%"]);
-    for id in ["bat-none", "bat-reading", "bat-missing", "bat-os"] {
-        assert_eq!(lines(id), Vec::<String>::new(), "{id}");
-    }
+    // One that is not connected has no line.
+    assert_eq!(lines("bat-stale"), [cans, mouse]);
+    assert_eq!(lines("bat-none"), Vec::<String>::new());
+}
+
+// derived-doc: design/mock/tray-batteries.js `tip`: the lowest first, three at most, each with its part;
+// nothing that is not known now.
+#[test]
+fn the_hover_text_names_the_lowest_first() {
+    let hover = |id: &str| list(id).hover();
+    let buds = "Commute Buds: right 61%";
+    assert_eq!(
+        hover("bat"),
+        [
+            "Sofa Controller: 35%, charging",
+            buds,
+            "Desk Mouse: 62%",
+            "3 more"
+        ]
+    );
+    // A word is no percentage: it stands after the low percentages, not among them.
+    assert_eq!(
+        hover("bat-low")[..3],
+        [
+            "Desk Mouse: 9%",
+            "Desk Keyboard: Low",
+            "Sofa Controller: 35%, charging"
+        ]
+    );
+    assert_eq!(hover("bat-silent"), [buds, "Studio Cans: 72%"]);
+    assert_eq!(hover("bat-none"), Vec::<String>::new());
+    assert!(list("bat-low").any_low());
+    assert!(!list("bat-silent").any_low());
+}
+
+#[test]
+fn more_than_eight_are_counted_and_a_low_one_among_them_is_told_of() {
+    let state = rig::batteries::state("bat-many");
+    let mut others = state.others;
+    let mut spare = rig::batteries::mouse(rig::batteries::pct(48));
+    spare.id = dc_core::DeviceId::from_bytes([30; 16]);
+    spare.name = Some("Spare Mouse".to_owned());
+    others.push(spare);
+    let list = TrayList::new(&state.own, &others, &rig::batteries::now());
+    assert_eq!(list.shown().len(), 8);
+    assert_eq!(list.more().as_deref(), Some("1 more, 1 low"));
+    assert_eq!(list.head(), "9 connected \u{b7} 1 low");
+}
+
+// Off by default; with it on the icon has the mark only while something is low.
+#[test]
+fn the_icon_is_marked_only_when_it_was_asked_for_and_something_is_low() {
+    use dc_api::peripherals::SystemStatus;
+    use rig::batteries::{mouse, pct, system};
+    let mut rig = settings();
+    rig.use_batteries(system(SystemStatus::Listed, vec![mouse(pct(9))]));
+    let remote = rig.mock_desktop();
+    let model = |remote: &dc_api::desktop::fake::Remote| {
+        let commands = remote.commands();
+        let mut shown = commands.into_iter().filter_map(|c| match c {
+            Command::ShowTray(model) => Some(model),
+            Command::Notify(_)
+            | Command::HideTray
+            | Command::SetLogin(_)
+            | Command::Players(_)
+            | Command::Mic(_)
+            | Command::Codec(_)
+            | Command::Shortcuts(_)
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
+        });
+        shown.next_back()
+    };
+    let plain = model(&remote).unwrap();
+    assert!(!plain.marked);
+    assert_eq!(plain.hover, ["Desk Mouse: 9%", "Studio Cans: 72%"]);
+    assert_eq!(rig.sub_of(TRAY_MARK).as_deref(), Some(TRAY_MARK_SUB));
+    assert!(!rig.switch_on(TRAY_MARK));
+    rig.click(TRAY_MARK);
+    assert!(rig.switch_on(TRAY_MARK));
+    let marked = model(&remote).unwrap();
+    assert!(marked.marked);
+    assert_ne!(marked.icons, plain.icons);
+    rig.use_batteries(system(SystemStatus::Listed, vec![mouse(pct(62))]));
+    assert_eq!(model(&remote).map(|m| m.marked), Some(false));
+    // Nothing to mark without the icon.
+    rig.click(TRAY);
+    assert!(!rig.has(TRAY_MARK));
 }
 
 // A menu that is sent again closes while it is open, so it is sent only for something new to see.
 #[test]
-fn the_menu_lists_the_other_devices_and_is_sent_only_when_they_change() {
+fn the_tray_lists_the_other_devices_and_is_sent_only_when_they_change() {
     use dc_api::peripherals::SystemStatus;
     use dc_core::{Freshness, Reading};
     use rig::batteries::{at, mouse, pct, system};
     let mut rig = Rig::state("home.dark");
     let remote = rig.mock_desktop();
     let first = last_menu(&remote.commands()).unwrap();
-    assert!(!labels(&first).contains(&"Other devices".to_owned()));
+    assert!(!labels(&first).iter().any(|l| l.contains("Mouse")));
 
     rig.use_batteries(system(SystemStatus::Listed, vec![mouse(pct(62))]));
     let menu = last_menu(&remote.commands()).expect("a device to list");
-    let section = ["Other devices", "Desk Mouse: 62%", "All batteries"];
+    let section = ["Studio Cans: 72%", "Desk Mouse: 62%", "All batteries"];
     assert!(labels(&menu).windows(3).any(|w| w == section), "{menu:?}");
 
     // The same level, read again a minute later, and the clock moving on.
@@ -524,6 +635,77 @@ fn the_menu_lists_the_other_devices_and_is_sent_only_when_they_change() {
         .unwrap();
     rig.desktop_says(&remote, Event::TrayEvent(TrayEvent::Action(all)));
     assert_eq!(rig.route(), Route::Batteries);
+}
+
+// ---- Windows and macOS: the batteries beside the icon, behind a switch that is off ----
+
+/// Settings as on Windows and macOS, with the tray icon shown.
+fn beside_the_icon() -> (Rig, dc_api::desktop::fake::Remote) {
+    let mut rig = settings();
+    rig.core_mut().set_knows_icon_place(true);
+    let remote = rig.mock_desktop();
+    rig.set_close_mode(dc_app::CloseMode::Hide, false);
+    (rig, remote)
+}
+
+fn click_on_the_icon(rig: &mut Rig, remote: &dc_api::desktop::fake::Remote) -> bool {
+    let place = dc_api::desktop::tray::IconPlace {
+        x: 1600,
+        y: 1040,
+        width: 24,
+        height: 40,
+    };
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::ActivateAt(place))));
+    shows(&rig.step_commands())
+}
+
+#[test]
+fn while_the_switch_is_off_there_is_no_second_window_and_a_click_opens_the_app() {
+    let (mut rig, remote) = beside_the_icon();
+    assert_eq!(rig.sub_of(TRAY_CLICK).as_deref(), Some(TRAY_CLICK_SUB));
+    assert!(!rig.switch_on(TRAY_CLICK));
+    assert!(!rig.keeps_tray_batteries());
+    rig.close_window();
+    assert!(!rig.keeps_tray_batteries());
+    assert!(rig.is_hidden());
+    assert!(
+        click_on_the_icon(&mut rig, &remote),
+        "the app's window comes up"
+    );
+    assert!(!rig.keeps_tray_batteries());
+}
+
+#[test]
+fn the_switch_makes_the_second_window_at_once_and_takes_it_away() {
+    let (mut rig, remote) = beside_the_icon();
+    rig.click(TRAY_CLICK);
+    assert!(rig.switch_on(TRAY_CLICK));
+    assert!(rig.keeps_tray_batteries());
+    rig.close_window();
+    assert!(rig.is_hidden());
+    assert!(
+        !click_on_the_icon(&mut rig, &remote),
+        "the app's window stays away"
+    );
+    assert!(rig.is_hidden());
+    // Back on Settings, off again.
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::Activate)));
+    rig.step();
+    rig.click(TRAY_CLICK);
+    assert!(!rig.keeps_tray_batteries());
+    // Without the icon there is nothing to click.
+    rig.click(TRAY_CLICK);
+    rig.click(TRAY);
+    assert!(!rig.has(TRAY_CLICK));
+    assert!(!rig.keeps_tray_batteries());
+}
+
+#[test]
+fn linux_has_no_switch_for_what_it_cannot_show() {
+    let mut rig = settings();
+    rig.core_mut().set_knows_icon_place(false);
+    let _desktop = rig.mock_desktop();
+    assert!(rig.has(TRAY_MARK) && !rig.has(TRAY_CLICK));
 }
 
 // ---- Windows and macOS: the window hides in the tray (its event loop runs the tray) ----
@@ -657,6 +839,15 @@ mod snapshots {
         let (mut rig, _remote) = build();
         rig.snapshot(&format!("tray_{name}_dark"));
         results.extend(rig.take_snapshot_results());
+    }
+
+    // Windows and macOS: the switch for the batteries beside the icon.
+    #[test]
+    fn tray_settings_click() {
+        scene("settings_click", || {
+            let (rig, remote) = beside_the_icon();
+            (rig, Some(remote))
+        });
     }
 
     #[test]

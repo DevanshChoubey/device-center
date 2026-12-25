@@ -140,6 +140,8 @@ payloads and readings did.
 - v1 `58 01`, equalizer bands: `58 01 ff 06 <bands>`. A WH-1000XM4 acknowledges and drops the bands
   when a preset is named with them (commit `d9f7a61`, "Confirmed on that headset"). Gadgetbridge
   `SonyProtocolImplV1.java` L409-426 and its test have the same bytes (mirror, `a0948ee`).
+  The curve is kept in Manual (`A0`). What happens while Custom 1 or 2 is in use is not known; every report found is
+  in `docs/sound-presets.md`.
 - v1 `E7`/`E9`: only parameter `02` is DSEE; `01` is the connection mode (WH-1000XM3 4.5.2 capture).
 - v1 `47`/`49 01`: only detail `01` is the voice-notification switch (same capture).
 - v2 `36 00` or `36 02`: chosen from the T2 list, not T1. `36 00` has no captured reply yet.

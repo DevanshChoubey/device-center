@@ -200,11 +200,18 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::WheelRelease(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::PointerSpeed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::Profile(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::Light(..)
         | InputSetting::Brightness(..)
         | InputSetting::Layers(_)
+        | InputSetting::DpiShift(_)
+        | InputSetting::DpiStart(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::LayoutOptions(_) => return None,
     }
@@ -595,11 +602,18 @@ impl Talk {
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::Profile
             | InputField::ArrowSwap
             | InputField::Light(_)
             | InputField::Brightness(_)
             | InputField::Layers
+            | InputField::DpiShift
+            | InputField::DpiStart
             | InputField::OnboardProfiles
             | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
         }

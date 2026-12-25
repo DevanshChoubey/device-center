@@ -114,7 +114,7 @@ fn a_mouse_that_is_on_is_listed_warned_about_and_opens_its_page() {
     assert_eq!(row.charges[0].text, "10%");
     let page = row.page.unwrap();
     let (menu, notices) = desktop(&remote);
-    assert!(menu.contains(&format!("{MOUSE}: 10%")), "{menu:?}");
+    assert!(menu.contains(&format!("{MOUSE}: 10%, low")), "{menu:?}");
     assert_eq!(notices, [format!("{MOUSE} battery is low")]);
     rig.click("Batteries");
     rig.click(MOUSE);

@@ -338,6 +338,9 @@ fn an_older_one_is_asked_in_its_own_form_and_may_have_its_light_off() {
     assert!(settings::change(&MODEL, 0, &settings, &off).is_some());
     let light = [InputField::Brightness(zone), InputField::Light(zone)];
     assert_eq!(settings.not_tried, light);
+    // And nobody showed that a change survives unplugging the keyboard.
+    let of_light = settings.offers.iter().filter(|o| light.contains(&o.field));
+    assert_eq!(of_light.map(|o| o.kept).collect::<Vec<_>>(), [false, false]);
     let brightness = value(&settings, InputField::Brightness(zone));
     assert_eq!(brightness, Some(Ok(InputSetting::Brightness(zone, 1))));
     let Some(Ok(InputSetting::Light(_, light))) = value(&settings, InputField::Light(zone)) else {

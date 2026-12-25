@@ -341,9 +341,9 @@ fn a_button_is_changed_on_the_real_service() {
     let read = format!("{profile}{}{profile}", buttons(&[0, 1], was));
     let set = [&[1, 4, 0][..], &mute].concat();
     let change = [
-        format!("{profile}{}{profile}", buttons(&[0], was)),
+        format!("{profile}{}{profile}", buttons(&[0, 1], was)),
         exchange([0x02, 0x0C], 10, &set, &set),
-        buttons(&[0], mute),
+        buttons(&[0, 1], mute),
         button(0, 4, 0, mute),
     ]
     .concat();
@@ -366,7 +366,15 @@ fn a_button_is_changed_on_the_real_service() {
             shown(&rig)
         );
     }
-    assert!(!rig.disabled("Put the original back"));
+    // The page shows what the mouse says now; the end of the change is heard after that.
+    for _ in 0..500 {
+        if !rig.disabled("Put the original back") {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        rig.step();
+    }
+    panic!("the original could not be put back: {:#?}", shown(&rig));
 }
 
 /// "Check my device" on the page of a real service: the way back is Home first, then the device.

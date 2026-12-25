@@ -577,7 +577,7 @@ fn placeholder(pal: &Palette) -> Card {
 }
 
 /// The foot (`.tray-foot`): a line above, then Open Device Center, Settings… and Quit, spread out.
-fn foot(ui: &mut Ui, pal: &Palette) -> Option<PopClick> {
+pub(super) fn foot(ui: &mut Ui, pal: &Palette) -> Option<PopClick> {
     ui.add_space(FOOT_TOP);
     let line = ui
         .allocate_exact_size(

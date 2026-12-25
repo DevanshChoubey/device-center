@@ -8,6 +8,9 @@ pub const fn field_word(field: InputField) -> &'static str {
     match field {
         InputField::Dpi => "dpi",
         InputField::DpiStages => "dpi-stages",
+        InputField::DpiShift => "dpi-shift",
+        InputField::DpiStart => "dpi-start",
+        InputField::LiftOff => "lift-off",
         InputField::PollingRate => "polling-rate",
         InputField::SleepAfter => "sleep-after",
         InputField::Sleep(_) => "sleep",
@@ -19,21 +22,15 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::Wheel => "wheel",
         InputField::WheelAcceleration => "wheel-acceleration",
         InputField::SmartReel => "smart-reel",
-        InputField::LiftOff => "lift-off",
         InputField::StraightLines => "straight-lines",
+        InputField::WheelRelease => "wheel-release",
+        InputField::ScrollReversed => "scroll-reversed",
+        InputField::ThumbWheelReversed => "thumb-wheel-reversed",
+        InputField::PointerSpeed => "pointer-speed",
+        InputField::FnKeysFirst => "fn-keys-first",
         InputField::Profile => "profile",
         InputField::Light(_) => "light",
         InputField::Brightness(_) => "brightness",
-    }
-}
-
-/// The word for a lift-off height.
-#[must_use]
-pub const fn lift_off_word(height: LiftOff) -> &'static str {
-    match height {
-        LiftOff::Low => "low",
-        LiftOff::Medium => "medium",
-        LiftOff::High => "high",
     }
 }
 
@@ -48,6 +45,7 @@ pub const fn zone_word(zone: LightZone) -> &'static str {
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
         LightZone::Below => "below",
+        LightZone::Stages => "dpi-lights",
     }
 }
 
@@ -74,6 +72,16 @@ pub const fn timer_word(timer: SleepTimer) -> &'static str {
         SleepTimer::LightsBluetooth => "lights-bluetooth",
         SleepTimer::DeepReceiver => "deep-receiver",
         SleepTimer::DeepBluetooth => "deep-bluetooth",
+    }
+}
+
+/// The word for how far above the pad a mouse still follows.
+#[must_use]
+pub const fn lift_word(height: LiftOff) -> &'static str {
+    match height {
+        LiftOff::Low => "low",
+        LiftOff::Medium => "medium",
+        LiftOff::High => "high",
     }
 }
 

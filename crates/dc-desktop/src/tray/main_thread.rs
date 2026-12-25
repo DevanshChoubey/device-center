@@ -10,7 +10,9 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::time::Duration;
 
-use super::{ActionId, EventSink, TrayBackend, TrayEvent, TrayIcon, TrayItem, TrayModel};
+use super::{
+    ActionId, EventSink, IconPlace, TrayBackend, TrayEvent, TrayIcon, TrayItem, TrayModel,
+};
 use crate::DesktopError;
 use crate::service::Wake;
 
@@ -210,6 +212,76 @@ pub fn menu_lines(model: &TrayModel) -> Vec<MenuLine> {
         }
     }
     lines
+}
+
+/// The longest hover text Windows shows, in UTF-16 units (`NOTIFYICONDATAW.szTip` holds 128 with its
+/// closing zero).
+const TOOLTIP_UNITS: usize = 127;
+
+/// The hover text of `model`: its lines, or the title without any. Whole lines only, as many as
+/// Windows shows; a first line that is too long alone ends in "…".
+#[must_use]
+pub fn tooltip(model: &TrayModel) -> String {
+    let units = |text: &str| text.encode_utf16().count();
+    let mut out = String::new();
+    for line in &model.hover {
+        let sep = if out.is_empty() { "" } else { "\n" };
+        let room = TOOLTIP_UNITS
+            .saturating_sub(units(&out))
+            .saturating_sub(sep.len());
+        if units(line) <= room {
+            out.push_str(sep);
+            out.push_str(line);
+        } else if out.is_empty() {
+            return cut(line);
+        } else {
+            break;
+        }
+    }
+    if out.is_empty() {
+        return model.title.clone();
+    }
+    out
+}
+
+/// `line` cut to [`TOOLTIP_UNITS`], in its middle: the level is at its end.
+fn cut(line: &str) -> String {
+    const END: usize = 24;
+    let chars: Vec<char> = line.chars().collect();
+    let tail: String = chars.iter().skip(chars.len().saturating_sub(END)).collect();
+    let mut room = TOOLTIP_UNITS
+        .saturating_sub(tail.encode_utf16().count())
+        .saturating_sub(1);
+    let mut head = String::new();
+    for c in chars {
+        let Some(left) = room.checked_sub(c.len_utf16()) else {
+            break;
+        };
+        room = left;
+        head.push(c);
+    }
+    format!("{head}\u{2026}{tail}")
+}
+
+/// The icon's place from the `(x, y)` and `(width, height)` the system gives, in physical pixels.
+#[must_use]
+pub fn icon_place(at: (f64, f64), size: (u32, u32)) -> IconPlace {
+    let length = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+    IconPlace {
+        x: whole(at.0),
+        y: whole(at.1),
+        width: length(size.0),
+        height: length(size.1),
+    }
+}
+
+/// `v` as a whole number of pixels, cut to what an `i32` holds; not a number is 0.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a float cast to an integer saturates, and pixels are whole"
+)]
+fn whole(v: f64) -> i32 {
+    v as i32
 }
 
 /// The event a click on the line with `id` stands for; `None` for an id [`menu_lines`] never

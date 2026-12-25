@@ -295,10 +295,17 @@ impl Has {
             InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
-            | InputField::LiftOff
             | InputField::StraightLines
+            | InputField::DpiShift
+            | InputField::DpiStart
+            | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::LayoutOptions
             | InputField::Profile => false,
         }
@@ -322,10 +329,17 @@ impl Has {
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
-            | InputField::LiftOff
             | InputField::StraightLines
+            | InputField::DpiShift
+            | InputField::DpiStart
+            | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::LayoutOptions
             | InputField::Profile => false,
         }
@@ -353,10 +367,17 @@ impl Has {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
-                | InputField::LiftOff
                 | InputField::StraightLines
+                | InputField::DpiShift
+                | InputField::DpiStart
+                | InputField::LiftOff
                 | InputField::OnboardProfiles
                 | InputField::Layers
+                | InputField::WheelRelease
+                | InputField::ScrollReversed
+                | InputField::ThumbWheelReversed
+                | InputField::PointerSpeed
+                | InputField::FnKeysFirst
                 | InputField::LayoutOptions
                 | InputField::Profile,
             ) => false,
@@ -395,10 +416,17 @@ impl Has {
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::ArrowSwap
-            | InputField::LiftOff
             | InputField::StraightLines
+            | InputField::DpiShift
+            | InputField::DpiStart
+            | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
+            | InputField::WheelRelease
+            | InputField::ScrollReversed
+            | InputField::ThumbWheelReversed
+            | InputField::PointerSpeed
+            | InputField::FnKeysFirst
             | InputField::LayoutOptions
             | InputField::Wheel
             | InputField::WheelAcceleration

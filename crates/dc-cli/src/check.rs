@@ -10,12 +10,15 @@ use crate::{Failure, api_error, find, render};
 
 /// Checks the device `query` names and prints the report. The exit code is 0 only when all is well.
 pub(crate) fn check(app: &App, query: &str) -> Result<u8, Failure> {
+    print(&run(app, query)?)
+}
+
+/// Checks the device `query` names.
+pub(crate) fn run(app: &App, query: &str) -> Result<Report, Failure> {
     let device = find(app, query)?;
     announce(&render::device(&device));
-    match app.manager.check(&device.id).wait() {
-        Ok(report) => print(&report),
-        Err(e) => Err(Failure::new(1, api_error(&device, &e))),
-    }
+    let report = app.manager.check(&device.id).wait();
+    report.map_err(|e| Failure::new(1, api_error(&device, &e)))
 }
 
 /// Says on stderr that `device` is being checked: its name stays on the screen, out of the report.

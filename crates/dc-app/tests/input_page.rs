@@ -346,6 +346,24 @@ fn onboard_profiles_are_switched_only_by_a_click() {
     shows("off", &rig, &[off]);
 }
 
+// VIA up to version 10: nobody showed that the light is still so after the keyboard was unplugged.
+#[test]
+fn a_keyboard_whose_light_may_be_forgotten_says_so() {
+    let mut s = keyboard();
+    let mut offer = percent_offer(LightZone::Whole, 1);
+    offer.kept = false;
+    s.by_cable = true;
+    s.peripheral.batteries.clear();
+    let light = InputSetting::Brightness(LightZone::Whole, 40);
+    s.settings = Some(settings(&[(offer, light)]));
+    let (rig, _) = page(s);
+    shows(
+        "light",
+        &rig,
+        &["A change here can be lost when it is unplugged."],
+    );
+}
+
 #[test]
 fn a_mouse_that_forgets_its_dpi_says_so() {
     let note = "A change of the DPI is lost when this mouse is unplugged.";

@@ -2,7 +2,7 @@
 
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
-    WheelMode,
+    NEVER_FREED, WheelMode,
 };
 use dc_core::input::SleepTimer;
 
@@ -371,6 +371,7 @@ pub(super) fn zone_name(zone: LightZone) -> &'static str {
         LightZone::Keys => "Keys",
         LightZone::Sides => "Sides",
         LightZone::Below => "Below the keys",
+        LightZone::Stages => "DPI lights",
     }
 }
 
@@ -380,6 +381,9 @@ pub(super) fn title(field: InputField) -> String {
     match field {
         InputField::Dpi => "DPI now",
         InputField::DpiStages => "DPI stages",
+        InputField::DpiShift => "Shift DPI",
+        InputField::DpiStart => "DPI at the start",
+        InputField::LiftOff => "Lift-off distance",
         InputField::PollingRate => "Polling rate",
         InputField::SleepAfter => "Sleep when not used",
         InputField::Sleep(SleepTimer::LightsReceiver) => "Lights go off, with the receiver",
@@ -390,8 +394,12 @@ pub(super) fn title(field: InputField) -> String {
         InputField::Wheel => "How the wheel turns",
         InputField::WheelAcceleration => "Acceleration",
         InputField::SmartReel => "Smart reel",
-        InputField::LiftOff => "Lift-off distance",
         InputField::StraightLines => "Straight lines",
+        InputField::WheelRelease => "A fast turn frees the wheel",
+        InputField::ScrollReversed => "Scroll the other way",
+        InputField::ThumbWheelReversed => "Thumb wheel the other way",
+        InputField::PointerSpeed => "Pointer speed",
+        InputField::FnKeysFirst => "F1 to F12 without Fn",
         InputField::Profile => "Profile in use",
         InputField::OnboardProfiles => "Onboard profiles",
         InputField::ArrowSwap => "Swap W A S D and the arrow keys",
@@ -453,20 +461,29 @@ pub(super) fn words(setting: &InputSetting) -> String {
     match setting {
         InputSetting::Dpi(d) => format!("{} DPI", dpi_words(*d)),
         InputSetting::DpiStages(s) => list_words(&s.stages),
+        InputSetting::DpiShift(stage) | InputSetting::DpiStart(stage) => {
+            format!("stage {}", u16::from(*stage).saturating_add(1))
+        }
+        InputSetting::LiftOff(LiftOff::Low) => "Low".to_owned(),
+        InputSetting::LiftOff(LiftOff::Medium) => "Medium".to_owned(),
+        InputSetting::LiftOff(LiftOff::High) => "High".to_owned(),
         InputSetting::PollingRate(rate) => format!("{rate} a second"),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => time_words(*s),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
+        InputSetting::WheelRelease(NEVER_FREED) => "Never".to_owned(),
+        InputSetting::WheelRelease(speed) => format!("{speed} quarter turns a second"),
+        InputSetting::PointerSpeed(percent) => format!("{percent}%"),
         InputSetting::Wheel(WheelMode::Steps) => "In steps".to_owned(),
         InputSetting::Wheel(WheelMode::Free) => "Freely".to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
+        | InputSetting::ScrollReversed(on)
+        | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Profile(p) => format!("profile {}", u16::from(*p).saturating_add(1)),
-        InputSetting::LiftOff(LiftOff::Low) => "Low".to_owned(),
-        InputSetting::LiftOff(LiftOff::Medium) => "Medium".to_owned(),
-        InputSetting::LiftOff(LiftOff::High) => "High".to_owned(),
         InputSetting::Layers(n) => n.to_string(),
         InputSetting::LayoutOptions(bits) => format!("0x{bits:X}"),
         InputSetting::Light(_, light) => effect_name(light.effect).to_owned(),

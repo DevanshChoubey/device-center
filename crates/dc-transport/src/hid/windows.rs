@@ -70,7 +70,8 @@ mod bus {
     /// The collections of the listed interfaces that are plugged in.
     fn plugged() -> Result<Vec<HidCollection>, HidError> {
         hid_collections(&|ids| {
-            find(ids.vendor, ids.product).is_some_and(|m| m.interface == ids.interface)
+            find(ids.vendor, ids.product)
+                .is_some_and(|m| m.interface == ids.interface && !ids.bluetooth)
         })
         .map_err(error)
     }
@@ -167,6 +168,7 @@ mod tests {
                 vendor: 0x1038,
                 product: 0x227E,
                 interface: 3,
+                bluetooth: false,
             },
             usb: "MADE-UP-1".to_owned(),
             caps: HidCaps {
@@ -211,6 +213,7 @@ mod tests {
             vendor: model.vendor,
             product: model.products[0],
             interface: model.interface,
+            bluetooth: false,
         };
         (c.caps.page, c.caps.usage) = model.usage;
         c.caps.output_numbers = vec![model.report];

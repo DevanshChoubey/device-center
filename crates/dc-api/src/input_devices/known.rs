@@ -69,6 +69,7 @@ impl Known {
                 system_entries: None,
                 state: InputState::NotReadYet,
                 by_cable: interface.model.plug == Plug::Cable,
+                by_bluetooth: interface.model.plug == Plug::Bluetooth,
                 only_ours,
                 battery_from_system: self.system_battery,
                 settings: None,
@@ -322,6 +323,12 @@ impl Known {
 }
 
 impl InputSnapshot {
+    /// Whether both are connected in the same way: by cable, by receiver or by Bluetooth.
+    #[must_use]
+    pub fn connected_like(&self, other: &Self) -> bool {
+        (self.by_cable, self.by_bluetooth) == (other.by_cable, other.by_bluetooth)
+    }
+
     /// Its battery.
     #[must_use]
     pub fn battery(&self) -> Option<&Reading<PeripheralBattery>> {

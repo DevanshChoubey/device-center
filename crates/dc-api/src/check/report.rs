@@ -15,6 +15,7 @@ use super::verdict::{
 };
 use super::{Report, System, wire, words};
 use crate::frames::FrameDirection;
+use crate::works::Subject;
 use crate::{ApiError, DeviceSnapshot};
 
 /// The longest a report gets. It has to fit one message to `dcx` and one mail or chat message; the
@@ -33,6 +34,8 @@ pub(crate) struct DeviceFacts {
     /// Whether the system lists it connected.
     pub(crate) connected: bool,
     pub(crate) snapshot: DeviceSnapshot,
+    /// The numbers of its maker and its product, if the system has them.
+    pub(crate) ids: Option<(u16, u16)>,
 }
 
 /// Everything a report is written from. Its lines do not depend on a font with letters of one width:
@@ -82,6 +85,7 @@ pub(crate) fn without_bluetooth(why: &str, system: &System, personal: &Personal)
         first_line: first_line.to_owned(),
         well: false,
         text,
+        subject: None,
     }
 }
 
@@ -121,6 +125,7 @@ pub(crate) fn of_this_computer(
         first_line: verdict.sentence,
         well: verdict.well,
         text,
+        subject: None,
     }
 }
 
@@ -168,6 +173,9 @@ pub(crate) fn write(facts: &Facts) -> Report {
         first_line: verdict.sentence,
         well: verdict.well,
         text,
+        subject: facts.device.as_ref().map(|device| {
+            Subject::of_device(&device.snapshot, device.ids, &facts.system, &facts.personal)
+        }),
     }
 }
 

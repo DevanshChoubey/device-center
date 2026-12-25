@@ -142,6 +142,35 @@ fn a_refused_setting_keeps_its_value_and_has_no_control() {
     assert!(on_buds3_pro.detect.enabled);
 }
 
+// Real ones of these take six bytes, or nobody showed that they take our four (docs/galaxy-id-audit.md, 0x82).
+#[test]
+fn custom_ambient_sound_is_changed_on_the_buds_pro_alone_and_the_others_say_why() {
+    let rig = base();
+    let writes = Writes::new();
+    let pro = ambient::page(rig.device(), &writes).expect("a Galaxy device");
+    assert!(pro.custom.switch.enabled);
+    for model in [
+        "Galaxy Buds2",
+        "Galaxy Buds2 Pro",
+        "Galaxy Buds FE",
+        "Galaxy Buds Core",
+        "Galaxy Buds3 Pro",
+    ] {
+        let page = ambient::page(&of_model(&rig, model), &writes).expect("a Galaxy device");
+        let custom = page.custom;
+        assert_eq!(custom.shown, pro.custom.shown, "{model}: still shown");
+        assert!(!custom.switch.enabled, "{model}");
+        assert!(custom.sliders.iter().all(|s| !s.enabled), "{model}");
+        let (WriteLine::NotOffered(why) | WriteLine::Refused(why)) = &custom.line.line else {
+            panic!("{model}: {:?}", custom.line.line);
+        };
+        assert!(
+            why.starts_with("Changing this could change another setting"),
+            "{why}"
+        );
+    }
+}
+
 #[test]
 fn a_model_without_the_feature_says_so_in_the_row_it_already_has() {
     // The original Galaxy Buds have no noise cancelling level (BudsLink GalaxyBuds.js): the

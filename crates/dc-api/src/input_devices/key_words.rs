@@ -4,7 +4,7 @@
 //! layout decides what is typed. The numbers are those of the keyboard page (07) of the USB HID usage tables, checked
 //! one by one against `hid_keyboard` in the Linux kernel, `drivers/hid/hid-input.c`, v6.12 (facts only).
 
-use super::{KeyAction, KeyChange, KeyStroke, MediaKey, MouseButton, OtherAction};
+use super::{KeyAction, KeyChange, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction};
 
 /// The modifiers, from the lowest bit.
 const MODIFIERS: [&str; 8] = [
@@ -70,6 +70,39 @@ const fn media_word(key: MediaKey) -> &'static str {
         MediaKey::Previous => "previous-track",
         MediaKey::Stop => "stop",
     }
+}
+
+/// The functions but the one with a number.
+const FUNCTIONS: [(MouseFunction, &str); 8] = [
+    (MouseFunction::DpiUp, "dpi-up"),
+    (MouseFunction::DpiDown, "dpi-down"),
+    (MouseFunction::DpiNext, "dpi-next"),
+    (MouseFunction::DpiShift, "dpi-shift"),
+    (MouseFunction::ProfileNext, "next-profile"),
+    (MouseFunction::ScrollLeft, "scroll-left"),
+    (MouseFunction::ScrollRight, "scroll-right"),
+    (MouseFunction::LayerHeld, "layer-2"),
+];
+const HELD_DPI: &str = "dpi-";
+
+/// The word for something a button does to the mouse itself. [`key_change`] reads it back.
+#[must_use]
+pub fn function_word(function: MouseFunction) -> String {
+    if let MouseFunction::DpiHeld(dpi) = function {
+        return format!("{HELD_DPI}{dpi}");
+    }
+    let known = FUNCTIONS.iter().find(|f| f.0 == function);
+    known.map_or_else(String::new, |f| f.1.to_owned())
+}
+
+fn function_of(word: &str) -> Option<MouseFunction> {
+    let known = FUNCTIONS.iter().find(|f| f.1 == word).map(|f| f.0);
+    known.or_else(|| {
+        let digits = word.strip_prefix(HELD_DPI)?;
+        let plain = digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0');
+        let dpi = digits.parse().ok().filter(|_| plain)?;
+        Some(MouseFunction::DpiHeld(dpi))
+    })
 }
 
 const fn other_word(other: OtherAction) -> &'static str {
@@ -148,13 +181,14 @@ pub fn key_action_word(action: KeyAction) -> String {
         KeyAction::Key(key) => stroke_word(key),
         KeyAction::Mouse(button) => button_word(button).to_owned(),
         KeyAction::Media(key) => media_word(key).to_owned(),
+        KeyAction::Function(function) => function_word(function),
         KeyAction::Off => "off".to_owned(),
         KeyAction::Other(other) => other_word(other).to_owned(),
     }
 }
 
-/// What `text` asks a key to do: `off`, `original`, a mouse button, a media key, or a key with the modifiers held
-/// with it, such as `ctrl+shift+c`. `None` when it is none of these.
+/// What `text` asks a key to do: `off`, `original`, a mouse button, a media key, something the mouse does to itself, or a
+/// key with the modifiers held with it, such as `ctrl+shift+c`. `None` when it is none of these.
 #[must_use]
 pub fn key_change(text: &str) -> Option<KeyChange> {
     let text = text.to_ascii_lowercase();
@@ -168,6 +202,7 @@ pub fn key_change(text: &str) -> Option<KeyChange> {
     button
         .map(KeyChange::Mouse)
         .or(media.map(KeyChange::Media))
+        .or_else(|| function_of(&text).map(KeyChange::Function))
         .or_else(|| stroke_of(&text).map(KeyChange::Key))
 }
 
@@ -193,6 +228,15 @@ mod tests {
         for key in MediaKey::ALL {
             let word = key_action_word(KeyAction::Media(key));
             assert_eq!(key_change(&word), Some(KeyChange::Media(key)));
+        }
+        let held = MouseFunction::DpiHeld(400);
+        for function in FUNCTIONS.map(|f| f.0).into_iter().chain([held]) {
+            let word = key_action_word(KeyAction::Function(function));
+            assert_eq!(
+                key_change(&word),
+                Some(KeyChange::Function(function)),
+                "{word}"
+            );
         }
         assert_eq!(key_change("off"), Some(KeyChange::Off));
     }
@@ -235,6 +279,11 @@ mod tests {
             "macro",
             "dpi",
             "key-5",
+            "dpi-",
+            "dpi-0400",
+            "dpi-+400",
+            "dpi-70000",
+            "layer",
         ] {
             assert_eq!(key_change(wrong), None, "{wrong}");
         }

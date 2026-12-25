@@ -104,7 +104,7 @@ printed again.
 
 ### Mice and keyboards on USB
 
-`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable. On Linux, Windows and macOS.
+`source` `input-device`: a listed mouse or keyboard (`docs/input-id-audit.md`), asked by its receiver or cable, or a Logitech one by Bluetooth. On Linux, Windows and macOS.
 Asking for the battery changes nothing on it; for its settings see [below](#settings-of-mice-and-keyboards). One receiver can give two entries, a keyboard and a mouse, and a `name` can be a family's, such
 as `MonsGeek or Akko keyboard`.
 
@@ -116,7 +116,7 @@ as `MonsGeek or Akko keyboard`.
 | Plugged in, no usable answer | `not-connected` | `stale` with the level from before, else the error `no-reply` |
 | The system does not let this user open it | `connected` | `unsupported`, with what to do as `reason` |
 
-A device that is plugged in by its cable and whose receiver is plugged in too is listed once, by the one that reaches it.
+A device that is plugged in by its cable and whose receiver is plugged in too is listed once, by the one that reaches it. So is a Logitech device that is off at its receiver and connected by Bluetooth.
 
 A device is asked every 5 minutes, or every minute while it is asleep or gives no answer.
 
@@ -253,7 +253,7 @@ battery: `dcx input` lists it, `dcx batteries` does not. A battery that the syst
 | Field | Meaning |
 | --- | --- |
 | `state` | `on`, `off` (asleep, off or out of reach), `no-answer`, `no-access` (the system does not let this user open it), `unplugged`, `failed` or `not-read-yet` |
-| `by` | `cable` or `receiver` |
+| `by` | `cable`, `receiver` or `bluetooth` |
 | `keys` | [What its keys do](#keys), only in the answers of `keys` and `key` |
 | `settings` | The settings it has, in the order they are shown. Empty when it has none that is known. Left out by `list`, and when they could not be read |
 
@@ -263,7 +263,7 @@ Each of the `settings` has:
 | --- | --- |
 | `setting` | Its name, as `dcx input set` takes it |
 | `timer` | For `sleep`: `lights-receiver`, `lights-bluetooth` (its lights go off), `deep-receiver` or `deep-bluetooth` (it sleeps) |
-| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys`, `sides` or `below` |
+| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys`, `sides`, `below` or `dpi-lights` |
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |
@@ -275,6 +275,7 @@ Each of the `settings` has:
 | --- | --- | --- |
 | `dpi` | `x`, `y` | `min`, `max`, `step`, `stages` (1) |
 | `dpi-stages` | `stages`, a list of `x`, `y`, and `active`, the one in use, from 1 | `min`, `max`, `step`, `stages` (the most it can have) |
+| `dpi-shift`, `dpi-start` | The number of a stage, from 1: the one used while a button with `dpi-shift` is held, and the one the mouse begins with | `one_of` |
 | `polling-rate` | Hz | `one_of`, or `min`, `max` and `step` |
 | `sleep-after` | Seconds; 0 is never | the same |
 | `sleep` | Seconds, for one `timer`; 0 is never | the same |
@@ -287,6 +288,10 @@ Each of the `settings` has:
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
+| `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
+| `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |
+| `pointer-speed` | Percent of the usual speed | `min`, `max` and `step` |
+| `fn-keys-first` | `true`: F1 to F12 are those keys without Fn. `false`: they do what is printed beside it | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 
@@ -318,6 +323,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | Field of `keys` | Meaning |
 | --- | --- |
 | `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
+| `functions` | What a button can do to the mouse itself: the words below that this mouse takes. With one of `dpi-400` and `dpi-800` it takes any DPI from 100 to 6400. Left out when there are none |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
 | `not_tried`, `depths_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed), and we know of nobody who tried it on this model. Left out otherwise |
 | `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
@@ -329,11 +335,14 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
-`wheel-tilt`, `layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. The actions are:
+`wheel-tilt`, `layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. A mouse with a second layer has its buttons twice: the `position` of the second is 256 higher, and its `name`
+starts with `Layer 2, `. The actions are:
 
 - `off`
 - `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`
 - `volume-up`, `volume-down`, `mute`, `play-pause`, `next-track`, `previous-track`, `stop`
+- `dpi-up`, `dpi-down`, `dpi-next`, `dpi-shift`, `next-profile`, `scroll-left`, `scroll-right`, `layer-2` (the other buttons do what they have in the
+  second layer while it is held), and `dpi-400` for another DPI while held: only those in `functions`
 - a key, named after its place on a US keyboard, such as `a`, `f5`, `enter`, `arrow-up` or `keypad-1`; or what is held with it
   (`ctrl`, `shift`, `alt`, `win`, each also with `right-` before it), as in `ctrl+shift+c`
 

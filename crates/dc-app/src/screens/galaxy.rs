@@ -5,6 +5,7 @@
 //! A change is returned as an [`Intent::Write`] built from the value the device last confirmed,
 //! and only while the reading can be written and no write waits (`view::galaxy::can_change`).
 
+use dc_api::works::confirmed::of_device;
 use dc_api::{DeviceSnapshot, GalaxySetting, ListeningMode, NoiseControl, Setting};
 use egui::{
     Align, Color32, Layout, Rect, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
@@ -79,6 +80,7 @@ pub fn show(
             .and_then(|n| note_banner(ui, core, device.id, n, svgs, pal));
         let open = stop.or(open);
         bluetooth_error(ui, core, svgs, pal);
+        let open = open.or(super::music::call_banner(ui, core, device, svgs, pal));
         if view.hero.loading {
             return open.or(loading_page(ui, core, device, svgs, pal));
         }
@@ -93,7 +95,8 @@ pub fn show(
         if let Some(mode) = &view.mode {
             intent = listening(ui, device, mode, tone, svgs, pal);
         }
-        let go = more(ui, core, device, &view, svgs, pal);
+        let music = super::music::switch_group(ui, core, device, svgs, pal);
+        let go = more(ui, core, device, &view, svgs, pal).or(music);
         let gone = forget(ui, core, device, svgs, pal);
         if let Some(text) = &view.footnote {
             footnote_of(ui, text, pal);
@@ -461,6 +464,7 @@ fn more(
                 | crate::route::SubPage::Controls
                 | crate::route::SubPage::Battery
                 | crate::route::SubPage::SonyTouch
+                | crate::route::SubPage::SoundPresets
                 | crate::route::SubPage::OppoTouch => (Icon::About, ABOUT_COLOR),
             };
             // The Microphone and Connection rows' lines are the sound system's, read now.
@@ -472,6 +476,7 @@ fn more(
                     &codec_sub
                 }
                 crate::route::SubPage::SoundCorrection
+                | crate::route::SubPage::SoundPresets
                 | crate::route::SubPage::GalaxyNoise
                 | crate::route::SubPage::GalaxySound
                 | crate::route::SubPage::GalaxyAmbient
@@ -562,10 +567,12 @@ fn forget(
     let enabled = !pending;
     let mut clicked = false;
     let mut find = None;
+    let mut told = None;
     let mut check = None;
     let mut disconnect = None;
     group(ui, pal, |ui| {
         find = find_row_of(ui, core, device, svgs, pal);
+        told = super::report::row(ui, device.id, of_device(device), svgs, pal);
         check = check_row(ui, CheckIntent::Open(device.id), svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
@@ -578,7 +585,8 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    find.or(check)
+    find.or(told)
+        .or(check)
         .or(disconnect)
         .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }

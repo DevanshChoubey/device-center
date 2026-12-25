@@ -1,4 +1,4 @@
-//! Mice and keyboards on USB, by their receiver or cable: their batteries.
+//! Mice and keyboards on USB, by their receiver or cable, and some on Bluetooth: their batteries.
 //!
 //! [`InputDevices`] runs one background thread that finds the listed ones and asks each for its battery from
 //! time to time. Its settings are read only when somebody asks for them ([`InputDevices::read_settings`]), and
@@ -19,7 +19,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use dc_core::{Clock, DeviceId, Reading, WriteState};
-use dc_protocol::input::Model;
+use dc_protocol::input::{Family, Model, Plug};
 use dc_transport::input::{InputBus, Interface, system_input};
 
 use crate::check::Report;
@@ -34,17 +34,17 @@ pub use access::{
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
-    Limits, Offer, WheelMode,
+    Limits, NEVER_FREED, Offer, WheelMode,
 };
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
-    KeyPosition, KeyStroke, MediaKey, MouseButton, OtherAction, PressDepth,
+    KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
 };
 pub use json::{device as json_device, devices as json_devices, outcome as json_outcome};
-pub use key_words::{key_action_word, key_change};
+pub use key_words::{function_word, key_action_word, key_change};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
 pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
-pub use words::{effect_word, field_word, lift_off_word, timer_word, wheel_word, zone_word};
+pub use words::{effect_word, field_word, lift_word, timer_word, wheel_word, zone_word};
 
 mod access;
 mod backups;
@@ -105,6 +105,10 @@ pub enum InputState {
 }
 
 /// What is known about one mouse or keyboard.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, each asked for by itself"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputSnapshot {
     /// Its id, name, link and battery, as every wireless device outside Bluetooth has them. A keyboard that speaks
@@ -119,8 +123,10 @@ pub struct InputSnapshot {
     pub system_entries: Option<Vec<SystemEntryIds>>,
     /// Where it stands.
     pub state: InputState,
-    /// Whether this is its cable; its receiver otherwise.
+    /// Whether this is its cable; its receiver or [`Self::by_bluetooth`] otherwise.
     pub by_cable: bool,
+    /// Whether it is connected by Bluetooth, without a receiver.
+    pub by_bluetooth: bool,
     /// Whether no entry of the system's can be this one: it is asked only when the system's own driver does
     /// not see to it ([`beside`]).
     pub only_ours: bool,
@@ -631,7 +637,13 @@ impl Worker {
         // A cable that comes or goes changes what the receiver of the same mouse says, and the reverse.
         let other_way = |k: &Known, model: &Model| {
             let ours = k.interface.model;
-            (ours.maker, ours.name) == (model.maker, model.name) && ours.plug != model.plug
+            // It leaves its receiver when it connects by Bluetooth, and the receiver does not say its model.
+            let left = ours.family == Family::Logitech
+                && ours.plug == Plug::Receiver
+                && model.family == Family::Logitech
+                && model.plug == Plug::Bluetooth;
+            left || ((ours.maker, ours.name) == (model.maker, model.name)
+                && ours.plug != model.plug)
         };
         for known in &mut self.known {
             if changed.iter().any(|model| other_way(known, model)) {

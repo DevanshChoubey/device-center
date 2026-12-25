@@ -267,6 +267,10 @@ fn lift_off_and_straight_lines_have_their_words() {
     let all = &json(&out)["device"]["settings"];
     assert_eq!(all[0]["setting"], "lift-off");
     assert_eq!(all[0]["reading"]["value"], "low");
+    assert_eq!(
+        all[0]["takes"]["one_of"],
+        serde_json::json!(["low", "high"])
+    );
     assert_eq!(all[1]["setting"], "straight-lines");
     assert_eq!(all[2]["zone"], "below");
     let change = format!("{read}{ASK}{ASK}{}", said(LiftOff::High));
