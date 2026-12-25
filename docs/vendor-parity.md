@@ -428,6 +428,10 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 | 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | a decision against BudsLink's `04` |
 | 12 | Battery, reading only | SteelSeries Arctis 1, 7, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md)) | nothing: built on 2026-12-25, for the PRO X 2 with sidetone and power-off timer. The Arctis 9 is not settled |
 
+**Open point, one colour on all devices (2026-12-25):** a VIA keyboard that shows an effect our lists have no name for cannot be put back to it: the number is offered only while
+the keyboard has it. So it starts turned off on that page, and Off dims it instead. Sending back the number that the keyboard itself reported is not in this release (the
+coordinator): nobody checked such a value, and the device's own page does not send it.
+
 **The new second source (line 7).** A Vial keyboard changes a knob with `FE 04`, layer, knob, direction, key (two bytes, high first), and reads it with `FE 03`, layer, knob; the answer is
 the key for turning left, then the one for turning right. The numbers and the order agree in two projects:
 

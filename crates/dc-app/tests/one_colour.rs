@@ -426,7 +426,7 @@ fn the_page_says_what_each_device_does_and_sends_nothing() {
         ),
         (
             "MonsGeek M1 V5 TMR",
-            "Which value means one colour is not certain on this model",
+            "Which value means one colour is not certain on this model. Off works. \"Check my device\" on its page says how you can help to find out",
         ),
         (
             "Razer DeathAdder V2 Pro",

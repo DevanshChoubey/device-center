@@ -559,7 +559,13 @@ fn for_colour(
         return does(settings, line, Shows::Same, changes, targets);
     }
     if parts.iter().any(|(_, p)| matches!(p, Part::Uncertain)) {
-        return Plan::LeftOut(words::UNCERTAIN.to_owned());
+        let dims = |o: &Offer| matches!(o.field, InputField::Brightness(zone) if o.takes(&InputSetting::Brightness(zone, 0)));
+        let off = if settings.offers.iter().any(dims) {
+            words::OFF_WORKS
+        } else {
+            ""
+        };
+        return Plan::LeftOut(format!("{}{off}{}", words::UNCERTAIN, words::CAN_HELP));
     }
     if let Some(why) = read_only(parts) {
         return Plan::LeftOut(why);

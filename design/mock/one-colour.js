@@ -22,7 +22,7 @@ const ONE = (() => {
   ];
   const WAVE = { n: "Naga V2 Pro", t: "Shows a wave now, which Device Center cannot set. It could not be put back, so it is left out unless you turn it on" };
   const M1 = k => k === "off" ? ["Goes dark: brightness 0%", "off"] : null;
-  const OUT = [["MonsGeek M1 V5 TMR", "Which value means one colour is not certain on this model"], ["Akko 5075B Plus", "Connect the keyboard by its cable to change this"], ["Basilisk V3", "It uses its stored profile 3. This can only be changed in profile 1: choose that first"], ["DeathAdder V2 Pro", "Asleep, off or out of reach. Move it, then look again"], ["Viper V3 Pro", "Has no light that Device Center can set"]];
+  const OUT = [["MonsGeek M1 V5 TMR", 'Which value means one colour is not certain on this model. Off works. "Check my device" on its page says how you can help to find out'], ["Akko 5075B Plus", "Connect the keyboard by its cable to change this"], ["Basilisk V3", "It uses its stored profile 3. This can only be changed in profile 1: choose that first"], ["DeathAdder V2 Pro", "Asleep, off or out of reach. Move it, then look again"], ["Viper V3 Pro", "Has no light that Device Center can set"]];
 
   const picker = (sel, own, lock) => `<div class="group-title">Colour</div><div class="group"><div class="row noicon side"><span class="row-main"><span class="row-title">${sel === "off" ? "Off" : sel ? (COLOURS.find(c => c[0] === sel) || [0, "#" + sel])[1] : "Choose a colour, or Off"}</span></span></div>
     <div class="in-colours" role="group" aria-label="Colour">${COLOURS.map(([h, n]) => `<button class="in-sw" style="--sw:#${h}" aria-label="${n}" title="${n}" aria-pressed="${h === sel}" ${lock ? "disabled" : ""} data-fx="one::ready:"></button>`).join("")}

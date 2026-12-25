@@ -183,7 +183,7 @@ fn a_device_without_a_colour_says_what_it_can_do() {
     );
     assert_eq!(
         said(&unsure, red),
-        "- Which value means one colour is not certain on this model"
+        "- Which value means one colour is not certain on this model. Off works. \"Check my device\" on its page says how you can help to find out"
     );
     assert_eq!(said(&unsure, Wish::Off), "Goes dark: brightness 0%");
     // By its receiver.

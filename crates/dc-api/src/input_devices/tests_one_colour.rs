@@ -284,6 +284,8 @@ fn changes(maker: &str, report: &[u8]) -> bool {
     match maker {
         "razer" => report[7] & 0x80 == 0,
         "via" => matches!(report[1], 7 | 9),
+        // Its stored profiles, the second of its features: begin, write and end.
+        "logitech" => report[2] == 2 && (6..=8).contains(&(report[3] >> 4)),
         _ => report[0] & 0x80 == 0,
     }
 }
@@ -719,4 +721,50 @@ fn a_report_has_the_light_byte_by_byte() {
         // The question for the light is the one that reading the settings asks already.
         assert!(known.contains(&0x87));
     }
+}
+
+/// The same for a mouse whose lights are in its stored profile. Each write has the whole profile in it, so the page gets
+/// the same changes in the same order, and then every report has to be the same.
+#[test]
+fn a_stored_profile_is_written_as_the_page_of_the_mouse_writes_it() {
+    let desk = || {
+        let dir = tempfile::tempdir().unwrap();
+        let mouse = member(hero(dir.path()));
+        (rig_in(dir, vec![mouse.clone()]), mouse)
+    };
+    let (all, sent) = desk();
+    for wish in [Wish::Colour(BLUE), Wish::Off] {
+        assert_eq!(all.put(wish).count(), (1, 1));
+        assert_eq!(all.back().count(), (1, 1));
+    }
+    let (page, own) = desk();
+    let id = page.id("HERO");
+    page.service.read_settings(id).wait().unwrap();
+    let red = Colour { r: 255, g: 0, b: 0 };
+    let had = [
+        (LightEffect::Breathing, Some(red)),
+        (LightEffect::Spectrum, None),
+    ];
+    for (effect, colour) in [(LightEffect::Static, Some(BLUE)), (LightEffect::Off, None)] {
+        for lights in [[(effect, colour); 2], had] {
+            for (zone, (effect, colour)) in
+                [LightZone::Logo, LightZone::Stages].into_iter().zip(lights)
+            {
+                let light = Light {
+                    effect,
+                    colour,
+                    speed: None,
+                };
+                let setting = InputSetting::Light(zone, light);
+                let offers = page.service.snapshots().remove(0).settings.unwrap().offers;
+                assert!(offers.iter().any(|o| o.takes(&setting)));
+                page.clock.advance(2_000);
+                let answer = page.service.set(id, setting).wait();
+                assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+            }
+        }
+    }
+    let (sent, own) = (changing(&sent, "logitech"), changing(&own, "logitech"));
+    assert_ne!(sent.len(), 0);
+    assert_eq!(sent, own);
 }

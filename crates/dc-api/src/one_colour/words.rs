@@ -10,6 +10,11 @@ pub(super) const HAS_IT: &str = "Has this colour already. Nothing is sent";
 pub(super) const IS_DARK: &str = "Is dark already. Nothing is sent";
 pub(super) const NO_COLOUR: &str = "Has only brightness, no colour from here";
 pub(super) const UNCERTAIN: &str = "Which value means one colour is not certain on this model";
+/// After [`UNCERTAIN`], when it can be made dark.
+pub(super) const OFF_WORKS: &str = ". Off works";
+/// After that: the report of such a keyboard says how its owner can show the value.
+pub(super) const CAN_HELP: &str =
+    ". \"Check my device\" on its page says how you can help to find out";
 pub(super) const ALWAYS_ON: &str = "Its light cannot be switched off from here";
 pub(super) const OTHER_PROFILE: &str =
     "Uses another stored profile now. Choose the one it had, then put it back";
