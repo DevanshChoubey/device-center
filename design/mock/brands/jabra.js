@@ -8,6 +8,8 @@ const JABRA = {
   eq: () => ({ type: "choice", key: "eq", title: "EQ preset", sub: "Choosing one also turns the equalizer on", value: fv("kit.model") === "custom" ? "custom" : "neutral",
     options: [["neutral", "Neutral"], ["bass", "Bass boost"], ["smooth", "Smooth"], ["speech", "Speech"], ["treble", "Treble boost"], ["energize", "Energize"]],
     words: v => ({ custom: "custom curve", neutral: "Neutral", bass: "Bass boost", smooth: "Smooth", speech: "Speech", treble: "Treble boost", energize: "Energize" })[v] }),
+  WIND: "device-center only reads this setting: one source alone shows it changed on this model",
+  WEAR: "device-center only reads this setting: the sources disagree on where a change of it is sent",
   EQ_NOTE: "The earbuds do not say whether their equalizer is on."
 };
 KIT.brand({
@@ -15,10 +17,10 @@ KIT.brand({
   devices: [
     { id: "jabra", name: "Peak Buds", model: "Jabra Elite 8 Active", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
-        { title: "Noise control", rows: [JABRA.modes("nc"), JABRA.level(), { type: "switch", key: "wind", title: "Reduce wind", sub: "Less wind noise outdoors", value: "on" }] },
+        { title: "Noise control", rows: [JABRA.modes("nc"), JABRA.level(), { type: "switch", key: "wind", title: "Reduce wind", value: "on", readOnly: JABRA.WIND }] },
         { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE },
         { title: "Controls", rows: [
-          { type: "switch", key: "inear", title: "In-ear detection", sub: "Notices when you take an earbud out", value: "on" },
+          { type: "switch", key: "inear", title: "In-ear detection", value: "on", readOnly: JABRA.WEAR },
           { type: "switch", key: "pause", title: "Pause when taken out", sub: "Pauses the music when you take an earbud out. Needs in-ear detection", value: "off" }] }] }) },
     { id: "jabra10", name: "Office Buds", model: "Jabra Elite 10", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
@@ -46,7 +48,7 @@ KIT.brand({
     "jabra-level-wait": ["Level waiting", { dev: "jabra", f: { level: "3>4" } }],
     "jabra-eq-wait": ["Preset waiting", { dev: "jabra", f: { eq: "neutral>bass" } }],
     "jabra-eq-failed": ["Preset not confirmed", { dev: "jabra", f: { eq: "neutral!bass" } }],
-    "jabra-wind-wait": ["Wind waiting", { dev: "jabra", f: { wind: "on>off" } }],
+    "jabra-pause-wait": ["Pause waiting", { dev: "jabra", f: { pause: "off>on" } }],
     "jabra-custom": ["A curve that is no preset", { dev: "jabra", f: { "kit.model": "custom", eq: "custom" } }],
     "jabra-reading": ["First read in flight", { dev: "jabra", f: { "kit.state": "reading" } }],
     "jabra-noanswer": ["No answer", { dev: "jabra", f: { "kit.state": "noanswer" } }],

@@ -102,6 +102,10 @@ const CHANGE_NOT_SEEN: &str = "device-center only reads this model: no source sh
 const LEVEL_NOT_SEEN: &str =
     "no source shows the HearThrough level of this model changed on a real one";
 const SWITCH_NOT_SEEN: &str = "no source shows this setting of this model changed on a real one";
+const WEAR_DISPUTED: &str = "device-center only reads this setting: the sources disagree on where a \
+                             change of it is sent";
+const WIND_ONE_SOURCE: &str =
+    "device-center only reads this setting: one source alone shows it changed on this model";
 const SIDE_NOT_SEEN: &str = "this model reports the level of the earbud that holds the link, and \
                              device-center cannot tell which of the two that is";
 
@@ -130,10 +134,12 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
         } => match feature {
             JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
             JabraFeature::Switch(_) if !switches => Some(SWITCH_NOT_SEEN),
+            JabraFeature::Switch(Switch::InEarDetection) => Some(WEAR_DISPUTED),
+            JabraFeature::Switch(Switch::ReduceWind) => Some(WIND_ONE_SOURCE),
             JabraFeature::NoiseMode
             | JabraFeature::HearThroughLevel
             | JabraFeature::Equalizer
-            | JabraFeature::Switch(_) => None,
+            | JabraFeature::Switch(Switch::AutoPause) => None,
         },
     }
 }
@@ -333,7 +339,10 @@ mod tests {
             ]
             .map(|f| change_refused(named(name), f).is_none())
         };
-        assert_eq!(open("Jabra Elite 8 Active"), [true; 6]);
+        assert_eq!(
+            open("Jabra Elite 8 Active"),
+            [true, true, true, false, true, false]
+        );
         assert_eq!(
             open("Jabra Elite 10"),
             [true, false, true, false, false, false]

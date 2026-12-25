@@ -253,7 +253,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
 | SmartSound: changes by the surroundings [JA2] | low | no | app `?` | needs the phone |
-| In-ear detection, sidetone [JA2: sidetone] | low | in-ear detection on the Elite 8 Active; no sidetone, [jabra-id-audit.md](jabra-id-audit.md), "Left out" | device | |
+| In-ear detection, sidetone [JA2: sidetone] | low | in-ear detection shown on the Elite 8 Active; no sidetone, [jabra-id-audit.md](jabra-id-audit.md), "Left out" | device | |
 | Find my Jabra, soundscapes [JA2, JA3] | low | no | app | left out |
 
 ### Sennheiser Smart Control Plus
@@ -423,7 +423,7 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 | 6 | Light up to version 10 | VIA, older Keychron and others | `07 80` to `83`, one real (Keychron K8 Pro) | the owner (d). That it is kept after unplugging has one source |
 | 7 | Knobs | **Vial** keyboards | **new second source, see below** | the owner (d) |
 | 8 | Voice prompts, power-off time, balance, VoiceAware | JBL Live 770NC | jbl-ctl on a real one, PairFree from the maker's app ([jbl-id-audit.md](jbl-id-audit.md)) | nothing: built on 2026-12-25 |
-| 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one, and in the maker's app's own tables ([jabra-id-audit.md](jabra-id-audit.md)) | nothing: built on 2026-12-25 |
+| 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one; the maker's app's table for this model has the pause alike, in-ear detection at another address, and no wind ([jabra-id-audit.md](jabra-id-audit.md)) | the pause: nothing, built on 2026-12-25. The other two are shown; a second recording of the maker's app changing each |
 | 10 | Two devices at once | Bose QuietComfort 45 | the maker's app changes it and the headphones answer (xinutec/volume `db0bd5a`, `docs/bose-settings.md`) | building. The audit says that this settles it |
 | 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | a decision against BudsLink's `04` |
 | 12 | Battery, reading only | SteelSeries Arctis 1, 7, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md)) | Arctis 1 and 7: nothing, built on 2026-12-25. The other two: building. The Arctis 9 is not settled |

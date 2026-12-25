@@ -281,29 +281,25 @@ fn a_strange_version_is_malformed() {
 // slot). P docs/jabra/SETTINGS.md L56 and L81 have the same bytes in the form of this model, and L209 the wind in that of its successor.
 #[test]
 fn the_on_off_settings() {
-    for (switch, question, on, off) in [
-        (
-            Switch::InEarDetection,
-            "04 09 01 46 13 92",
-            "04 09 01 87 13 92 01",
-            "04 09 01 87 13 92 00",
-        ),
-        (
-            Switch::AutoPause,
-            "04 09 01 46 13 8e",
-            "04 09 01 88 13 8e 00 01",
-            "04 09 01 88 13 8e 00 00",
-        ),
-        (
-            Switch::ReduceWind,
-            "04 09 01 47 13 ef 00",
-            "04 09 01 88 13 ef 00 01",
-            "04 09 01 88 13 ef 00 00",
-        ),
+    for (switch, question) in [
+        (Switch::InEarDetection, "04 09 01 46 13 92"),
+        (Switch::AutoPause, "04 09 01 46 13 8e"),
+        (Switch::ReduceWind, "04 09 01 47 13 ef 00"),
     ] {
         assert_eq!(Request::Switch(switch).encode(1), Ok(hex(question)));
-        assert_eq!(Request::SetSwitch(switch, true).encode(1), Ok(hex(on)));
-        assert_eq!(Request::SetSwitch(switch, false).encode(1), Ok(hex(off)));
+    }
+    let change = |switch, on| Request::SetSwitch(switch, on).encode(1);
+    assert_eq!(
+        change(Switch::AutoPause, true),
+        Ok(hex("04 09 01 88 13 8e 00 01"))
+    );
+    assert_eq!(
+        change(Switch::AutoPause, false),
+        Ok(hex("04 09 01 88 13 8e 00 00"))
+    );
+    // only read: docs/jabra-id-audit.md, "Frames"
+    for switch in [Switch::InEarDetection, Switch::ReduceWind] {
+        assert!(change(switch, true).is_err() && change(switch, false).is_err());
     }
     let ask = |switch, payload| read(Request::Switch(switch), 0x13, payload);
     assert_eq!(

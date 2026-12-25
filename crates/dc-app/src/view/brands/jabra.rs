@@ -123,7 +123,7 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
 /// The row of an on/off setting, on a model that has it.
 fn switch(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings, which: Switch) {
     let reading = r.switch(which);
-    if !has(reading) || change_refused(model, JabraFeature::Switch(which)).is_some() {
+    if !has(reading) {
         return;
     }
     let (title, sub) = match which {
@@ -137,7 +137,8 @@ fn switch(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings, which: Switch)
     k.switch(title, reading, |on| {
         Setting::Jabra(JabraSetting::Switch(which, on))
     })
-    .sub(sub);
+    .sub(sub)
+    .read_only(change_refused(model, JabraFeature::Switch(which)));
 }
 
 /// The level of a slider step; the slider has no other.

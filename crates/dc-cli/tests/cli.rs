@@ -3411,18 +3411,18 @@ fn jabra_status_and_noise_control() {
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(text.contains("Confirmed"), "{text}");
 
-    // the same notes, L255-L264: the wind, written and read back
-    let change = "301 out 04 09 0c 88 13 ef 00 00\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
-                  310 out 04 09 0d 47 13 ef 00\n320 in 09 04 0d c8 13 ef 00 00\n";
-    let fixture = env.fixture("wind.txt", &format!("{ELITE_8_ACTIVE}{change}"));
+    // the same notes, L339-L346: the pause, written and read back
+    let change = "301 out 04 09 0c 88 13 8e 00 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
+                  310 out 04 09 0d 46 13 8e\n320 in 09 04 0d c8 13 8e 00 01\n";
+    let fixture = env.fixture("pause.txt", &format!("{ELITE_8_ACTIVE}{change}"));
     let out = env.run(&[
         "--replay",
         path(&fixture),
         "set",
         name,
         "jabra",
-        "reduce-wind",
-        "off",
+        "auto-pause",
+        "on",
     ]);
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(stdout(&out).contains("Confirmed"), "{}", stdout(&out));

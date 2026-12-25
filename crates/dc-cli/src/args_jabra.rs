@@ -26,18 +26,8 @@ pub(crate) enum JabraChange {
         /// The preset.
         preset: Preset,
     },
-    /// Whether an earbud that is taken out is noticed (Elite 8 Active only).
-    InEarDetection {
-        /// On or off.
-        state: OnOff,
-    },
     /// Whether music pauses when an earbud is taken out; it needs in-ear detection (Elite 8 Active only).
     AutoPause {
-        /// On or off.
-        state: OnOff,
-    },
-    /// Less wind noise (Elite 8 Active only).
-    ReduceWind {
         /// On or off.
         state: OnOff,
     },
@@ -83,11 +73,10 @@ fn level(text: &str) -> Result<HearThroughLevel, String> {
 impl JabraChange {
     /// The setting to send.
     pub(crate) fn setting(&self) -> Setting {
-        let switch = |s, state: &OnOff| JabraSetting::Switch(s, matches!(state, OnOff::On));
         Setting::Jabra(match self {
-            Self::InEarDetection { state } => switch(Switch::InEarDetection, state),
-            Self::AutoPause { state } => switch(Switch::AutoPause, state),
-            Self::ReduceWind { state } => switch(Switch::ReduceWind, state),
+            Self::AutoPause { state } => {
+                JabraSetting::Switch(Switch::AutoPause, matches!(state, OnOff::On))
+            }
             Self::NoiseControl { mode } => JabraSetting::NoiseMode(match mode {
                 Mode::NoiseCancelling => NoiseMode::Anc,
                 Mode::HearThrough => NoiseMode::HearThrough,

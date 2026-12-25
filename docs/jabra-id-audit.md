@@ -81,16 +81,17 @@ and macOS takes one record: which one they get is not known.
 | `13` change level | `BE 02`, 0 to 4 | acknowledgement | K L149-L155 (read back); P L68. Elite 8 Active only |
 | `13` turn equalizer on | `7E 01` | acknowledgement | K L164; P L210 |
 | `13` change equalizer | `7D 05 00 00 00`, 5 bands with centre, gain, width | acknowledgement | K L166, GnpTest `buildsCapturedEqWrite`; P L95; E L56 (Elite 10) |
-| `13` ask in-ear detection | `92` | `92`, 0 off, 1 on | K L272-L277; F L81. Elite 8 Active only, as the next five |
-| `13` change it | `92`, 0 or 1 | acknowledgement | K L272-L277 (read back); F L81 |
+| `13` ask in-ear detection | `92` | `92`, 0 off, 1 on | K L272-L277; F L81. Elite 8 Active only, as the next three |
 | `13` ask the pause | `8E` | `8E 00`, 0 off, 1 on | K L339-L346, L398; F L56 |
 | `13` change it | `8E 00`, 0 or 1 | acknowledgement | K L339-L346 (read back); F L56 |
 | `13` ask wind noise reduction | `EF 00` (without the `00` no answer comes) | `EF 00`, 0 off, 1 on | K L255-L264; F L209 |
-| `13` change it | `EF 00`, 0 or 1 | acknowledgement | K L255-L264 (read back); F L209 |
 
-- **F** is `docs/jabra/SETTINGS.md` of P (`0ebba78`): the settings forms of the vendor's app, one per model. L49-L87 is the Elite 8 Active's. It has the pause (L56) and in-ear detection (L81, "Head_detection"),
-  with the same bytes K saw. It gives in-ear detection the address `08`; K saw the app write it to `04` on a real one, and so does this app. Wind noise is newer than this form: L209 is the form of the
-  Elite 8 Active Gen 2, with the same bytes. That is the weaker of the three second sources; K read the value back on the very model.
+- **F** is `docs/jabra/SETTINGS.md` of P (`0ebba78`): the settings forms of the vendor's app, one per model. L49-L87 is the Elite 8 Active's. The pause (L56) has the same bytes and the same address
+  there as K saw, so it can be changed.
+- **In-ear detection is only read.** F has the same command for this model (L81, "Head_detection") but sends it to the address `08`; K saw the app write it to `04` on a real one. That is a disagreement.
+  Opens: a second log of the vendor's app switching it on this model.
+- **Wind noise is only read.** The form of this model does not have it; L209 is the form of the Elite 8 Active Gen 2, which is no source for this model. Opens: a second log of the vendor's app switching
+  it on this model.
 - An acknowledgement is a reply `FF` with the first five bytes of the request (K L113); a refusal is `FE` and a code (K
   L115: `FA` illegal; L171: `FD` denied).
 - The reply to a noise question does **not** say whether it is the mode or the level (P L74-L79), so replies are matched

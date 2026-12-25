@@ -1592,7 +1592,8 @@ device already has. Nothing else on that page moves.
 - **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the
   noise control strip in place of its value, and the footnote "Only noise control is confirmed on the {model}, so Device Center shows the other settings and does
   not change them. Change them in the {brand} app."
-- **Jabra Elite 8 Active** (`jabra`, `jabra-wind-wait`): "Reduce wind" ends "Noise control"; a new group "Controls" has "In-ear detection" and "Pause when taken out".
+- **Jabra Elite 8 Active** (`jabra`, `jabra-pause-wait`): "Reduce wind" ends "Noise control"; a new group "Controls" has "In-ear detection" and "Pause when taken out".
+  Only the pause has a switch. The other two show their value and why it is not changed.
 - **JBL Live 770NC** (`jbl`, `jbl-balance-wait`, `jbl-poweroff-failed`): "Balance" is a slider at the end of "Sound", from 15 steps to the left to 15 to the right. A new
   group "More settings" has VoiceAware ("How much of your own voice you hear in a call"), voice prompts ("Off leaves tones") and the automatic power off (never, 30
   minutes, 1 hour, 2 hours).

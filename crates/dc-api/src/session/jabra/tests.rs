@@ -271,34 +271,27 @@ async fn an_elite_8_active_is_read() {
 // Kindleshard/unofficial-jabra-elite-8-active `jabra-protocol-notes.md` L255-L277 and L339-L346 (cb19218): what a real one answered, took and then
 // answered again. `ef` has its slot byte in the question; the other two have none.
 #[tokio::test(start_paused = true)]
-async fn the_on_off_settings_of_an_elite_8_active_are_read_and_changed() {
+async fn the_on_off_settings_of_an_elite_8_active_are_read_and_the_pause_changed() {
     let script = Script::elite_8()
-        .change(100, "13 92 00")
+        .change(100, "13 8e 00 01")
         .taken(110)
-        .ask(110, "13 92")
-        .answer(120, "13 92 00")
-        .change(120, "13 8e 00 01")
-        .taken(130)
-        .ask(130, "13 8e")
-        .answer(140, "13 8e 00 01")
-        .change(140, "13 ef 00 00")
-        .taken(150)
-        .ask(150, "13 ef 00")
-        .answer(160, "13 ef 00 00");
+        .ask(110, "13 8e")
+        .answer(120, "13 8e 00 01");
     let e = connect(ELITE_8, script).await;
     let on = |switch| e.readings().switch(switch).value().cloned();
     let shown = || Switch::ALL.map(on);
     let known = |values: [bool; 3]| values.map(|v| Some(WriteState::Confirmed(v)));
     assert_eq!(shown(), known([true, false, true]));
-    for (switch, value) in [
-        (Switch::InEarDetection, false),
-        (Switch::AutoPause, true),
-        (Switch::ReduceWind, false),
-    ] {
-        let set = Setting::Jabra(JabraSetting::Switch(switch, value));
-        assert_eq!(e.set(set).await, CONFIRMED, "{switch:?}");
+    let set = |switch, on| e.set(Setting::Jabra(JabraSetting::Switch(switch, on)));
+    // these two are only read, and nothing goes out
+    for switch in [Switch::InEarDetection, Switch::ReduceWind] {
+        assert!(matches!(
+            set(switch, false).await,
+            Err(ApiError::NotSupported { .. })
+        ));
     }
-    assert_eq!(shown(), known([false, true, false]));
+    assert_eq!(set(Switch::AutoPause, true).await, CONFIRMED);
+    assert_eq!(shown(), known([true, true, true]));
     e.check();
 }
 
