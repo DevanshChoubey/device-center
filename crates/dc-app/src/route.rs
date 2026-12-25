@@ -76,6 +76,8 @@ pub enum Route {
     Check(Option<DeviceId>),
     /// A page of the scenes.
     Scenes(crate::scenes::ScenesPage),
+    /// A page of the actions.
+    Actions(crate::actions::ActionsPage),
     /// The Add a device page: scan and pair.
     AddDevice,
 }

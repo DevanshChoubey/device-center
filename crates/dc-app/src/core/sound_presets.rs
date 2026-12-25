@@ -339,7 +339,8 @@ impl AppCore {
             | Route::Check(_)
             | Route::Settings
             | Route::AddDevice
-            | Route::Scenes(_) => None,
+            | Route::Scenes(_)
+            | Route::Actions(_) => None,
         });
         let mut changed = self.sound_presets.poll_reading();
         // Each step is one of a few, so this ends.

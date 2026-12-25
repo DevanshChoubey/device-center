@@ -14,6 +14,7 @@ use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
+use crate::actions::ActionsPage;
 use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
@@ -47,6 +48,7 @@ const MIN_IDLE: Duration = Duration::from_secs(1);
 const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
 
+pub mod actions;
 mod batteries;
 mod find;
 mod music;
@@ -176,6 +178,8 @@ pub struct AppCore {
     pub checks: Checks,
     /// Our own named sets of settings.
     pub scenes: SceneHub,
+    /// What a mouse button or a key can do.
+    pub actions: crate::actions::ActionHub,
     /// What the scene that is being put on sent.
     putting: scenes::Putting,
     programs: programs::Programs,
@@ -266,6 +270,7 @@ impl AppCore {
             input_devices: InputHub::default(),
             checks: Checks::default(),
             scenes: SceneHub::default(),
+            actions: crate::actions::ActionHub::default(),
             putting: scenes::Putting::default(),
             programs: programs::Programs::default(),
             // No folder here: a test gives its own, the app the real one.
@@ -484,6 +489,7 @@ impl AppCore {
         let desktop_changed = self.tick_desktop(changed)
             | self.tick_shortcuts(&writes, &links)
             | self.tick_programs()
+            | self.tick_actions()
             | self.tick_scenes(&writes)
             | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
@@ -547,6 +553,7 @@ impl AppCore {
             | Route::Input(..)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Settings
             | Route::AddDevice => None,
         };
@@ -600,6 +607,8 @@ impl AppCore {
                 &mut self.desktop.actions,
             );
             menu::with_scenes(&mut items, scenes, clickable, &mut self.desktop.actions);
+            let playing = self.actions.done().map(|d| d.name.as_str());
+            menu::with_stop(&mut items, playing, &mut self.desktop.actions);
             self.add_calls_to_tray(&mut items, now);
             let face = TrayFace {
                 items,
@@ -632,10 +641,6 @@ impl AppCore {
         }
         self.kept_last.set(last);
         self.desktop.restore_keys(prefs.keys);
-        self.desktop.restore_chosen(prefs.chosen);
-        if let Some(chosen) = self.desktop.take_chosen() {
-            self.settings.update(|p| p.chosen = chosen);
-        }
         if let Some(keys) = self.desktop.take_keys_to_save() {
             self.settings.update(|p| p.keys = keys);
         }
@@ -775,6 +780,7 @@ impl AppCore {
                 self.request_link(id, connect);
             }
             Click::KeepMusic(id) => self.keep_from_tray(id),
+            Click::StopAction => self.stop_action(),
             Click::Scene(number) => {
                 if let Some(name) = self.scenes.numbered(number) {
                     let by = dc_api::scenes::By::Hand;
@@ -934,6 +940,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -961,6 +968,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -988,6 +996,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -1327,6 +1336,13 @@ impl AppCore {
             }
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
                 self.scenes.leave();
+            }
+            let of_actions = |r: &Route| matches!(r, Route::Actions(_));
+            if of_actions(&self.route) && !of_actions(&route) {
+                self.actions.leave_pages();
+            }
+            if route == Route::Actions(ActionsPage::List) {
+                self.actions.look_at_leave();
             }
             self.scenes.deleting = false;
             self.scenes.adding = None;

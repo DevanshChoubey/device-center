@@ -13,6 +13,8 @@ use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+#[cfg(feature = "desktop")]
+use dc_core::input_keys::{KeyAction, KeyStroke};
 use dc_core::{DeviceId, Timestamp};
 use dc_protocol::input::keys::{self, KeyBackup, KeyReading};
 
@@ -178,6 +180,27 @@ impl Backups {
             tracing::warn!(kind = ?error.kind(), "the folder of the key copies was not synced");
         }
     }
+}
+
+/// The keys that buttons and keys did in the copies in `data_dir`, some more than once. A copy that cannot be read is left
+/// out.
+#[cfg(feature = "desktop")]
+pub(crate) fn keys_in_copies(data_dir: &Path) -> Vec<KeyStroke> {
+    let backups = Backups::in_data_dir(data_dir);
+    let files = fs::read_dir(&backups.0).into_iter().flatten().flatten();
+    let names = files.filter_map(|f| f.file_name().into_string().ok());
+    let copies = names.filter_map(|n| named(&n)).take(MAX_FILES);
+    let kept = copies.filter_map(|(id, profile)| backups.load(id, profile).ok()?);
+    kept.flat_map(|k| k.backup.actions())
+        .filter_map(|action| match action {
+            KeyAction::Key(stroke) => Some(stroke),
+            KeyAction::Mouse(_)
+            | KeyAction::Media(_)
+            | KeyAction::Function(_)
+            | KeyAction::Off
+            | KeyAction::Other(_) => None,
+        })
+        .collect()
 }
 
 /// A file only this user can read: what a person put on their keys is theirs. One left by a program that ended

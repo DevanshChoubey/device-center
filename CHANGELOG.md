@@ -7,6 +7,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Actions: a mouse button or a key can open a program, a file or a web address, type a text, press keys with pauses, or put a scene on. Make them
+  under Settings, Actions, and give one to a button on the page of the mouse or keyboard. An action works only while Device Center runs. On Linux
+  your desktop asks you once for the keys, and once before anything is typed; on a Mac, typing needs the Accessibility permission. Not checked on a
+  real device.
+- Actions can be exported and imported in one readable file. It holds your texts, and the programs with what they are started with. Imported actions
+  are shown in full and are off until you turn each one on.
+- `dcx action` lists, shows, runs, exports and imports actions.
 - Logitech and Razer mice that have a memory for it: store a macro in the mouse and give it to a button. It works without Device Center, also on
   another computer. Record the keys in the app, or use `dcx input macros`. A macro only goes into a free place, is read back, and only then gets its
   button; macros of other programs are never changed or deleted. Your own can be deleted when no button uses them. Some games forbid macros, and a

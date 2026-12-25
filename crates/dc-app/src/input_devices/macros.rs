@@ -6,7 +6,7 @@ use dc_api::ApiError;
 use dc_api::input_devices::{InputMacros, InputState, MacroEnd, MacroId, StoredMacro};
 use dc_core::DeviceId;
 
-use super::{Answer, InputHub, InputService};
+use super::{Answer, Buttons, InputHub, InputService};
 use crate::input_macros::{Draft, MacroAsk, MacroIntent, MacroPage, MacroState, Missed};
 use crate::route::{InputSub, Route};
 use crate::view::input::Shown;
@@ -76,12 +76,14 @@ impl InputHub {
                 let draft = self.draft(id)?;
                 let (position, name) = (draft.position?, draft.name.clone());
                 let new = draft.made().ok()?;
+                self.count_change(id, Buttons::One(position));
                 self.send_macro(id, MacroAsk::Store, |service| {
                     service.store_macro(id, position, &name, new)
                 });
                 None
             }
             MacroIntent::Give(position, which) => {
+                self.count_change(id, Buttons::One(position));
                 self.send_macro(id, MacroAsk::Give(position, which), |service| {
                     service.give_macro(id, position, which)
                 });
@@ -196,6 +198,7 @@ impl InputHub {
             | Route::Settings
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::AddDevice => None,
         };
         let making = matches!(route, Route::Input(_, InputSub::NewMacro));
@@ -213,6 +216,7 @@ impl InputHub {
             | Route::Settings
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::AddDevice => MacroPage::None,
         };
         let of = match route {
@@ -224,6 +228,7 @@ impl InputHub {
             | Route::Settings
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::AddDevice => None,
         };
         if self

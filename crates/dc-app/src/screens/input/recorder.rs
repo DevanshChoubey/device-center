@@ -7,12 +7,8 @@ use dc_api::input_devices::{KeyStroke, MacroPress};
 use egui::{Event, EventFilter, Key, Modifiers, Sense, Ui, vec2};
 
 use crate::input_macros::MacroIntent;
+use crate::screens::actions::record::{held, usage};
 
-const CTRL: u8 = 0x01;
-const SHIFT: u8 = 0x02;
-const ALT: u8 = 0x04;
-/// The Windows key, or Command.
-const WIN: u8 = 0x08;
 const C: u8 = 0x06;
 const V: u8 = 0x19;
 const X: u8 = 0x1B;
@@ -39,18 +35,6 @@ pub(super) fn listen(ui: &mut Ui) -> Option<MacroIntent> {
     let pressed = ui.input(|i| heard(&i.events, i.modifiers, &mut pasted));
     ui.data_mut(|d| d.insert_temp(key, pasted));
     (!pressed.is_empty()).then_some(MacroIntent::Heard(pressed))
-}
-
-fn held(modifiers: Modifiers) -> u8 {
-    [
-        (modifiers.ctrl, CTRL),
-        (modifiers.shift, SHIFT),
-        (modifiers.alt, ALT),
-        (modifiers.mac_cmd, WIN),
-    ]
-    .into_iter()
-    .filter(|(held, _)| *held)
-    .fold(0, |all, (_, bit)| all | bit)
 }
 
 /// What was pressed. The window gets "copy", "cut" and "paste" in place of their keys, and nothing at all when there is
@@ -85,8 +69,9 @@ fn heard(events: &[Event], modifiers: Modifiers, pasted: &mut bool) -> Vec<Macro
             // Told of when it went down.
             *pasted |= *pressed && is_paste;
             match (*pressed, is_paste) {
-                (true, _) => usage_of(physical_key.unwrap_or(*key))
-                    .and_then(|usage| stroke(*modifiers, usage)),
+                (true, _) => {
+                    usage(physical_key.unwrap_or(*key)).and_then(|usage| stroke(*modifiers, usage))
+                }
                 (false, true) if !std::mem::take(pasted) => stroke(*modifiers, V),
                 (false, _) => None,
             }
@@ -98,66 +83,10 @@ fn heard(events: &[Event], modifiers: Modifiers, pasted: &mut bool) -> Vec<Macro
     all
 }
 
-/// Those without a letter, a digit or a number in their name; 0 comes after 9 in the table.
-const OTHERS: [(Key, u8); 27] = [
-    (Key::Num0, 0x27),
-    (Key::Enter, 0x28),
-    (Key::Escape, 0x29),
-    (Key::Backspace, 0x2A),
-    (Key::Tab, 0x2B),
-    (Key::Space, 0x2C),
-    (Key::Minus, 0x2D),
-    (Key::Equals, 0x2E),
-    (Key::OpenBracket, 0x2F),
-    (Key::CloseBracket, 0x30),
-    (Key::Backslash, 0x31),
-    (Key::Semicolon, 0x33),
-    (Key::Quote, 0x34),
-    (Key::Backtick, 0x35),
-    (Key::Comma, 0x36),
-    (Key::Period, 0x37),
-    (Key::Slash, 0x38),
-    (Key::Insert, 0x49),
-    (Key::Home, 0x4A),
-    (Key::PageUp, 0x4B),
-    (Key::Delete, 0x4C),
-    (Key::End, 0x4D),
-    (Key::PageDown, 0x4E),
-    (Key::ArrowRight, 0x4F),
-    (Key::ArrowLeft, 0x50),
-    (Key::ArrowDown, 0x51),
-    (Key::ArrowUp, 0x52),
-];
-
-/// The number of a key on a US keyboard; `None` for one that a mouse is not given.
-///
-/// derived-doc: the keyboard page (07) of the USB HID usage tables, as the crate `hut` 0.6.0 generates it from them,
-/// <https://crates.io/crates/hut/0.6.0>, 2026-12-23.
-fn usage_of(key: Key) -> Option<u8> {
-    let of = |first: u8, from: u8, at: u8| at.checked_sub(from)?.checked_add(first);
-    let name = key.name().as_bytes();
-    match name {
-        [letter @ b'A'..=b'Z'] => return of(0x04, b'A', *letter),
-        [digit @ b'1'..=b'9'] => return of(0x1E, b'1', *digit),
-        [b'F', digits @ ..] => {
-            let number: Option<u8> = std::str::from_utf8(digits).ok()?.parse().ok();
-            match number {
-                Some(n @ 1..=12) => return of(0x3A, 1, n),
-                Some(n @ 13..=24) => return of(0x68, 13, n),
-                Some(_) | None => {}
-            }
-        }
-        _ => {}
-    }
-    OTHERS
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, usage)| *usage)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screens::actions::record::{CTRL, SHIFT, place as usage_of};
 
     fn key(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
         Event::Key {

@@ -16,8 +16,8 @@
 
 use dc_core::input::InputField;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
-    MouseFunction, PressDepth, RapidMoves,
+    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
+    KeyPosition, MouseFunction, PressDepth, RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -398,6 +398,19 @@ impl KeyBackup {
             Family::RongYuan | Family::SteelSeries | Family::Corsair | Family::CorsairNxp => {
                 key.position.into()
             }
+        }
+    }
+
+    /// What its places did, in every layer. For looking whether a key is in use, also on a device that is away.
+    #[must_use]
+    pub fn actions(&self) -> Vec<KeyAction> {
+        match meaning(self.layout) {
+            Meaning::Via => {
+                let all = via::changed(self.layout, &self.keys);
+                all.into_iter().map(|b| b.action).collect()
+            }
+            Meaning::Of(did) => self.keys.iter().map(|k| did(k.block)).collect(),
+            Meaning::Unknown => Vec::new(),
         }
     }
 
@@ -847,6 +860,28 @@ pub fn offers(reading: &KeyReading, backup: Option<&KeyBackup>) -> Vec<KeyOffer>
     offers
 }
 
+/// How the bytes of a place are read.
+enum Meaning {
+    /// As a VIA keyboard has them, by layer.
+    Via,
+    /// Each by itself.
+    Of(fn(buttons::Block) -> KeyAction),
+    /// There are no copies of such a device.
+    Unknown,
+}
+
+fn meaning(layout: Layout) -> Meaning {
+    match family(layout) {
+        Family::Via => Meaning::Via,
+        Family::Razer => Meaning::Of(buttons::decode),
+        Family::RongYuan => Meaning::Of(keymap::action),
+        Family::Logitech => Meaning::Of(logitech::decode),
+        Family::SteelSeries if layout == Layout::ApexProTkl2023 => Meaning::Of(apex::decode),
+        Family::SteelSeries => Meaning::Of(steelseries::decode),
+        Family::Corsair | Family::CorsairNxp => Meaning::Unknown,
+    }
+}
+
 /// The keys that hold something else than in `backup`, each with what it did then. Only of the normal layer, unless
 /// the others are offered, too. They are compared byte for byte: two functions this program does not know are not taken for the same.
 ///
@@ -863,16 +898,10 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
         return Err(NotChanged::OtherKeys);
     }
     let changed = buttons::differing(&backup.keys, &current.raw);
-    let did = match family(backup.layout) {
-        Family::Via => return Ok(via::changed(backup.layout, &changed)),
-        Family::Razer => buttons::decode,
-        Family::RongYuan => keymap::action,
-        Family::Logitech => logitech::decode,
-        Family::SteelSeries if backup.layout == Layout::ApexProTkl2023 => apex::decode,
-        Family::SteelSeries => steelseries::decode,
-        Family::Corsair | Family::CorsairNxp => {
-            return Err(NotChanged::Model);
-        }
+    let did = match meaning(backup.layout) {
+        Meaning::Via => return Ok(via::changed(backup.layout, &changed)),
+        Meaning::Of(did) => did,
+        Meaning::Unknown => return Err(NotChanged::Model),
     };
     let offered = |p: KeyPosition| current.offers.iter().any(|o| o.position == p);
     let shown = changed.iter().filter_map(|k| {

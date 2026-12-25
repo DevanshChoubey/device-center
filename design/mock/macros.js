@@ -1,6 +1,6 @@
 /* Macros stored in the mouse (Logitech and Razer): the row on the page of a mouse, the page of its macros, making one, and the kind "Macros" on
    the page of what each button does. Loaded after inputs.js, whose hooks it wraps: it draws only while a scene of this file is open (S.f.mac), so
-   every approved scene is as before. The recorder, its rows and its words are those of "Actions" (feat/actions, actions.js), which are played by the
+   every approved scene is as before. The recorder, its rows and its words are those of "Actions" (actions.js), which are played by the
    app while it runs; these are played by the mouse itself. Notes: NOTES.md, "Macros stored in the mouse". Names and values are made up. */
 const MAC = (() => {
   const at = () => FX() && S.f && S.f.mac;
@@ -109,7 +109,7 @@ const MAC = (() => {
     const k = btn(), html = was(d); if (!k) return html;
     const [top, rest] = html.split('<div class="in-cats">'); if (!rest) return html;
     const end = rest.indexOf('<div class="f-pick">'), after = rest.indexOf("</div>", end) + 6;
-    const cats = rest.slice(0, end).replace(/class="on" aria-pressed="true"/, 'class="" aria-pressed="false"').replace("</button>", `</button><button class="on" aria-pressed="true">Macros</button>`);
+    const cats = rest.slice(0, end).replace(/class="on" aria-pressed="true"/, 'class="" aria-pressed="false"').replace(/<button[^>]*>Media<\/button>/, m => `<button class="" aria-pressed="false">Actions</button><button class="on" aria-pressed="true">Macros</button>${m}`);
     const told = { wait: spin(`Waiting for ${d.name} to confirm the macro ${LIST[0][0]} on the ${BTN(d).toLowerCase()}…`), failed: `<div class="status-line err" role="status">${d.name} did not confirm the macro ${LIST[0][0]} on the ${BTN(d).toLowerCase()}. Still changes the DPI.</div>` }[k] || "";
     const name = t => t.replaceAll("Plays a macro · changed", `${LIST[0][0]} · changed`).replaceAll("Does now: plays a macro", `Does now: the macro ${LIST[0][0]}`);
     return name(`${top}${told}<div class="in-cats">${cats}${pick(d)}${rest.slice(after)}`).replace(/<\/p>\s*$/, ` ${SHORT}</p>`);

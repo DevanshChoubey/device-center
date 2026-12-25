@@ -165,7 +165,7 @@ pub(super) fn lead(ui: &mut Ui, text: &str, pal: &Palette) {
     ui.add_space(CHECK_LEAD_BOTTOM);
 }
 
-fn note(ui: &mut Ui, text: &str, pal: &Palette) {
+pub(super) fn note(ui: &mut Ui, text: &str, pal: &Palette) {
     ui.add_space(CHECK_NOTE_TOP);
     line(ui, text, true, pal.red_text);
 }
@@ -185,7 +185,7 @@ pub(super) fn buttons(ui: &mut Ui, all: &[(&str, BtnKind, bool)], pal: &Palette)
     clicked
 }
 
-fn spec<'a>(title: &'a str, sub: Option<&'a str>) -> RowSpec<'a> {
+pub(super) fn spec<'a>(title: &'a str, sub: Option<&'a str>) -> RowSpec<'a> {
     RowSpec {
         icon: None,
         title,

@@ -374,7 +374,7 @@ pub fn for_this_system(ids: DeviceIds) -> Option<SoundFix> {
             host,
             Store::for_user()?,
             ids,
-            Arc::new(super::picker::choose_file),
+            Arc::new(|| super::picker::choose_file("Choose a ParametricEQ.txt file")),
         ))
     }
     #[cfg(not(target_os = "linux"))]
