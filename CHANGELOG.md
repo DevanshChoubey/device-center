@@ -3,7 +3,7 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.27
 
 ### Fixed
 
@@ -14,7 +14,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
-- "Check my device" now lists what such a keyboard says about rapid trigger.
+- "Check my device" now lists what a magnetic RongYuan keyboard says about rapid trigger: its firmware, modes and distances, not what the keys do.
 - `dcx input rapid-distances` sets how far a key must move down and up for rapid trigger.
 
 ## 0.1.26
