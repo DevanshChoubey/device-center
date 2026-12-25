@@ -1759,7 +1759,8 @@ the mouse and works without it, also on another computer. On the page of a butto
 - **An entry whose macro is not in the mouse** says so: another program deleted it or wrote there, or this is another mouse of the model. "Hide this entry" takes it from the list and
   sends nothing. Nothing is lost by it, so it does not ask: when the macro turns up in this mouse again, it is shown again. One that is in the mouse, also in part, has no such
   button. (`mc-gone`, `mc-hidden` and `mc-uncertain`: approved 2026-12-25 by the coordinator, under the owner's delegation.)
-- **What could not be read now** (`mc-unsure`, `mc-room-unknown`) is not called "of another program" and not "full": it has "Try again", and no "Hide". (Added after the second review.)
+- **What could not be read now** (`mc-unsure`, `mc-room-unknown`) is not called "of another program" and not "full": it has "Try again", and no "Hide". (Approved 2026-12-25 by
+  the coordinator, under the owner's delegation.)
 - **"This mouse has no memory for macros."** is said only when the mouse says so. When something is not certain now, the page says what, with "Try again"; what was read before stays
   with its time, and the kind "Macros" stays on the page of the buttons.
 - **The original of a button** is never a macro of ours. Where an older copy has one, the page says "What it did before can't be put back. Choose what it should do; the macro stays in the

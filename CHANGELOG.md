@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Logitech and Razer mice that have a memory for it: store a macro in the mouse and give it to a button. It works without Device Center, also on
+  another computer. Record the keys in the app, or use `dcx input macros`. A macro only goes into a free place, is read back, and only then gets its
+  button; macros of other programs are never changed or deleted. Your own can be deleted when no button uses them. Some games forbid macros, and a
+  macro is no place for a password. Not checked on a real device.
+- An entry for a macro that is not in the mouse any more can be hidden, also with `dcx input macros <device> hide <macro>`. If the macro turns up in
+  the mouse again, it is shown again.
+
+### Fixed
+
+- A row that wrapped its text gets lower again when the window gets wider.
+
 ## 0.1.27
 
 ### Fixed

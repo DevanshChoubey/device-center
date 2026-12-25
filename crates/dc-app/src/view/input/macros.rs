@@ -178,11 +178,8 @@ fn stored_line(s: &InputSnapshot, m: &StoredMacro) -> Line {
 fn room(m: &InputMacros) -> Line {
     let nothing_there = m.others == 0 && m.stored.is_empty();
     if let Some(why) = m.unsure.filter(|_| m.free == 0) {
-        // The banner has "Try again".
-        return Line {
-            wrong: true,
-            ..line("Room", &sentence(why), Some("Not known now".to_owned()))
-        };
+        // The banner says it as a warning, and has "Try again".
+        return line("Room", &sentence(why), Some("Not known now".to_owned()));
     }
     if m.free > 0 {
         let free = if m.free == m.most {
