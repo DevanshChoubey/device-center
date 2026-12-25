@@ -1,11 +1,7 @@
 //! The actions of a person, and the rules each one keeps.
 
-use std::fmt;
-
-use dc_core::input_keys::KeyStroke;
+use dc_core::sequence::{Private, Sequence};
 use dc_desktop::shortcuts::ActionKey;
-
-use super::private::Private;
 
 /// The most actions.
 pub const MAX_ACTIONS: usize = 50;
@@ -21,8 +17,6 @@ pub const MAX_WAIT_MS: u32 = 5_000;
 pub const MAX_TIMES: u8 = 20;
 /// How long an action can last.
 pub const TOTAL_MS: u32 = 30_000;
-/// How long a key is held down.
-const HOLD_MS: u32 = 10;
 /// The most things a program is started with, and the most letters of each, and of a program, a path and an address.
 const MAX_ARGS: usize = 32;
 const MAX_ARG: usize = 1_000;
@@ -41,47 +35,6 @@ pub enum Open {
     File(Private),
     /// A web or mail address.
     Web(Private),
-}
-
-/// One key of a sequence. It is pressed, let go, and then there is a wait.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Step {
-    /// The key with what is held.
-    pub key: KeyStroke,
-    /// The wait after it, in milliseconds.
-    pub wait_ms: u32,
-}
-
-/// Keys that are pressed one after the other.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Sequence {
-    /// The keys.
-    pub steps: Vec<Step>,
-    /// How often all of it is played.
-    pub times: u8,
-}
-
-impl fmt::Debug for Step {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<a key>")
-    }
-}
-
-impl fmt::Debug for Sequence {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "<{} keys, {} times>", self.steps.len(), self.times)
-    }
-}
-
-impl Sequence {
-    /// How long it lasts, in milliseconds.
-    #[must_use]
-    pub fn lasts_ms(&self) -> u32 {
-        let once = self.steps.iter().fold(0_u32, |sum, step| {
-            sum.saturating_add(HOLD_MS).saturating_add(step.wait_ms)
-        });
-        once.saturating_mul(self.times.into())
-    }
 }
 
 /// What an action does.

@@ -10,20 +10,19 @@
 mod file;
 mod library;
 mod play;
-mod private;
 mod store;
 mod words;
 
+pub use dc_core::sequence::{Private, Sequence, Step};
 pub use dc_desktop::open::{OpenError, is_there};
 pub use dc_desktop::shortcuts::ActionKey;
 pub use dc_desktop::typing::{Leave, Played, TypeError, ask, leave};
 pub use file::{FileError, Kind, MAX_BYTES, VERSION, parse};
 pub use library::{
     Action, Does, Library, Limit, MAX_ACTIONS, MAX_KEYS, MAX_LETTERS, MAX_TIMES, MAX_WAIT_MS, Open,
-    Sequence, Step, TOTAL_MS, valid_name,
+    TOTAL_MS, valid_name,
 };
 pub use play::{Ended, Now, Playing};
-pub use private::Private;
 pub use store::{FILE, StoreError, export, export_into, import, load, save};
 pub use words::seconds;
 

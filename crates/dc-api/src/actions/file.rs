@@ -7,9 +7,9 @@
 use dc_desktop::shortcuts::ActionKey;
 use serde::{Deserialize, Serialize};
 
-use super::library::{Action, Does, Library, Limit, Open, Sequence, Step};
-use super::private::Private;
+use super::library::{Action, Does, Library, Limit, Open};
 use crate::input_devices::{KeyAction, KeyChange, key_action_word, key_change};
+use dc_core::sequence::{Private, Sequence, Step};
 
 /// What the file says it is.
 const FORMAT: &str = "device-center-actions";
