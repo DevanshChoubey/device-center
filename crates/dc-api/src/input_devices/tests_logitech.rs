@@ -10,6 +10,7 @@ use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
 use super::*;
+use crate::peripherals::Kind;
 
 const SIZE: usize = 255;
 const DPI_SHIFT: KeyPosition = KeyPosition(5);
@@ -17,9 +18,15 @@ const DPI_SHIFT: KeyPosition = KeyPosition(5);
 struct State {
     list: Vec<u8>,
     profile: Vec<u8>,
+    /// The sectors after those of its profiles.
+    macros: BTreeMap<u8, Vec<u8>>,
     writing: Vec<u8>,
+    /// The sector that is written.
+    target: u8,
     /// How many profiles were stored.
     stored: usize,
+    /// What it says it is: 3 a mouse, 0 a keyboard.
+    kind: u8,
     /// 1: its profiles decide, 2: the computer.
     mode: u8,
     /// Where the copies must be before anything is stored.
@@ -58,8 +65,11 @@ impl Mouse {
         Self(Arc::new(Mutex::new(State {
             list: sealed(list),
             profile: sealed(profile),
+            macros: (6..16).map(|n| (n, vec![0xFF; SIZE])).collect(),
             writing: Vec::new(),
+            target: 0,
             stored: 0,
+            kind: 3,
             mode: 1,
             copies: dir.join("key-backups"),
         })))
@@ -85,7 +95,10 @@ impl State {
             2 => vec![self.mode],
             4 => vec![0, 1],
             5 => {
-                let sector = if p[1] == 0 { &self.list } else { &self.profile };
+                let sector = match p[1] {
+                    0 => &self.list,
+                    n => self.macros.get(&n).unwrap_or(&self.profile),
+                };
                 sector[usize::from(p[3])..]
                     .iter()
                     .copied()
@@ -96,6 +109,7 @@ impl State {
                 let copies = std::fs::read_dir(&self.copies).unwrap();
                 assert_eq!(copies.count(), 1, "a copy is kept first");
                 self.writing.clear();
+                self.target = p[1];
                 Vec::new()
             }
             7 => {
@@ -103,7 +117,12 @@ impl State {
                 Vec::new()
             }
             8 => {
-                self.profile = self.writing[..SIZE].to_vec();
+                let sector = self.writing[..SIZE].to_vec();
+                if let Some(place) = self.macros.get_mut(&self.target) {
+                    *place = sector;
+                    return Vec::new();
+                }
+                self.profile = sector;
                 self.stored = self.stored.saturating_add(1);
                 Vec::new()
             }
@@ -131,7 +150,7 @@ impl State {
             match (FEATURES[usize::from(index).wrapping_sub(1)], function) {
                 (0x0005, 0) => vec![u8::try_from(NAME.len()).unwrap()],
                 (0x0005, 1) => NAME[usize::from(p[0])..].to_vec(),
-                (0x0005, _) => vec![3],
+                (0x0005, _) => vec![self.kind],
                 (0x8100, _) => self.onboard(function, p),
                 (0x2201, 1) => vec![0, 0, 100, 0xE0, 50, 0x64, 0],
                 (0x2201, _) => vec![0, self.profile[6], self.profile[5]],
@@ -268,4 +287,83 @@ fn a_mode_that_was_changed_elsewhere_is_noticed_before_a_change() {
     let result = rig.set(dpi(2450));
     assert_ne!(result, Ok(WriteOutcome::Confirmed));
     assert_eq!(mouse.with(|m| m.stored), 0);
+}
+
+#[test]
+fn a_macro_goes_into_an_empty_sector_and_the_sector_is_emptied_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let before = mouse.with(|m| (m.profile.clone(), m.macros.clone()));
+    let rig = rig(&mouse, Some(dir.path()));
+    let step = MacroStep {
+        press: MacroPress::Key(KeyStroke::new(1, 6).unwrap()),
+        wait_ms: 50,
+    };
+    let copy = Macro::new(vec![step], MacroPlay::Times(1)).unwrap();
+    let macros = || {
+        rig.service.listed().wait().unwrap();
+        rig.snapshot().macros.unwrap().value().unwrap().clone()
+    };
+    let stored = rig.service.store_macro(rig.id, DPI_SHIFT, "Copy", copy);
+    assert_eq!(stored.wait(), Ok(MacroEnd::Done));
+    let one = macros().stored.remove(0);
+    // This mouse has the same bytes in each of its five profiles, and all of them are looked at.
+    assert_eq!((one.there, one.on.len()), (MacroThere::Whole, 5));
+    assert_eq!(
+        rig.snapshot().macro_on(DPI_SHIFT).map(|m| m.id),
+        Some(one.id)
+    );
+    // One sector is not empty any more, and the button points to its start.
+    let changed: Vec<u8> = mouse.with(|m| {
+        let changed = m.macros.iter().filter(|(n, s)| before.1[*n] != **s);
+        changed.map(|(n, _)| *n).collect()
+    });
+    let [sector] = changed[..] else {
+        panic!("one sector");
+    };
+    assert_eq!(
+        mouse.with(|m| m.profile[48..52].to_vec()),
+        [0, sector, 0, 0]
+    );
+    rig.clock.advance(2_000);
+    let refused = rig.service.delete_macro(rig.id, one.id).wait();
+    assert!(matches!(refused, Err(ApiError::Refused { .. })), "in use");
+    rig.clock.advance(2_000);
+    let back = rig.service.set_key(rig.id, DPI_SHIFT, KeyChange::Original);
+    assert_eq!(back.wait(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(mouse.with(|m| m.profile.clone()), before.0);
+    rig.clock.advance(2_000);
+    let gone = rig.service.delete_macro(rig.id, one.id).wait();
+    assert_eq!(gone, Ok(MacroEnd::Done));
+    assert_eq!(macros().stored, []);
+    assert_eq!(
+        mouse.with(|m| m.macros[&sector].clone()),
+        sealed(vec![0xFF; SIZE])
+    );
+}
+
+// The owner allowed this for mice only. A keyboard at the same receiver can have the same memory.
+#[test]
+fn a_keyboard_at_the_receiver_is_never_asked_for_macros_nor_given_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    mouse.with(|m| m.kind = 0);
+    let before = mouse.with(|m| (m.profile.clone(), m.macros.clone()));
+    let rig = rig(&mouse, Some(dir.path()));
+    assert_eq!(rig.snapshot().peripheral.kind, Kind::Keyboard);
+    assert!(!rig.snapshot().stores_macros);
+    let read = rig.service.read_macros(rig.id).wait();
+    assert!(matches!(read, Err(ApiError::NotSupported { .. })));
+    let step = MacroStep {
+        press: MacroPress::Key(KeyStroke::new(0, 4).unwrap()),
+        wait_ms: 50,
+    };
+    let new = Macro::new(vec![step], MacroPlay::Times(1)).unwrap();
+    let stored = rig.service.store_macro(rig.id, DPI_SHIFT, "a", new);
+    assert!(matches!(stored.wait(), Err(ApiError::NotSupported { .. })));
+    assert_eq!(rig.snapshot().macros, None);
+    assert_eq!(
+        mouse.with(|m| (m.profile.clone(), m.macros.clone())),
+        before
+    );
 }

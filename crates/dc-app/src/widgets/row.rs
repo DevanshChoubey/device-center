@@ -132,7 +132,9 @@ fn row_core(
 ) -> Response {
     let width = ui.available_width();
     let id = ui.next_auto_id();
-    let height_key = id.with("dc-row-height");
+    // By what it says: another row at this place, such as one after a row that was taken out, has its own height. One that
+    // was taller would not shrink, as its right side fills the height it is given.
+    let height_key = id.with(("dc-row-height", spec.title, spec.sub));
     let height: f32 = ui
         .data(|d| d.get_temp(height_key))
         .unwrap_or(ROW_MIN_HEIGHT);

@@ -101,5 +101,9 @@ impl Known {
         };
         self.read.retain(|slot, _| on(slot));
         self.keys_read.retain(|slot, _| on(slot));
+        // While it was off, another mouse can have taken its slot.
+        if !snapshots.values().all(|s| s.state == InputState::On) {
+            self.cut_off.clear();
+        }
     }
 }

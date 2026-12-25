@@ -182,7 +182,7 @@ impl Backups {
 
 /// A file only this user can read: what a person put on their keys is theirs. One left by a program that ended
 /// in the middle is written over.
-fn create(path: &Path) -> std::io::Result<File> {
+pub(super) fn create(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]

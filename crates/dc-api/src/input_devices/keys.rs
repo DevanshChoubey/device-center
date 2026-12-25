@@ -134,7 +134,7 @@ pub struct InputKeys {
 }
 
 impl InputDevices {
-    /// Keeps copies of key maps in the app's data folder `dir`, where the id key is too. Without it no key can be
+    /// Keeps copies of key maps, and of the macros it stores in mice, in the app's data folder `dir`, where the id key is too. Without it no key can be
     /// changed.
     pub fn keep_backups_in(&self, dir: &Path) {
         let mut backups = self
@@ -143,6 +143,8 @@ impl InputDevices {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         *backups = Some(Backups::in_data_dir(dir));
+        drop(backups);
+        self.keep_macros_in(dir);
     }
 
     /// Reads what the keys and buttons of a device do. It is then in its snapshot.
@@ -229,6 +231,8 @@ pub enum KeyRequest {
     One(KeyPosition, KeyChange),
     /// How far one key is pressed, or whether it has rapid trigger.
     Depth(KeyPosition, DepthChange),
+    /// One button gets a macro of ours ([`InputDevices::store_macro`]).
+    Macro(KeyPosition),
     /// Every key as in the copy, and how far it is pressed.
     PutAllBack,
 }
@@ -274,12 +278,12 @@ impl InputKeys {
     }
 }
 
-fn refused(reason: &'static str) -> ApiError {
+pub(super) fn refused(reason: &'static str) -> ApiError {
     ApiError::Refused { reason }
 }
 
 /// Nothing was sent that changes the device, for this reason.
-fn not_changed(why: NotChanged) -> ApiError {
+pub(super) fn not_changed(why: NotChanged) -> ApiError {
     match why {
         NotChanged::Model => refused("the keys of this device cannot be changed here"),
         NotChanged::NoSuchKey => ApiError::InvalidValue { what: "key" },
@@ -305,7 +309,7 @@ fn not_changed(why: NotChanged) -> ApiError {
     }
 }
 
-fn not_kept(failure: Failure) -> ApiError {
+pub(super) fn not_kept(failure: Failure) -> ApiError {
     // Without the path, which has the name of the user.
     tracing::warn!(?failure, "a copy of the keys was not read or written");
     refused(match failure {
@@ -458,9 +462,17 @@ impl InputKeys {
     }
 
     /// Whether `requested` can be asked for, by what is known.
-    fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
+    pub(super) fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
         match requested {
             KeyRequest::PutAllBack => Ok(()),
+            KeyRequest::Macro(position) => {
+                let offer = self.offers.iter().find(|o| o.position == position);
+                let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+                match &offer.read_only {
+                    Some(why) => Err(refused(super::settings::reason(why))),
+                    None => Ok(()),
+                }
+            }
             KeyRequest::One(position, change) => {
                 let offer = self.offers.iter().find(|o| o.position == position);
                 let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
@@ -645,13 +657,14 @@ impl Desk<'_> {
                 (_, Some(_) | None) => Vec::new(),
             };
             snapshot.take_keys(reading, backup.as_ref(), older, self.clock.now());
+            snapshot.free_our_buttons();
         }
         let at = Instant::now();
         known.keys_read.insert(slot, KeysRead { profile, at });
     }
 
     /// The device could not be asked for its keys: what it said before is not current any more.
-    fn keys_unknown(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
+    pub(super) fn keys_unknown(&self, known: &mut Known, slot: u8, fault: Fault) -> ApiError {
         known.keys_are_old(slot, self.clock.now());
         match fault {
             Fault::Silent => {
@@ -693,7 +706,7 @@ impl Desk<'_> {
     }
 
     /// The copy for the profile in use. For a change (`make`), the first one is made when there is none.
-    fn backup(
+    pub(super) fn backup(
         &self,
         known: &mut Known,
         slot: u8,
@@ -781,13 +794,18 @@ impl Desk<'_> {
             KeyRequest::One(_, KeyChange::Original)
             | KeyRequest::Depth(_, DepthChange::Original)
             | KeyRequest::PutAllBack => false,
-            KeyRequest::One(..) | KeyRequest::Depth(..) => true,
+            KeyRequest::One(..) | KeyRequest::Depth(..) | KeyRequest::Macro(_) => true,
         };
         if known.keys(slot).is_none() {
             self.read_keys(known, slot, Some(backups), None)?;
         }
         if let Some(keys) = known.keys(slot) {
             keys.possible(requested)?;
+        }
+        if let KeyRequest::One(position, change) = requested
+            && let Some(end) = self.off_macro(known, (slot, id), (position, change), backups, note)
+        {
+            return end;
         }
         let mut kept = self.backup(known, slot, id, backups, make)?;
         let (model, now) = (known.interface.model, self.clock.now());
@@ -799,10 +817,25 @@ impl Desk<'_> {
                 keys::change_depth(model, &mut kept.backup, position, change, now)
             }
             KeyRequest::PutAllBack => keys::restore(model, slot, &mut kept.backup, now),
+            // Only what was read back goes on a button (`macros.rs`).
+            KeyRequest::Macro(_) => Err(NotChanged::NotPossible),
         };
         let dialog = dialog.map_err(not_changed)?;
         // It has the time of this change now, which must outlive this program.
         backups.update(id, &kept).map_err(not_kept)?;
+        self.run_keys(known, slot, (requested, dialog), backups, note)
+    }
+
+    /// Has the conversation of a change, and takes in how it ended.
+    pub(super) fn run_keys(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        (requested, dialog): (KeyRequest, Box<dyn KeyDialog>),
+        backups: &Backups,
+        note: &mut ChangeNote,
+    ) -> Result<WriteOutcome, ApiError> {
+        let now = self.clock.now();
         if let Some(keys) = known.keys(slot) {
             keys.change = Some(KeyWrite::Pending {
                 requested,
@@ -811,7 +844,7 @@ impl Desk<'_> {
         }
         self.shared.publish(known);
         let heard = self.talk_keys(known, dialog, None);
-        note.sent = Some(heard.changes);
+        note.sent = Some(note.sent.unwrap_or(0).saturating_add(heard.changes));
         let others = |known: &mut Known| {
             known
                 .keys(slot)

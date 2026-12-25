@@ -5,10 +5,10 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED,
-    Offer, effect_word, field_word, function_word, key_action_word, lift_word, timer_word,
-    wheel_word, zone_word,
+    Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSnapshot, InputState, KeyAction,
+    KeyBinding, KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits,
+    MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer, effect_word, field_word, function_word,
+    key_action_word, lift_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -117,7 +117,67 @@ fn whole(s: &InputSnapshot) -> Value {
         }
         o.insert("keys".to_owned(), Value::Object(all));
     }
+    if let Some(m) = &s.macros {
+        let mut all = Map::new();
+        all.insert("reading".to_owned(), reading(m, |m| (macros(m), None)));
+        if s.macros_not_tried().is_some() {
+            all.insert("not_tried".to_owned(), json!(true));
+        }
+        o.insert("macros".to_owned(), Value::Object(all));
+    }
     Value::Object(o)
+}
+
+/// How a change of the macros ended, and the device after it.
+#[must_use]
+pub fn macro_outcome(s: &InputSnapshot, end: MacroEnd) -> String {
+    let word = match end {
+        MacroEnd::Done => "confirmed",
+        MacroEnd::NotKept => "not-kept",
+        MacroEnd::CutOff => "cut-off",
+        MacroEnd::ButtonNotConfirmed => "button-not-confirmed",
+    };
+    json!({ "format": FORMAT, "outcome": word, "device": whole(s) }).to_string()
+}
+
+/// The macros of a mouse. What one presses is the person's own: only how many steps it has is here.
+fn macros(m: &InputMacros) -> Value {
+    let stored: Vec<Value> = m
+        .stored
+        .iter()
+        .map(|one| {
+            let there = match one.there {
+                MacroThere::Whole => "whole",
+                MacroThere::Part => "part",
+                MacroThere::Other => "other",
+            };
+            let plays = match one.made_of.play() {
+                MacroPlay::Times(times) => json!({ "times": times }),
+                MacroPlay::WhileHeld => json!("while-held"),
+            };
+            let on: Vec<Value> = one
+                .on
+                .iter()
+                .map(|u| json!({ "profile": u.profile, "position": u.position.0 }))
+                .collect();
+            json!({
+                "id": one.id.to_string(),
+                "name": one.name,
+                "steps": one.made_of.steps().len(),
+                "plays": plays,
+                "there": there,
+                "on": on,
+                "can_delete": one.can_delete,
+            })
+        })
+        .collect();
+    json!({
+        "most": m.most,
+        "free": m.free,
+        "unread": m.unread,
+        "others": m.others,
+        "stored": stored,
+    })
 }
 
 /// An index as people count it.

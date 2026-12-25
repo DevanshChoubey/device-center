@@ -372,7 +372,10 @@ repositories answer 403; codeberg.org answered 429 (too many requests).
 4. **RongYuan, slot 0, five boards.** One macro for each keyboard, and the highest price of a mistake. Only if people ask for it.
 5. **Nothing** for Vial, RongYuan mice, SteelSeries and Corsair until the records named above exist.
 
-**What the owner is asked**
+**What the owner decided (2026-12-25):** 1 and 2 are allowed, for mice, and built; an own macro that no button plays may be emptied on a Logitech mouse too. 3 and 4 are not
+built. What the app does is in [input-id-audit.md](../input-id-audit.md).
+
+**What the owner was asked**
 
 | # | Question | Advice |
 |---|---|---|

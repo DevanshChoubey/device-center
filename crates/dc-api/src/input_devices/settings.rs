@@ -356,6 +356,7 @@ impl InputSnapshot {
         if let Some(keys) = &mut self.keys {
             keys.are_old(now);
         }
+        self.macros_are_old(now);
     }
 
     /// It uses the profile `now`. When that is another one, its other settings are not known before they are read: what

@@ -565,8 +565,22 @@ sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
 Not offered on any model: low battery threshold (the sources agree since 2026-12-24, but it is on `NEVER_SENT`: the owner is asked), sensitivity of the smart reel and
 strength of the acceleration (35K only), colours per light, wave and reactive.
 
-Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile and macro storage, calibration. The numbers are from
+Never sent (`NEVER_SENT`): device mode, serial number, pairing, reset, profile storage, erasing all macros (`06:0A`), two more commands of that class
+(`06:04`, `06:0C`), calibration. The numbers are from
 O (`razerchromacommon.c` L1669-L1705), G (`docs/cmd_basic-en.md`) and C (`docs/protocol-notes.md`, section 9).
+
+### Macros in the mouse
+
+The owner allowed this on 2026-12-25, for mice only. What each source says, with links: [stored-macros.md](research/stored-macros.md).
+
+- **Asked:** `06:8E` (memory), `06:80` (how many), `06:8B` (which numbers), `06:88` (length), `06:89` (a part).
+- **Sent:** `06:08` (make one) and `06:09` (a part of it), only under a number that was free a moment before; `06:03` (delete), only for a macro that this app
+  made, read back byte for byte just before, which no button of any profile plays. They are refused everywhere else.
+- **Order:** a copy on the disk, the macro, all of it read back, then the button (`02:0C`, block `03`, or `04` while it is held).
+- **Cut off:** such a macro is deleted only when every byte that was confirmed reads as ours, and the mouse was not unplugged since: nothing else tells it
+  from another mouse of its model.
+- **Seen on a real device by others:** Basilisk V3, Naga V2 Pro. Every other mouse says "not tried". Ctrl, Shift, Alt, Win and clicks inside a macro: "not
+  tried" on every Razer mouse. Middle click, the wheel and media keys: left out, two sources do not agree.
 
 ## RongYuan (MonsGeek, Akko and others)
 
@@ -1071,7 +1085,11 @@ written each have two separate sources (`docs/research/input/logitech.md`, "Stor
 - **Read back whole.** If it is neither the new nor the old one, the old one is stored once more. Then the mouse
   is made to load it, by choosing another switched-on profile and this one again. At least 1 second lies between two writes, and
   at most 100 are made a day.
-- **Never written:** left and right button in both layers, macros, the lights of any other mouse, names, the list of profiles, the factory's profiles.
+- **Macros,** allowed by the owner on 2026-12-25 ([stored-macros.md](research/stored-macros.md)): one in one sector that is empty, in macro format 1 and profile formats
+  1 to 5. It is read back whole before a button points to it. "Delete" empties a sector again, only when it holds byte for byte the macro this app stored and no
+  button of any profile plays it. A sector that cannot be read, or a macro that cannot be followed to its end, counts as used. Seen on a real device by
+  others: G502 Hero, G502 Lightspeed; "nobody has tried it" on all others.
+- **Never written:** left and right button in both layers, macros of other programs, the lights of any other mouse, names, the list of profiles, the factory's profiles.
 
 | Part | Seen on a real device | All others |
 |---|---|---|

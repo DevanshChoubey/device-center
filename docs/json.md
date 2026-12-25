@@ -357,6 +357,40 @@ starts with `Layer 2, `. The actions are:
 }
 ```
 
+### Macros
+
+Macros that a Logitech or Razer mouse stores and plays by itself. Nobody here has tried it on a device.
+
+- `dcx input macros <device> --json` prints `{"format": 1, "device": {...}}`, with `macros` in the device.
+- `dcx input macros <device> store <button> <step>... --json` stores one and gives it to the button; `give <button> <macro>` gives a
+  button one that is there; `delete <macro> --yes` deletes one that was stored from here. They print `outcome` and `device`.
+
+| `outcome` | Meaning | Exit code |
+| --- | --- | --- |
+| `confirmed` | The mouse gave the macro back unchanged, and confirmed the button; or the macro is gone | 0 |
+| `not-kept` | The mouse gave something else back. No button was changed, and what is there may still take a place | 3 |
+| `cut-off` | The mouse could not be asked any more. No button was changed, and a part of the macro may be there | 3 |
+| `button-not-confirmed` | The macro is stored. The mouse did not confirm the button | 3 |
+
+| Field of `macros` | Meaning |
+| --- | --- |
+| `reading` | [A reading](#a-reading). `unsupported` when the mouse has no memory for them |
+| `not_tried` | `true` when we know of nobody who stored a macro on this model, or one with modifiers or clicks. Left out otherwise |
+
+The `value` of the reading has `most` and `free`, how many macros there can be and how many more; `unread`, whether a place could not be
+read, which then counts as used; `others`, how many are from other programs; and `stored`, those from here. Each of them has:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name` | What names it here. The mouse has neither |
+| `steps`, `plays` | How many steps it has, and `{"times": 2}` or `"while-held"`. What it presses is not in the output: only `show <macro>` prints it, without `--json` |
+| `there` | `whole`; `part` when storing it was cut off; `other` when another program wrote in its place |
+| `on` | The buttons that play it, each with `profile` and `position` |
+| `can_delete` | Whether `delete` can be asked for. The mouse is read again before it is done |
+
+Before anything is sent, `dcx` and the app keep a copy of the macro in the folder `macro-copies` of the app's data folder, which only this user can read.
+Only what is byte for byte such a copy is ever deleted.
+
 ## Scenes
 
 `dcx --json scene list` prints one object:

@@ -10,6 +10,8 @@ use dc_api::input_devices::{
 pub enum Kind {
     /// Clicks and steps of the wheel.
     Mouse,
+    /// What the mouse stores and plays by itself (design/mock/macros.js).
+    Macros,
     /// What the mouse does to itself (design/mock/popular-mice.js).
     Own,
     /// Sound and playback.
@@ -105,6 +107,7 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Mouse => "Mouse",
+            Self::Macros => "Macros",
             Self::Own => "DPI and more",
             Self::Media => "Media",
             Self::Special => "Special keys",
@@ -132,6 +135,8 @@ impl Kind {
             ]
             .map(KeyChange::Mouse)
             .to_vec(),
+            // One is given in its own way: it is read back first.
+            Self::Macros => Vec::new(),
             Self::Own => functions.iter().copied().map(KeyChange::Function).collect(),
             Self::Media => [
                 MediaKey::Mute,
@@ -242,6 +247,19 @@ fn stroke_name(key: KeyStroke) -> String {
         parts.push(usage_name(key.usage()));
     }
     parts.join(" + ")
+}
+
+/// The keys that are held together, one chip each. The keys of the left side are what a person means by "Ctrl".
+pub(super) fn chips(key: KeyStroke) -> Vec<String> {
+    let held = MODIFIERS
+        .iter()
+        .filter(|(bit, _)| key.modifiers() & bit != 0);
+    let short = |(_, name): &(u8, &str)| name.trim_start_matches("Left ").to_owned();
+    let mut chips: Vec<String> = held.map(short).collect();
+    if key.usage() != 0 {
+        chips.push(usage_name(key.usage()));
+    }
+    chips
 }
 
 /// What the function that leads to the second layer is called.

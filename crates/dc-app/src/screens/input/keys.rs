@@ -588,9 +588,15 @@ impl Page<'_> {
         let kind = opened
             .filter(|k| chosen.kinds.contains(k))
             .unwrap_or(chosen.kind);
-        if let Some(kind) = self.kinds(ui, chosen.kinds, kind) {
+        if let Some(kind) = self.kinds(ui, &chosen.kinds, kind) {
             ui.data_mut(|d| d.insert_temp(key, kind));
             ui.ctx().request_repaint();
+        }
+        if kind == ActionKind::Macros
+            && let Some(macros) = &view.macros
+        {
+            let given = self.macro_chips(ui, chosen, macros, view.enabled, svgs);
+            return given.or(asked);
         }
         let chips = view.chips(kind);
         let names: Vec<String> = chips

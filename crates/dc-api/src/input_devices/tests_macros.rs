@@ -1,0 +1,507 @@
+//! Macros, with the real conversations and a made-up mouse that keeps what it is given: a Basilisk V3 Pro on its
+//! cable. It is synthetic, built from what `docs/research/stored-macros.md`
+//! describes. These tests are about the copies on disk, the order of things, and what the service says.
+
+use std::path::{Path, PathBuf};
+
+use dc_core::Timestamp;
+use dc_core::macros::HOLD_MS;
+use dc_protocol::input::{Frame, find};
+use dc_transport::input::{HidError, InputLink};
+
+use super::*;
+
+type Block = [u8; 7];
+const THUMB: KeyPosition = KeyPosition(0x0F);
+const DPI: Block = [6, 1, 6, 0, 0, 0, 0];
+
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "places in a report of 90 bytes"
+)]
+mod sums {
+    pub(super) fn place(at: usize) -> usize {
+        4 + 2 * at
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Mood {
+    #[default]
+    Well,
+    /// It takes a macro and stores nothing of it.
+    Blank,
+    /// It is gone after this many reports that change something.
+    GoneAfter(usize),
+    /// It does not keep a change of a button.
+    ForgetsButtons,
+}
+
+#[derive(Default)]
+struct State {
+    /// By profile, layer and button.
+    keys: BTreeMap<(u8, u8, u8), Block>,
+    macros: BTreeMap<u16, Vec<u8>>,
+    /// The class and id of each report that changed something.
+    writes: Vec<u16>,
+    mood: Mood,
+    /// The app's folder: what must be there before a write is looked at in it.
+    dir: PathBuf,
+    port: &'static str,
+    /// It says that it has no memory for macros.
+    none: bool,
+}
+
+#[derive(Clone, Default)]
+struct Mouse(Arc<Mutex<State>>);
+
+impl Mouse {
+    fn new(dir: &Path) -> Self {
+        let mouse = Self::default();
+        mouse.with(|m| {
+            m.dir = dir.to_owned();
+            for profile in 0..=5 {
+                for layer in 0..=1 {
+                    for button in [1, 2, 3, 4, 5, 9, 10] {
+                        m.keys
+                            .insert((profile, layer, button), [1, 1, button, 0, 0, 0, 0]);
+                    }
+                    for button in [0x0F, 0x34, 0x35, 0x60, 0x6A, 0x0E] {
+                        m.keys.insert((profile, layer, button), DPI);
+                    }
+                }
+            }
+            // Of another program.
+            m.macros.insert(1, vec![1, 9, 2, 9]);
+        });
+        mouse
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        f(&mut self.0.lock().unwrap())
+    }
+
+    fn thumb(&self) -> Block {
+        self.with(|m| m.keys[&(1, 0, 0x0F)])
+    }
+
+    fn writes(&self) -> Vec<u16> {
+        self.with(|m| std::mem::take(&mut m.writes))
+    }
+}
+
+impl State {
+    fn files(&self, folder: &str) -> Vec<String> {
+        let files = std::fs::read_dir(self.dir.join(folder));
+        let files = files.into_iter().flatten().flatten();
+        files
+            .filter(|f| f.path().extension().is_some_and(|e| e == "json"))
+            .map(|f| std::fs::read_to_string(f.path()).unwrap())
+            .collect()
+    }
+
+    /// `None` when it refuses.
+    fn said(&mut self, id: u16, a: &[u8]) -> Option<Vec<u8>> {
+        let number = u16::from_be_bytes([a[0], a[1]]);
+        let count = u16::try_from(self.macros.len()).unwrap().to_be_bytes();
+        let mut said = a.to_vec();
+        let key = (a[0], a[2], a[1]);
+        match id {
+            0x0780 => said[1] = 0xD9,
+            0x0784 => {}
+            0x0584 => said[0] = 1,
+            // One profile: every other one is asked the same, which only takes time.
+            0x0581 => said[..6].copy_from_slice(&[5, 1, 0, 0, 0, 0]),
+            0x028C => said[3..10].copy_from_slice(self.keys.get(&key)?),
+            0x068E if self.none => return None,
+            0x068E => {
+                said[..14].copy_from_slice(&[0, 100, 0, 4, 0xC0, 0, 0, 4, 0, 0, 0, 0, 0, 0]);
+            }
+            0x0680 => said[..2].copy_from_slice(&count),
+            0x068B => {
+                said[2..4].copy_from_slice(&count);
+                for (at, n) in self.macros.keys().enumerate() {
+                    said[sums::place(at)..][..2].copy_from_slice(&n.to_be_bytes());
+                }
+            }
+            0x0688 => {
+                let length = u32::try_from(self.macros.get(&number)?.len()).unwrap();
+                said[2..6].copy_from_slice(&length.to_be_bytes());
+            }
+            0x0689 => {
+                let from = usize::from(a[5]);
+                let part = &self.macros.get(&number)?[from..][..usize::from(a[6])];
+                said[7..][..part.len()].copy_from_slice(part);
+            }
+            0x0608 => {
+                let copies = self.files("macro-copies");
+                assert!(
+                    copies.iter().any(|c| c.contains("{\"Begun\":0}")),
+                    "the copy of the macro is on the disk first"
+                );
+                assert_eq!(
+                    self.files("key-backups").len(),
+                    1,
+                    "and that of the buttons"
+                );
+                assert!(!self.macros.contains_key(&number), "the number was free");
+                self.macros.insert(number, vec![0; usize::from(a[5])]);
+            }
+            0x0609 if self.mood == Mood::Blank => {}
+            0x0609 => {
+                let (from, length) = (usize::from(a[5]), usize::from(a[6]));
+                let bytes = self.macros.get_mut(&number)?;
+                bytes[from..][..length].copy_from_slice(&a[7..][..length]);
+            }
+            0x0603 => {
+                assert_ne!(number, 1, "never one of another program");
+                self.macros.remove(&number)?;
+            }
+            0x020C => {
+                let block: Block = a[3..10].try_into().unwrap();
+                if block[0] == 3 {
+                    let copies = self.files("macro-copies");
+                    assert!(copies.iter().all(|c| c.contains("\"Whole\"")));
+                }
+                if self.mood != Mood::ForgetsButtons {
+                    self.keys.insert(key, block);
+                    self.keys.insert((0, a[2], a[1]), block);
+                }
+            }
+            // What it does not know it refuses; what would change it must be known here.
+            other if other & 0x80 != 0 => return None,
+            other => panic!("{other:04X}"),
+        }
+        Some(said)
+    }
+
+    fn respond(&mut self, frame: &[u8]) -> Result<Vec<u8>, HidError> {
+        let id = u16::from_be_bytes([frame[6], frame[7]]);
+        if id & 0x80 == 0 {
+            if self.mood == Mood::GoneAfter(self.writes.len()) {
+                return Err(HidError::Unplugged);
+            }
+            self.writes.push(id);
+        }
+        let mut answer = frame.to_vec();
+        match self.said(id, &frame[8..88]) {
+            Some(said) => {
+                answer[0] = 2;
+                answer[8..88].copy_from_slice(&said);
+            }
+            None => answer[0] = 3,
+        }
+        answer[88] = answer[2..88].iter().fold(0, |sum, b| sum ^ b);
+        Ok(answer)
+    }
+}
+
+impl InputBus for Mouse {
+    fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let port = self.with(|m| m.port);
+        // By its cable, where it answers in half the time.
+        let ids = (0x1532, 0x00AA);
+        Ok(vec![Interface {
+            model: find(ids.0, ids.1).unwrap(),
+            ids,
+            name: None,
+            identity: format!("SYNTHETIC-SERIAL{port}").into_bytes(),
+            node: "made-up".to_owned(),
+        }])
+    }
+
+    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Ok(Box::new(Link(self.clone(), Vec::new())))
+    }
+}
+
+struct Link(Mouse, Vec<u8>);
+
+impl InputLink for Link {
+    fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        self.1 = self.0.with(|m| m.respond(frame.bytes()))?;
+        Ok(())
+    }
+
+    fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        Ok(self.1.clone())
+    }
+}
+
+fn start(mouse: &Mouse) -> (InputDevices, DeviceId) {
+    let service = InputDevices::with(
+        Box::new(mouse.clone()),
+        [7; 32],
+        // An hour later each time it is asked: the memory rests between two changes.
+        ticking(),
+        Arc::new(|| {}),
+        true,
+        Dialogs::REAL,
+    )
+    .unwrap();
+    service.keep_backups_in(&mouse.with(|m| m.dir.clone()));
+    service.listed().wait().unwrap();
+    let id = service.snapshots()[0].peripheral.id;
+    (service, id)
+}
+
+fn ticking() -> Clock {
+    static NOW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let tick = || Timestamp::from_millis(NOW.fetch_add(3_600_000, Ordering::Relaxed));
+    Clock::from_source(Arc::new(tick))
+}
+
+fn snapshot(service: &InputDevices) -> InputSnapshot {
+    service.snapshots().remove(0)
+}
+
+fn macros(service: &InputDevices, id: DeviceId) -> InputMacros {
+    service.read_macros(id).wait().unwrap();
+    snapshot(service).macros.unwrap().value().unwrap().clone()
+}
+
+/// What it had when the last change was over: the service reads it again by itself, before it does anything else.
+fn after(service: &InputDevices) -> InputMacros {
+    service.listed().wait().unwrap();
+    let Some(Reading::Value { value, freshness }) = snapshot(service).macros else {
+        panic!("no macros");
+    };
+    assert!(matches!(freshness, dc_core::Freshness::Snapshot { .. }));
+    value
+}
+
+/// Types "a" and "b", twice, with a wait of 50 ms after each.
+fn ab() -> Macro {
+    let step = |usage| MacroStep {
+        press: MacroPress::Key(KeyStroke::new(0, usage).unwrap()),
+        wait_ms: 50,
+    };
+    Macro::new(vec![step(4), step(5)], MacroPlay::Times(2)).unwrap()
+}
+
+fn store(service: &InputDevices, id: DeviceId) -> Result<MacroEnd, ApiError> {
+    service.store_macro(id, THUMB, "Type ab", ab()).wait()
+}
+
+// Synthetic, by the steps of docs/research/stored-macros.md: 01 and 02 with the key, 11 with milliseconds.
+fn ab_bytes() -> Vec<u8> {
+    let hold = u8::try_from(HOLD_MS).unwrap();
+    let step = |usage| [1, usage, 0x11, hold, 2, usage, 0x11, 50];
+    [step(4), step(5)].concat()
+}
+
+#[test]
+fn a_macro_is_kept_stored_read_back_and_then_given_to_the_button() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    let before = macros(&service, id);
+    assert_eq!((before.most, before.free, before.others), (100, 99, 1));
+    assert!(before.stored.is_empty() && !before.unread);
+    assert_eq!(mouse.writes(), [0_u16; 0], "reading changes nothing");
+    assert_eq!(store(&service, id), Ok(MacroEnd::Done));
+    assert_eq!(mouse.writes(), [0x0608, 0x0609, 0x020C]);
+    assert_eq!(mouse.with(|m| m.macros[&2].clone()), ab_bytes());
+    assert_eq!(mouse.thumb(), [3, 3, 0, 2, 2, 0, 0]);
+    let after = after(&service);
+    let [stored] = &after.stored[..] else {
+        panic!("one is ours");
+    };
+    assert_eq!(
+        (stored.name.as_str(), stored.there),
+        ("Type ab", MacroThere::Whole)
+    );
+    let on = MacroUse {
+        profile: 1,
+        position: THUMB,
+    };
+    assert_eq!(
+        (stored.on.as_slice(), stored.can_delete),
+        (&[on][..], false)
+    );
+    let now = snapshot(&service);
+    assert_eq!(now.macro_stage, None);
+    assert_eq!(now.macro_on(THUMB).map(|m| m.id), Some(stored.id));
+    let told = now.macros_not_tried().unwrap();
+    assert!(told.starts_with("As far as we know, nobody has tried to store a macro"));
+    // Only this user can read the copy.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let file = dir.path().join(format!("macro-copies/{}.json", stored.id));
+        let mode = std::fs::metadata(file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn the_original_goes_back_and_then_the_macro_can_be_deleted_also_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    store(&service, id).unwrap();
+    drop(service);
+    let (service, id) = start(&mouse);
+    mouse.writes();
+    let which = macros(&service, id).stored[0].id;
+    // While its button plays it nothing is sent.
+    assert!(matches!(
+        service.delete_macro(id, which).wait(),
+        Err(ApiError::Refused { .. })
+    ));
+    assert_eq!(mouse.writes(), [0_u16; 0]);
+    service.read_keys(id).wait().unwrap();
+    let back = service.set_key(id, THUMB, KeyChange::Original).wait();
+    assert_eq!(back, Ok(WriteOutcome::Confirmed));
+    assert_eq!((mouse.thumb(), mouse.writes()), (DPI, vec![0x020C]));
+    let there = after(&service).stored.remove(0);
+    assert!(there.on.is_empty() && there.can_delete);
+    // It can go on a button again, without being stored again.
+    let given = service.give_macro(id, THUMB, which).wait();
+    assert_eq!(given, Ok(MacroEnd::Done));
+    assert_eq!(mouse.writes(), [0x020C]);
+    assert_eq!(after(&service).stored[0].on.len(), 1);
+    let all = service.restore_keys(id).wait();
+    assert_eq!((all, mouse.thumb()), (Ok(WriteOutcome::Confirmed), DPI));
+    mouse.writes();
+    let gone = service.delete_macro(id, which).wait();
+    assert_eq!(gone, Ok(MacroEnd::Done));
+    assert_eq!(mouse.writes(), [0x0603]);
+    assert_eq!(after(&service).stored, []);
+    assert_eq!(
+        mouse.with(|m| m.macros.keys().copied().collect::<Vec<_>>()),
+        [1]
+    );
+    assert_eq!(mouse.with(|m| m.files("macro-copies")).len(), 0);
+    let again = service.delete_macro(id, which).wait();
+    assert!(matches!(again, Err(ApiError::Refused { .. })));
+}
+
+#[test]
+fn whatever_goes_wrong_before_the_button_leaves_the_button() {
+    for (mood, end) in [
+        (Mood::Blank, Ok(MacroEnd::NotKept)),
+        (Mood::GoneAfter(1), Ok(MacroEnd::CutOff)),
+        (Mood::ForgetsButtons, Ok(MacroEnd::ButtonNotConfirmed)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mouse = Mouse::new(dir.path());
+        let (service, id) = start(&mouse);
+        mouse.with(|m| m.mood = mood);
+        assert_eq!(store(&service, id), end, "{mood:?}");
+        assert_eq!(mouse.thumb(), DPI, "{mood:?}");
+        assert_eq!(mouse.with(|m| m.macros[&1].clone()), [1, 9, 2, 9]);
+        mouse.with(|m| m.mood = Mood::Well);
+        drop(service);
+        // After a restart it is told what is there, and what was cut off cannot be deleted.
+        let (service, id) = start(&mouse);
+        let all = macros(&service, id);
+        let there = &all.stored[0];
+        if mood == Mood::ForgetsButtons {
+            assert_eq!((there.there, there.can_delete), (MacroThere::Whole, true));
+        } else {
+            assert_eq!((there.there, there.can_delete), (MacroThere::Part, false));
+            mouse.writes();
+            let refused = service.delete_macro(id, there.id).wait();
+            assert!(matches!(refused, Err(ApiError::Refused { .. })), "{mood:?}");
+            assert_eq!(mouse.writes(), [0_u16; 0]);
+        }
+    }
+}
+
+#[test]
+fn what_another_program_wrote_in_its_place_is_told_and_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    store(&service, id).unwrap();
+    after(&service);
+    mouse.with(|m| m.macros.get_mut(&2).unwrap()[1] = 9);
+    mouse.writes();
+    let there = macros(&service, id).stored.remove(0);
+    assert_eq!((there.there, there.can_delete), (MacroThere::Other, false));
+    assert!(service.delete_macro(id, there.id).wait().is_err());
+    assert!(
+        service
+            .give_macro(id, KeyPosition(4), there.id)
+            .wait()
+            .is_err()
+    );
+    // Its button plays a macro that is not ours any more, so it stays, as any other.
+    service.read_keys(id).wait().unwrap();
+    assert!(
+        service
+            .set_key(id, THUMB, KeyChange::Original)
+            .wait()
+            .is_err()
+    );
+    assert_eq!(mouse.writes(), [0_u16; 0]);
+}
+
+#[test]
+fn a_mouse_without_the_memory_says_so_and_a_copy_that_cannot_be_kept_stops_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    mouse.with(|m| m.none = true);
+    let (service, id) = start(&mouse);
+    service.read_macros(id).wait().unwrap();
+    let said = snapshot(&service).macros.unwrap();
+    assert!(matches!(said, Reading::Unsupported { .. }), "{said:?}");
+    assert!(store(&service, id).is_err());
+    mouse.with(|m| m.none = false);
+    // A file where the folder should be.
+    std::fs::write(dir.path().join("macro-copies"), b"").unwrap();
+    service.read_macros(id).wait().unwrap();
+    assert!(store(&service, id).is_err());
+    assert_eq!((mouse.writes(), mouse.thumb()), (vec![], DPI));
+}
+
+#[test]
+fn the_main_buttons_get_no_macro_and_the_wrong_ones_are_refused_before_anything_is_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    for position in [KeyPosition(1), KeyPosition(2), KeyPosition(0x77)] {
+        let end = service.store_macro(id, position, "x", ab()).wait();
+        assert!(end.is_err(), "{position:?}");
+    }
+    let middle = MacroStep {
+        press: MacroPress::Mouse(MouseButton::Middle),
+        wait_ms: 0,
+    };
+    let new = Macro::new(vec![middle], MacroPlay::Times(1)).unwrap();
+    assert!(macros(&service, id).fits(&new).is_err());
+    assert!(service.store_macro(id, THUMB, "x", new).wait().is_err());
+    assert_eq!(mouse.writes(), [0_u16; 0]);
+    assert_eq!(mouse.with(|m| m.files("macro-copies")).len(), 0);
+}
+
+#[test]
+fn a_report_counts_the_macros_and_says_nothing_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    store(&service, id).unwrap();
+    after(&service);
+    mouse.writes();
+    let text = service.check(id).wait().unwrap().text;
+    let line = "Macros in the mouse: room for 100, 98 free; 1 of this app, 1 of other programs\n";
+    assert!(text.contains(line), "{text}");
+    assert!(!text.contains("Type ab"), "{text}");
+    assert_eq!(mouse.writes(), [0_u16; 0], "it only reads");
+}
+
+#[test]
+fn nothing_of_a_macro_is_in_the_debug_of_a_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let (service, id) = start(&mouse);
+    store(&service, id).unwrap();
+    after(&service);
+    let text = format!("{:?}", snapshot(&service).macros);
+    assert!(text.contains("steps: 2"), "{text}");
+    assert!(
+        !text.contains("KeyStroke") && !text.contains("bytes"),
+        "{text}"
+    );
+}

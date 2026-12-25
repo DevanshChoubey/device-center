@@ -1,0 +1,740 @@
+//! The pages of the macros that a mouse stores and plays by itself, as plain data (design/mock/macros.js).
+//!
+//! What is in the mouse is always what it last said. What a macro presses is the person's own: it is shown on the page of
+//! that macro and nowhere else, and never logged.
+
+use dc_api::ApiError;
+use dc_api::input_devices::{
+    InputMacros, InputSnapshot, InputState, KeyAction, KeyPosition, MACRO_TOO_LONG, MacroEnd,
+    MacroId, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere, MacroUse, StoredMacro,
+};
+use dc_core::{Freshness, Reading};
+
+use super::ReadEnd;
+use super::keys::small;
+use super::names::{self, full_name};
+use super::page::{off_note, refusal, with};
+use crate::input_macros::{Draft, From, MOST_TRIES, MacroAsk, MacroState};
+use crate::view::headset::Banner;
+use crate::view::kit::sentence;
+use crate::view::time::{Now, day_time};
+
+/// The head of the page, and the row that leads to it.
+pub const HEAD: &str = "Macros";
+/// The start of the line under that row.
+const ROW: &str = "Keys that the mouse presses by itself, without Device Center";
+/// Under the head.
+pub const WORKS: &str =
+    "A macro is stored in the mouse. It works without Device Center, also on another computer.";
+/// The rest of what the person is to know before the first one.
+const NOTES: &str = "Some games forbid macros and can ban you for them. The maker's program may write over a macro. Anyone \
+                     who has the mouse can play it, so do not put a password in it.";
+/// The same in one line, on the pages where nothing is made.
+pub const SHORT: &str = "Stored in the mouse. Some games forbid macros.";
+/// Under the kinds of action, beside those that this app does while it runs.
+pub const KIND: &str = "Stored in the mouse, works without Device Center";
+/// While they are read.
+pub const READING: &str = "Asking the mouse for its macros\u{2026}";
+/// They could not be.
+pub(super) const UNREAD: &str = "The macros of this mouse could not be read.";
+const AGAIN: &str = "A place is free again when no button uses its macro and you delete it.";
+
+/// A row: its title, the line under it and whether that is a warning, and its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    /// The title.
+    pub title: String,
+    /// The line under it.
+    pub sub: Option<String>,
+    /// Whether that line is about something wrong.
+    pub wrong: bool,
+    /// The value at the right.
+    pub value: Option<String>,
+}
+
+fn line(title: &str, sub: &str, value: Option<String>) -> Line {
+    Line {
+        title: title.to_owned(),
+        sub: (!sub.is_empty()).then(|| sub.to_owned()),
+        wrong: false,
+        value,
+    }
+}
+
+/// The page of the macros of a mouse.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MacrosPage {
+    /// They are being read.
+    Loading,
+    /// There are none to show: why, and whether to offer another reading.
+    Notice(Banner, bool),
+    /// Nothing: the banner of the page says why.
+    Nothing,
+    /// The macros.
+    Shown(Box<MacrosView>),
+}
+
+/// What is on the page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MacrosView {
+    /// How the last change ended.
+    pub said: Option<Banner>,
+    /// The values are old, or are being read again.
+    pub old: Option<String>,
+    /// Those that this app stored.
+    pub stored: Vec<(MacroId, Line)>,
+    /// What else is in the mouse.
+    pub others: Line,
+    /// How many places are left.
+    pub room: Line,
+}
+
+/// "Presses 3 keys, 2 times".
+pub(super) fn what(m: &StoredMacro) -> String {
+    let steps = m.made_of.steps();
+    let is_key = |s: &MacroStep| matches!(s.press, MacroPress::Key(_));
+    let part = if steps.iter().all(is_key) {
+        "key"
+    } else {
+        "step"
+    };
+    let n = steps.len();
+    let s = if n == 1 { "" } else { "s" };
+    let how = match m.made_of.play() {
+        MacroPlay::WhileHeld => "again while the button is held".to_owned(),
+        MacroPlay::Times(1) => "once".to_owned(),
+        MacroPlay::Times(times) => format!("{times} times"),
+    };
+    let presses = if part == "key" { "Presses" } else { "Does" };
+    format!("{presses} {n} {part}{s}, {how}")
+}
+
+/// The name of a button.
+fn button(s: &InputSnapshot, position: KeyPosition) -> String {
+    let offers = s.keys.iter().flat_map(|k| &k.offers);
+    let mut offers = offers.filter(|o| o.position == position);
+    offers.next().map_or_else(
+        || format!("Button {}", position.of_layer().1),
+        |o| match names::layer(o) {
+            Some(_) => o.name.clone(),
+            None => full_name(o),
+        },
+    )
+}
+
+fn profile_in_use(s: &InputSnapshot) -> Option<u8> {
+    Some(s.keys.as_ref()?.map.value()?.profile)
+}
+
+/// "Thumb button", and where else.
+fn on_in_words(s: &InputSnapshot, on: &[MacroUse]) -> String {
+    let used = profile_in_use(s);
+    let name = |u: &MacroUse| {
+        let name = button(s, u.position);
+        if used == Some(u.profile) {
+            name
+        } else {
+            format!("{name} in profile {}", u.profile)
+        }
+    };
+    if on.is_empty() {
+        "No button has it".to_owned()
+    } else {
+        on.iter().map(name).collect::<Vec<_>>().join(", ")
+    }
+}
+
+fn stored_line(s: &InputSnapshot, m: &StoredMacro) -> Line {
+    let (sub, wrong) = match m.there {
+        MacroThere::Whole => (
+            format!("{} \u{b7} {}", what(m), on_in_words(s, &m.on)),
+            false,
+        ),
+        MacroThere::Part => {
+            let part = "Only a part of it is in the mouse. No button has it.";
+            (part.to_owned(), true)
+        }
+        MacroThere::Other => ("Something else is in its place now.".to_owned(), true),
+    };
+    Line {
+        wrong,
+        ..line(&m.name, &sub, None)
+    }
+}
+
+/// How many places are left.
+fn room(m: &InputMacros) -> Line {
+    let nothing_there = m.others == 0 && m.stored.is_empty();
+    if m.free > 0 {
+        let free = if m.free == m.most {
+            format!("{} places free", m.free)
+        } else {
+            format!("{} of {} places free", m.free, m.most)
+        };
+        let sub = if m.stored.is_empty() {
+            "Each macro takes one place."
+        } else {
+            AGAIN
+        };
+        return line("Room", sub, Some(free));
+    }
+    let sub = if nothing_there {
+        "This mouse does not tell which places are free, so nothing is stored.".to_owned()
+    } else if m.unread {
+        format!("Every place is used, or could not be read. {AGAIN}")
+    } else {
+        format!("The mouse takes no more macros. {AGAIN}")
+    };
+    Line {
+        wrong: true,
+        ..line("Room", &sub, Some("None free".to_owned()))
+    }
+}
+
+/// The line under the row that leads to the macros; `None` for a mouse whose macros are not known here.
+pub(super) fn row_sub(s: &InputSnapshot) -> Option<String> {
+    if !s.stores_macros {
+        return None;
+    }
+    let more = match s.macros.as_ref() {
+        None => return Some(ROW.to_owned()),
+        Some(Reading::Unsupported { .. }) => "This mouse has no memory for them".to_owned(),
+        Some(Reading::Error(_)) => "Not read".to_owned(),
+        Some(Reading::Value { value, .. }) => match value.stored.len() {
+            0 => "None stored here".to_owned(),
+            n => format!("{n} stored by Device Center"),
+        },
+    };
+    Some(format!("{ROW} \u{b7} {more}"))
+}
+
+fn banner(warn: bool, title: &str, text: String) -> Banner {
+    Banner {
+        warn,
+        title: title.to_owned(),
+        text,
+    }
+}
+
+/// Whether what was read is not current, and why.
+fn old(s: &InputSnapshot, now: &Now) -> Option<String> {
+    match s.macros.as_ref()? {
+        Reading::Value {
+            freshness: Freshness::Stale { since },
+            ..
+        } if s.state != InputState::On => Some(format!(
+            "Values from {}. {}",
+            day_time(*since, now),
+            off_note(s)
+        )),
+        Reading::Value { .. } if s.state != InputState::On => Some(off_note(s)),
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        } => Some(READING.to_owned()),
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
+    }
+}
+
+/// The macros, when they can be shown; else the page in place of them.
+fn known<'a>(s: &'a InputSnapshot, read: ReadEnd<'_>) -> Result<&'a InputMacros, MacrosPage> {
+    let unread = |why: &str| {
+        let text = format!("{why} Nothing was changed.");
+        MacrosPage::Notice(banner(true, UNREAD, text), true)
+    };
+    match (&s.macros, &s.state, read) {
+        (Some(Reading::Value { value, .. }), _, _) => Ok(value),
+        (Some(Reading::Unsupported { reason }), _, _) => {
+            let text = format!(
+                "{} An action of Device Center can press keys for you, but only while Device Center is running.",
+                sentence(reason)
+            );
+            let title = "This mouse has no memory for macros.";
+            Err(MacrosPage::Notice(banner(false, title, text), false))
+        }
+        (_, InputState::On, Some(Err(error))) => Err(unread(&refusal(error))),
+        (Some(Reading::Error(_)), InputState::On, _) => Err(unread(
+            "What was read is not complete, so nothing is stored.",
+        )),
+        (None, InputState::On, _) | (_, InputState::NotReadYet, _) => Err(MacrosPage::Loading),
+        (
+            _,
+            InputState::Off
+            | InputState::NoAnswer
+            | InputState::NoAccess
+            | InputState::Unplugged
+            | InputState::Failed(_),
+            _,
+        ) => Err(MacrosPage::Nothing),
+    }
+}
+
+/// The page of the macros.
+#[must_use]
+pub fn macros_page(
+    s: &InputSnapshot,
+    read: ReadEnd<'_>,
+    state: MacroState<'_>,
+    now: &Now,
+) -> MacrosPage {
+    let m = match known(s, read) {
+        Ok(m) => m,
+        Err(page) => return page,
+    };
+    let deleted = match state {
+        MacroState::Ended(MacroAsk::Delete(which, name), Ok(MacroEnd::Done)) => {
+            Some((*which, name))
+        }
+        MacroState::Ended(..) | MacroState::Waiting(_) | MacroState::Nothing => None,
+    };
+    let stored = m.stored.iter();
+    let stored = stored.filter(|m| deleted.is_none_or(|(which, _)| m.id != which));
+    let others = match m.others {
+        0 => line("Macros from other programs", "", Some("None".to_owned())),
+        n => {
+            let sub = "Device Center does not show, change or delete them.";
+            line("Macros from other programs", sub, Some(n.to_string()))
+        }
+    };
+    MacrosPage::Shown(Box::new(MacrosView {
+        said: deleted.map(|(_, name)| {
+            banner(
+                false,
+                "Deleted.",
+                format!("{name} is not in the mouse any more."),
+            )
+        }),
+        old: old(s, now),
+        stored: stored.map(|m| (m.id, stored_line(s, m))).collect(),
+        others,
+        room: room(m),
+    }))
+}
+
+/// What a click on the page of one macro can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OneAct {
+    /// Make a new one from it.
+    Again,
+    /// Ask whether to delete it.
+    Delete,
+}
+
+/// A step as its keys and the wait after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepLine {
+    /// The keys, held together.
+    pub keys: Vec<String>,
+    /// The wait, "0.05 s".
+    pub wait: String,
+    /// The same in milliseconds.
+    pub wait_ms: u16,
+}
+
+/// The page of one macro.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OneView {
+    /// Its name.
+    pub name: String,
+    /// What is wrong with it, or how the last change ended.
+    pub said: Vec<Banner>,
+    /// The values are old, or are being read again.
+    pub old: Option<String>,
+    /// A change of it waits.
+    pub waits: Option<String>,
+    /// The button over its rows.
+    pub act: Option<OneAct>,
+    /// Whether anything can be asked for now.
+    pub enabled: bool,
+    /// What it presses, and how often; none for one that is not there whole.
+    pub does: Option<(Vec<StepLine>, String)>,
+    /// The rows in its place, each with its button.
+    pub todo: Vec<(Line, Option<OneAct>)>,
+    /// The buttons that play it, each with the one of the profile in use that a click opens.
+    pub on: Vec<(Line, Option<KeyPosition>)>,
+    /// The line under them.
+    pub on_note: Option<String>,
+}
+
+/// The keys of a step, one chip each.
+#[must_use]
+pub fn step_line(step: &MacroStep) -> StepLine {
+    let keys = match step.press {
+        MacroPress::Key(key) => names::chips(key),
+        MacroPress::Mouse(button) => vec![names::action_name(KeyAction::Mouse(button))],
+        MacroPress::Media(key) => vec![names::action_name(KeyAction::Media(key))],
+    };
+    StepLine {
+        keys,
+        wait: seconds(step.wait_ms),
+        wait_ms: step.wait_ms,
+    }
+}
+
+/// "0.05 s".
+#[must_use]
+pub fn seconds(ms: u16) -> String {
+    let (whole, rest) = (ms.div_euclid(1_000), ms.rem_euclid(1_000));
+    if rest == 0 {
+        return format!("{whole} s");
+    }
+    let rest = format!("{rest:03}");
+    format!("{whole}.{} s", rest.trim_end_matches('0'))
+}
+
+fn plays(play: MacroPlay) -> String {
+    match play {
+        MacroPlay::WhileHeld => "Again while the button is held".to_owned(),
+        MacroPlay::Times(1) => "Once".to_owned(),
+        MacroPlay::Times(times) => format!("{times} times"),
+    }
+}
+
+/// What to do about one of which only a part is there.
+fn half(m: &StoredMacro) -> Vec<(Line, Option<OneAct>)> {
+    let store = line("Store it again", "It gets a new place in the mouse.", None);
+    let sub = if m.can_delete {
+        "It takes one place. It can be deleted while the mouse stays plugged in.".to_owned()
+    } else {
+        let why = m.stays.map_or_default(sentence);
+        format!("It takes one place and stays there. {why}")
+    };
+    let part = line("The part in the mouse", sub.trim_end(), None);
+    vec![
+        (store, Some(OneAct::Again)),
+        (part, m.can_delete.then_some(OneAct::Delete)),
+    ]
+}
+
+/// The page of the macro `which`; `None` when it is not in the mouse any more, or not known yet.
+#[must_use]
+pub fn one_page(
+    s: &InputSnapshot,
+    which: MacroId,
+    state: MacroState<'_>,
+    now: &Now,
+) -> Option<OneView> {
+    let all = s.macros.as_ref()?.value()?;
+    let m = all.stored.iter().find(|m| m.id == which)?;
+    let mut said = Vec::new();
+    match m.there {
+        MacroThere::Whole => {}
+        MacroThere::Part => said.push(banner(
+            true,
+            "Only a part of it is in the mouse.",
+            "Storing it was cut off. No button has it, and every button does what it did before."
+                .to_owned(),
+        )),
+        MacroThere::Other => said.push(banner(
+            true,
+            "Something else is in its place now.",
+            "Another program wrote there. Device Center leaves it alone and does not delete it."
+                .to_owned(),
+        )),
+    }
+    let of_it = |ask: &MacroAsk| matches!(ask, MacroAsk::Delete(id, _) if *id == which);
+    let mut waits = None;
+    match state {
+        MacroState::Waiting(ask) if of_it(ask) => {
+            waits = Some(
+                "Reading every button and the macro once more, then deleting it\u{2026}".to_owned(),
+            );
+        }
+        MacroState::Ended(ask, Err(error)) if of_it(ask) => {
+            said.push(banner(true, "Not deleted.", refusal(error)));
+        }
+        MacroState::Ended(ask, Ok(end)) if of_it(ask) && *end != MacroEnd::Done => {
+            let text = "The mouse did not confirm that the macro is gone. What is there now is read again.";
+            said.push(banner(true, "Not confirmed.", text.to_owned()));
+        }
+        MacroState::Waiting(_) | MacroState::Ended(..) | MacroState::Nothing => {}
+    }
+    let old = old(s, now);
+    let enabled = old.is_none() && !matches!(state, MacroState::Waiting(_));
+    let whole = m.there == MacroThere::Whole;
+    let (on, on_note) = where_it_is(s, m);
+    Some(OneView {
+        name: m.name.clone(),
+        said,
+        old,
+        waits,
+        act: whole.then_some(if m.can_delete {
+            OneAct::Delete
+        } else {
+            OneAct::Again
+        }),
+        enabled,
+        does: (m.there != MacroThere::Part).then(|| {
+            let steps = m.made_of.steps().iter().map(step_line);
+            (steps.collect(), plays(m.made_of.play()))
+        }),
+        todo: if m.there == MacroThere::Part {
+            half(m)
+        } else {
+            Vec::new()
+        },
+        on,
+        on_note,
+    })
+}
+
+type Places = (Vec<(Line, Option<KeyPosition>)>, Option<String>);
+
+fn where_it_is(s: &InputSnapshot, m: &StoredMacro) -> Places {
+    let none = |sub: &str| vec![(line("No button has it", sub, None), None)];
+    match m.there {
+        MacroThere::Part => (Vec::new(), None),
+        MacroThere::Other => (none("No button can get it any more."), None),
+        MacroThere::Whole if m.on.is_empty() => (
+            none("Choose a button on the page of the buttons, then Macros."),
+            None,
+        ),
+        MacroThere::Whole => {
+            let used = profile_in_use(s);
+            let row = |u: &MacroUse| {
+                let here = used == Some(u.profile);
+                let sub = if here {
+                    "In the profile in use".to_owned()
+                } else {
+                    format!("In profile {}", u.profile)
+                };
+                let line = line(&button(s, u.position), &sub, None);
+                (line, here.then_some(u.position))
+            };
+            let back = "Put the original of the button back there. Then the macro can be deleted.";
+            (m.on.iter().map(row).collect(), Some(back.to_owned()))
+        }
+    }
+}
+
+/// How storing the new macro stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Storing {
+    /// It was not asked for yet: whether it can be, and why it was refused.
+    Not(Option<Banner>),
+    /// Its step, from 1 to 3, and what happens.
+    Step(u8, String),
+    /// It ended without the button: what happened, whether to offer another try, and whether to lead to the buttons.
+    Ended {
+        /// What happened.
+        said: Banner,
+        /// "Try again".
+        again: bool,
+        /// "Open…" the page of the buttons.
+        buttons: bool,
+    },
+}
+
+/// The page of a new macro.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewView {
+    /// Its name.
+    pub name: String,
+    /// The button, with what it does now.
+    pub button: Option<Line>,
+    /// The buttons to choose from, when it was not begun at one, with the one that is chosen.
+    pub buttons: Vec<(KeyPosition, String, bool)>,
+    /// How many places are left.
+    pub room: Line,
+    /// Played while the button is held.
+    pub held: bool,
+    /// How many times it is played.
+    pub times: u8,
+    /// The keys.
+    pub steps: Vec<StepLine>,
+    /// Whether keys are heard now.
+    pub recording: bool,
+    /// What else is to be said of the keys.
+    pub notes: Vec<Line>,
+    /// Whether "Store in the mouse" can be used.
+    pub ready: bool,
+    /// How storing it stands.
+    pub storing: Storing,
+    /// The footnote.
+    pub footnote: String,
+}
+
+/// The macro of `draft`: whether the mouse can have it, and what to say when it cannot.
+fn fits(m: Option<&InputMacros>, draft: &Draft) -> Result<(), Option<Line>> {
+    if draft.steps.is_empty() {
+        return Err(None);
+    }
+    let wrong = |title: &str, sub: &str| {
+        Err(Some(Line {
+            wrong: true,
+            ..line(title, sub, None)
+        }))
+    };
+    let fewer = "Remove some keys, or play it fewer times.";
+    let made = match draft.made() {
+        Ok(made) => made,
+        Err(why) => {
+            return wrong(
+                &sentence(&why.to_string()),
+                "Remove some keys or shorten a wait.",
+            );
+        }
+    };
+    match m.map(|m| m.fits(&made)) {
+        None => Err(None),
+        Some(Ok(())) => Ok(()),
+        Some(Err(ApiError::Refused { reason })) if reason == MACRO_TOO_LONG => {
+            wrong("Too long for this mouse", fewer)
+        }
+        Some(Err(error)) => wrong("This mouse can't take it", &refusal(&error)),
+    }
+}
+
+/// The page of the macro that is being made.
+#[must_use]
+pub fn new_page(s: &InputSnapshot, draft: &Draft, state: MacroState<'_>) -> NewView {
+    let macros = s.macros.as_ref().and_then(Reading::value);
+    let current = matches!(
+        s.macros,
+        Some(Reading::Value {
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+            ..
+        })
+    );
+    let fits = fits(macros, draft);
+    let mut notes: Vec<Line> = fits.clone().err().flatten().into_iter().collect();
+    let combo = |step: &MacroStep| match step.press {
+        MacroPress::Key(key) => key.modifiers() != 0,
+        MacroPress::Mouse(_) => true,
+        MacroPress::Media(_) => false,
+    };
+    if macros.is_some_and(|m| m.combos_not_tried) && draft.steps.iter().any(combo) {
+        let sub = "Nobody is known to have tried them in a macro of such a mouse. It counts only when the mouse gives the \
+                   macro back unchanged.";
+        notes.push(line("Ctrl, Shift, Alt and Win are not tried", sub, None));
+    }
+    let of_button = |position| {
+        let does = s.keys.as_ref()?.map.value()?.action(position);
+        let own = s
+            .macro_on(position)
+            .map(|m| format!("the macro {}", m.name));
+        let does = own.or_else(|| does.map(names::in_a_sentence))?;
+        Some(format!(
+            "Does now: {does}. You can put that back at any time."
+        ))
+    };
+    let chosen = draft.position.map(|position| Line {
+        value: Some(button(s, position)),
+        ..line("Button", &of_button(position).unwrap_or_default(), None)
+    });
+    let offers = s.keys.iter().flat_map(|k| &k.offers);
+    let free = offers.filter(|o| o.read_only.is_none());
+    let buttons = free.map(|o| {
+        let on = draft.position == Some(o.position);
+        (o.position, button(s, o.position), on)
+    });
+    let has_room = macros.is_some_and(|m| m.free > 0);
+    let free_now = !matches!(state, MacroState::Waiting(_)) && s.state == InputState::On;
+    let mut room = macros.map_or_else(|| line("Room", "", Some("Not read yet".to_owned())), room);
+    if has_room {
+        room.sub = Some("Each macro takes one place.".to_owned());
+    }
+    NewView {
+        name: draft.name.clone(),
+        button: chosen,
+        buttons: match draft.from {
+            From::Buttons => Vec::new(),
+            From::Macros => buttons.collect(),
+        },
+        room,
+        held: draft.held,
+        times: draft.times,
+        steps: draft.steps.iter().map(step_line).collect(),
+        recording: draft.recording,
+        notes,
+        ready: fits.is_ok()
+            && has_room
+            && current
+            && free_now
+            && !draft.recording
+            && draft.position.is_some()
+            && !draft.name.trim().is_empty(),
+        storing: storing(s, draft, state),
+        footnote: {
+            let all = format!("{WORKS} {NOTES}");
+            let not_tried = macros.filter(|m| m.not_tried);
+            with(all, not_tried.and_then(|_| s.macros_not_tried()))
+        },
+    }
+}
+
+fn storing(s: &InputSnapshot, draft: &Draft, state: MacroState<'_>) -> Storing {
+    let button = draft.position.map_or_else(
+        || "button".to_owned(),
+        |position| small(&button(s, position)),
+    );
+    let ended = |title: &str, text: String, again, buttons| Storing::Ended {
+        said: banner(true, title, text),
+        again,
+        buttons,
+    };
+    let end = match state {
+        MacroState::Waiting(MacroAsk::Store) => {
+            let (step, text) = match s.macro_stage {
+                Some(MacroStage::Storing | MacroStage::Deleting) | None => {
+                    (1, "Storing the macro\u{2026}".to_owned())
+                }
+                Some(MacroStage::ReadingBack) => (2, "Reading it back\u{2026}".to_owned()),
+                Some(MacroStage::Button) => (
+                    3,
+                    format!("Waiting for the mouse to confirm the {button}\u{2026}"),
+                ),
+            };
+            return Storing::Step(step, text);
+        }
+        MacroState::Ended(MacroAsk::Store, end) => end,
+        MacroState::Waiting(_) | MacroState::Ended(..) | MacroState::Nothing => {
+            return Storing::Not(None);
+        }
+    };
+    match end {
+        Ok(MacroEnd::Done) => Storing::Not(None),
+        Ok(MacroEnd::NotKept) if draft.not_kept >= MOST_TRIES => ended(
+            "The mouse did not keep the macro three times in a row.",
+            format!(
+                "It is not tried again. The {button} is unchanged. Those that failed may still take a place; Macros shows \
+                 them."
+            ),
+            false,
+            false,
+        ),
+        Ok(MacroEnd::NotKept) => ended(
+            "The mouse did not keep the macro.",
+            format!(
+                "It said yes, but gave something else back. The {button} is unchanged. The one that failed may still take a \
+                 place, and each new try takes another."
+            ),
+            true,
+            false,
+        ),
+        Ok(MacroEnd::CutOff) => {
+            let title = if s.state == InputState::On {
+                "The mouse stopped answering while the macro was stored."
+            } else {
+                "The mouse was unplugged or went away while the macro was stored."
+            };
+            let text = format!(
+                "The {button} is unchanged. A part of the macro may be in the mouse; Macros shows it when the mouse answers."
+            );
+            ended(title, text, false, false)
+        }
+        Ok(MacroEnd::ButtonNotConfirmed) => ended(
+            "The macro is stored, but the button did not take it.",
+            format!(
+                "The mouse did not confirm the {button}. Open the page of the buttons to see what it does now."
+            ),
+            false,
+            true,
+        ),
+        Err(error) => Storing::Not(Some(banner(
+            true,
+            "It was not finished.",
+            format!("{} Macros shows what is in the mouse.", refusal(error)),
+        ))),
+    }
+}

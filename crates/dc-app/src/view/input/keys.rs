@@ -7,7 +7,7 @@
 use dc_api::input_devices::{
     DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState, KeyAction,
     KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
-    KeyWrite, LightZone, MouseFunction, PressDepth,
+    KeyWrite, LightZone, MacroId, MacroThere, MouseFunction, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -18,6 +18,7 @@ use super::names::{
 };
 use super::page::{loses_power, off_note, refusal, with};
 use super::{Ask, ReadEnd, name, time_of, word};
+use crate::input_macros::{MacroAsk, MacroState};
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
 use crate::view::kit::sentence;
@@ -33,6 +34,8 @@ pub struct KeyAsks<'a> {
     pub change: KeyAsk<'a>,
     /// The choice of a copy.
     pub copy: Ask<'a, KeyCopyChoice>,
+    /// Of the macros.
+    pub macros: MacroState<'a>,
 }
 
 /// What is open on a page about keys. Only the page keeps it.
@@ -128,6 +131,19 @@ pub struct ActionChip {
     pub pending: bool,
 }
 
+/// The macros to choose from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacroChips {
+    /// Those in the mouse, with whether the button has it and whether that waits.
+    pub all: Vec<(MacroId, String, bool, bool)>,
+    /// Whether there is room for a new one.
+    pub room: bool,
+    /// In place of them, while they are not known, and whether that is a wait.
+    pub instead: Option<(String, bool)>,
+    /// The one the button has, and what it does.
+    pub has: Option<(MacroId, String, String)>,
+}
+
 /// The key that is chosen in the drawing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChosenKey {
@@ -144,7 +160,7 @@ pub struct ChosenKey {
     /// Whether "Put the original back" can be used; `None` for a key that cannot be changed.
     pub back: Option<bool>,
     /// The kinds of action; none for a key that cannot be changed.
-    pub kinds: &'static [Kind],
+    pub kinds: Vec<Kind>,
     /// The kind of what it does now.
     pub kind: Kind,
 }
@@ -170,6 +186,8 @@ pub struct KeysView {
     pub hint: String,
     /// The one that is chosen.
     pub chosen: Option<ChosenKey>,
+    /// The macros it can have, on a mouse that stores them.
+    pub macros: Option<MacroChips>,
     /// The line about the last change.
     pub line: WriteLine,
     /// What "Try again" asks for, when the line offers it.
@@ -415,17 +433,18 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
         s,
         keys,
         ask: Ask::Nothing,
+        macros: MacroState::Nothing,
         old: is_old(s, &keys.map),
         waits: None,
         enabled: false,
     };
     Some(match requested {
         KeyRequest::PutAllBack => format!("Not every {} has its original back", part(s)),
-        KeyRequest::One(position, _) => {
-            let does = told.does(*position).filter(|_| !told.old);
-            let still = does.map_or_else(
+        KeyRequest::One(position, _) | KeyRequest::Macro(position) => {
+            let still = told.sentence(*position).filter(|_| !told.old);
+            let still = still.map_or_else(
                 || "what it does now is not known".to_owned(),
-                |a| format!("still {}", in_a_sentence(a)),
+                |does| format!("still {does}"),
             );
             format!("{}: {still}", told.named(*position))
         }
@@ -530,7 +549,7 @@ pub fn keys_page(
     let title = keys_title(s);
     match &s.keys {
         Some(keys) => {
-            let told = Told::new(s, keys, asks.change);
+            let told = Told::new(s, keys, asks);
             KeysPage::Shown(Box::new(told.view(title, asks.copy, opened, now)))
         }
         None => without_keys(s, read, title),
@@ -545,13 +564,15 @@ struct Told<'a> {
     s: &'a InputSnapshot,
     keys: &'a InputKeys,
     ask: KeyAsk<'a>,
+    macros: MacroState<'a>,
     old: bool,
     waits: Option<KeyRequest>,
     enabled: bool,
 }
 
 impl<'a> Told<'a> {
-    fn new(s: &'a InputSnapshot, keys: &'a InputKeys, ask: KeyAsk<'a>) -> Self {
+    fn new(s: &'a InputSnapshot, keys: &'a InputKeys, asks: KeyAsks<'a>) -> Self {
+        let (ask, macros) = (asks.change, asks.macros);
         let old = is_old(s, &keys.map);
         let waits = match (&keys.change, ask) {
             (Some(KeyWrite::Pending { requested, .. }), _) | (_, Ask::Waiting(requested)) => {
@@ -560,13 +581,21 @@ impl<'a> Told<'a> {
             (
                 Some(KeyWrite::NotConfirmed { .. } | KeyWrite::OtherChanged { .. }) | None,
                 Ask::Nothing | Ask::Busy | Ask::Ended(..),
-            ) => None,
+            ) => match macros {
+                MacroState::Waiting(MacroAsk::Give(position, _)) => {
+                    Some(KeyRequest::Macro(*position))
+                }
+                MacroState::Waiting(MacroAsk::Store | MacroAsk::Delete(..))
+                | MacroState::Nothing
+                | MacroState::Ended(..) => None,
+            },
         };
         let free = keys.older.is_empty() && !matches!(ask, Ask::Busy);
         Self {
             s,
             keys,
             ask,
+            macros,
             old,
             waits,
             enabled: !old && waits.is_none() && free,
@@ -638,6 +667,61 @@ impl<'a> Told<'a> {
         self.keys.map.value()?.action(position)
     }
 
+    /// What it does, in a list. A macro of ours has a name.
+    fn listed(&self, position: KeyPosition) -> Option<String> {
+        let own = self.s.macro_on(position).map(|m| m.name.clone());
+        own.or_else(|| self.does(position).map(action_name))
+    }
+
+    /// The same in a sentence.
+    fn sentence(&self, position: KeyPosition) -> Option<String> {
+        let own = self.s.macro_on(position);
+        let own = own.map(|m| format!("the macro {}", m.name));
+        own.or_else(|| self.does(position).map(in_a_sentence))
+    }
+
+    /// The macros for the chosen button.
+    fn macro_chips(&self, position: KeyPosition) -> Option<MacroChips> {
+        if !self.s.stores_macros {
+            return None;
+        }
+        let (stored, room, instead) = match &self.s.macros {
+            None => (
+                &[][..],
+                false,
+                Some((super::macros::READING.to_owned(), true)),
+            ),
+            Some(Reading::Value { value, .. }) => (&*value.stored, value.free > 0, None),
+            Some(Reading::Unsupported { .. }) => return None,
+            Some(Reading::Error(_)) => (
+                &[][..],
+                false,
+                Some((super::macros::UNREAD.to_owned(), false)),
+            ),
+        };
+        let has = self.s.macro_on(position).map(|m| m.id);
+        let waits = |id| match self.macros {
+            MacroState::Waiting(MacroAsk::Give(of, which)) => (*of, *which) == (position, id),
+            MacroState::Waiting(MacroAsk::Store | MacroAsk::Delete(..))
+            | MacroState::Nothing
+            | MacroState::Ended(..) => false,
+        };
+        let whole = stored.iter().filter(|m| m.there == MacroThere::Whole);
+        let all = whole.clone().map(|m| {
+            let on = has == Some(m.id);
+            (m.id, m.name.clone(), on, !on && waits(m.id))
+        });
+        let mut one = whole.filter(|m| has == Some(m.id));
+        Some(MacroChips {
+            all: all.collect(),
+            room,
+            instead,
+            has: one
+                .next()
+                .map(|m| (m.id, m.name.clone(), super::macros::what(m))),
+        })
+    }
+
     /// What it did before the first change here; `None` when it still does.
     fn did(&self, position: KeyPosition) -> Option<KeyAction> {
         let mut changed = self.keys.changed.iter();
@@ -690,8 +774,16 @@ impl<'a> Told<'a> {
             );
             let not_tried = self.s.keys_not_tried();
             let not_tried = not_tried.or_else(|| self.s.layer_not_tried());
-            with(kept, not_tried.or_else(|| self.s.media_not_tried()))
+            let kept = with(kept, not_tried.or_else(|| self.s.media_not_tried()));
+            with(
+                kept,
+                self.s
+                    .stores_macros
+                    .then(|| super::macros::SHORT.to_owned()),
+            )
         };
+        let shown = self.offer_shown(&offers, opened.key);
+        let free = shown.filter(|o| o.read_only.is_none());
         KeysView {
             title,
             older: self.older(copy, now),
@@ -701,9 +793,8 @@ impl<'a> Told<'a> {
             hint: hint(&drawing, offers.len(), part),
             drawing,
             count: (!fixed && self.chose()).then(|| count(self.keys.changed.len())),
-            chosen: self
-                .offer_shown(&offers, opened.key)
-                .map(|o| self.chosen(o)),
+            chosen: shown.map(|o| self.chosen(o)),
+            macros: free.and_then(|o| self.macro_chips(o.position)),
             line,
             retry,
             back_all: (!fixed).then(|| self.back_all()),
@@ -755,16 +846,18 @@ impl<'a> Told<'a> {
             position,
             name: full_name(offer),
             cap: names::on_cap(offer, does),
-            does: does.map_or_else(|| "Not read".to_owned(), action_name),
+            does: self
+                .listed(position)
+                .unwrap_or_else(|| "Not read".to_owned()),
             instead: match does {
                 Some(a) if names::as_printed(offer, a) => None,
-                Some(a) => Some(action_name(a)),
+                Some(_) => self.listed(position),
                 None => Some("Not read".to_owned()),
             },
             changed,
             fixed: offer.read_only.is_some(),
             pending: match self.waits {
-                Some(KeyRequest::One(of, _)) => of == position,
+                Some(KeyRequest::One(of, _) | KeyRequest::Macro(of)) => of == position,
                 Some(KeyRequest::PutAllBack) => changed,
                 Some(KeyRequest::Depth(..)) | None => false,
             },
@@ -789,19 +882,26 @@ impl<'a> Told<'a> {
             (None, "button") => OF_ITS_OWN_BUTTON,
             (None, _) => OF_A_KEY,
         };
+        let mut kinds = kinds.to_vec();
+        if offer.read_only.is_none() && self.macro_chips(position).is_some() {
+            // After the clicks.
+            kinds.insert(1.min(kinds.len()), Kind::Macros);
+        }
+        let own = self.s.macro_on(position).map(|_| Kind::Macros);
         let has = |kind: &&Kind| {
             let changes = kind.changes(&self.keys.functions);
             let mut all = changes.into_iter().filter_map(action_of);
             all.any(|a| Some(a) == does)
         };
-        let kind = kinds.iter().find(has).or(kinds.first());
+        let kind = kinds.iter().find(has).or(kinds.first()).copied();
+        let kind = own.filter(|k| kinds.contains(k)).or(kind);
         ChosenKey {
             position,
             name: full_name(offer),
             now: does,
-            does: does.map_or_else(
+            does: self.sentence(position).map_or_else(
                 || "What it does was not read".to_owned(),
-                |a| format!("Does now: {}", in_a_sentence(a)),
+                |does| format!("Does now: {does}"),
             ),
             sub,
             back: offer
@@ -809,7 +909,7 @@ impl<'a> Told<'a> {
                 .is_none()
                 .then_some(self.enabled && self.keys.has_backup && did.is_some()),
             kinds,
-            kind: kind.copied().unwrap_or(Kind::Nothing),
+            kind: kind.unwrap_or(Kind::Nothing),
         }
     }
 
@@ -834,6 +934,18 @@ impl<'a> Told<'a> {
                 }
             }
             KeyRequest::PutAllBack => "the originals".to_owned(),
+            KeyRequest::Macro(position) => {
+                let given = match self.macros {
+                    MacroState::Waiting(MacroAsk::Give(_, which))
+                    | MacroState::Ended(MacroAsk::Give(_, which), _) => Some(*which),
+                    MacroState::Waiting(_) | MacroState::Ended(..) | MacroState::Nothing => None,
+                };
+                let all = self.s.macros.as_ref().and_then(Reading::value);
+                let mut all = all.into_iter().flat_map(|m| &m.stored);
+                let given = all.find(|m| Some(m.id) == given);
+                let what = given.map_or("a macro".to_owned(), |m| format!("the macro {}", m.name));
+                format!("{what} on the {}", small(&self.named(position)))
+            }
         }
     }
 
@@ -843,6 +955,9 @@ impl<'a> Told<'a> {
         if let Some(waits) = self.waits {
             let text = format!("Waiting for {name} to confirm {}\u{2026}", self.say(waits));
             return (WriteLine::Waiting(text), None);
+        }
+        if let MacroState::Ended(MacroAsk::Give(..), Err(error)) = self.macros {
+            return (WriteLine::Refused(refusal(error)), None);
         }
         let none: &[KeyPosition] = &[];
         let (requested, differing) = match (self.ask, &self.keys.change) {
@@ -869,15 +984,19 @@ impl<'a> Told<'a> {
         let still = match requested {
             KeyRequest::Depth(..) if self.old => " How deep it goes now is not known.".to_owned(),
             _ if self.old => " What it does now is not known.".to_owned(),
-            KeyRequest::One(position, _) => self
-                .does(position)
-                .map_or_else(String::new, |now| format!(" Still {}.", in_a_sentence(now))),
+            KeyRequest::One(position, _) | KeyRequest::Macro(position) => self
+                .sentence(position)
+                .map_or_else(String::new, |now| format!(" Still {now}.")),
             KeyRequest::Depth(position, change) => self
                 .depth(position)
                 .map_or_else(String::new, |d| format!(" Still {}.", still_is(change, *d))),
             KeyRequest::PutAllBack => self.not_back(differing),
         };
         let text = format!("{name} did not confirm {}.{still}", self.say(requested));
+        if matches!(requested, KeyRequest::Macro(_)) {
+            // It is chosen again from the list: a macro is read back first.
+            return (WriteLine::Refused(text), None);
+        }
         (
             WriteLine::NotConfirmed { text },
             self.enabled.then_some(requested),
@@ -888,10 +1007,10 @@ impl<'a> Told<'a> {
     fn reached_another(&self, requested: KeyRequest, changed: &[KeyPosition]) -> WriteLine {
         let name = name(self.s);
         let now = |p: &KeyPosition| {
-            let does = self.does(*p).filter(|_| !self.old);
+            let does = self.sentence(*p).filter(|_| !self.old);
             does.map_or_else(
                 || self.named(*p),
-                |a| format!("{} is now {}", self.named(*p), in_a_sentence(a)),
+                |does| format!("{} is now {does}", self.named(*p)),
             )
         };
         let keys: Vec<String> = changed.iter().take(5).map(now).collect();
@@ -918,6 +1037,19 @@ impl<'a> Told<'a> {
             0 => format!(" Not back: {}.", names.join(", ")),
             more => format!(" Not back: {} and {more} more.", names.join(", ")),
         }
+    }
+}
+
+/// A name inside a sentence: "the thumb button", but "the DPI button".
+pub(super) fn small(name: &str) -> String {
+    let mut letters = name.chars();
+    match (letters.next(), letters.next()) {
+        (Some(first), Some(second)) if second.is_lowercase() => first
+            .to_lowercase()
+            .chain([second])
+            .chain(letters)
+            .collect(),
+        _ => name.to_owned(),
     }
 }
 
@@ -1135,7 +1267,7 @@ pub fn depth_page(
 ) -> KeysPage<DepthView> {
     match &s.keys {
         Some(keys) => {
-            let told = Told::new(s, keys, asks.change);
+            let told = Told::new(s, keys, asks);
             KeysPage::Shown(Box::new(told.depths(asks.copy, opened, now)))
         }
         None => without_keys(s, read, DEPTH_TITLE),
@@ -1208,7 +1340,7 @@ impl Told<'_> {
             pending: match self.waits {
                 Some(KeyRequest::Depth(of, _)) => of == position,
                 Some(KeyRequest::PutAllBack) => changed,
-                Some(KeyRequest::One(..)) | None => false,
+                Some(KeyRequest::One(..) | KeyRequest::Macro(_)) | None => false,
             },
         }
     }

@@ -8,7 +8,9 @@ mod depth;
 mod dpi;
 mod keys;
 mod light;
+pub mod macros;
 mod older;
+mod recorder;
 
 use dc_api::input_devices::{Colour, InputSetting};
 use dc_core::DeviceId;
@@ -113,7 +115,7 @@ fn page_of<'a>(core: &AppCore, device: &Shown, name: &'a str, pal: &'a Palette) 
         .saturating_add(core.headsets.list().len());
     Page {
         device: id,
-        id: Id::new(("dc-input", id)),
+        id: page_id(id),
         name,
         tone: input::tone_at(device, place),
         pal,
@@ -168,6 +170,24 @@ pub fn depth(
     let read = hub.keys_read_ended(id);
     let page = input::depth_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     draw.depth(ui, &page, svgs)
+}
+
+/// Has this button open on the page of the buttons, with the kind of what it does.
+pub fn opened_key(
+    ctx: &egui::Context,
+    device: DeviceId,
+    position: dc_api::input_devices::KeyPosition,
+) {
+    let id = page_id(device);
+    ctx.data_mut(|d| {
+        d.insert_temp(id.with("key"), position);
+        d.insert_temp(id.with("layer"), position.of_layer().0.saturating_add(1));
+        d.remove::<input::ActionKind>(id.with(("kind", position)));
+    });
+}
+
+fn page_id(device: DeviceId) -> Id {
+    Id::new(("dc-input", device))
 }
 
 fn notice(ui: &mut Ui, note: &Banner, svgs: &mut Svgs, pal: &Palette) {
@@ -310,8 +330,11 @@ impl Page<'_> {
                 InputRow::Colour(r) => self.colour(ui, r, svgs),
                 InputRow::Open { title, sub, page } => {
                     let icon = match page {
-                        InputSub::Keys => Icon::Hand,
                         InputSub::Depth => Icon::Depth,
+                        InputSub::Keys
+                        | InputSub::Macros
+                        | InputSub::Macro(_)
+                        | InputSub::NewMacro => Icon::Hand,
                     };
                     let spec = RowSpec {
                         icon: Some((icon, self.tone)),

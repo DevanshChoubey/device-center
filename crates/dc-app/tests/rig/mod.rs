@@ -781,6 +781,13 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Says that the window has the keyboard, or that another one has it.
+    pub fn window_focus(&mut self, has: bool) {
+        self.harness.input_mut().focused = has;
+        self.harness.event(egui::Event::WindowFocused(has));
+        self.settle_spinning();
+    }
+
     /// Presses Escape, then draws frames until the app is idle.
     pub fn press_escape(&mut self) {
         self.harness.key_press(egui::Key::Escape);
