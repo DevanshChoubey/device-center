@@ -425,3 +425,128 @@ fn status_says_what_a_mouse_can_forget() {
     assert_eq!(settings[0]["kept"], false);
     assert_eq!(settings[1].get("kept"), None);
 }
+
+const LIGHTS: [LightZone; 2] = [LightZone::Logo, LightZone::Wheel];
+const BLUE: Colour = Colour {
+    r: 0x2F,
+    g: 0x6B,
+    b: 0xFF,
+};
+
+fn lamp(zone: LightZone, effect: LightEffect, colour: Option<Colour>) -> Value {
+    let light = Light {
+        effect,
+        colour,
+        speed: None,
+    };
+    (
+        InputField::Light(zone),
+        Ok(InputSetting::Light(zone, light)),
+    )
+}
+
+/// A mouse with two lights asked for its settings, and what it says.
+fn lit(values: &[Value]) -> String {
+    let limits = Limits::Light {
+        effects: vec![LightEffect::Off, LightEffect::Static, LightEffect::Spectrum],
+        speeds: 0,
+        colours: true,
+    };
+    let offers = LIGHTS.map(|zone| Offer {
+        field: InputField::Light(zone),
+        limits: limits.clone(),
+        read_only: None,
+        kept: true,
+    });
+    let mut line = "in".to_owned();
+    for byte in serde_json::to_vec(&(&offers, values)).unwrap() {
+        write!(line, " {byte:02x}").unwrap();
+    }
+    format!("{ASK}{line}\n")
+}
+
+/// Its lights as they are: the first question and the one right before the change are the same.
+fn lights(effects: [LightEffect; 2]) -> String {
+    let of = |n: usize| {
+        lamp(
+            LIGHTS[n],
+            effects[n],
+            (effects[n] == LightEffect::Static).then_some(BLUE),
+        )
+    };
+    lit(&[of(0), of(1)])
+}
+
+#[test]
+fn one_colour_is_only_sent_with_a_yes() {
+    use LightEffect::{Off, Spectrum, Static, Wave};
+    let both = lights([Spectrum, Spectrum]);
+    let (code, out, _) = dcx(&format!("{START}{both}"), &["lights-all", "2f6bff"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        out,
+        "Razer Basilisk V3 Pro: Gets this colour: logo and wheel.\nNothing was sent. Add --yes to send this.\n"
+    );
+    let dry = dcx(
+        &format!("{START}{both}"),
+        &["lights-all", "2f6bff", "--dry-run"],
+    );
+    assert_eq!((dry.0, dry.1), (0, out));
+
+    // Read, read again at its turn, then each light: the change, its answer, and all of them again.
+    let first = format!("{ASK}{}", lit(&[lamp(LightZone::Logo, Static, Some(BLUE))]));
+    let second = format!(
+        "{ASK}{}",
+        lit(&[lamp(LightZone::Wheel, Static, Some(BLUE))])
+    );
+    let sent = format!(
+        "{START}{both}{both}{first}{}{second}{}",
+        lights([Static, Spectrum]),
+        lights([Static, Static])
+    );
+    let (code, out, err) = dcx(&sent, &["lights-all", "2f6bff", "--yes"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.ends_with("Razer Basilisk V3 Pro: Confirmed: Logo and wheel.\n1 of 1 confirmed.\n"),
+        "{out}"
+    );
+
+    // One that says something else did not get it.
+    let deaf = format!(
+        "{START}{both}{both}{first}{}{ASK}{}{}",
+        lights([Static, Spectrum]),
+        lit(&[lamp(LightZone::Wheel, Spectrum, None)]),
+        lights([Static, Spectrum])
+    );
+    let (code, out, _) = dcx(&deaf, &["--json", "lights-all", "2f6bff", "--yes"]);
+    let said: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(code, 3);
+    assert_eq!(
+        (&said["asked"], &said["sent"]),
+        (&"#2f6bff".into(), &true.into())
+    );
+    let device = &said["devices"][0];
+    assert_eq!(device["outcome"], "not-confirmed");
+    let text = device["text"].as_str().unwrap();
+    assert!(text.ends_with("Has it: logo. Not: wheel"), "{text}");
+
+    // What cannot be put back needs its name.
+    let wave = lights([Wave, Off]);
+    let (_, out, _) = dcx(
+        &format!("{START}{wave}"),
+        &["lights-all", "2f6bff", "--yes"],
+    );
+    assert!(out.contains("Name it with --no-way-back"), "{out}");
+    assert!(out.ends_with("there is nothing to change.\n"), "{out}");
+    let named = ["lights-all", "2f6bff", "--no-way-back", NAME];
+    let (_, out, _) = dcx(&format!("{START}{wave}"), &named);
+    assert!(
+        out.contains("Gets this colour: logo and wheel. What it shows now cannot be put back"),
+        "{out}"
+    );
+
+    let (code, _, err) = dcx(START, &["lights-all", "put-back"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("nothing to put back"), "{err}");
+    assert_eq!(dcx(START, &["lights-all", "bluish"]).0, 2);
+}

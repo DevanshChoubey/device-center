@@ -1,0 +1,322 @@
+//! `dcx input lights-all`: one colour, or Off, on every connected mouse and keyboard whose lights can be set
+//! (`dc_api::one_colour`), and what they showed before.
+//!
+//! Without `--yes` it reads the devices, says what each would do and sends nothing. What the lights showed is kept in the
+//! same file as the app's, so either can put back what the other set.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::time::Duration;
+
+use dc_api::input_devices::{Colour, InputDevices, InputSnapshot};
+use dc_api::one_colour::{
+    Do, Kept, Plan, Run, Shows, State, Wish, changed_elsewhere, not_read, plan, plan_back,
+};
+use dc_core::{Clock, DeviceId, Timestamp};
+use serde_json::{Value, json};
+
+use crate::args::Cli;
+use crate::{Failure, NOT_CONFIRMED, app, input, say};
+
+/// How often it is looked whether a device has rested long enough.
+const TICK: Duration = Duration::from_millis(50);
+
+/// What the lights are to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Wish(Wish),
+    PutBack,
+}
+
+impl Asked {
+    fn word(self) -> String {
+        match self {
+            Self::Wish(Wish::Off) => "off".to_owned(),
+            Self::Wish(Wish::Colour(c)) => hex(c),
+            Self::PutBack => "put-back".to_owned(),
+        }
+    }
+}
+
+fn hex(c: Colour) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
+}
+
+/// `off`, `put-back`, or a colour as `dcx input set` takes it.
+pub(crate) fn asked(text: &str) -> Result<Asked, String> {
+    match text {
+        "off" => Ok(Asked::Wish(Wish::Off)),
+        "put-back" => Ok(Asked::PutBack),
+        colour => crate::args_input::colour(colour)
+            .map(|c| Asked::Wish(Wish::of(c)))
+            .map_err(|e| format!("{e}, or `off`, or `put-back`")),
+    }
+}
+
+/// The options of the command.
+pub(crate) struct Options<'a> {
+    pub(crate) yes: bool,
+    pub(crate) no_way_back: &'a [String],
+}
+
+/// What one device would do, and how it ended.
+struct Row {
+    id: DeviceId,
+    name: String,
+    plan: Plan,
+    /// Something else changed its lights since they were kept.
+    elsewhere: Option<String>,
+    /// The person said that it may be changed though it cannot be put back.
+    anyway: bool,
+    /// How it ended, once it was sent: a word and a sentence, and whether it has what was asked for.
+    ended: Option<(&'static str, String, bool)>,
+}
+
+impl Row {
+    /// Whether it is changed.
+    fn goes(&self) -> bool {
+        matches!(&self.plan, Plan::Does(deed) if deed.no_way_back.is_none() || self.anyway)
+    }
+
+    fn text(&self) -> String {
+        if let Some((word, sentence, _)) = &self.ended {
+            return format!("{word}: {sentence}");
+        }
+        let text = match &self.plan {
+            Plan::Does(deed) => match &deed.no_way_back {
+                Some(why) if !self.anyway => {
+                    return format!("Left out: {why}. Name it with --no-way-back to change it");
+                }
+                Some(_) => format!("{}. What it shows now cannot be put back", deed.line),
+                None => deed.line.clone(),
+            },
+            Plan::Nothing { line, .. } => line.clone(),
+            Plan::LeftOut(why) => format!("Left out: {why}"),
+            Plan::NotRead => "Left out: its settings could not be read".to_owned(),
+        };
+        match &self.elsewhere {
+            Some(elsewhere) => format!("{text}. {elsewhere}"),
+            None => text,
+        }
+    }
+
+    fn json(&self) -> Value {
+        let (what, shows) = match &self.plan {
+            Plan::Does(deed) if self.goes() => ("changes", Some(deed.shows)),
+            Plan::Nothing { shows, .. } => ("nothing-to-do", Some(*shows)),
+            Plan::Does(_) | Plan::LeftOut(_) | Plan::NotRead => ("left-out", None),
+        };
+        let shows = shows.and_then(|s| match s {
+            Shows::Colour(c) => Some(hex(c)),
+            Shows::Off => Some("off".to_owned()),
+            Shows::Same => None,
+        });
+        let back = match &self.plan {
+            Plan::Does(deed) => Some(deed.no_way_back.is_none()),
+            Plan::Nothing { .. } | Plan::LeftOut(_) | Plan::NotRead => None,
+        };
+        json!({
+            "id": self.id.to_string(),
+            "name": self.name,
+            "plan": what,
+            "shows": shows,
+            "can_be_put_back": back,
+            "changed_elsewhere": self.elsewhere.is_some(),
+            "outcome": self.ended.as_ref().map(|(word, ..)| word.to_lowercase().replace(' ', "-")),
+            "text": self.text(),
+        })
+    }
+}
+
+/// Runs the command.
+pub(crate) fn run(
+    cli: &Cli,
+    devices: &InputDevices,
+    asked: Asked,
+    options: &Options<'_>,
+) -> Result<u8, Failure> {
+    let dir = app::data_dir()?;
+    let kept = Kept::load(&dir).map_err(|e| Failure::new(1, e.to_string()))?;
+    if asked == Asked::PutBack && kept.is_empty() {
+        return Err(Failure::new(
+            1,
+            "There is nothing to put back: no light was changed with `lights-all`, or all are as before.",
+        ));
+    }
+    let mut anyway = BTreeSet::new();
+    for query in options.no_way_back {
+        anyway.insert(input::find(devices, query)?.peripheral.id);
+    }
+    let mut rows = rows(devices, asked, &kept, &anyway);
+    let any = rows.iter().any(Row::goes);
+    let since = kept.read_at();
+    if options.yes && any {
+        if !cli.json {
+            say("Sending, one device after the other…")?;
+        }
+        send(devices, asked, &dir, kept, &mut rows);
+    }
+    let sent = rows.iter().any(|r| r.ended.is_some());
+    if cli.json {
+        let since = since.map(|(first, _)| first.as_millis());
+        let all: Vec<Value> = rows.iter().map(Row::json).collect();
+        let out = json!({
+            "format": dc_api::json::FORMAT,
+            "asked": asked.word(),
+            "sent": sent,
+            "kept_since": since,
+            "devices": all,
+        });
+        say(&out.to_string())?;
+    } else {
+        tell(&rows, asked, since, sent)?;
+    }
+    let failed = |r: &Row| r.ended.as_ref().is_some_and(|(_, _, well)| !well);
+    Ok(if rows.iter().any(failed) {
+        NOT_CONFIRMED
+    } else {
+        0
+    })
+}
+
+fn rows(
+    devices: &InputDevices,
+    asked: Asked,
+    kept: &Kept,
+    anyway: &BTreeSet<DeviceId>,
+) -> Vec<Row> {
+    let row = |device: &InputSnapshot| {
+        let id = device.peripheral.id;
+        let read = devices.read_settings(id).wait();
+        let now = input::now(devices, device.clone());
+        let mut plan = match asked {
+            Asked::Wish(wish) => plan(&now, wish, kept),
+            Asked::PutBack => plan_back(&now, kept),
+        };
+        if let (Plan::NotRead, Err(error)) = (&plan, &read) {
+            plan = Plan::LeftOut(not_read(error));
+        }
+        Row {
+            id,
+            name: device.peripheral.name.clone().unwrap_or_default(),
+            plan,
+            elsewhere: (asked == Asked::PutBack)
+                .then(|| changed_elsewhere(&now, kept))
+                .flatten(),
+            anyway: anyway.contains(&id),
+            ended: None,
+        }
+    };
+    let here = input::shown(devices);
+    if asked != Asked::PutBack {
+        return here.iter().map(row).collect();
+    }
+    let of = |(id, model): (DeviceId, &str)| {
+        here.iter().find(|d| d.peripheral.id == id).map_or_else(
+            || Row {
+                id,
+                name: model.to_owned(),
+                plan: Plan::LeftOut(
+                    "Is not plugged in. What it showed is kept, so it can be put back later"
+                        .to_owned(),
+                ),
+                elsewhere: None,
+                anyway: false,
+                ended: None,
+            },
+            row,
+        )
+    };
+    kept.devices().into_iter().map(of).collect()
+}
+
+/// Sends what the rows say, and writes down how each ended.
+fn send(devices: &InputDevices, asked: Asked, dir: &Path, kept: Kept, rows: &mut [Row]) {
+    let going = || rows.iter().filter(|r| r.goes());
+    let mut run = match asked {
+        Asked::Wish(wish) => {
+            let list: Vec<_> = going().map(|r| (r.id, r.name.clone())).collect();
+            let anyway = going().filter(|r| r.anyway).map(|r| r.id).collect();
+            Run::new(wish, &list, &anyway, kept)
+        }
+        Asked::PutBack => {
+            let names: Vec<_> = rows.iter().map(|r| (r.id, r.name.clone())).collect();
+            Run::back(kept, &|id| {
+                names.iter().find(|n| n.0 == id).map(|n| n.1.clone())
+            })
+        }
+    };
+    let clock = Clock::system();
+    while !run.done() {
+        match run.due(&devices.snapshots(), clock.now()) {
+            Some(Do::Read(id)) => {
+                let read = devices.read_settings(id).wait();
+                run.was_read(id, &read, &devices.snapshots());
+            }
+            Some(Do::Keep(kept)) => run.was_kept(&kept.save(dir)),
+            Some(Do::Set(id, setting)) => {
+                let answer = devices.set(id, setting).wait();
+                run.answered(id, &answer, &devices.snapshots(), clock.now());
+            }
+            // The memory of the device rests.
+            None => std::thread::sleep(TICK),
+        }
+    }
+    for line in run.lines() {
+        let row = rows.iter_mut().find(|r| r.id == line.id);
+        if let (Some(row), State::Ended(end)) = (row, &line.state) {
+            let sentence = line.outcome(run.goal()).unwrap_or_default();
+            row.ended = Some((end.word(), sentence, end.is_well()));
+        }
+    }
+}
+
+fn tell(
+    rows: &[Row],
+    asked: Asked,
+    since: Option<(Timestamp, Timestamp)>,
+    sent: bool,
+) -> Result<(), Failure> {
+    if rows.is_empty() {
+        return say("No supported mouse or keyboard is plugged in.");
+    }
+    if let (Asked::PutBack, Some((first, _))) = (asked, since) {
+        say(&format!(
+            "What they showed before, read {}:",
+            crate::render::day_time(first)
+        ))?;
+    }
+    for row in rows {
+        say(&format!("{}: {}.", row.name, row.text()))?;
+    }
+    if sent {
+        let ended = || rows.iter().filter_map(|r| r.ended.as_ref());
+        let well = ended().filter(|(_, _, well)| *well).count();
+        return say(&format!("{well} of {} confirmed.", ended().count()));
+    }
+    if rows.iter().any(Row::goes) {
+        say("Nothing was sent. Add --yes to send this.")
+    } else {
+        say("Nothing was sent: there is nothing to change.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_off_and_put_back_are_told_apart() {
+        let blue = Colour {
+            r: 0x2F,
+            g: 0x6B,
+            b: 0xFF,
+        };
+        assert_eq!(asked("#2f6bff"), Ok(Asked::Wish(Wish::Colour(blue))));
+        assert_eq!(asked("off"), Ok(Asked::Wish(Wish::Off)));
+        assert_eq!(asked("#000000"), Ok(Asked::Wish(Wish::Off)));
+        assert_eq!(asked("put-back"), Ok(Asked::PutBack));
+        assert!(asked("dark").unwrap_err().contains("put-back"));
+        assert_eq!(asked("#2F6BFF").unwrap().word(), "#2f6bff");
+    }
+}
