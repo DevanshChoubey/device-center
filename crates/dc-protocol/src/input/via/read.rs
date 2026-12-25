@@ -11,8 +11,6 @@ use crate::input::settings::{Dialog, Settings};
 
 /// Why these can only be read.
 const READ_ONLY: &str = "Device Center only reads this setting of VIA keyboards";
-const BEFORE_11: &str = "Device Center only reads the light of keyboards with this version of VIA: it is not known \
-                         that they keep a change";
 
 /// From this version on, each light has a channel.
 pub(super) const CHANNELS: u8 = 11;
@@ -37,8 +35,10 @@ pub struct Read {
     layers: Option<Outcome>,
     layout: Option<Outcome>,
     form: LightForm,
-    /// The first two bytes of each value of the light, in order, up to the first that did not come.
+    /// The first two bytes of each value of the light of that form, in order, up to the first that did not come.
     light: Vec<[u8; 2]>,
+    /// The lights that said something, each with its values.
+    lights: Vec<(LightForm, Vec<[u8; 2]>)>,
 }
 
 impl Read {
@@ -52,6 +52,7 @@ impl Read {
             layout: None,
             form: LightForm::One,
             light: Vec::new(),
+            lights: Vec::new(),
         }
     }
 
@@ -80,13 +81,7 @@ impl Read {
                         return Some(Ask::Light(form, *next));
                     }
                 }
-                if form != LightForm::Matrix || says_something(&self.light) {
-                    return None;
-                }
-                // It has no such light, or none that it tells of. It may have the simpler one.
-                self.form = LightForm::Backlight;
-                self.light.clear();
-                Some(Ask::Light(self.form, LightValue::Brightness))
+                self.next_light()
             }
             // Not asked here.
             Ask::Keys(..)
@@ -96,6 +91,36 @@ impl Read {
             | Ask::SetLight(..)
             | Ask::SaveLight(_) => None,
         }
+    }
+
+    /// Keeps the light that was asked for, when it said something, and goes to the next one.
+    fn next_light(&mut self) -> Option<Ask> {
+        let light = std::mem::take(&mut self.light);
+        let there = says_something(&light);
+        if there {
+            self.lights.push((self.form, light));
+        }
+        // The keys have one light. Without the first it may be one of the simpler ones.
+        self.form = match self.form {
+            LightForm::Matrix if !there => LightForm::Backlight,
+            LightForm::Backlight
+                if !there && self.version.is_some_and(|v| LightForm::Leds.is_of(v)) =>
+            {
+                LightForm::Leds
+            }
+            LightForm::Matrix | LightForm::Backlight | LightForm::Leds => LightForm::Below,
+            LightForm::One | LightForm::Below => return None,
+        };
+        Some(Ask::Light(self.form, LightValue::Brightness))
+    }
+
+    /// The lights so far, with the one that is being asked for.
+    fn all_lights(&self) -> impl Iterator<Item = (LightForm, &[[u8; 2]])> {
+        let done = self
+            .lights
+            .iter()
+            .map(|(form, light)| (*form, light.as_slice()));
+        done.chain([(self.form, self.light.as_slice())])
     }
 
     fn done(&mut self, ask: Ask, outcome: Outcome) {
@@ -113,7 +138,8 @@ fn says_something(light: &[[u8; 2]]) -> bool {
 pub(super) fn zone(form: LightForm) -> LightZone {
     match form {
         LightForm::One => LightZone::Whole,
-        LightForm::Matrix | LightForm::Backlight => LightZone::Keys,
+        LightForm::Matrix | LightForm::Backlight | LightForm::Leds => LightZone::Keys,
+        LightForm::Below => LightZone::Below,
     }
 }
 
@@ -134,18 +160,21 @@ pub(super) fn effect(form: LightForm, light: &[[u8; 2]]) -> Option<InputSetting>
     };
     let tint = value(LightValue::Colour).map(|[hue, saturation]| colour(hue, saturation));
     let light = match (form, number) {
-        (LightForm::One | LightForm::Matrix, OFF) => plain(LightEffect::Off),
-        (LightForm::Matrix, ONE_COLOUR) => Light {
-            colour: tint,
-            ..plain(LightEffect::Static)
-        },
         (LightForm::Backlight, STEADY) => plain(LightEffect::Static),
         (LightForm::Backlight, BREATHING) => plain(LightEffect::Breathing),
         (LightForm::Backlight, number) => plain(LightEffect::Unknown(number)),
-        (LightForm::One | LightForm::Matrix, number) => Light {
+        (_, OFF) => plain(LightEffect::Off),
+        (_, ONE_COLOUR) => Light {
+            colour: tint,
+            ..plain(LightEffect::Static)
+        },
+        (_, number) => Light {
             effect: LightEffect::Unknown(number),
             colour: tint,
-            speed: value(LightValue::Speed).map(|[speed, _]| speed),
+            // It is kept for the light below the keys, and none of its effects uses it.
+            speed: value(LightValue::Speed)
+                .map(|[speed, _]| speed)
+                .filter(|_| form != LightForm::Below),
         },
     };
     Some(InputSetting::Light(zone(form), light))
@@ -158,15 +187,19 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
     if !says_something(light) {
         return Vec::new();
     }
-    let read_only = (form == LightForm::One).then(|| BEFORE_11.to_owned());
     let does = effect(form, light);
     let (mut effects, speeds) = match form {
-        LightForm::One => (Vec::new(), u8::MAX),
         LightForm::Matrix => (vec![LightEffect::Off, LightEffect::Static], u8::MAX),
+        LightForm::Below => (vec![LightEffect::Off, LightEffect::Static], 0),
+        // Such firmware never says that its light is off, and it knows four speeds (diude1/Matrix-Vial-Light 6d85506,
+        // `README.md` lines 264 to 283, measured; QMK before bc6f8dc8, `quantum/via.c`).
+        LightForm::One => (vec![LightEffect::Static], 3),
+        // Which numbers mean what has one source.
+        LightForm::Leds => (Vec::new(), u8::MAX),
         LightForm::Backlight => (vec![LightEffect::Static, LightEffect::Breathing], 0),
     };
     // Only the number of the others is known. The one it has now can keep it with another colour or speed.
-    if let (Some(InputSetting::Light(_, now)), None) = (&does, &read_only)
+    if let Some(InputSetting::Light(_, now)) = &does
         && !effects.contains(&now.effect)
     {
         effects.push(now.effect);
@@ -176,21 +209,21 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
         limits: Limits::Range {
             min: 0,
             max: 100,
-            step: if read_only.is_some() { 1 } else { STEP },
+            step: STEP,
         },
-        read_only: read_only.clone(),
-        kept: true,
+        read_only: None,
+        kept: form.survives_unplugging(),
     };
     let does_what = Offer {
         field: InputField::Light(zone(form)),
         limits: Limits::Light {
             effects,
             speeds,
-            // A backlight has one colour of its own.
-            colours: form != LightForm::Backlight,
+            // The others have one colour of their own.
+            colours: form.values().contains(&LightValue::Colour),
         },
-        read_only,
-        kept: true,
+        read_only: None,
+        kept: form.survives_unplugging(),
     };
     vec![
         (bright, brightness(form, light).ok_or(ReadError::NoReply)),
@@ -303,9 +336,14 @@ impl Dialog for Read {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::default();
-        for (offer, value) in light(self.form, &self.light) {
-            settings.values.push((offer.field, value));
-            settings.offers.push(offer);
+        for (form, values) in self.all_lights() {
+            for (offer, value) in light(form, values) {
+                if form.not_tried() {
+                    settings.not_tried.push(offer.field);
+                }
+                settings.values.push((offer.field, value));
+                settings.offers.push(offer);
+            }
         }
         let mut all = Vec::new();
         if let Some(outcome) = &self.layers {

@@ -369,6 +369,19 @@ impl Rows<'_> {
         offers.any(|o| of(o.field) && o.read_only.is_none() && !o.kept)
     }
 
+    /// A mouse with more settings about how it moves has them together; elsewhere the height is among the DPI rows.
+    fn resolution_and_movement(&self) -> (Vec<InputRow>, Vec<InputRow>) {
+        let all = |fields: &[InputField]| -> Vec<InputRow> {
+            fields.iter().flat_map(|f| self.rows(*f)).collect()
+        };
+        if !self.has(InputField::StraightLines) {
+            return (all(&RESOLUTION), Vec::new());
+        }
+        let height = InputField::LiftOff;
+        let dpi: Vec<InputField> = RESOLUTION.into_iter().filter(|f| *f != height).collect();
+        (all(&dpi), all(&[height, InputField::StraightLines]))
+    }
+
     fn groups(&self) -> Vec<InputGroup> {
         let keyboard = self.word == "keyboard";
         let all = |fields: &[InputField]| -> Vec<InputRow> {
@@ -391,17 +404,22 @@ impl Rows<'_> {
         };
         let keys = if keyboard { "Keys" } else { "Buttons" };
         let lost = |of: fn(InputField) -> bool| {
-            self.forgets(of).then_some(if self.by_cable_only {
-                "A change here is lost when it is unplugged."
-            } else {
-                "A change here can be lost when it is switched off."
-            })
+            // Of a mouse it was seen; of a keyboard nobody showed that it stays.
+            self.forgets(of)
+                .then_some(if self.by_cable_only && keyboard {
+                    "A change here can be lost when it is unplugged."
+                } else if self.by_cable_only {
+                    "A change here is lost when it is unplugged."
+                } else {
+                    "A change here can be lost when it is switched off."
+                })
         };
+        let (resolution, movement) = self.resolution_and_movement();
         let groups = [
             ("Pointer", all(&[InputField::PointerSpeed]), None),
             (
                 "DPI",
-                all(&RESOLUTION),
+                resolution,
                 self.forgets(is_dpi).then_some(if self.by_cable_only {
                     "A change of the DPI is lost when this mouse is unplugged."
                 } else {
@@ -423,6 +441,7 @@ impl Rows<'_> {
                 .concat(),
                 lost(|f| f == InputField::Debounce),
             ),
+            ("Movement", movement, None),
             (
                 "Wheel",
                 all(&WHEEL),
@@ -491,6 +510,14 @@ impl Rows<'_> {
         Some(InputRow::Profiles(choice, colours))
     }
 
+    fn lift_off_sub(&self) -> &'static str {
+        if self.has(InputField::StraightLines) {
+            "How high the mouse can be lifted before the pointer stops. Low suits a hard mat."
+        } else {
+            "How far above the pad the mouse still follows, for all its DPI stages"
+        }
+    }
+
     /// The line under the title: what a setting is for.
     fn sub(&self, field: InputField) -> Option<String> {
         let text = match field {
@@ -516,11 +543,12 @@ impl Rows<'_> {
                 "The DPI while a button with \u{201c}Shift DPI while held\u{201d} is held"
             }
             InputField::DpiStart => "The stage the mouse begins with when it is switched on",
-            InputField::LiftOff => {
-                "How far above the pad the mouse still follows, for all its DPI stages"
-            }
+            InputField::LiftOff => self.lift_off_sub(),
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",
+            InputField::StraightLines => {
+                "Makes an almost straight movement straight. Good for drawing lines, less so for aiming."
+            }
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
@@ -586,7 +614,7 @@ impl Rows<'_> {
             InputField::DpiStages => self.stages(offer),
             InputField::DpiShift => self.step(offer, title, InputSetting::DpiShift),
             InputField::DpiStart => self.step(offer, title, InputSetting::DpiStart),
-            InputField::LiftOff => self.choice(
+            InputField::LiftOff if offer.limits == Limits::Fixed => self.choice(
                 field,
                 title,
                 [LiftOff::Low, LiftOff::Medium, LiftOff::High]
@@ -606,6 +634,7 @@ impl Rows<'_> {
             InputField::WheelAcceleration => {
                 self.switch(field, title, InputSetting::WheelAcceleration)
             }
+            InputField::StraightLines => self.switch(field, title, InputSetting::StraightLines),
             InputField::ArrowSwap => self.switch(field, title, InputSetting::ArrowSwap),
             InputField::WheelRelease => self.release(offer, title),
             InputField::ScrollReversed => self.switch(field, title, InputSetting::ScrollReversed),
@@ -621,6 +650,7 @@ impl Rows<'_> {
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::Debounce
+            | InputField::LiftOff
             | InputField::Profile
             | InputField::Light(_)
             | InputField::Layers
@@ -677,6 +707,7 @@ impl Rows<'_> {
             | InputField::PointerSpeed
             | InputField::FnKeysFirst
             | InputField::WheelAcceleration
+            | InputField::StraightLines
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
@@ -1240,6 +1271,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Sleep(timer) => Some(InputSetting::Sleep(timer, value)),
         InputField::PointerSpeed => Some(InputSetting::PointerSpeed(value)),
         InputField::Debounce => small().map(InputSetting::Debounce),
+        InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
         InputField::Profile => small().map(InputSetting::Profile),
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
@@ -1247,10 +1279,10 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::DpiStages
         | InputField::DpiShift
         | InputField::DpiStart
-        | InputField::LiftOff
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::StraightLines
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::FnKeysFirst
@@ -1264,6 +1296,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
 
 fn number_of(setting: &InputSetting) -> Option<u16> {
     match setting {
+        InputSetting::LiftOff(height) => Some(height.number()),
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
         | InputSetting::SleepAfter(v)
@@ -1276,10 +1309,10 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::DpiStages(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
-        | InputSetting::LiftOff(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::StraightLines(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::FnKeysFirst(_)
@@ -1300,6 +1333,7 @@ fn label(setting: &InputSetting) -> String {
         InputSetting::Sleep(_, s) => rows::time_label(*s),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)

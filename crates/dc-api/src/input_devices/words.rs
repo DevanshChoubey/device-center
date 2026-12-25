@@ -22,6 +22,7 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::Wheel => "wheel",
         InputField::WheelAcceleration => "wheel-acceleration",
         InputField::SmartReel => "smart-reel",
+        InputField::StraightLines => "straight-lines",
         InputField::WheelRelease => "wheel-release",
         InputField::ScrollReversed => "scroll-reversed",
         InputField::ThumbWheelReversed => "thumb-wheel-reversed",
@@ -43,6 +44,7 @@ pub const fn zone_word(zone: LightZone) -> &'static str {
         LightZone::Strip => "strip",
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
+        LightZone::Below => "below",
         LightZone::Stages => "dpi-lights",
     }
 }

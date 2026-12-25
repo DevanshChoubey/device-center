@@ -35,6 +35,7 @@ const G733: &str = "046d 0ab5";
 const PRO_X: &str = "046d 0aba";
 const VOID: &str = "1b1c 0a51";
 const CLOUD: &str = "03f0 02cc";
+const ALPHA: &str = "03f0 098d";
 
 /// A time on the day of the rig's session.
 fn at(rfc3339: &str) -> Timestamp {
@@ -101,7 +102,10 @@ fn g733(level: Level) -> HeadsetSnapshot {
 
 fn cloud(sidetone: Reading<WriteState<u8>>) -> HeadsetSnapshot {
     let mut s = charged(model(CLOUD), percent(97), false);
+    // One that did not answer for its sidetone says it only when it changes.
+    s.sidetone_said_on_change = sidetone == Reading::Error(ReadError::NotReported);
     s.sidetone = sidetone;
+    s.power_off = read(WriteState::Confirmed(20));
     s
 }
 
@@ -143,7 +147,7 @@ fn failed(from: u8, requested: u8) -> Reading<WriteState<u8>> {
     })
 }
 
-const SCENES: [&str; 23] = [
+const SCENES: [&str; 24] = [
     "headset",
     "headset-charging",
     "headset-side-wait",
@@ -166,6 +170,7 @@ const SCENES: [&str; 23] = [
     "headset-prox",
     "headset-corsair",
     "headset-hyperx",
+    "headset-alpha",
     "headset-hyperx-unsaid",
 ];
 
@@ -238,10 +243,15 @@ fn scene(name: &str) -> HeadsetSnapshot {
         },
         "headset-prox" => HeadsetSnapshot {
             sidetone: read(WriteState::Confirmed(30)),
+            power_off: read(WriteState::Confirmed(30)),
             ..charged(model(PRO_X), Charge::Level(Level::High), false)
         },
         "headset-corsair" => charged(model(VOID), percent(62), false),
         "headset-hyperx" => cloud(read(WriteState::Confirmed(1))),
+        "headset-alpha" => HeadsetSnapshot {
+            power_off: read(WriteState::Confirmed(20)),
+            ..charged(model(ALPHA), percent(54), false)
+        },
         "headset-hyperx-unsaid" => cloud(Reading::Error(ReadError::NotReported)),
         other => panic!("{other} is no scene"),
     }
@@ -295,7 +305,7 @@ fn every_scene_says_what_the_mock_says() {
     let wait = "Waiting for SteelSeries Arctis Nova 7 Gen 2 to confirm\u{2026}";
     let no = "What is known about changing it on this model is contradictory, so Device Center does \
               not try.";
-    let table: [(&str, &[&str]); 23] = [
+    let table: [(&str, &[&str]); 24] = [
         (
             "headset",
             &[
@@ -427,7 +437,13 @@ fn every_scene_says_what_the_mock_says() {
         ),
         (
             "headset-prox",
-            &["Logitech PRO X Wireless", "30 of 100", no, CONFIRMED],
+            &[
+                "Logitech PRO X Wireless",
+                "30 of 100",
+                "Turn off when not used",
+                "Never",
+                CONFIRMED,
+            ],
         ),
         (
             "headset-corsair",
@@ -446,7 +462,20 @@ fn every_scene_says_what_the_mock_says() {
                 "HyperX Cloud III S Wireless",
                 "97",
                 "On",
+                "Turn off when not used",
+                "10",
+                "20",
+                "30",
+                CONFIRMED,
+            ],
+        ),
+        (
+            "headset-alpha",
+            &[
+                "HyperX Cloud Alpha Wireless",
+                "54",
                 "How to change it on this model is not confirmed yet.",
+                "Never",
                 CONFIRMED,
             ],
         ),
@@ -608,6 +637,10 @@ fn a_change_that_waits_or_failed_keeps_the_confirmed_value() {
     assert!(!rig.disabled("Hear your own voice: On"));
     let rig = page("headset-hyperx");
     assert_eq!(selected(&rig, VOICE, &["Off", "On"]), ["On"]);
+    // The sources send two different values for "never" to a Cloud III S, so it is not offered.
+    assert!(!painted(&rig).iter().any(|t| t == "Never"));
+    let rig = page("headset-alpha");
+    assert_eq!(selected(&rig, TIMER, &["Never", "10", "20", "30"]), ["20"]);
     assert!(
         page("headset-logitech-wait").sliders()[0].1,
         "the slider is off"

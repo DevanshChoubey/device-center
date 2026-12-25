@@ -559,11 +559,12 @@ impl Has {
             | InputSetting::FnKeysFirst(_)
             | InputSetting::Profile(_)
             | InputSetting::ArrowSwap(_)
+            | InputSetting::LiftOff(_)
+            | InputSetting::StraightLines(_)
             | InputSetting::Light(..)
             | InputSetting::Layers(_)
             | InputSetting::DpiShift(_)
             | InputSetting::DpiStart(_)
-            | InputSetting::LiftOff(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::LayoutOptions(_) => return None,
         };

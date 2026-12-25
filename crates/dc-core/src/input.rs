@@ -32,6 +32,38 @@ pub enum WheelMode {
     Free,
 }
 
+/// From which height a mouse no longer follows the table when it is lifted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum LiftOff {
+    /// The lowest its sensor has.
+    Low,
+    /// Between the two, on a sensor with three.
+    Medium,
+    /// The highest.
+    High,
+}
+
+impl LiftOff {
+    /// All of them, from the lowest.
+    pub const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
+
+    /// Its number in [`Limits::Choices`].
+    #[must_use]
+    pub const fn number(self) -> u16 {
+        match self {
+            Self::Low => 0,
+            Self::Medium => 1,
+            Self::High => 2,
+        }
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn of_number(number: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|h| h.number() == number)
+    }
+}
+
 /// A part of the device with its own light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum LightZone {
@@ -47,19 +79,10 @@ pub enum LightZone {
     Keys,
     /// The sides of a keyboard.
     Sides,
+    /// Below the keys of a keyboard: it lights the table or the case.
+    Below,
     /// The lights that show the DPI stage.
     Stages,
-}
-
-/// How far above the pad a mouse still follows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum LiftOff {
-    /// It stops soonest.
-    Low,
-    /// Between the two.
-    Medium,
-    /// It stops last.
-    High,
 }
 
 /// A colour.
@@ -146,6 +169,8 @@ pub enum InputField {
     WheelAcceleration,
     /// Whether a fast turn of the wheel frees it.
     SmartReel,
+    /// Whether it makes an almost straight movement straight.
+    StraightLines,
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
     /// Whether the wheel scrolls the other way round.
@@ -200,6 +225,8 @@ pub enum InputSetting {
     WheelAcceleration(bool),
     /// [`InputField::SmartReel`].
     SmartReel(bool),
+    /// [`InputField::StraightLines`].
+    StraightLines(bool),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
     /// [`InputField::ScrollReversed`].
@@ -309,6 +336,7 @@ impl InputSetting {
             Self::Wheel(_) => InputField::Wheel,
             Self::WheelAcceleration(_) => InputField::WheelAcceleration,
             Self::SmartReel(_) => InputField::SmartReel,
+            Self::StraightLines(_) => InputField::StraightLines,
             Self::WheelRelease(_) => InputField::WheelRelease,
             Self::ScrollReversed(_) => InputField::ScrollReversed,
             Self::ThumbWheelReversed(_) => InputField::ThumbWheelReversed,
@@ -373,12 +401,16 @@ impl Offer {
             InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
+            | InputSetting::StraightLines(_)
             | InputSetting::ScrollReversed(_)
             | InputSetting::ThumbWheelReversed(_)
             | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
-            | InputSetting::LiftOff(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
+            // `Fixed`: every height.
+            InputSetting::LiftOff(height) => {
+                self.limits == Limits::Fixed || self.number(height.number())
+            }
             InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,
             InputSetting::Light(_, light) => match &self.limits {
                 Limits::Light {

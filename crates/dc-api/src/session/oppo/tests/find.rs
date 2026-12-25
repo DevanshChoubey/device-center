@@ -94,13 +94,13 @@ async fn an_acknowledgement_without_a_status_does_not_confirm() {
 // 5 clear.
 #[tokio::test(start_paused = true)]
 async fn find_is_refused_before_any_byte_where_it_may_not_be_sent() {
-    let mut buds4 = Script::buds4();
-    buds4.reply(0x0100, &BUDS4_BITMAP);
+    let mut t200_lite = Script::t200_lite();
+    t200_lite.reply(0x0100, &BUDS4_BITMAP);
     let mut no_bit5 = AIR7_PRO_BITMAP;
     no_bit5[1] &= !0x20;
     for action in [FindAction::Start, FindAction::Stop] {
         for (script, reason) in [
-            (buds4.clone(), FIND_NOT_NAMED),
+            (t200_lite.clone(), FIND_NOT_NAMED),
             (Script::nord3(), FIND_CAPS_NOT_READ),
             (nord3_with(&no_bit5), NO_FIND),
         ] {

@@ -198,6 +198,7 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
         | InputSetting::LiftOff(_)
+        | InputSetting::StraightLines(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::FnKeysFirst(_)

@@ -267,7 +267,10 @@ fn a_write_with_a_disputed_layout_goes_only_where_it_is_checked() {
         (eq, &[0xB155, 0xB170, 0xB171]),
         (
             Request::SetLatency(true),
-            &[0xB155, 0xB170, 0xB171, 0xB173, 0xB175, 0xB179, 0xB184],
+            &[
+                0xB155, 0xB168, 0xB170, 0xB171, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185,
+                0xB193,
+            ],
         ),
     ];
     for (write, models) in checked {
@@ -332,10 +335,11 @@ fn hex(text: &str) -> Vec<u8> {
 // provenance: observed, by others: ncr/omarchy-headphones `docs/captures` (commit a342576, read
 // 2026-12-21), each set and read back on a real device: `nothing-ear-3.txt` L84, L91 (B173, firmware
 // 1.0.1.68), `nothing-headphone-pro.txt` L75, L81 (B175), `nothing-cmf-buds-2.txt` L68, L75 (B179).
+// The B174: the vendor app itself (Omega-Destroyer/PairFree `data/nothing/reports/B174_1.0.1.28.txt` L140-142, commit 629c1344).
 // The B184 takes the same (lucaciuc/NothingX `PROTOCOL.md` L106-108, commit 95fddec).
 #[test]
 fn captured_low_latency_is_one_byte() {
-    for id in [0xB173, 0xB175, 0xB179, 0xB184] {
+    for id in [0xB173, 0xB174, 0xB175, 0xB179, 0xB184] {
         for (on, frame) in [
             (true, "55 60 01 40 f0 01 00 01 01 50 32"),
             (false, "55 60 01 40 f0 01 00 01 02 10 33"),
@@ -364,25 +368,25 @@ fn buds_2a_noise_control_is_sent_as_its_gesture_reports_it() {
     }
 }
 
-// Three clients run on real CMF Buds 2a give three sets of levels (`WRITES_OFF`): no level is sent,
+// The sources disagree on the levels of a CMF Buds Neo (`WRITES_OFF`): no level is sent,
 // nor "off", which carries one. It is still read, and other models are not affected.
 #[test]
 fn disputed_bass_levels_are_read_and_never_sent() {
-    let buds_2a = model_by_id(0xB185).unwrap();
+    let neo = model_by_id(0xB193).unwrap();
     for (on, level) in [(true, 1), (true, 5), (false, 0)] {
         assert!(matches!(
-            Request::SetBass { on, level }.frame(Some(buds_2a), 1),
+            Request::SetBass { on, level }.frame(Some(neo), 1),
             Err(FrameError::Refused(Refusal::Disabled { reason })) if reason.contains("Device Center only shows it")
         ));
     }
-    assert!(Request::Bass.frame(Some(buds_2a), 1).is_ok());
-    assert!(read_only(buds_2a, Feature::Bass).is_some());
-    assert_eq!(off(buds_2a, Feature::Bass), None);
+    assert!(Request::Bass.frame(Some(neo), 1).is_ok());
+    assert!(read_only(neo, Feature::Bass).is_some());
+    assert_eq!(off(neo, Feature::Bass), None);
     assert_eq!(read_only(model_by_id(0xB172).unwrap(), Feature::Bass), None);
     for model in &NOTHING_MODELS {
         assert_eq!(
             bass_level_disputed(model),
-            model.id == 0xB185,
+            model.id == 0xB193,
             "{}",
             model.name
         );
@@ -405,13 +409,63 @@ fn a_headphone_pro_takes_its_presets_through_the_listening_mode() {
     assert!(set(false).frame(pro, 9).is_err());
 }
 
+// provenance: derived-doc, each tried on a real pair: abhinavbahadursingh/cmfBuds2 `FrameTest.kt` L20 (commit 9772e36): the frame of
+// level 3; its `Payloads.kt` L217-221: the two bytes of low latency.
+#[test]
+fn a_buds_2a_gets_twice_the_level_and_two_bytes_of_low_latency() {
+    let buds_2a = model_by_id(0xB185);
+    assert_eq!(
+        Request::SetBass { on: true, level: 3 }
+            .frame(buds_2a, 1)
+            .unwrap(),
+        hex("55 60 01 51 f0 02 00 01 01 06 f7 3f")
+    );
+    let off = Request::SetLatency(false).frame(buds_2a, 9).unwrap();
+    assert_eq!(off, encode(0xF040, 9, &[2, 0]).unwrap());
+}
+
+// derived-doc: the vendor's list for each model in Omega-Destroyer/PairFree `data/nothing/devices.json` (commit 629c1344); real pairs
+// in kbmod/earlink (2748530) and YTArmen/cmf-buds-linux (1e4dc03).
+#[test]
+fn the_noise_modes_of_a_neo_and_none_for_the_first_cmf_buds() {
+    for (id, taken) in [
+        (0xB193, &[1, 2, 3, 4, 5, 7][..]),
+        // Off on this model: the sources disagree on its strengths (`OFF_ON_MODEL`).
+        (0xB168, &[]),
+        (0xB185, &[1, 5, 7]),
+    ] {
+        for raw in 0..=u8::MAX {
+            let sent = Request::SetAnc(raw).frame(model_by_id(id), 1);
+            assert_eq!(sent.is_ok(), taken.contains(&raw), "{id:04X} {raw}");
+        }
+    }
+    let preset = |raw| {
+        Request::SetEq {
+            listening_mode: true,
+            raw,
+        }
+        .frame(model_by_id(0xB193), 1)
+    };
+    let sent: Vec<u8> = (0..=6).filter(|p| preset(*p).is_ok()).collect();
+    assert_eq!(sent, [1, 2, 3, 4, 5]);
+    assert!(Request::SetDual(true).frame(model_by_id(0xB193), 1).is_ok());
+    assert!(
+        Request::SetSpatial(true)
+            .frame(model_by_id(0xB193), 1)
+            .is_err()
+    );
+}
+
 // The new readings go only to the models a source read them on; in particular not to a Nothing Ear
 // (B171), whose recorded connection holds no such request.
 #[test]
 fn an_unchecked_reading_is_asked_only_where_it_is_checked() {
     let checked: [(Request, &[u16]); 3] = [
-        (Request::CustomEq, &[0xB155, 0xB170, 0xB172]),
-        (Request::Gestures, &[0xB155, 0xB170, 0xB172]),
+        (Request::CustomEq, &[0xB155, 0xB170, 0xB172, 0xB185]),
+        (
+            Request::Gestures,
+            &[0xB155, 0xB170, 0xB172, 0xB174, 0xB185, 0xB193],
+        ),
         (Request::PairedDevices, &[0xB170, 0xB172]),
     ];
     for (read, models) in checked {

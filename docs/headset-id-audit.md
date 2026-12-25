@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Twelve models are read. Sidetone can be changed on seven, the power-off timer on four. The game and chat
+**Result.** Fifteen models are read. Sidetone can be changed on eleven, the power-off timer on twelve (since 2026-12-24). The game and chat
 balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -25,6 +25,13 @@ All read on 2026-12-22, for facts only; no code was copied and nothing from them
 | H | LennardKittner/HyperHeadset | `4575766` | GPL-3.0-or-later | The author's Cloud II Wireless (HP); others' Cloud III S Wireless; the maker's app, read |
 | O | jurkovic-nikola/OpenLinkHub, `voideliteW`, `voidelitedongle` | `c502697` | GPL-3.0 | Not said |
 
+Read on 2026-12-24, for the same facts (commits, lines and what is real: beside each id in `guard.rs` and `models.rs`):
+HeadsetControl again (`580e62d`), Linux-Arctis-Manager again (`1ccd4e4`), Arctis-Sound-Manager again (`4a0f228`, a real Nova 5),
+craftycorvid/famulus (`049be0b`, a recording of a real PRO X), mattmattmatt1/g935-linux (`d2ec7e7`, a real G935),
+GabrielRoncari/Hyperx-LINUX (`a4800a8`, a real Cloud III S), 0zLloen/headset-firmware-re (`2d30dba`, a real Cloud III Wireless),
+davidsantanaalves/HyperBatteryMonitor (`21083dc`), FedeltaMedia/hyperx-cloud-alpha-battery (`4ceafb2`), lbkeppler/lowerx (`a427271`, a
+sister of the Cloud II), Tomlacko/cloud3s-web-control (`033125c`). What stays closed, and the record that would open it: [unblock.md](research/unblock.md).
+
 Independence: G, S, H, O and K's Corsair driver worked from their own devices. L and A retell one specification, so they
 count as **one** source. K's SteelSeries and HID++ parts say that they build on HC, so K is a second source there only for
 what its author saw on a headset. HC's Cloud II Wireless with Kingston's id says that it comes from H: one source. The
@@ -35,23 +42,27 @@ kernel's mailing list was not reachable, so its unmerged Arctis settings patches
 | Model | Vendor:product | Battery | Sidetone | Power-off timer | Balance | Evidence from a real headset |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | SteelSeries Arctis Nova 7 Gen 2 | 1038:227E | read, % | **change**, 4 levels | **change** | read | HC: an owner read the sidetone back |
-| SteelSeries Arctis Nova 7, 7X, newer firmware | 1038:22A1, 22A5, 22A9, 22AD, 229E | read, % | not offered: no read-back seen on these | not offered, same | read | L: capture of a `22A1` |
+| SteelSeries Arctis Nova 7, 7X, newer firmware | 1038:22A1, 22A5, 22A9, 22AB, 22AD, 229E | read, % | **change**, not tried on these | **change**, not tried on these | read | L: capture of a `22A1`; the maker's description gives them the protocol of the `227E`, where a change was read back |
+| SteelSeries Arctis Nova 5, 5X | 1038:2232, 2253 | read, % | **change**, 0 to 10 | **change** | read | HC and A: real ones read back. No save command is sent: one source has it |
 | SteelSeries Arctis Nova 7, 7X, first firmware | 1038:2202, 2206, 223A, 227A | read, 5 steps | not offered: cannot be read back (L) | not offered, same | read | HC and K |
 | SteelSeries Arctis 7+ | 1038:220E, 2236 | read, 5 steps | not offered, same | not offered, same | read | HC; L: capture of the sibling `2212` |
 | Logitech G733 | 046D:0AB5, 0AFE | read, words | **change**, 0 to 100 | **change** | – | S: two dumps with sidetone and timer |
 | Logitech G933 | 046D:0A5B | read, words | **change** | **change** | – | G: captures; S: dump |
-| Logitech G935 | 046D:0A87 | read, words | **change** | not offered: one source | – | S: dump with sidetone; K: battery |
-| Logitech G535 | 046D:0AC4 | read, words | **change** | not offered: one source (HC) | – | S: dump; HC checks the echo |
-| Logitech PRO X Wireless | 046D:0ABA | read, words | **change** | not offered: sources disagree | – | S: dump with sidetone |
+| Logitech G935 | 046D:0A87 | read, words | **change** | **change** | – | S: dump with sidetone; K: battery; g935-linux: timer read and set |
+| Logitech G535 | 046D:0AC4 | read, words | **change** | **change** | – | S: dump with both; HC checks the echo |
+| Logitech PRO X Wireless | 046D:0ABA | read, words | **change** | **change** | – | S: dump with sidetone; famulus: recording of the timer set and read back |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
-| HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | not offered: one source (H) | **change** | – | H and HC |
-| HyperX Cloud III S Wireless | 03F0:02CC | read, % | **change**, on or off | not offered: one source for the read-back | – | HC and H, different owners |
+| HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | **change**, on or off | **change** | – | H and HC; lowerx for the sidetone, on a sister |
+| HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
+| HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
+| HyperX Cloud Alpha Wireless | 03F0:098D | read, % | not offered: the question has one source (H) | **change** | – | HC, HyperBatteryMonitor, hyperx-cloud-alpha-battery |
 
 Known disagreements, and what we do:
 
 - **Corsair sidetone.** K and HC send `FF 0B 00 FF 04 0E FF 05 01 04 00 xx` with 200 to 255; O sends `01` in place of the
   second `FF`, another scale, and `CA 05` first. Nor can it be read back. Never sent.
-- **PRO X Wireless timer.** HC sends it to feature index 7. S's dump of a real one ends at index 6. Not offered.
+- **PRO X Wireless timer, settled on 2026-12-24.** HC sends it to feature index 7; S's dump and famulus' recording of a real one have
+  it at index 6. We ask the headset for the index, so a fixed one is never used.
 - **Cloud II Wireless "is it connected" (`01`).** H found that it resets the headset's state and can unmute the microphone.
   Never sent, so this headset can only be "no answer", not "off".
 
@@ -67,8 +78,13 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Logitech (not G535) | 3 | FF43:0202 | 11 | HC, S |
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
-| HyperX Cloud II | 0 | FF90:0303 | 06 | HC |
+| HyperX Cloud II | 3 | FF90:0303 | 06 | HC; real ones: hex-dump/perihub issue 478, wushuai0802/myfinder-device-battery issue 4035 |
 | HyperX Cloud III S | 3 | 01C0:0001 | 0C | HC |
+| HyperX Cloud III Wireless | 3 | FF13:0001 | 66 | H, headset-firmware-re |
+| HyperX Cloud Alpha Wireless | 3 | FF43:0202 | 21 | s0ng1v/Octans issues 51 and 52, real ones |
+
+**Corrected on 2026-12-24:** the Cloud II was looked for on interface 0, so it could not be found. HC's 0 means "the first one found"
+there (`lib/device.hpp` L96).
 
 No source prints a whole report descriptor for these, so whether each one declares the report under the listed page is
 what an owner's check must show first. If it does not, the headset is simply not listed; nothing is sent.
@@ -92,8 +108,15 @@ beside it in `SENT`.
 | Corsair | status | `-> C9 64` | `<- 64 buttons level connection state`: connection 177 on; the level's top bit is the microphone arm |
 | Cloud II | battery, charging, timer | `-> 06 FF BB 02`, `03`, `07` | `<- 06 FF BB 02 . . . level`; `<- 06 FF BB 03 state`; `<- 06 FF BB 07 minutes` |
 | | set timer | `-> 06 FF BB 22 minutes` | an echo; then the read above |
+| | sidetone | `-> 06 FF BB 06`, `-> 06 FF BB 21 0..1` | the same command back; then the question |
 | Cloud III S | connection, battery, charging | `-> 0C 02 03 01 00 02`, `06`, `48` | `<- 0C 02 03 01 00 c value`: 2 is on; battery `FF` is off |
-| | set sidetone | `-> 0C 02 03 00 00 0D 0..1` | `<- 0D . . . 05 on`, which it sends by itself |
+| | set sidetone | `-> 0C 02 03 00 00 0D 0..1` | then the question `16` |
+| | sidetone, timer | `-> 0C 02 03 01 00 16`, `4B` | the value; the timer in seconds, two bytes |
+| | set timer | `-> 0C 02 03 00 00 4A` and the seconds, two bytes | then the question `4B` |
+| Cloud III | connection, battery, charging, sidetone, timer | `-> 66 82`, `89`, `8A`, `84`, `85` | the same command and the value |
+| | set sidetone, timer | `-> 66 01 0..1`, `-> 66 02 minutes` | then the question |
+| Cloud Alpha | connection, battery, charging, timer | `-> 21 BB 03`, `0B`, `0C`, `07` | the same command and the value |
+| | set timer | `-> 21 BB 12 minutes` | then the question |
 
 The low half of the function byte (`D`) is ours: the answer to another program's question has another one there and is
 not taken for ours.
@@ -105,8 +128,8 @@ Rule A5. Only a value the headset gives after the change:
 - SteelSeries and Cloud II: the value read back. The SteelSeries dongle repeats settings for a headset that is off (HC,
   `steelseries_arctis_nova_5.hpp`), so the headset must be on before and after, or nothing is sent and nothing confirmed.
 - Logitech: the echo, and then the value read back.
-- Cloud III S: the report it sends when the setting changes. Until it has sent one, its sidetone is "not reported". The two
-  commands that would read its sidetone and timer (`16`, `4B`) have one source (H) and are not sent.
+- Cloud III S, Cloud III and Cloud Alpha: the value read back. Until 2026-12-24 the two questions of the Cloud III S (`16`, `4B`) had
+  one source; Hyperx-LINUX is the second.
 
 **Open point, Arctis Nova 7 Gen 2 timer.** The answer to `A0` was seen on two siblings (Nova 5 and Nova 3 Wireless, in A) and is in the maker's specification, but
 no source shows it from a `227E`. No source says that a timer change (`A3`) was timed on a `227E` either. If it stays silent there, a timer change ends as
@@ -149,13 +172,11 @@ headsets. That level is used and the headset is not asked for it again. Four tra
 
 | Headset | Why |
 | :--- | :--- |
-| HyperX Cloud Alpha Wireless (03F0:098D) | HC and H agree on its commands, but no source names the interface and usage page, and H contradicts itself on the sidetone command |
 | HyperX Cloud II Wireless (0951:1718) | One source: HC took it from H |
-| HyperX Cloud Flight, Cloud III Wireless, Cloud II Core | One source, or a voltage with two very different curves |
+| HyperX Cloud Flight, Cloud II Core | One source, or a voltage with two very different curves |
 | Logitech PRO X 2 (046D:0AF7) | K and HC agree on the battery; its settings need Logitech's newer protocol. Next candidate |
 | Logitech G533 | HC and G send different sidetone commands |
-| SteelSeries Arctis Nova 5 | K and HC, L read the battery from different bytes |
-| SteelSeries Arctis Nova 7X `2258`, `22A4`, WoW `22AB` | The sources disagree on which firmware these ids mean |
+| SteelSeries Arctis Nova 7X `2258`, `22A4` | The sources disagree on which firmware these ids mean |
 | SteelSeries Arctis 1, 7, 9, Pro Wireless | Battery is well proven (HC, K, L); no setting can be read back. Next candidates for reading |
 | Corsair Virtuoso, HS80, HS70 | One source each for what we would send |
 

@@ -22,6 +22,15 @@ use super::{
     SessionRules,
 };
 
+/// Nord Buds 2. The maker's data has noise cancelling `01` and Off `02` (chiragverma11/melodyctl, `whitelist.json`, `062414`); an owner's
+/// program has them the other way round (himanshuxgit/NordBudsMacControl 6e40221, `Main.swift` L15-L21). So neither is named or
+/// written, and one of them reads as a mode this app does not know. Both have Transparency `04`.
+const NOISE_ONLY_TRANSPARENCY: [NoiseBytes; 1] = [NoiseBytes {
+    mode: NoiseMode::Transparency,
+    set: &[0x04],
+    event: &[0x04],
+}];
+
 /// A flat tree of levels: Off slot 0, Transparency slot 1, Light (our Low) slot 2, Deep (our High)
 /// slot 3, no parent and no report children, so a report is the mode's own bit (PN-OPPO-53,
 /// PN-OPPO-71, PN-OPPO-97, PN-OPPO-13).
@@ -206,7 +215,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         name: "Nord Buds 2",
         brand: Brand::OnePlus,
         left_right_case: true,
-        noise: &NOISE_FLAT,
+        noise: &NOISE_ONLY_TRANSPARENCY,
         noise_report: NoiseReport::Value,
         eq_presets: &PRESETS_VOCAL_3_BASS_1,
         features: &[GameMode, DynamicBass],

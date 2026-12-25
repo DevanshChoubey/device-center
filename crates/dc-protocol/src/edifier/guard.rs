@@ -431,6 +431,31 @@ mod tests {
                 Request::SetSoundMode(SoundMode::Spatial),
                 "aa ec 09 00 01 02 a2",
             ),
+            // provenance: derived-doc: QuietFlow docs/protocol-fit900nb.md L56 (f861e06): `C4 [03]`
+            // is rock. The sums of these three were added up by hand from the documented layout.
+            (
+                "Fit900NB",
+                Request::SetEqualizer(EqPreset::Rock),
+                "aa ec c4 00 01 03 5e",
+            ),
+            // provenance: derived-doc: edifier-control README.md L58-L68 (08a4f96): `C4 A6` is
+            // bass, `09 A7` spatial.
+            (
+                "W820NB Plus",
+                Request::SetEqualizer(EqPreset::Bass),
+                "aa ec c4 00 01 a6 01",
+            ),
+            (
+                "W820NB Plus",
+                Request::SetSoundMode(SoundMode::Spatial),
+                "aa ec 09 00 01 a7 47",
+            ),
+            // provenance: derived-doc: EncoDeck EdifierSettings.cs L182-L186 (8ee8018).
+            (
+                "W830NB",
+                Request::SetSoundMode(SoundMode::Spatial),
+                "aa ec 09 00 01 a7 47",
+            ),
             (
                 "W860NB PRO",
                 Request::SetNoiseControl(NoiseMode::Wind),
@@ -486,7 +511,9 @@ mod tests {
             ("W820NB", Request::SetNoiseControl(NoiseMode::Deep)),
             ("W820NB", Request::SetSoundMode(SoundMode::Spatial)),
             ("W820NB Plus", Request::SetNoiseControl(NoiseMode::Wind)),
-            ("W820NB Plus", Request::SetEqualizer(EqPreset::Bass)),
+            ("W820NB Plus", Request::SetEqualizer(EqPreset::Custom)),
+            ("Fit900NB", Request::SetEqualizer(EqPreset::Bass)),
+            ("W830NB", Request::SetEqualizer(EqPreset::Rock)),
             ("W830NB", Request::SetNoiseControl(NoiseMode::Ambient)),
             ("Atom Max", Request::SetNoiseControl(NoiseMode::Comfort)),
             ("NeoBuds Pro 3", Request::NoiseControl),

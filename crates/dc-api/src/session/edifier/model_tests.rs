@@ -47,7 +47,8 @@ const DOUBLE_GOLD: &[(u32, &str)] = &[
     (1800, "in bb 02 48 01 21 1f"),
 ];
 
-/// The `Fit900NB` at connect: L219-L236 of the capture.
+/// The `Fit900NB` at connect: L219-L236 of the capture, and the equalizer question of `QuietFlow`
+/// `docs/protocol-fit900nb.md` L54-L56 (f861e06), answered with classic.
 const FIT900: &[(u32, &str)] = &[
     (0, "out aa ec c6 00 00 5c"),
     (50, "in bb ec c6 00 03 01 00 01 72"),
@@ -57,6 +58,8 @@ const FIT900: &[(u32, &str)] = &[
     (750, "in bb ec cc 00 03 10 01 06 8d"),
     (1050, "out aa ec 08 00 00 9e"),
     (1100, "in bb ec 08 00 02 00 06 b7"),
+    (1400, "out aa ec d5 00 00 6b"),
+    (1450, "in bb ec d5 00 01 00 7d"),
 ];
 
 struct Device {
@@ -216,11 +219,60 @@ async fn a_sound_mode_is_confirmed_by_the_read_back_and_not_by_the_answer() {
         let r = e.readings();
         assert_eq!(confirmed(&r.noise_control), Some(NoiseMode::Deep));
         assert_eq!(confirmed(&r.sound_mode), Some(SoundMode::Music));
-        assert!(matches!(r.equalizer, Reading::Unsupported { .. }));
+        assert_eq!(confirmed(&r.equalizer), Some(EqPreset::Classic));
         assert_eq!(e.set(SPATIAL).await, Ok(outcome));
         assert_eq!(e.readings().sound_mode.value(), Some(&state));
         e.check();
     }
+}
+
+// In game mode the Fit900NB says `FF` for the equalizer (QuietFlow L55): not one of its presets, so
+// an error and never a preset.
+#[tokio::test(start_paused = true)]
+async fn an_equalizer_is_changed_and_read_back_and_no_preset_is_no_value() {
+    let e = connect(
+        "Fit900NB",
+        &[
+            FIT900,
+            &[
+                (3000, "out aa ec c4 00 01 03 5e"),
+                (3050, "in bb ec c4 00 01 03 6f"),
+                (3050, "out aa ec d5 00 00 6b"),
+                (3100, "in bb ec d5 00 01 03 80"),
+                (3200, "in bb ec d5 00 01 ff 7c"),
+            ],
+        ],
+    )
+    .await;
+    assert_eq!(e.set(ROCK).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(confirmed(&e.readings().equalizer), Some(EqPreset::Rock));
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(confirmed(&e.readings().equalizer), None);
+    e.check();
+}
+
+// The scenes of the W830NB (EncoDeck 8ee8018, EdifierSettings.cs L182-L186), scrambled with A5.
+#[tokio::test(start_paused = true)]
+async fn the_scene_of_a_w830nb_is_changed_and_read_back() {
+    let e = connect(
+        "W830NB",
+        &[&[
+            (0, "out aa ec d0 00 00 66"),
+            (50, "in bb ec d0 00 01 f5 6d"),
+            (350, "out aa ec cc 00 00 62"),
+            (400, "in bb ec cc 00 03 be a3 a3 7a"),
+            (700, "out aa ec 08 00 00 9e"),
+            (750, "in bb ec 08 00 02 a5 a3 f9"),
+            (3000, "out aa ec 09 00 01 a4 44"),
+            (3050, "in bb ec 09 00 01 a4 55"),
+            (3050, "out aa ec 08 00 00 9e"),
+            (3100, "in bb ec 08 00 02 a4 a3 f8"),
+        ]],
+    )
+    .await;
+    assert_eq!(e.set(GAME).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(confirmed(&e.readings().sound_mode), Some(SoundMode::Game));
+    e.check();
 }
 
 // The W830NB reports the ambient level too; what to send for ambient is not settled, so it is only
@@ -247,7 +299,6 @@ async fn a_mode_that_is_only_read_is_never_sent() {
     ));
     for (setting, feature) in [
         (AMBIENT, "changing noise control to this mode"),
-        (GAME, "changing the sound mode to this one"),
         (ROCK, "equalizer"),
     ] {
         assert_eq!(

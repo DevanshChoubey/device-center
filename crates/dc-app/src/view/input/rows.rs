@@ -370,6 +370,7 @@ pub(super) fn zone_name(zone: LightZone) -> &'static str {
         LightZone::Strip => "Strip",
         LightZone::Keys => "Keys",
         LightZone::Sides => "Sides",
+        LightZone::Below => "Below the keys",
         LightZone::Stages => "DPI lights",
     }
 }
@@ -393,6 +394,7 @@ pub(super) fn title(field: InputField) -> String {
         InputField::Wheel => "How the wheel turns",
         InputField::WheelAcceleration => "Acceleration",
         InputField::SmartReel => "Smart reel",
+        InputField::StraightLines => "Straight lines",
         InputField::WheelRelease => "A fast turn frees the wheel",
         InputField::ScrollReversed => "Scroll the other way",
         InputField::ThumbWheelReversed => "Thumb wheel the other way",
@@ -475,6 +477,7 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::Wheel(WheelMode::Free) => "Freely".to_owned(),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)

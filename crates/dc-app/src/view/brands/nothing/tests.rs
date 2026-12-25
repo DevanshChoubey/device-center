@@ -80,7 +80,7 @@ fn device(id: u16) -> DeviceSnapshot {
         &mut n.enhanced_bass,
         live(EnhancedBass {
             enabled: true,
-            level: (id != BUDS_2A).then_some(3),
+            level: (id != BUDS_NEO).then_some(3),
         }),
     );
     fill(&mut n.low_latency, live(false));
@@ -431,10 +431,10 @@ fn multipoint_warns_or_is_only_read() {
     }
 }
 
-// Scene `nothing-cmf2a`.
+// Scene `nothing-neo`: the CMF Buds 2a's bass can be changed since 2026-12-24 (`guard::lists`, two owners).
 #[test]
 fn what_is_turned_off_or_only_read_says_why() {
-    let s = device(BUDS_2A);
+    let s = device(BUDS_NEO);
     let bass = value(&s, "Enhanced bass").unwrap();
     assert_eq!(bass.value.as_deref(), Some("On"));
     assert_eq!(
@@ -444,19 +444,29 @@ fn what_is_turned_off_or_only_read_says_why() {
     let level = value(&s, "Bass level").unwrap();
     assert_eq!(level.value, None);
     assert_eq!(level.sub.as_deref(), Some("Not known on this model yet."));
-    // A CMF Buds (B168), which has no scene.
-    let noise = value(&device(0xB168), "Noise control").unwrap();
+    // An Ear (Stick) (B157), which has no scene: BudsLink and ear-web have other numbers.
+    let noise = value(&device(0xB157), "Noise control").unwrap();
     assert_eq!(noise.value, None);
     assert_eq!(
         noise.sub.as_deref(),
         Some("Not confirmed on this model yet, so Device Center does not show it.")
     );
-    let latency = value(&s, "Low latency").unwrap();
+    // Scene `nothing-gestures`: the CMF Buds Pro 2.
+    let latency = value(&device(BUDS_PRO_2), "Low latency").unwrap();
     assert_eq!(latency.value.as_deref(), Some("Off"));
     assert_eq!(
         latency.sub.as_deref(),
         Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
+}
+
+// Scene `nothing-cmf2a`.
+#[test]
+fn the_bass_and_latency_of_the_buds_2a_can_be_changed() {
+    let s = device(BUDS_2A);
+    assert!(switch(&s, "Enhanced bass").is_some());
+    assert!(slider(&s, "Bass level").is_some());
+    assert!(switch(&s, "Low latency").is_some());
 }
 
 // Scene `nothing-cmf2a`: noise cancelling without levels.
@@ -610,10 +620,18 @@ fn paired_devices_are_listed_with_what_is_known() {
     );
 }
 
-// Scene `nothing-open`: nothing is changed, so the footnote says why once.
+// Scene `nothing-open`: nothing is changed, so the footnote says why once. Low latency and gestures of this model
+// can be changed since 2026-12-24; here the earbuds have not told them, and the equalizer is only read.
 #[test]
 fn a_model_that_is_only_read_says_so_once() {
-    let s = device(EAR_OPEN);
+    let s = with(EAR_OPEN, |n| {
+        n.low_latency = Reading::Unsupported {
+            reason: "not told".to_owned(),
+        };
+        n.gestures = Reading::Unsupported {
+            reason: "not told".to_owned(),
+        };
+    });
     let (groups, footnote) = groups(&s);
     assert_eq!(
         footnote.as_deref(),
@@ -683,8 +701,8 @@ fn every_model_follows_dc_api() {
         assert_eq!(slider(&s, "Mid").is_some(), n.choices.custom_eq, "{id:04X}");
         assert!(crate::view::device::settings_notice(&s).is_none());
     }
-    // `guard::OFF_ON_MODEL` and `WRITES_BY_MODEL` leave these two nothing to change.
-    assert_eq!(said_once, [BUDS_NEO, EAR_OPEN]);
+    // The CMF Buds Neo and the Ear (open) were here until two sources were found for each (2026-12-24).
+    assert_eq!(said_once, [0_u16; 0]);
 }
 
 // Scenes `nothing-lost`, `nothing-reading`.

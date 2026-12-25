@@ -244,8 +244,9 @@ pub static FUNCTIONS: &[Function] = &[
     function(0x11, maker_fn!("game mode 17", 0x11, "29")),
 ];
 
-/// The confirmed models whose gestures are changed: those whose owner line names gestures. Not the
-/// Buds 4 (its line says every feature was tested and names none, PN-OPPO-257), the Enco X4 (its owner
+/// The confirmed models whose gestures are changed: those whose owner line names gestures, and the Buds 4, whose line names no
+/// feature (PN-OPPO-257): an owner changed the double tap and used it (pacceka-buddha/BudsControl 7a93986, `docs/TESTING.md` L39, 3.11).
+/// Not the Enco X4 (its owner
 /// says gestures do not work yet, PN-OPPO-93), the Buds T200 Lite (its line names no feature,
 /// PN-OPPO-137) or the Buds Wireless 5 ANC (one button: not ported, PN-OPPO-251).
 pub static GESTURE_WRITES: &[u32] = &[
@@ -254,7 +255,7 @@ pub static GESTURE_WRITES: &[u32] = &[
     // PN-OPPO-6, PN-OPPO-7, PN-OPPO-79, PN-OPPO-80, PN-OPPO-9, PN-OPPO-8, PN-OPPO-81, PN-OPPO-255,
     // PN-OPPO-256).
     0x06_1014, 0x06_E410, 0x06_7814, 0x06_3414, 0x06_3C14, 0x06_4014, 0x06_2414, 0x06_2C14,
-    0x06_5014, 0x06_4414, 0x06_5854, 0x06_7014, 0x06_6814,
+    0x06_5014, 0x06_4414, 0x06_5854, 0x06_7014, 0x06_6814, 0x06_5414,
     // OPPO: Enco Air2 Pro, Air3i, Air3 Pro, Air5, Air5 Pro, Buds, Buds2, Buds2 Pro, Buds3 Pro,
     // Free2, Free3, X (PN-OPPO-82 to PN-OPPO-86, PN-OPPO-425 for the Buds, PN-OPPO-88 to
     // PN-OPPO-92, PN-OPPO-94).
@@ -311,7 +312,9 @@ pub static DUAL_WRITES: &[u32] = &[
 /// PN-OPPO-87) and the newer line names find my earbuds (PN-OPPO-425), but this app does not ring
 /// that model; left out on purpose, so no tone is sent to it. Not the realme Buds T200 Lite
 /// ("every feature except find my earbuds", PN-OPPO-137) or T200x (not named; both play no tone,
-/// PN-OPPO-420), nor the `OnePlus` Buds 4 (names no feature, PN-OPPO-257). Not the realme Buds T200
+/// PN-OPPO-420). The `OnePlus` Buds 4, whose line names no
+/// feature (PN-OPPO-257), were rung by two owners (pacceka-buddha/BudsControl 7a93986, `docs/TESTING.md` L38, 3.10;
+/// erratos/OpoMelodyTray 2b3bf7b, `docs/protocol.md` L128-130). Not the realme Buds T200
 /// either, although its line names it (PN-OPPO-135): real ones acknowledge `0400` and make no sound
 /// (derived-upstream: `1215chen/realme_buds_watch_controller` 188523b, `docs/CALIBRATION.md` L24). The
 /// bitmap read on the link must also list it (bit 5; [`super::write_off_on_link`]). Start is sent
@@ -322,7 +325,7 @@ pub static FIND_WRITES: &[u32] = &[
     // Buds 4, Nord Buds 4 Pro (PN-OPPO-6 to PN-OPPO-10, PN-OPPO-73 to PN-OPPO-77, PN-OPPO-79 to
     // PN-OPPO-81, PN-OPPO-255, PN-OPPO-256).
     0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_2014, 0x06_E410, 0x06_7814, 0x06_3414,
-    0x06_1014, 0x05_0C14, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7014, 0x06_6814,
+    0x06_1014, 0x05_0C14, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7014, 0x06_6814, 0x06_5414,
     // OPPO: Enco Air2 Pro, Air3 Pro, Air5, Air5 Pro, Buds2 Pro, Buds3 Pro, Free2, Free3, X4, X
     // (PN-OPPO-82, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-89 to PN-OPPO-94).
     0x06_3810, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_8010, 0x06_A850, 0x06_2010, 0x06_6010,
@@ -541,7 +544,10 @@ pub static NEVER_SENT: &[NeverSent] = &[
 /// observed: Nord Buds 3 Pro (`064414`), ids 3, 4 and 5 written and read back by two owners:
 /// GazzasaurusRex/oneplus-buds-omarchy `b85229d`, `docs/devices/oneplus-nord-buds-3-pro.md` L118-132,
 /// and S1M0N38/opnb3p `c034d1b`, `docs/wire.md` L74-81 (firmware 155.155).
-pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[(0x06_4414, &[3, 4, 5])];
+///
+/// observed: Nord Buds 3 (`065014`), the same three numbers: an owner heard Balanced, Serenade and Bass
+/// (chiragverma11/melodyctl issue 1, read 2026-12-24), as the maker's data has them (derived-private: PN-OPPO-4).
+pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[(0x06_4414, &[3, 4, 5]), (0x06_5014, &[3, 4, 5])];
 
 /// What is read but not changed, and why (`docs/oppo-id-audit.md`).
 pub static OFF: &[Off] = &[
@@ -557,29 +563,19 @@ pub static OFF: &[Off] = &[
         // Only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-6 to PN-OPPO-10 (no owner line names bass boost).
+    // derived-private: PN-OPPO-6 to PN-OPPO-10 (no owner line names bass boost). Not here since 2026-12-24, each written to a real
+    // pair and read back: the Nord Buds 3 Pro `064414` (S1M0N38/opnb3p c034d1b, `docs/wire.md` L116-131; chirag3082/nordbuds 4eba62d,
+    // `PROTOCOL.md` L36-47) and the Buds Pro 3 `064014` (nic0manz/oneplus_buds3_pro_dotnet ecb5ab8, `README.md` L24, `BudsConnection.cs`
+    // L92-113). The maker's data has the same `1D`.
     Off {
-        models: &[0x06_2014, 0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014],
+        models: &[0x06_2014, 0x06_3C14, 0x06_5014],
         what: Target::Switch(Feature::DynamicBass),
         // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-4: preset ids 3 to 5; the guard sends 0 to 3 only (the Nord Buds 3
-    // Pro has its own list, `PRESETS_BY_MODEL`).
-    Off {
-        models: &[0x06_5014],
-        what: Target::Equalizer,
-        // The guard does not send preset numbers above 3 to the Nord Buds 3 yet.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
     // PN-OPPO-10: the Buds Pro 2's owner line names noise control alone among its settings, and
-    // says low latency does not work yet.
-    Off {
-        models: &[0x06_2014],
-        what: Target::Equalizer,
-        // Nothing shows the equalizer working on the Buds Pro 2.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
+    // says low latency does not work yet. Its equalizer is not here since 2026-12-24: GazzasaurusRex/oneplus-buds-omarchy b85229d,
+    // `docs/devices/oneplus-buds-pro-2.md` L28-35: 0 to 3 on a real pair, read back and heard, with the names of the maker's data.
     Off {
         models: &[0x06_2014],
         what: Target::Switch(Feature::InEarDetection),
@@ -737,6 +733,13 @@ pub static OFF: &[Off] = &[
         models: &[0x06_1C12, 0x06_7052],
         what: Target::Switch(Feature::SpatialAudio),
         // Nothing shows 3D audio working on these earbuds.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
+    },
+    // The Nord Buds 2: the sources disagree on which byte is off and which is noise cancelling (`models/oneplus.rs`). Written until
+    // 2026-12-25.
+    Off {
+        models: &[0x06_2414],
+        what: Target::NoiseControl,
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-140: the Buds T500's owner line does not name noise control.

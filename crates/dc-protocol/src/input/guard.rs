@@ -88,6 +88,17 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a change of the one light of a Razer mouse that takes it by the number 0. [`Self::new`] refuses that number, for
+    /// every other device and as a question.
+    ///
+    /// # Errors
+    /// [`Refused`] for another mouse, or when it is no such change.
+    pub fn razer_light(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = razer::light_of(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// The command it is, with what it is for.
     #[must_use]
     pub fn command(&self) -> &'static Sent {
@@ -170,12 +181,19 @@ mod tests {
         Family::Via,
     ];
 
+    /// VIA: the LED matrix. These three were opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree,
+    /// without a record of a real keyboard: `docs/research/unblock.md`. Nothing else may be added here.
+    const WITHOUT_A_REAL_KEYBOARD: [u16; 3] = [0x0705, 0x0805, 0x0905];
+
     #[test]
     fn every_command_has_two_sources_and_one_of_a_real_device() {
         for family in FAMILIES {
             for s in sent(family) {
                 let owner = |url: &str| url.split('/').nth(3).map(str::to_owned);
-                assert!(s.proofs.iter().any(|p| p.real), "{}", s.name);
+                let real = s.proofs.iter().any(|p| p.real);
+                let without = family == Family::Via && WITHOUT_A_REAL_KEYBOARD.contains(&s.command);
+                // And one of those that is seen on a real keyboard later leaves that list.
+                assert!(real != without, "{}", s.name);
                 assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
                 for p in s.proofs {
                     let known = ["https://github.com/", "https://gitlab.com/"];

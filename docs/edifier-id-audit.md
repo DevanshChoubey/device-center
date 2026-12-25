@@ -173,10 +173,10 @@ New commands, sent only to a model listed with them:
 | :--- | :--- | :--- | :--- |
 | W820NB | V1 | battery, version, noise control, game mode | noise control `C1 [01]` off, `[02]` noise cancelling, `[03]` ambient; game mode `09 [00]`, `[01]` (earlink L57-L84 and edifier-proto L10-L56) |
 | W820NB Double Gold | V1 | the same, equalizer, LDAC | the same, and `C4 [00]` to `[03]` (its capture and SimpleEdifier) |
-| W820NB Plus | V2 XOR | battery, version, noise control group `10`, sound mode, equalizer | modes 1, 2, 4, 5 (edifier-control L58-L70, portal-anc L106-L248). Mode 3 has no meaning here: one says wind, the other a call |
-| W830NB | V2 XOR | battery, noise control group `1B`, sound mode | modes 1, 2, 3, 4, 6. Not ambient: one source sends a level with it, the other none |
+| W820NB Plus | V2 XOR | battery, version, noise control group `10`, sound mode, equalizer | modes 1, 2, 4, 5 (edifier-control L58-L70, portal-anc L106-L248). Mode 3 has no meaning here: one says wind, the other a call. Since 2026-12-24 scenes 0, 1, 2 and equalizer presets 0 to 4 (edifier-control `README.md` L65-L68, set and read back; Edifier's app in Blackcat-guo/edifier-connect-next `59cf291`, `core/src/tables.rs` L264-L271). Preset 5 has two names: read only |
+| W830NB | V2 XOR | battery, noise control group `1B`, sound mode | modes 1, 2, 3, 4, 6. Not ambient: one source sends a level with it, the other none. Since 2026-12-24 scenes 0, 1, 2 (EncoDeck `8ee8018`, `EdifierDeviceController.cs` L423-L430, set and read back) |
 | W860NB PRO | V2 XOR | battery, version, noise control group `10` | modes 1 to 5 (HyperEars L70-L112, edifier-fit900nb's table) |
-| Fit900NB | V2 plain | battery, version, noise control group `10`, sound mode | modes 1 to 5 (`10 03` in its capture, the others in its table and in HyperEars on the same group); scenes 0, 1, 2 (its capture) |
+| Fit900NB | V2 plain | battery, version, noise control group `10`, sound mode | modes 1 to 5 (`10 03` in its capture, the others in its table and in HyperEars on the same group); scenes 0, 1, 2 (its capture). Since 2026-12-24 equalizer presets 0 to 3 (pgntgz/QuietFlow `f861e06`, `docs/protocol-fit900nb.md` L54-L56, another owner's capture; edifier-connect-next L152) |
 | Atom Max | V2 plain, GATT | battery, version, noise control group `10` | `10 01` and `10 05` only (its capture L83, L90); it infers the others |
 | 花再 Evo Pro | V2 XOR | batteries, version, noise control group `1B` | modes 1 to 6 (HyperEars L113-L150, edifier-fit900nb L150) |
 | FitBuds Turbo | V2 plain | batteries, noise control group `1B`, game mode | modes 1 to 6 (HyperEars L152-L168, edifier-fit900nb L150) |
@@ -199,7 +199,7 @@ question (`08`, `D5`) with the value asked for; the answer to the change makes t
 serial service. Headphones may stay silent during a voice prompt; a quick second change can then be "not confirmed".
 
 **Left out, and what is missing.** LDAC changes (they interrupt the audio; one capture, no confirmation). The
-equalizer and sound mode changes of the W820NB Plus, W830NB, NeoBuds Evo and FitBuds Turbo (one source each). Custom
+equalizer of the W830NB (only value 0 is on record), NeoBuds Evo and FitBuds Turbo, and the sound mode of these two (one source each). Custom
 equalizer curves, touch controls, the ambient level.
 
 ## Never sent

@@ -263,7 +263,7 @@ Each of the `settings` has:
 | --- | --- |
 | `setting` | Its name, as `dcx input set` takes it |
 | `timer` | For `sleep`: `lights-receiver`, `lights-bluetooth` (its lights go off), `deep-receiver` or `deep-bluetooth` (it sleeps) |
-| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys`, `sides` or `dpi-lights` |
+| `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys`, `sides`, `below` or `dpi-lights` |
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
 | `takes` | The values it takes |
 | `read_only` | Why it cannot be changed. Left out when it can |
@@ -276,11 +276,12 @@ Each of the `settings` has:
 | `dpi` | `x`, `y` | `min`, `max`, `step`, `stages` (1) |
 | `dpi-stages` | `stages`, a list of `x`, `y`, and `active`, the one in use, from 1 | `min`, `max`, `step`, `stages` (the most it can have) |
 | `dpi-shift`, `dpi-start` | The number of a stage, from 1: the one used while a button with `dpi-shift` is held, and the one the mouse begins with | `one_of` |
-| `lift-off` | `low`, `medium` or `high`, for every stage | `one_of` |
 | `polling-rate` | Hz | `one_of`, or `min`, `max` and `step` |
 | `sleep-after` | Seconds; 0 is never | the same |
 | `sleep` | Seconds, for one `timer`; 0 is never | the same |
 | `debounce` | Milliseconds | the same |
+| `lift-off` | How high the mouse can be lifted before it stops: `low`, `medium` or `high` | `one_of` |
+| `straight-lines` | `true` or `false`: the mouse straightens what you move | `one_of` |
 | `profile` | Its number, from 1 | the same |
 | `brightness` | Percent | the same |
 | `layers` | How many layers its keys have. Read only | `one_of` or a range, without meaning |

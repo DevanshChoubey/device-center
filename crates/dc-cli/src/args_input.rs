@@ -77,6 +77,11 @@ pub(crate) enum InputChange {
         /// Milliseconds.
         ms: u8,
     },
+    /// Whether the mouse makes an almost straight movement straight.
+    StraightLines {
+        /// On or off.
+        state: Switch,
+    },
     /// How the wheel turns.
     Wheel {
         /// In steps or freely.
@@ -245,6 +250,8 @@ pub(crate) enum ZoneArg {
     Keys,
     /// The sides of a keyboard.
     Sides,
+    /// Below the keys of a keyboard.
+    Below,
 }
 
 impl ZoneArg {
@@ -256,6 +263,7 @@ impl ZoneArg {
             Self::Strip => LightZone::Strip,
             Self::Keys => LightZone::Keys,
             Self::Sides => LightZone::Sides,
+            Self::Below => LightZone::Below,
         }
     }
 }
@@ -327,6 +335,7 @@ fn zone(
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Sleep(_)
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -376,6 +385,7 @@ impl InputChange {
             Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
             Self::OnboardProfiles { state } => InputSetting::OnboardProfiles(*state == Switch::On),
             Self::ArrowSwap { state } => InputSetting::ArrowSwap(*state == Switch::On),
+            Self::StraightLines { state } => InputSetting::StraightLines(*state == Switch::On),
             Self::Debounce { ms } => InputSetting::Debounce(*ms),
             Self::Wheel { mode } => InputSetting::Wheel(match mode {
                 WheelArg::Steps => WheelMode::Steps,
