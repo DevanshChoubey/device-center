@@ -1,0 +1,969 @@
+//! Actions as the app holds them (design/mock/actions.js): what is kept, what the pages show, and the one that is being done.
+//!
+//! What an action is, its file and its rules are `dc_api::actions`. This keeps the library in memory and has a thread of
+//! its own read and write it, so the window never waits for the disk. A file that could not be read is never written over:
+//! then nothing can be kept, and the page says so. The devices and the system are asked by `core::actions`.
+//!
+//! Nothing here has a `Debug` that shows what a person wrote.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use dc_api::Repaint;
+use dc_api::actions::{
+    self, Action, ActionKey, Does, Ended, FileError, Leave, Library, Limit, MAX_KEYS, MAX_WAIT_MS,
+    Open, Playing, Private, Sequence, Step, StoreError, TypeError,
+};
+use dc_api::input_devices::{KeyPosition, KeyStroke};
+use dc_core::DeviceId;
+
+/// How long "Try it" waits before it types: the person clicks where it should go.
+pub const SOON: Duration = Duration::from_secs(3);
+/// The wait after a key that nobody recorded a longer one for.
+const WAIT_MS: u32 = 50;
+
+/// The page of the actions that is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActionsPage {
+    /// All of them.
+    List,
+    /// The one that was clicked.
+    One,
+    /// A new one, or one that is edited.
+    Edit,
+    /// Taking some from a file.
+    Import,
+}
+
+/// Whether the actions are there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kept {
+    /// They are being read.
+    Reading,
+    /// They are.
+    Ready,
+    /// They could not be read. The file is left as it is.
+    Failed,
+}
+
+/// What became of a file or a change of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// The file is in the Downloads folder under this name.
+    Exported(String),
+    /// It could not be written there.
+    NotExported,
+    /// So many were taken from a file.
+    Imported(usize),
+    /// The list could not be written: it is only in memory.
+    NotSaved,
+}
+
+/// What an action that is being made does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// It opens a program.
+    Program,
+    /// It opens a file.
+    File,
+    /// It opens a web address.
+    Web,
+    /// It types a text.
+    Text,
+    /// It presses keys.
+    Keys,
+    /// It puts a scene on.
+    Scene,
+}
+
+/// Keys are being recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Recording {
+    /// When the last one came.
+    pub last: Option<Instant>,
+}
+
+/// An action that is being made. What was written for one kind stays while another is looked at.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Draft {
+    /// The action it changes.
+    pub old: Option<String>,
+    /// Its name so far.
+    pub name: String,
+    /// What it does.
+    pub kind: Kind,
+    /// The program.
+    pub program: String,
+    /// What it is started with.
+    pub args: Vec<String>,
+    /// The file.
+    pub file: String,
+    /// The address.
+    pub web: String,
+    /// The text.
+    pub text: String,
+    /// The keys.
+    pub keys: Sequence,
+    /// The scene.
+    pub scene: Option<String>,
+    /// Whether its keys are being recorded.
+    pub recording: Option<Recording>,
+    /// The program that was looked for, and whether it is there.
+    pub(crate) found: Option<(String, bool)>,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self {
+            old: None,
+            name: String::new(),
+            kind: Kind::Program,
+            program: String::new(),
+            args: Vec::new(),
+            file: String::new(),
+            web: String::new(),
+            text: String::new(),
+            keys: Sequence {
+                steps: Vec::new(),
+                times: 1,
+            },
+            scene: None,
+            recording: None,
+            found: None,
+        }
+    }
+}
+
+impl Draft {
+    /// The draft of an action as it is.
+    #[must_use]
+    pub fn of(action: &Action) -> Self {
+        let text = |t: &Private| t.reveal().to_owned();
+        let mut draft = Self {
+            old: Some(action.name.clone()),
+            name: action.name.clone(),
+            ..Self::default()
+        };
+        match &action.does {
+            Does::Open(Open::Program { program, args }) => {
+                draft.program = text(program);
+                draft.args = args.iter().map(text).collect();
+            }
+            Does::Open(Open::File(path)) => (draft.kind, draft.file) = (Kind::File, text(path)),
+            Does::Open(Open::Web(web)) => (draft.kind, draft.web) = (Kind::Web, text(web)),
+            Does::Text(t) => (draft.kind, draft.text) = (Kind::Text, text(t)),
+            Does::Keys(keys) => (draft.kind, draft.keys) = (Kind::Keys, keys.clone()),
+            Does::Scene(name) => (draft.kind, draft.scene) = (Kind::Scene, Some(name.clone())),
+        }
+        draft
+    }
+
+    /// What it does so far.
+    #[must_use]
+    pub fn does(&self) -> Does {
+        let private = |t: &str| Private::new(t.to_owned());
+        match self.kind {
+            Kind::Program => Does::Open(Open::Program {
+                program: private(self.program.trim()),
+                args: self.args.iter().map(|a| private(a)).collect(),
+            }),
+            Kind::File => Does::Open(Open::File(private(self.file.trim()))),
+            Kind::Web => Does::Open(Open::Web(private(self.web.trim()))),
+            Kind::Text => Does::Text(private(&self.text.replace("\r\n", "\n"))),
+            Kind::Keys => Does::Keys(self.keys.clone()),
+            Kind::Scene => Does::Scene(self.scene.clone().unwrap_or_default()),
+        }
+    }
+
+    /// Why it cannot be kept beside the others of `library`.
+    #[must_use]
+    pub fn limit(&self, library: &Library) -> Option<Limit> {
+        let mut copy = library.clone();
+        let kept = copy.keep(self.old.as_deref(), self.name.trim(), self.does());
+        kept.err()
+    }
+
+    /// Whether the program was looked for and is not there.
+    #[must_use]
+    pub fn is_missing(&self) -> bool {
+        let sought = self
+            .found
+            .as_ref()
+            .filter(|(p, _)| *p == self.program.trim());
+        self.kind == Kind::Program && sought.is_some_and(|(_, there)| !there)
+    }
+
+    /// A key was pressed in this window while it records. The wait before it belongs to the key before.
+    pub fn record(&mut self, key: KeyStroke, now: Instant) {
+        let Some(Recording { last }) = &mut self.recording else {
+            return;
+        };
+        if self.keys.steps.len() >= MAX_KEYS {
+            self.recording = None;
+            return;
+        }
+        if let (Some(before), Some(at)) = (self.keys.steps.last_mut(), *last) {
+            let waited = now.saturating_duration_since(at).as_millis();
+            // In steps of 10 ms: nobody means a wait to the millisecond.
+            let waited = u32::try_from(waited).unwrap_or(MAX_WAIT_MS);
+            let waited = waited.saturating_sub(waited.rem_euclid(10));
+            before.wait_ms = waited.clamp(WAIT_MS, MAX_WAIT_MS);
+        }
+        *last = Some(now);
+        self.keys.steps.push(Step {
+            key,
+            wait_ms: WAIT_MS,
+        });
+    }
+}
+
+/// Taking actions from a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Import {
+    /// The files in the Downloads folder are being looked for.
+    Looking,
+    /// These are there; none is chosen yet.
+    Choose(Vec<String>),
+    /// One is being read.
+    Reading,
+    /// What is in it, and the places of those the person takes.
+    Shown(Box<Library>, BTreeSet<usize>),
+    /// It was refused.
+    Refused(StoreError),
+}
+
+/// What a page about actions asks for.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ActionIntent {
+    /// Open the page of this one.
+    Open(String),
+    /// Turn it on or off.
+    Switch(String, bool),
+    /// Make a new one.
+    New,
+    /// Edit the open one.
+    Edit,
+    /// A change of the one that is being made.
+    Draft(DraftChange),
+    /// Keep it.
+    Save,
+    /// Ask whether to delete the open one, or stop asking.
+    AskDelete(bool),
+    /// Delete the open one.
+    Delete,
+    /// Show the text of the open one, or hide it.
+    ShowText(bool),
+    /// Do this one now.
+    Try(String),
+    /// Stop the one that is being done.
+    Stop,
+    /// Have the system ask the person for leave to type.
+    Leave,
+    /// Write the file.
+    Export,
+    /// Open the page that takes one.
+    Import,
+    /// Read this one from the Downloads folder.
+    Take(String),
+    /// Read this one, which was dropped on the page.
+    TakePath(PathBuf),
+    /// Take this action of the file, by its place, or leave it out.
+    Toggle(usize),
+    /// Take the chosen ones.
+    TakeShown,
+    /// Give this action to a button.
+    Give(DeviceId, KeyPosition, String),
+}
+
+/// One change of an action that is being made.
+#[derive(Clone, PartialEq, Eq)]
+pub enum DraftChange {
+    /// Its name.
+    Name(String),
+    /// What it does.
+    Kind(Kind),
+    /// The program.
+    Program(String),
+    /// What it is started with, in this place.
+    Arg(usize, String),
+    /// One more thing to start it with.
+    AddArg,
+    /// One less.
+    RemoveArg(usize),
+    /// The file.
+    File(String),
+    /// The address.
+    Web(String),
+    /// The text.
+    Text(String),
+    /// Start recording keys in the place of those there are, or stop.
+    Record(bool),
+    /// A key that was pressed in this window while it records.
+    Key(KeyStroke, Instant),
+    /// The wait after the key in this place.
+    Wait(usize, u32),
+    /// Leave out the key in this place.
+    RemoveKey(usize),
+    /// How often the keys are pressed.
+    Times(u8),
+    /// The scene.
+    Scene(String),
+}
+
+impl DraftChange {
+    /// Makes the change.
+    pub fn apply(self, draft: &mut Draft) {
+        match self {
+            Self::Name(name) => draft.name = name,
+            Self::Kind(kind) => {
+                draft.recording = None;
+                draft.kind = kind;
+            }
+            Self::Program(program) => draft.program = program,
+            Self::Arg(at, text) => {
+                if let Some(arg) = draft.args.get_mut(at) {
+                    *arg = text;
+                }
+            }
+            Self::AddArg => draft.args.push(String::new()),
+            Self::RemoveArg(at) => {
+                if at < draft.args.len() {
+                    draft.args.remove(at);
+                }
+            }
+            Self::File(file) => draft.file = file,
+            Self::Web(web) => draft.web = web,
+            Self::Text(text) => draft.text = text,
+            Self::Record(true) => {
+                draft.keys.steps.clear();
+                draft.recording = Some(Recording::default());
+            }
+            Self::Record(false) => draft.recording = None,
+            Self::Key(key, now) => draft.record(key, now),
+            Self::Wait(at, wait_ms) => {
+                if let Some(step) = draft.keys.steps.get_mut(at) {
+                    step.wait_ms = wait_ms.min(MAX_WAIT_MS);
+                }
+            }
+            Self::RemoveKey(at) => {
+                if at < draft.keys.steps.len() {
+                    draft.keys.steps.remove(at);
+                }
+            }
+            Self::Times(times) => draft.keys.times = times.clamp(1, actions::MAX_TIMES),
+            Self::Scene(name) => draft.scene = Some(name),
+        }
+    }
+}
+
+/// How giving an action to a button stands, before the device is asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GiveStage {
+    /// The system is asked for this key.
+    System(ActionKey),
+    /// It gave none, or its window was closed. Nothing was changed on the device.
+    Refused,
+    /// Every key an action can have is in use.
+    NoneLeft,
+}
+
+/// An action that is being given to a button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Giving {
+    /// The device.
+    pub device: DeviceId,
+    /// The button or key.
+    pub position: KeyPosition,
+    /// The action.
+    pub name: String,
+    /// How it stands.
+    pub stage: GiveStage,
+}
+
+/// The action that is being done.
+pub struct Done {
+    /// Its name.
+    pub name: String,
+    /// What it does.
+    pub does: Does,
+    /// Its button started it: nobody may look at the window, so a notification tells what went wrong.
+    pub by_key: bool,
+    pub(crate) playing: Playing,
+}
+
+/// How the last one ended that was tried on its page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tried {
+    /// Its name.
+    pub name: String,
+    /// What it did.
+    pub does: Does,
+    /// How it ended.
+    pub ended: Ended,
+}
+
+/// Where files go and come from.
+type Downloads = fn() -> Option<PathBuf>;
+
+enum Job {
+    Load,
+    Save(Box<Library>),
+    Export(String, Box<Library>),
+    Look,
+    /// A name in the Downloads folder.
+    Take(String),
+    /// A file that was dropped on the window.
+    TakePath(PathBuf),
+    /// Whether there is such a program.
+    Find(String),
+    /// Whether the system lets the app type.
+    Leave,
+}
+
+enum Answer {
+    Loaded(Result<Library, StoreError>),
+    Saved(bool),
+    Exported(Option<String>),
+    Found(Vec<String>),
+    Taken(Result<Library, StoreError>),
+    Program(String, bool),
+    Leave(Leave),
+}
+
+/// The thread that reads and writes. Dropping it writes what waits and ends it.
+struct Disk {
+    dir: PathBuf,
+    repaint: Repaint,
+    jobs: Option<Sender<Job>>,
+    answers: Receiver<Answer>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// The actions of this person.
+pub struct ActionHub {
+    disk: Option<Disk>,
+    kept: Kept,
+    library: Library,
+    /// The action whose page is open.
+    pub(crate) open: Option<String>,
+    /// "Delete …?" is asked on its page.
+    pub(crate) deleting: bool,
+    /// Its text is shown.
+    pub(crate) text_shown: bool,
+    pub(crate) draft: Option<Draft>,
+    pub(crate) import: Option<Import>,
+    pub(crate) note: Option<Note>,
+    pub(crate) done: Option<Done>,
+    pub(crate) tried: Option<Tried>,
+    pub(crate) giving: Option<Giving>,
+    /// The keys the system did not give since the app started.
+    pub(crate) taken: BTreeSet<ActionKey>,
+    leave: Option<Leave>,
+    /// The person is being asked for leave to type.
+    asking: Option<Receiver<Result<(), TypeError>>>,
+    /// They did not give it.
+    denied: bool,
+}
+
+impl Default for ActionHub {
+    /// Without a disk: a replay, and the tests that give none. What is made is kept while the app runs.
+    fn default() -> Self {
+        Self {
+            disk: None,
+            kept: Kept::Ready,
+            library: Library::default(),
+            open: None,
+            deleting: false,
+            text_shown: false,
+            draft: None,
+            import: None,
+            note: None,
+            done: None,
+            tried: None,
+            giving: None,
+            taken: BTreeSet::new(),
+            leave: None,
+            asking: None,
+            denied: false,
+        }
+    }
+}
+
+fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Answer {
+    let kind = |e: &StoreError| match e {
+        StoreError::Io(kind) => tracing::warn!(?kind, "the actions were not read or written"),
+        StoreError::File(_) => tracing::warn!("a file of actions was not taken"),
+    };
+    match job {
+        Job::Load => Answer::Loaded(actions::load(dir).inspect_err(kind)),
+        Job::Save(library) => Answer::Saved(actions::save(dir, &library).inspect_err(kind).is_ok()),
+        Job::Export(day, library) => Answer::Exported(downloads().and_then(|to| {
+            let written = actions::export_into(&to, &day, &library);
+            written.inspect_err(kind).ok()
+        })),
+        Job::Look => Answer::Found(downloads().map_or_else(Vec::new, |d| {
+            crate::scenes::files_in(&d, "device-center-actions")
+        })),
+        Job::Take(name) => {
+            let gone = StoreError::Io(std::io::ErrorKind::NotFound);
+            let file = downloads().map(|d| d.join(name));
+            Answer::Taken(file.map_or(Err(gone), |f| actions::import(&f)))
+        }
+        Job::TakePath(path) => Answer::Taken(actions::import(&path)),
+        Job::Find(program) => {
+            let there = actions::is_there(&program);
+            Answer::Program(program, there)
+        }
+        Job::Leave => Answer::Leave(actions::leave(dir)),
+    }
+}
+
+impl ActionHub {
+    /// The actions kept in `dir`, read at once on a thread of their own. `downloads` finds the folder files go to and come
+    /// from.
+    #[must_use]
+    pub fn start(dir: PathBuf, downloads: Downloads, repaint: Repaint) -> Self {
+        let (jobs, inbox) = channel::<Job>();
+        let (tx, answers) = channel();
+        let (theirs, wake) = (dir.clone(), repaint.clone());
+        let thread = std::thread::Builder::new()
+            .name("dc-actions".to_owned())
+            .spawn(move || {
+                for job in inbox {
+                    // The app is gone when this fails; what waits is still written.
+                    let _ = tx.send(work(&theirs, downloads, job));
+                    wake();
+                }
+            });
+        let Ok(thread) = thread else {
+            return Self {
+                kept: Kept::Failed,
+                ..Self::default()
+            };
+        };
+        let _ = jobs.send(Job::Load);
+        Self {
+            disk: Some(Disk {
+                dir,
+                repaint,
+                jobs: Some(jobs),
+                answers,
+                thread: Some(thread),
+            }),
+            kept: Kept::Reading,
+            ..Self::default()
+        }
+    }
+
+    /// The hub with these actions and no disk (tests).
+    #[cfg(any(test, feature = "test-seams"))]
+    #[must_use]
+    pub fn with(library: Library) -> Self {
+        Self {
+            library,
+            ..Self::default()
+        }
+    }
+
+    /// Shows this state of the hub (tests).
+    #[cfg(feature = "test-seams")]
+    pub fn show(&mut self, set: impl FnOnce(&mut Shown<'_>)) {
+        set(&mut Shown {
+            kept: &mut self.kept,
+            leave: &mut self.leave,
+            denied: &mut self.denied,
+            draft: &mut self.draft,
+            import: &mut self.import,
+            note: &mut self.note,
+            tried: &mut self.tried,
+            giving: &mut self.giving,
+        });
+    }
+
+    fn ask(&self, job: Job) -> bool {
+        let jobs = self.disk.as_ref().and_then(|d| d.jobs.as_ref());
+        jobs.is_some_and(|j| j.send(job).is_ok())
+    }
+
+    /// Whether the actions are there.
+    #[must_use]
+    pub fn kept(&self) -> &Kept {
+        &self.kept
+    }
+
+    /// The actions.
+    #[must_use]
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+
+    /// The action whose page is open.
+    #[must_use]
+    pub fn opened(&self) -> Option<&Action> {
+        self.library.get(self.open.as_deref()?)
+    }
+
+    /// The action that is being done.
+    #[must_use]
+    pub fn done(&self) -> Option<&Done> {
+        self.done.as_ref()
+    }
+
+    /// The action that is being given to a button, or that no key was given for.
+    #[must_use]
+    pub fn giving(&self) -> Option<&Giving> {
+        self.giving.as_ref()
+    }
+
+    /// How typing stands on this system; `None` before it was looked at.
+    #[must_use]
+    pub fn leave(&self) -> Option<Leave> {
+        self.leave
+    }
+
+    /// Whether the person is being asked for leave to type.
+    #[must_use]
+    pub fn asks_for_leave(&self) -> bool {
+        self.asking.is_some()
+    }
+
+    /// Whether they were asked and did not give it.
+    #[must_use]
+    pub fn was_denied(&self) -> bool {
+        self.denied
+    }
+
+    /// Changes the library, when it can be kept, and has it written.
+    pub(crate) fn change<T>(&mut self, change: impl FnOnce(&mut Library) -> T) -> Option<T> {
+        if self.kept != Kept::Ready {
+            return None;
+        }
+        let before = self.library.clone();
+        let out = change(&mut self.library);
+        if self.library != before {
+            self.ask(Job::Save(Box::new(self.library.clone())));
+        }
+        Some(out)
+    }
+
+    /// Writes the file for others into the Downloads folder.
+    pub(crate) fn export(&mut self, day: String) {
+        self.note = None;
+        if !self.ask(Job::Export(day, Box::new(self.library.clone()))) {
+            self.note = Some(Note::NotExported);
+        }
+    }
+
+    /// Looks for files to take, for the page that opens.
+    pub(crate) fn look(&mut self) {
+        self.import = Some(if self.ask(Job::Look) {
+            Import::Looking
+        } else {
+            Import::Choose(Vec::new())
+        });
+    }
+
+    /// Reads one of them.
+    pub(crate) fn take(&mut self, name: String) {
+        if self.ask(Job::Take(name)) {
+            self.import = Some(Import::Reading);
+        }
+    }
+
+    /// Reads a file that was dropped on the page.
+    pub(crate) fn take_path(&mut self, path: PathBuf) {
+        if self.ask(Job::TakePath(path)) {
+            self.import = Some(Import::Reading);
+        }
+    }
+
+    /// Takes an action of the file that is shown, or leaves it out.
+    pub(crate) fn toggle(&mut self, at: usize) {
+        if let Some(Import::Shown(_, wanted)) = &mut self.import
+            && !wanted.remove(&at)
+        {
+            wanted.insert(at);
+        }
+    }
+
+    /// Takes what the person chose of the file. Whether the page is done.
+    pub(crate) fn take_shown(&mut self) -> bool {
+        let Some(Import::Shown(incoming, wanted)) = self.import.take() else {
+            return false;
+        };
+        match self.change(|mine| mine.take_in(&incoming, &|at| wanted.contains(&at))) {
+            Some(Ok(taken)) => {
+                self.note = Some(Note::Imported(taken));
+                true
+            }
+            Some(Err(why)) => {
+                let number = incoming.actions.len();
+                let refused = FileError::Action { number, why };
+                self.import = Some(Import::Refused(refused.into()));
+                false
+            }
+            None => true,
+        }
+    }
+
+    /// Looks whether the program of the draft is there.
+    pub(crate) fn seek_program(&mut self) {
+        let Some(draft) = &self.draft else { return };
+        let program = draft.program.trim();
+        let known = draft.found.as_ref().is_some_and(|(p, _)| p == program);
+        if draft.kind == Kind::Program && !program.is_empty() && !known {
+            self.ask(Job::Find(program.to_owned()));
+        }
+    }
+
+    /// Looks how typing stands, for a page that shows it. While the person is being asked it is left alone.
+    pub(crate) fn look_at_leave(&mut self) {
+        if self.asking.is_none() {
+            self.ask(Job::Leave);
+        }
+    }
+
+    /// Has the system ask the person for leave to type. That takes as long as they do, so it has a thread of its own.
+    pub(crate) fn ask_leave(&mut self) {
+        let Some(disk) = self.disk.as_ref().filter(|_| self.asking.is_none()) else {
+            return;
+        };
+        let (dir, wake) = (disk.dir.clone(), disk.repaint.clone());
+        let (tx, answer) = channel();
+        let thread = std::thread::Builder::new().name("dc-leave".to_owned());
+        let spawned = thread.spawn(move || {
+            let _ = tx.send(actions::ask(&dir));
+            wake();
+        });
+        self.denied = spawned.is_err();
+        self.asking = spawned.is_ok().then_some(answer);
+    }
+
+    /// Starts an action that does not put a scene on. Whether it was started: one at a time.
+    pub(crate) fn play(&mut self, name: &str, by_key: bool) -> bool {
+        let (Some(disk), None) = (&self.disk, &self.done) else {
+            return false;
+        };
+        let Some(action) = self.library.get(name) else {
+            return false;
+        };
+        // This window is in front when "Try it" is clicked.
+        let delay = if by_key || !action.does.types() {
+            Duration::ZERO
+        } else {
+            SOON
+        };
+        let repaint = disk.repaint.clone();
+        let playing = Playing::start(disk.dir.clone(), &action.does, delay, repaint);
+        self.tried = None;
+        self.done = playing.map(|playing| Done {
+            name: action.name.clone(),
+            does: action.does.clone(),
+            by_key,
+            playing,
+        });
+        self.done.is_some()
+    }
+
+    /// The pages were left: nothing of what they showed is kept.
+    pub(crate) fn leave_pages(&mut self) {
+        self.open = None;
+        self.deleting = false;
+        self.text_shown = false;
+        self.draft = None;
+        self.import = None;
+        self.note = None;
+        self.tried = None;
+    }
+
+    /// Takes in what the threads did. Whether there is anything new to draw.
+    pub(crate) fn poll(&mut self) -> bool {
+        let mut changed = false;
+        while let Some(answer) = self.disk.as_ref().map(|d| d.answers.try_recv()) {
+            match answer {
+                Ok(answer) => self.answered(answer),
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+            }
+            changed = true;
+        }
+        let asked = self.asking.as_ref().map(Receiver::try_recv);
+        match asked {
+            None | Some(Err(TryRecvError::Empty)) => {}
+            Some(answer) => {
+                self.asking = None;
+                self.denied = !matches!(answer, Ok(Ok(())));
+                self.look_at_leave();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn answered(&mut self, answer: Answer) {
+        match answer {
+            Answer::Loaded(Ok(library)) => {
+                self.library = library;
+                self.kept = Kept::Ready;
+            }
+            Answer::Loaded(Err(_)) => self.kept = Kept::Failed,
+            Answer::Saved(true) => {
+                if self.note == Some(Note::NotSaved) {
+                    self.note = None;
+                }
+            }
+            Answer::Saved(false) => self.note = Some(Note::NotSaved),
+            Answer::Exported(name) => {
+                self.note = Some(name.map_or(Note::NotExported, Note::Exported));
+            }
+            // The page may have been left since.
+            Answer::Found(files) => {
+                if self.import == Some(Import::Looking) {
+                    self.import = Some(Import::Choose(files));
+                }
+            }
+            Answer::Taken(result) => {
+                if self.import == Some(Import::Reading) {
+                    self.import = Some(match result {
+                        // The person reads each before taking it: none is chosen in advance.
+                        Ok(library) => Import::Shown(Box::new(library), BTreeSet::new()),
+                        Err(error) => Import::Refused(error),
+                    });
+                }
+            }
+            Answer::Program(program, there) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.found = Some((program, there));
+                }
+            }
+            Answer::Leave(leave) => {
+                if leave == Leave::Given {
+                    self.denied = false;
+                }
+                self.leave = Some(leave);
+            }
+        }
+    }
+}
+
+/// The parts of the hub a test sets.
+#[cfg(feature = "test-seams")]
+#[expect(missing_docs, reason = "the fields of the hub")]
+pub struct Shown<'a> {
+    pub kept: &'a mut Kept,
+    pub leave: &'a mut Option<Leave>,
+    pub denied: &'a mut bool,
+    pub draft: &'a mut Option<Draft>,
+    pub import: &'a mut Option<Import>,
+    pub note: &'a mut Option<Note>,
+    pub tried: &'a mut Option<Tried>,
+    pub giving: &'a mut Option<Giving>,
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        self.jobs = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stroke(usage: u8) -> KeyStroke {
+        KeyStroke::new(0, usage).unwrap()
+    }
+
+    #[test]
+    fn keys_are_recorded_only_while_it_records_and_with_their_waits() {
+        let began = Instant::now();
+        let at = |ms| began.checked_add(Duration::from_millis(ms)).unwrap();
+        let mut draft = Draft::default();
+        draft.record(stroke(4), at(0));
+        assert_eq!(draft.keys.steps, []);
+        draft.recording = Some(Recording::default());
+        for (usage, ms) in [(4, 0), (5, 10), (6, 247), (7, 60_000)] {
+            draft.record(stroke(usage), at(ms));
+        }
+        let waits: Vec<u32> = draft.keys.steps.iter().map(|s| s.wait_ms).collect();
+        assert_eq!(waits, [50, 230, MAX_WAIT_MS, 50]);
+        draft.recording = None;
+        draft.record(stroke(8), at(60_100));
+        assert_eq!(draft.keys.steps.len(), 4);
+    }
+
+    #[test]
+    fn recording_ends_at_the_most_keys() {
+        let mut draft = Draft {
+            recording: Some(Recording::default()),
+            ..Draft::default()
+        };
+        for _ in 0..MAX_KEYS + 5 {
+            draft.record(stroke(4), Instant::now());
+        }
+        assert_eq!((draft.keys.steps.len(), draft.recording), (MAX_KEYS, None));
+    }
+
+    #[test]
+    fn a_draft_of_an_action_does_the_same() {
+        let keys = Sequence {
+            steps: vec![Step {
+                key: stroke(4),
+                wait_ms: 70,
+            }],
+            times: 3,
+        };
+        let private = |t: &str| Private::new(t.to_owned());
+        for does in [
+            Does::Open(Open::Program {
+                program: private("nautilus"),
+                args: vec![private("a b")],
+            }),
+            Does::Open(Open::File(private("/a"))),
+            Does::Open(Open::Web(private("https://example.org"))),
+            Does::Text(private(" a\n")),
+            Does::Keys(keys),
+            Does::Scene("Office".to_owned()),
+        ] {
+            let mut library = Library::default();
+            library.keep(None, "A", does.clone()).unwrap();
+            let draft = Draft::of(library.get("A").unwrap());
+            assert_eq!(draft.does(), does);
+            assert_eq!(draft.limit(&library), None);
+        }
+    }
+
+    /// Reading, a change, and reading it again, through the thread.
+    #[test]
+    fn what_is_kept_is_there_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = || {
+            let repaint: Repaint = std::sync::Arc::new(|| {});
+            let mut hub = ActionHub::start(dir.path().into(), || None, repaint);
+            let began = Instant::now();
+            while *hub.kept() == Kept::Reading && began.elapsed() < Duration::from_secs(10) {
+                hub.poll();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            hub
+        };
+        let mut hub = start();
+        let does = Does::Text(Private::new("Hello".to_owned()));
+        assert_eq!(hub.change(|l| l.keep(None, "A", does)), Some(Ok(())));
+        drop(hub);
+        assert_eq!(start().library().actions.len(), 1);
+        // One that cannot be read is never written over.
+        let file = dir.path().join(actions::FILE);
+        std::fs::write(&file, "{").unwrap();
+        let mut hub = start();
+        assert_eq!(*hub.kept(), Kept::Failed);
+        assert_eq!(hub.change(|l| l.remove("A")), None);
+        drop(hub);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{");
+    }
+}

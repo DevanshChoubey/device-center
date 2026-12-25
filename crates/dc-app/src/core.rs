@@ -47,6 +47,7 @@ const MIN_IDLE: Duration = Duration::from_secs(1);
 const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
 
+pub mod actions;
 mod batteries;
 mod find;
 mod music;
@@ -176,6 +177,8 @@ pub struct AppCore {
     pub checks: Checks,
     /// Our own named sets of settings.
     pub scenes: SceneHub,
+    /// What a mouse button or a key can do.
+    pub actions: crate::actions::ActionHub,
     /// What the scene that is being put on sent.
     putting: scenes::Putting,
     programs: programs::Programs,
@@ -266,6 +269,7 @@ impl AppCore {
             input_devices: InputHub::default(),
             checks: Checks::default(),
             scenes: SceneHub::default(),
+            actions: crate::actions::ActionHub::default(),
             putting: scenes::Putting::default(),
             programs: programs::Programs::default(),
             // No folder here: a test gives its own, the app the real one.
@@ -484,6 +488,7 @@ impl AppCore {
         let desktop_changed = self.tick_desktop(changed)
             | self.tick_shortcuts(&writes, &links)
             | self.tick_programs()
+            | self.tick_actions()
             | self.tick_scenes(&writes)
             | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);

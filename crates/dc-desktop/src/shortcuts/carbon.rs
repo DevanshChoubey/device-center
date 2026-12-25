@@ -4,6 +4,7 @@
 use dc_desktop_macos::hotkey::{
     COMMAND, CONTROL, HotKeys, OPTION, SHIFT, digit_code, function_code, letter_code,
 };
+use dc_desktop_macos::typing::high_function_code;
 
 use super::main_thread::MainHotKeys;
 use super::own::PressFn;
@@ -34,7 +35,7 @@ impl MainHotKeys for CarbonHotKeys {
         let code = match keys.key {
             Key::Letter(c) => letter_code(c),
             Key::Digit(c) => digit_code(c),
-            Key::Function(n) => function_code(n),
+            Key::Function(n) => function_code(n).or_else(|| high_function_code(n)),
         }
         .ok_or(ShortcutError::NotAccepted)?;
         let mut modifiers = 0;

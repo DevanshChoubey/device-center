@@ -16,7 +16,7 @@ use dc_api::desktop::notify::Notice;
 use dc_api::desktop::output::Output;
 use dc_api::desktop::service::{Command, Desktop};
 use dc_api::desktop::shortcuts::{
-    Action, Bound, Keys, ShortcutError, ShortcutEvent, ShortcutRequest, Style, Trigger,
+    Action, ActionKey, Bound, Keys, ShortcutError, ShortcutEvent, ShortcutRequest, Style, Trigger,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::DeviceId;
@@ -99,6 +99,15 @@ pub enum KeysView {
     },
 }
 
+/// Why a button cannot have an action on this desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoActionKeys {
+    /// It gives apps no keys of their own.
+    NotOffered,
+    /// It gives them only to apps that are installed.
+    NotInstalled,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
     Choose,
@@ -106,6 +115,10 @@ enum Asked {
     Set(Action, Option<Keys>),
     /// Putting back a saved key at start: never saved again from its answer.
     Restore(Action, Keys),
+    /// Putting back at start what the desktop had, and the keys of actions.
+    Before,
+    /// The keys of actions.
+    Actions,
 }
 
 /// The settings side.
@@ -122,6 +135,14 @@ pub struct Shortcuts {
     recording: Option<Action>,
     /// What the settings file should keep now, after a user's change took.
     to_save: Option<SavedKeys>,
+    /// The person has chosen keys in the desktop's window (Linux): to be kept, once.
+    chose: bool,
+    /// The desktop changed what is bound by itself: a key can be gone.
+    lost: bool,
+    /// The keys of actions that were pressed.
+    action_presses: Vec<ActionKey>,
+    /// How the last change of the keys of actions ended, until it is looked at.
+    actions_ended: Option<Result<(), ShortcutError>>,
     presses: Vec<Action>,
     /// The scene shortcuts pressed, by their numbers.
     scenes: Vec<u8>,
@@ -143,6 +164,10 @@ impl Shortcuts {
                 let (_, asked) = self.waiting.remove(index);
                 match result {
                     Ok(bound) => {
+                        self.chose |= asked == Asked::Choose;
+                        if asked == Asked::Actions {
+                            self.actions_ended = Some(Ok(()));
+                        }
                         if let Asked::Set(action, _) = asked {
                             if let Some(slot) = self.not_restored.get_mut(index_of(action)) {
                                 *slot = None;
@@ -163,9 +188,19 @@ impl Shortcuts {
                                 }
                             }
                             Asked::Choose | Asked::Set(..) => self.refused = Some((asked, error)),
+                            Asked::Actions => self.actions_ended = Some(Err(error)),
+                            Asked::Before => {}
                         }
                     }
                 }
+            }
+            ShortcutEvent::Changed(bound) => {
+                self.lost = true;
+                self.bound = Some(bound);
+            }
+            ShortcutEvent::ActionPressed(key) => {
+                self.action_presses.push(key);
+                return false;
             }
             ShortcutEvent::Pressed(action) => {
                 // Windows and macOS take a registered combination before the window sees it: a
@@ -192,6 +227,77 @@ impl Shortcuts {
     pub fn ready_own(&self) -> bool {
         matches!(self.ready, Some(Ok(())))
             && self.bound.as_ref().is_some_and(|b| b.style == Style::Own)
+    }
+
+    /// Whether the system has said what it has, so that what was there before can be put back.
+    pub fn is_ready(&self) -> bool {
+        matches!(self.ready, Some(Ok(())))
+    }
+
+    /// Puts back the keys of actions, and on Linux the shortcuts the person chose before: GNOME gives them only to an app
+    /// that asks for them at every start.
+    pub fn restore_actions(
+        &mut self,
+        desktop: &Desktop,
+        chosen: bool,
+        keys: Vec<(ActionKey, String)>,
+    ) {
+        if !chosen && keys.is_empty() {
+            return;
+        }
+        let request = ShortcutRequest::Restore {
+            request: 0,
+            chosen,
+            keys,
+        };
+        self.send(desktop, Asked::Before, request);
+    }
+
+    /// Asks the system for these keys of actions, and gives back the others. Whether it was asked: one change at a time.
+    pub fn ask_actions(&mut self, desktop: &Desktop, keys: Vec<(ActionKey, String)>) -> bool {
+        if !self.waiting.is_empty() {
+            return false;
+        }
+        self.actions_ended = None;
+        let request = ShortcutRequest::Actions { request: 0, keys };
+        self.send(desktop, Asked::Actions, request);
+        !self.waiting.is_empty()
+    }
+
+    /// How the last [`Self::ask_actions`] ended, once.
+    pub fn take_actions_ended(&mut self) -> Option<Result<(), ShortcutError>> {
+        self.actions_ended.take()
+    }
+
+    /// Whether `key` is this app's now.
+    pub fn has_action_key(&self, key: ActionKey) -> bool {
+        let bound = self.bound.as_ref();
+        bound.is_some_and(|b| b.action_keys.contains(&key))
+    }
+
+    /// Whether the desktop changed what is bound by itself since the last call.
+    pub fn take_lost(&mut self) -> bool {
+        std::mem::take(&mut self.lost)
+    }
+
+    /// The keys of actions that were pressed since the last call.
+    pub fn take_action_presses(&mut self) -> Vec<ActionKey> {
+        std::mem::take(&mut self.action_presses)
+    }
+
+    /// Whether the person chose keys in the desktop's window since the last call.
+    pub fn take_chose(&mut self) -> bool {
+        std::mem::take(&mut self.chose)
+    }
+
+    /// Why a button cannot have an action here; `None` when it can, or while the system has not said it.
+    pub fn no_action_keys(&self, present: bool) -> Option<NoActionKeys> {
+        match &self.ready {
+            _ if !present => Some(NoActionKeys::NotOffered),
+            Some(Err(ShortcutError::NotInstalled)) => Some(NoActionKeys::NotInstalled),
+            Some(Err(_)) => Some(NoActionKeys::NotOffered),
+            Some(Ok(())) | None => None,
+        }
     }
 
     /// Puts back the keys the settings file kept (Windows, macOS), once the system is ready.
@@ -265,10 +371,19 @@ impl Shortcuts {
                 action,
                 keys,
             },
+            ShortcutRequest::Actions { keys, .. } => ShortcutRequest::Actions {
+                request: self.next,
+                keys,
+            },
+            ShortcutRequest::Restore { chosen, keys, .. } => ShortcutRequest::Restore {
+                request: self.next,
+                chosen,
+                keys,
+            },
         };
         if desktop.send(Command::Shortcuts(request)) {
             self.waiting.push((self.next, asked));
-            if !matches!(asked, Asked::Restore(..)) {
+            if matches!(asked, Asked::Choose | Asked::Set(..)) {
                 self.refused = None;
             }
         } else {
@@ -283,7 +398,12 @@ impl Shortcuts {
 
     /// What the Shortcuts group shows; `present`: there is a desktop at all.
     pub fn view(&self, present: bool) -> KeysView {
-        if !present || matches!(self.ready, Some(Err(ShortcutError::NotOffered))) {
+        if !present
+            || matches!(
+                self.ready,
+                Some(Err(ShortcutError::NotOffered | ShortcutError::NotInstalled))
+            )
+        {
             return KeysView::NotOffered;
         }
         let ready = self.ready.is_some();
@@ -325,7 +445,7 @@ impl Shortcuts {
         }
         let mine = |asked: &Asked| match asked {
             Asked::Set(a, _) | Asked::Restore(a, _) => *a == action,
-            Asked::Choose => false,
+            Asked::Choose | Asked::Before | Asked::Actions => false,
         };
         if self.waiting.iter().any(|(_, a)| mine(a)) {
             return OwnRow::Waiting;
@@ -399,9 +519,10 @@ fn refusal(error: &ShortcutError) -> Refusal {
         ShortcutError::Used => Refusal::Used,
         ShortcutError::NotAccepted => Refusal::NotAccepted,
         ShortcutError::Twice => Refusal::Twice,
-        ShortcutError::NotOffered | ShortcutError::Dismissed | ShortcutError::Desktop(_) => {
-            Refusal::Failed
-        }
+        ShortcutError::NotOffered
+        | ShortcutError::NotInstalled
+        | ShortcutError::Dismissed
+        | ShortcutError::Desktop(_) => Refusal::Failed,
     }
 }
 

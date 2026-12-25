@@ -189,6 +189,7 @@ fn bound(pairs: &[(Action, &str)]) -> Bound {
             .iter()
             .map(|(a, t)| (*a, Trigger::Keys(keys(t))))
             .collect(),
+        action_keys: BTreeSet::new(),
         may_forget: false,
     }
 }
@@ -421,4 +422,52 @@ fn a_main_thread_that_does_not_pump_is_an_error_and_a_late_success_is_undone() {
         native.log().calls,
         ["start", "register 2 ctrl+alt+m", "unregister 2"]
     );
+}
+
+#[test]
+fn the_keys_of_actions_are_registered_and_given_back_beside_the_shortcuts() {
+    let native = FakeNative::default();
+    let mut own = OwnKeys::new(native.clone());
+    let (sink, events) = sink();
+    own.start(sink);
+    own.ask(set(1, Action::Mute, Some("ctrl+alt+m")));
+    let key = |text: &str| ActionKey::from_text(text).unwrap();
+    let wanted = |texts: &[&str]| {
+        let keys = texts.iter().map(|t| (key(t), "Open Files".to_owned()));
+        keys.collect::<Vec<_>>()
+    };
+    let keys = wanted(&["f16", "shift+f17"]);
+    own.ask(ShortcutRequest::Restore {
+        request: 2,
+        chosen: false,
+        keys,
+    });
+    // Another app holds the next one: it is left out, and those there are stay.
+    native.log().refuse = Some(ShortcutError::Used);
+    let keys = wanted(&["shift+f17", "f18"]);
+    own.ask(ShortcutRequest::Actions { request: 3, keys });
+    let Some(ShortcutEvent::Answer {
+        result: Ok(bound), ..
+    }) = taken(&events).pop()
+    else {
+        panic!("no answer")
+    };
+    let has: Vec<_> = bound.action_keys.iter().map(|k| k.to_text()).collect();
+    assert_eq!(has, ["shift+f17"]);
+    assert!(bound.triggers.contains_key(&Action::Mute));
+    let press = native.log().press.clone().unwrap();
+    press(key("shift+f17").hot_key());
+    press(Action::Mute.number());
+    press(999);
+    assert_eq!(
+        taken(&events),
+        [
+            ShortcutEvent::ActionPressed(key("shift+f17")),
+            ShortcutEvent::Pressed(Action::Mute)
+        ]
+    );
+    own.stop();
+    let calls = native.log().calls.clone();
+    let given_back = calls.iter().filter(|c| c.starts_with("unregister"));
+    assert_eq!(given_back.count(), 3, "{calls:?}");
 }

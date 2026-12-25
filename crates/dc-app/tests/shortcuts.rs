@@ -31,6 +31,7 @@ fn two_set() -> Bound {
         ]
         .into_iter()
         .collect(),
+        action_keys: std::collections::BTreeSet::new(),
         may_forget: false,
     }
 }
@@ -41,7 +42,11 @@ fn sets(remote: &dc_api::desktop::fake::Remote) -> Vec<ShortcutRequest> {
         .into_iter()
         .filter_map(|c| match c {
             Command::Shortcuts(r @ ShortcutRequest::Set { .. }) => Some(r),
-            Command::Shortcuts(ShortcutRequest::Choose { .. })
+            Command::Shortcuts(
+                ShortcutRequest::Choose { .. }
+                | ShortcutRequest::Actions { .. }
+                | ShortcutRequest::Restore { .. },
+            )
             | Command::Notify(_)
             | Command::ShowTray(_)
             | Command::HideTray
@@ -61,7 +66,11 @@ fn chooses(remote: &dc_api::desktop::fake::Remote) -> Vec<u64> {
         .into_iter()
         .filter_map(|c| match c {
             Command::Shortcuts(ShortcutRequest::Choose { request }) => Some(request),
-            Command::Shortcuts(ShortcutRequest::Set { .. })
+            Command::Shortcuts(
+                ShortcutRequest::Set { .. }
+                | ShortcutRequest::Actions { .. }
+                | ShortcutRequest::Restore { .. },
+            )
             | Command::Notify(_)
             | Command::ShowTray(_)
             | Command::HideTray
@@ -86,6 +95,7 @@ fn chosen(may_forget: bool) -> Bound {
         ]
         .into_iter()
         .collect(),
+        action_keys: std::collections::BTreeSet::new(),
         may_forget,
     }
 }
@@ -223,6 +233,7 @@ mod snapshots {
         rig.desktop_says(
             &remote,
             Event::Shortcuts(ShortcutEvent::Ready(Ok(Bound {
+                action_keys: std::collections::BTreeSet::new(),
                 may_forget: true,
                 ..Bound::none(Style::Desktop)
             }))),

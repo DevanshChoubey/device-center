@@ -688,15 +688,17 @@ fn login_event(login: Option<&dyn LoginItem>, asked: Option<bool>) -> Event {
 fn shortcut_sink(outbox: SyncSender<Event>, wake: Wake) -> ShortcutSink {
     Arc::new(move |event| {
         let sent = match event {
-            ShortcutEvent::Pressed(_) => match outbox.try_send(Event::Shortcuts(event)) {
-                Ok(()) => true,
-                Err(TrySendError::Full(_)) => {
-                    tracing::warn!("a shortcut press was dropped: the app is behind");
-                    false
+            ShortcutEvent::Pressed(_) | ShortcutEvent::ActionPressed(_) => {
+                match outbox.try_send(Event::Shortcuts(event)) {
+                    Ok(()) => true,
+                    Err(TrySendError::Full(_)) => {
+                        tracing::warn!("a shortcut press was dropped: the app is behind");
+                        false
+                    }
+                    Err(TrySendError::Disconnected(_)) => false,
                 }
-                Err(TrySendError::Disconnected(_)) => false,
-            },
-            ShortcutEvent::Ready(_) | ShortcutEvent::Answer { .. } => {
+            }
+            ShortcutEvent::Ready(_) | ShortcutEvent::Answer { .. } | ShortcutEvent::Changed(_) => {
                 outbox.send(Event::Shortcuts(event)).is_ok()
             }
         };

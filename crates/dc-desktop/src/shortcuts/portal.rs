@@ -5,45 +5,52 @@
 //! 2026-12-06): `CreateSession`, then `ListShortcuts` for what the desktop kept, and
 //! `BindShortcuts` when the user asks to choose keys. The desktop shows its own window, picks the
 //! final keys and may change them; its words for them (`trigger_description`) are shown as they
-//! are. `Activated` reports a press. Each call answers through a `Request` object's `Response`
-//! signal: 0 is success, 1 the user closed the window, anything else a failure.
+//! are. `Activated` reports a press, again and again while the key is held, and `Deactivated` that it was let go.
+//! When a session is opened and what is bound in it is [`Keeper`]'s.
 //!
 //! A desktop with no portal, or a portal without this interface, answers
 //! [`ShortcutError::NotOffered`]. An app outside Flatpak is told apart between starts only if
 //! the portal's host registry (`org.freedesktop.host.portal.Registry`, xdg-desktop-portal 1.19)
 //! takes its id; when it does not, the desktop may forget the keys when the app quits
-//! ([`Bound::may_forget`]).
+//! ([`Bound::may_forget`]), and a newer one gives none ([`ShortcutError::NotInstalled`]).
 //!
 //! Everything blocking runs on this backend's own threads: one for the calls (a `BindShortcuts`
-//! waits for the user), one for the `Activated` signals.
+//! waits for the user), one for the signals.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use zbus::blocking::{Connection, Proxy};
+use zbus::blocking::Proxy;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
+use super::keeper::{Keeper, Outcome, Sessions, Wanted};
 use super::{
-    Action, Bound, Keys, ShortcutBackend, ShortcutError, ShortcutEvent, ShortcutRequest,
-    ShortcutSink, Style, Trigger,
+    Action, ActionKey, Bound, Keys, ShortcutBackend, ShortcutError, ShortcutEvent, ShortcutRequest,
+    ShortcutSink, Style, Trigger, names,
 };
 use crate::DesktopError;
+use crate::typing::Layout;
+use crate::xdp::{Fault, Options, Portals, Results, fault_of};
 
-const DESTINATION: &str = "org.freedesktop.portal.Desktop";
-const PATH: &str = "/org/freedesktop/portal/desktop";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
-const REQUEST: &str = "org.freedesktop.portal.Request";
-const SESSION: &str = "org.freedesktop.portal.Session";
-const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
-/// The app's id: its desktop file's name (packaging/linux/device-center.desktop).
-const APP_ID: &str = "device-center";
-/// A call (not the user's choice in the desktop's window) that hangs gives up after this.
-const TIMEOUT: Duration = Duration::from_secs(5);
 /// How many requests may wait for the portal thread.
 const REQUESTS: usize = 8;
+/// A key that is held is reported again after at most this long. After a longer rest it was let go, although nobody said so.
+const HELD: Duration = Duration::from_millis(2_500);
+
+impl From<Fault> for ShortcutError {
+    fn from(fault: Fault) -> Self {
+        match fault {
+            Fault::NotOffered => Self::NotOffered,
+            Fault::NotInstalled => Self::NotInstalled,
+            Fault::Dismissed => Self::Dismissed,
+            Fault::Desktop(error) => Self::Desktop(error),
+        }
+    }
+}
 
 /// The portal's shortcuts. Nothing is asked of the desktop until [`ShortcutBackend::start`].
 #[derive(Default)]
@@ -98,173 +105,129 @@ impl ShortcutBackend for Portal {
 /// The portal thread: connects, reports what is bound, then answers requests until the app
 /// stops asking.
 fn run(sink: &ShortcutSink, requests: &Receiver<ShortcutRequest>, stopping: &Arc<AtomicBool>) {
-    let session = match Session::open() {
+    let mut session = match Session::open() {
         Ok(session) => session,
         Err(error) => {
-            sink(ShortcutEvent::Ready(Err(error)));
+            sink(ShortcutEvent::Ready(Err(error.clone())));
             // Every request is answered, so nothing waits for an answer that never comes.
             for request in requests {
                 sink(ShortcutEvent::Answer {
                     request: request.request(),
-                    result: Err(ShortcutError::NotOffered),
+                    result: Err(error.clone()),
                 });
             }
             return;
         }
     };
-    sink(ShortcutEvent::Ready(session.list()));
+    let listed = session.list();
     session.listen(Arc::clone(sink), Arc::clone(stopping));
+    sink(ShortcutEvent::Ready(listed));
+    let mut keeper = Keeper::new(session);
     for request in requests {
-        let result = match request {
-            ShortcutRequest::Choose { .. } => session.bind(),
+        let number = request.request();
+        let Outcome { result, left } = match request {
+            ShortcutRequest::Choose { .. } => keeper.choose(),
+            ShortcutRequest::Actions { keys, .. } => keeper.actions(keys),
+            ShortcutRequest::Restore { chosen, keys, .. } => keeper.restore(chosen, keys),
             // The desktop chooses the keys here; the app does not record any.
-            ShortcutRequest::Set { .. } => Err(DesktopError::NotOnThisSystem.into()),
+            ShortcutRequest::Set { .. } => Outcome {
+                result: Err(DesktopError::NotOnThisSystem.into()),
+                left: None,
+            },
         };
         if let Err(error) = &result {
             tracing::debug!(%error, "the desktop did not set the shortcuts");
         }
         sink(ShortcutEvent::Answer {
-            request: request.request(),
+            request: number,
             result,
         });
+        if let Some(bound) = left {
+            sink(ShortcutEvent::Changed(bound));
+        }
     }
-    session.close();
+    keeper.sessions.close();
 }
 
-/// One portal session.
+/// The session that counts now, for the thread that hears its signals.
+type Current = Arc<Mutex<OwnedObjectPath>>;
+
+fn is_current(current: &Current, session: &OwnedObjectPath) -> bool {
+    *current.lock().unwrap_or_else(PoisonError::into_inner) == *session
+}
+
+/// The keyboard layout, as far as it was read.
+enum Read {
+    NotYet,
+    /// The desktop did not hand it over.
+    Unknown,
+    Known(Box<Layout>),
+}
+
+impl Read {
+    fn known(&self) -> Option<&Layout> {
+        match self {
+            Self::Known(layout) => Some(layout),
+            Self::NotYet | Self::Unknown => None,
+        }
+    }
+}
+
+/// The portal session.
 struct Session {
-    bus: Connection,
-    handle: OwnedObjectPath,
-    may_forget: bool,
+    portals: Portals,
+    handle: Current,
+    /// The keyboard layout, read when the first key of an action is asked for.
+    layout: Read,
 }
 
 impl Session {
     fn open() -> Result<Self, ShortcutError> {
-        let bus = zbus::blocking::connection::Builder::session()
-            .and_then(|b| b.method_timeout(TIMEOUT).build())
-            .map_err(|e| DesktopError::NoBus(e.to_string()))?;
-        // Before any other call: it names the app for every later one, if the portal has it.
-        let registered = bus
-            .call_method(
-                Some(DESTINATION),
-                PATH,
-                Some(REGISTRY),
-                "Register",
-                &(APP_ID, HashMap::<&str, Value<'_>>::new()),
-            )
-            .is_ok();
-        let shortcuts = proxy(&bus, PATH, SHORTCUTS)?;
-        if shortcuts.get_property::<u32>("version").is_err() {
-            return Err(ShortcutError::NotOffered);
-        }
-        let options = HashMap::from([(
-            "session_handle_token",
-            Value::from(token().as_str().to_owned()),
-        )]);
-        let results = request(&bus, "CreateSession", |token| {
-            let mut options = options.clone();
-            options.insert("handle_token", Value::from(token.to_owned()));
-            shortcuts
-                .call_method("CreateSession", &(options,))
-                .map(drop)
-        })?;
-        let handle = results
-            .get("session_handle")
-            .and_then(session_handle)
-            .ok_or_else(|| DesktopError::Refused("no session from the portal".to_owned()))?;
+        let portals = Portals::connect()?;
+        portals.version(SHORTCUTS)?;
+        let handle = portals.session(SHORTCUTS)?;
         Ok(Self {
-            bus,
-            handle,
-            may_forget: !registered,
+            portals,
+            handle: Arc::new(Mutex::new(handle)),
+            layout: Read::NotYet,
         })
     }
 
-    /// What the desktop has bound for this app now.
-    fn list(&self) -> Result<Bound, ShortcutError> {
-        let shortcuts = proxy(&self.bus, PATH, SHORTCUTS)?;
-        let results = request(&self.bus, "ListShortcuts", |token| {
-            let options = HashMap::from([("handle_token", Value::from(token.to_owned()))]);
-            shortcuts
-                .call_method("ListShortcuts", &(&self.handle, options))
-                .map(drop)
-        })?;
-        Ok(self.bound(&results))
+    fn handle(&self) -> OwnedObjectPath {
+        let handle = self.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        handle.clone()
     }
 
-    /// Asks the desktop to choose the keys, in its window; answered when the user is done.
-    fn bind(&self) -> Result<Bound, ShortcutError> {
-        let shortcuts = proxy(&self.bus, PATH, SHORTCUTS)?;
-        let wanted: Vec<(&str, HashMap<&str, Value<'_>>)> = Action::ALL
-            .iter()
-            .map(|a| {
-                (
-                    a.id(),
-                    HashMap::from([
-                        ("description", Value::from(a.title())),
-                        (
-                            "preferred_trigger",
-                            Value::from(preferred_trigger(a.suggested())),
-                        ),
-                    ]),
-                )
-            })
-            .collect();
-        let results = request(&self.bus, "BindShortcuts", |token| {
-            let options = HashMap::from([("handle_token", Value::from(token.to_owned()))]);
-            shortcuts
-                .call_method("BindShortcuts", &(&self.handle, &wanted, "", options))
-                .map(drop)
-        })?;
-        Ok(self.bound(&results))
+    fn portal(&self) -> Result<Proxy<'static>, ShortcutError> {
+        Ok(self.portals.portal(SHORTCUTS)?)
     }
 
-    fn bound(&self, results: &HashMap<String, OwnedValue>) -> Bound {
-        let listed = results
-            .get("shortcuts")
-            .and_then(|v| v.try_clone().ok())
-            .and_then(|v| Vec::<(String, HashMap<String, OwnedValue>)>::try_from(v).ok())
-            .unwrap_or_default();
-        let described: Vec<(String, Option<String>)> = listed
-            .into_iter()
-            .map(|(id, props)| {
-                let text = props
-                    .get("trigger_description")
-                    .and_then(|v| String::try_from(v.try_clone().ok()?).ok());
-                (id, text)
-            })
-            .collect();
-        bound_from(&described, self.may_forget)
+    fn bound(&self, results: &Results) -> Bound {
+        let listed = results.get("shortcuts").and_then(|v| v.try_clone().ok());
+        bound_of(listed, !self.portals.registered)
     }
 
     /// Reports each press of one of this session's shortcuts, on a thread of its own.
     fn listen(&self, sink: ShortcutSink, stopping: Arc<AtomicBool>) {
-        let Ok(shortcuts) = proxy(&self.bus, PATH, SHORTCUTS) else {
+        let Ok(signals) = self.portal().and_then(|p| {
+            let all = p.receive_all_signals();
+            all.map_err(|e| ShortcutError::from(fault_of(&e)))
+        }) else {
+            tracing::warn!("shortcut presses cannot be heard");
             return;
         };
-        let handle = self.handle.clone();
+        let current = Arc::clone(&self.handle);
+        let may_forget = !self.portals.registered;
         let spawned = std::thread::Builder::new()
             .name("dc-shortcut-presses".to_owned())
             .spawn(move || {
-                let Ok(signals) = shortcuts.receive_signal("Activated") else {
-                    return;
-                };
+                let mut held = Held::default();
                 for message in signals {
                     if stopping.load(Ordering::Relaxed) {
                         return;
                     }
-                    let body = message.body();
-                    let Ok((session, id, _, _)) = body.deserialize::<(
-                        OwnedObjectPath,
-                        String,
-                        u64,
-                        HashMap<String, OwnedValue>,
-                    )>() else {
-                        continue;
-                    };
-                    if session == handle
-                        && let Some(action) = Action::from_id(&id)
-                    {
-                        sink(ShortcutEvent::Pressed(action));
+                    if let Some(event) = heard(&message, &current, &mut held, may_forget) {
+                        sink(event);
                     }
                 }
             });
@@ -274,92 +237,119 @@ impl Session {
     }
 
     fn close(&self) {
-        if let Ok(session) = proxy(&self.bus, self.handle.as_str(), SESSION)
-            && let Err(error) = session.call_method("Close", &())
-        {
-            tracing::debug!(%error, "the shortcut session was not closed");
+        self.portals.close(&self.handle());
+    }
+}
+
+impl Sessions for Session {
+    fn renew(&mut self) -> Result<(), ShortcutError> {
+        self.close();
+        let new = self.portals.session(SHORTCUTS)?;
+        *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = new;
+        Ok(())
+    }
+
+    fn list(&mut self) -> Result<Bound, ShortcutError> {
+        let shortcuts = self.portal()?;
+        let handle = self.handle();
+        let results = self.portals.request("ListShortcuts", |options| {
+            let args = (&handle, options);
+            shortcuts.call_method("ListShortcuts", &args).map(drop)
+        })?;
+        Ok(self.bound(&results))
+    }
+
+    fn bind(&mut self, wanted: &[Wanted]) -> Result<Bound, ShortcutError> {
+        let shortcuts = self.portal()?;
+        let handle = self.handle();
+        let wanted: Vec<(&str, Options<'_>)> = wanted
+            .iter()
+            .map(|w| {
+                let about = Options::from([
+                    ("description", Value::from(w.title.as_str())),
+                    ("preferred_trigger", Value::from(w.trigger.as_str())),
+                ]);
+                (w.id.as_str(), about)
+            })
+            .collect();
+        let results = self.portals.request("BindShortcuts", |options| {
+            let args = (&handle, &wanted, "", options);
+            shortcuts.call_method("BindShortcuts", &args).map(drop)
+        })?;
+        Ok(self.bound(&results))
+    }
+
+    fn trigger(&mut self, key: ActionKey) -> String {
+        if matches!(self.layout, Read::NotYet) {
+            self.layout = names::layout().map_or(Read::Unknown, |l| Read::Known(Box::new(l)));
         }
+        names::trigger(key, self.layout.known())
     }
 }
 
-fn proxy<'a>(
-    bus: &Connection,
-    path: &'a str,
-    interface: &'a str,
-) -> Result<Proxy<'a>, ShortcutError> {
-    Proxy::new(bus, DESTINATION, path, interface).map_err(|e| error_of(&e))
-}
+/// The shortcuts that are held down.
+#[derive(Default)]
+struct Held(BTreeMap<String, Instant>);
 
-fn error_of(error: &zbus::Error) -> ShortcutError {
-    if let zbus::Error::MethodError(name, _, _) = error
-        && matches!(
-            name.as_str(),
-            "org.freedesktop.DBus.Error.ServiceUnknown"
-                | "org.freedesktop.DBus.Error.NameHasNoOwner"
-                | "org.freedesktop.DBus.Error.UnknownInterface"
-                | "org.freedesktop.DBus.Error.UnknownMethod"
-        )
-    {
-        return ShortcutError::NotOffered;
+impl Held {
+    /// Whether this report is a new press, and not one that the desktop repeats.
+    fn pressed(&mut self, id: &str, now: Instant) -> bool {
+        let before = self.0.insert(id.to_owned(), now);
+        before.is_none_or(|then| now.saturating_duration_since(then) > HELD)
     }
-    DesktopError::Refused(error.to_string()).into()
+
+    fn released(&mut self, id: &str) {
+        self.0.remove(id);
+    }
 }
 
-/// A fresh token for a request or session path.
-fn token() -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    format!(
-        "dc{}_{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )
+/// What a signal of the portal says, when it is of the session that counts.
+fn heard(
+    message: &zbus::Message,
+    current: &Current,
+    held: &mut Held,
+    may_forget: bool,
+) -> Option<ShortcutEvent> {
+    type Press = (OwnedObjectPath, String, u64, HashMap<String, OwnedValue>);
+    let header = message.header();
+    let body = message.body();
+    match header.member()?.as_str() {
+        "Activated" => {
+            let (session, id, _, _) = body.deserialize::<Press>().ok()?;
+            let new = is_current(current, &session) && held.pressed(&id, Instant::now());
+            let action = Action::from_id(&id).map(ShortcutEvent::Pressed);
+            let key = || ActionKey::from_text(&id).map(ShortcutEvent::ActionPressed);
+            action.or_else(key).filter(|_| new)
+        }
+        "Deactivated" => {
+            let (_, id, _, _) = body.deserialize::<Press>().ok()?;
+            held.released(&id);
+            None
+        }
+        "ShortcutsChanged" => {
+            let (session, listed) = body.deserialize::<(OwnedObjectPath, OwnedValue)>().ok()?;
+            let bound = bound_of(Some(listed), may_forget);
+            is_current(current, &session).then_some(ShortcutEvent::Changed(bound))
+        }
+        _ => None,
+    }
 }
 
-/// Makes a portal call through `call`, given the request's token, and waits for its `Response`.
-/// The signal is listened for before the call, on the path the token names, so it cannot be
-/// missed.
-fn request(
-    bus: &Connection,
-    what: &str,
-    call: impl FnOnce(&str) -> zbus::Result<()>,
-) -> Result<HashMap<String, OwnedValue>, ShortcutError> {
-    let token = token();
-    let sender = bus
-        .unique_name()
-        .map(|n| n.trim_start_matches(':').replace('.', "_"))
-        .ok_or_else(|| DesktopError::NoBus("no name on the session bus".to_owned()))?;
-    let path = format!("{PATH}/request/{sender}/{token}");
-    let responses = proxy(bus, &path, REQUEST)?
-        .receive_signal("Response")
-        .map_err(|e| error_of(&e))?;
-    call(&token).map_err(|e| error_of(&e))?;
-    let message = responses
+/// The shortcuts a portal lists: an array of an id and what is known of it.
+fn bound_of(listed: Option<OwnedValue>, may_forget: bool) -> Bound {
+    let listed = listed
+        .and_then(|v| Vec::<(String, HashMap<String, OwnedValue>)>::try_from(v).ok())
+        .unwrap_or_default();
+    let described: Vec<(String, Option<String>)> = listed
         .into_iter()
-        .next()
-        .ok_or_else(|| DesktopError::Refused(format!("{what}: no answer")))?;
-    let (code, results) = message
-        .body()
-        .deserialize::<(u32, HashMap<String, OwnedValue>)>()
-        .map_err(|e| DesktopError::Refused(format!("{what}: {e}")))?;
-    answer(what, code).map(|()| results)
-}
-
-/// The meaning of a `Response` code.
-fn answer(what: &str, code: u32) -> Result<(), ShortcutError> {
-    match code {
-        0 => Ok(()),
-        1 => Err(ShortcutError::Dismissed),
-        other => Err(DesktopError::Refused(format!("{what} ended with code {other}")).into()),
-    }
-}
-
-/// `session_handle` is a string in the specification and an object path in some portals.
-fn session_handle(value: &OwnedValue) -> Option<OwnedObjectPath> {
-    let value = value.try_clone().ok()?;
-    if let Ok(path) = OwnedObjectPath::try_from(value.try_clone().ok()?) {
-        return Some(path);
-    }
-    OwnedObjectPath::try_from(String::try_from(value).ok()?).ok()
+        .map(|(id, props)| {
+            let text = props
+                .get("trigger_description")
+                .and_then(|v| String::try_from(v.try_clone().ok()?).ok());
+            (id, text)
+        })
+        .collect();
+    bound_from(&described, may_forget)
 }
 
 /// What the desktop listed, as shortcuts in force: its words for each action's keys. An id the
@@ -377,12 +367,16 @@ fn bound_from(listed: &[(String, Option<String>)], may_forget: bool) -> Bound {
                 ))
             })
             .collect(),
+        action_keys: listed
+            .iter()
+            .filter_map(|(id, _)| ActionKey::from_text(id))
+            .collect(),
         may_forget,
     }
 }
 
 /// The keys the app suggests, as the shortcuts specification writes them (`CTRL+ALT+n`).
-fn preferred_trigger(keys: Keys) -> String {
+pub(super) fn preferred_trigger(keys: Keys) -> String {
     let mut out = Vec::new();
     for (on, name) in [
         (keys.mods.ctrl, "CTRL"),
@@ -406,25 +400,16 @@ fn preferred_trigger(keys: Keys) -> String {
 mod tests {
     use super::*;
 
-    // derived-doc: the GlobalShortcuts portal's `Request::Response` codes (0 success, 1 user
-    // cancelled, 2 other), https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Request.html,
-    // read 2026-12-06.
-    #[test]
-    fn response_codes_mean_set_closed_or_failed() {
-        assert_eq!(answer("x", 0), Ok(()));
-        assert_eq!(answer("x", 1), Err(ShortcutError::Dismissed));
-        assert!(matches!(
-            answer("x", 2),
-            Err(ShortcutError::Desktop(DesktopError::Refused(_)))
-        ));
-    }
-
     #[test]
     fn what_the_desktop_lists_is_shown_in_its_own_words() {
         let listed = [
             ("mute".to_owned(), Some("Press Ctrl+Alt+M".to_owned())),
             ("ring".to_owned(), Some("Ctrl+R".to_owned())),
             ("connect".to_owned(), None),
+            (
+                "shift+f16".to_owned(),
+                Some("Press Shift+Launch7".to_owned()),
+            ),
         ];
         let bound = bound_from(&listed, true);
         assert_eq!(bound.style, Style::Desktop);
@@ -439,6 +424,12 @@ mod tests {
                 (Action::Connect, Trigger::Desktop(String::new())),
             ]
         );
+        let keys: Vec<_> = bound
+            .action_keys
+            .into_iter()
+            .map(ActionKey::to_text)
+            .collect();
+        assert_eq!(keys, ["shift+f16"]);
         assert_eq!(bound_from(&[], false), Bound::none(Style::Desktop));
     }
 
@@ -450,5 +441,20 @@ mod tests {
         assert_eq!(preferred_trigger(Action::Mute.suggested()), "CTRL+ALT+m");
         let keys = Keys::from_text("logo+shift+f12").unwrap();
         assert_eq!(preferred_trigger(keys), "SHIFT+LOGO+F12");
+    }
+
+    // observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: F14 held for 1.5 s sent `Activated` 36 times, then `Deactivated` once.
+    #[test]
+    fn a_key_that_is_held_counts_once() {
+        let mut held = Held::default();
+        let began = Instant::now();
+        let at = |ms| began.checked_add(Duration::from_millis(ms)).unwrap();
+        assert!(held.pressed("f14", at(0)));
+        assert!((1..36).all(|n| !held.pressed("f14", at(500 + n * 28))));
+        assert!(held.pressed("f16", at(1_400)));
+        held.released("f14");
+        assert!(held.pressed("f14", at(1_600)));
+        // Nobody said that it was let go.
+        assert!(held.pressed("f14", at(9_000)));
     }
 }

@@ -25,6 +25,7 @@ pub mod front;
 pub mod login;
 pub mod mic;
 pub mod notify;
+pub mod open;
 pub mod output;
 pub mod player;
 pub mod power;
@@ -33,5 +34,8 @@ pub mod service;
 pub mod shortcuts;
 pub mod soundfix;
 pub mod tray;
+pub mod typing;
+#[cfg(target_os = "linux")]
+mod xdp;
 
 pub use error::DesktopError;

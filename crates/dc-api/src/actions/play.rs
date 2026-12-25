@@ -1,0 +1,368 @@
+//! Doing an action: on a thread of its own, one at a time on this computer, with a way to stop it.
+//!
+//! A scene is put on by the front end, with the changes it makes for every scene. Everything else is done here.
+
+use std::fs::{File, TryLockError};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+use dc_desktop::open::{self, OpenError, Target};
+use dc_desktop::typing::{self, Job, Played, Stage, Stop, TypeError};
+
+use super::library::{Does, Open};
+use crate::Repaint;
+
+/// While an action is done, this file in the data folder is locked, so that the app and `dcx` do not type at once.
+const LOCK: &str = "actions.lock";
+/// How long the end of the app waits until every key is let go.
+const LET_GO: Duration = Duration::from_secs(2);
+
+/// Where an action is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Now {
+    /// It starts at this time.
+    Soon(Instant),
+    /// It is starting.
+    Starting,
+    /// The person holds Shift, Ctrl, Alt or the logo key, and it waits.
+    LetGo,
+    /// It types.
+    Typing,
+}
+
+/// How an action ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// The program was started, or the system took the file or address.
+    Opened,
+    /// Everything was handed to the system.
+    Typed(Played),
+    /// It was stopped, or took too long, after this much.
+    Stopped(Played),
+    /// Nothing was opened.
+    NotOpened(OpenError),
+    /// Nothing, or not everything, was typed.
+    NotTyped(TypeError),
+    /// Another action is being done.
+    Busy,
+}
+
+impl Ended {
+    /// Whether all of it was done.
+    #[must_use]
+    pub fn worked(&self) -> bool {
+        match self {
+            Self::Opened | Self::Typed(_) => true,
+            Self::Stopped(_) | Self::NotOpened(_) | Self::NotTyped(_) | Self::Busy => false,
+        }
+    }
+
+    /// What to tell the person: a few words, and more. It never says what the action holds.
+    #[must_use]
+    pub fn words(&self, does: &Does) -> (&'static str, String) {
+        let unit = match does {
+            Does::Text(_) => "letters",
+            Does::Keys(_) | Does::Open(_) | Does::Scene(_) => "keys",
+        };
+        let of = |played: &Played| match played.of {
+            0 => String::new(),
+            all => format!("{} of {all} {unit} were typed.", played.done),
+        };
+        match self {
+            Self::Opened => ("Started.", String::new()),
+            Self::Typed(played) => (
+                "Typed.",
+                format!("All {} {unit} were handed to your system.", played.of),
+            ),
+            Self::Stopped(played) => ("Stopped.", of(played)),
+            Self::NotOpened(error) => ("Not started.", not_opened(*error).to_owned()),
+            Self::NotTyped(error) => not_typed(error, does),
+            Self::Busy => ("Not started.", "Another action is being done.".to_owned()),
+        }
+    }
+}
+
+fn not_opened(error: OpenError) -> &'static str {
+    match error {
+        OpenError::NotFound => "There is no such program or file on this computer.",
+        OpenError::NotAllowed => "The system does not allow it.",
+        OpenError::CommandLine => {
+            "It is a batch file, which a command line would read. Choose the program itself."
+        }
+        OpenError::Failed => "The system could not open it.",
+    }
+}
+
+fn not_typed(error: &TypeError, does: &Does) -> (&'static str, String) {
+    let why = match error {
+        TypeError::NotOffered => "This desktop does not let apps type.",
+        TypeError::NotAllowed => "Your system has not allowed typing yet.",
+        TypeError::Layout if matches!(does, Does::Text(_)) => {
+            "The keyboard layout in use does not have every letter of this text. Change the text or the layout."
+        }
+        TypeError::Layout => "This system does not have every key of it.",
+        TypeError::Held => "Shift, Ctrl, Alt or the Windows or Command key was held down.",
+        // Some keys may have been typed before the system failed.
+        TypeError::Desktop(_) => {
+            return (
+                "Not all of it was typed.",
+                "The system did not take the keys.".to_owned(),
+            );
+        }
+    };
+    ("Nothing was typed.", why.to_owned())
+}
+
+enum Said {
+    Now(Now),
+    Ended(Ended),
+}
+
+/// An action that is being done. Dropping it stops it, and waits a moment until every key is let go.
+pub struct Playing {
+    stop: Stop,
+    said: Receiver<Said>,
+    now: Now,
+    over: bool,
+}
+
+/// What an action does here; `None` for a scene.
+enum Work {
+    Open(Target),
+    Type(Job),
+}
+
+fn work(does: &Does) -> Option<Work> {
+    let text = |t: &super::Private| t.reveal().to_owned();
+    Some(match does {
+        Does::Open(Open::Program { program, args }) => Work::Open(Target::Program(
+            text(program),
+            args.iter().map(text).collect(),
+        )),
+        Does::Open(Open::File(path)) => Work::Open(Target::File(text(path))),
+        Does::Open(Open::Web(address)) => Work::Open(Target::Address(text(address))),
+        Does::Text(t) => Work::Type(Job::Text(text(t))),
+        Does::Keys(keys) => {
+            let steps = keys.steps.iter();
+            let steps = steps.map(|s| (s.key, Duration::from_millis(s.wait_ms.into())));
+            Work::Type(Job::Keys(steps.collect(), keys.times))
+        }
+        Does::Scene(_) => return None,
+    })
+}
+
+impl Playing {
+    /// Starts an action after `delay`. `dir` is the app's data folder; `repaint` is called whenever there is something new.
+    ///
+    /// `None` for one that puts a scene on: that is the front end's to do.
+    #[must_use]
+    pub fn start(dir: PathBuf, does: &Does, delay: Duration, repaint: Repaint) -> Option<Self> {
+        let work = work(does)?;
+        let (tell, said) = channel();
+        let stop = Stop::default();
+        let theirs = stop.clone();
+        let now = Instant::now();
+        let at = now.checked_add(delay).unwrap_or(now);
+        let thread = std::thread::Builder::new().name("dc-action".to_owned());
+        let spawned = thread.spawn(move || {
+            let ended = one_at_a_time(&dir, || run(&dir, &work, at, &theirs, &tell, &repaint));
+            // The app is gone when this fails.
+            let _sent = tell.send(Said::Ended(ended));
+            repaint();
+        });
+        // Without a thread `said` is closed, and the first look says that it did not work.
+        drop(spawned);
+        Some(Self {
+            stop,
+            said,
+            now: if delay.is_zero() {
+                Now::Starting
+            } else {
+                Now::Soon(at)
+            },
+            over: false,
+        })
+    }
+
+    /// Asks it to stop. How far it came is told as for any end.
+    pub fn stop(&self) {
+        self.stop.stop();
+    }
+
+    /// Where it is.
+    #[must_use]
+    pub fn now(&self) -> Now {
+        self.now
+    }
+
+    /// Takes in what is new; how it ended, once.
+    pub fn poll(&mut self) -> Option<Ended> {
+        loop {
+            match self.said.try_recv() {
+                Ok(Said::Now(now)) => self.now = now,
+                Ok(Said::Ended(ended)) => {
+                    self.over = true;
+                    return Some(ended);
+                }
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) if self.over => return None,
+                Err(TryRecvError::Disconnected) => {
+                    self.over = true;
+                    return Some(Ended::NotOpened(OpenError::Failed));
+                }
+            }
+        }
+    }
+
+    /// Waits for the end, at most `limit`.
+    fn wait(&mut self, limit: Duration) {
+        let began = Instant::now();
+        while !self.over {
+            let left = limit.saturating_sub(began.elapsed());
+            match self.said.recv_timeout(left) {
+                Ok(Said::Now(_)) => {}
+                Ok(Said::Ended(_)) => self.over = true,
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        self.stop.stop();
+        self.wait(LET_GO);
+    }
+}
+
+/// Does `work` while no other action is being done on this computer by this person.
+fn one_at_a_time(dir: &Path, work: impl FnOnce() -> Ended) -> Ended {
+    // Without the file, as in a folder that cannot be written, only this app itself keeps to one at a time.
+    let _made = std::fs::create_dir_all(dir);
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK));
+    if let Ok(file) = &file
+        && matches!(file.try_lock(), Err(TryLockError::WouldBlock))
+    {
+        return Ended::Busy;
+    }
+    // The lock goes with the file at the end of this function.
+    let ended = work();
+    drop(file);
+    ended
+}
+
+fn run(
+    dir: &Path,
+    work: &Work,
+    at: Instant,
+    stop: &Stop,
+    tell: &Sender<Said>,
+    repaint: &Repaint,
+) -> Ended {
+    let say = |now| {
+        let _sent = tell.send(Said::Now(now));
+        repaint();
+    };
+    while Instant::now() < at {
+        if stop.is_asked() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if stop.is_asked() {
+        return Ended::Stopped(Played { done: 0, of: 0 });
+    }
+    say(Now::Starting);
+    match work {
+        Work::Open(target) => match open::open(target) {
+            Ok(()) => Ended::Opened,
+            Err(error) => Ended::NotOpened(error),
+        },
+        Work::Type(job) => {
+            let tell = |stage| {
+                say(match stage {
+                    Stage::LetGo => Now::LetGo,
+                    Stage::Typing => Now::Typing,
+                });
+            };
+            match typing::run(dir, job, stop, &tell) {
+                Ok(played) if played.done == played.of => Ended::Typed(played),
+                Ok(played) => Ended::Stopped(played),
+                Err(error) => Ended::NotTyped(error),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::super::Private;
+    use super::*;
+
+    fn quiet() -> Repaint {
+        Arc::new(|| {})
+    }
+
+    fn end(playing: &mut Playing) -> Ended {
+        let began = Instant::now();
+        while began.elapsed() < Duration::from_secs(10) {
+            if let Some(ended) = playing.poll() {
+                return ended;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("it did not end")
+    }
+
+    fn missing() -> Does {
+        Does::Open(Open::Program {
+            program: Private::new("no-such-program-of-device-center".to_owned()),
+            args: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn one_that_is_stopped_before_it_starts_does_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let delay = Duration::from_secs(60);
+        let start = || Playing::start(dir.path().into(), &missing(), delay, quiet()).unwrap();
+        let mut playing = start();
+        assert!(matches!(playing.now(), Now::Soon(_)));
+        playing.stop();
+        assert_eq!(end(&mut playing), Ended::Stopped(Played { done: 0, of: 0 }));
+        assert_eq!(playing.poll(), None);
+        // The end of the app does not wait for it either.
+        let began = Instant::now();
+        drop(start());
+        assert!(began.elapsed() < LET_GO);
+    }
+
+    #[test]
+    fn only_one_is_done_at_a_time_also_by_another_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |delay| Playing::start(dir.path().into(), &missing(), delay, quiet()).unwrap();
+        // What `dcx` or the app does while it plays one.
+        let lock = File::create(dir.path().join(LOCK)).unwrap();
+        lock.lock().unwrap();
+        assert_eq!(end(&mut start(Duration::ZERO)), Ended::Busy);
+        drop(lock);
+        let ended = end(&mut start(Duration::ZERO));
+        assert_eq!(ended, Ended::NotOpened(OpenError::NotFound));
+        assert!(!ended.worked());
+        assert_eq!(ended.words(&missing()).0, "Not started.");
+    }
+
+    #[test]
+    fn a_scene_is_left_to_the_front_end() {
+        let scene = Does::Scene("Office".to_owned());
+        let dir = PathBuf::new();
+        assert!(Playing::start(dir, &scene, Duration::ZERO, quiet()).is_none());
+    }
+}
