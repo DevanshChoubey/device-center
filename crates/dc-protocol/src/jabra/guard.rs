@@ -449,15 +449,16 @@ fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
     match (kind, command, payload) {
         (Kind::Read, IDENT, [PRODUCT | FIRMWARE])
         | (Kind::Read, STATUS, [BATTERY])
+        | (Kind::Read, CONFIG, [NOISE, MODE | LEVEL] | [CURVE | WIND, 0] | [WEAR | AUTO_PAUSE])
         | (
-            Kind::Read,
+            Kind::Write,
             CONFIG,
-            [NOISE, MODE | LEVEL] | [CURVE, 0] | [WEAR | AUTO_PAUSE] | [WIND, 0],
-        )
-        | (Kind::Write, CONFIG, [WEAR, 0 | 1] | [WIND | AUTO_PAUSE, 0, 0 | 1])
-        | (Kind::Write, CONFIG, [NOISE, MODE, 1 | 2 | 4] | [NOISE, LEVEL, 0..=4] | [CURVE_ON, 1]) => {
-            true
-        }
+            [NOISE, MODE, 1 | 2 | 4]
+            | [NOISE, LEVEL, 0..=4]
+            | [CURVE_ON, 1]
+            | [WEAR, 0 | 1]
+            | [WIND | AUTO_PAUSE, 0, 0 | 1],
+        ) => true,
         (Kind::Write, DEVICE, [EVENTS, mask @ ..]) => mask == EVENT_MASK,
         // Only the curves of the presets: another gain was never checked on real earbuds here.
         (Kind::Write, CONFIG, [CURVE, ..]) => {

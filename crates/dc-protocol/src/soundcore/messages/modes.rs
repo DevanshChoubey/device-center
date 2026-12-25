@@ -98,7 +98,7 @@ pub struct ModesFormat {
     /// A byte that is not shown. Where the device reports `ff` the write has 0, as every recorded write of the vendor's app. No recording has
     /// another value there, so any other goes back as reported.
     pub unset_as_zero: Option<usize>,
-    /// A byte that holds the mode and its strength on one scale, on a model that has it: see [`position_of`].
+    /// A byte that holds the mode and its strength on one scale, on a model that has it.
     pub position: Option<usize>,
 }
 

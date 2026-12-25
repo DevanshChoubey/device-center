@@ -239,30 +239,7 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
             to(VivoSetting::GameMode(*on))
         });
     } else if let Some(j) = &s.jbl {
-        let to = |x| Some(Setting::Jbl(x));
-        f.take(NOISE, &j.noise_control, |m| {
-            to(JblSetting::NoiseControl(*m))
-        });
-        f.take(LEVEL, &j.noise_cancelling_level, |l| {
-            to(JblSetting::NoiseCancellingLevel(*l))
-        });
-        f.take(EQUALIZER, &j.equalizer, |p| to(JblSetting::Equalizer(*p)));
-        f.take("Spatial sound", &j.spatial_sound, |v| {
-            to(JblSetting::SpatialSound(*v))
-        });
-        f.take("Low-volume equalizer", &j.low_volume_equalizer, |on| {
-            to(JblSetting::LowVolumeEqualizer(*on))
-        });
-        f.take("Balance", &j.balance, |v| to(JblSetting::Balance(*v)));
-        f.take("Voice prompts", &j.voice_prompts, |on| {
-            to(JblSetting::VoicePrompts(*on))
-        });
-        f.take("VoiceAware", &j.voice_aware, |v| {
-            to(JblSetting::VoiceAware(*v))
-        });
-        f.take("Automatic power off", &j.power_off, |v| {
-            to(JblSetting::PowerOff(*v))
-        });
+        jbl(f, j);
     } else if let Some(h) = &s.huawei {
         let to = |x| Some(Setting::Huawei(x));
         f.take(NOISE, &h.noise_control, |m| {
@@ -278,27 +255,58 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
             to(HuaweiSetting::LowLatency(*on))
         });
     } else if let Some(j) = &s.jabra {
-        let to = |x| Some(Setting::Jabra(x));
-        f.take(NOISE, &j.noise_mode, |m| to(JabraSetting::NoiseMode(*m)));
-        f.take("HearThrough level", &j.hear_through_level, |l| {
-            to(JabraSetting::HearThroughLevel(*l))
-        });
-        f.take(EQUALIZER, &j.equalizer, |e| match e {
-            JabraEqualizer::Preset(p) => to(JabraSetting::Equalizer(*p)),
-            // Only a preset can be set.
-            JabraEqualizer::Custom(_) => None,
-        });
-        for (title, switch) in [
-            ("In-ear detection", JabraSwitch::InEarDetection),
-            ("Pause when taken out", JabraSwitch::AutoPause),
-            ("Reduce wind", JabraSwitch::ReduceWind),
-        ] {
-            f.take(title, j.switch(switch), |on| {
-                to(JabraSetting::Switch(switch, *on))
-            });
-        }
+        jabra(f, j);
     } else {
         sony(f, s);
+    }
+}
+
+fn jbl(f: &mut Finder<'_>, j: &crate::jbl::JblReadings) {
+    let to = |x| Some(Setting::Jbl(x));
+    f.take(NOISE, &j.noise_control, |m| {
+        to(JblSetting::NoiseControl(*m))
+    });
+    f.take(LEVEL, &j.noise_cancelling_level, |l| {
+        to(JblSetting::NoiseCancellingLevel(*l))
+    });
+    f.take(EQUALIZER, &j.equalizer, |p| to(JblSetting::Equalizer(*p)));
+    f.take("Spatial sound", &j.spatial_sound, |v| {
+        to(JblSetting::SpatialSound(*v))
+    });
+    f.take("Low-volume equalizer", &j.low_volume_equalizer, |on| {
+        to(JblSetting::LowVolumeEqualizer(*on))
+    });
+    f.take("Balance", &j.balance, |v| to(JblSetting::Balance(*v)));
+    f.take("Voice prompts", &j.voice_prompts, |on| {
+        to(JblSetting::VoicePrompts(*on))
+    });
+    f.take("VoiceAware", &j.voice_aware, |v| {
+        to(JblSetting::VoiceAware(*v))
+    });
+    f.take("Automatic power off", &j.power_off, |v| {
+        to(JblSetting::PowerOff(*v))
+    });
+}
+
+fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
+    let to = |x| Some(Setting::Jabra(x));
+    f.take(NOISE, &j.noise_mode, |m| to(JabraSetting::NoiseMode(*m)));
+    f.take("HearThrough level", &j.hear_through_level, |l| {
+        to(JabraSetting::HearThroughLevel(*l))
+    });
+    f.take(EQUALIZER, &j.equalizer, |e| match e {
+        JabraEqualizer::Preset(p) => to(JabraSetting::Equalizer(*p)),
+        // Only a preset can be set.
+        JabraEqualizer::Custom(_) => None,
+    });
+    for (title, switch) in [
+        ("In-ear detection", JabraSwitch::InEarDetection),
+        ("Pause when taken out", JabraSwitch::AutoPause),
+        ("Reduce wind", JabraSwitch::ReduceWind),
+    ] {
+        f.take(title, j.switch(switch), |on| {
+            to(JabraSetting::Switch(switch, *on))
+        });
     }
 }
 

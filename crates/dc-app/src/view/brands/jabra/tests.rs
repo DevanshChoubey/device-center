@@ -179,7 +179,11 @@ fn an_elite_8_active_has_every_setting() {
         .flat_map(|g| &g.rows)
         .filter_map(|r| match r {
             Row::Switch(s) => Some((s.title.as_str(), s.write())),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .collect();
     let to = |switch, on| Some(set(JabraSetting::Switch(switch, on)));

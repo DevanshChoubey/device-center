@@ -834,7 +834,7 @@ fn every_change(m: &OppoModel) -> Vec<Request> {
 /// The noise control bytes a real pair of an unconfirmed model took and showed again, typed out from the records. observed, second hand:
 /// the `OnePlus` Buds Pro (GazzasaurusRex/oneplus-buds-omarchy docs/devices/oneplus-buds-pro.md:17, b85229d: 01, 02, 08), the OPPO Enco X3
 /// (JonathanChan-geek/EncoX3-Mac docs/evidence/anc-first-cycle.md:13 for 01, and 2026-09-23-anc-verified.md:10-14, 1aec5e6), the Enco Free4
-/// (Zeno-cc/OPPO-Earbuds-Mac-Controller Sources/BudsCore/DeviceProfile.swift:111-140 with docs/DEVICE_SUPPORT.md:13, ba6917b) and the Enco Free4
+/// (Zeno-cc/OPPO-Earbuds-Mac-Controller Sources/BudsCore/DeviceProfile.swift:111-140 with `docs/DEVICE_SUPPORT.md:13`, ba6917b) and the Enco Free4
 /// Dynaudio (biu-ykxl/oppo-enco-controller docs/VERIFIED.md:21-30, 4cfd976: the bits 0, 2, 4, 5, 6, 7 and 11).
 fn opened(id: u32) -> Vec<&'static [u8]> {
     match id {

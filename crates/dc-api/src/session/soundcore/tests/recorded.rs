@@ -73,11 +73,11 @@ pub(super) async fn written(
     for (slot, byte) in after[at..].iter_mut().zip(bytes(reported)) {
         *slot = byte;
     }
-    let asked = 1_000 + model.timing.tx_gap_ms;
+    let asked = model.timing.tx_gap_ms.saturating_add(1_000);
     let text = format!(
         "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n1000 out {set}\n{asked} out {OUT_STATE}\n{} in {}\n",
         frame_hex(0x0101, before),
-        asked + 50,
+        asked.saturating_add(50),
         frame_hex(0x0101, after)
     );
     let mut h = start_model(model, &text, None).await;

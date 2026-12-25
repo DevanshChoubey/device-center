@@ -377,12 +377,13 @@ fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 5] {
     ]
 }
 
+const MODE_ALONE: &str =
+    "the noise control mode is the only setting of this model that this app changes yet";
+
 // Rules H2 and H3: these five have no recording of a write and its answer, so the mode is all they take, and every other command says so.
 #[test]
 fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
-    let reason =
-        "the noise control mode is the only setting of this model that this app changes yet";
-    let refused = Err(MessageError::Refused(Refusal::Disabled { reason }));
+    let reason = MODE_ALONE;
     for (model, block) in without_a_recording() {
         assert_eq!(mode_only(model), Some(reason), "{}", model.name);
         assert_eq!(read_only(model), None, "{}", model.name);
@@ -405,6 +406,25 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
             assert_eq!(check_model(model, id), refused, "{} {id:#06x}", model.name);
         }
     }
+    for id in [
+        SoundcoreModelId::Liberty4Nc,
+        SoundcoreModelId::SpaceA40,
+        SoundcoreModelId::P30i,
+        SoundcoreModelId::Q20i,
+        SoundcoreModelId::LifeTune,
+        SoundcoreModelId::Liberty5Pro,
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        assert_eq!(mode_only(model), None, "{}", model.name);
+    }
+}
+
+// Rules H2 and H3: the same command carries more than the mode; those bytes go back as they were.
+#[test]
+fn the_other_sound_modes_of_those_models_stay_closed() {
+    let refused = Err(MessageError::Refused(Refusal::Disabled {
+        reason: MODE_ALONE,
+    }));
     let [
         (liberty, block),
         (q30, still),
@@ -462,17 +482,6 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
         ..SoundModes::decode(&scale, &ModesFormat::LIBERTY_4_PRO).unwrap()
     };
     assert_eq!(Request::SetSoundModes(wind).frame(four_pro), refused);
-    for id in [
-        SoundcoreModelId::Liberty4Nc,
-        SoundcoreModelId::SpaceA40,
-        SoundcoreModelId::P30i,
-        SoundcoreModelId::Q20i,
-        SoundcoreModelId::LifeTune,
-        SoundcoreModelId::Liberty5Pro,
-    ] {
-        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
-        assert_eq!(mode_only(model), None, "{}", model.name);
-    }
 }
 
 // derived-upstream: the values OpenSCQ30 sends in the bytes a write carries back (a3953/structures.rs:36-46, the level 1 to 6 and the
