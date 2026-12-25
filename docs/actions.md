@@ -61,6 +61,12 @@ a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no r
 - No shell: a program and what it is started with are separate values. A batch file of Windows is refused, because a command line would read it.
 - One action at a time on this computer (a lock in the data folder), at most 30 s, 100 keys, 2,000 letters, 20 times. "Stop" is on the page and in the tray menu.
 - What comes from a file is off, is shown in full, and does nothing before the person turns it on: not from a button, not with "Try it", not with `dcx action run`.
+- One from a file is turned on for the first time only on its own page, where all of it is shown (`unread` in `actions.json`). New lines, tabs and special blanks are marked
+  where a text is read. What cannot be seen, turns the direction of a text or is for private use is refused (`dc-api/src/actions/seen.rs`).
+- A path on another computer (`\\server\…`) is never looked at for a page: Windows would sign in there. Only doing the action opens it.
+- When the desktop had to show its window at a press, nothing is typed for that press: another window can be in front by then.
+- "Take back" stops an action that types, waits until none is being done, and deletes `typing-leave`. The desktop's own list is not changed.
+- No more is saved than is read again (2 MB).
 - Texts, programs with their arguments, and keys are in no log, no error and no `Debug` output (`dc_core::sequence`). They are plain text in `actions.json` in the data
   folder, which only this user can read, and the pages say so.
 - Keys are recorded only from the events of the app's own window, while "Recording" is shown.

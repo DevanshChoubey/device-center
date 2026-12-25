@@ -47,10 +47,14 @@ pub fn load(dir: &Path) -> Result<Library, StoreError> {
 /// Keeps the actions in `dir`: whole to a new file, then over the old one, so a crash leaves one of the two.
 ///
 /// # Errors
-/// [`StoreError::Io`].
+/// [`StoreError::Io`], or [`FileError::TooLarge`] for more than [`load`] reads again. The old file stays then.
 pub fn save(dir: &Path, library: &Library) -> Result<(), StoreError> {
     crate::ui_guard::may_block("actions::save");
-    Ok(disk::replace(dir, FILE, &library.to_text(Kind::Local))?)
+    let text = library.to_text(Kind::Local);
+    if text.len() > MAX_BYTES {
+        return Err(FileError::TooLarge.into());
+    }
+    Ok(disk::replace(dir, FILE, &text)?)
 }
 
 /// Writes the file for others to `path`, never over one that is there.

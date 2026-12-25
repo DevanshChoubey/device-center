@@ -19,6 +19,8 @@ pub const MAX_WAIT_MS: u32 = 5_000;
 pub const MAX_TIMES: u8 = 20;
 /// How long an action can last.
 pub const TOTAL_MS: u32 = 30_000;
+/// The most that is kept, with room for the keys that buttons are given later.
+const MOST_BYTES: usize = super::MAX_BYTES - 16 * 1024;
 /// The most things a program is started with, and the most letters of each, and of a program, a path and an address.
 const MAX_ARGS: usize = 32;
 const MAX_ARG: usize = 1_000;
@@ -100,6 +102,16 @@ pub struct Action {
     pub on: bool,
     /// The key that stands for it, once a button has been given it. No two have the same. Never in an export.
     pub key: Option<ActionKey>,
+    /// It came from a file and was never turned on. That is done where all of it is shown.
+    pub unread: bool,
+}
+
+impl Action {
+    /// Turns it on or off.
+    pub fn switch(&mut self, on: bool) {
+        self.on = on;
+        self.unread &= !on;
+    }
 }
 
 /// Why an action cannot be kept. It never says what is written in it.
@@ -114,6 +126,11 @@ pub enum Limit {
     /// More than [`MAX_ACTIONS`].
     #[error("There are 50 actions already. Delete one first.")]
     TooMany,
+    /// All together are more than is read again.
+    #[error(
+        "All your actions together are too much to keep. Make this one shorter, or delete another one."
+    )]
+    TooMuch,
     /// Nothing is written.
     #[error("Say first what it does.")]
     Empty,
@@ -146,14 +163,9 @@ pub enum Limit {
     Lasts,
 }
 
-/// Whether `text` has nothing that a page cannot show: no control characters, nothing invisible, nothing that turns the
-/// direction of the text. So a text from a file is what the person reads before taking it.
+/// Whether `text` has nothing that a page cannot show, and no blank but the usual one.
 fn shown(text: &str) -> bool {
-    !text.chars().any(|c| {
-        c.is_control()
-            || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFD}' | '\u{E0000}'..='\u{E007F}')
-    })
+    super::seen::all_seen(text) && !text.chars().any(super::seen::is_special_space)
 }
 
 /// Whether `name` can be the name of an action.
@@ -246,7 +258,9 @@ impl Does {
             Self::Text(text) => {
                 // Enter and Tab are keys of their own.
                 let plain = text.reveal().replace(['\n', '\t'], " ");
-                shown(&plain).then_some(()).ok_or(Limit::Unseen)
+                // A special blank is typed as it is, and marked where the text is read.
+                let seen = super::seen::all_seen(&plain);
+                seen.then_some(()).ok_or(Limit::Unseen)
             }
             Self::Keys(keys) => check_keys(keys),
             Self::Scene(name) => valid_name(name).then_some(()).ok_or(Limit::Empty),
@@ -327,6 +341,24 @@ impl Library {
     /// # Errors
     /// Why not; nothing is changed then.
     pub fn keep(&mut self, old: Option<&str>, name: &str, does: Does) -> Result<(), Limit> {
+        self.change(|l| l.put(old, name, does))
+    }
+
+    /// Makes a change, unless all of it is then more than is read again.
+    fn change<T>(
+        &mut self,
+        change: impl FnOnce(&mut Self) -> Result<T, Limit>,
+    ) -> Result<T, Limit> {
+        let mut new = self.clone();
+        let out = change(&mut new)?;
+        if new.to_text(super::Kind::Local).len() > MOST_BYTES {
+            return Err(Limit::TooMuch);
+        }
+        *self = new;
+        Ok(out)
+    }
+
+    fn put(&mut self, old: Option<&str>, name: &str, does: Does) -> Result<(), Limit> {
         if !valid_name(name) {
             return Err(Limit::Name);
         }
@@ -347,6 +379,7 @@ impl Library {
             does,
             on: true,
             key: None,
+            unread: false,
         });
         Ok(())
     }
@@ -382,8 +415,16 @@ impl Library {
     /// person's own is replaced. How many were taken.
     ///
     /// # Errors
-    /// [`Limit::TooMany`]; nothing is taken then.
+    /// [`Limit::TooMany`] or [`Limit::TooMuch`]; nothing is taken then.
     pub fn take_in(
+        &mut self,
+        incoming: &Self,
+        wanted: &dyn Fn(usize) -> bool,
+    ) -> Result<usize, Limit> {
+        self.change(|l| l.put_beside(incoming, wanted))
+    }
+
+    fn put_beside(
         &mut self,
         incoming: &Self,
         wanted: &dyn Fn(usize) -> bool,
@@ -400,6 +441,7 @@ impl Library {
                 does: action.does.clone(),
                 on: false,
                 key: None,
+                unread: true,
             });
         }
         Ok(taken.len())

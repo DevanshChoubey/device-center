@@ -112,6 +112,10 @@ pub enum TypeError {
     /// The keyboard layout in use lacks a letter or key. Nothing was typed.
     #[error("the keyboard layout in use does not have every letter")]
     Layout,
+    /// The desktop showed its window first. The person was elsewhere for a moment, so another program can be in front. Nothing was
+    /// typed.
+    #[error("the desktop asked first")]
+    Asked,
     /// It takes longer than [`LONGEST`]. Nothing was typed.
     #[error("it takes longer than 30 seconds")]
     TooLong,

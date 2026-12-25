@@ -73,8 +73,8 @@ const ALLOW_ASK: &str = "Your desktop opens a window called Remote Desktop. It d
 const ALLOW_WAIT: &str = "The window called Remote Desktop comes from Device Center, although it does not say so. Turn on \
                           Allow Remote Interaction, leave Remember This Selection on, and click Share.";
 const ALLOW_NO: &str = "Your desktop did not allow it, so no action can type or press keys.";
-const ALLOWED: &str =
-    "Device Center types only while an action plays. Your desktop shows its sharing sign then.";
+const ALLOWED: &str = "Device Center types only while an action plays. Your desktop shows its sharing sign then. Take back stops an action that \
+     types and deletes the permission file of Device Center; it changes nothing else on your computer.";
 const ALLOW_MAC: &str = "macOS lets an app type only when you allow it: System Settings, Privacy & Security, \
                          Accessibility, Device Center. Actions that open something work without it.";
 const NO_TYPING: &str = "Not possible on this desktop: it does not let apps type. Actions that open something or put a \
@@ -447,7 +447,7 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
             }
         });
     });
-    intent = what(ui, core, &action.does, svgs, pal).or(intent);
+    intent = what(ui, core, (&action.does, action.unread), svgs, pal).or(intent);
     intent = where_it_is(ui, core, action, (&places, lost), svgs, pal).or(intent);
     footnote_of(ui, &foot(&action.does), pal);
     intent
@@ -455,6 +455,9 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
 
 /// Under "On": what a press of its button does. It is said to work only when the system has given the key.
 fn on_words(core: &AppCore, action: &Action, places: &[Place]) -> &'static str {
+    if action.unread {
+        return "It came from a file and is off. Read all of it below before you turn it on.";
+    }
     if !action.on {
         return "It is off: its button does nothing. Turn it on to try it.";
     }
@@ -588,28 +591,32 @@ fn as_text(ui: &mut Ui, text: &str, pal: &Palette) {
         });
 }
 
+/// All that it does. A text is shown on a click, and at once while one from a file waits to be turned on.
 fn what(
     ui: &mut Ui,
     core: &AppCore,
-    does: &Does,
+    (does, unread): (&Does, bool),
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
     let mut intent = None;
     group_title(ui, "What it does", pal);
     group(ui, pal, |ui| match does {
-        Does::Open(open) => opens(ui, open, svgs, pal),
+        Does::Open(open) => {
+            opens(ui, open, svgs, pal);
+            about_a_program(ui, core, does, pal);
+        }
         Does::Text(text) => {
-            let shown = core.actions.text_is_shown();
-            let sub = letters(text.letters());
-            row_with(ui, svgs, &spec("Types a text", Some(&sub)), pal, |ui| {
+            let shown = unread || core.actions.text_is_shown();
+            let sub = does.typed();
+            row_with(ui, svgs, &spec("Types a text", sub.as_deref()), pal, |ui| {
                 let label = if shown { "Hide" } else { "Show" };
-                if btn(ui, label, BtnKind::Plain, true, true, pal).clicked() {
+                if !unread && btn(ui, label, BtnKind::Plain, true, true, pal).clicked() {
                     intent = Some(ask(ActionIntent::ShowText(!shown)));
                 }
             });
             if shown {
-                as_text(ui, text.reveal(), pal);
+                as_text(ui, &actions::marked(text.reveal()), pal);
                 about_enter(ui, does, pal);
             }
         }
@@ -635,8 +642,13 @@ fn what(
     intent
 }
 
-fn letters(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "letter" } else { "letters" })
+/// Under a file that is a program.
+fn about_a_program(ui: &mut Ui, core: &AppCore, does: &Does, pal: &Palette) {
+    if let Does::Open(Open::File(path)) = does
+        && core.actions.runs(path.reveal())
+    {
+        caution_in_card(ui, actions::RUNS, pal);
+    }
 }
 
 fn opens(ui: &mut Ui, open: &Open, svgs: &mut Svgs, pal: &Palette) {
@@ -655,9 +667,10 @@ fn opens(ui: &mut Ui, open: &Open, svgs: &mut Svgs, pal: &Palette) {
             line(&title, None, Some(&sub));
         }
         Open::Program { program, args } => {
-            line("Opens the program", Some(program.reveal()), None);
+            // Under the title, where a long one is shown whole on more than one line.
+            line("Opens the program", None, Some(program.reveal()));
             for arg in args {
-                line("Started with", Some(arg.reveal()), None);
+                line("Started with", None, Some(arg.reveal()));
             }
         }
         Open::File(path) => line("Opens the file", None, Some(path.reveal())),

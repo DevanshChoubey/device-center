@@ -596,15 +596,12 @@ impl AppCore {
                 self.actions.leave_pages();
                 self.actions.open = Some(name);
                 self.actions.look_at_leave();
+                if let Some(action) = self.actions.opened() {
+                    self.actions.look_at_files(std::iter::once(&action.does));
+                }
                 return page(ActionsPage::One);
             }
-            ActionIntent::Switch(name, on) => {
-                self.actions.change(|l| {
-                    if let Some(action) = l.get_mut(&name) {
-                        action.on = on;
-                    }
-                });
-            }
+            ActionIntent::Switch(name, on) => return self.switch(name, on),
             ActionIntent::New => {
                 self.actions.made_for = None;
                 self.edit(Draft::default());
@@ -667,6 +664,20 @@ impl AppCore {
         None
     }
 
+    /// Turns an action on or off. One from a file is turned on where all of it is shown; the page to go to for that.
+    fn switch(&mut self, name: String, on: bool) -> Option<Route> {
+        let action = self.actions.library().get(&name)?;
+        if on && action.unread && self.actions.open.as_ref() != Some(&name) {
+            return self.apply_action(ActionIntent::Open(name));
+        }
+        self.actions.change(|l| {
+            if let Some(action) = l.get_mut(&name) {
+                action.switch(on);
+            }
+        });
+        None
+    }
+
     /// The part of [`Self::apply_action`] about files.
     fn apply_file(&mut self, intent: FileIntent) -> Option<Route> {
         let page = |page| Some(Route::Actions(page));
@@ -705,6 +716,11 @@ impl AppCore {
             self.actions.look_for_programs();
         }
         self.actions.seek_program();
+        if kind == Some(Kind::File)
+            && let Some(draft) = self.actions.draft()
+        {
+            self.actions.look_at_files(std::iter::once(&draft.does()));
+        }
     }
 
     /// Ends the action that is being done; every key is let go.

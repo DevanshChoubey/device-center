@@ -11,23 +11,27 @@ mod file;
 mod library;
 mod places;
 mod play;
+mod seen;
 mod store;
 mod words;
 
 pub use dc_core::sequence::{Private, Sequence, Step};
-pub use dc_desktop::open::{CAN_CHOOSE, OpenError, choose_file, is_there};
+pub use dc_desktop::open::{
+    CAN_CHOOSE, OpenError, choose_file, is_a_program, is_on_a_network, is_there, may_run,
+};
 pub use dc_desktop::programs::{Installed, NoList, installed};
 pub use dc_desktop::shortcuts::ActionKey;
-pub use dc_desktop::typing::{Leave, Played, TypeError, ask, can_forget, forget, leave};
+pub use dc_desktop::typing::{Leave, Played, TypeError, ask, can_forget, leave};
 pub use file::{FileError, Kind, MAX_BYTES, VERSION, parse};
 pub use library::{
     Action, Does, Library, Limit, MAX_ACTIONS, MAX_KEYS, MAX_LETTERS, MAX_NAME, MAX_TIMES,
     MAX_WAIT_MS, Open, TOTAL_MS, valid_name,
 };
 pub use places::{Button, Places, Seen, keys_in_copies};
-pub use play::{Ended, Now, Playing};
+pub use play::{Ended, Now, Playing, forget};
+pub use seen::marked;
 pub use store::{FILE, StoreError, export, export_into, import, load, save};
-pub use words::seconds;
+pub use words::{RUNS, seconds};
 
 #[cfg(test)]
 mod tests;

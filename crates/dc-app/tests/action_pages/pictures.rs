@@ -115,6 +115,38 @@ fn one_whose_button_is_not_known_to_work() {
     });
 }
 
+#[test]
+fn one_from_a_file() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let program = Does::Open(Open::Program {
+        program: private(
+            "C:\\Program Files\\Example Company\\Command Line Tools\\Version 12\\bin\\fetch-and-run.exe",
+        ),
+        args: vec![
+            private(&format!(
+                "--from=https://example.org/{}/a.ps1",
+                "a-very-long-path/".repeat(12)
+            )),
+            private("--quiet"),
+        ],
+    });
+    let text = Does::Text(private("cd /srv\u{a0}files\n\tls -l\n"));
+    let file = Does::Open(Open::File(private(
+        "C:\\Users\\priya\\Downloads\\photo.jpg.vbs",
+    )));
+    for (does, picture) in [
+        (program, "file_program"),
+        (text, "file_text"),
+        (file, "file_runs"),
+    ] {
+        let library = || imported(does.clone());
+        both(&mut results, &library, &mouse_with_keys, &|scene, word| {
+            scene.open("From a file");
+            drawn(scene, picture, word);
+        });
+    }
+}
+
 fn tried(scene: &mut Scene, name: &str, ended: Ended) {
     let does = library().get(name).unwrap().does.clone();
     scene.show(|hub| {

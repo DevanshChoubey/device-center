@@ -176,10 +176,117 @@ fn command(call: &Call) -> Command {
     command
 }
 
-/// Whether there is a program of this name or path, as far as that can be told without starting it. It reads folders: not for
-/// the UI thread.
+/// Whether a path is on another computer. Windows signs in there with the person's name as soon as it looks, so a path from a
+/// file is not looked at.
+#[must_use]
+pub fn is_on_a_network(path: &str) -> bool {
+    let is_slash = |c: char| c == '/' || c == '\\';
+    let mut signs = path.trim_start().chars();
+    signs.next().is_some_and(is_slash) && signs.next().is_some_and(is_slash)
+}
+
+/// The ends of files that a system runs when they are opened, on any system: a list of actions can come from another.
+const RUN: &[&str] = &[
+    "action",
+    "app",
+    "appimage",
+    "application",
+    "applescript",
+    "appref-ms",
+    "bash",
+    "bat",
+    "chm",
+    "cmd",
+    "com",
+    "command",
+    "cpl",
+    "csh",
+    "deb",
+    "desktop",
+    "exe",
+    "gadget",
+    "hta",
+    "inf",
+    "jar",
+    "jnlp",
+    "js",
+    "jse",
+    "ksh",
+    "lnk",
+    "msc",
+    "msi",
+    "msix",
+    "msp",
+    "mst",
+    "pif",
+    "pkg",
+    "pl",
+    "ps1",
+    "psc1",
+    "psm1",
+    "py",
+    "pyw",
+    "pyz",
+    "rb",
+    "reg",
+    "rpm",
+    "run",
+    "scf",
+    "scpt",
+    "scr",
+    "settingcontent-ms",
+    "sh",
+    "terminal",
+    "tool",
+    "url",
+    "vb",
+    "vbe",
+    "vbs",
+    "workflow",
+    "ws",
+    "wsc",
+    "wsf",
+    "wsh",
+    "xbap",
+    "zsh",
+];
+
+/// Whether a file is a program by its name. Nothing is looked at.
+#[must_use]
+pub fn is_a_program(path: &str) -> bool {
+    // Windows leaves these out at the end.
+    let name = path.trim_end_matches([' ', '.']);
+    let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let end = name.rsplit_once('.').map(|(_, end)| end);
+    end.is_some_and(|end| RUN.iter().any(|r| end.eq_ignore_ascii_case(r)))
+}
+
+/// Whether opening a file can run it: by its name, or because the person may run it. A path on another computer is not looked
+/// at. It reads the disk: not for the UI thread.
+#[must_use]
+pub fn may_run(path: &str) -> bool {
+    is_a_program(path) || (!is_on_a_network(path) && has_the_right(Path::new(path)))
+}
+
+#[cfg(unix)]
+fn has_the_right(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    let about = std::fs::metadata(path);
+    about.is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn has_the_right(_: &Path) -> bool {
+    false
+}
+
+/// Whether there is a program of this name or path, as far as that can be told without starting it. One on another computer is
+/// not looked for, and not called missing. It reads folders: not for the UI thread.
 #[must_use]
 pub fn is_there(program: &str) -> bool {
+    if is_on_a_network(program) {
+        return true;
+    }
     let path = Path::new(program);
     if path.components().count() > 1 {
         return path.exists();
@@ -287,6 +394,33 @@ mod tests {
         assert!(is_there("touch"));
         let missing = program("no-such-program-of-device-center", &[]);
         assert_eq!(open(&missing), Err(OpenError::NotFound));
+    }
+
+    /// On Windows a look at such a path signs in at that computer.
+    #[test]
+    fn a_path_on_another_computer_is_not_looked_at() {
+        for path in [
+            "\\\\server\\x.exe",
+            "//server/x",
+            "\\/server\\x",
+            "\\\\?\\UNC\\server\\x",
+        ] {
+            assert!(is_on_a_network(path) && is_there(path), "{path}");
+        }
+        assert!(!is_on_a_network("/srv/x") && !is_on_a_network("C:\\x") && !is_on_a_network(""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_the_right_to_run_is_a_program() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tool");
+        std::fs::write(&path, "x").unwrap();
+        let name = path.to_str().unwrap();
+        assert!(!may_run(name) && !may_run(dir.path().to_str().unwrap()));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(may_run(name) && !may_run("/no/such/file"));
     }
 
     // No shell: the signs reach the program as they are, and nothing else is run.

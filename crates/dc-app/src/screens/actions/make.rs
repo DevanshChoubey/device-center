@@ -127,6 +127,9 @@ fn missing(draft: &Draft, library: &Library, can_choose: bool) -> Option<&'stati
         Limit::Program => Some(
             "The program, or what it is started with, is too long. Make it shorter to save it.",
         ),
+        Limit::TooMuch => Some(
+            "All your actions together are too much to keep. Make this one shorter, or delete another one.",
+        ),
         Limit::Unseen if draft.kind != Kind::Text => {
             Some("It has letters that cannot be shown. Take them out to save it.")
         }
@@ -313,6 +316,7 @@ fn file(
     if !draft.file.trim().is_empty() && draft.does().check() == Err(Limit::Path) {
         wrong(ui, "Write the full path of the file.", pal);
     }
+    super::about_a_program(ui, core, &draft.does(), pal);
     intent
 }
 

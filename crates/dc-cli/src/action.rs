@@ -72,7 +72,7 @@ pub(crate) fn run(cli: &Cli, command: &ActionCommand) -> Result<u8, Failure> {
         ActionCommand::Run { name, after } => do_one(cli, &dir, find(&library()?, name)?, *after),
         ActionCommand::Allow => allow(&dir),
         ActionCommand::Export { file } => export(&library()?, file),
-        ActionCommand::Import { file, yes } => import(&dir, library()?, file, *yes),
+        ActionCommand::Import { file, yes } => import(&dir, file, *yes),
     }
 }
 
@@ -139,8 +139,20 @@ fn list(library: &Library, as_json: bool) -> Result<u8, Failure> {
     Ok(0)
 }
 
+/// All that one does. A file that has the right to run here is a program too, whatever it is called.
+fn in_full(action: &Action) -> Vec<String> {
+    let mut lines = action.does.in_full();
+    if let Does::Open(Open::File(path)) = &action.does
+        && !actions::is_a_program(path.reveal())
+        && actions::may_run(path.reveal())
+    {
+        lines.push(actions::RUNS.to_owned());
+    }
+    lines
+}
+
 fn show(action: &Action, as_json: bool) -> Result<u8, Failure> {
-    let lines = action.does.in_full();
+    let lines = in_full(action);
     if as_json {
         let mut value = in_json(action);
         if let Some(value) = value.as_object_mut() {
@@ -272,11 +284,11 @@ fn export(library: &Library, file: &Path) -> Result<u8, Failure> {
     Ok(0)
 }
 
-fn import(dir: &Path, mut library: Library, file: &Path, yes: bool) -> Result<u8, Failure> {
+fn import(dir: &Path, file: &Path, yes: bool) -> Result<u8, Failure> {
     let incoming = actions::import(file).map_err(|e| failed(&e))?;
     for action in &incoming.actions {
         say(&action.name)?;
-        for line in action.does.in_full() {
+        for line in in_full(action) {
             say(&format!("    {line}"))?;
         }
     }
@@ -294,6 +306,8 @@ fn import(dir: &Path, mut library: Library, file: &Path, yes: bool) -> Result<u8
             "Device Center is running. Import the file there, under Settings, Actions, or quit it first.",
         ));
     }
+    // Read only now: the app can have changed them since this command began.
+    let mut library = actions::load(dir).map_err(|e| failed(&e))?;
     let taken = library
         .take_in(&incoming, &|_| true)
         .map_err(|e| Failure::new(USAGE, e.to_string()))?;
@@ -316,6 +330,7 @@ mod tests {
             does: Does::Text(actions::Private::new("hunter2".to_owned())),
             on: true,
             key: None,
+            unread: false,
         };
         let ended = Ended::NotTyped(actions::TypeError::NotAllowed);
         let (answer, hint) = told(true, &action, &ended);

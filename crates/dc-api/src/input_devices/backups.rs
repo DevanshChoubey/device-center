@@ -13,6 +13,7 @@ use std::io::{ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+#[cfg(feature = "desktop")]
 use dc_core::input_keys::{KeyAction, KeyStroke};
 use dc_core::{DeviceId, Timestamp};
 use dc_protocol::input::keys::{self, KeyBackup, KeyReading};
@@ -183,6 +184,7 @@ impl Backups {
 
 /// The keys that buttons and keys did in the copies in `data_dir`, some more than once. A copy that cannot be read is left
 /// out.
+#[cfg(feature = "desktop")]
 pub(crate) fn keys_in_copies(data_dir: &Path) -> Vec<KeyStroke> {
     let backups = Backups::in_data_dir(data_dir);
     let files = fs::read_dir(&backups.0).into_iter().flatten().flatten();

@@ -172,6 +172,12 @@ fn broken(error: &dyn std::fmt::Display) -> TypeError {
     DesktopError::Refused(format!("the desktop's keyboard: {error}")).into()
 }
 
+/// Whether the desktop took so long to open a session that it must have shown its window: nothing else says that. A person
+/// needs longer to click, and a computer that is slower than that only has to be asked again.
+fn was_asked(took: Duration) -> bool {
+    took >= Duration::from_secs(1)
+}
+
 /// The keyboard the desktop lends.
 pub(super) struct Lent {
     // Dropped in this order: the keyboard's connection, then the session.
@@ -186,7 +192,11 @@ impl Lent {
         if token(dir).is_none() {
             return Err(TypeError::NotAllowed);
         }
+        let began = Instant::now();
         let session = Session::open(dir, patience)?;
+        if was_asked(began.elapsed()) {
+            return Err(TypeError::Asked);
+        }
         Ok(Self {
             keyboard: Keyboard::connect(session.socket()?)?,
             _session: session,
@@ -522,5 +532,11 @@ mod tests {
             Lent::take(&data, &Patience::Endless).err(),
             Some(TypeError::NotAllowed)
         );
+    }
+
+    #[test]
+    fn nothing_is_typed_for_a_press_that_opened_a_window() {
+        assert!(!was_asked(Duration::from_millis(300)));
+        assert!(was_asked(Duration::from_secs(3)));
     }
 }

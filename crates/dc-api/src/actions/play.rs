@@ -17,6 +17,8 @@ use crate::Repaint;
 const LOCK: &str = "actions.lock";
 /// How long the end of the app waits until every key is let go.
 const LET_GO: Duration = Duration::from_secs(2);
+/// How long taking back the leave waits for an action that is being done, also by `dcx`.
+const FORGET: Duration = Duration::from_secs(40);
 
 /// Where an action is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +107,9 @@ fn not_typed(error: &TypeError, does: &Does) -> (&'static str, String) {
             "The keyboard layout in use does not have every letter of this text. Change the text or the layout."
         }
         TypeError::Layout => "This system does not have every key of it.",
+        TypeError::Asked => {
+            "Your desktop asked you first, and another window may be in front now. Press the button again."
+        }
         TypeError::TooLong => "It takes longer than 30 seconds.",
         TypeError::CapsLock => {
             "Caps Lock is on, and this text has a letter that may come out wrong with it. Turn Caps Lock off."
@@ -259,6 +264,29 @@ impl Drop for Playing {
     }
 }
 
+/// Forgets the leave to type: only the file this app keeps. An action that is starting would write it anew, so this waits until
+/// none is being done here, for a while. It can wait: not for the UI thread.
+pub fn forget(dir: &Path) {
+    crate::ui_guard::may_block("actions::forget");
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK));
+    let began = Instant::now();
+    while let Ok(file) = &file
+        && matches!(file.try_lock(), Err(TryLockError::WouldBlock))
+    {
+        if began.elapsed() >= FORGET {
+            tracing::warn!("an action is still being done while the leave to type is taken back");
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    typing::forget(dir);
+    drop(file);
+}
+
 /// Does `work` while no other action is being done on this computer by this person.
 fn one_at_a_time(dir: &Path, work: impl FnOnce() -> Ended) -> Ended {
     // Without the file, as in a folder that cannot be written, only this app itself keeps to one at a time.
@@ -328,6 +356,28 @@ mod tests {
 
     use super::super::Private;
     use super::*;
+
+    /// "Take back" while an action is starting: that one would keep a new leave after the old one was deleted.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_leave_is_taken_back_after_the_action_that_plays() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("typing-leave");
+        let (began, begins) = channel();
+        let theirs = dir.path().to_path_buf();
+        let plays = std::thread::spawn(move || {
+            one_at_a_time(&theirs, || {
+                began.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+                std::fs::write(theirs.join("typing-leave"), "new").unwrap();
+                Ended::Opened
+            })
+        });
+        begins.recv().unwrap();
+        forget(dir.path());
+        plays.join().unwrap();
+        assert!(!token.exists());
+    }
 
     fn quiet() -> Repaint {
         Arc::new(|| {})

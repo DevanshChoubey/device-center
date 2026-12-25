@@ -41,6 +41,8 @@ const NEW_LINE: &str = "It has a new line, which presses Enter. In a terminal, t
 const ENTER: &str =
     "It presses Enter. In a terminal, that runs what stands before it as a command.";
 const SECRET: &str = "Kind regards,\nPriya\nTrail Shop, support team";
+/// The same where it is read, with its new lines marked.
+const MARKED: &str = "Kind regards,\u{21B5}\nPriya\u{21B5}\nTrail Shop, support team";
 
 fn key(text: &str) -> ActionKey {
     ActionKey::from_text(text).unwrap()
@@ -280,11 +282,11 @@ fn the_list_says_what_each_does_and_where_and_never_a_text() {
 fn a_text_is_shown_only_after_a_click_and_hidden_again_when_the_page_is_left() {
     let mut scene = Scene::new();
     scene.open("Sign-off");
-    scene.does_not_see(&[SECRET]);
+    scene.does_not_see(&[SECRET, MARKED]);
     scene.rig.click("Show");
-    scene.sees(&[SECRET, "Hide"]);
+    scene.sees(&[MARKED, "Hide"]);
     scene.open("Sign-off");
-    scene.does_not_see(&[SECRET]);
+    scene.does_not_see(&[SECRET, MARKED]);
 }
 
 #[test]
@@ -722,6 +724,74 @@ fn a_key_that_was_replaced_is_told_on_the_page_of_the_button() {
     scene.sees(&[
         "Another program uses the key Left Shift + F18 now, so Open Files has F16. A button that still sends Left Shift + F18 does not do it any more.",
     ]);
+}
+
+/// A list as after taking `does` from a file.
+fn imported(does: Does) -> Library {
+    let mut incoming = Library::default();
+    incoming.keep(None, "From a file", does).unwrap();
+    let mut library = Library::default();
+    library.take_in(&incoming, &|_| true).unwrap();
+    library
+}
+
+/// The list and the page of a button do not show all of it, so neither turns it on.
+#[test]
+fn one_from_a_file_is_turned_on_only_where_all_of_it_is_shown() {
+    let library = imported(Does::Text(private("curl x\n")));
+    let mut scene = Scene::with(library, mouse_with_keys(), ThemeMode::Dark);
+    let is_on = |scene: &Scene| scene.library().get("From a file").unwrap().on;
+    scene.rig.go(LIST);
+    scene.rig.click_switch("From a file");
+    assert_eq!(*scene.rig.core().route(), ONE);
+    assert!(!is_on(&scene), "the switch of the list");
+    // Its text is there without a click, with its new line marked, and cannot be hidden.
+    scene.sees(&["curl x\u{21B5}\n", NEW_LINE]);
+    assert_eq!(
+        scene.sub("On"),
+        "It came from a file and is off. Read all of it below before you turn it on."
+    );
+    scene.does_not_see(&["Hide", "Show"]);
+    scene.rig.click_switch("On");
+    assert!(is_on(&scene));
+    // From now on it is one of the person's own.
+    scene.rig.click_switch("On");
+    scene.rig.go(LIST);
+    scene.rig.click_switch("From a file");
+    assert!(is_on(&scene));
+}
+
+#[test]
+fn a_long_program_and_its_arguments_are_shown_whole() {
+    let long = format!("/start/{}/end", "long folder name/".repeat(20));
+    let program = Does::Open(Open::Program {
+        program: private(&long),
+        args: vec![private(&"argument ".repeat(60)), private("--last")],
+    });
+    let mut scene = Scene::with(imported(program), mouse_with_keys(), ThemeMode::Dark);
+    scene.rig.go(LIST);
+    assert!(scene.sub("From a file").contains("with 2 arguments"));
+    scene.open("From a file");
+    // The line under a title wraps; a value at the right end does not.
+    assert_eq!(scene.sub("Opens the program"), long);
+    let window = scene.rig.core().route();
+    assert_eq!(*window, ONE);
+}
+
+#[test]
+fn a_file_that_is_a_program_is_said_to_be_one_wherever_it_is_shown() {
+    const RUNS: &str = "This file is a program: opening it runs it.";
+    let open = || Does::Open(Open::File(private("C:\\Users\\a\\photo.jpg.vbs")));
+    let mut scene = Scene::with(imported(open()), mouse_with_keys(), ThemeMode::Dark);
+    scene.open("From a file");
+    scene.sees(&[RUNS]);
+    scene.rig.click("Edit");
+    scene.sees(&[RUNS]);
+    let mut incoming = Library::default();
+    incoming.keep(None, "A", open()).unwrap();
+    scene.show(|hub| *hub.import = Some(Import::Shown(Box::new(incoming), BTreeSet::new())));
+    scene.rig.go(Route::Actions(ActionsPage::Import));
+    assert_eq!(scene.rig.count(RUNS), 1);
 }
 
 #[cfg(feature = "snapshots")]

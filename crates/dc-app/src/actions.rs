@@ -582,6 +582,8 @@ enum Job {
     SavePlaces(Box<Places>),
     /// The keys in the copies of what buttons did at first.
     Copies,
+    /// Which of these files the person may run.
+    Runs(Vec<String>),
 }
 
 enum Answer {
@@ -596,6 +598,7 @@ enum Answer {
     Places(Places),
     PlacesSaved,
     Copies(BTreeSet<ActionKey>),
+    Runs(Vec<String>),
 }
 
 /// The thread that reads and writes. Dropping it writes what waits and ends it.
@@ -660,6 +663,8 @@ pub struct ActionHub {
     /// The original of the first button was asked for, while deleting.
     pub(crate) back_sent: bool,
     pub(crate) moved: Option<Moved>,
+    /// The files here that the person may run, although their names do not say so.
+    runs: BTreeSet<String>,
     /// How many times the actions are being written.
     saving: usize,
     /// The last time did not work.
@@ -699,6 +704,7 @@ impl Default for ActionHub {
             looks_at: None,
             back_sent: false,
             moved: None,
+            runs: BTreeSet::new(),
             saving: 0,
             unsaved: false,
         }
@@ -746,6 +752,9 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Answer {
             Answer::PlacesSaved
         }
         Job::Copies => Answer::Copies(actions::keys_in_copies(dir)),
+        Job::Runs(files) => {
+            Answer::Runs(files.into_iter().filter(|f| actions::may_run(f)).collect())
+        }
     }
 }
 
@@ -1044,10 +1053,35 @@ impl ActionHub {
         }
     }
 
-    /// Looks whether the program of the draft is there.
+    /// Looks which files that are opened are programs. One on another computer is not looked at.
+    pub(crate) fn look_at_files<'a>(&self, all: impl Iterator<Item = &'a Does>) {
+        let file = |does: &Does| match does {
+            Does::Open(Open::File(path)) => Some(path.reveal().to_owned()),
+            Does::Open(Open::Installed { .. } | Open::Program { .. } | Open::Web(_))
+            | Does::Text(_)
+            | Does::Keys(_)
+            | Does::Scene(_) => None,
+        };
+        let files: Vec<String> = all.filter_map(file).collect();
+        if !files.is_empty() {
+            self.ask(Job::Runs(files));
+        }
+    }
+
+    /// Whether opening this file runs it, as far as it was looked at.
+    #[must_use]
+    pub fn runs(&self, file: &str) -> bool {
+        actions::is_a_program(file) || self.runs.contains(file)
+    }
+
+    /// Looks whether the program of the draft is there. Not on another computer: that would sign in there, and the action can be
+    /// one from a file.
     pub(crate) fn seek_program(&mut self) {
         let Some(draft) = &self.draft else { return };
         let program = draft.program.trim();
+        if actions::is_on_a_network(program) {
+            return;
+        }
         let known = draft.found.as_ref().is_some_and(|(p, _)| p == program);
         if draft.kind == Kind::Program && !program.is_empty() && !known {
             self.ask(Job::Find(program.to_owned()));
@@ -1091,6 +1125,10 @@ impl ActionHub {
 
     /// Forgets the leave to type.
     pub(crate) fn take_leave_back(&mut self) {
+        // One that is starting would keep a new leave.
+        if let Some(done) = &self.done {
+            done.playing.stop();
+        }
         self.denied = false;
         self.ask(Job::ForgetLeave);
     }
@@ -1213,6 +1251,7 @@ impl ActionHub {
             Answer::Places(older) => self.places.add_older(older),
             Answer::PlacesSaved => {}
             Answer::Copies(keys) => self.copies = Some(keys),
+            Answer::Runs(files) => self.runs.extend(files),
             Answer::Exported(name) => {
                 self.note = Some(name.map_or(Note::NotExported, Note::Exported));
             }
@@ -1224,6 +1263,9 @@ impl ActionHub {
             }
             Answer::Taken(result) => {
                 if self.import == Some(Import::Reading) {
+                    if let Ok(library) = &result {
+                        self.look_at_files(library.actions.iter().map(|a| &a.does));
+                    }
                     self.import = Some(match result {
                         // The person reads each before taking it: none is chosen in advance.
                         Ok(library) => Import::Shown(Box::new(library), BTreeSet::new()),

@@ -787,6 +787,7 @@ fn the_json_has_the_functions_and_the_words_for_them() {
 }
 
 /// A copy of a device that is away: its original key must not be given to an action.
+#[cfg(feature = "desktop")]
 #[test]
 fn the_keys_in_a_copy_are_known_without_the_device() {
     let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

@@ -79,6 +79,8 @@ struct RawAction {
     on: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unread: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -182,7 +184,7 @@ fn action_of(raw: RawAction, kind: Kind) -> Option<Action> {
             (raw.on?, key.transpose().ok()?)
         }
         // A file for others has neither; one that says them is not ours.
-        Kind::ForOthers if raw.on.is_some() || raw.key.is_some() => return None,
+        Kind::ForOthers if raw.on.is_some() || raw.key.is_some() || raw.unread => return None,
         Kind::ForOthers => (false, None),
     };
     Some(Action {
@@ -190,6 +192,7 @@ fn action_of(raw: RawAction, kind: Kind) -> Option<Action> {
         does,
         on,
         key,
+        unread: raw.unread && !on,
     })
 }
 
@@ -236,6 +239,7 @@ impl Library {
             does: raw_does(&action.does),
             on: local.then_some(action.on),
             key: action.key.filter(|_| local).map(ActionKey::to_text),
+            unread: local && action.unread,
         });
         let file = RawFile {
             format: if local { LOCAL } else { FORMAT }.to_owned(),

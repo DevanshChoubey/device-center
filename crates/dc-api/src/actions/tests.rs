@@ -285,3 +285,152 @@ fn the_file_on_disk_is_for_this_user_and_a_damaged_one_is_left_alone() {
     assert_eq!(load(dir.path()), Err(FileError::NotOurs.into()));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
 }
+
+/// What a page cannot show is refused, wherever it stands. A blank that looks like a usual one is too, except in a text.
+#[test]
+fn nothing_that_cannot_be_seen_or_told_apart_is_taken() {
+    for hidden in [
+        '\u{3164}',
+        '\u{FFA0}',
+        '\u{115F}',
+        '\u{1160}',
+        '\u{2800}',
+        '\u{034F}',
+        '\u{17B4}',
+        '\u{180B}',
+        '\u{FE0F}',
+        '\u{200D}',
+        '\u{E0100}',
+        '\u{1D173}',
+        '\u{E000}',
+        '\u{F0000}',
+        '\u{FFFF}',
+    ] {
+        let with = format!("a{hidden}b");
+        let code = u32::from(hidden);
+        assert_eq!(text(&with).check(), Err(Limit::Unseen), "{code:x}");
+        assert!(!valid_name(&with), "{code:x}");
+        assert_eq!(program("a", &[&with]).check(), Err(Limit::Unseen));
+        assert_eq!(file(&format!("/{with}")).check(), Err(Limit::Unseen));
+    }
+    for blank in ['\u{A0}', '\u{2003}', '\u{202F}', '\u{3000}'] {
+        let with = format!("a{blank}b");
+        assert!(!valid_name(&with));
+        assert_eq!(program(&with, &[]).check(), Err(Limit::Unseen));
+        assert_eq!(file(&format!("/{with}")).check(), Err(Limit::Unseen));
+        assert_eq!(text(&with).check(), Ok(()));
+        assert!(text(&with).in_full()[1].contains("a[special space]b"));
+    }
+    // Emoji are made with some of those signs.
+    for emoji in [
+        "\u{2764}\u{FE0F}",
+        "\u{1F468}\u{200D}\u{1F4BB}",
+        "1\u{FE0F}\u{20E3}",
+    ] {
+        assert_eq!(text(emoji).check(), Ok(()), "{emoji}");
+        assert!(valid_name(emoji), "{emoji}");
+    }
+    assert_eq!(text("\u{1F468}\u{200D}").check(), Err(Limit::Unseen));
+    assert_eq!(text("\u{2764}\u{FE0F}\u{FE0F}").check(), Err(Limit::Unseen));
+}
+
+#[test]
+fn a_new_line_and_a_tab_are_seen_where_a_text_is_read() {
+    let lines = text("ls\t-l\nb").in_full();
+    assert_eq!(
+        lines,
+        [
+            "Types 7 letters, presses Enter 1 time:",
+            "ls[Tab]-l\u{21B5}",
+            "b"
+        ]
+    );
+    assert_eq!(text("ls").in_full(), ["Types 2 letters:", "ls"]);
+    let two = text("a\n\n").in_full();
+    assert_eq!(two[0], "Types 3 letters, presses Enter 2 times:");
+}
+
+#[test]
+fn the_line_of_a_program_counts_what_it_is_started_with() {
+    let line = |args: &[&str]| program("curl", args).summary();
+    assert_eq!(line(&[]), "Opens the program curl");
+    assert_eq!(line(&["-o"]), "Opens the program curl with 1 argument");
+    assert_eq!(
+        line(&["-o", "x"]),
+        "Opens the program curl with 2 arguments"
+    );
+}
+
+/// What is saved must be read again at the next start.
+#[test]
+fn more_than_can_be_read_again_is_not_kept() {
+    let mut library = Library::default();
+    let long = "\u{1F600}".repeat(1_000);
+    let much = program("a", &[long.as_str(); 32]);
+    let mut refused = 0;
+    for n in 0..MAX_ACTIONS {
+        match library.keep(None, &format!("A{n}"), much.clone()) {
+            Ok(()) => {}
+            Err(why) => {
+                assert_eq!(why, Limit::TooMuch);
+                refused += 1;
+            }
+        }
+        assert!(library.to_text(Kind::Local).len() <= MAX_BYTES);
+    }
+    assert!(refused > 0);
+    let before = library.clone();
+    let mut incoming = Library::default();
+    for n in 0..5 {
+        incoming.keep(None, &format!("B{n}"), much.clone()).unwrap();
+    }
+    assert_eq!(library.take_in(&incoming, &|_| true), Err(Limit::TooMuch));
+    assert_eq!(library, before);
+    let dir = tempfile::tempdir().unwrap();
+    save(dir.path(), &library).unwrap();
+    assert_eq!(load(dir.path()), Ok(library.clone()));
+    // Whatever made it so large, it is not written.
+    for n in 0..20 {
+        let mut one = library.actions[0].clone();
+        one.name = format!("C{n}");
+        library.actions.push(one);
+    }
+    assert_eq!(save(dir.path(), &library), Err(FileError::TooLarge.into()));
+    assert_eq!(load(dir.path()), Ok(before));
+}
+
+#[test]
+fn an_imported_action_is_marked_until_it_was_turned_on() {
+    let incoming = parse(some().to_text(Kind::ForOthers).as_bytes(), Kind::ForOthers).unwrap();
+    let mut mine = Library::default();
+    mine.take_in(&incoming, &|_| true).unwrap();
+    assert!(mine.actions.iter().all(|a| a.unread));
+    // Also after a restart, and never in a file for others.
+    let back = parse(mine.to_text(Kind::Local).as_bytes(), Kind::Local);
+    assert_eq!(back, Ok(mine.clone()));
+    assert!(!mine.to_text(Kind::ForOthers).contains("unread"));
+    mine.actions[0].switch(true);
+    mine.actions[0].switch(false);
+    assert!(!mine.actions[0].unread && !mine.actions[0].on);
+}
+
+#[test]
+fn a_file_that_is_a_program_is_said_to_run() {
+    let runs = "This file is a program: opening it runs it.";
+    for path in [
+        "C:\\a\\setup.exe",
+        "/a/b.Desktop",
+        "/a/x.jar",
+        "C:\\a.vbs",
+        "C:\\a.LNK",
+        "/a/run.command",
+        "C:\\a.ps1",
+        "C:\\a.exe. ",
+        "/a/tool.AppImage",
+    ] {
+        assert!(file(path).in_full().contains(&runs.to_owned()), "{path}");
+    }
+    for path in ["/a/list.ods", "/a/exe", "C:\\a.exe.txt"] {
+        assert!(!file(path).in_full().contains(&runs.to_owned()), "{path}");
+    }
+}

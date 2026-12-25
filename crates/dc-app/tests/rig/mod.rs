@@ -700,6 +700,13 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Clicks the switch of this name: its row has the same.
+    pub fn click_switch(&mut self, name: &str) {
+        let role = egui::accesskit::Role::CheckBox;
+        self.harness.get_by_role_and_label(role, name).click();
+        self.settle();
+    }
+
     /// Clicks the first button with this name: a page can have it twice (a banner's and a row's).
     ///
     /// # Panics

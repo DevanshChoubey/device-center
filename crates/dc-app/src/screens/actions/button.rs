@@ -250,7 +250,12 @@ fn state(
     let open = ("Open\u{2026}", true, ActionIntent::Open(name()));
     if !action.on {
         let title = format!("{} is off", action.name);
-        let on = ("Turn on", true, ActionIntent::Switch(name(), true));
+        let on = if action.unread {
+            // All of it is shown there first.
+            open
+        } else {
+            ("Turn on", true, ActionIntent::Switch(name(), true))
+        };
         line(
             &title,
             "The button does nothing until you turn it on.",

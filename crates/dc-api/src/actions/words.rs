@@ -1,8 +1,13 @@
 //! An action in words, for the pages and `dcx`.
 
 use super::library::{Does, Open};
+use super::marked;
 use crate::input_devices::{KeyAction, key_action_word};
 use dc_core::input_keys::KeyStroke;
+use dc_desktop::open::is_a_program;
+
+/// Beside a file that is a program.
+pub const RUNS: &str = "This file is a program: opening it runs it.";
 
 fn some(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -14,9 +19,14 @@ impl Does {
     pub fn summary(&self) -> String {
         match self {
             Self::Open(Open::Installed { name, .. }) => format!("Opens {}", name.reveal()),
-            Self::Open(Open::Program { program, .. }) => {
+            Self::Open(Open::Program { program, args }) if args.is_empty() => {
                 format!("Opens the program {}", program.reveal())
             }
+            Self::Open(Open::Program { program, args }) => format!(
+                "Opens the program {} with {}",
+                program.reveal(),
+                some(args.len(), "argument", "arguments")
+            ),
             Self::Open(Open::File(path)) => {
                 let name = path.reveal().rsplit(['/', '\\']).next();
                 format!("Opens the file {}", name.unwrap_or_default())
@@ -42,7 +52,18 @@ impl Does {
         self.in_full_with(&|key| key_action_word(KeyAction::Key(key)))
     }
 
-    /// The same, with the words `key_words` has for a key.
+    /// How much a text is: "12 letters, presses Enter 1 time". `None` for what types none.
+    #[must_use]
+    pub fn typed(&self) -> Option<String> {
+        let Self::Text(text) = self else { return None };
+        let letters = some(text.letters(), "letter", "letters");
+        Some(match text.reveal().matches('\n').count() {
+            0 => letters,
+            n => format!("{letters}, presses Enter {}", some(n, "time", "times")),
+        })
+    }
+
+    /// The same as [`Self::in_full`], with the words `key_words` has for a key.
     #[must_use]
     pub fn in_full_with(&self, key_words: &dyn Fn(KeyStroke) -> String) -> Vec<String> {
         match self {
@@ -56,11 +77,18 @@ impl Does {
                 let args = args.iter().map(|a| format!("Started with: {}", a.reveal()));
                 std::iter::once(program).chain(args).collect()
             }
-            Self::Open(Open::File(path)) => vec![format!("Opens the file: {}", path.reveal())],
+            Self::Open(Open::File(path)) => {
+                let line = format!("Opens the file: {}", path.reveal());
+                let runs = is_a_program(path.reveal()).then(|| RUNS.to_owned());
+                std::iter::once(line).chain(runs).collect()
+            }
             Self::Open(Open::Web(address)) => vec![format!("Opens: {}", address.reveal())],
             Self::Text(text) => {
-                let head = format!("Types {}:", some(text.letters(), "letter", "letters"));
-                let lines = text.reveal().split('\n').map(str::to_owned);
+                let head = format!("Types {}:", self.typed().unwrap_or_default());
+                let text = marked(text.reveal());
+                let lines = text.split('\n').map(str::to_owned);
+                // What stands after the last new line, unless that is nothing.
+                let lines = lines.filter(|l| !l.is_empty());
                 std::iter::once(head).chain(lines).collect()
             }
             Self::Keys(keys) => {
@@ -100,7 +128,10 @@ mod tests {
             program: Private::new("nautilus".to_owned()),
             args: vec![secret()],
         });
-        assert_eq!(program.summary(), "Opens the program nautilus");
+        assert_eq!(
+            program.summary(),
+            "Opens the program nautilus with 1 argument"
+        );
         assert_eq!(Does::Text(secret()).summary(), "Types a text of 7 letters");
         let file = Does::Open(Open::File(Private::new("/home/priya/list.ods".to_owned())));
         assert_eq!(file.summary(), "Opens the file list.ods");

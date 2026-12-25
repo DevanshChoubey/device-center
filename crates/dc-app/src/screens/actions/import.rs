@@ -1,9 +1,11 @@
 //! Taking actions from a file (mock `ac-import*`): which file, everything that is in it, and which of it to take.
 
-use dc_api::actions::{Action, Library};
+use dc_api::actions::Action;
 use egui::Ui;
 
-use super::{Intent, about_enter, as_text, ask, buttons, head, lead, spec, tick, waits};
+use super::{
+    Intent, about_a_program, about_enter, as_text, ask, buttons, head, lead, spec, tick, waits,
+};
 use crate::actions::{ActionIntent, ActionsPage, FileIntent, Import};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
@@ -73,8 +75,7 @@ pub(super) fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) 
             let mut intent = None;
             for (at, action) in incoming.actions.iter().enumerate() {
                 let on = wanted.contains(&at);
-                let library = core.actions.library();
-                let clicked = ui.push_id(at, |ui| one(ui, library, action, on, svgs, pal));
+                let clicked = ui.push_id(at, |ui| one(ui, core, action, on, svgs, pal));
                 if clicked.inner {
                     intent = Some(ask(ActionIntent::File(FileIntent::Toggle(at))));
                 }
@@ -97,13 +98,13 @@ pub(super) fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) 
 /// One action of the file, all of it; whether its switch was clicked.
 fn one(
     ui: &mut Ui,
-    mine: &Library,
+    core: &AppCore,
     action: &Action,
     on: bool,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> bool {
-    let name = mine.free_name(&action.name);
+    let name = core.actions.library().free_name(&action.name);
     let sub = if name == action.name {
         "New".to_owned()
     } else {
@@ -115,9 +116,12 @@ fn one(
         row_with(ui, svgs, &spec(THIS_ONE, Some(&sub)), pal, |ui| {
             clicked = tick(ui, &format!("Import {}", action.name), on, pal);
         });
-        let all = action.does.in_full_with(&stroke_words);
+        let mut all = action.does.in_full_with(&stroke_words);
+        // It has the colour of a warning below.
+        all.retain(|line| line != dc_api::actions::RUNS);
         as_text(ui, &all.join("\n"), pal);
         about_enter(ui, &action.does, pal);
+        about_a_program(ui, core, &action.does, pal);
     });
     clicked
 }

@@ -397,7 +397,8 @@ Importing never sends anything to a device.
 | `key` | The key its button sends, or `null` when no button was given it |
 | `does` | `installed` (`program`, `entry`), `program` (`program`, `arguments`: how many), `file`, `web`, `text` (`letters`), `keys` (`keys`, `times`) or `scene` (`scene`) |
 
-`dcx --json action show NAME` prints `{"format":1,"action":{…}}` with one more member, `in_full`: lines with **all** it does, also its text and arguments.
+`dcx --json action show NAME` prints `{"format":1,"action":{…}}` with one more member, `in_full`: lines with **all** it does, also its text and arguments. In a text
+↵ marks a new line, `[Tab]` a tab and `[special space]` a blank that is not the usual one.
 
 `dcx --json action run NAME` prints how it ended. The exit code is 0 for `started` and `typed`:
 
