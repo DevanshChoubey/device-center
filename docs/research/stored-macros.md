@@ -188,6 +188,32 @@ deleted, and even then until Synapse clears the memory.
 | Worst case | We delete a macro that is not ours, for example if Synapse reused the number between our reading and our command. That macro is gone; with our copy it can be stored again. The other macros are not touched |
 | Stays closed | `06:0A` (erase everything), `06:0C` (name) |
 
+### Three facts asked for later
+
+Only OR, BM, FN and NS were used for these three. BM keeps a copy of the maker's own program (`captures/v4pro/obm_base.js`, one line, so the place is given as a
+character). FN took its facts from the traffic of the maker's program and its own Basilisk V2 (`NOTICE.md` L23-L29). Both lead back to the maker, by two ways. NS built its
+format on another project, so it only counts for what its test does on a real mouse.
+
+| Question | Answer | Separate sources |
+|---|---|---|
+| **1. Ctrl, Shift, Alt, Win** | As ordinary keys, `01 E0` down and `02 E0` up. Left Ctrl `E0`, Shift `E1`, Alt `E2`, Win `E3`; right Ctrl `E4`, Shift `E5`, Alt `E6`, Win `E7`. There is no byte for modifiers in a step | **Two.** BM: the maker's list of keys, from character 17,991 on; FN `src/macros.rs` L52-L54, L309-L310, L526. NS stores Ctrl+A and Shift this way and reads the same back (`macros.py` L205-L216, `tests/test_device.py` L65-L72). OR says only "usage" and does not name modifiers |
+| **2. Bits of `08`** | The byte is the state of *all* buttons after the step: left `01`, right `02`, middle `04`, back `08`, forward `10`. `08 00` lets all go | **Two for the bits.** BM `PROTOCOL.md` L235 and the maker's reader, from character 14,885 on; FN `src/macros.rs` L311-L318, L534-L538, `FEATURES.md` L366-L367. NS the same (`macros.py` L37, L106-L109, L132-L134). For `00` they agree as well, because it is a state. OR says nothing |
+| **3. What a reserved, never written part reads as** | **Not known** | **None.** Nobody of the four describes it |
+
+**What is still missing**
+- *1 and 2:* no text says that a macro with a modifier or a click was *played* and what arrived at the computer. FN says in general that macros were verified on the
+  Basilisk V2 (`CHANGELOG.md` L250-L251); BM's own test macro held only the letter A (`PROTOCOL.md` L240).
+- *2, middle button:* the maker's *writer* sets bit `04` and takes it away in the same step (BM, from character 17,597 on), so the maker's program seems never to store a middle
+  click. Its reader knows the bit. Show the middle button as "not tried".
+- *3:* BM asked `06:89` once and got zeros with the count 0 (`captures/v4pro/sweep_out.txt` L91). That was no reserved macro, and BM itself says that class 06 answers "good" to everything
+  (`PROTOCOL.md`, "Firmware command space"). It proves nothing.
+
+**What follows for 3.** Do not build on a value. Zeros can also mean "busy": while busy the mouse answers with zeros (OR `razermouse_driver.c` L6093-L6095). So a part counts as
+written only if the answer says "done", repeats the number, the offset and the count, and all bytes are those that were sent. *Opens:* on one mouse `06:08` for 128 bytes, `06:09` for the
+first 64, then `06:89` for both halves. That leaves a macro behind, so it needs `06:03`.
+
+**Also found:** FN writes the name with `06:04` and reads it with `06:84` (`src/macros.rs` L482, L488); OR never sends a name, and BM and NS use `06:0C`. One more reason not to send one.
+
 ## VIA
 
 **Verdict: needs the owner.** The commands are the firmware's own (QM), a second firmware has the same (RM `via/mod.rs` L172-L199), VA and NZ use them, and NZ stored and read
