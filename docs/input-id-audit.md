@@ -1265,6 +1265,11 @@ R's FoxAmes says that DPI set by cable stayed, so the page says "can be lost". T
 device's memory and is not sent. For the Rival 3 Wireless and its Gen 2 the sources disagree: L says that only lights and buttons are lost
 (`src/device.rs` 410), W that the mouse starts with what was saved last (`cli.py` 375-377). So it is said of them too.
 
+**Not settled: whether these mice store several profiles** (Aerox 9 Wireless, Aerox 3 Wireless Gen 2, Rival Pro). They are asked what their buttons do now, not which profile that is, and there is one copy for each mouse.
+No source read here shows several, or a way to choose one on the mouse, so "Put back" also undoes what another program changed. With several, it could write the buttons of one over another's, which the Apex Pro TKL (2023) is guarded against
+(`KeyBackup::is_other`). The maker's pages could not be opened from here (2026-12-25). What would settle it, for each of the three: the maker's own page or manual on how many profiles the mouse stores and whether one is
+chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by receiver) before and after the maker's app stores a second profile with other buttons and the mouse is switched to it. If there are several, the guard is needed here too.
+
 ### What stays closed
 
 | Model | What | Why |
