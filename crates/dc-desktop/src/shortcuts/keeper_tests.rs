@@ -278,7 +278,9 @@ fn a_key_of_an_action_that_was_taken_away_is_asked_for_on_the_desktops_page() {
     assert!(keeper.actions(vec![key("f16")]).result.is_ok());
     // The person takes it away there.
     keeper.sessions.disable("f16", true);
-    let outcome = keeper.actions(vec![key("f16")]);
+    // Its action has another name since.
+    let renamed = (key("f16").0, "Another name".to_owned());
+    let outcome = keeper.actions(vec![renamed]);
     assert!(outcome.result.unwrap().action_keys.is_empty());
     assert_eq!((keeper.sessions.asked, keeper.sessions.pages), (1, 1));
 }

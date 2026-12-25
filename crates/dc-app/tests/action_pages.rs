@@ -570,6 +570,160 @@ fn a_file_is_shown_in_full_and_what_is_taken_is_off() {
     assert_eq!(scene.library().actions.len(), 1);
 }
 
+/// The page of the first action, with one button that has it.
+fn on_says(scene: &mut Scene) -> String {
+    scene.open("Open Files");
+    scene.sub("On")
+}
+
+#[test]
+fn a_button_is_called_working_only_when_the_desktop_gave_its_key() {
+    let mut scene = Scene::new();
+    assert_eq!(on_says(&mut scene), "Its button works.");
+    // Before the desktop has answered, and on one that gives no keys.
+    scene.remote = scene.rig.use_desktop(Vec::new(), true);
+    scene.rig.advance_ms(50);
+    assert_eq!(
+        on_says(&mut scene),
+        "Your desktop has not said yet whether its button works."
+    );
+    let none = ShortcutEvent::Ready(Err(ShortcutError::NotOffered));
+    scene
+        .rig
+        .desktop_says(&scene.remote, Event::Shortcuts(none));
+    assert_eq!(
+        on_says(&mut scene),
+        "Its button does nothing: this desktop gives Device Center no key for it."
+    );
+}
+
+/// The mouse is away since the start: what it did last is known, and said with its time.
+#[test]
+fn a_button_of_a_mouse_that_is_away_is_shown_as_last_read() {
+    let mut scene = Scene::with(library(), mouse(), ThemeMode::Dark);
+    scene.fake.0.lock().unwrap().list.clear();
+    scene.rig.advance_ms(2_000);
+    scene.rig.go(LIST);
+    let words = "Thumb button of Razer Basilisk V3 Pro (as last read)";
+    assert!(
+        scene.sub("Open Files").ends_with(words),
+        "{}",
+        scene.sub("Open Files")
+    );
+    assert_eq!(
+        on_says(&mut scene),
+        "Its button works, if the device still does what it did when it was last read."
+    );
+    assert_eq!(
+        scene.sub("Thumb button"),
+        "Razer Basilisk V3 Pro sends the key F16 for it. Last read: 14:32"
+    );
+    scene.rig.click("Delete\u{2026}");
+    scene.sees(&["Put the original back and delete"]);
+    // It is not here, so it cannot confirm that, and the action stays.
+    scene.fake.0.lock().unwrap().set_ends = Some(Err(dc_api::ApiError::NotConnected));
+    scene.rig.click_and_step("Put the original back and delete");
+    scene.rig.advance_ms(300);
+    let deleting = scene.rig.core().actions.deleting();
+    assert!(matches!(deleting, Deleting::NotBack(_)), "{deleting:?}");
+    assert!(scene.library().get("Open Files").is_some());
+}
+
+/// The key of a deleted action is given back, also when the desktop is busy with another request then.
+#[test]
+fn the_key_of_a_deleted_action_goes_back_after_an_open_request() {
+    let mut scene = Scene::new();
+    scene.rig.go(Route::Settings);
+    scene.rig.click("Choose keys\u{2026}");
+    let commands = scene.remote.commands().into_iter();
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "test support: only the request to choose counts"
+    )]
+    let mut chosen = commands.filter_map(|c| match c {
+        Command::Shortcuts(ShortcutRequest::Choose { request }) => Some(request),
+        _ => None,
+    });
+    let open = chosen.next().unwrap();
+    scene.open("Open Files");
+    scene.rig.click("Delete\u{2026}");
+    scene.rig.click("Delete only");
+    assert_eq!(scene.requests(), [0_u64; 0]);
+    scene.answer(open, Ok(&["f16", "f17"]));
+    let [request] = scene.requests()[..] else {
+        panic!("one request")
+    };
+    scene.answer(request, Ok(&["f17"]));
+}
+
+#[test]
+fn the_programs_are_looked_for_when_another_kind_becomes_open() {
+    let mut library = Library::default();
+    let does = Does::Text(private("Hello"));
+    library.keep(None, "Greeting", does).unwrap();
+    let mut scene = Scene::with(library, mouse_with_keys(), ThemeMode::Dark);
+    scene.open("Greeting");
+    scene.rig.click("Edit");
+    assert_eq!(*scene.rig.core().actions.programs(), Programs::Unknown);
+    scene.rig.click("What it does: Open");
+    scene.rig.advance_ms(50);
+    // There is no disk here, so nothing can be read; but it was asked, and the page does not wait for ever.
+    let programs = scene.rig.core().actions.programs();
+    assert_eq!(*programs, Programs::None(NoList::Nothing));
+}
+
+#[test]
+fn a_page_that_cannot_be_saved_says_why() {
+    let mut scene = Scene::new();
+    scene.show(|hub| *hub.programs = programs());
+    scene.rig.go(LIST);
+    scene.rig.click("New action");
+    let mut says = |kind, set: &dyn Fn(&mut Draft), why: &str| {
+        scene.show(|hub| {
+            let draft = hub.draft.as_mut().unwrap();
+            *draft = Draft::default();
+            (draft.name, draft.kind) = ("A".to_owned(), kind);
+            set(draft);
+        });
+        scene.sees(&[why]);
+    };
+    let nothing = |_: &mut Draft| {};
+    says(Kind::Installed, &nothing, "To save it, choose a program.");
+    says(Kind::Program, &nothing, "To save it, write the program.");
+    says(Kind::Web, &nothing, "To save it, write the web address.");
+    says(Kind::Keys, &nothing, "To save it, record the keys.");
+    says(
+        Kind::Web,
+        &|d| d.web = "example.org".to_owned(),
+        "To save it, write an address that starts with https:, http: or mailto: and has no spaces.",
+    );
+    let text = |d: &mut Draft| (d.name, d.text) = (String::new(), "Hello".to_owned());
+    says(Kind::Text, &text, "To save it, give it a name.");
+    // The most there can be.
+    scene.show(|hub| {
+        for n in 0..50 {
+            let does = Does::Text(private("Hello"));
+            let _full = hub.library.keep(None, &format!("Number {n}"), does);
+        }
+    });
+    scene.sees(&["There are 50 actions already. Delete one first, then you can save this one."]);
+}
+
+#[test]
+fn a_key_that_was_replaced_is_told_on_the_page_of_the_button() {
+    let mut scene = Scene::new();
+    let moved = dc_app::actions::Moved {
+        name: "Open Files".to_owned(),
+        from: key("shift+f18"),
+        to: key("f16"),
+    };
+    scene.show(|hub| *hub.moved = Some(moved));
+    scene.on_button();
+    scene.sees(&[
+        "Another program uses the key Left Shift + F18 now, so Open Files has F16. A button that still sends Left Shift + F18 does not do it any more.",
+    ]);
+}
+
 #[cfg(feature = "snapshots")]
 #[path = "action_pages/pictures.rs"]
 mod pictures;

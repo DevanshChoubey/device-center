@@ -7,11 +7,13 @@ kind "Actions" stands on the page of what each button does. Mock: `design/mock/a
 
 1. The action gets a key that usual keyboards do not have: F13 to F24, some with Shift or Ctrl (`dc-desktop/src/shortcuts/action_key.rs`). The key belongs to the action,
    so two buttons can send the same one.
-2. The system is asked for that key first (`GlobalShortcuts` portal, `RegisterHotKey`, Carbon). Only when it is this app's is it written to the device, with the
-   change that every key gets and that the device confirms (`dc-app/src/core/actions.rs`).
+2. The key is one that no button is known to send: devices that were not read are read first, and what a device that is away did last and the copies in
+   `key-backups` count too. The system is asked for it (`GlobalShortcuts` portal, `RegisterHotKey`, Carbon). When it is this app's, it is written to `actions.json`, and
+   only then to the device, with the change that every key gets and that the device confirms (`dc-app/src/core/actions.rs`). Each step waits for its turn; nothing is dropped.
 3. When the key comes, the app does the action. It hears no other key. When the app does not run, the button does nothing.
 
-Which button has which action is not kept: it is what the devices say they do. "Put the original back" is the usual one. The key of a deleted action is remembered, so
+Which button has which action is what the devices say they do. What each said last is in `action-places.json`, with its time, for when the device is away; the pages say "as
+last read" then. "Put the original back" is the usual one. The key of a deleted action is remembered, so
 that the page of a button that still sends it can say so.
 
 ## What each system does
@@ -24,11 +26,18 @@ that the page of a button that still sends it can say so.
 | macOS | Carbon hot keys | `CGEvent`; needs Accessibility |
 
 A text is typed whole or not at all: when the keyboard layout in use lacks one letter, nothing is typed. While the person holds Shift, Ctrl, Alt or the logo key at the
-start, it waits; one that is pressed in the middle changes what is typed. Text goes to the window in front: if another one takes the focus in the middle, the rest goes there.
-Every key is let go when it ends, is stopped or fails.
+start, it waits, and the 30 s begin after that; one that is pressed in the middle changes what is typed. Text goes to the window in front: if another one takes the focus in the middle, the rest goes there.
+Every key is let go when it ends, is stopped or fails. On X11 with Caps Lock on, a letter whose key does not have both cases (é, à, ß) is refused: what comes out is not certain.
+When the desktop shows a window at a press, "Stop" and the 30 s end the wait.
 
 **Installed programs** (`dc-desktop/src/programs.rs`): desktop entries on Linux, as their `Exec` says, split without a shell; shortcuts of the Start menu on Windows (apps
 of the Store have none and are not listed); the folders Applications on macOS. In a Flatpak there is no list, and no other program can be started.
+
+## Keeping the shortcuts
+
+A desktop takes all shortcuts of the app in one bind and drops those that are left out (`dc-desktop/src/shortcuts/keeper.rs`). So every bind has what the person agreed to and what
+the desktop lists for the app. A bind that did not take is not remembered, and what there was is bound again. When a key from `actions.json` is refused at the start, the
+other shortcuts are bound without it. Plasma was not tried: that it lists the shortcuts at once and calls a key "Shift+Launch (7)" is from the review of 2026-12-25.
 
 ## Seen on GNOME
 

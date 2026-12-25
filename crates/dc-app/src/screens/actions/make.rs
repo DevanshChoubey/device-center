@@ -1,10 +1,12 @@
 //! Making an action, or changing one (mock `ac-new*`, `ac-record`, `ac-edit`).
 
-use dc_api::actions::{Limit, MAX_LETTERS, MAX_NAME, MAX_TIMES, TOTAL_MS, seconds};
+use dc_api::actions::{
+    Library, Limit, MAX_ACTIONS, MAX_LETTERS, MAX_NAME, MAX_TIMES, TOTAL_MS, seconds,
+};
 use egui::{Align, FontId, TextEdit, Ui, WidgetInfo, WidgetType, vec2};
 
 use super::{ActionsPage, FRONT, Intent, PLAIN, ask, buttons, caps, head, record, spec};
-use crate::actions::{ActionIntent, Draft, DraftChange, Kind};
+use crate::actions::{ActionIntent, Draft, DraftChange, Kind, Programs};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::Route;
@@ -68,7 +70,9 @@ pub(super) fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) 
         Kind::Scene => scene(ui, core, draft, svgs, pal),
     }
     .or(intent);
-    let ready = draft.limit(core.actions.library()).is_none() && draft.recording.is_none();
+    let limit = draft.limit(core.actions.library());
+    let ready = limit.is_none() && draft.recording.is_none();
+    why_not(ui, core, draft, pal);
     let all = [
         (SAVE, BtnKind::Primary, ready),
         (CANCEL, BtnKind::Plain, true),
@@ -81,6 +85,61 @@ pub(super) fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) 
             None => Intent::Go(Route::Actions(ActionsPage::List)),
         }),
         None => intent,
+    }
+}
+
+/// Under the group: what is missing before it can be saved, or what is wrong and is not said beside its field.
+fn why_not(ui: &mut Ui, core: &AppCore, draft: &Draft, pal: &Palette) {
+    let can_choose = !matches!(core.actions.programs(), Programs::None(_));
+    let Some(why) = missing(draft, core.actions.library(), can_choose) else {
+        return;
+    };
+    ui.add_space(6.0);
+    footnote_of(ui, why, pal);
+}
+
+/// Why "Save" cannot be clicked, unless the page says it already. `can_choose`: there can be a list of programs.
+fn missing(draft: &Draft, library: &Library, can_choose: bool) -> Option<&'static str> {
+    if draft.recording.is_some() {
+        return Some("Stop recording first, then you can save it.");
+    }
+    if draft.old.is_none() && library.actions.len() >= MAX_ACTIONS {
+        return Some("There are 50 actions already. Delete one first, then you can save this one.");
+    }
+    let first = draft.does().check().err();
+    match first.or_else(|| draft.limit(library))? {
+        Limit::Empty => Some(match draft.kind {
+            Kind::Installed if can_choose => "To save it, choose a program.",
+            Kind::Installed | Kind::Program => "To save it, write the program.",
+            Kind::File => "To save it, choose or write the file.",
+            Kind::Web => "To save it, write the web address.",
+            Kind::Text => "To save it, write the text.",
+            Kind::Keys => "To save it, record the keys.",
+            Kind::Scene => "To save it, choose a scene.",
+        }),
+        Limit::Name if draft.name.trim().is_empty() => Some("To save it, give it a name."),
+        Limit::Name => {
+            Some("The name has letters that cannot be shown. Change it, then you can save it.")
+        }
+        Limit::Address => Some(
+            "To save it, write an address that starts with https:, http: or mailto: and has no spaces.",
+        ),
+        Limit::Program => Some(
+            "The program, or what it is started with, is too long. Make it shorter to save it.",
+        ),
+        Limit::Unseen if draft.kind != Kind::Text => {
+            Some("It has letters that cannot be shown. Take them out to save it.")
+        }
+        // The page says these beside what they are about.
+        Limit::Taken
+        | Limit::TooMany
+        | Limit::TooLong
+        | Limit::Unseen
+        | Limit::Path
+        | Limit::Keys
+        | Limit::Wait
+        | Limit::Times
+        | Limit::Lasts => None,
     }
 }
 

@@ -1737,17 +1737,22 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 | The row in Settings; none yet; the list | `ac-settings`, `ac-empty`, `ac-list` |
 | Leave to type | `ac-type-ask`, `-wait`, `-no`, `-mac`, `-os` |
 | Not possible, or not readable | `ac-os`, `ac-install`, `ac-failed` |
-| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait` |
+| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait`, `ac-key-used`, `ac-away`, `ac-no-keys`, `ac-not-said` |
 | Try it | `ac-try`, `-1`, `-held`, `-play`, `-done`, `-opened`, `-stopped`, `-layout`, `-gone`, `-no` |
 | Making one | `ac-new` (list of programs), `-none`, `-nolist`, `-other`, `-file`, `-web`, `-bad`, `-taken`, `-text`, `-long`, `-nokeys`, `-keys`, `-toolong`, `-scene`, `-noscene`, `ac-record`, `ac-edit` |
 | Export and import | `ac-exported`, `ac-notexported`, `ac-import-choose`, `-none`, `ac-import`, `ac-import-bad`, `ac-imported` |
-| On a button | `ac-button`, `-made`, `-desktop`, `-refused`, `-wait`, `-failed`, `-has`, `-off`, `-gone`, `-full`, `-os`, `-install` |
+| On a button | `ac-button`, `-made`, `-looks`, `-desktop`, `-saves`, `-not-saved`, `-next`, `-moved`, `-refused`, `-wait`, `-failed`, `-has`, `-off`, `-gone`, `-full`, `-os`, `-install` |
 | Tray and notifications | `ac-tray`, `ac-toast`, `ac-toast-key` |
 
 **Behaviour.**
 
 - **How a button gets one:** the system gives Device Center a key that usual keyboards do not have (F13 to F24, some with Shift or Ctrl). Only then is that key written to
   the device, with the usual confirmed change. If the desktop's window is closed, nothing is written. The key belongs to the action, so two buttons can share one.
+- **Which key:** one that no button is known to send. Devices that were not read yet are read first; what a device that is away did last, and the copies of what
+  buttons did at first, count too. On Windows and a Mac another program can hold a key: then the next one is taken, each is tried once, and the page says which. The key is
+  written to the disk before the device gets it. The system and a device take one change at a time, so each step waits for its turn and says so.
+- **A device that is away** is shown with "(as last read)" and the time. "Its button works" is said only when the system has given the key.
+- **"Save" that cannot be clicked** always has its reason above it or beside the field it is about.
 - **What a button has** is read from what the device says it does. When its action was deleted, the page says "Does now: F17, an action that was deleted".
 - **"Put the original back"** is the one of the page, unchanged.
 - **It works only while the app runs**, and every page about actions says so.

@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use dc_api::Repaint;
 use dc_api::actions::{
     self, Action, ActionKey, Does, Ended, FileError, Installed, Leave, Library, Limit, MAX_KEYS,
-    MAX_NAME, MAX_WAIT_MS, NoList, Now, Open, Playing, Private, Sequence, Step, StoreError,
-    TypeError,
+    MAX_NAME, MAX_WAIT_MS, NoList, Now, Open, Places, Playing, Private, Seen, Sequence, Step,
+    StoreError, TypeError,
 };
 use dc_api::input_devices::{KeyPosition, KeyStroke};
 use dc_core::DeviceId;
@@ -464,12 +464,42 @@ impl DraftChange {
 /// How giving an action to a button stands, before the device is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GiveStage {
-    /// The system is asked for this key.
+    /// The devices are read, and what is kept of others, for the keys that are in use.
+    Looking,
+    /// The system is asked for this key, as soon as it has answered what was asked before.
     System(ActionKey),
+    /// The action has this key, and that is being written to the disk. A button never gets a key that is forgotten.
+    Saving(ActionKey),
+    /// The device gets this key, as soon as it has taken another change.
+    Device(ActionKey),
+    /// The actions could not be written. Nothing was changed on the device.
+    NotSaved,
     /// It gave none, or its window was closed. Nothing was changed on the device.
     Refused,
     /// Every key an action can have is in use.
     NoneLeft,
+}
+
+/// Another program has the key an action had, so the action got the next one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// The action.
+    pub name: String,
+    /// The key it had. Its other buttons still send it.
+    pub from: ActionKey,
+    /// The key it has.
+    pub to: ActionKey,
+}
+
+/// How the actions are on the disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Saved {
+    /// They are being written.
+    Waits,
+    /// As they are here.
+    Yes,
+    /// They could not be written.
+    No,
 }
 
 /// An action that is being given to a button.
@@ -547,6 +577,11 @@ enum Job {
     ForgetLeave,
     /// The installed programs.
     Programs,
+    /// Where the actions were before.
+    Places,
+    SavePlaces(Box<Places>),
+    /// The keys in the copies of what buttons did at first.
+    Copies,
 }
 
 enum Answer {
@@ -558,6 +593,9 @@ enum Answer {
     Program(String, bool),
     Leave(Leave),
     Programs(Programs),
+    Places(Places),
+    PlacesSaved,
+    Copies(BTreeSet<ActionKey>),
 }
 
 /// The thread that reads and writes. Dropping it writes what waits and ends it.
@@ -570,6 +608,10 @@ struct Disk {
 }
 
 /// The actions of this person.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts, each asked by itself"
+)]
 pub struct ActionHub {
     disk: Option<Disk>,
     kept: Kept,
@@ -605,6 +647,23 @@ pub struct ActionHub {
     pub(crate) offered: Option<(DeviceId, KeyPosition, String)>,
     /// The desktop is being asked again for a key it took away.
     pub(crate) asks_key: bool,
+    /// The system is to be asked for the keys as they are now, when it has answered what was asked before.
+    pub(crate) keys_due: bool,
+    /// The key for a button that was in the last request.
+    pub(crate) asked_for: Option<ActionKey>,
+    /// Which buttons sent the keys of actions, as last read.
+    pub(crate) places: Places,
+    /// The keys in the copies, once they were looked at for the button that gets an action.
+    pub(crate) copies: Option<BTreeSet<ActionKey>>,
+    /// The devices that are read for it, and until when that is waited for.
+    pub(crate) looks_at: Option<(Vec<DeviceId>, Instant)>,
+    /// The original of the first button was asked for, while deleting.
+    pub(crate) back_sent: bool,
+    pub(crate) moved: Option<Moved>,
+    /// How many times the actions are being written.
+    saving: usize,
+    /// The last time did not work.
+    unsaved: bool,
 }
 
 impl Default for ActionHub {
@@ -633,6 +692,15 @@ impl Default for ActionHub {
             made_for: None,
             offered: None,
             asks_key: false,
+            keys_due: false,
+            asked_for: None,
+            places: Places::default(),
+            copies: None,
+            looks_at: None,
+            back_sent: false,
+            moved: None,
+            saving: 0,
+            unsaved: false,
         }
     }
 }
@@ -670,6 +738,14 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Answer {
         Job::Programs => {
             Answer::Programs(actions::installed().map_or_else(Programs::None, Programs::There))
         }
+        Job::Places => Answer::Places(Places::load(dir)),
+        Job::SavePlaces(places) => {
+            if let Err(kind) = places.save(dir) {
+                tracing::warn!(?kind, "where the actions are was not written");
+            }
+            Answer::PlacesSaved
+        }
+        Job::Copies => Answer::Copies(actions::keys_in_copies(dir)),
     }
 }
 
@@ -697,6 +773,7 @@ impl ActionHub {
             };
         };
         let _ = jobs.send(Job::Load);
+        let _ = jobs.send(Job::Places);
         Self {
             disk: Some(Disk {
                 dir,
@@ -738,6 +815,8 @@ impl ActionHub {
             asks_key: &mut self.asks_key,
             done: &mut self.done,
             library: &mut self.library,
+            places: &mut self.places,
+            moved: &mut self.moved,
         });
     }
 
@@ -863,9 +942,46 @@ impl ActionHub {
         let before = self.library.clone();
         let out = change(&mut self.library);
         if self.library != before {
-            self.ask(Job::Save(Box::new(self.library.clone())));
+            self.save();
         }
         Some(out)
+    }
+
+    /// Has the library written. Without a disk there is nothing to wait for.
+    pub(crate) fn save(&mut self) {
+        if self.ask(Job::Save(Box::new(self.library.clone()))) {
+            self.saving = self.saving.saturating_add(1);
+        } else if self.disk.is_some() {
+            self.unsaved = true;
+            self.note = Some(Note::NotSaved);
+        }
+    }
+
+    /// Whether what is here is on the disk.
+    pub(crate) fn is_saved(&self) -> Saved {
+        match (self.saving, self.unsaved) {
+            (0, false) => Saved::Yes,
+            (0, true) => Saved::No,
+            (_, true | false) => Saved::Waits,
+        }
+    }
+
+    /// Notes what a device does with its buttons now.
+    pub(crate) fn see(&mut self, seen: Seen) {
+        if self.places.see(seen) {
+            self.ask(Job::SavePlaces(Box::new(self.places.clone())));
+        }
+    }
+
+    /// Looks for the keys in the copies.
+    pub(crate) fn look_at_copies(&mut self) {
+        self.copies = (!self.ask(Job::Copies)).then(BTreeSet::new);
+    }
+
+    /// The action whose key another program had, once it got another.
+    #[must_use]
+    pub fn moved(&self, name: &str) -> Option<&Moved> {
+        self.moved.as_ref().filter(|m| m.name == name)
     }
 
     /// Writes the file for others into the Downloads folder.
@@ -1083,11 +1199,20 @@ impl ActionHub {
             }
             Answer::Loaded(Err(_)) => self.kept = Kept::Failed,
             Answer::Saved(true) => {
+                self.saving = self.saving.saturating_sub(1);
+                self.unsaved = false;
                 if self.note == Some(Note::NotSaved) {
                     self.note = None;
                 }
             }
-            Answer::Saved(false) => self.note = Some(Note::NotSaved),
+            Answer::Saved(false) => {
+                self.saving = self.saving.saturating_sub(1);
+                self.unsaved = true;
+                self.note = Some(Note::NotSaved);
+            }
+            Answer::Places(older) => self.places.add_older(older),
+            Answer::PlacesSaved => {}
+            Answer::Copies(keys) => self.copies = Some(keys),
             Answer::Exported(name) => {
                 self.note = Some(name.map_or(Note::NotExported, Note::Exported));
             }
@@ -1140,6 +1265,8 @@ pub struct Shown<'a> {
     pub asks_key: &'a mut bool,
     pub done: &'a mut Option<Done>,
     pub library: &'a mut Library,
+    pub places: &'a mut Places,
+    pub moved: &'a mut Option<Moved>,
 }
 
 impl Drop for Disk {

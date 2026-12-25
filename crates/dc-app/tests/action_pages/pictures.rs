@@ -96,6 +96,25 @@ fn one_action() {
     });
 }
 
+#[test]
+fn one_whose_button_is_not_known_to_work() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        scene.fake.0.lock().unwrap().list.clear();
+        scene.rig.advance_ms(2_000);
+        scene.open("Open Files");
+        drawn(scene, "away", word);
+        scene.remote = scene.rig.use_desktop(Vec::new(), true);
+        scene.rig.advance_ms(50);
+        drawn(scene, "not_said", word);
+        let none = ShortcutEvent::Ready(Err(ShortcutError::NotOffered));
+        scene
+            .rig
+            .desktop_says(&scene.remote, Event::Shortcuts(none));
+        drawn(scene, "no_keys", word);
+    });
+}
+
 fn tried(scene: &mut Scene, name: &str, ended: Ended) {
     let does = library().get(name).unwrap().does.clone();
     scene.show(|hub| {
@@ -252,6 +271,38 @@ fn a_file() {
     });
 }
 
+/// Here the app runs on by itself, so the devices are what holds it up.
+#[test]
+fn on_a_button_that_has_to_wait() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        // The mouse has not confirmed a change of another button yet.
+        let device = scene.mouse;
+        scene.on_button();
+        let give = |scene: &mut Scene, position, name| {
+            scene.rig.core_mut().give_action(device, position, name);
+            scene.rig.advance_ms(50);
+        };
+        give(scene, dc_api::input_devices::KeyPosition(4), "Open Files");
+        give(scene, THUMB, "Sign-off");
+        drawn(scene, "button_next", word);
+    });
+    both(&mut results, &library, &mouse, &|scene, word| {
+        let mut other = mouse_with_keys();
+        other.peripheral.id = dc_core::DeviceId::from_bytes([9; 16]);
+        other.keys = None;
+        scene.fake.0.lock().unwrap().list.push(other);
+        scene.rig.advance_ms(2_000);
+        scene.on_button();
+        let device = scene.mouse;
+        scene
+            .rig
+            .core_mut()
+            .give_action(device, THUMB, "Copy and paste");
+        drawn(scene, "button_looks", word);
+    });
+}
+
 #[test]
 fn on_a_button() {
     let mut results = egui_kittest::SnapshotResults::new();
@@ -261,6 +312,7 @@ fn on_a_button() {
         let device = scene.mouse;
         for (name, stage) in [
             ("button_desktop", GiveStage::System(key("f18"))),
+            ("button_not_saved", GiveStage::NotSaved),
             ("button_refused", GiveStage::Refused),
             ("button_full", GiveStage::NoneLeft),
         ] {
@@ -274,6 +326,13 @@ fn on_a_button() {
             drawn(scene, name, word);
         }
         scene.show(|hub| *hub.giving = None);
+        let moved = dc_app::actions::Moved {
+            name: "Open Files".to_owned(),
+            from: key("f18"),
+            to: key("f16"),
+        };
+        scene.show(|hub| *hub.moved = Some(moved));
+        drawn(scene, "button_moved", word);
         scene.open("Open Files");
         scene.rig.click("Delete\u{2026}");
         scene.rig.click("Delete only");

@@ -1,27 +1,37 @@
 //! Actions in the app's state: a press of their key does them, a button is given one, and what the pages ask for. What is
 //! kept is [`crate::actions`]; the rules are `dc_api::actions`.
 //!
-//! **Giving one to a button.** The system is asked for the key first; only when it is this app's does the device get it, with
-//! the usual change that the device confirms. So a button never sends a key that nobody hears because the person said no.
-//! Which button has which action is not kept anywhere: it is what the devices say they do.
+//! **Giving one to a button.** The devices that are here are read first, so that the key is one no button sends. The system is
+//! asked for it then; only when it is this app's, and written to the disk, does the device get it, with the usual change that
+//! the device confirms. So a button never sends a key that nobody hears because the person said no. Each step waits for its
+//! turn: the system and a device take one change at a time ([`GiveStage`]).
+//!
+//! Which button has which action is what the devices say they do. For one that is away it is what it said last, with the time.
 
 use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 use dc_api::WriteOutcome;
-use dc_api::actions::{Action, ActionKey, Does, Ended};
+use dc_api::actions::{Action, ActionKey, Button, Does, Ended, Seen};
 use dc_api::desktop::notify::Notice;
 use dc_api::desktop::shortcuts::ShortcutError;
-use dc_api::input_devices::{KeyAction, KeyChange, KeyPosition, KeyRequest};
+use dc_api::input_devices::{
+    InputSnapshot, InputState, KeyAction, KeyChange, KeyPosition, KeyRequest,
+};
 use dc_api::scenes::{By, Group};
-use dc_core::DeviceId;
+use dc_core::{DeviceId, Freshness, Reading, Timestamp};
 
 use super::AppCore;
 use crate::actions::{
-    ActionIntent, ActionsPage, Deleting, Draft, FileIntent, GiveStage, Giving, Kept, Kind, Tried,
+    ActionIntent, ActionsPage, Deleting, Draft, FileIntent, GiveStage, Giving, Kept, Kind, Moved,
+    Programs, Saved, Tried,
 };
 use crate::desktop::shortcuts::NoActionKeys;
 use crate::route::{InputSub, Route};
 use crate::view::input::Ask;
+
+/// How long the devices are read before a key is taken all the same: what they did last is known then.
+const LOOKS: Duration = Duration::from_secs(15);
 
 /// A button or key that has an action, as its device says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +44,21 @@ pub struct Place {
     pub position: KeyPosition,
     /// What it is called.
     pub button: String,
+    /// When it was read, for a device that is away or was not read since: it can do something else now.
+    pub as_of: Option<Timestamp>,
+}
+
+/// What a press of the button of an action does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyState {
+    /// The action: its key is this app's.
+    Works,
+    /// Nothing: the system does not give its key to this app now.
+    Lost,
+    /// Nothing: this system gives apps no keys.
+    NoKeys,
+    /// The system has not said it yet.
+    NotSaid,
 }
 
 /// The key of an action that this does, if it is one.
@@ -46,6 +71,33 @@ pub fn key_of(action: KeyAction) -> Option<ActionKey> {
         | KeyAction::Function(_)
         | KeyAction::Off
         | KeyAction::Other(_) => None,
+    }
+}
+
+/// The buttons of a device that send keys of actions, and since when that is not current any more. `None` while they were not
+/// read.
+fn buttons_of(s: &InputSnapshot) -> Option<(Vec<Button>, Freshness)> {
+    let keys = s.keys.as_ref()?;
+    let (map, freshness) = match &keys.map {
+        Reading::Value { value, freshness } => (value, *freshness),
+        Reading::Unsupported { .. } | Reading::Error(_) => return None,
+    };
+    let button = |binding: &dc_api::input_devices::KeyBinding| {
+        let offer = keys.offers.iter().find(|o| o.position == binding.position);
+        Some(Button {
+            position: binding.position,
+            name: offer.map_or_else(String::new, |o| o.name.clone()),
+            key: key_of(binding.action)?,
+        })
+    };
+    Some((map.keys.iter().filter_map(button).collect(), freshness))
+}
+
+/// When a reading was made that is current; `None` for one that is not.
+fn read_at(freshness: Freshness) -> Option<Timestamp> {
+    match freshness {
+        Freshness::Live { received_at: at } | Freshness::Snapshot { read_at: at } => Some(at),
+        Freshness::Stale { .. } => None,
     }
 }
 
@@ -67,6 +119,8 @@ impl AppCore {
             self.actions.done = None;
             return changed;
         }
+        self.see_places();
+        self.send_keys();
         changed |= self.tick_lost();
         for key in self.desktop.shortcuts.take_action_presses() {
             changed |= self.pressed(key);
@@ -154,9 +208,21 @@ impl AppCore {
     /// Whether the buttons of this action do nothing because the desktop does not give its key to this app.
     #[must_use]
     pub fn has_lost_key(&self, action: &Action) -> bool {
+        action.key.is_some() && self.key_state(action) == KeyState::Lost
+    }
+
+    /// What the system says about the key of an action.
+    #[must_use]
+    pub fn key_state(&self, action: &Action) -> KeyState {
         let shortcuts = &self.desktop.shortcuts;
-        let settled = self.no_action_keys().is_none() && self.desktop.action_keys_are_known();
-        settled && action.key.is_some_and(|k| !shortcuts.has_action_key(k))
+        let has = action.key.is_some_and(|k| shortcuts.has_action_key(k));
+        match self.no_action_keys() {
+            Some(_) => KeyState::NoKeys,
+            // It keeps what it has while it is asked for more.
+            None if has => KeyState::Works,
+            None if self.desktop.action_keys_are_known() => KeyState::Lost,
+            None => KeyState::NotSaid,
+        }
     }
 
     /// Whether this is a key of an action that was deleted.
@@ -178,28 +244,25 @@ impl AppCore {
             return true;
         };
         let wanted = KeyRequest::One(place.position, KeyChange::Original);
+        if !self.actions.back_sent {
+            // A device takes one change at a time.
+            if self.input_devices.busy(place.device) {
+                return false;
+            }
+            self.input_devices.request_keys(place.device, wanted);
+            self.actions.back_sent = true;
+            return true;
+        }
         match self.input_devices.ask_keys(place.device).change {
-            Ask::Waiting(_) | Ask::Busy => false,
+            Ask::Waiting(_) | Ask::Busy => return false,
             Ask::Ended(requested, Ok(WriteOutcome::Confirmed)) if *requested == wanted => {
                 let left = places.iter().skip(1).cloned().collect();
                 self.actions.deleting = Deleting::PutsBack(left);
-                self.put_next_back();
-                true
             }
-            Ask::Ended(..) | Ask::Nothing => {
-                self.actions.deleting = Deleting::NotBack(place);
-                true
-            }
+            Ask::Ended(..) | Ask::Nothing => self.actions.deleting = Deleting::NotBack(place),
         }
-    }
-
-    fn put_next_back(&mut self) {
-        if let Deleting::PutsBack(places) = &self.actions.deleting
-            && let Some(place) = places.first().cloned()
-        {
-            let request = KeyRequest::One(place.position, KeyChange::Original);
-            self.input_devices.request_keys(place.device, request);
-        }
+        self.actions.back_sent = false;
+        true
     }
 
     /// Deletes the action whose page is open.
@@ -207,39 +270,238 @@ impl AppCore {
         self.actions.deleting = Deleting::No;
         if let Some(name) = self.actions.open.take() {
             self.actions.change(|l| l.remove(&name));
-            self.give_back_keys();
+            self.actions.keys_due = true;
+            self.send_keys();
         }
     }
 
-    /// Gives the action to a button: the system is asked for its key first, unless this app has it already.
+    /// Gives the action to a button.
     fn give(&mut self, device: DeviceId, position: KeyPosition, name: &str) {
         let Some(action) = self.actions.library().get(name) else {
             return;
         };
-        let giving = |stage| Giving {
+        let key = action.key;
+        self.actions.moved = None;
+        self.actions.looks_at = None;
+        let stage = match key {
+            Some(key) if self.desktop.shortcuts.has_action_key(key) => {
+                if self.actions.is_saved() == Saved::No {
+                    self.actions.save();
+                }
+                GiveStage::Saving(key)
+            }
+            Some(key) => {
+                self.actions.keys_due = true;
+                GiveStage::System(key)
+            }
+            None => GiveStage::Looking,
+        };
+        if !self.asks_in_a_window() {
+            // Another program may have let go of one since. Each is tried once for a click.
+            self.actions.taken.clear();
+        }
+        self.actions.giving = Some(Giving {
             device,
             position,
             name: name.to_owned(),
             stage,
-        };
-        if let Some(key) = action.key
-            && self.desktop.shortcuts.has_action_key(key)
-        {
-            self.actions.giving = None;
-            self.send_key(device, position, key);
+        });
+        self.tick_giving();
+    }
+
+    /// Asks the system for the keys as they are to be, when it can take it: it takes one change at a time, and nothing that
+    /// is wanted is forgotten meanwhile.
+    fn send_keys(&mut self) {
+        if !self.actions.keys_due {
             return;
         }
-        let Some(key) = action.key.or_else(|| self.free_key()) else {
-            self.actions.giving = Some(giving(GiveStage::NoneLeft));
+        let giving = self.actions.giving.as_ref().and_then(|g| match g.stage {
+            GiveStage::System(key) => Some((g.name.as_str(), key)),
+            GiveStage::Looking
+            | GiveStage::Saving(_)
+            | GiveStage::Device(_)
+            | GiveStage::NotSaved
+            | GiveStage::Refused
+            | GiveStage::NoneLeft => None,
+        });
+        if self.no_action_keys().is_some() {
+            self.actions.keys_due = false;
+            self.actions.asks_key = false;
+            if giving.is_some() {
+                self.stage(GiveStage::Refused);
+            }
+            return;
+        }
+        if !self.desktop.action_keys_are_known() {
+            return;
+        }
+        let asked_for = giving.map(|(_, key)| key);
+        let keys = wanted(&self.actions.library().actions, giving);
+        if self.desktop.ask_action_keys(keys) {
+            self.actions.keys_due = false;
+            self.actions.asked_for = asked_for;
+        }
+    }
+
+    fn stage(&mut self, stage: GiveStage) {
+        if let Some(giving) = &mut self.actions.giving {
+            giving.stage = stage;
+        }
+    }
+
+    /// Notes which buttons send the keys of actions, for when their device is away.
+    fn see_places(&mut self) {
+        for s in self.input_devices.list() {
+            if let Some((buttons, freshness)) = buttons_of(s)
+                && let Some(at) = read_at(freshness)
+            {
+                self.actions.see(Seen {
+                    device: s.peripheral.id,
+                    name: crate::view::input::name(s),
+                    at,
+                    buttons,
+                });
+            }
+        }
+    }
+
+    /// Has every device read whose buttons are not known, and looks for the keys in the copies. Whether that is done.
+    fn look_for_keys(&mut self) -> bool {
+        if self.actions.looks_at.is_none() {
+            let unread = |s: &&InputSnapshot| {
+                let read = buttons_of(s).and_then(|(_, f)| read_at(f));
+                s.state == InputState::On && read.is_none()
+            };
+            let list = self.input_devices.list().iter();
+            let devices: Vec<DeviceId> = list.filter(unread).map(|s| s.peripheral.id).collect();
+            for id in &devices {
+                self.input_devices.read_aside(*id, true);
+            }
+            let now = Instant::now();
+            self.actions.looks_at = Some((devices, now.checked_add(LOOKS).unwrap_or(now)));
+            self.actions.look_at_copies();
+        }
+        let Some((devices, until)) = self.actions.looks_at.clone() else {
+            return true;
+        };
+        if Instant::now() >= until {
+            tracing::warn!("a device was not read in time: what it did last counts");
+            return true;
+        }
+        // Each is looked at: one that made room for a change is read again.
+        let unread = devices.into_iter();
+        let unread = unread.filter(|id| !self.input_devices.keys_are_read(*id));
+        unread.count() == 0 && self.actions.copies.is_some()
+    }
+
+    /// A key that no action has, no button sends as last read, no copy of what one did has, and the system has not refused.
+    fn free_key(&self) -> Option<ActionKey> {
+        let mut used: BTreeSet<ActionKey> = self.actions.places.keys().collect();
+        used.extend(self.actions.copies.iter().flatten());
+        used.extend(self.actions.library().keys());
+        used.extend(&self.actions.taken);
+        // A device that was never read since can still have the key of a deleted action on a button: the last choice.
+        let deleted = &self.actions.library().deleted;
+        let free: Vec<ActionKey> = ActionKey::here()
+            .into_iter()
+            .filter(|k| !used.contains(k))
+            .collect();
+        let new = free.iter().find(|k| !deleted.contains(k));
+        new.or(free.first()).copied()
+    }
+
+    /// Goes on with giving an action to a button, as far as it comes without waiting.
+    fn tick_giving(&mut self) -> bool {
+        let ended = self.desktop.shortcuts.take_actions_ended();
+        let mut changed = ended.is_some();
+        if ended.is_some() && !self.actions.keys_due {
+            self.actions.asks_key = false;
+        }
+        if let Some(ended) = &ended {
+            self.system_answered(ended);
+        }
+        while let Some(giving) = self.actions.giving.clone()
+            && self.give_step(&giving)
+        {
+            changed = true;
+        }
+        changed
+    }
+
+    /// One step of it. Whether it came further.
+    fn give_step(&mut self, giving: &Giving) -> bool {
+        match giving.stage {
+            GiveStage::Looking => {
+                if !self.look_for_keys() {
+                    return false;
+                }
+                let next = self.free_key();
+                self.actions.keys_due |= next.is_some();
+                self.stage(next.map_or(GiveStage::NoneLeft, GiveStage::System));
+                self.send_keys();
+            }
+            GiveStage::Saving(key) => match self.actions.is_saved() {
+                Saved::Waits => return false,
+                Saved::Yes => self.stage(GiveStage::Device(key)),
+                Saved::No => self.stage(GiveStage::NotSaved),
+            },
+            GiveStage::Device(key) => {
+                if self.input_devices.busy(giving.device) {
+                    return false;
+                }
+                self.actions.giving = None;
+                self.send_key(giving.device, giving.position, key);
+            }
+            GiveStage::System(_) => {
+                let due = self.actions.keys_due;
+                self.send_keys();
+                return due && !self.actions.keys_due;
+            }
+            GiveStage::NotSaved | GiveStage::Refused | GiveStage::NoneLeft => return false,
+        }
+        true
+    }
+
+    /// The system answered a request for the keys of actions.
+    fn system_answered(&mut self, ended: &Result<(), ShortcutError>) {
+        let asked_for = self.actions.asked_for.take();
+        let Some(Giving { name, stage, .. }) = self.actions.giving.clone() else {
             return;
         };
-        let keys = wanted(&self.actions.library().actions, Some((name, key)));
-        let stage = if self.desktop.ask_action_keys(keys) {
-            GiveStage::System(key)
-        } else {
-            GiveStage::Refused
+        let GiveStage::System(key) = stage else {
+            return;
         };
-        self.actions.giving = Some(giving(stage));
+        if asked_for != Some(key) {
+            // That was a request from before this one.
+            return;
+        }
+        if ended.is_ok() && self.desktop.shortcuts.has_action_key(key) {
+            let before = self.actions.library().get(&name).and_then(|a| a.key);
+            if self.actions.change(|l| l.give_key(&name, key)) == Some(true) {
+                self.actions.moved = before.filter(|b| *b != key).map(|from| Moved {
+                    name,
+                    from,
+                    to: key,
+                });
+                self.stage(GiveStage::Saving(key));
+            } else {
+                // The action was deleted meanwhile.
+                self.actions.giving = None;
+                self.actions.keys_due = true;
+            }
+            return;
+        }
+        if ended.is_ok() {
+            // Another program has it, or the person left it without a key: the next one.
+            self.actions.taken.insert(key);
+            if !self.asks_in_a_window() {
+                self.stage(GiveStage::Looking);
+                return;
+            }
+        } else if *ended == Err(ShortcutError::Dismissed) {
+            tracing::debug!("the person closed the window for the key of an action");
+        }
+        self.stage(GiveStage::Refused);
     }
 
     /// The device gets the key, with the change every key gets.
@@ -250,69 +512,9 @@ impl AppCore {
         }
     }
 
-    /// A key that no action has, no button of a device here does, and the system has not refused.
-    fn free_key(&self) -> Option<ActionKey> {
-        let inputs = self.input_devices.list().iter();
-        let maps = inputs.filter_map(|s| s.keys.as_ref()?.map.value());
-        let on_buttons = maps.flat_map(|m| m.keys.iter().filter_map(|b| key_of(b.action)));
-        let mut used: BTreeSet<ActionKey> = on_buttons.collect();
-        used.extend(self.actions.library().keys());
-        used.extend(&self.actions.taken);
-        // A device that is away can still have the key of a deleted action on a button, so such a key is the last choice.
-        let deleted = &self.actions.library().deleted;
-        let free: Vec<ActionKey> = ActionKey::here()
-            .into_iter()
-            .filter(|k| !used.contains(k))
-            .collect();
-        let new = free.iter().find(|k| !deleted.contains(k));
-        new.or(free.first()).copied()
-    }
-
-    fn tick_giving(&mut self) -> bool {
-        let Some(ended) = self.desktop.shortcuts.take_actions_ended() else {
-            return false;
-        };
-        if std::mem::take(&mut self.actions.asks_key) {
-            return true;
-        }
-        let Some(Giving {
-            device,
-            position,
-            name,
-            stage: GiveStage::System(key),
-        }) = self.actions.giving.take()
-        else {
-            return false;
-        };
-        if ended.is_ok() && self.desktop.shortcuts.has_action_key(key) {
-            let kept = self.actions.change(|l| l.give_key(&name, key));
-            // The action can have been deleted meanwhile.
-            if kept == Some(true) {
-                self.send_key(device, position, key);
-            }
-            return true;
-        }
-        if ended.is_ok() {
-            // Another program has it, or the person left it without a key: the next one.
-            self.actions.taken.insert(key);
-            if !self.asks_in_a_window() {
-                self.give(device, position, &name);
-                return true;
-            }
-        } else if ended == Err(ShortcutError::Dismissed) {
-            tracing::debug!("the person closed the window for the key of an action");
-        }
-        self.actions.giving = Some(Giving {
-            device,
-            position,
-            name,
-            stage: GiveStage::Refused,
-        });
-        true
-    }
-
     /// Whether the system asks the person for each key.
-    fn asks_in_a_window(&self) -> bool {
+    #[must_use]
+    pub fn asks_in_a_window(&self) -> bool {
         use crate::desktop::shortcuts::KeysView;
         match self.keys_view() {
             KeysView::Desktop { .. } => true,
@@ -326,36 +528,50 @@ impl AppCore {
         self.apply_action(ActionIntent::Give(device, position, name.to_owned()));
     }
 
-    /// Has the keys of the actions there are, after one was deleted.
-    fn give_back_keys(&mut self) {
-        let keys = wanted(&self.actions.library().actions, None);
-        self.desktop.ask_action_keys(keys);
-    }
-
     /// Why no button can have an action here.
     #[must_use]
     pub fn no_action_keys(&self) -> Option<NoActionKeys> {
         self.desktop.no_action_keys()
     }
 
-    /// The buttons that have this action, as their devices said it last.
+    /// The buttons that have this action, as their devices said it last: those that are here first.
     #[must_use]
     pub fn places_of(&self, action: &Action) -> Vec<Place> {
         let Some(key) = action.key else {
             return Vec::new();
         };
+        let place = |device, name: &str, button: &Button, as_of| Place {
+            device,
+            device_name: name.to_owned(),
+            position: button.position,
+            button: button.name.clone(),
+            as_of,
+        };
         let mut places = Vec::new();
+        // What was read of these is current. The same device by its other way, cable or receiver, has another id.
+        let mut read = Vec::new();
         for s in self.input_devices.list() {
-            let Some(keys) = &s.keys else { continue };
-            let bindings = keys.map.value().into_iter().flat_map(|m| &m.keys);
-            for binding in bindings.filter(|b| key_of(b.action) == Some(key)) {
-                let offer = keys.offers.iter().find(|o| o.position == binding.position);
-                places.push(Place {
-                    device: s.peripheral.id,
-                    device_name: crate::view::input::name(s),
-                    position: binding.position,
-                    button: offer.map_or_else(String::new, |o| o.name.clone()),
-                });
+            let Some((buttons, freshness)) = buttons_of(s) else {
+                continue;
+            };
+            if read_at(freshness).is_none() {
+                continue;
+            }
+            let name = crate::view::input::name(s);
+            let ours = buttons.iter().filter(|b| b.key == key);
+            places.extend(ours.map(|b| place(s.peripheral.id, &name, b, None)));
+            read.push(name);
+        }
+        for seen in self.actions.places.all() {
+            if read.contains(&seen.name) {
+                continue;
+            }
+            for button in seen.buttons.iter().filter(|b| b.key == key) {
+                let same =
+                    |p: &Place| (&p.device_name, p.position) == (&seen.name, button.position);
+                if !places.iter().any(same) {
+                    places.push(place(seen.device, &seen.name, button, Some(seen.at)));
+                }
             }
         }
         places
@@ -402,7 +618,7 @@ impl AppCore {
             }
             ActionIntent::Draft(change) => {
                 change.apply(self.actions.draft.as_mut()?);
-                self.actions.seek_program();
+                self.look_for_programs();
             }
             ActionIntent::Save => return self.save_action(),
             ActionIntent::AskDelete(true) => self.actions.deleting = Deleting::Asked,
@@ -414,11 +630,12 @@ impl AppCore {
             ActionIntent::PutBackAndDelete => {
                 let places = self.places_of(self.actions.opened()?);
                 self.actions.deleting = Deleting::PutsBack(places);
-                self.put_next_back();
+                self.actions.back_sent = false;
             }
             ActionIntent::AskKeyAgain => {
-                let keys = wanted(&self.actions.library().actions, None);
-                self.actions.asks_key = self.desktop.ask_action_keys(keys);
+                self.actions.asks_key = true;
+                self.actions.keys_due = true;
+                self.send_keys();
             }
             ActionIntent::ShowText(shown) => self.actions.text_shown = shown,
             ActionIntent::Try(name) => {
@@ -477,6 +694,16 @@ impl AppCore {
             self.actions.look_for_programs();
         }
         self.actions.draft = Some(draft);
+        self.look_for_programs();
+    }
+
+    /// What the page needs to know about programs: the list, unless it is there, and whether the one that is written is.
+    fn look_for_programs(&mut self) {
+        let kind = self.actions.draft().map(|d| d.kind);
+        let opens = matches!(kind, Some(Kind::Installed | Kind::Program));
+        if opens && self.actions.programs == Programs::Unknown {
+            self.actions.look_for_programs();
+        }
         self.actions.seek_program();
     }
 
@@ -511,15 +738,14 @@ impl AppCore {
     }
 }
 
-/// The keys the actions have, each with what the desktop's window calls it, and one more that is being given.
-fn wanted(actions: &[Action], more: Option<(&str, ActionKey)>) -> Vec<(ActionKey, String)> {
-    let title = |name: &str| format!("Action: {name}");
-    let has = |(_, key): &(&str, ActionKey)| actions.iter().any(|a| a.key == Some(*key));
-    let all = actions
-        .iter()
-        .filter_map(|a| Some((a.key?, title(&a.name))));
-    let more = more.filter(|m| !has(m));
-    all.chain(more.map(|(name, key)| (key, title(name))))
+/// The keys the actions have, each with what the desktop's window calls it. The action that is being given one has that.
+fn wanted(actions: &[Action], given: Option<(&str, ActionKey)>) -> Vec<(ActionKey, String)> {
+    let key = |a: &Action| match given {
+        Some((name, key)) if name == a.name => Some(key),
+        Some(_) | None => a.key,
+    };
+    let all = actions.iter();
+    all.filter_map(|a| Some((key(a)?, format!("Action: {}", a.name))))
         .collect()
 }
 

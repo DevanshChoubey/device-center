@@ -213,6 +213,8 @@ impl Shortcuts {
                             }
                         }
                         self.bound = Some(bound);
+                        // A key that was gone can be back.
+                        self.lost = true;
                         self.refused = None;
                     }
                     Err(error) => {

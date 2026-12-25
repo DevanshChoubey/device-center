@@ -9,6 +9,7 @@
 
 mod file;
 mod library;
+mod places;
 mod play;
 mod store;
 mod words;
@@ -23,6 +24,7 @@ pub use library::{
     Action, Does, Library, Limit, MAX_ACTIONS, MAX_KEYS, MAX_LETTERS, MAX_NAME, MAX_TIMES,
     MAX_WAIT_MS, Open, TOTAL_MS, valid_name,
 };
+pub use places::{Button, Places, Seen, keys_in_copies};
 pub use play::{Ended, Now, Playing};
 pub use store::{FILE, StoreError, export, export_into, import, load, save};
 pub use words::seconds;

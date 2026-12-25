@@ -417,6 +417,18 @@ impl InputHub {
         }
     }
 
+    /// Whether the keys were read since [`Self::read_aside`]. A reading that made room for a change is asked for again.
+    pub(crate) fn keys_are_read(&mut self, id: DeviceId) -> bool {
+        match self.aside.get(&(id, true)) {
+            Some(Aside::Waits(_)) => false,
+            Some(Aside::Ended(Err(ApiError::WritePending))) => {
+                self.read_aside(id, true);
+                false
+            }
+            Some(Aside::Ended(_)) | None => true,
+        }
+    }
+
     /// Takes in the answers of those readings. Whether one came.
     fn poll_aside(&mut self) -> bool {
         let mut came = false;
@@ -489,6 +501,8 @@ impl InputHub {
 
     fn send(&mut self, id: DeviceId, change: Change) {
         if self.asked.contains_key(&id) {
+            // The pages offer none meanwhile, and what is done without one waits until the device is free.
+            tracing::warn!("a change of a device was left out: another one waits");
             return;
         }
         match &self.service {

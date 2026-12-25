@@ -17,6 +17,7 @@ use dc_api::desktop::service::{Command, Event};
 use dc_api::desktop::shortcuts::{Bound, ShortcutError, ShortcutEvent, ShortcutRequest, Style};
 use dc_api::input_devices::{KeyChange, KeyPosition, KeyRequest};
 use dc_app::actions::{ActionHub, GiveStage};
+use dc_app::route::Route;
 use dc_core::DeviceId;
 use rig::inputs::{Fake, home, mouse_with_keys};
 use rig::{Rig, ThemeMode};
@@ -42,6 +43,7 @@ struct Scene {
     fake: Fake,
     remote: Remote,
     mouse: DeviceId,
+    style: Style,
 }
 
 impl Scene {
@@ -57,13 +59,49 @@ impl Scene {
             fake,
             remote,
             mouse: mouse.peripheral.id,
+            style: Style::Desktop,
         }
     }
 
+    /// On Windows and macOS: the app registers the keys itself.
+    fn own(library: Library) -> Self {
+        let mut scene = Self::with(library);
+        scene.style = Style::Own;
+        let ready = ShortcutEvent::Ready(Ok(Bound::none(Style::Own)));
+        scene.remote = scene.rig.use_desktop(vec![Event::Shortcuts(ready)], true);
+        scene.rig.advance_ms(100);
+        scene
+    }
+
     fn give(&mut self, name: &str) {
+        self.give_to(BACK, name);
+    }
+
+    fn give_to(&mut self, button: KeyPosition, name: &str) {
         let mouse = self.mouse;
-        self.rig.core_mut().give_action(mouse, BACK, name);
+        self.rig.core_mut().give_action(mouse, button, name);
         self.rig.advance_ms(50);
+    }
+
+    fn stage(&self) -> Option<GiveStage> {
+        let giving = self.rig.core().actions.giving();
+        giving.map(|g| g.stage.clone())
+    }
+
+    /// The person opens the window for the other shortcuts; the number of that request.
+    fn choose_shortcuts(&mut self) -> u64 {
+        self.rig.go(Route::Settings);
+        self.rig.click("Choose keys\u{2026}");
+        let commands = self.remote.commands().into_iter();
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "test support: only the request to choose counts"
+        )]
+        let mut chosen = commands.filter_map(|c| match c {
+            Command::Shortcuts(ShortcutRequest::Choose { request }) => Some(request),
+            _ => None,
+        });
+        chosen.next().unwrap()
     }
 
     /// What the desktop was asked for actions: the request, and the keys.
@@ -90,7 +128,7 @@ impl Scene {
     fn answer(&mut self, request: u64, result: Result<&[&str], ShortcutError>) {
         let result = result.map(|keys| Bound {
             action_keys: keys.iter().map(|k| key(k)).collect(),
-            ..Bound::none(Style::Desktop)
+            ..Bound::none(self.style)
         });
         let event = ShortcutEvent::Answer { request, result };
         self.rig.desktop_says(&self.remote, Event::Shortcuts(event));
@@ -283,3 +321,174 @@ fn nothing_of_a_text_is_in_what_the_desktop_is_told() {
         "{said}"
     );
 }
+
+/// Another program holds the key since the last start. The next free one is taken, each is tried once, and the page says it.
+#[test]
+fn a_key_that_another_program_holds_is_replaced_by_the_next() {
+    let mut library = library();
+    library.get_mut("Sign-off").unwrap().key = Some(key("f16"));
+    let mut scene = Scene::own(library);
+    let restored = scene.asked()[0].0;
+    scene.answer(restored, Ok(&[]));
+    scene.give("Sign-off");
+    let mut tried = Vec::new();
+    for _ in 0..100 {
+        let Some((request, keys)) = scene.asked().pop() else {
+            break;
+        };
+        // F18 is the first that is free.
+        let given: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let given: Vec<&str> = given.into_iter().filter(|k| *k == "f18").collect();
+        tried.push(keys.join(" "));
+        scene.answer(request, Ok(&given));
+    }
+    assert_eq!(tried, ["f16", "f17", "f18"]);
+    assert_eq!(scene.written(), [press_of("f18")]);
+    assert_eq!(scene.key_of("Sign-off"), Some(key("f18")));
+}
+
+#[test]
+fn when_every_key_is_held_by_others_it_says_so_after_one_round() {
+    let mut scene = Scene::own(library());
+    scene.give("Sign-off");
+    let mut asked = 0;
+    while let Some((request, _)) = scene.asked().pop() {
+        asked += 1;
+        assert!(asked < 100, "it asks without end");
+        scene.answer(request, Ok(&[]));
+    }
+    assert_eq!(asked, ActionKey::here().len());
+    assert_eq!(scene.stage(), Some(GiveStage::NoneLeft));
+    assert_eq!(scene.written(), []);
+}
+
+#[test]
+fn a_key_is_asked_for_after_the_window_that_is_open() {
+    let mut scene = Scene::with(library());
+    let open = scene.choose_shortcuts();
+    scene.give("Sign-off");
+    // Nothing was refused: it was not asked yet.
+    assert_ne!(scene.stage(), Some(GiveStage::Refused));
+    assert_eq!(scene.asked(), []);
+    scene.answer(open, Ok(&[]));
+    let [(request, keys)] = &scene.asked()[..] else {
+        panic!("one request")
+    };
+    assert_eq!(keys, &["f16"]);
+    scene.answer(*request, Ok(&["f16"]));
+    assert_eq!(scene.written(), [press_of("f16")]);
+}
+
+#[test]
+fn a_button_that_waits_for_another_change_gets_its_action_after_it() {
+    let mut scene = Scene::with(library());
+    scene.give("Sign-off");
+    let request = scene.asked()[0].0;
+    scene.answer(request, Ok(&["f16"]));
+    // The mouse has not answered yet when another button gets it, too.
+    let forward = KeyPosition(5);
+    scene.give_to(forward, "Sign-off");
+    assert_eq!(scene.written().len(), 1);
+    scene.fake.0.lock().unwrap().set_ends = Some(Ok(dc_api::WriteOutcome::Confirmed));
+    scene.rig.advance_ms(300);
+    let second = KeyRequest::One(forward, KeyChange::Key(key("f16").stroke().unwrap()));
+    assert_eq!(scene.written(), [press_of("f16"), second]);
+}
+
+/// A button must never send a key that this computer forgets.
+#[test]
+fn nothing_is_written_to_the_mouse_when_the_action_cannot_be_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    dc_api::actions::save(dir.path(), &library()).unwrap();
+    let mut scene = Scene::with(library());
+    let repaint: dc_api::Repaint = std::sync::Arc::new(|| {});
+    scene.rig.core_mut().actions = ActionHub::start(dir.path().into(), || None, repaint);
+    let settle = |scene: &mut Scene| {
+        for _ in 0..40 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            scene.rig.advance_ms(20);
+        }
+    };
+    settle(&mut scene);
+    // A folder is in the place of the file, so it cannot be written.
+    let file = dir.path().join(dc_api::actions::FILE);
+    let aside = dir.path().join("aside");
+    std::fs::rename(&file, &aside).unwrap();
+    std::fs::create_dir_all(file.join("x")).unwrap();
+    scene.give("Sign-off");
+    settle(&mut scene);
+    let request = scene.asked()[0].0;
+    scene.answer(request, Ok(&["f16"]));
+    settle(&mut scene);
+    assert_eq!(scene.written(), []);
+    // The disk works again: "Try again" does all of it.
+    std::fs::remove_dir_all(&file).unwrap();
+    scene.give("Sign-off");
+    settle(&mut scene);
+    assert_eq!(scene.written(), [press_of("f16")]);
+    let kept = dc_api::actions::load(dir.path()).unwrap();
+    assert_eq!(kept.get("Sign-off").unwrap().key, Some(key("f16")));
+}
+
+#[test]
+fn a_key_that_came_back_and_goes_again_is_told_again() {
+    let mut library = library();
+    library.get_mut("Sign-off").unwrap().key = Some(key("f16"));
+    let mut scene = Scene::with(library);
+    let request = scene.asked()[0].0;
+    scene.answer(request, Ok(&["f16"]));
+    let goes = |scene: &mut Scene| {
+        let gone = ShortcutEvent::Changed(Bound::none(Style::Desktop));
+        scene
+            .rig
+            .desktop_says(&scene.remote, Event::Shortcuts(gone));
+        scene.rig.advance_ms(50);
+        let commands = scene.remote.commands();
+        let told = commands.iter().filter(|c| matches!(c, Command::Notify(_)));
+        told.count()
+    };
+    assert_eq!(goes(&mut scene), 1);
+    // The desktop gives it back in its answer to a request, here to one for the other action.
+    scene.give("Greeting");
+    let request = scene.asked()[0].0;
+    scene.answer(request, Ok(&["f16", "f17"]));
+    let signed = |scene: &mut Scene| goes(scene);
+    assert_eq!(signed(&mut scene), 2);
+}
+
+/// A mouse whose buttons were not read yet, or that is away, can send a key already.
+#[test]
+fn a_new_key_is_one_that_no_button_can_send_yet() {
+    let mut scene = Scene::with(library());
+    let unread = {
+        let mut other = mouse_with_keys();
+        other.peripheral.id = DeviceId::from_bytes([9; 16]);
+        other.keys = None;
+        other
+    };
+    {
+        let mut state = scene.fake.0.lock().unwrap();
+        state.list.push(unread);
+        state.key_read_ends = None;
+    }
+    scene.rig.advance_ms(2_000);
+    scene.give("Sign-off");
+    assert_eq!(scene.asked(), [], "the other mouse is read first");
+    {
+        let mut state = scene.fake.0.lock().unwrap();
+        let mut keys = mouse_with_keys().keys;
+        let map = &mut keys.as_mut().unwrap().map;
+        let dc_core::Reading::Value { value, .. } = map else {
+            panic!("a map")
+        };
+        let stroke = key("f16").stroke().unwrap();
+        value.keys[3].action = dc_api::input_devices::KeyAction::Key(stroke);
+        state.list[1].keys = keys;
+        state.key_read_ends = Some(Ok(()));
+    }
+    scene.rig.advance_ms(100);
+    assert_eq!(scene.asked()[0].1, ["f17"]);
+}
+
+#[path = "actions/walk.rs"]
+mod walk;

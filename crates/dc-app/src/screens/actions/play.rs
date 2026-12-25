@@ -155,7 +155,12 @@ pub(super) fn ended(
         clicked.is_some()
     };
     if lost && !core.actions.asks_key() {
-        let rest = "The key was taken away or changed in the settings of your desktop.";
+        let rest = if core.asks_in_a_window() {
+            "The key was taken away or changed in the settings of your desktop."
+        } else {
+            "Another program has its key. Close that program and ask again, or give the action to the button again: it then gets \
+             another key."
+        };
         if act("Its button does nothing now.", rest, ASK_AGAIN) {
             intent = Some(ask(ActionIntent::AskKeyAgain));
         }

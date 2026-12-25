@@ -18,6 +18,7 @@ use crate::view::input::{ActionKind, ChosenKey, KeysView};
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::chips::ChipSpec;
 use crate::widgets::row::{RowSpec, row, row_with};
+use crate::widgets::status_line::caution_in_card;
 
 /// Over the chips: what sets an action apart from a macro the device stores.
 pub const BY: &str = "Done by Device Center, while it runs";
@@ -26,6 +27,15 @@ pub const NEW: &str = "New action\u{2026}";
 /// While the desktop asks.
 pub const WAIT: &str =
     "Waiting for your desktop. Click Add in its window; the key there is for this action.";
+/// While the devices are read.
+pub const LOOKS: &str = "Looking which keys are in use\u{2026}";
+/// While the action is written to the disk.
+pub const SAVES: &str = "Saving the action\u{2026}";
+/// While the device takes another change.
+pub const NEXT: &str = "Waiting until the device has taken the change before\u{2026}";
+/// When the actions could not be written.
+pub const NOT_SAVED: &str =
+    "Your actions could not be saved on this computer, so nothing was changed on the device.";
 /// When it gave none.
 pub const REFUSED: &str =
     "Your desktop did not give Device Center the key, so nothing was changed on the device.";
@@ -128,7 +138,7 @@ pub(crate) fn show(
     }
     let giving = core.actions.giving();
     let here = giving.filter(|g| (g.device, g.position) == (device, position));
-    let asking = giving.is_some_and(|g| matches!(g.stage, GiveStage::System(_)));
+    let asking = giving.is_some_and(|g| waiting(&g.stage).is_some());
     let enabled = view.enabled && !asking;
     let has = chosen.now.and_then(key_of);
     let waits = |action: &Action| {
@@ -178,16 +188,32 @@ pub(crate) fn show(
         .or_else(|| state(ui, core, chosen, svgs, pal))
 }
 
+/// What giving it waits for.
+fn waiting(stage: &GiveStage) -> Option<&'static str> {
+    match stage {
+        GiveStage::Looking => Some(LOOKS),
+        GiveStage::System(_) => Some(WAIT),
+        GiveStage::Saving(_) => Some(SAVES),
+        GiveStage::Device(_) => Some(NEXT),
+        GiveStage::NotSaved | GiveStage::Refused | GiveStage::NoneLeft => None,
+    }
+}
+
 /// How giving it stands before the device is asked.
 fn given(ui: &mut Ui, giving: &crate::actions::Giving, pal: &Palette) -> Option<ActionIntent> {
     let (device, position) = (giving.device, giving.position);
     let again = ActionIntent::Give(device, position, giving.name.clone());
+    let refused = |text: &str| {
+        let text = text.to_owned();
+        (WriteLine::NotConfirmed { text }, Some(again))
+    };
     let (line, retry) = match giving.stage {
-        GiveStage::System(_) => (WriteLine::Waiting(WAIT.to_owned()), None),
-        GiveStage::Refused => {
-            let text = REFUSED.to_owned();
-            (WriteLine::NotConfirmed { text }, Some(again))
+        GiveStage::Looking | GiveStage::System(_) | GiveStage::Saving(_) | GiveStage::Device(_) => {
+            let text = waiting(&giving.stage).unwrap_or_default().to_owned();
+            (WriteLine::Waiting(text), None)
         }
+        GiveStage::Refused => refused(REFUSED),
+        GiveStage::NotSaved => refused(NOT_SAVED),
         GiveStage::NoneLeft => (WriteLine::Refused(NONE_LEFT.to_owned()), None),
     };
     write_line(ui, &line, retry.as_ref(), pal)
@@ -231,13 +257,24 @@ fn state(
             vec![on],
         );
     } else if core.has_lost_key(action) {
-        let sub =
-            "Your desktop took its key away. You can ask for it again on the page of the action.";
+        let sub = if core.asks_in_a_window() {
+            "Your desktop took its key away. You can ask for it again on the page of the action."
+        } else {
+            "Another program has its key now. More is on the page of the action."
+        };
         line("It does nothing now", sub, vec![open]);
     } else {
         let can = core.actions.done().is_none();
         let try_it = (super::TRY, can, ActionIntent::TryHere(name()));
         line(&action.name, &action.does.summary(), vec![try_it, open]);
+    }
+    if let Some(moved) = core.actions.moved(&action.name) {
+        let (from, to) = (key_words(moved.from), key_words(moved.to));
+        let text = format!(
+            "Another program uses the key {from} now, so {} has {to}. A button that still sends {from} does not do it any more.",
+            moved.name
+        );
+        caution_in_card(ui, &text, pal);
     }
     intent
 }

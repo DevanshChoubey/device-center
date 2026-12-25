@@ -6,6 +6,8 @@
 //! that is closed leaves the session with nothing. The keys that are left out of a bind are given back. A key the person took
 //! away on the desktop's own page stays away when it is bound again.
 
+use std::collections::BTreeSet;
+
 use super::{Action, ActionKey, Bound, ShortcutError, Style};
 
 /// What the portal calls a shortcut, and what the person reads in the desktop's window.
@@ -94,7 +96,9 @@ impl<S: Sessions> Keeper<S> {
     /// Actions need these keys now. When the person took one of them away on the desktop's page, only they can give it back
     /// there, so the page is opened.
     pub(super) fn actions(&mut self, keys: Vec<(ActionKey, String)>) -> Outcome {
-        let known = self.agreed && self.wish.keys == keys;
+        // By the keys only: an action can have another name since.
+        let only = |all: &[(ActionKey, String)]| all.iter().map(|k| k.0).collect::<BTreeSet<_>>();
+        let known = self.agreed && only(&self.wish.keys) == only(&keys);
         let listed = self.look();
         let lacks = |b: &Bound| keys.iter().any(|(key, _)| !b.action_keys.contains(key));
         if known && listed.as_ref().is_ok_and(lacks) && self.sessions.open_page() {

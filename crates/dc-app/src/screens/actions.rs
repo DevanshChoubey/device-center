@@ -12,7 +12,7 @@ use super::home::HEAD_PAD_TOP;
 use super::scenes::{buttons, head, lead, spec};
 use crate::actions::{ActionIntent, ActionsPage, Deleting, FileIntent, Kept, Note};
 use crate::core::AppCore;
-use crate::core::actions::Place;
+use crate::core::actions::{KeyState, Place};
 use crate::desktop::shortcuts::NoActionKeys;
 use crate::paint::svg::Svgs;
 use crate::route::Route;
@@ -175,9 +175,14 @@ fn why(no: NoActionKeys) -> &'static str {
     }
 }
 
-/// "Thumb button of Basilisk V3 Pro".
+/// "Thumb button of Basilisk V3 Pro", and "as last read" when the device is away.
 fn place_words(place: &Place) -> String {
-    format!("{} of {}", place.button, place.device_name)
+    let old = if place.as_of.is_some() {
+        " (as last read)"
+    } else {
+        ""
+    };
+    format!("{} of {}{old}", place.button, place.device_name)
 }
 
 fn listed(all: &[String]) -> String {
@@ -426,7 +431,7 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
             block(ui, pal, |ui| waits(ui, &text, pal));
         }
     } else if core.actions.asks_key() {
-        let text = "Waiting for your desktop. Click Add in its window.";
+        let text = "Waiting for your desktop. Click Add in its window, or set the key on its page of shortcuts.";
         block(ui, pal, |ui| waits(ui, text, pal));
     } else {
         intent = verbs(ui, core, action, pal).or(intent);
@@ -435,15 +440,7 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
         }
     }
     block(ui, pal, |ui| {
-        let sub = match (action.on, places.is_empty(), lost) {
-            (false, ..) => "It is off: its button does nothing. Turn it on to try it.",
-            (true, true, _) => "No button has it yet.",
-            (true, false, true) => "Its button does nothing now.",
-            (true, false, false) if play::cannot(core, action) => {
-                "It can't type here, so its button does nothing."
-            }
-            (true, false, false) => "Its button works.",
-        };
+        let sub = on_words(core, action, &places);
         row_with(ui, svgs, &spec("On", Some(sub)), pal, |ui| {
             if tick(ui, "On", action.on, pal) {
                 intent = Some(ask(ActionIntent::Switch(action.name.clone(), !action.on)));
@@ -451,9 +448,33 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
         });
     });
     intent = what(ui, core, &action.does, svgs, pal).or(intent);
-    intent = where_it_is(ui, action, &places, lost, svgs, pal).or(intent);
+    intent = where_it_is(ui, core, action, (&places, lost), svgs, pal).or(intent);
     footnote_of(ui, &foot(&action.does), pal);
     intent
+}
+
+/// Under "On": what a press of its button does. It is said to work only when the system has given the key.
+fn on_words(core: &AppCore, action: &Action, places: &[Place]) -> &'static str {
+    if !action.on {
+        return "It is off: its button does nothing. Turn it on to try it.";
+    }
+    if places.is_empty() {
+        return "No button has it yet.";
+    }
+    match core.key_state(action) {
+        KeyState::Lost => "Its button does nothing now.",
+        KeyState::NoKeys => {
+            "Its button does nothing: this desktop gives Device Center no key for it."
+        }
+        KeyState::NotSaid => "Your desktop has not said yet whether its button works.",
+        KeyState::Works if play::cannot(core, action) => {
+            "It can't type here, so its button does nothing."
+        }
+        KeyState::Works if places.iter().all(|p| p.as_of.is_some()) => {
+            "Its button works, if the device still does what it did when it was last read."
+        }
+        KeyState::Works => "Its button works.",
+    }
 }
 
 /// A group without a title.
@@ -671,9 +692,9 @@ fn presses(ui: &mut Ui, keys: &Sequence, svgs: &mut Svgs, pal: &Palette) {
 
 fn where_it_is(
     ui: &mut Ui,
+    core: &AppCore,
     action: &Action,
-    places: &[Place],
-    lost: bool,
+    (places, lost): (&[Place], bool),
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -689,6 +710,11 @@ fn where_it_is(
             let mut sub = format!("{} sends the key {key} for it", place.device_name);
             if lost {
                 sub.push_str(", and your desktop does not give it to Device Center");
+            }
+            if let Some(as_of) = place.as_of {
+                let (at, tz) = core.now();
+                let read = crate::view::time::day_time(as_of, &crate::view::time::Now { at, tz });
+                sub = format!("{sub}. Last read: {read}");
             }
             let link = RowSpec {
                 chevron: true,

@@ -31,6 +31,7 @@ use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 pub use access::{
     NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT, SYSTEM_BATTERY, VIA_NO_ACCESS, ask_for_access,
 };
+pub(crate) use backups::keys_in_copies;
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
