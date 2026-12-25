@@ -193,6 +193,22 @@ pub fn freeze_spinner(ctx: &egui::Context, seconds: f64) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(SPINNER_CLOCK), seconds));
 }
 
+/// Where a spinner leaves the number of the frame it was drawn in, for [`spinner_drawn`].
+const SPINNER_FRAME: &str = "dc-spinner-frame";
+
+/// A spinner was drawn in this frame.
+pub(crate) fn spinner_was_drawn(ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(SPINNER_FRAME), frame));
+}
+
+/// Whether the last finished frame drew a spinner, on whatever page.
+pub fn spinner_drawn(ctx: &egui::Context) -> bool {
+    let drawn = ctx.data(|d| d.get_temp::<u64>(egui::Id::new(SPINNER_FRAME)));
+    // The number is that of the next frame once a frame has ended.
+    drawn.is_some_and(|f| f.saturating_add(1) == ctx.cumulative_frame_nr())
+}
+
 /// The frozen spinner time, when a test set one.
 pub(crate) fn spinner_clock(ctx: &egui::Context) -> Option<f64> {
     ctx.data(|d| d.get_temp(egui::Id::new(SPINNER_CLOCK)))

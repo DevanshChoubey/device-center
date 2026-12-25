@@ -1739,6 +1739,9 @@ impl Rig {
         if dc_app::testing::skeletons_painted(&self.harness.ctx) > 0 {
             return true;
         }
+        if dc_app::testing::spinner_drawn(&self.harness.ctx) {
+            return true;
+        }
         let core = self.harness.state().core();
         if core.headsets.waiting() || core.input_devices.waiting() {
             return true;
