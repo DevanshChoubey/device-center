@@ -12,6 +12,8 @@ pub enum Kind {
     Mouse,
     /// What the mouse does to itself (design/mock/popular-mice.js).
     Own,
+    /// What the app does itself (design/mock/actions.js).
+    Actions,
     /// Sound and playback.
     Media,
     /// Keys that type nothing.
@@ -27,6 +29,7 @@ pub enum Kind {
 /// The kinds a mouse button takes, in the page's order.
 pub(super) const OF_A_BUTTON: &[Kind] = &[
     Kind::Mouse,
+    Kind::Actions,
     Kind::Media,
     Kind::Special,
     Kind::Letters,
@@ -37,6 +40,7 @@ pub(super) const OF_A_BUTTON: &[Kind] = &[
 pub(super) const OF_ITS_OWN_BUTTON: &[Kind] = &[
     Kind::Mouse,
     Kind::Own,
+    Kind::Actions,
     Kind::Media,
     Kind::Special,
     Kind::Letters,
@@ -49,6 +53,7 @@ pub(super) const OF_A_KEY: &[Kind] = &[
     Kind::Letters,
     Kind::FKeys,
     Kind::Media,
+    Kind::Actions,
     Kind::Nothing,
 ];
 
@@ -106,6 +111,7 @@ impl Kind {
         match self {
             Self::Mouse => "Mouse",
             Self::Own => "DPI and more",
+            Self::Actions => "Actions",
             Self::Media => "Media",
             Self::Special => "Special keys",
             Self::Letters => "Letters, digits",
@@ -132,6 +138,8 @@ impl Kind {
             ]
             .map(KeyChange::Mouse)
             .to_vec(),
+            // They are the person's, and the page of the button has them.
+            Self::Actions => Vec::new(),
             Self::Own => functions.iter().copied().map(KeyChange::Function).collect(),
             Self::Media => [
                 MediaKey::Mute,
@@ -233,7 +241,9 @@ fn usage_name(usage: u8) -> String {
     name.to_owned()
 }
 
-fn stroke_name(key: KeyStroke) -> String {
+/// A key with what is held, in words: "Left Shift + F16".
+#[must_use]
+pub fn stroke_name(key: KeyStroke) -> String {
     let held = MODIFIERS
         .iter()
         .filter(|(bit, _)| key.modifiers() & bit != 0);

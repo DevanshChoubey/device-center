@@ -13,6 +13,7 @@ mod link;
 pub mod peripheral;
 mod reading;
 mod risk;
+pub mod sequence;
 pub mod steps;
 mod time;
 mod write;

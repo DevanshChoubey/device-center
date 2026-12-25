@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
-    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyRequest,
-    KeyWrite,
+    self, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyPosition,
+    KeyRequest, KeyWrite,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
@@ -214,6 +214,24 @@ enum Change {
     Copy(KeyCopyChoice),
 }
 
+/// Of which buttons a change replaces what they do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Buttons {
+    None,
+    One(KeyPosition),
+    All,
+}
+
+fn buttons_of(change: &Change) -> Buttons {
+    match change {
+        Change::Keys(KeyRequest::One(position, _)) => Buttons::One(*position),
+        Change::Keys(KeyRequest::PutAllBack)
+        | Change::Copy(_)
+        | Change::Setting(InputSetting::Profile(_)) => Buttons::All,
+        Change::Keys(KeyRequest::Depth(..)) | Change::Setting(_) => Buttons::None,
+    }
+}
+
 /// The device whose page is open, and the readings for it.
 struct Open {
     id: DeviceId,
@@ -241,6 +259,8 @@ pub struct InputHub {
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
     putting_back: Option<DeviceId>,
+    /// How often a change of what these buttons do was asked for.
+    changes: BTreeMap<(DeviceId, Buttons), usize>,
     /// Readings for a scene, whichever page is open: of settings, or (`true`) of keys.
     aside: BTreeMap<(DeviceId, bool), Aside>,
 }
@@ -417,6 +437,18 @@ impl InputHub {
         }
     }
 
+    /// Whether the keys were read since [`Self::read_aside`]. A reading that made room for a change is asked for again.
+    pub(crate) fn keys_are_read(&mut self, id: DeviceId) -> bool {
+        match self.aside.get(&(id, true)) {
+            Some(Aside::Waits(_)) => false,
+            Some(Aside::Ended(Err(ApiError::WritePending))) => {
+                self.read_aside(id, true);
+                false
+            }
+            Some(Aside::Ended(_)) | None => true,
+        }
+    }
+
     /// Takes in the answers of those readings. Whether one came.
     fn poll_aside(&mut self) -> bool {
         let mut came = false;
@@ -487,8 +519,18 @@ impl InputHub {
         self.send(id, Change::Copy(choice));
     }
 
+    /// How often something else was asked of this button so far, also by a change of all of them and when it was left out.
+    pub(crate) fn changes_of(&self, id: DeviceId, position: KeyPosition) -> usize {
+        let times = |key| self.changes.get(&(id, key)).copied().unwrap_or(0);
+        times(Buttons::One(position)).saturating_add(times(Buttons::All))
+    }
+
     fn send(&mut self, id: DeviceId, change: Change) {
+        let times = self.changes.entry((id, buttons_of(&change))).or_default();
+        *times = times.saturating_add(1);
         if self.asked.contains_key(&id) {
+            // The pages offer none meanwhile, and what is done without one waits until the device is free.
+            tracing::warn!("a change of a device was left out: another one waits");
             return;
         }
         match &self.service {

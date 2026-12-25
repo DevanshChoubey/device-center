@@ -1,4 +1,5 @@
-//! The desktop's file chooser (`org.freedesktop.portal.FileChooser`), for importing a profile.
+//! The desktop's file chooser (`org.freedesktop.portal.FileChooser`), for importing a profile and for an action that opens a
+//! file.
 //! No dialog of our own and no new dependency.
 
 use std::collections::HashMap;
@@ -21,9 +22,9 @@ fn refused(e: impl std::fmt::Display) -> DesktopError {
 }
 
 /// Asks for one file and waits until the user answers. `Ok(None)`: closed without one.
-pub(super) fn choose_file() -> Result<Option<PathBuf>, DesktopError> {
+pub(crate) fn choose_file(title: &str) -> Result<Option<PathBuf>, DesktopError> {
     let bus = Connection::session().map_err(|e| DesktopError::NoBus(e.to_string()))?;
-    let token = format!("dc_soundfix{}", std::process::id());
+    let token = format!("dc_file{}", std::process::id());
     let sender = bus
         .unique_name()
         .map(|n| n.trim_start_matches(':').replace('.', "_"))
@@ -35,7 +36,7 @@ pub(super) fn choose_file() -> Result<Option<PathBuf>, DesktopError> {
         .map_err(refused)?;
     let options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
     Proxy::new(&bus, DESTINATION, PATH, CHOOSER)
-        .and_then(|p| p.call_method("OpenFile", &("", "Choose a ParametricEQ.txt file", options)))
+        .and_then(|p| p.call_method("OpenFile", &("", title, options)))
         .map_err(refused)?;
     let message = responses
         .into_iter()

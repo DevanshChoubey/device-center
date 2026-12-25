@@ -20,6 +20,7 @@ use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
     galaxy_sub, headphones, headset, home, notices, scenes, settings, sub,
 };
+use crate::actions::ActionsPage;
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
@@ -326,6 +327,10 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_scene(step)
         }
+        Some(Intent::Action(step)) => {
+            ui.ctx().request_repaint();
+            core.apply_action(step)
+        }
         Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
@@ -357,8 +362,9 @@ struct Frame {
 fn back_of(route: Route) -> Route {
     match route {
         Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
-        Route::Check(None) => Route::Settings,
+        Route::Check(None) | Route::Actions(ActionsPage::List) => Route::Settings,
         Route::Scenes(page) if page != ScenesPage::List => Route::Scenes(ScenesPage::List),
+        Route::Actions(_) => Route::Actions(ActionsPage::List),
         Route::Home
         | Route::Batteries
         | Route::Device(_)
@@ -403,11 +409,16 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
             core.go(Route::Scenes(ScenesPage::List));
             return;
         }
+        Route::Actions(page) if !core.actions_page_fits(page) => {
+            core.go(Route::Actions(ActionsPage::List));
+            return;
+        }
         Route::Check(_)
         | Route::Home
         | Route::Batteries
         | Route::Settings
         | Route::Scenes(_)
+        | Route::Actions(_)
         | Route::AddDevice => {
             return;
         }
@@ -431,6 +442,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | Route::Check(_)
         | Route::Settings
         | Route::Scenes(_)
+        | Route::Actions(_)
         | Route::AddDevice => return,
     };
     let Some(device) = device(core, id) else {
@@ -652,6 +664,7 @@ fn column_width(route: Route, available: f32) -> f32 {
         | Route::Sub(..)
         | Route::Input(..)
         | Route::Scenes(_)
+        | Route::Actions(_)
         | Route::Settings => (available * COLUMN_SHARE).clamp(CONTENT_MAX, CONTENT_WIDEST),
     };
     available.min(wide)
@@ -674,6 +687,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Input(..) => 6,
         Route::Check(_) => 7,
         Route::Scenes(_) => 8,
+        Route::Actions(_) => 9,
     }
 }
 
@@ -713,6 +727,7 @@ fn screen(
         Route::Settings => settings::show(ui, core, svgs, pal),
         Route::Check(_) => check::show(ui, core, svgs, pal),
         Route::Scenes(page) => scenes::show(ui, core, page, svgs, pal),
+        Route::Actions(page) => super::actions::show(ui, core, page, svgs, pal),
         Route::AddDevice => add::show(ui, core, svgs, pal),
     }
 }

@@ -5,6 +5,7 @@ use dc_core::DeviceId;
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
 use super::shell::{device, float_panel};
+use crate::actions::ActionsPage;
 use crate::core::AppCore;
 use crate::paint::glass::GlassSpec;
 use crate::paint::svg::{Icon, Svgs};
@@ -89,7 +90,11 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
             to: Route::Scenes(ScenesPage::List),
             name: super::scenes::HEAD.to_owned(),
         },
-        Route::Check(None) => Bar::Both {
+        Route::Actions(ActionsPage::One | ActionsPage::Edit | ActionsPage::Import) => Bar::Both {
+            to: Route::Actions(ActionsPage::List),
+            name: super::actions::HEAD.to_owned(),
+        },
+        Route::Check(None) | Route::Actions(ActionsPage::List) => Bar::Both {
             to: Route::Settings,
             name: super::settings::HEAD.to_owned(),
         },

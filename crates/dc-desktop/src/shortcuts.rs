@@ -12,26 +12,33 @@
 //! refuses them: only Windows says when another app holds them ([`ShortcutError::Used`]); macOS
 //! only says it did not accept them ([`ShortcutError::NotAccepted`]).
 //!
+//! The keys of the actions a person gives to buttons ([`ActionKey`]) are registered here too: on Linux an app has one set of
+//! shortcuts, and binding a part of them would drop the rest.
+//!
 //! Sensitive actions (ring, forget, reset, firmware, safety features) are not an [`Action`], so
 //! they can never be bound. A backend runs its blocking work off the caller's thread and answers
 //! through a [`ShortcutSink`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::DesktopError;
 
+mod action_key;
 #[cfg(target_os = "macos")]
 mod carbon;
 #[cfg(target_os = "linux")]
 mod keeper;
 mod main_thread;
+#[cfg(target_os = "linux")]
+mod names;
 mod own;
 #[cfg(target_os = "linux")]
 mod portal;
 #[cfg(windows)]
 mod windows;
 
+pub use action_key::{ActionKey, Held};
 pub use main_thread::{KEYS_WAIT, MainHotKeys, MainKeys, MainKeysProxy, main_thread_keys};
 pub use own::{NativeHotKeys, OwnKeys, PressFn};
 #[cfg(target_os = "linux")]
@@ -328,6 +335,8 @@ pub struct Bound {
     pub style: Style,
     /// Each bound action's keys; an action left out has none.
     pub triggers: BTreeMap<Action, Trigger>,
+    /// The keys of actions that are this app's now.
+    pub action_keys: BTreeSet<ActionKey>,
     /// The desktop cannot tell this app apart between starts, so it may forget the keys when
     /// the app quits (`keys-forget`).
     pub may_forget: bool,
@@ -340,6 +349,7 @@ impl Bound {
         Self {
             style,
             triggers: BTreeMap::new(),
+            action_keys: BTreeSet::new(),
             may_forget: false,
         }
     }
@@ -351,6 +361,9 @@ pub enum ShortcutError {
     /// This desktop does not offer global shortcuts to apps (`keys-os`).
     #[error("this desktop does not offer global shortcuts to apps")]
     NotOffered,
+    /// This desktop gives keys only to apps that are installed, and it found no desktop file of this one.
+    #[error("this desktop gives keys only to apps that are installed")]
+    NotInstalled,
     /// Another app holds these keys (Windows says so; `keys-used`).
     #[error("another app already uses these keys")]
     Used,
@@ -376,14 +389,6 @@ pub enum ShortcutRequest {
         /// The app's number for this request, given back with the answer.
         request: u64,
     },
-    /// Have again what the person chose in the desktop's window before the app started (Linux). A
-    /// desktop that remembers them asks nobody.
-    Restore {
-        /// The app's number for this request, given back with the answer.
-        request: u64,
-        /// Which.
-        actions: Vec<Action>,
-    },
     /// Bind `action` to `keys`, or unbind it (`None`) (Windows, macOS).
     Set {
         /// The app's number for this request, given back with the answer.
@@ -393,6 +398,25 @@ pub enum ShortcutRequest {
         /// The keys, or none.
         keys: Option<Keys>,
     },
+    /// These are the keys that actions need now, each with the name of its action for the desktop's window; those of before
+    /// that are not among them are given back. The answer has the ones that are this app's
+    /// ([`Bound::action_keys`]): on Windows and macOS one that another app holds is left out.
+    Actions {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// The keys.
+        keys: Vec<(ActionKey, String)>,
+    },
+    /// The same at the start of the app, with whether the person has chosen the other shortcuts before (Linux). A desktop
+    /// that keeps them does not ask again.
+    Restore {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// The shortcuts that the person was asked for before.
+        actions: Vec<Action>,
+        /// The keys of actions.
+        keys: Vec<(ActionKey, String)>,
+    },
 }
 
 impl ShortcutRequest {
@@ -400,9 +424,10 @@ impl ShortcutRequest {
     #[must_use]
     pub fn request(&self) -> u64 {
         match self {
-            ShortcutRequest::Choose { request }
-            | ShortcutRequest::Restore { request, .. }
-            | ShortcutRequest::Set { request, .. } => *request,
+            Self::Choose { request }
+            | Self::Set { request, .. }
+            | Self::Actions { request, .. }
+            | Self::Restore { request, .. } => *request,
         }
     }
 }
@@ -421,11 +446,13 @@ pub enum ShortcutEvent {
     },
     /// A shortcut was pressed.
     Pressed(Action),
-    /// What is bound changed without a request that asked for it.
+    /// The key of an action was pressed. A key that is held counts once.
+    ActionPressed(ActionKey),
+    /// The desktop changed what is bound by itself.
     Changed(Bound),
 }
 
-/// Where a backend reports. A [`ShortcutEvent::Pressed`] never blocks (it may come from the
+/// Where a backend reports. A press never blocks (it may come from the
 /// main thread); the other events may wait for room, so they are sent only from threads that
 /// may wait.
 pub type ShortcutSink = Arc<dyn Fn(ShortcutEvent) + Send + Sync>;

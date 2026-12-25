@@ -1726,3 +1726,60 @@ Pictures: `review/tray-batteries-*.png`.
 
 **Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
 `desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.
+
+## Actions (approved 2026-12-25 by the coordinator, under the owner's delegation, with the list of programs)
+
+`actions.js`; states `#scene=ac-*`, groups "Actions: …"; pictures `review/actions-*.png`. An action opens something, types a text, presses keys or puts a scene
+on. A person gives it to a mouse button or a key. No approved scene changes: the kind "Actions" on the page of the buttons is drawn only in the scenes `ac-button*`.
+
+| What | Scenes |
+|---|---|
+| The row in Settings; none yet; the list | `ac-settings`, `ac-empty`, `ac-list` |
+| Leave to type | `ac-type-ask`, `-wait`, `-no`, `-mac`, `-os` |
+| Not possible, or not readable | `ac-os`, `ac-install`, `ac-failed` |
+| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-keys-enter`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait`, `ac-key-used`, `ac-file-program`, `-text`, `-runs`, `ac-away`, `ac-another`, `ac-no-keys`, `ac-not-said` |
+| Try it | `ac-try`, `-1`, `-held`, `-play`, `-done`, `-opened`, `-stopped`, `-layout`, `-gone`, `-no` |
+| Making one | `ac-new` (list of programs), `-none`, `-nolist`, `-other`, `-file`, `-web`, `-bad`, `-taken`, `-text`, `-long`, `-nokeys`, `-keys`, `-enter`, `-toolong`, `-scene`, `-noscene`, `ac-record`, `ac-edit` |
+| Export and import | `ac-exported`, `ac-notexported`, `ac-import-choose`, `-none`, `ac-import`, `ac-import-bad`, `ac-imported` |
+| On a button | `ac-button`, `-made`, `-looks`, `-desktop`, `-saves`, `-not-saved`, `-next`, `-moved`, `-refused`, `-wait`, `-failed`, `-has`, `-off`, `-gone`, `-old`, `-full`, `-os`, `-install` |
+| Tray and notifications | `ac-tray`, `ac-toast`, `ac-toast-key` |
+
+**Behaviour.**
+
+- **How a button gets one:** the system gives Device Center a key that usual keyboards do not have (F13 to F24, some with Shift or Ctrl). Only then is that key written to
+  the device, with the usual confirmed change. If the desktop's window is closed, nothing is written. The key belongs to the action, so two buttons can share one.
+- **Which key:** one that no button is known to send. Devices that were not read yet are read first; what a device that is away did last, and the copies of what
+  buttons did at first, count too. On Windows and a Mac another program can hold a key: then the next one is taken, each is tried once, and the page says which. The key is
+  written to the disk before the device gets it. The system and a device take one change at a time, so each step waits for its turn and says so, with "Cancel" beside it. Whatever else is
+  chosen for that button meanwhile, or deleting the action, ends it: the last choice counts.
+- **One from a file** is turned on for the first time only on its own page, where all of it is shown: every program and argument whole and on as many lines as it needs, a
+  text without a click. The switch of the list and the page of a button lead there.
+- **What is read before it is typed** has marks: ↵ for a new line, [Tab], [special space] for a blank that is not the usual one, and [joins] and
+  [keeps apart] for the signs of Persian and Indian writing that nobody sees. Signs that nobody can see are refused.
+- **A file that is a program** (.exe, .vbs, .lnk, .jar, .desktop and so on, or with the right to run) has "This file is a program: opening it runs it." wherever it is shown.
+- **Two of one model:** the one that is away is called "another one of this model". A mouse at another USB port is still the same one: only its last reading counts.
+- **A device that is away** is shown with "(as last read)" and the time. "Its button works" is said only when the system has given the key.
+- **"Save" that cannot be clicked** always has its reason above it or beside the field it is about.
+- **What a button has** is read from what the device says it does. When its action was deleted, the page says "Does now: F17, an action that was deleted".
+- **"Put the original back"** is the one of the page, unchanged.
+- **It works only while the app runs**, and every page about actions says so.
+- **Try it** waits 3 seconds for an action that types, so that the person can click where it should go. While Shift, Ctrl, Alt or Win is held, it waits. One action at a time;
+  another press meanwhile does nothing. "Stop" is on the page and in the tray menu.
+- **A text with a new line** says that a terminal runs what stands before it as a command: where it is written, on its page once the text is shown, and
+  on the import page. Keys with Enter among them say the same on all three, and so do Ctrl + M and Ctrl + J, which a terminal takes for Enter. Without a new line or Enter nothing is said. It has the colour of a
+  warning (`.status-line.warn`), not red: red is for what failed. Approved 2026-12-25 by the coordinator, under the owner's delegation.
+- **A text is not shown in the list** and only on a click on its page. The pages say that it is kept as plain text.
+- **Typing is whole or not at all** where the keyboard layout lacks a letter: nothing is typed then.
+- **Recording** hears keys only in this window, while the red dot and "Recording" are shown. It ends with its button or when the window is left.
+- **Open a program** offers the installed programs by name, with a search. The list scrolls inside a fixed height, and two of one name have their entry beside it. The
+  action is called "Open Files" by itself until the person writes a name. One from the list is started the way its own entry says, without a shell. "Another program…" takes a
+  name or path and what it is started with. Where the system gives no list, the fields are shown with the reason.
+- **After making one from a button's page** the person is back at that button, with the new action offered. The button gets it only on a click.
+- **Deleting** names the buttons that have the action, as last read, and offers to put their originals back first. If a device does not confirm that, the action stays.
+- **A key taken away later** in the settings of the desktop: the action's page says that its button does nothing now, and can ask for the key again.
+- **"Actions" beside "Macros":** macros are stored in the device (another page of this mock, by another session). Under "Actions" stands "Done by Device Center, while it runs".
+- **Import** starts with none chosen; the scene shows two chosen. It shows programs, what they are started with, texts and keys in full. What is imported is off, and no button gets one by itself. One with a name that is there gets another name; nothing is replaced.
+- **One that is off** does nothing at all: also "Try it" waits until it is turned on.
+- **Limits:** 50 actions, 2,000 letters, 100 keys, 5 s for one wait, 20 times, 30 s in all.
+- **GNOME** names its window for typing "Remote Desktop" and does not say which app asks, so the page says what to click. Seen on GNOME 51 (Ubuntu 26.10).
+- "‹ Home" is at the top left, with "‹ Settings" beside it on the list and "‹ Actions" on the pages under it. Every page is one column.

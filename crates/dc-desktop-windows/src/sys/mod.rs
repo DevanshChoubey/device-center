@@ -14,5 +14,6 @@ pub(crate) mod front;
 pub(crate) mod hotkey;
 pub(crate) mod output;
 pub(crate) mod security;
+pub(crate) mod typing;
 
 pub use audio::{capture_endpoints, set_mute};
