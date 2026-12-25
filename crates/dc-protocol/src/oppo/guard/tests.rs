@@ -902,12 +902,9 @@ fn an_unconfirmed_model_takes_no_change() {
     for m in unconfirmed {
         let open = opened(m.product_id);
         for r in every_change(m) {
-            let sent = match &r {
-                Request::SetNoiseControl(set) => open.contains(set),
-                Request::SetEqPreset(id) => m.product_id == 0x06_0C14 && *id <= 3,
-                Request::SetModelEqPreset(..) => m.product_id == 0x06_7410,
-                _ => false,
-            };
+            let sent = matches!(&r, Request::SetNoiseControl(set) if open.contains(set))
+                || matches!(&r, Request::SetEqPreset(0..=3) if m.product_id == 0x06_0C14)
+                || matches!(&r, Request::SetEqPreset(0..=3 | 7) if m.product_id == 0x06_7410);
             let expected = (!sent).then_some(NOT_CONFIRMED);
             assert_eq!(write_off(m, &r), expected, "{} {r:?}", m.name);
         }

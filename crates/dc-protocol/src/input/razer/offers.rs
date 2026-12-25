@@ -297,12 +297,12 @@ impl Has {
         profile: u8,
         first: u8,
     ) -> Option<Vec<Command>> {
-        match setting {
-            InputSetting::SleepAfter(seconds) if self.sleep_switch => {
-                wire::set_long_sleep(*seconds).map(|command| vec![command])
-            }
-            _ => wire::set(self.polling, setting, profile, first),
+        if let InputSetting::SleepAfter(seconds) = setting
+            && self.sleep_switch
+        {
+            return wire::set_long_sleep(*seconds).map(|command| vec![command]);
         }
+        wire::set(self.polling, setting, profile, first)
     }
 
     /// Whether each profile of the device has its own value of `field`.

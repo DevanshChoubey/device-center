@@ -407,23 +407,7 @@ impl Talk<'_> {
                 };
                 Ok((Some(Ok(battery)), None))
             }
-            Family::ArctisPro => {
-                let connected = self.ask(Request::Connection, None, |r| {
-                    arctis::pro_connected(r).map(Ok)
-                })?;
-                let battery = match connected {
-                    Some(true) => {
-                        // The base station drops a question that comes too early, and may then stop answering
-                        // (torvalds/linux c912c0c, `hid-steelseries-arctis.c` L148-L152: 0.1 s).
-                        self.pause(3)?;
-                        self.ask(Request::Status, None, |r| arctis::pro_battery(r).map(Ok))?
-                    }
-                    Some(false) => Ok(BatteryReport::HeadsetOff),
-                    // It repeats an old level for a headset that is not connected.
-                    None => Ok(BatteryReport::NotReported),
-                };
-                Ok((Some(battery), None))
-            }
+            Family::ArctisPro => self.arctis_pro().map(|b| (Some(b), None)),
             Family::CorsairVoid => self
                 .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
                 .map(|b| (Some(b), None)),
@@ -467,6 +451,25 @@ impl Talk<'_> {
                 Ok((battery, balance))
             }
         }
+    }
+
+    /// The battery of an Arctis Pro Wireless, asked only while its base station says that it is connected.
+    fn arctis_pro(&mut self) -> Result<Battery, Fault> {
+        let connected = self.ask(Request::Connection, None, |r| {
+            arctis::pro_connected(r).map(Ok)
+        })?;
+        let battery = match connected {
+            Some(true) => {
+                // The base station drops a question that comes too early, and may then stop answering
+                // (torvalds/linux c912c0c, `hid-steelseries-arctis.c` L148-L152: 0.1 s).
+                self.pause(3)?;
+                self.ask(Request::Status, None, |r| arctis::pro_battery(r).map(Ok))?
+            }
+            Some(false) => Ok(BatteryReport::HeadsetOff),
+            // It repeats an old level for a headset that is not connected.
+            None => Ok(BatteryReport::NotReported),
+        };
+        Ok(battery)
     }
 
     /// Whether the headset is connected, then its level and whether it is charging, on a dongle where these
@@ -737,6 +740,21 @@ impl Talk<'_> {
         }
     }
 
+    /// Sends a change to a Cloud III Wireless and waits for the headset's own word.
+    fn told_by_cloud_three(
+        &mut self,
+        request: Request,
+        setting: HeadsetSetting,
+    ) -> Result<u8, Fault> {
+        // The dongle repeats a change at once. The headset's own word comes up to a second later.
+        self.ask(request, None, |r| match setting {
+            HeadsetSetting::Sidetone(_) => {
+                cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
+            }
+            HeadsetSetting::PowerOff(_) => cloud_three_wireless::power_off_changed(r).map(Ok),
+        })
+    }
+
     /// Sends a change and returns the value the headset then says it has.
     fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
         let request = match setting {
@@ -781,15 +799,7 @@ impl Talk<'_> {
             }
             Family::CloudThree => {
                 self.is_on(features)?;
-                // The dongle repeats a change at once. The headset's own word comes up to a second later.
-                let told = self.ask(request, None, |r| match setting {
-                    HeadsetSetting::Sidetone(_) => {
-                        cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
-                    }
-                    HeadsetSetting::PowerOff(_) => {
-                        cloud_three_wireless::power_off_changed(r).map(Ok)
-                    }
-                })?;
+                let told = self.told_by_cloud_three(request, setting)?;
                 let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
                 if told != asked {
                     return Ok(told);

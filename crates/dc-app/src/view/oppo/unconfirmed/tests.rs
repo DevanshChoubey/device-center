@@ -277,12 +277,11 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
         // Its presets were read back too (`oppo-unconf-eq`): the names are the maker's.
         let presets = id == BUDS_PRO;
         for c in g.sound.iter().chain(&g.controls) {
-            match c {
-                Control::Eq(eq) if presets => {
-                    let labels: Vec<&str> = eq.chips.iter().map(|c| c.label).collect();
-                    assert_eq!(labels, ["Balanced", "Bass", "Vocal", "Bold"]);
-                }
-                _ => assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}"),
+            if let (Control::Eq(eq), true) = (c, presets) {
+                let labels: Vec<&str> = eq.chips.iter().map(|c| c.label).collect();
+                assert_eq!(labels, ["Balanced", "Bass", "Vocal", "Bold"]);
+            } else {
+                assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}");
             }
         }
         let what = if presets {

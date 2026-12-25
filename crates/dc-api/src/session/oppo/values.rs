@@ -493,6 +493,29 @@ fn raw_of(bytes: &[u8]) -> u32 {
         .fold(0u32, |acc, b| acc << 8 | u32::from(*b))
 }
 
+/// The preset the earbuds reported by its number.
+fn preset_said(o: &mut OppoReadings, model: &OppoModel, id: u8, freshness: Freshness) {
+    match model.preset_of(id) {
+        // An id the table lists without a name is a value; any other is not.
+        listed @ OppoEqPreset::Unknown(_) if model.preset_id(listed).is_some() => {
+            seen(&mut o.eq_preset, listed, freshness);
+        }
+        OppoEqPreset::Unknown(raw) => {
+            invalid(&mut o.eq_preset, "equalizer preset", u32::from(raw));
+        }
+        preset @ (OppoEqPreset::Balanced
+        | OppoEqPreset::DeepBass
+        | OppoEqPreset::Vocal
+        | OppoEqPreset::ClearBass
+        | OppoEqPreset::Bass
+        | OppoEqPreset::Bold
+        | OppoEqPreset::UltimateSound
+        | OppoEqPreset::HdClarity
+        | OppoEqPreset::ThunderingBass
+        | OppoEqPreset::Dynaudio) => seen(&mut o.eq_preset, preset, freshness),
+    }
+}
+
 /// Applies a decoded message to the readings. `reply` says it answers a request of ours (every
 /// part of the reply it lacks is then `NotReported`); a push touches only what it carries.
 pub(super) fn apply(
@@ -530,25 +553,7 @@ pub(super) fn apply(
         }
         Message::EqPreset(id) => {
             if let Some(o) = s.oppo.as_mut() {
-                match model.preset_of(*id) {
-                    // An id the table lists without a name is a value; any other is not.
-                    listed @ OppoEqPreset::Unknown(_) if model.preset_id(listed).is_some() => {
-                        seen(&mut o.eq_preset, listed, freshness);
-                    }
-                    OppoEqPreset::Unknown(raw) => {
-                        invalid(&mut o.eq_preset, "equalizer preset", u32::from(raw));
-                    }
-                    preset @ (OppoEqPreset::Balanced
-                    | OppoEqPreset::DeepBass
-                    | OppoEqPreset::Vocal
-                    | OppoEqPreset::ClearBass
-                    | OppoEqPreset::Bass
-                    | OppoEqPreset::Bold
-                    | OppoEqPreset::UltimateSound
-                    | OppoEqPreset::HdClarity
-                    | OppoEqPreset::ThunderingBass
-                    | OppoEqPreset::Dynaudio) => seen(&mut o.eq_preset, preset, freshness),
-                }
+                preset_said(o, model, *id, freshness);
             }
         }
         Message::BassLevel { current, .. } => {

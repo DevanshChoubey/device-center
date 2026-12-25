@@ -199,20 +199,19 @@ pub struct PresetsReadBack {
 /// Whether [`READ_BACK`] has the mode this request sets, or [`PRESETS_READ_BACK`] the model whose preset it sets. The bytes
 /// are the row's own.
 fn read_back(model: &OppoModel, request: &Request) -> bool {
-    match request {
-        Request::SetNoiseControl(set) => READ_BACK
+    if let Request::SetNoiseControl(set) = request {
+        return READ_BACK
             .iter()
             .filter(|r| r.model == model.product_id)
             .flat_map(|r| r.modes)
-            .any(|mode| model.noise_of(*mode).is_some_and(|n| n.set == *set)),
-        Request::SetEqPreset(id) | Request::SetModelEqPreset(_, id) => {
-            let known = PRESETS_READ_BACK
-                .iter()
-                .any(|r| r.model == model.product_id);
-            known && model.eq_presets.iter().any(|(_, listed)| listed == id)
-        }
-        _ => false,
+            .any(|mode| model.noise_of(*mode).is_some_and(|n| n.set == *set));
     }
+    let (Request::SetEqPreset(id) | Request::SetModelEqPreset(_, id)) = request else {
+        return false;
+    };
+    let mut known = PRESETS_READ_BACK.iter();
+    known.any(|r| r.model == model.product_id)
+        && model.eq_presets.iter().any(|(_, listed)| listed == id)
 }
 
 /// What an [`Off`] row turns off.

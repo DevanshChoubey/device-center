@@ -159,7 +159,7 @@ async fn an_enco_x3_takes_the_presets_that_were_read_back() {
         (OppoEqPreset::ThunderingBass, 3),
         (OppoEqPreset::Dynaudio, 7),
     ] {
-        let before = if id == 0 { 1 } else { 0 };
+        let before = u8::from(id == 0);
         let script = enco_x3_on(before)
             .push_step(set_step(0x0406, &[id], &[0], Some(1000)))
             .push_step(step(0x010F, &[], &[0, id]));

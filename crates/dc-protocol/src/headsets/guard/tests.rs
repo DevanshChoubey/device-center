@@ -181,7 +181,7 @@ fn each_model_takes_exactly_these_frames() {
 fn pro_x_2_frames() -> Vec<Vec<u8>> {
     let passed_on = |asked: &[u8]| {
         let n = u8::try_from(asked.len()).unwrap();
-        [&[0x51, n + 5, 0, 3, 0x1D, 0, n][..], asked].concat()
+        [&[0x51, n.saturating_add(5), 0, 3, 0x1D, 0, n][..], asked].concat()
     };
     let questions = [
         vec![0x51, 5, 0, 0, 0x0D, 0, 3],
@@ -268,25 +268,6 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
             );
         }
     }
-    // A PRO X 2: its firmware update, its equalizer, a length that is wrong, a level for another microphone.
-    let at = |id| {
-        Some(Feature {
-            id,
-            index: 5,
-            version: 0,
-        })
-    };
-    let pro = |bytes: &[u8], feature| check(Family::Centurion, bytes, feature).unwrap_err();
-    let ask = [0x51, 8, 0, 3, 0x1D, 0, 3, 0, 5, 0x1D];
-    assert_eq!(pro(&ask, at(0x010A)), Refusal::NeverSent("firmware update"));
-    let find = [0x51, 10, 0, 3, 0x1D, 0, 5, 0, 0, 0x0D, 1, 0x0A];
-    assert_eq!(pro(&find, None), Refusal::NeverSent("firmware update"));
-    assert_eq!(pro(&ask, at(0x0636)), Refusal::NotListed(call(0x0636, 1)));
-    let mut wrong = ask;
-    wrong[1] = 9;
-    assert_eq!(pro(&wrong, at(0x0108)), Refusal::NotListed(u32::MAX));
-    let other = [0x51, 10, 0, 3, 0x1D, 0, 5, 0, 5, 0x1D, 2, 50];
-    assert_eq!(pro(&other, at(0x0604)), Refusal::Value(call(0x0604, 1)));
     // The Cloud III S timer: "never" (0 or 7AC0), a time that is not offered, and one byte.
     for value in [&[0, 0][..], &[0x7A, 0xC0], &[0x02, 0x59], &[10]] {
         let bytes = [&[0x0C, 2, 3, 0, 0, 0x4A], value].concat();
@@ -324,6 +305,29 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::NovaSteps, &[0, 0x39, 1]),
         Refusal::NotListed(0x39)
     );
+}
+
+// Its firmware update, its equalizer, a length that is wrong, a level for another microphone.
+#[test]
+fn a_pro_x_2_is_sent_nothing_else() {
+    let at = |id| {
+        Some(Feature {
+            id,
+            index: 5,
+            version: 0,
+        })
+    };
+    let pro = |bytes: &[u8], feature| check(Family::Centurion, bytes, feature).unwrap_err();
+    let ask = [0x51, 8, 0, 3, 0x1D, 0, 3, 0, 5, 0x1D];
+    assert_eq!(pro(&ask, at(0x010A)), Refusal::NeverSent("firmware update"));
+    let find = [0x51, 10, 0, 3, 0x1D, 0, 5, 0, 0, 0x0D, 1, 0x0A];
+    assert_eq!(pro(&find, None), Refusal::NeverSent("firmware update"));
+    assert_eq!(pro(&ask, at(0x0636)), Refusal::NotListed(call(0x0636, 1)));
+    let mut wrong = ask;
+    wrong[1] = 9;
+    assert_eq!(pro(&wrong, at(0x0108)), Refusal::NotListed(u32::MAX));
+    let other = [0x51, 10, 0, 3, 0x1D, 0, 5, 0, 5, 0x1D, 2, 50];
+    assert_eq!(pro(&other, at(0x0604)), Refusal::Value(call(0x0604, 1)));
 }
 
 // observed: hex-dump/perihub issue 478 (a real 018B) and wushuai0802/myfinder-device-battery issue 4035 (a
