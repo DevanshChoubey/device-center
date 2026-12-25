@@ -101,6 +101,8 @@ pub struct KeyCell {
     pub position: KeyPosition,
     /// Its name in words.
     pub name: String,
+    /// What it does, as the device said it.
+    pub now: Option<KeyAction>,
     /// What its cap shows.
     pub cap: String,
     /// What it does.
@@ -187,6 +189,12 @@ pub struct KeysView {
 }
 
 impl KeysView {
+    /// The change that waits for the device.
+    #[must_use]
+    pub fn waits_for(&self) -> Option<KeyRequest> {
+        self.waits
+    }
+
     /// The actions of `kind` for the chosen key.
     #[must_use]
     pub fn chips(&self, kind: Kind) -> Vec<ActionChip> {
@@ -755,6 +763,7 @@ impl<'a> Told<'a> {
             position,
             name: full_name(offer),
             cap: names::on_cap(offer, does),
+            now: does,
             does: does.map_or_else(|| "Not read".to_owned(), action_name),
             instead: match does {
                 Some(a) if names::as_printed(offer, a) => None,

@@ -90,6 +90,9 @@ fn not_opened(error: OpenError) -> &'static str {
         OpenError::CommandLine => {
             "It is a batch file, which a command line would read. Choose the program itself."
         }
+        OpenError::Sandbox => {
+            "Installed as a Flatpak, Device Center cannot start the programs of this computer."
+        }
         OpenError::Failed => "The system could not open it.",
     }
 }
@@ -136,6 +139,7 @@ enum Work {
 fn work(does: &Does) -> Option<Work> {
     let text = |t: &super::Private| t.reveal().to_owned();
     Some(match does {
+        Does::Open(Open::Installed { id, .. }) => Work::Open(Target::Installed(text(id))),
         Does::Open(Open::Program { program, args }) => Work::Open(Target::Program(
             text(program),
             args.iter().map(text).collect(),

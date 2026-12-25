@@ -99,6 +99,9 @@ fn in_json(action: &Action) -> Value {
         "key": action.key.map(ActionKey::to_text),
     });
     let does = match &action.does {
+        Does::Open(Open::Installed { id, name }) => {
+            json!({ "does": "installed", "program": name.reveal(), "entry": id.reveal() })
+        }
         Does::Open(Open::Program { program, args }) => {
             json!({ "does": "program", "program": program.reveal(), "arguments": args.len() })
         }

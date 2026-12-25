@@ -14,11 +14,14 @@ use std::time::{Duration, Instant};
 
 use dc_api::Repaint;
 use dc_api::actions::{
-    self, Action, ActionKey, Does, Ended, FileError, Leave, Library, Limit, MAX_KEYS, MAX_WAIT_MS,
-    Open, Playing, Private, Sequence, Step, StoreError, TypeError,
+    self, Action, ActionKey, Does, Ended, FileError, Installed, Leave, Library, Limit, MAX_KEYS,
+    MAX_NAME, MAX_WAIT_MS, NoList, Now, Open, Playing, Private, Sequence, Step, StoreError,
+    TypeError,
 };
 use dc_api::input_devices::{KeyPosition, KeyStroke};
 use dc_core::DeviceId;
+
+use crate::core::actions::Place;
 
 /// How long "Try it" waits before it types: the person clicks where it should go.
 pub const SOON: Duration = Duration::from_secs(3);
@@ -65,7 +68,9 @@ pub enum Note {
 /// What an action that is being made does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// It opens a program.
+    /// It opens one of the installed programs.
+    Installed,
+    /// It opens a program by its name or path.
     Program,
     /// It opens a file.
     File,
@@ -93,8 +98,14 @@ pub struct Draft {
     pub old: Option<String>,
     /// Its name so far.
     pub name: String,
+    /// The person wrote the name: a program that is chosen does not change it any more.
+    pub named: bool,
     /// What it does.
     pub kind: Kind,
+    /// The installed program that was chosen.
+    pub installed: Option<Installed>,
+    /// What is looked for in the list of the installed programs.
+    pub search: String,
     /// The program.
     pub program: String,
     /// What it is started with.
@@ -120,7 +131,10 @@ impl Default for Draft {
         Self {
             old: None,
             name: String::new(),
-            kind: Kind::Program,
+            named: false,
+            kind: Kind::Installed,
+            installed: None,
+            search: String::new(),
             program: String::new(),
             args: Vec::new(),
             file: String::new(),
@@ -145,10 +159,16 @@ impl Draft {
         let mut draft = Self {
             old: Some(action.name.clone()),
             name: action.name.clone(),
+            named: true,
             ..Self::default()
         };
         match &action.does {
+            Does::Open(Open::Installed { id, name }) => {
+                let (id, name) = (text(id), text(name));
+                draft.installed = Some(Installed { name, id });
+            }
             Does::Open(Open::Program { program, args }) => {
+                draft.kind = Kind::Program;
                 draft.program = text(program);
                 draft.args = args.iter().map(text).collect();
             }
@@ -166,6 +186,13 @@ impl Draft {
     pub fn does(&self) -> Does {
         let private = |t: &str| Private::new(t.to_owned());
         match self.kind {
+            Kind::Installed => {
+                let chosen = self.installed.as_ref();
+                Does::Open(Open::Installed {
+                    id: private(chosen.map_or("", |p| &p.id)),
+                    name: private(chosen.map_or("", |p| &p.name)),
+                })
+            }
             Kind::Program => Does::Open(Open::Program {
                 program: private(self.program.trim()),
                 args: self.args.iter().map(|a| private(a)).collect(),
@@ -252,16 +279,37 @@ pub enum ActionIntent {
     Save,
     /// Ask whether to delete the open one, or stop asking.
     AskDelete(bool),
-    /// Delete the open one.
+    /// Delete the open one. Its buttons stay as they are.
     Delete,
+    /// Put the originals of its buttons back, and delete it when the devices confirmed that.
+    PutBackAndDelete,
+    /// Ask the desktop again for the key of the open one, which it took away.
+    AskKeyAgain,
     /// Show the text of the open one, or hide it.
     ShowText(bool),
     /// Do this one now.
     Try(String),
+    /// Open the page of this one and do it now, from the page of its button.
+    TryHere(String),
     /// Stop the one that is being done.
     Stop,
     /// Have the system ask the person for leave to type.
     Leave,
+    /// Forget the leave to type.
+    TakeLeaveBack,
+    /// Have the person choose the file of the one that is being made.
+    ChooseFile,
+    /// Something about a file with actions.
+    File(FileIntent),
+    /// Give this action to a button.
+    Give(DeviceId, KeyPosition, String),
+    /// Make a new one for a button, and come back to it.
+    NewFor(DeviceId, KeyPosition),
+}
+
+/// What the pages ask about files with actions.
+#[derive(Clone, PartialEq, Eq)]
+pub enum FileIntent {
     /// Write the file.
     Export,
     /// Open the page that takes one.
@@ -274,8 +322,41 @@ pub enum ActionIntent {
     Toggle(usize),
     /// Take the chosen ones.
     TakeShown,
-    /// Give this action to a button.
-    Give(DeviceId, KeyPosition, String),
+}
+
+/// It never says what a person wrote.
+impl std::fmt::Debug for ActionIntent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<of an action>")
+    }
+}
+
+/// Deleting the action whose page is open.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Deleting {
+    /// Nobody asked for it.
+    #[default]
+    No,
+    /// "Delete …?" is asked.
+    Asked,
+    /// The originals of its buttons are being put back, first the first of these.
+    PutsBack(Vec<Place>),
+    /// This device did not confirm the original of this button, so the action was not deleted.
+    NotBack(Place),
+}
+
+/// The installed programs, for the page that opens one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Programs {
+    /// Nobody has asked for them.
+    #[default]
+    Unknown,
+    /// They are being read.
+    Reading,
+    /// These, by name.
+    There(Vec<Installed>),
+    /// The system gives no list.
+    None(NoList),
 }
 
 /// One change of an action that is being made.
@@ -285,6 +366,8 @@ pub enum DraftChange {
     Name(String),
     /// What it does.
     Kind(Kind),
+    /// One of the installed programs. The name is made from it, unless the person wrote one.
+    Installed(Installed),
     /// The program.
     Program(String),
     /// What it is started with, in this place.
@@ -301,8 +384,8 @@ pub enum DraftChange {
     Text(String),
     /// Start recording keys in the place of those there are, or stop.
     Record(bool),
-    /// A key that was pressed in this window while it records.
-    Key(KeyStroke, Instant),
+    /// The keys that were pressed in this window while it records, and when.
+    Heard(Vec<KeyStroke>, Instant),
     /// The wait after the key in this place.
     Wait(usize, u32),
     /// Leave out the key in this place.
@@ -311,16 +394,30 @@ pub enum DraftChange {
     Times(u8),
     /// The scene.
     Scene(String),
+    /// What is looked for among the installed programs.
+    Search(String),
 }
 
 impl DraftChange {
     /// Makes the change.
     pub fn apply(self, draft: &mut Draft) {
         match self {
-            Self::Name(name) => draft.name = name,
+            Self::Name(name) => {
+                draft.named = !name.trim().is_empty();
+                draft.name = name;
+            }
             Self::Kind(kind) => {
                 draft.recording = None;
                 draft.kind = kind;
+            }
+            Self::Installed(program) => {
+                if !draft.named {
+                    draft.name = format!("Open {}", program.name)
+                        .chars()
+                        .take(MAX_NAME)
+                        .collect();
+                }
+                draft.installed = Some(program);
             }
             Self::Program(program) => draft.program = program,
             Self::Arg(at, text) => {
@@ -342,7 +439,11 @@ impl DraftChange {
                 draft.recording = Some(Recording::default());
             }
             Self::Record(false) => draft.recording = None,
-            Self::Key(key, now) => draft.record(key, now),
+            Self::Heard(keys, now) => {
+                for key in keys {
+                    draft.record(key, now);
+                }
+            }
             Self::Wait(at, wait_ms) => {
                 if let Some(step) = draft.keys.steps.get_mut(at) {
                     step.wait_ms = wait_ms.min(MAX_WAIT_MS);
@@ -355,6 +456,7 @@ impl DraftChange {
             }
             Self::Times(times) => draft.keys.times = times.clamp(1, actions::MAX_TIMES),
             Self::Scene(name) => draft.scene = Some(name),
+            Self::Search(text) => draft.search = text,
         }
     }
 }
@@ -394,6 +496,14 @@ pub struct Done {
     pub(crate) playing: Playing,
 }
 
+impl Done {
+    /// Where it is.
+    #[must_use]
+    pub fn now(&self) -> Now {
+        self.playing.now()
+    }
+}
+
 /// How the last one ended that was tried on its page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tried {
@@ -421,6 +531,10 @@ enum Job {
     Find(String),
     /// Whether the system lets the app type.
     Leave,
+    /// Forget the leave to type, and look again.
+    ForgetLeave,
+    /// The installed programs.
+    Programs,
 }
 
 enum Answer {
@@ -431,6 +545,7 @@ enum Answer {
     Taken(Result<Library, StoreError>),
     Program(String, bool),
     Leave(Leave),
+    Programs(Programs),
 }
 
 /// The thread that reads and writes. Dropping it writes what waits and ends it.
@@ -449,8 +564,8 @@ pub struct ActionHub {
     library: Library,
     /// The action whose page is open.
     pub(crate) open: Option<String>,
-    /// "Delete …?" is asked on its page.
-    pub(crate) deleting: bool,
+    /// How deleting it stands.
+    pub(crate) deleting: Deleting,
     /// Its text is shown.
     pub(crate) text_shown: bool,
     pub(crate) draft: Option<Draft>,
@@ -459,6 +574,8 @@ pub struct ActionHub {
     pub(crate) done: Option<Done>,
     pub(crate) tried: Option<Tried>,
     pub(crate) giving: Option<Giving>,
+    /// The keys the desktop took back, so that each is told once.
+    pub(crate) lost: BTreeSet<ActionKey>,
     /// The keys the system did not give since the app started.
     pub(crate) taken: BTreeSet<ActionKey>,
     leave: Option<Leave>,
@@ -466,6 +583,15 @@ pub struct ActionHub {
     asking: Option<Receiver<Result<(), TypeError>>>,
     /// They did not give it.
     denied: bool,
+    pub(crate) programs: Programs,
+    /// The person is choosing a file in the system's window.
+    choosing: Option<Receiver<Option<PathBuf>>>,
+    /// The button a new action is made for.
+    pub(crate) made_for: Option<(DeviceId, KeyPosition)>,
+    /// The action that was just made for this button. It is offered there, and given only on a click.
+    pub(crate) offered: Option<(DeviceId, KeyPosition, String)>,
+    /// The desktop is being asked again for a key it took away.
+    pub(crate) asks_key: bool,
 }
 
 impl Default for ActionHub {
@@ -476,7 +602,7 @@ impl Default for ActionHub {
             kept: Kept::Ready,
             library: Library::default(),
             open: None,
-            deleting: false,
+            deleting: Deleting::No,
             text_shown: false,
             draft: None,
             import: None,
@@ -484,10 +610,16 @@ impl Default for ActionHub {
             done: None,
             tried: None,
             giving: None,
+            lost: BTreeSet::new(),
             taken: BTreeSet::new(),
             leave: None,
             asking: None,
             denied: false,
+            programs: Programs::Unknown,
+            choosing: None,
+            made_for: None,
+            offered: None,
+            asks_key: false,
         }
     }
 }
@@ -518,6 +650,13 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Answer {
             Answer::Program(program, there)
         }
         Job::Leave => Answer::Leave(actions::leave(dir)),
+        Job::ForgetLeave => {
+            actions::forget(dir);
+            Answer::Leave(actions::leave(dir))
+        }
+        Job::Programs => {
+            Answer::Programs(actions::installed().map_or_else(Programs::None, Programs::There))
+        }
     }
 }
 
@@ -580,6 +719,10 @@ impl ActionHub {
             note: &mut self.note,
             tried: &mut self.tried,
             giving: &mut self.giving,
+            deleting: &mut self.deleting,
+            programs: &mut self.programs,
+            offered: &mut self.offered,
+            asks_key: &mut self.asks_key,
         });
     }
 
@@ -610,6 +753,67 @@ impl ActionHub {
     #[must_use]
     pub fn done(&self) -> Option<&Done> {
         self.done.as_ref()
+    }
+
+    /// The button a new action is made for.
+    #[must_use]
+    pub fn made_for(&self) -> Option<(DeviceId, KeyPosition)> {
+        self.made_for
+    }
+
+    /// How deleting the open one stands.
+    #[must_use]
+    pub fn deleting(&self) -> &Deleting {
+        &self.deleting
+    }
+
+    /// Whether the desktop is being asked again for a key it took away.
+    #[must_use]
+    pub fn asks_key(&self) -> bool {
+        self.asks_key
+    }
+
+    /// Whether the text of the open one is shown.
+    #[must_use]
+    pub fn text_is_shown(&self) -> bool {
+        self.text_shown
+    }
+
+    /// How the last one ended that was tried on its page.
+    #[must_use]
+    pub fn tried(&self) -> Option<&Tried> {
+        self.tried.as_ref()
+    }
+
+    /// The one that is being made.
+    #[must_use]
+    pub fn draft(&self) -> Option<&Draft> {
+        self.draft.as_ref()
+    }
+
+    /// Taking some from a file.
+    #[must_use]
+    pub fn importing(&self) -> Option<&Import> {
+        self.import.as_ref()
+    }
+
+    /// What became of a file or a change of the list.
+    #[must_use]
+    pub fn note(&self) -> Option<&Note> {
+        self.note.as_ref()
+    }
+
+    /// The installed programs.
+    #[must_use]
+    pub fn programs(&self) -> &Programs {
+        &self.programs
+    }
+
+    /// The action that was just made for this button.
+    #[must_use]
+    pub fn offered(&self, device: DeviceId, position: KeyPosition) -> Option<&str> {
+        let (d, p, name) = self.offered.as_ref()?;
+        ((*d, *p) == (device, position)).then_some(name)
     }
 
     /// The action that is being given to a button, or that no key was given for.
@@ -719,6 +923,43 @@ impl ActionHub {
         }
     }
 
+    /// Reads the installed programs, for a page that lists them. Each time it is opened: one can have been added since.
+    pub(crate) fn look_for_programs(&mut self) {
+        if self.programs == Programs::Reading {
+            return;
+        }
+        if self.ask(Job::Programs) && !matches!(self.programs, Programs::There(_)) {
+            self.programs = Programs::Reading;
+        }
+    }
+
+    /// Has the person choose a file in the system's window. That takes as long as they do, so it has a thread of its own.
+    pub(crate) fn choose_file(&mut self) {
+        let Some(disk) = self.disk.as_ref().filter(|_| self.choosing.is_none()) else {
+            return;
+        };
+        let wake = disk.repaint.clone();
+        let (tx, answer) = channel();
+        let thread = std::thread::Builder::new().name("dc-choose".to_owned());
+        let spawned = thread.spawn(move || {
+            let _ = tx.send(actions::choose_file().ok().flatten());
+            wake();
+        });
+        self.choosing = spawned.is_ok().then_some(answer);
+    }
+
+    /// Whether the person is choosing a file.
+    #[must_use]
+    pub fn chooses_file(&self) -> bool {
+        self.choosing.is_some()
+    }
+
+    /// Forgets the leave to type.
+    pub(crate) fn take_leave_back(&mut self) {
+        self.denied = false;
+        self.ask(Job::ForgetLeave);
+    }
+
     /// Looks how typing stands, for a page that shows it. While the person is being asked it is left alone.
     pub(crate) fn look_at_leave(&mut self) {
         if self.asking.is_none() {
@@ -771,7 +1012,8 @@ impl ActionHub {
     /// The pages were left: nothing of what they showed is kept.
     pub(crate) fn leave_pages(&mut self) {
         self.open = None;
-        self.deleting = false;
+        self.deleting = Deleting::No;
+        self.made_for = None;
         self.text_shown = false;
         self.draft = None;
         self.import = None;
@@ -788,6 +1030,18 @@ impl ActionHub {
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
             changed = true;
+        }
+        match self.choosing.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => {}
+            Some(answer) => {
+                self.choosing = None;
+                let path = answer.ok().flatten();
+                let path = path.and_then(|p| p.into_os_string().into_string().ok());
+                if let (Some(path), Some(draft)) = (path, &mut self.draft) {
+                    draft.file = path;
+                }
+                changed = true;
+            }
         }
         let asked = self.asking.as_ref().map(Receiver::try_recv);
         match asked {
@@ -838,6 +1092,7 @@ impl ActionHub {
                     draft.found = Some((program, there));
                 }
             }
+            Answer::Programs(programs) => self.programs = programs,
             Answer::Leave(leave) => {
                 if leave == Leave::Given {
                     self.denied = false;
@@ -860,6 +1115,10 @@ pub struct Shown<'a> {
     pub note: &'a mut Option<Note>,
     pub tried: &'a mut Option<Tried>,
     pub giving: &'a mut Option<Giving>,
+    pub deleting: &'a mut Deleting,
+    pub programs: &'a mut Programs,
+    pub offered: &'a mut Option<(DeviceId, KeyPosition, String)>,
+    pub asks_key: &'a mut bool,
 }
 
 impl Drop for Disk {

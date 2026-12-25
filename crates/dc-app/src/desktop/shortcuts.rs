@@ -234,6 +234,11 @@ impl Shortcuts {
         matches!(self.ready, Some(Ok(())))
     }
 
+    /// Whether the system has said what it has, and nothing is being asked of it.
+    pub fn is_settled(&self) -> bool {
+        self.is_ready() && self.waiting.is_empty()
+    }
+
     /// Puts back the keys of actions, and on Linux the shortcuts the person chose before: GNOME gives them only to an app
     /// that asks for them at every start.
     pub fn restore_actions(

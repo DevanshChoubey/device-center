@@ -40,6 +40,13 @@ fn some() -> Library {
             "Open Files",
             program("nautilus", &["--new-window", "a b; $(x)"]),
         ),
+        (
+            "Calculator",
+            Does::Open(Open::Installed {
+                id: private("org.gnome.Calculator.desktop"),
+                name: private("Calculator"),
+            }),
+        ),
         ("Sign-off", text("Kind regards,\n\tPriya \"é\"")),
         ("Copy", keys(3, 50, 2)),
         ("Office", Does::Scene("Office".to_owned())),

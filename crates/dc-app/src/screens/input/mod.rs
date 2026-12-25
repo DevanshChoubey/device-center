@@ -145,8 +145,11 @@ pub fn keys(
         notice(ui, &note, svgs, pal);
     }
     let read = hub.keys_read_ended(id);
-    let page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
-    draw.keys(ui, &page, svgs)
+    let mut page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
+    if let input::KeysPage::Shown(view) = &mut page {
+        crate::screens::actions::button::name(view, core);
+    }
+    draw.keys(ui, core, &page, svgs)
 }
 
 /// Draws the page of how deep each key must go. Returns what a click asks for.

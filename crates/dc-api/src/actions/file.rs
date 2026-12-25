@@ -60,6 +60,8 @@ struct RawFile {
     format: String,
     version: u32,
     actions: Vec<RawAction>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    deleted: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +84,10 @@ struct RawAction {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 enum RawDoes {
+    Installed {
+        id: String,
+        name: String,
+    },
     Program {
         program: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -107,6 +113,10 @@ struct RawStep {
 fn raw_does(does: &Does) -> RawDoes {
     let text = |t: &Private| t.reveal().to_owned();
     match does {
+        Does::Open(Open::Installed { id, name }) => RawDoes::Installed {
+            id: text(id),
+            name: text(name),
+        },
         Does::Open(Open::Program { program, args }) => RawDoes::Program {
             program: text(program),
             args: args.iter().map(text).collect(),
@@ -145,6 +155,10 @@ fn step_of(raw: &RawStep) -> Option<Step> {
 
 fn does_of(raw: RawDoes) -> Option<Does> {
     Some(match raw {
+        RawDoes::Installed { id, name } => Does::Open(Open::Installed {
+            id: Private::new(id),
+            name: Private::new(name),
+        }),
         RawDoes::Program { program, args } => Does::Open(Open::Program {
             program: Private::new(program),
             args: args.into_iter().map(Private::new).collect(),
@@ -197,9 +211,14 @@ pub fn parse(bytes: &[u8], kind: Kind) -> Result<Library, FileError> {
         return Err(FileError::Newer);
     }
     let raw: RawFile = serde_json::from_slice(bytes).map_err(|_| FileError::NotOurs)?;
+    if kind == Kind::ForOthers && !raw.deleted.is_empty() {
+        return Err(FileError::NotOurs);
+    }
+    let deleted = raw.deleted.iter().map(|k| ActionKey::from_text(k));
     let actions = raw.actions.into_iter().map(|a| action_of(a, kind));
     let library = Library {
         actions: actions.collect::<Option<_>>().ok_or(FileError::NotOurs)?,
+        deleted: deleted.collect::<Option<_>>().ok_or(FileError::NotOurs)?,
     };
     library
         .check()
@@ -222,6 +241,12 @@ impl Library {
             format: if local { LOCAL } else { FORMAT }.to_owned(),
             version: VERSION,
             actions: actions.collect(),
+            deleted: self
+                .deleted
+                .iter()
+                .filter(|_| local)
+                .map(|k| k.to_text())
+                .collect(),
         };
         // Strings and numbers only, so this cannot fail.
         let mut text = serde_json::to_string_pretty(&file).unwrap_or_default();

@@ -93,6 +93,11 @@ pub(super) fn leave(dir: &Path) -> Leave {
     }
 }
 
+/// Forgets the token, and with it the leave.
+pub(super) fn forget(dir: &Path) {
+    keep(dir, None);
+}
+
 /// Asks the person, in the desktop's window. It takes as long as they do.
 pub(super) fn ask(dir: &Path) -> Result<(), TypeError> {
     keep(dir, None);

@@ -14,6 +14,7 @@ use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
+use crate::actions::ActionsPage;
 use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
@@ -547,6 +548,7 @@ impl AppCore {
             | Route::Input(..)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Settings
             | Route::AddDevice => None,
         };
@@ -930,6 +932,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -957,6 +960,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -984,6 +988,7 @@ impl AppCore {
             | Route::Input(_, _)
             | Route::Check(_)
             | Route::Scenes(_)
+            | Route::Actions(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -1323,6 +1328,13 @@ impl AppCore {
             }
             if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
                 self.scenes.leave();
+            }
+            let of_actions = |r: &Route| matches!(r, Route::Actions(_));
+            if of_actions(&self.route) && !of_actions(&route) {
+                self.actions.leave_pages();
+            }
+            if route == Route::Actions(ActionsPage::List) {
+                self.actions.look_at_leave();
             }
             self.scenes.deleting = false;
             self.scenes.adding = None;

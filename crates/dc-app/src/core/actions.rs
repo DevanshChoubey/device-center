@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use dc_api::WriteOutcome;
 use dc_api::actions::{Action, ActionKey, Does, Ended};
 use dc_api::desktop::notify::Notice;
 use dc_api::desktop::shortcuts::ShortcutError;
@@ -15,8 +16,12 @@ use dc_api::scenes::{By, Group};
 use dc_core::DeviceId;
 
 use super::AppCore;
-use crate::actions::{ActionIntent, ActionsPage, Draft, GiveStage, Giving, Kept, Tried};
+use crate::actions::{
+    ActionIntent, ActionsPage, Deleting, Draft, FileIntent, GiveStage, Giving, Kept, Kind, Tried,
+};
 use crate::desktop::shortcuts::NoActionKeys;
+use crate::route::{InputSub, Route};
+use crate::view::input::Ask;
 
 /// A button or key that has an action, as its device says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +73,7 @@ impl AppCore {
         }
         changed |= self.tick_playing();
         changed |= self.tick_giving();
+        changed |= self.tick_deleting();
         changed
     }
 
@@ -116,24 +122,88 @@ impl AppCore {
         true
     }
 
-    /// The desktop took keys back, in its own settings: their actions have none any more.
+    /// The desktop took keys back, in its own settings: each is told once. The action keeps its key, which its buttons still
+    /// send, so its page can say that they do nothing now, and the desktop can be asked for it again.
     fn tick_lost(&mut self) -> bool {
         if !self.desktop.shortcuts.take_lost() {
             return false;
         }
         let shortcuts = &self.desktop.shortcuts;
-        let gone = |a: &&Action| a.key.is_some_and(|k| !shortcuts.has_action_key(k));
-        let all = self.actions.library().actions.iter();
-        let gone: Vec<String> = all.filter(gone).map(|a| a.name.clone()).collect();
-        for name in &gone {
-            self.actions.change(|l| {
-                if let Some(action) = l.get_mut(name) {
-                    action.key = None;
+        let mut told = Vec::new();
+        let mut gone = BTreeSet::new();
+        for action in &self.actions.library().actions {
+            if let Some(key) = action.key.filter(|k| !shortcuts.has_action_key(*k)) {
+                gone.insert(key);
+                if !self.actions.lost.contains(&key) {
+                    told.push(lost(&action.name));
                 }
-            });
-            self.desktop.notify(lost(name));
+            }
         }
-        !gone.is_empty()
+        self.actions.lost = gone;
+        for notice in told {
+            self.desktop.notify(notice);
+        }
+        true
+    }
+
+    /// Whether the buttons of this action do nothing because the desktop does not give its key to this app.
+    #[must_use]
+    pub fn has_lost_key(&self, action: &Action) -> bool {
+        let shortcuts = &self.desktop.shortcuts;
+        let settled = self.no_action_keys().is_none() && shortcuts.is_settled();
+        settled && action.key.is_some_and(|k| !shortcuts.has_action_key(k))
+    }
+
+    /// Whether this is a key of an action that was deleted.
+    #[must_use]
+    pub fn is_of_deleted(&self, action: KeyAction) -> bool {
+        let library = self.actions.library();
+        key_of(action)
+            .is_some_and(|k| library.deleted.contains(&k) && library.with_key(k).is_none())
+    }
+
+    /// Puts the originals of the buttons back, one after the other; then the action is deleted. One that its device does
+    /// not confirm ends it, and the action stays.
+    fn tick_deleting(&mut self) -> bool {
+        let Deleting::PutsBack(places) = &self.actions.deleting else {
+            return false;
+        };
+        let Some(place) = places.first().cloned() else {
+            self.delete_open();
+            return true;
+        };
+        let wanted = KeyRequest::One(place.position, KeyChange::Original);
+        match self.input_devices.ask_keys(place.device).change {
+            Ask::Waiting(_) | Ask::Busy => false,
+            Ask::Ended(requested, Ok(WriteOutcome::Confirmed)) if *requested == wanted => {
+                let left = places.iter().skip(1).cloned().collect();
+                self.actions.deleting = Deleting::PutsBack(left);
+                self.put_next_back();
+                true
+            }
+            Ask::Ended(..) | Ask::Nothing => {
+                self.actions.deleting = Deleting::NotBack(place);
+                true
+            }
+        }
+    }
+
+    fn put_next_back(&mut self) {
+        if let Deleting::PutsBack(places) = &self.actions.deleting
+            && let Some(place) = places.first().cloned()
+        {
+            let request = KeyRequest::One(place.position, KeyChange::Original);
+            self.input_devices.request_keys(place.device, request);
+        }
+    }
+
+    /// Deletes the action whose page is open.
+    fn delete_open(&mut self) {
+        self.actions.deleting = Deleting::No;
+        if let Some(name) = self.actions.open.take() {
+            self.actions.change(|l| l.remove(&name));
+            self.give_back_keys();
+        }
     }
 
     /// Gives the action to a button: the system is asked for its key first, unless this app has it already.
@@ -182,6 +252,8 @@ impl AppCore {
         let on_buttons = maps.flat_map(|m| m.keys.iter().filter_map(|b| key_of(b.action)));
         let mut used: BTreeSet<ActionKey> = on_buttons.collect();
         used.extend(self.actions.library().keys());
+        // A device that is away can still have the key of a deleted action on a button.
+        used.extend(&self.actions.library().deleted);
         used.extend(&self.actions.taken);
         ActionKey::here().into_iter().find(|k| !used.contains(k))
     }
@@ -190,6 +262,9 @@ impl AppCore {
         let Some(ended) = self.desktop.shortcuts.take_actions_ended() else {
             return false;
         };
+        if std::mem::take(&mut self.actions.asks_key) {
+            return true;
+        }
         let Some(Giving {
             device,
             position,
@@ -200,13 +275,9 @@ impl AppCore {
             return false;
         };
         if ended.is_ok() && self.desktop.shortcuts.has_action_key(key) {
-            let kept = self.actions.change(|l| {
-                let action = l.get_mut(&name)?;
-                action.key = Some(key);
-                Some(())
-            });
+            let kept = self.actions.change(|l| l.give_key(&name, key));
             // The action can have been deleted meanwhile.
-            if kept.flatten().is_some() {
+            if kept == Some(true) {
                 self.send_key(device, position, key);
             }
             return true;
@@ -292,13 +363,14 @@ impl AppCore {
     }
 
     /// Does what a page asked for; the page to go to.
-    pub(crate) fn apply_action(&mut self, intent: ActionIntent) -> Option<ActionsPage> {
+    pub(crate) fn apply_action(&mut self, intent: ActionIntent) -> Option<Route> {
+        let page = |page| Some(Route::Actions(page));
         match intent {
             ActionIntent::Open(name) => {
                 self.actions.leave_pages();
                 self.actions.open = Some(name);
                 self.actions.look_at_leave();
-                return Some(ActionsPage::One);
+                return page(ActionsPage::One);
             }
             ActionIntent::Switch(name, on) => {
                 self.actions.change(|l| {
@@ -308,51 +380,92 @@ impl AppCore {
                 });
             }
             ActionIntent::New => {
-                self.actions.draft = Some(Draft::default());
-                return Some(ActionsPage::Edit);
+                self.actions.made_for = None;
+                self.edit(Draft::default());
+                return page(ActionsPage::Edit);
             }
             ActionIntent::Edit => {
-                self.actions.draft = Some(Draft::of(self.actions.opened()?));
-                return Some(ActionsPage::Edit);
+                let draft = Draft::of(self.actions.opened()?);
+                self.actions.made_for = None;
+                self.edit(draft);
+                return page(ActionsPage::Edit);
             }
             ActionIntent::Draft(change) => {
                 change.apply(self.actions.draft.as_mut()?);
                 self.actions.seek_program();
             }
             ActionIntent::Save => return self.save_action(),
-            ActionIntent::AskDelete(asks) => self.actions.deleting = asks,
+            ActionIntent::AskDelete(true) => self.actions.deleting = Deleting::Asked,
+            ActionIntent::AskDelete(false) => self.actions.deleting = Deleting::No,
             ActionIntent::Delete => {
-                let name = self.actions.open.take()?;
-                self.actions.change(|l| l.remove(&name));
-                self.give_back_keys();
-                return Some(ActionsPage::List);
+                self.delete_open();
+                return page(ActionsPage::List);
+            }
+            ActionIntent::PutBackAndDelete => {
+                let places = self.places_of(self.actions.opened()?);
+                self.actions.deleting = Deleting::PutsBack(places);
+                self.put_next_back();
+            }
+            ActionIntent::AskKeyAgain => {
+                let keys = wanted(&self.actions.library().actions, None);
+                self.actions.asks_key = self.desktop.ask_action_keys(keys);
             }
             ActionIntent::ShowText(shown) => self.actions.text_shown = shown,
             ActionIntent::Try(name) => {
                 let does = self.actions.library().get(&name)?.does.clone();
                 self.start(&name, &does, false);
             }
+            ActionIntent::TryHere(name) => {
+                let page = self.apply_action(ActionIntent::Open(name.clone()));
+                self.apply_action(ActionIntent::Try(name));
+                return page;
+            }
             ActionIntent::Stop => self.stop_action(),
             ActionIntent::Leave => self.actions.ask_leave(),
-            ActionIntent::Export => {
+            ActionIntent::TakeLeaveBack => self.actions.take_leave_back(),
+            ActionIntent::ChooseFile => self.actions.choose_file(),
+            ActionIntent::File(intent) => return self.apply_file(intent),
+            ActionIntent::Give(device, position, name) => {
+                self.actions.offered = None;
+                self.give(device, position, &name);
+            }
+            ActionIntent::NewFor(device, position) => {
+                self.actions.made_for = Some((device, position));
+                self.edit(Draft::default());
+                return page(ActionsPage::Edit);
+            }
+        }
+        None
+    }
+
+    /// The part of [`Self::apply_action`] about files.
+    fn apply_file(&mut self, intent: FileIntent) -> Option<Route> {
+        let page = |page| Some(Route::Actions(page));
+        match intent {
+            FileIntent::Export => {
                 let day = crate::view::time::day(self.clock.now(), &self.tz);
                 self.actions.export(day);
             }
-            ActionIntent::Import => {
+            FileIntent::Import => {
                 self.actions.look();
-                return Some(ActionsPage::Import);
+                return page(ActionsPage::Import);
             }
-            ActionIntent::Take(name) => self.actions.take(name),
-            ActionIntent::TakePath(path) => self.actions.take_path(path),
-            ActionIntent::Toggle(at) => self.actions.toggle(at),
-            ActionIntent::TakeShown => {
-                if self.actions.take_shown() {
-                    return Some(ActionsPage::List);
-                }
-            }
-            ActionIntent::Give(device, position, name) => self.give(device, position, &name),
+            FileIntent::Take(name) => self.actions.take(name),
+            FileIntent::TakePath(path) => self.actions.take_path(path),
+            FileIntent::Toggle(at) => self.actions.toggle(at),
+            FileIntent::TakeShown if self.actions.take_shown() => return page(ActionsPage::List),
+            FileIntent::TakeShown => {}
         }
         None
+    }
+
+    /// Opens the page that makes or changes an action.
+    fn edit(&mut self, draft: Draft) {
+        if draft.kind == Kind::Installed || draft.kind == Kind::Program {
+            self.actions.look_for_programs();
+        }
+        self.actions.draft = Some(draft);
+        self.actions.seek_program();
     }
 
     /// Ends the action that is being done; every key is let go.
@@ -362,7 +475,7 @@ impl AppCore {
         }
     }
 
-    fn save_action(&mut self) -> Option<ActionsPage> {
+    fn save_action(&mut self) -> Option<Route> {
         let draft = self.actions.draft.as_ref()?;
         let (old, name, does) = (
             draft.old.clone(),
@@ -374,9 +487,15 @@ impl AppCore {
             .change(|l| l.keep(old.as_deref(), &name, does))?;
         // The page says why before it can be clicked.
         kept.ok()?;
+        let made_for = self.actions.made_for;
         self.actions.leave_pages();
+        if let Some((device, position)) = made_for {
+            self.actions.offered = Some((device, position, name));
+            return Some(Route::Input(device, InputSub::Keys));
+        }
         self.actions.open = Some(name);
-        Some(ActionsPage::One)
+        self.actions.look_at_leave();
+        Some(Route::Actions(ActionsPage::One))
     }
 }
 
@@ -413,7 +532,7 @@ fn failed(name: &str, ended: &Ended, does: &Does) -> Notice {
 fn lost(name: &str) -> Notice {
     Notice {
         summary: format!("{name} has no key any more"),
-        body: "Your desktop took it back. Choose the action again on the page of its button."
+        body: "Your desktop took it back, so its button does nothing now. You can ask for it again on the page of the action."
             .to_owned(),
     }
 }

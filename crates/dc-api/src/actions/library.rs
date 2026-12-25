@@ -1,12 +1,14 @@
 //! The actions of a person, and the rules each one keeps.
 
+use std::collections::BTreeSet;
+
 use dc_core::sequence::{Private, Sequence};
 use dc_desktop::shortcuts::ActionKey;
 
 /// The most actions.
 pub const MAX_ACTIONS: usize = 50;
 /// The most letters of a name.
-const MAX_NAME: usize = 40;
+pub const MAX_NAME: usize = 40;
 /// The most letters of a text.
 pub const MAX_LETTERS: usize = 2_000;
 /// The most keys of a sequence.
@@ -24,6 +26,13 @@ const MAX_ARG: usize = 1_000;
 /// What to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Open {
+    /// One of the installed programs. It is started as its own entry on the computer says.
+    Installed {
+        /// Which entry.
+        id: Private,
+        /// Its name, as the list showed it.
+        name: Private,
+    },
     /// A program, with what it is started with. They stay apart: no shell ever reads them.
     Program {
         /// Its name or full path.
@@ -155,6 +164,17 @@ fn is_address(address: &str) -> bool {
 
 fn check_open(open: &Open) -> Result<(), Limit> {
     match open {
+        Open::Installed { id, name } => {
+            if id.reveal().is_empty() || name.reveal().trim().is_empty() {
+                Err(Limit::Empty)
+            } else if !short(id) || !short(name) {
+                Err(Limit::Program)
+            } else if !shown(id.reveal()) || !shown(name.reveal()) {
+                Err(Limit::Unseen)
+            } else {
+                Ok(())
+            }
+        }
         Open::Program { program, args } => {
             let all = || std::iter::once(program).chain(args);
             if program.reveal().trim().is_empty() {
@@ -220,6 +240,9 @@ impl Does {
 pub struct Library {
     /// The actions. [`Self::check`] holds for them.
     pub actions: Vec<Action>,
+    /// The keys of actions that were deleted. A button can still send one, and its page can then say what it was. Never in an
+    /// export.
+    pub deleted: BTreeSet<ActionKey>,
 }
 
 impl Library {
@@ -239,6 +262,16 @@ impl Library {
     #[must_use]
     pub fn with_key(&self, key: ActionKey) -> Option<&Action> {
         self.actions.iter().find(|a| a.key == Some(key))
+    }
+
+    /// The action of this name has `key` from now on. Whether there is such an action.
+    pub fn give_key(&mut self, name: &str, key: ActionKey) -> bool {
+        let Some(action) = self.get_mut(name) else {
+            return false;
+        };
+        action.key = Some(key);
+        self.deleted.remove(&key);
+        true
     }
 
     /// The keys that actions have.
@@ -301,9 +334,11 @@ impl Library {
 
     /// Forgets an action. Whether there was one.
     pub fn remove(&mut self, name: &str) -> bool {
-        let before = self.actions.len();
-        self.actions.retain(|a| a.name != name);
-        self.actions.len() != before
+        let Some(at) = self.actions.iter().position(|a| a.name == name) else {
+            return false;
+        };
+        self.deleted.extend(self.actions.remove(at).key);
+        true
     }
 
     /// The name `wanted` gets here: itself, or with the first number that is free.

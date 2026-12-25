@@ -6,13 +6,18 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+use crate::DesktopError;
+use crate::sandbox::{FLATPAK_INFO, in_flatpak};
 
 /// What to open.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Target {
+    /// An installed program, by the id of its entry ([`crate::programs`]).
+    Installed(String),
     /// A program, by its name or path, with what it is started with.
     Program(String, Vec<String>),
     /// A file, by its full path.
@@ -33,6 +38,9 @@ pub enum OpenError {
     /// It is a batch file.
     #[error("a command line would read it")]
     CommandLine,
+    /// The app runs in a sandbox, where the programs of the computer are out of reach.
+    #[error("the app runs in a sandbox")]
+    Sandbox,
     /// Something else.
     #[error("the system could not open it")]
     Failed,
@@ -58,11 +66,13 @@ const LOOK: Duration = Duration::from_millis(50);
 
 /// A program with its arguments, before it is started.
 #[derive(PartialEq, Eq)]
-struct Call {
-    program: OsString,
-    args: Vec<OsString>,
+pub(crate) struct Call {
+    pub(crate) program: OsString,
+    pub(crate) args: Vec<OsString>,
     /// It is the system's opener: it ends soon, and says whether it worked.
-    opener: bool,
+    pub(crate) opener: bool,
+    /// Where it is started; `None` for the person's own folder.
+    pub(crate) folder: Option<PathBuf>,
 }
 
 fn read_by_a_command_line(path: &str) -> bool {
@@ -71,13 +81,14 @@ fn read_by_a_command_line(path: &str) -> bool {
     ["bat", "cmd"].iter().any(|e| end.eq_ignore_ascii_case(e))
 }
 
-fn opener(what: &str) -> Call {
+pub(crate) fn opener(what: &str) -> Call {
     if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
         Call {
             program: Path::new(&root).join("System32\\rundll32.exe").into(),
             args: vec!["url.dll,FileProtocolHandler".into(), what.into()],
             opener: true,
+            folder: None,
         }
     } else {
         let program = if cfg!(target_os = "macos") {
@@ -89,6 +100,7 @@ fn opener(what: &str) -> Call {
             program: program.into(),
             args: vec![what.into()],
             opener: true,
+            folder: None,
         }
     }
 }
@@ -98,6 +110,9 @@ fn call(target: &Target) -> Result<Call, OpenError> {
         Target::Program(path, _) | Target::File(path) if read_by_a_command_line(path) => {
             Err(OpenError::CommandLine)
         }
+        Target::Installed(id) => crate::programs::call(id),
+        // Only the programs of the sandbox could be started, and they are none of the person's.
+        Target::Program(..) if in_flatpak(Path::new(FLATPAK_INFO)) => Err(OpenError::Sandbox),
         Target::Program(program, args) => {
             // An app of a Mac is a folder, which only the system's opener starts.
             let bundle = Path::new(program)
@@ -110,12 +125,14 @@ fn call(target: &Target) -> Result<Call, OpenError> {
                     program: "/usr/bin/open".into(),
                     args: before.into_iter().chain(own).collect(),
                     opener: true,
+                    folder: None,
                 }
             } else {
                 Call {
                     program: program.into(),
                     args: own.collect(),
                     opener: false,
+                    folder: None,
                 }
             })
         }
@@ -146,8 +163,9 @@ fn command(call: &Call) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if let Some(home) = std::env::home_dir().filter(|h| h.is_dir()) {
-        command.current_dir(home);
+    let folder = call.folder.clone().or_else(std::env::home_dir);
+    if let Some(folder) = folder.filter(|f| f.is_dir()) {
+        command.current_dir(folder);
     }
     #[cfg(unix)]
     {
@@ -173,6 +191,20 @@ pub fn is_there(program: &str) -> bool {
         files.any(|f| f.is_file())
     };
     !program.is_empty() && std::env::split_paths(&folders).any(|f| has(&f))
+}
+
+/// Whether this system's own window for choosing a file can be used here.
+pub const CAN_CHOOSE: bool = cfg!(target_os = "linux");
+
+/// Has the person choose a file in the desktop's own window, for as long as they take. `None`: closed without one.
+///
+/// # Errors
+/// [`DesktopError`] when there is no such window.
+pub fn choose_file() -> Result<Option<PathBuf>, DesktopError> {
+    #[cfg(target_os = "linux")]
+    return crate::soundfix::picker::choose_file("Choose the file to open");
+    #[cfg(not(target_os = "linux"))]
+    Err(DesktopError::NotOnThisSystem)
 }
 
 /// Opens `target`. For the system's opener it can take some seconds: not for the UI thread.

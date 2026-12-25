@@ -12,6 +12,7 @@ impl Does {
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
+            Self::Open(Open::Installed { name, .. }) => format!("Opens {}", name.reveal()),
             Self::Open(Open::Program { program, .. }) => {
                 format!("Opens the program {}", program.reveal())
             }
@@ -37,6 +38,11 @@ impl Does {
     #[must_use]
     pub fn in_full(&self) -> Vec<String> {
         match self {
+            // The id as well: a file can give any name to any program.
+            Self::Open(Open::Installed { id, name }) => vec![
+                format!("Opens the installed program: {}", name.reveal()),
+                format!("Its entry: {}", id.reveal()),
+            ],
             Self::Open(Open::Program { program, args }) => {
                 let program = format!("Opens the program: {}", program.reveal());
                 let args = args.iter().map(|a| format!("Started with: {}", a.reveal()));

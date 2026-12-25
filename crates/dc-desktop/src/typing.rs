@@ -309,6 +309,23 @@ pub fn ask(dir: &Path) -> Result<(), TypeError> {
     }
 }
 
+/// Whether the leave to type is one this app keeps, so that the person can take it back here.
+#[must_use]
+pub fn can_forget() -> bool {
+    #[cfg(target_os = "linux")]
+    return !on_x11();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// Forgets the leave of a Linux desktop: without it the desktop asks the person again.
+pub fn forget(dir: &Path) {
+    #[cfg(target_os = "linux")]
+    portal::forget(dir);
+    #[cfg(not(target_os = "linux"))]
+    let _ = dir;
+}
+
 /// Types `job` into the program in front, with this system's keys. It takes as long as that takes: on a thread of its own.
 ///
 /// # Errors
