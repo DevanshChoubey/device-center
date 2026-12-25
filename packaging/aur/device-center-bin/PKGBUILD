@@ -1,0 +1,40 @@
+# Maintainer: Device Center contributors <https://github.com/DevanshChoubey/device-center>
+# Version, checksums and .SRCINFO are written by scripts/aur.py of the project.
+pkgname=device-center-bin
+pkgver=0.1.26
+pkgrel=1
+pkgdesc='Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line'
+arch=('x86_64' 'aarch64')
+url='https://github.com/DevanshChoubey/device-center'
+license=('AGPL-3.0-or-later')
+# The window opens the X11, Wayland, xkbcommon and EGL libraries when it starts, so ldd does not list them.
+depends=('bluez' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libglvnd' 'libx11' 'libxcursor' 'libxi'
+         'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+optdepends=('vulkan-driver: draw the window with Vulkan'
+            'vulkan-icd-loader: needed by the Vulkan driver'
+            'opengl-driver: draw the window with OpenGL'
+            'pipewire: default output, headset microphone, codec and sound correction'
+            'wireplumber: change the headset microphone and codec'
+            'upower: batteries of other devices'
+            'xdg-desktop-portal: global shortcuts'
+            'xdg-utils: open links in the browser')
+provides=("device-center=$pkgver")
+conflicts=('device-center')
+options=('!strip' '!debug')
+source_x86_64=("$url/releases/download/v$pkgver/device-center_${pkgver}_amd64.deb")
+source_aarch64=("$url/releases/download/v$pkgver/device-center_${pkgver}_arm64.deb")
+sha256sums_x86_64=('b7b10a60a90fe362cb3bf433e6cfb7774e0e4b162b2fb492a4bd58430c0afa4a')
+sha256sums_aarch64=('6194e1a685c323763a6c350e8271f68450f014b6f30d6f07390543750fddba72')
+
+package() {
+  # The .deb is the release file that also holds the desktop file and the icons. makepkg has
+  # already unpacked it into its parts.
+  bsdtar -xf data.tar.xz -C "$pkgdir"
+  # The mark of a copy that updates itself. Here pacman does that.
+  rm -r "$pkgdir/usr/share/device-center"
+  # Debian's name for a second copy of LICENSING.md.
+  rm "$pkgdir/usr/share/doc/device-center/copyright"
+  install -d "$pkgdir/usr/share/licenses/$pkgname"
+  mv "$pkgdir"/usr/share/doc/device-center/{LICENSE,LICENSING.md,NOTICE,THIRD-PARTY-LICENSES.md,licenses} \
+    "$pkgdir/usr/share/licenses/$pkgname/"
+}
