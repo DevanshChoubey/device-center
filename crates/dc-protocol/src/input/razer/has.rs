@@ -302,7 +302,8 @@ static KEYBOARDS: &[Has] = &[
     Has::new(&[0x0258], 0x1F, 0).untried(NEW_KEYS),
     Has::new(&[0x0271], 0x9F, 0).untried(NEW_KEYS),
     // BlackWidow V4 Low-profile HyperSpeed: receiver, cable.
-    Has::new(&[0x02C9], 0xFF, 0).lights(KEYS),
+    // Its sleep time: secbird's pull request 28 (its owner), and rztray 6518c4d `keyboards.rs` L1732.
+    Has::new(&[0x02C9], 0xFF, 0).change(SLEEP).sleep_switch().lights(KEYS),
     Has::new(&[0x02CC], 0x1F, 0).untried(NEW_KEYS),
     // BlackWidow V4 Mini HyperSpeed: receiver, cable.
     Has::new(&[0x02BA], 0x9F, 0).untried(NEW_KEYS),

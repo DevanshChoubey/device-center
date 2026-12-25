@@ -38,7 +38,7 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 | Wheel mode, acceleration, smart reel (`02:30`) | 00E7, 00E8 | second source | O's pull requests 2904 and 2945 (two owners), B's pull request 62 | Ready. The old mode is read for about a second; ask `15:8B` first |
 | Wheel (`02:30`) | 00E2, 00E3 | | **Known harm:** B issue 126, the wheel "stops working ... locks itself to tactile" | Closed. Opens: captures of the maker's app from two of these mice, and a replay after which the wheel works |
 | Wheel | 00A7, 00A8 | | `02:B0` is refused. A stage of its own, `15:00` 1 to 6: anoraknophobia/RazerTux 552afae7, jonasthim/razinux 795f88e8 | Ready as another kind of setting |
-| Sleep time | 02C9 | second source | RT; B's pull request 28 (a real one); 15 to 60 minutes | Ready: needs its own limits and the switch `07:88` |
+| Sleep time | 02C9 | second source | RT; B's pull request 28 (a real one); 15 to 60 minutes | **Open**, with its own limits. `07:88` is asked first; `07:08` is not sent |
 | Sleep time | other keyboards | | RT alone | Closed. Opens: `07:83`, `07:03`, `07:83` on one |
 | Lights, class 03 | 0043; 0040, 0034 on and off only | read-back | O; mbuesch/razer f63d9ea3, older than O | Ready: three commands and three questions for one light |
 | Lights | 0067, 0088 | | seen to fail more often than to work (M) | Closed. Opens: one run in the used profile, read before and after, with the colour seen |

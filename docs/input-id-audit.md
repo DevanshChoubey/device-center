@@ -268,7 +268,8 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 | 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
 | 00:C0 | 00:40 | polling rate, newer mice and keyboards | 0 and then 1, then 1, 2, 4, 8, 10, 20 or 40 for 8000, 4000, 2000, 1000, 500, 250, 125 Hz; the answer has it in the second byte | those seven | not on this one: I (Huntsman V2), M |
 | 00:8E | 00:0E | polling rate, Basilisk V4 HyperSpeed receiver | profile, then as 00:85 | those three | not on this one: S, M |
-| 07:83 | 07:03 | sleep time | seconds, 2 bytes, high first | 60 to 900, whole minutes | H |
+| 07:83 | 07:03 | sleep time | seconds, 2 bytes, high first | 60 to 900, whole minutes; 02C9 alone 900 to 3600 | H |
+| 07:88 | never | whether a keyboard sleeps at all | answer: 0, then 0 or 1 | | not on this one: B (issue 37, a real 0290), RT `protocol.md` L281 |
 | 02:94 | 02:14 | scroll wheel | profile, 0 steps or 1 free | 0, 1 | U; H read it |
 | 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
 | 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
@@ -277,6 +278,11 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 
 - **07:03** was on the list of commands that are never sent. It moved on two proofs: O (code), and H, which set 360 s and
   300 s on a real mouse and read both back with 07:83.
+- **Sleep time of the 02C9**: 15 to 60 minutes (RT `keyboards.rs` L1732 and `protocol.md` L296; B `features.rs` L244-L269, and B's
+  pull request 28, where the owner of a real 02C9 lists the sleep time as working). The longer times go through a check of their own
+  (`Frame::razer_sleep`); every other device is still refused more than 900. `07:88` is asked first, on reading and right before a
+  change. If the answer is 0, "never" is shown, the time is not asked for, and nothing is written: `07:08`, which would turn sleeping
+  on, is not sent.
 - **0F:82** had one source in `docs/research/input/razer-lighting.md`. Two more were found: H L44-L46 read effect and
   colour of all three lights of a V3 Pro, and G L225-L228 reads the same layout on a wired V3. `SENT` names S and G,
   because H says elsewhere that it uses S as a reference.
@@ -491,7 +497,7 @@ A setting that a device refuses to tell is never offered for change, and one it 
 | 1532:025A | BlackWidow V3 Pro, cable | 3F |  | asked | none | none | brightness and effect: keys | O, RT | nobody |
 | 1532:0258 | BlackWidow V3 Mini HyperSpeed, cable | 1F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
 | 1532:0271 | BlackWidow V3 Mini HyperSpeed, receiver | 9F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
-| 1532:02C9 | BlackWidow V4 Low-profile HyperSpeed, receiver | FF |  | asked | brightness and effect: keys | none | none | P 2700 | B L246 |
+| 1532:02C9 | BlackWidow V4 Low-profile HyperSpeed, receiver | FF |  | asked | sleep (15 to 60 minutes); brightness and effect: keys | none | none | P 2700; sleep: RT | B L246; sleep: B's pull request 28 |
 | 1532:02D2 | BlackWidow V4 Low-profile Tenkeyless HyperSpeed, receiver | FF |  | asked | none | polling to 1000 Hz; brightness and effect: keys | none | O, RT | B L250, only read |
 | 1532:02D4 | BlackWidow V4 Low-profile Tenkeyless HyperSpeed, cable | 1F |  | asked | none | polling to 1000 Hz; brightness and effect: keys | none | O, RT | nobody |
 | 1532:02D5 | BlackWidow V4 Tenkeyless HyperSpeed, receiver | 9F |  | asked | none | polling to 1000 Hz; brightness and effect: keys | none | O, RT | nobody |

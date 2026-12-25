@@ -93,6 +93,13 @@ pub(super) fn light_of(product: u16, bytes: &[u8]) -> Option<u16> {
     settings::command_by_zero(bytes)
 }
 
+/// The change of the sleep time of the keyboard with this product id, which takes longer times than the others
+/// ([`super::guard::Frame::razer_sleep`]).
+pub(super) fn long_sleep_of(product: u16, bytes: &[u8]) -> Option<u16> {
+    has::of(product).filter(|h| h.sleep_switch)?;
+    settings::command_by_long_sleep(bytes)
+}
+
 /// The command of `bytes`, when it is exactly a report we build, with every value inside its limits.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {

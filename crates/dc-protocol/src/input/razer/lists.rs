@@ -232,6 +232,17 @@ pub static SENT: &[Sent] = &[
         ],
     },
     Sent {
+        command: settings::SLEEPS,
+        name: "whether a keyboard sleeps",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen("https://github.com/infinityInfinite/secbird/issues/37"),
+            code(
+                "https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#L281",
+            ),
+        ],
+    },
+    Sent {
         command: settings::SET_SLEEP,
         name: "change sleep time",
         purpose: Purpose::Change {
