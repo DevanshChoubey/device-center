@@ -1,4 +1,5 @@
-/* Settings opened on 2026-12-24, when second sources were found: how a mouse follows the table, and the light below the keys.
+/* Settings opened on 2026-12-24, when second sources were found: how a mouse follows the table, the light below the keys,
+   and rapid trigger of a magnetic key.
    Loaded before inputs.js, whose rows, groups and device pages it uses, so a new setting looks and behaves like the ones beside it.
    Values are made up. Notes: NOTES.md, "Settings that were opened". */
 const UNB = (() => {
@@ -20,6 +21,17 @@ const UNB = (() => {
       options: ["low", ...(x.three ? ["medium"] : []), "high"].map(h => [h, HEIGHT[h]]), words: h => HEIGHT[h] }),
     ...kr({ type: "switch", key: "straight", title: "Straight lines", sub: "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.", value: x.vals.straight })
   ]);
+  /* On the page of how deep a key goes, for one key: a switch where depths can be changed. W, A, S and D had it before the first change. */
+  const rapid = (d, key, P, v, c, off) => {
+    const has = (t, k) => t.split(",").includes(k), was = has("w,a,s,d", key), on = has(v.now, key), k = `${d.id}.rapid`;
+    const other = t => { const a = v.now.split(","), b = t.split(","); return [...a, ...b].find(i => a.includes(i) !== b.includes(i)); };
+    const say = t => has(t, other(t)) ? `rapid trigger of ${P[other(t)].full}` : `${P[other(t)].full} without rapid trigger`;
+    const to = on ? v.now.split(",").filter(i => i !== key).join(",") : `${v.now},${key}`;
+    const line = v.wait ? fwait(`Waiting for ${d.name} to confirm ${say(v.wait)}…`)
+      : v.bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(v.bad)}. Still ${on ? "with" : "without"} rapid trigger. ${fbtn("Try again", fto(k, v.now, v.bad))}</div>` : "";
+    return line + fr("Rapid trigger", `Also reacts when the key changes direction further down${on === was ? "" : `. The original is ${was ? "on" : "off"}.`}`,
+      fsw(on, fto(k, v.now, to), "Rapid trigger", { pending: !!v.wait, disabled: off || c.lock }));
+  };
   const scenes = sc => ({
     "Mice and keyboards: settings that were opened": {
       "unb-move": ["How a mouse follows the table", sc(MOVE)],
@@ -30,5 +42,5 @@ const UNB = (() => {
       "unb-below-failed": ["The light below did not confirm", sc(BELOW, { [BELOW + ".bri.below"]: "60!80", "in.untried": "1" })]
     }
   });
-  return { devices, ids: Object.keys(devices), movement, scenes };
+  return { devices, ids: Object.keys(devices), movement, rapid, scenes };
 })();

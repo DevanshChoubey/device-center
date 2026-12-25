@@ -23,7 +23,7 @@ const INP = (() => {
     /* The keyboard whose keys can be changed. */
     inkeys60: { name: "MonsGeek FUN60 Ultra", kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.", small: true, deep: true,
       zones: { keys: ["breathing", "ff9500", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4,
-      vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "caps=Left Ctrl~rctrl=Mute", depth: "w=0.4,a=0.4,s=0.4,d=0.4" } },
+      vals: { profile: "0", "sleep.lr": "120", "sleep.lb": "120", "sleep.dr": "1680", "sleep.db": "1680", swap: "off", debounce: "5", poll: "1000", "bri.keys": "75", map: "caps=Left Ctrl~rctrl=Mute", depth: "w=0.4,a=0.4,s=0.4,d=0.4", rapid: "w,a,s,d" } },
     inkeysbatt: { name: "Razer BlackWidow V4 Tenkeyless HyperSpeed", kind: "keyboard", by: "receiver", tone: "#8f6be8", pct: 72,
       zones: { keys: ["wave", "", 2] }, effects: ["off", "static", "breathing", "spectrum", "wave", "reactive"], speeds: 4, vals: { sleep: "600", "bri.keys": "60" } },
     /* A VIA keyboard: its places are rows and columns, and it has several layers. */
@@ -286,7 +286,7 @@ const INP = (() => {
       <div class="group-title">${P[sel].full}</div><div class="group"><div class="in-depth">${side}<div>
         ${fr("Counts as pressed after", can ? one === ORIG ? "Not changed here." : `The original is ${ORIG} mm.` : "", `<span class="row-value in-big">${one} mm</span>`)}${slide}
         ${can ? "" : fr("Rapid trigger", "Also reacts when the key changes direction further down", `<span class="row-value">${+one < 1 ? "On" : "Off"}</span>`)}</div></div>
-        ${can ? `${status(d, "depth", say, c)}${fr("Rapid trigger", "Also reacts when the key changes direction further down", `<span class="row-value">${+one < 1 ? "On" : "Off"}</span>`)}` : ""}</div>
+        ${can ? `${status(d, "depth", say, c)}${UNB.rapid(d, sel, P, val(d, "rapid"), c, locked || !!v.wait)}` : ""}</div>
       ${can ? `<div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: both ? `${both} key${both > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!both && !locked, act: both && !locked ? "in-map" : "" })}</div>` : ""}
       <p class="footnote">${isOld(d) ? `Values from 14:29. ${can ? offNote(d) : ""}` : can ? "The keyboard keeps this itself, in the profile in use, also on another computer." : "Each key shows what the keyboard last said, for the profile in use."}</p>`;
   };
@@ -428,7 +428,10 @@ const INP = (() => {
       "in-buttons-untried": ["A model whose buttons nobody has tried to change", sc(M, { "in.untried": "1" }, mp)],
       "in-buttons-forgets": ["A mouse that can forget its buttons", sc(M, { "in.forgets": "1" }, mp)] },
     "Mice and keyboards: key depth": {
-      "in-depth": ["Depth of one key", sc(F6, {}, rp)], "in-depth-wait": ["Waiting", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.4,s=0.4,d=0.4" }, rp)], "in-depth-failed": ["Not confirmed", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.4,s=0.4,d=0.4" }, rp)],
+      "in-depth": ["Depth of one key", sc(F6, {}, rp)], "in-depth-wait": ["Waiting", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.4,s=0.4,d=0.4" }, rp)], "in-depth-rapid-wait": ["Rapid trigger waiting", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d>w,a,s,d,enter" }, rp)],
+      "in-depth-rapid-failed": ["Rapid trigger not confirmed", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d!w,a,s,d,enter" }, rp)],
+      "in-depth-rapid-on": ["Rapid trigger on, the original is off", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d,enter" }, rp)],
+      "in-depth-failed": ["Not confirmed", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.4,s=0.4,d=0.4" }, rp)],
       "in-depth-shallow": ["A light touch", sc(F6, { [F6 + ".depth"]: "w=0.2" }, rp)], "in-depth-unplugged": ["Depth: unplugged", sc(F6, { "in.state": "unplugged" }, rp)], "in-depth-reset": ["Put every original back", sc(F6, {}, { ...rp, dialog: "in-map" })],
       "in-depth-read": ["Only read", sc(KB, {}, rp)] },
     "Mice and keyboards: depth of several keys (for later)": {

@@ -56,6 +56,14 @@ impl InputSnapshot {
             .then(|| self.told("to change how deep a key of this model must go yet"))
     }
 
+    /// The same for rapid trigger.
+    #[must_use]
+    pub fn rapid_not_tried(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        (keys.limits.is_some() && keys.rapid_not_tried)
+            .then(|| self.told("to turn rapid trigger on or off on this model yet"))
+    }
+
     fn told(&self, what: &str) -> String {
         let it = match self.peripheral.kind {
             Kind::Mouse => "mouse",

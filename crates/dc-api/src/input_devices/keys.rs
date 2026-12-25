@@ -102,6 +102,8 @@ pub struct InputKeys {
     pub functions: Vec<MouseFunction>,
     /// The same for how far a key is pressed ([`InputSnapshot::depths_not_tried`]).
     pub depths_not_tried: bool,
+    /// The same for rapid trigger ([`InputSnapshot::rapid_not_tried`]).
+    pub rapid_not_tried: bool,
     /// Copies that may be of this device. Not empty: nothing can be changed or put back before
     /// [`InputDevices::choose_key_copy`].
     pub older: Vec<OlderCopy>,
@@ -112,6 +114,8 @@ pub struct InputKeys {
     /// The keys that are pressed to another depth than in that copy, each with its depth then; `None` when that
     /// cannot be told exactly.
     pub changed_depths: Vec<(KeyPosition, Option<PressDepth>)>,
+    /// The keys whose rapid trigger is not as in that copy, each with whether it was on then.
+    pub changed_rapid: Vec<(KeyPosition, bool)>,
     /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
     /// that stores them with its buttons. [`InputDevices::restore_keys`] puts them back as well.
     pub changed_settings: Vec<InputField>,
@@ -164,7 +168,8 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::PutAllBack)
     }
 
-    /// Changes how far one magnetic key is pressed when it counts as pressed; [`DepthChange::Original`] puts it back.
+    /// Changes how far one magnetic key is pressed when it counts as pressed, or whether it has rapid trigger;
+    /// [`DepthChange::Original`] puts both back.
     ///
     /// As [`Self::set_key`], with the same copy.
     #[must_use]
@@ -212,7 +217,7 @@ impl Shared {
 pub enum KeyRequest {
     /// One key.
     One(KeyPosition, KeyChange),
-    /// How far one key is pressed.
+    /// How far one key is pressed, or whether it has rapid trigger.
     Depth(KeyPosition, DepthChange),
     /// Every key as in the copy, and how far it is pressed.
     PutAllBack,
@@ -278,6 +283,9 @@ fn not_changed(why: NotChanged) -> ApiError {
             refused("the keys of this keyboard are not where they are expected")
         }
         NotChanged::Depth => ApiError::InvalidValue { what: "depth" },
+        NotChanged::Steps => refused(
+            "how far this key must move for rapid trigger is not a distance Device Center knows, so it is not turned on",
+        ),
         NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
         NotChanged::TooOften => refused(
             "the memory of the device was written to a moment ago, or too often today; try again \
@@ -309,13 +317,20 @@ impl InputSnapshot {
             let profile = old.map.value().map(|m| m.profile);
             profile == Some(reading.map.profile)
         };
-        let (depths, changed_depths) = match old.as_ref().filter(same_profile) {
-            Some(old) if reading.depths.is_empty() => {
-                (old.depths.clone(), old.changed_depths.clone())
-            }
+        let (depths, changed_depths, changed_rapid) = match old.as_ref().filter(same_profile) {
+            Some(old) if reading.depths.is_empty() => (
+                old.depths.clone(),
+                old.changed_depths.clone(),
+                old.changed_rapid.clone(),
+            ),
             Some(_) | None => {
                 let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
-                (reading.depths.clone(), changed.unwrap_or_default())
+                let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
+                (
+                    reading.depths.clone(),
+                    changed.unwrap_or_default(),
+                    rapid.unwrap_or_default(),
+                )
             }
         };
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
@@ -341,10 +356,12 @@ impl InputSnapshot {
             layer_not_tried: reading.layer_not_tried,
             functions: reading.functions.clone(),
             depths_not_tried: reading.depths_not_tried,
+            rapid_not_tried: reading.rapid_not_tried,
             older,
             has_backup: backup.is_some(),
             changed: changed.unwrap_or_default(),
             changed_depths,
+            changed_rapid,
             changed_settings: changed_settings.unwrap_or_default(),
             change,
         });
@@ -459,7 +476,7 @@ impl InputKeys {
                     DepthChange::To(depth) if !limits.contains(depth) => {
                         Err(ApiError::InvalidValue { what: "depth" })
                     }
-                    DepthChange::To(_) | DepthChange::Original => Ok(()),
+                    DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Original => Ok(()),
                 }
             }
         }
@@ -583,7 +600,17 @@ impl Desk<'_> {
             let id = snapshot.peripheral.id;
             let kept = backups.map(|b| b.load(id, profile));
             let backup = match &kept {
-                Some(Ok(Some(kept))) => Some(kept.backup.clone()),
+                Some(Ok(Some(kept))) => {
+                    let mut kept = kept.clone();
+                    if let Some(backups) = backups
+                        && kept.backup.complete(reading)
+                        && let Err(failure) = backups.update(id, &kept)
+                    {
+                        // Rapid trigger is then not changed: there is no way back.
+                        let _ = not_kept(failure);
+                    }
+                    Some(kept.backup)
+                }
                 Some(Ok(None) | Err(_)) | None => None,
             };
             let older = match (kept, backups) {

@@ -210,6 +210,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
     RestorePlan {
         writes,
         depths: Vec::new(),
+        rapid: Vec::new(),
         left_out: shape.map_or_else(Vec::new, |s| left.iter().map(|k| s.position(k)).collect()),
     }
 }
@@ -723,6 +724,7 @@ impl Keys {
             functions: Vec::new(),
             layer_not_tried: false,
             depths_not_tried: false,
+            rapid_not_tried: false,
             offers: keys().map(offer).collect(),
             depths: Vec::new(),
             limits: None,

@@ -102,6 +102,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             device.keys_not_tried(),
             device.layer_not_tried(),
             device.depths_not_tried(),
+            device.rapid_not_tried(),
         ];
         for text in not_tried.iter().flatten() {
             say(text)?;
@@ -193,10 +194,12 @@ pub(crate) fn change(
         Asked::Depth(depth) => devices.set_depth(id, key, depth).wait(),
     };
     let outcome = outcome.map_err(|e| match (&e, asked, has.limits) {
-        (ApiError::InvalidValue { .. }, Asked::Depth(_), Some(limits)) => Failure::new(
-            USAGE,
-            format!("This device takes a depth of {}.", depth_limits(limits)),
-        ),
+        (ApiError::InvalidValue { .. }, Asked::Depth(DepthChange::To(_)), Some(limits)) => {
+            Failure::new(
+                USAGE,
+                format!("This device takes a depth of {}.", depth_limits(limits)),
+            )
+        }
         _ => failed(&e),
     })?;
     tell(devices, device, outcome, json)

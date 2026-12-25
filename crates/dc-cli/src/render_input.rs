@@ -365,7 +365,10 @@ pub(crate) fn depth_limits(limits: DepthLimits) -> String {
 /// What a key does now, and how far it is pressed.
 fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     let depth = keys.depths.iter().find(|d| d.position == offer.position);
-    let at = depth.map_or_else(String::new, |d| format!(", at {} mm", mm(d.press)));
+    let at = depth.map_or_else(String::new, |d| {
+        let rapid = if d.rapid { ", rapid trigger" } else { "" };
+        format!(", at {} mm{rapid}", mm(d.press))
+    });
     does(offer, map) + &at
 }
 

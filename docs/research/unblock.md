@@ -103,6 +103,8 @@ OM OpenMouse-Project/mouse-protocol da38edb5, IX codewithwan/innox2-mac 50500d13
 | Lift-off distance (byte 52), straight lines (byte 53) | mice with PAW3395 (two heights), PAW3950 and 3955 (three) | OM (real 1755, 1851, 1893), IX (real 1506), DM (real 1893) | **Open** |
 | Ripple control (bit 2 of byte 12) | the same | OM and IX call it ripple, DM and three others motion sync or "smooth" | Closed. Opens: the maker's app switching one of the two, with the block before and after |
 | Buttons (`50`, read by `D0`) | 1755, 1851 | OM wrote, read back and restored on both; IX only on 1506 | **Asks the owner**: on no id did both see it work, which the approval asks for. Built as a commit of its own that is not on the branch |
+| Rapid trigger on and off | magnetic keyboards of the newer set, firmware 3.00 to 5.FF | OpenFun60 fb385b9 (real FUN60 Ultra), hallboard e44694eb `tools/gui_real.py` L92-L104 (real TK75 V5, set, read back, restored) | **Open**; "not tried" on every model but the FUN60 Ultra |
+| How far a key moves for it | the same | OpenFun60 `mcp/Tools.cs` L209, hallboard `magnet.py` L72-L73, PlayerintheBUG 1f28144e `ui/PROTOCOLLO.md` L109: 0.01 to 2.00 mm | Ready: two more sliders |
 | Models whose command set was uncertain | 15 with the chip YC3123 | the maker's list (sharkfin), the chip in the board's name, five real keyboards of that chip, two firmware images | **Open** |
 | | 12 with RY6602 (3543 3579 3582 3658 3954 3955 4017 4018 4311 4374 4379 4397) | the same with one real keyboard | Closed. Opens: `8F` and `89` of one more |
 | | 12 with RY6609, 2 with PAN1086, 969 1308 1991 | no real keyboard | Closed. Opens: `8F` and `89` of one of them |

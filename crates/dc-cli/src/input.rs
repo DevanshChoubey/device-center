@@ -15,6 +15,7 @@ use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Clock, DeviceId, Reading};
 
 use crate::args::Cli;
+use crate::args::OnOff;
 use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
 use crate::input_keys::{self, Asked, KeysCommand};
@@ -74,6 +75,16 @@ pub(crate) enum InputCommand {
         #[arg(value_parser = input_keys::depth_of)]
         depth: DepthChange,
     },
+    /// Turn rapid trigger of a magnetic key on or off: it then also reacts when it changes direction further down. Waits
+    /// for the device to confirm it. `dcx input depth <device> <key> original` puts this back, too.
+    RapidTrigger {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        /// On or off.
+        state: OnOff,
+    },
 }
 
 /// Runs the command.
@@ -95,6 +106,10 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         } => input_keys::change(&devices, device, key, Asked::Does(*action), cli.json),
         InputCommand::Depth { device, key, depth } => {
             input_keys::change(&devices, device, key, Asked::Depth(*depth), cli.json)
+        }
+        InputCommand::RapidTrigger { device, key, state } => {
+            let rapid = DepthChange::Rapid(matches!(state, OnOff::On));
+            input_keys::change(&devices, device, key, Asked::Depth(rapid), cli.json)
         }
         InputCommand::Set { device, change } => set(cli, &devices, device, change.as_ref()),
     }

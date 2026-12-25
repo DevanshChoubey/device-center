@@ -40,6 +40,9 @@ struct Board {
     /// Changes that are not stored yet.
     waiting: Vec<(u8, [u8; 4])>,
     waiting_depths: Vec<(u8, [u8; 2])>,
+    waiting_modes: Vec<(u8, u8)>,
+    /// How far each key moves for rapid trigger, down and up.
+    steps: [Vec<u8>; 2],
     /// Keeps this instead of what is written.
     stubborn: Option<[u8; 4]>,
     /// Hears nothing after this many reports.
@@ -78,6 +81,9 @@ impl Board {
             late: false,
             waiting: Vec::new(),
             waiting_depths: Vec::new(),
+            waiting_modes: Vec::new(),
+            // The same table: 50 for both.
+            steps: [0, 1].map(|_| [50_u8, 0].repeat(128)),
             stubborn: None,
             leaves: None,
         }
@@ -97,7 +103,17 @@ impl Board {
             return Vec::new();
         }
         if frame[0] == magnetic::SET {
-            assert_eq!((frame[1], frame[2]), (0, 0));
+            assert_eq!(frame[2], 0);
+            if frame[1] == 7 {
+                self.waiting_modes.push((frame[3], frame[8]));
+                if frame[4] == 1 {
+                    for (place, mode) in self.waiting_modes.split_off(0) {
+                        self.modes[usize::from(place)] = mode;
+                    }
+                }
+                return Vec::new();
+            }
+            assert_eq!(frame[1], 0);
             self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
             if frame[4] == 1 {
                 for (place, value) in self.waiting_depths.split_off(0) {
@@ -134,6 +150,8 @@ impl Board {
             }
             magnetic::TABLE if frame[1] == 0 => return page(&self.depths, frame[3]),
             magnetic::TABLE if frame[1] == 7 => return page(&self.modes, frame[3]),
+            magnetic::TABLE if frame[1] == 2 => return page(&self.steps[0], frame[3]),
+            magnetic::TABLE if frame[1] == 3 => return page(&self.steps[1], frame[3]),
             other => panic!("{other:02X}"),
         }
         answer
@@ -823,7 +841,16 @@ fn only_the_depth_of_a_key_that_exists_passes_the_guard() {
         assert_eq!(magnetic::set_depth(9, true, count), None);
     }
     // Any other table, all keys at once, or another value behind the first.
-    for (at, value) in [(1, 1), (1, 7), (1, 0xFC), (2, 1), (4, 2), (10, 1)] {
+    for (at, value) in [
+        (1, 1),
+        (1, 2),
+        (1, 3),
+        (1, 7),
+        (1, 0xFC),
+        (2, 1),
+        (4, 2),
+        (10, 1),
+    ] {
         let mut report = magnetic::set_depth(9, true, 200).unwrap();
         report[at] = value;
         let sum = report[..7].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
@@ -880,6 +907,138 @@ fn depths_of_another_unit_are_left_out_of_a_restore() {
     assert_eq!(plan.left_out.len(), 60 + 1);
 }
 
+// derived-upstream: OpenFun60 fb385b9 src/Core/Keyboard.cs L214 (65, table, 0, key, store) with mcp/Tools.cs L210 (the byte
+// of table 7 with bit 80 set or cleared); hallboard e44694eb hallboard/protocol.py L390-L392 and magnet.py `mode_byte`.
+#[test]
+fn rapid_trigger_is_one_bit_of_one_key() {
+    let passes = |report: Vec<u8>| Frame::new(Family::RongYuan, report).is_ok();
+    let on = magnetic::set_rapid(9, true, true);
+    assert_eq!(on[..10], [0x65, 7, 0, 9, 1, 0, 0, 0x89, 0x80, 0]);
+    assert_eq!(magnetic::set_rapid(9, true, false)[8..10], [0, 0]);
+    assert!(passes(on.clone()));
+    // Any other way to react, another key behind it, and places without a key.
+    for (at, value) in [(8, 0x82), (8, 2), (8, 1), (8, 7), (9, 1), (2, 1)] {
+        let mut report = on.clone();
+        report[at] = value;
+        let sum = report[..7].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
+        report[7] = 0xFF - sum;
+        assert!(!passes(report), "{at} {value}");
+    }
+    assert!(!passes(magnetic::set_rapid(125, true, true)));
+}
+
+const RAPID_ON: DepthChange = DepthChange::Rapid(true);
+
+#[test]
+fn rapid_trigger_is_turned_on_and_goes_back_with_the_depth() {
+    for (id, firmware) in [(FUN60_ULTRA, 0x0306), (4211, 0x0501)] {
+        let mut board = Board::of(id, firmware);
+        let before = (
+            board.keys.clone(),
+            board.depths.clone(),
+            board.modes.clone(),
+        );
+        let mut backup = back_up_of(&mut board);
+        let mut ask = |board: &mut Board, change, ms| {
+            let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), change, at(ms));
+            board.talk(talk.unwrap())
+        };
+        let KeyOutcome::Confirmed(now) = ask(&mut board, RAPID_ON, 0) else {
+            panic!("{id} is not changed");
+        };
+        let key = now.depths.iter().find(|d| d.position == KeyPosition(9));
+        assert!(key.unwrap().rapid);
+        assert_eq!(board.modes.iter().filter(|m| **m != 0).count(), 1);
+        assert_eq!((board.modes[9], &board.depths), (0x80, &before.1));
+        // It is so already: nothing is written.
+        let again = ask(&mut board, RAPID_ON, 5000);
+        assert!(matches!(again, KeyOutcome::Read(_)), "{again:?}");
+        assert!(!board.asked.contains(&magnetic::SET));
+        let deeper = ask(&mut board, DepthChange::To(PressDepth(150)), 10_000);
+        assert!(matches!(deeper, KeyOutcome::Confirmed(_)));
+        assert_eq!(board.modes[9], 0x80);
+        let back = ask(&mut board, DepthChange::Original, 15_000);
+        assert!(matches!(back, KeyOutcome::Confirmed(_)), "{back:?}");
+        assert_eq!((&board.depths, &board.modes), (&before.1, &before.2));
+        // And with every other key.
+        assert!(matches!(
+            ask(&mut board, RAPID_ON, 20_000),
+            KeyOutcome::Confirmed(_)
+        ));
+        let KeyOutcome::Read(reading) = board.run() else {
+            panic!("not read");
+        };
+        let changed = crate::input::keys::changed_rapid(&backup, &reading).unwrap();
+        assert_eq!(changed, [(KeyPosition(9), false)]);
+        let talk = restore(&CABLE, 0, &mut backup, at(25_000)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+        assert_eq!((board.keys, board.depths, board.modes), before, "{id}");
+    }
+}
+
+// A key that must move further than its whole way for it would not work again.
+#[test]
+fn rapid_trigger_is_not_turned_on_with_a_distance_nobody_knows() {
+    for (table, step) in [(0, 0_u16), (1, 0), (0, 201), (1, 0xFFFF)] {
+        let mut board = Board::new();
+        board.steps[table][18..20].copy_from_slice(&step.to_le_bytes());
+        let mut backup = back_up_of(&mut board);
+        let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), RAPID_ON, at(0)).unwrap();
+        let refused = KeyOutcome::Refused(NotChanged::Steps);
+        assert_eq!(board.talk(talk), refused, "{table} {step}");
+        assert!(!board.asked.contains(&magnetic::SET));
+        // Turning it off needs none of them.
+        board.modes[9] = 0x80;
+        let off = DepthChange::Rapid(false);
+        let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), off, at(5000)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+        assert_eq!(board.modes[9], 0);
+    }
+}
+
+#[test]
+fn rapid_trigger_of_a_key_of_several_steps_stays() {
+    // It became one after the copy was made, or was one before.
+    let mut board = Board::new();
+    let mut backup = back_up_of(&mut board);
+    board.modes[9] = 2;
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), RAPID_ON, at(0)).unwrap();
+    let refused = KeyOutcome::Refused(NotChanged::ReadOnly(BY_PRESS));
+    assert_eq!(board.talk(talk), refused);
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    let plan = plan_of(&backup, &reading).unwrap();
+    assert_eq!((plan.rapid.len(), plan.left_out), (0, vec![KeyPosition(9)]));
+    let mut backup = back_up_of(&mut board);
+    let refused = change_depth(&CABLE, &mut backup, KeyPosition(9), RAPID_ON, at(0)).err();
+    assert_eq!(refused, Some(NotChanged::NoWayBack));
+}
+
+// A copy from before this version has no word on how the keys react. The first reading adds it.
+#[test]
+fn an_older_copy_gets_what_it_lacks_and_is_no_other_copy() {
+    let mut board = Board::new();
+    board.modes[9] = 0x80;
+    let new = back_up_of(&mut board);
+    let text = serde_json::to_string(&new).unwrap();
+    let old = text.replace(",\"mode\":0", "").replace(",\"mode\":128", "");
+    assert!(text != old && !old.contains("mode"));
+    let mut old: KeyBackup = serde_json::from_str(&old).unwrap();
+    let off = DepthChange::Rapid(false);
+    let refused = change_depth(&CABLE, &mut old, KeyPosition(9), off, at(0)).err();
+    assert_eq!(refused, Some(NotChanged::NoWayBack));
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    let mut others = old.depths().iter().zip(new.depths());
+    assert!(others.all(|(a, b)| a.agrees(b)));
+    assert!(plan_of(&old, &reading).unwrap().rapid.is_empty());
+    assert!(old.complete(&reading));
+    assert_eq!(old.depths(), new.depths());
+    assert!(!old.complete(&reading), "only once");
+}
+
 proptest! {
     #[test]
     fn any_bytes_can_be_shown(bytes in any::<[u8; 4]>()) {
@@ -918,8 +1077,13 @@ fn a_model_on_which_nobody_was_seen_to_change_a_key_says_so() {
         let KeyOutcome::Read(reading) = Board::of(id, firmware).run() else {
             panic!("{id} is not read");
         };
+        assert_eq!(
+            reading.rapid_not_tried,
+            id != FUN60_ULTRA && super::board(id).unwrap().magnetic
+        );
         (reading.not_tried, reading.depths_not_tried)
     };
+    assert_eq!(told(FUN60_ULTRA, 0x0306), (false, false));
     assert_eq!(told(4211, 0x0501), (false, false));
     // Tried with another firmware, or only one of the two.
     assert_eq!(told(4211, 0x0402), (true, true));

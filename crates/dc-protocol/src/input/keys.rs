@@ -140,6 +140,20 @@ pub struct RawDepth {
     pub count: u16,
     /// How many of that unit are a millimetre: a newer firmware can count in another.
     pub per_mm: u16,
+    /// How the key reacts, as the keyboard has it. `None` in a copy from before this was kept; this app had never
+    /// changed it then ([`KeyBackup::complete`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<u8>,
+}
+
+impl RawDepth {
+    /// Whether both say the same, as far as both say it.
+    #[must_use]
+    pub fn agrees(&self, other: &Self) -> bool {
+        let modes = self.mode.zip(other.mode);
+        (self.position, self.count, self.per_mm) == (other.position, other.count, other.per_mm)
+            && modes.is_none_or(|(a, b)| a == b)
+    }
 }
 
 /// All a device said of its keys. Only a dialog makes one, and only of answers it checked.
@@ -172,6 +186,8 @@ pub struct KeyReading {
     pub functions: Vec<MouseFunction>,
     /// The same as [`Self::not_tried`] for how far a key is pressed.
     pub depths_not_tried: bool,
+    /// The same for rapid trigger.
+    pub rapid_not_tried: bool,
     /// `false` when a change is lost once the device is switched off or unplugged.
     pub kept: bool,
     /// The whole map in bytes; empty when it cannot be written back.
@@ -302,6 +318,23 @@ impl KeyBackup {
         &self.depths
     }
 
+    /// Adds how each key reacts to a copy from before that was kept, from the first reading after it. Nothing of ours
+    /// changed it in between: without it in the copy, no such change is made. Whether something was added.
+    pub fn complete(&mut self, reading: &KeyReading) -> bool {
+        if Some(self.layout) != reading.layout || self.profile != reading.map.profile {
+            return false;
+        }
+        let mut added = false;
+        for depth in self.depths.iter_mut().filter(|d| d.mode.is_none()) {
+            let mut now = reading.raw_depths.iter();
+            depth.mode = now
+                .find(|n| n.position == depth.position)
+                .and_then(|n| n.mode);
+            added |= depth.mode.is_some();
+        }
+        added
+    }
+
     /// The whole stored profile of a Logitech mouse, byte for byte; empty for others.
     #[must_use]
     pub fn stored(&self) -> &[u8] {
@@ -366,6 +399,8 @@ pub struct RestorePlan {
     pub writes: Vec<RawKey>,
     /// The depths that are written, after the keys.
     pub depths: Vec<RawDepth>,
+    /// The places whose rapid trigger is turned on or off again, after the depths.
+    pub rapid: Vec<(KeyPosition, bool)>,
     /// Places that differ from the backup and stay as they are: no two sources show that they can be written.
     pub left_out: Vec<KeyPosition>,
 }
@@ -403,6 +438,9 @@ pub enum NotChanged {
     /// The keyboard does not take this depth.
     #[error("the keyboard does not take this depth")]
     Depth,
+    /// How far the key has to move for rapid trigger is nothing the sources know.
+    #[error("how far this key must move for rapid trigger is not a distance this app knows")]
+    Steps,
     /// The keyboard has no such function for a key.
     #[error("a key of this keyboard cannot do this")]
     NotPossible,
@@ -528,8 +566,8 @@ pub fn change(
     Ok(dialog)
 }
 
-/// Changes how far one magnetic key of `model` is pressed when it counts as pressed, in the profile of `backup`,
-/// which must be the one in use. What the key does, and when it is let go, stays as it is.
+/// Changes how far one magnetic key of `model` is pressed when it counts as pressed, or whether it has rapid trigger, in
+/// the profile of `backup`, which must be the one in use. What the key does, and when it is let go, stays as it is.
 ///
 /// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
 ///
@@ -672,6 +710,25 @@ pub fn changed_depths(
     Ok(then
         .map(|d| (KeyPosition(d.position.into()), depth(d)))
         .collect())
+}
+
+/// The keys whose rapid trigger is not as in `backup`, each with what it was then. Empty when `current` has no depths.
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_rapid(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, bool)>, NotChanged> {
+    changed(backup, current)?;
+    let was = |then: &RawDepth| {
+        let mut now = current.raw_depths.iter();
+        let now = now.find(|now| now.position == then.position)?;
+        let (then_on, now_on) = (then.mode?, now.mode?);
+        let (then_on, now_on) = (keymap::is_rapid(then_on), keymap::is_rapid(now_on));
+        (then_on != now_on).then_some((KeyPosition(then.position.into()), then_on))
+    };
+    Ok(backup.depths.iter().filter_map(was).collect())
 }
 
 /// Writes back every place that differs from `backup`, then compares the whole map. It can be run again when it

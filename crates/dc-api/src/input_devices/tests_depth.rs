@@ -21,6 +21,7 @@ const W: KeyPosition = KeyPosition(14);
 struct State {
     keys: [[u8; 4]; 128],
     depths: [[u8; 2]; 128],
+    modes: [u8; 128],
     writes: usize,
     /// It takes a depth and does not keep it.
     forgetful: bool,
@@ -39,6 +40,7 @@ impl Keyboard {
         Self(Arc::new(Mutex::new(State {
             keys,
             depths,
+            modes: [0; 128],
             writes: 0,
             forgetful: false,
         })))
@@ -63,7 +65,15 @@ impl State {
             0x84 => answer[0] = 0x84,
             0x8A => return page(self.keys.as_flattened(), frame[3]),
             0xE5 if frame[1] == 0 => return page(self.depths.as_flattened(), frame[3]),
-            0xE5 => {}
+            0xE5 if frame[1] == 7 => return page(&self.modes, frame[3]),
+            // How far a key moves for rapid trigger: 0.50 mm.
+            0xE5 => return [50_u8, 0].repeat(32),
+            0x65 if frame[1] == 7 => {
+                self.writes = self.writes.saturating_add(1);
+                if !self.forgetful {
+                    self.modes[usize::from(frame[3])] = frame[8];
+                }
+            }
             0x65 => {
                 self.writes = self.writes.saturating_add(1);
                 if !self.forgetful {
@@ -221,4 +231,28 @@ fn a_depth_the_keyboard_does_not_keep_is_not_confirmed() {
         })
     );
     assert_eq!(r.keyboard.with(|k| k.writes), 1);
+}
+
+#[test]
+fn rapid_trigger_waits_for_the_keyboard_and_goes_back() {
+    let r = rig();
+    let rapid = || {
+        let keys = r.keys();
+        let key = keys.depths.iter().find(|d| d.position == Q);
+        (key.unwrap().rapid, keys.changed_rapid)
+    };
+    let on = DepthChange::Rapid(true);
+    assert_eq!(r.set(Q, on), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rapid(), (true, vec![(Q, false)]));
+    assert_eq!(r.depth(Q), 200);
+    // Another key is changed without reading this again: it is still shown.
+    r.clock.advance(2_000);
+    let off = r.service.set_key(r.id, W, KeyChange::Off).wait();
+    assert_eq!(off, Ok(WriteOutcome::Confirmed));
+    assert_eq!(rapid(), (true, vec![(Q, false)]));
+    assert_eq!(r.set(Q, DepthChange::Original), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rapid(), (false, vec![]));
+    r.keyboard.with(|k| k.forgetful = true);
+    assert_eq!(r.set(Q, on), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(rapid(), (false, vec![]));
 }

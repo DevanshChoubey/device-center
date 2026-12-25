@@ -1347,7 +1347,7 @@ shown. The page that sets several keys at once is approved and is **for later**.
   here (a macro, a DPI step) is named in words, and no action is marked in its place. "The original" is what a key did before the first change made here. "Put the
   original back" is for the chosen key, at once; "Put every original back…" asks first, with device, part and effect, also when it is tried again.
 - **Key depth:** choose a key, then move the slider; it asks once, where it is let go. "Put every original back…" is one for what the keys do and how deep they go.
-  Whether a key reacts to a change of direction (rapid trigger) is only shown. Where depths are only read, the page says so and has no slider.
+  Whether a key reacts to a change of direction (rapid trigger) is a switch below it since 2026-12-25 ("Settings that were opened"). Where depths are only read, the page says so and has no slider.
 - **Which ones are the original?** When a copy of the keys is there under another name (another USB port, or another keyboard of the model) and differs, nothing can be
   changed before one is chosen. No button is the first choice, and no copy is deleted.
 - **Layers:** a keyboard with several shows one at a time.
@@ -1587,6 +1587,9 @@ device already has. Nothing else on that page moves.
 
 - **Movement** is a group of its own between "Buttons" and "Wheel". The heights are chips; straight lines is a switch. Under each title one line says
   what it is good for, and what it costs.
+- **Rapid trigger** (`in-depth`, `in-depth-rapid-wait`, `in-depth-rapid-failed`, `in-depth-rapid-on`): a switch under the depth of the chosen key, with what it was
+  before the first change here. "Put the original back" puts both back. How far the key moves for it is neither shown nor changed; when the keyboard has a distance that
+  no source knows, it is not turned on.
 - **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
 - **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the

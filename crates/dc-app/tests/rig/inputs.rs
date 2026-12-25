@@ -546,8 +546,10 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         layer_not_tried: false,
         functions: Vec::new(),
         depths_not_tried: false,
+        rapid_not_tried: false,
         older: Vec::new(),
         changed_depths: Vec::new(),
+        changed_rapid: Vec::new(),
         changed_settings: Vec::new(),
         has_backup: !changed.is_empty(),
         changed: changed

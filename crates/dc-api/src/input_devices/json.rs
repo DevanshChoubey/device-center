@@ -106,6 +106,9 @@ fn whole(s: &InputSnapshot) -> Value {
         if s.depths_not_tried().is_some() {
             all.insert("depths_not_tried".to_owned(), json!(true));
         }
+        if s.rapid_not_tried().is_some() {
+            all.insert("rapid_not_tried".to_owned(), json!(true));
+        }
         o.insert("keys".to_owned(), Value::Object(all));
     }
     Value::Object(o)

@@ -635,7 +635,6 @@ fn the_depth_of_one_key_is_set_where_the_slider_is_let_go() {
             "Light touch, 0.1 mm",
             "All the way, 3.4 mm",
             "Rapid trigger",
-            "On",
             "6 keys changed: what they do, or how deep they go",
         ],
     );
@@ -656,7 +655,7 @@ fn the_depth_of_one_key_is_set_where_the_slider_is_let_go() {
     // One that was not changed has nothing to put back, and Fn stays as it is.
     let (mut rig, fake) = depths_of(&fun60());
     rig.click("Enter, 2.0 millimetres");
-    shows("enter", &rig, &["2.0 mm", "Not changed here.", "Off"]);
+    shows("enter", &rig, &["2.0 mm", "Not changed here."]);
     assert!(rig.disabled("Put the original back"));
     rig.click("Fn, 2.0 millimetres");
     shows(
@@ -669,6 +668,45 @@ fn the_depth_of_one_key_is_set_where_the_slider_is_let_go() {
     rig.click("Put the original back");
     let back = KeyRequest::Depth(KeyPosition(9), DepthChange::Original);
     assert_eq!(fake.key_sets(), [back]);
+}
+
+// `in-depth-rapid-wait`, `in-depth-rapid-failed`: the switch shows only what the keyboard said.
+#[test]
+fn rapid_trigger_is_a_switch_that_waits_for_the_keyboard() {
+    let enter = KeyPosition(81);
+    let on = KeyRequest::Depth(enter, DepthChange::Rapid(true));
+    let (mut rig, fake) = depths_of(&fun60());
+    rig.click("Enter, 2.0 millimetres");
+    assert!(!rig.switch_on("Rapid trigger"));
+    rig.click("Rapid trigger");
+    assert_eq!(fake.key_sets(), [on]);
+    let waits = "Waiting for MonsGeek FUN60 Ultra to confirm rapid trigger of Enter\u{2026}";
+    shows("waits", &rig, &[waits]);
+    assert!(!rig.switch_on("Rapid trigger"));
+    // Confirmed: the key counts as changed, and there is an original to put back.
+    let mut s = fun60();
+    let keys = s.keys.as_mut().unwrap();
+    let key = keys.depths.iter_mut().find(|d| d.position == enter);
+    key.unwrap().rapid = true;
+    keys.changed_rapid = vec![(enter, false)];
+    let (mut rig, fake) = depths_of(&s);
+    shows("changed", &rig, &["5 changed"]);
+    rig.click("Enter, 2.0 millimetres, changed");
+    let sub = "Also reacts when the key changes direction further down. The original is off.";
+    shows("on", &rig, &[sub, "Not changed here."]);
+    assert!(rig.switch_on("Rapid trigger"));
+    rig.click("Put the original back");
+    let back = KeyRequest::Depth(enter, DepthChange::Original);
+    assert_eq!(fake.key_sets(), [back]);
+    // Not confirmed.
+    let change = KeyWrite::NotConfirmed {
+        requested: on,
+        differing: vec![enter],
+    };
+    let (rig, _) = depths_of(&told(fun60(), change));
+    let text =
+        "MonsGeek FUN60 Ultra did not confirm rapid trigger of Enter. Still without rapid trigger.";
+    shows("failed", &rig, &[text]);
 }
 
 #[test]

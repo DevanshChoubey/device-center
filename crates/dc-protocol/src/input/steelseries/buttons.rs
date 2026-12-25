@@ -338,6 +338,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
     let mut plan = RestorePlan {
         writes: Vec::new(),
         depths: Vec::new(),
+        rapid: Vec::new(),
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();
@@ -503,6 +504,7 @@ impl Buttons {
             functions: Vec::new(),
             layer_not_tried: false,
             depths_not_tried: false,
+            rapid_not_tried: false,
             raw,
             raw_depths: Vec::new(),
             stored: Vec::new(),
