@@ -272,7 +272,7 @@ fn every_documented_bar_command_is_passive() {
     for file in [
         "widgets/waybar/config.jsonc",
         "docs/widgets.md",
-        "README.md",
+        "docs/command-line.md",
     ] {
         let text = std::fs::read_to_string(format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR")))
             .unwrap();
