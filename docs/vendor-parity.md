@@ -100,7 +100,7 @@ search. So on Linux and Macs we compete with little.
 | Buttons and key bindings [SS1] | high | partly: Aerox 9, Rival Pro, Aerox 3 Gen 2; `protocol/input/steelseries/buttons.rs` | device | the same |
 | Macros [SS1, SS3] | medium | no | app `?` | not built |
 | Another set of settings for each program [SS3] | medium | no | app | not built |
-| Lights, on all devices together (PrismSync) [SS2] | medium | no: brightness only, on two models; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
+| Lights, on all devices together (PrismSync) [SS2] | medium | partly: one colour or off on the devices of all makers (`api/one_colour`), but these have only brightness here, on two models; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
 | Lights that follow a game (GameSense) [SS2] | low | no | app | not built |
 | Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | no; `protocol/input/steelseries/mod.rs` | device | the changes have no question that reads them back |
 | Text and pictures on the small screen [SS4] | low | no | device and app | not built |
@@ -128,7 +128,7 @@ search. So on Linux and Macs we compete with little.
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Changing keys [AK1] | high | yes on more than 150 models, by cable, where the keyboard's own map agrees with ours; `protocol/input/rongyuan/keymap.rs` | device | never tried by us; the Fn layer is not changed |
-| Light effects, brightness, speed, colour [AK1] | high | yes on nearly all of 219 models, a free colour on 32; `protocol/input/rongyuan/boards.rs` | device | which byte means "one colour" differs per board |
+| Light effects, brightness, speed, colour [AK1] | high | yes on nearly all of 234 boards (169 names), a free colour on 32; `protocol/input/rongyuan/boards.rs` | device | which byte means "one colour" differs per board |
 | A colour for each key [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | on the never-sent list |
 | Lights that follow sound [AK3: named there as missing on Mac] | low | no; `protocol/input/rongyuan/never.rs` | app | not built |
 | Press depth [AK1] | high on magnetic keyboards | yes on about 120 models; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us |
@@ -337,7 +337,7 @@ Before all ten: **settings that were never tried.** A person uninstalls only wha
 | 2 | Another profile for each program, by itself | G HUB, Options+, Synapse, GG, iCUE | L (M without Wayland) | our own profiles; knowing the program in front; choosing a stored profile and not writing the memory each time |
 | 3 | Macros, text, opening a program, DPI and profile buttons | the same, Akko, VIA | L (S for DPI and profile buttons where the device has them) | more actions in `dc-core/src/input_keys.rs`; a player of our own; a copy before stored macros are overwritten |
 | 4 | Corsair: change anything at all | iCUE | L | the owner's decision on software mode; if yes, we must play all buttons ourselves while it lasts |
-| 5 | Lights: more effects, a colour for each key, all devices together | Synapse and Chroma, iCUE, G HUB, GG, Akko | M for one colour everywhere; L for the rest | a colour command for whole devices first; for live effects a rule for lights that cannot be read back |
+| 5 | Lights: more effects, a colour for each key, effects on all devices together | Synapse and Chroma, iCUE, G HUB, GG, Akko | L | one colour or off on all devices is built (`api/one_colour`, 2026-12-25), with the commands each page has; for live effects a rule for lights that cannot be read back |
 | 6 | Headphone equalizer that works everywhere: eight Galaxy models, Soundcore, JBL, Jabra, Sennheiser, OPPO own bands | most headphone apps | M per brand; L for our own on Windows and macOS | recordings; or our sound correction, which today is Linux only |
 | 7 | Rapid Trigger, SOCD, DKS on magnetic keyboards | Akko, GG, Synapse, iCUE | M for Akko and MonsGeek; L for the others | Akko and MonsGeek: Rapid Trigger has its sources and can be built; for SOCD and DKS a real keyboard must show what they do. The others: two sources first |
 | 8 | Two devices at once: on and off, choose, forget | Sony, Bose, Sennheiser, Soundcore, Nothing | M | a rule for a change that ends our own link: ask first, reconnect, read, then say it worked |
@@ -354,7 +354,7 @@ the DPI and profile actions on mice that have them, where two sources agree.
 | **A. Our own profiles** | a named set of settings for one or more devices, put on by hand, by shortcut or by B. "Office": noise cancelling on, white light, DPI 1000 | the settings of `api/snapshot.rs` and `dc-core/src/input.rs`, which already confirm each change | 2; also Jabra's Moments and most of Sennheiser's Sound Zones |
 | **B. The program in front** | puts on a profile when a program comes to the front | A | 2 |
 | **C. Actions and macros** | a button types text, opens a program, plays a macro, does a gesture | the shortcuts of `desktop/shortcuts.rs`; taking buttons over per brand | 1, 3 |
-| **D. Lights together** | one colour, or off, on every device; later live effects | `InputSetting::Light` in `dc-core/src/input.rs` | 5 |
+| **D. Lights together** | one colour, or off, on every device: built 2026-12-25; later live effects | `api/one_colour`, `InputSetting::Light` in `dc-core/src/input.rs` | 5 |
 | **E. Export and import** | one file with profiles, keys and equalizer; also for a new computer | `api/input_devices/backups.rs`, `desktop/soundfix/store.rs` | the cloud copies of Options+ and Synapse, without a cloud |
 | **F. Equalizer in the computer** | the same equalizer for every headphone, whatever its maker | `desktop/soundfix.rs` | 6, a part of 10 |
 | **G. Mice and keyboards over Bluetooth** | settings of devices without a receiver | `dc-transport/src/input/` | 1 |

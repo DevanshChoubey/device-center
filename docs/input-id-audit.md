@@ -713,12 +713,12 @@ The keyboard then has to prove its set: 89 must come back as options on a new on
 belongs to it is above, and the keyboard proves it before anything is written. The list, model by model, with what was seen on it:
 `docs/research/input/rongyuan-models.md`.
 
-| Setting | New set, 146 models | Old set, 73 models | Sources |
+| Setting | New set, 161 models | Old set, 73 models | Sources |
 |---|---|---|---|
 | Profile | 139 | 47 | F, O, G, M; F, K, Y. How many: the smaller of the numbers in F (`profiles`) and M (`layer`). Both are the maker's, so it is a lower bound, not a proof. A model in one list only: no |
-| Light effects | five, 145 | four, 72 | F, O, G, M; F, K, Y |
-| Brightness | 145 | 72 | the same |
-| Speed | 145 | seen only | new: the same. Old: F and K, Y differ on the scale |
+| Light effects | five, 160 | four, 72 | F, O, G, M; F, K, Y |
+| Brightness | 160 | 72 | the same |
+| Speed | 160 | seen only | new: the same. Old: F and K, Y differ on the scale |
 | Colour | 15 | 17 | where someone saw which byte means one fixed colour, and 594, 2730, 2755, 2782, 2874, 2949, where F and M say the same |
 | Sleep timers | the 101 that work without a cable | no | O, G, M |
 | Debounce | all | 49 | D, O, G, F; F, K. 0 to 10 ms; old set 1 to 10 |
