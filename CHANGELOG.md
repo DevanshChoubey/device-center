@@ -20,6 +20,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   systems yet.
 - Sony WH-1000XM4: sound presets stored in the headphones themselves (Voices, Less boom, Night), in Manual, with "Put the original back". Not checked
   on a real device.
+- Scenes: save how your devices are set under a name and put it all back at once, from the app, the tray, a shortcut or `dcx scene use`. The app says
+  how many settings each device confirmed and names those it did not.
+- Scenes can be put on by the program in front, with a switch in each scene that is off at first: on Windows, macOS, X11, KDE Plasma and Sway-like
+  desktops. Noise control changes this way at most once in 30 seconds; equalizers and other settings a device may store are never changed this way.
+  The program's name stays on your computer. GNOME on Wayland does not allow it, and the app says so.
+- Export and import scenes, key choices and equalizers in one readable file, without addresses, serial numbers or names. Import shows what is in it
+  first and never changes a device.
 - Mice: a button can change the DPI, scroll sideways or, on Logitech, switch the profile. On popular Logitech and Razer mice there is also a second
   layer of buttons while one is held (G-Shift, Hypershift).
 - Logitech G502 Hero and G502 X work on their cable: DPI, polling rate, buttons, profiles; lights on the G502 Hero. On Linux this needs the new udev
