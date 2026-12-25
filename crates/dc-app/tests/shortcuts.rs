@@ -41,7 +41,9 @@ fn sets(remote: &dc_api::desktop::fake::Remote) -> Vec<ShortcutRequest> {
         .into_iter()
         .filter_map(|c| match c {
             Command::Shortcuts(r @ ShortcutRequest::Set { .. }) => Some(r),
-            Command::Shortcuts(ShortcutRequest::Choose { .. })
+            Command::Shortcuts(
+                ShortcutRequest::Choose { .. } | ShortcutRequest::Restore { .. },
+            )
             | Command::Notify(_)
             | Command::ShowTray(_)
             | Command::HideTray
@@ -61,7 +63,27 @@ fn chooses(remote: &dc_api::desktop::fake::Remote) -> Vec<u64> {
         .into_iter()
         .filter_map(|c| match c {
             Command::Shortcuts(ShortcutRequest::Choose { request }) => Some(request),
-            Command::Shortcuts(ShortcutRequest::Set { .. })
+            Command::Shortcuts(ShortcutRequest::Set { .. } | ShortcutRequest::Restore { .. })
+            | Command::Notify(_)
+            | Command::ShowTray(_)
+            | Command::HideTray
+            | Command::SetLogin(_)
+            | Command::Players(_)
+            | Command::Mic(_)
+            | Command::Codec(_)
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
+        })
+        .collect()
+}
+
+/// What the desktop was asked to have again.
+fn restores(remote: &dc_api::desktop::fake::Remote) -> Vec<Vec<Action>> {
+    let commands = remote.commands().into_iter();
+    commands
+        .filter_map(|c| match c {
+            Command::Shortcuts(ShortcutRequest::Restore { actions, .. }) => Some(actions),
+            Command::Shortcuts(ShortcutRequest::Set { .. } | ShortcutRequest::Choose { .. })
             | Command::Notify(_)
             | Command::ShowTray(_)
             | Command::HideTray
@@ -255,4 +277,29 @@ mod snapshots {
         rig.snapshot("shortcuts_own_used_dark");
         results.extend(rig.take_snapshot_results());
     }
+}
+
+// observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: after a start none of the shortcuts work until the app asks for them again,
+// and then no window comes up.
+#[test]
+fn what_was_chosen_is_asked_for_again_at_the_next_start() {
+    let mut rig = Rig::state("settings.dark");
+    let remote = rig.mock_desktop();
+    // Nothing was chosen yet, so nothing is asked for.
+    let none: [Vec<Action>; 0] = [];
+    assert_eq!(restores(&remote), none);
+    rig.click("Choose keys\u{2026}");
+    let [request] = chooses(&remote)[..] else {
+        panic!("one choose")
+    };
+    let result = Ok(chosen(false));
+    rig.desktop_says(
+        &remote,
+        Event::Shortcuts(ShortcutEvent::Answer { request, result }),
+    );
+    // The desktop starts again under the same settings, as at the next start of the app.
+    let remote = rig.mock_desktop();
+    let asked = restores(&remote);
+    // Also those that have no key now: the desktop remembers that, and the person can give them one there.
+    assert_eq!(asked, [Action::ALL.to_vec()]);
 }

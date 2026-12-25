@@ -23,6 +23,8 @@ use crate::DesktopError;
 
 #[cfg(target_os = "macos")]
 mod carbon;
+#[cfg(target_os = "linux")]
+mod keeper;
 mod main_thread;
 mod own;
 #[cfg(target_os = "linux")]
@@ -367,12 +369,20 @@ pub enum ShortcutError {
 }
 
 /// What the app asks of the shortcuts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShortcutRequest {
     /// Ask the desktop to choose the keys, in its window (Linux).
     Choose {
         /// The app's number for this request, given back with the answer.
         request: u64,
+    },
+    /// Have again what the person chose in the desktop's window before the app started (Linux). A
+    /// desktop that remembers them asks nobody.
+    Restore {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// Which.
+        actions: Vec<Action>,
     },
     /// Bind `action` to `keys`, or unbind it (`None`) (Windows, macOS).
     Set {
@@ -388,9 +398,11 @@ pub enum ShortcutRequest {
 impl ShortcutRequest {
     /// The request's number.
     #[must_use]
-    pub fn request(self) -> u64 {
+    pub fn request(&self) -> u64 {
         match self {
-            ShortcutRequest::Choose { request } | ShortcutRequest::Set { request, .. } => request,
+            ShortcutRequest::Choose { request }
+            | ShortcutRequest::Restore { request, .. }
+            | ShortcutRequest::Set { request, .. } => *request,
         }
     }
 }
@@ -409,6 +421,8 @@ pub enum ShortcutEvent {
     },
     /// A shortcut was pressed.
     Pressed(Action),
+    /// What is bound changed without a request that asked for it.
+    Changed(Bound),
 }
 
 /// Where a backend reports. A [`ShortcutEvent::Pressed`] never blocks (it may come from the

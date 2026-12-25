@@ -627,6 +627,10 @@ impl AppCore {
         }
         self.kept_last.set(last);
         self.desktop.restore_keys(prefs.keys);
+        self.desktop.restore_chosen(prefs.chosen);
+        if let Some(chosen) = self.desktop.take_chosen() {
+            self.settings.update(|p| p.chosen = chosen);
+        }
         if let Some(keys) = self.desktop.take_keys_to_save() {
             self.settings.update(|p| p.keys = keys);
         }
