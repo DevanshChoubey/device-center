@@ -37,8 +37,10 @@ use crate::widgets::{focus, galley};
 const NEW: &str = "New macro";
 const AGAIN: &str = "Try again";
 const DELETE: &str = "Delete\u{2026}";
-const FORGET: &str = "Forget this entry";
+const FORGET: &str = "Forget this entry\u{2026}";
 const TO_MACROS: &str = "Go to Macros";
+/// `.mac-old`: from "Values from 14:05." to the card below it.
+const OLD_GAP: f32 = 12.0;
 /// `.scn-name`.
 const FIELD: egui::Vec2 = vec2(260.0, 30.0);
 /// `.mac-step .row-value`.
@@ -93,6 +95,7 @@ fn list(ui: &mut Ui, view: &MacrosView, svgs: &mut Svgs, pal: &Palette) -> Optio
     lead(ui, WORKS, pal);
     if let Some(old) = &view.old {
         footnote_of(ui, old, pal);
+        ui.add_space(OLD_GAP);
     }
     group(ui, pal, |ui| {
         let sub = "To store a macro, choose its button there, then Macros";
@@ -149,7 +152,7 @@ pub fn one(
     let act = |act| match act {
         OneAct::Again => Intent::Macro(id, MacroIntent::From(which)),
         OneAct::Delete => Intent::Macro(id, MacroIntent::AskDelete(which)),
-        OneAct::Forget => Intent::Macro(id, MacroIntent::Forget(which)),
+        OneAct::Forget => Intent::Macro(id, MacroIntent::AskForget(which)),
     };
     let mut asked = None;
     if let Some(text) = &view.waits {
@@ -186,7 +189,9 @@ pub fn one(
     }
     does(ui, &view, svgs, pal);
     asked = where_it_is(ui, device, &view, svgs, pal).or(asked);
-    footnote_of(ui, SHORT, pal);
+    if view.in_mouse {
+        footnote_of(ui, SHORT, pal);
+    }
     asked
 }
 

@@ -386,6 +386,8 @@ pub struct OneView {
     pub on: Vec<(Line, Option<KeyPosition>)>,
     /// The line under them.
     pub on_note: Option<String>,
+    /// Whether the mouse has it, or a part of it.
+    pub in_mouse: bool,
 }
 
 /// The keys of a step, one chip each.
@@ -508,6 +510,10 @@ pub fn one_page(
         },
         on,
         on_note,
+        in_mouse: match m.there {
+            MacroThere::Whole | MacroThere::Part => true,
+            MacroThere::Other | MacroThere::Gone => false,
+        },
     })
 }
 

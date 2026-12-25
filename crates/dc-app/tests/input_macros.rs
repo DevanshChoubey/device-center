@@ -661,7 +661,22 @@ fn an_entry_whose_macro_is_not_there_can_be_forgotten() {
         rig.click("Rapid fire V");
         assert!(says(&rig, line) && says(&rig, "Nothing is sent to the mouse."));
         hides("gone", &rig, &["Delete\u{2026}"]);
-        rig.click("Forget this entry");
+        hides(
+            "gone",
+            &rig,
+            &["Stored in the mouse. Some games forbid macros."],
+        );
+        // It asks once: the keys are nowhere else.
+        rig.click("Forget this entry\u{2026}");
+        shows(
+            "forget",
+            &rig,
+            &["Forget Rapid fire V?", "Its keys are kept only here."],
+        );
+        rig.click("Cancel");
+        assert_eq!(asked(&fake), []);
+        rig.click("Forget this entry\u{2026}");
+        rig.click("Forget");
         assert_eq!(asked(&fake), [AskedMacro::Forget(id(2))]);
         ends(&fake, &mut rig, Ok(MacroEnd::Done));
         assert!(matches!(rig.route(), Route::Input(_, InputSub::Macros)));
@@ -814,6 +829,8 @@ fn pictures() {
         }
         let (mut rig, _) = open_in(&gone(MacroThere::Gone), InputSub::Macro(id(2)), mode);
         take(&mut rig, "gone", 900.0, theme);
+        rig.click("Forget this entry\u{2026}");
+        take(&mut rig, "forget", 900.0, theme);
         let (mut rig, _) = open_uncertain(&stale(list()), InputSub::Macros, mode);
         take(&mut rig, "uncertain", 900.0, theme);
         let (mut rig, _) = open_in(&list(), InputSub::Macro(id(2)), mode);

@@ -61,10 +61,14 @@ pub(crate) enum MacrosCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Take a macro from the list that is not in the mouse any more. Nothing is sent to the mouse.
+    /// Take a macro from the list that is not in the mouse any more, with its keys, which are kept only here. Nothing is sent
+    /// to the mouse.
     Forget {
         /// The start of its id, or its exact name.
         r#macro: String,
+        /// Forget it. Without this, only what would be done is shown.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -137,9 +141,19 @@ pub(crate) fn macros(
             let end = devices.delete_macro(id, which).wait();
             tell(devices, device, &end.map_err(|e| failed(&e))?, false, json)
         }
-        Some(MacrosCommand::Forget { r#macro }) => {
+        Some(MacrosCommand::Forget { r#macro, yes }) => {
             let has = read(devices, &device)?;
-            let which = named(&has, r#macro)?.id;
+            let one = named(&has, r#macro)?;
+            let which = one.id;
+            if !*yes {
+                let name = device.peripheral.name.as_deref().unwrap_or("this mouse");
+                say(&format!(
+                    "Device: {name}\nPart: the entry {}\nEffect: it is gone from this list, with its keys, which are kept only \
+                     here\nStays as it is: everything in the mouse\nNothing was changed. Add --yes to forget it.",
+                    described(one)
+                ))?;
+                return Ok(0);
+            }
             let end = devices.forget_macro(id, which).wait();
             tell(devices, device, &end.map_err(|e| failed(&e))?, false, json)
         }

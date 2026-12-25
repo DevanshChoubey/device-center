@@ -635,6 +635,7 @@ impl InputHub {
     pub(crate) fn keep_changes(&mut self) {
         self.putting_back = None;
         self.macros.deleting = None;
+        self.macros.forgetting = None;
     }
 
     /// The dialog was confirmed: every key is put back, once.
@@ -841,6 +842,10 @@ impl InputHub {
         self.ended.retain(|id, _| on(id));
         if self.putting_back.is_some() && self.put_back_dialog().is_none() {
             self.putting_back = None;
+            changed = true;
+        }
+        if self.macros.forgetting.is_some() && self.forget_macro_dialog().is_none() {
+            self.macros.forgetting = None;
             changed = true;
         }
         if self.macros.deleting.is_some() && self.delete_dialog().is_none() {

@@ -51,8 +51,10 @@ pub enum MacroIntent {
     AskDelete(MacroId),
     /// The dialog was confirmed.
     Delete,
-    /// Take this one, which is not in the mouse, from the list.
-    Forget(MacroId),
+    /// Ask whether to take this one, which is not in the mouse, from the list.
+    AskForget(MacroId),
+    /// That dialog was confirmed.
+    Forget,
     /// Read the macros again.
     ReadAgain,
 }
@@ -220,6 +222,8 @@ pub(crate) struct MacroDesk {
     pub(crate) ended: Option<(DeviceId, MacroAsk, Result<MacroEnd, ApiError>)>,
     /// The macro whose dialog "Delete?" is open.
     pub(crate) deleting: Option<(DeviceId, MacroId)>,
+    /// The macro whose dialog "Forget?" is open.
+    pub(crate) forgetting: Option<(DeviceId, MacroId)>,
     /// Whether the page of the new macro was left while that is stored.
     away: bool,
     /// How that ended, when it did not end well: the page that says it is not there any more.
@@ -296,7 +300,8 @@ impl MacroDesk {
             | MacroIntent::Give(..)
             | MacroIntent::AskDelete(_)
             | MacroIntent::Delete
-            | MacroIntent::Forget(_)
+            | MacroIntent::AskForget(_)
+            | MacroIntent::Forget
             | MacroIntent::ReadAgain => {}
         }
     }

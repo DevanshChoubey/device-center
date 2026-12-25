@@ -50,6 +50,9 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     if let Some((device, stored)) = core.input_devices.delete_dialog() {
         return delete_macro(ctx, device, &stored.name, svgs, pal);
     }
+    if let Some((device, stored)) = core.input_devices.forget_macro_dialog() {
+        return forget_macro(ctx, device, &stored.name, svgs, pal);
+    }
     if let Some(device) = core.keep_dialog() {
         return keep(ctx, device, svgs, pal);
     }
@@ -196,6 +199,39 @@ fn delete_macro(
     };
     let delete = Intent::Macro(device.peripheral.id, MacroIntent::Delete);
     outcome(ctx, &spec, delete, svgs, pal)
+}
+
+/// "Forget …?" of a macro that is not in the mouse any more (design/mock/macros.js `dialog`).
+fn forget_macro(
+    ctx: &Context,
+    device: &Shown,
+    macro_name: &str,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = input::name(device);
+    let title = format!("Forget {macro_name}?");
+    let part = format!("The entry {macro_name}");
+    let model = input::model_line(device);
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", part.as_str()),
+        ("Effect", "It is gone from this list, with its keys"),
+        ("Stays as it is", "Everything in the mouse"),
+    ];
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red_text,
+        title: &title,
+        body: &[("Its keys are kept only here.", false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Forget",
+        confirm_kind: BtnKind::Red,
+    };
+    let forget = Intent::Macro(device.peripheral.id, MacroIntent::Forget);
+    outcome(ctx, &spec, forget, svgs, pal)
 }
 
 fn outcome(

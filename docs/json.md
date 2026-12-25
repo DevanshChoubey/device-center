@@ -364,7 +364,7 @@ Macros that a Logitech or Razer mouse stores and plays by itself. Nobody here ha
 - `dcx input macros <device> --json` prints `{"format": 1, "device": {...}}`, with `macros` in the device.
 - `dcx input macros <device> store <button> <step>... --json` stores one and gives it to the button; `give <button> <macro>` gives a
   button one that is there; `delete <macro> --yes` deletes one that was stored from here;
-  `forget <macro>` only takes one from the list that is not in the mouse any more, and sends nothing. They print `outcome` and `device`.
+  `forget <macro> --yes` only takes one from the list that is not in the mouse any more, and sends nothing. They print `outcome` and `device`.
 
 | `outcome` | Meaning | Exit code |
 | --- | --- | --- |

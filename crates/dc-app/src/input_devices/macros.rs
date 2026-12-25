@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use dc_api::ApiError;
-use dc_api::input_devices::{InputMacros, InputState, MacroEnd, MacroId, StoredMacro};
+use dc_api::input_devices::{InputMacros, InputState, MacroEnd, MacroId, MacroThere, StoredMacro};
 use dc_core::DeviceId;
 
 use super::{Answer, InputHub, InputService};
@@ -55,6 +55,19 @@ impl InputHub {
         (!self.busy(id)).then_some((device, stored))
     }
 
+    /// The mouse and the macro of the open dialog "Forget?". `None` when the entry is not one to forget any more.
+    #[must_use]
+    pub fn forget_macro_dialog(&self) -> Option<(&Shown, &StoredMacro)> {
+        let (id, which) = self.macros.forgetting?;
+        let device = self.get(id).filter(|s| s.state == InputState::On)?;
+        let not_there = |m: &&StoredMacro| match m.there {
+            MacroThere::Gone | MacroThere::Other => true,
+            MacroThere::Whole | MacroThere::Part => false,
+        };
+        let stored = self.stored(id, which).filter(not_there)?;
+        (!self.busy(id)).then_some((device, stored))
+    }
+
     /// Does what a page about macros asks for. The page to go to, when it is another one.
     pub(crate) fn apply_macro(&mut self, id: DeviceId, intent: MacroIntent) -> Option<Route> {
         match intent {
@@ -101,8 +114,15 @@ impl InputHub {
                 });
                 None
             }
-            MacroIntent::Forget(which) => {
-                let name = self.stored(id, which)?.name.clone();
+            MacroIntent::AskForget(which) => {
+                self.macros.forgetting = Some((id, which));
+                None
+            }
+            MacroIntent::Forget => {
+                let asked = self.forget_macro_dialog();
+                let asked = asked.map(|(s, m)| (s.peripheral.id, m.id, m.name.clone()));
+                self.macros.forgetting = None;
+                let (id, which, name) = asked?;
                 self.send_macro(id, MacroAsk::Forget(which, name), |service| {
                     service.forget_macro(id, which)
                 });
