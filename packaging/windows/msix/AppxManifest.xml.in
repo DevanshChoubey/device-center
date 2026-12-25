@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The manifest of the Windows app package (MSIX) for the Microsoft Store. package.py fills in the
+     words between @ signs. The identity and the publisher are what Partner Center shows on the
+     app's "Product identity" page (docs/publish-microsoft-store.md). -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 uap7 uap10 desktop4 rescap">
+  <Identity Name="@IDENTITY_NAME@" Publisher="@PUBLISHER@" Version="@PACKAGE_VERSION@" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>@DISPLAY_NAME@</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_DISPLAY_NAME@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <!-- 19041 is Windows 10 2004, the first that knows uap10. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+    <!-- The programs need VCRUNTIME140.dll. The Store installs this package of Microsoft's with ours. -->
+    <PackageDependency Name="Microsoft.VCLibs.140.00.UWPDesktop" MinVersion="14.0.27323.0"
+      Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"/>
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us"/>
+  </Resources>
+  <Applications>
+    <Application Id="DeviceCenter" Executable="device-center.exe"
+      uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="@DISPLAY_NAME@" Description="Battery, noise control, sound and settings of your headphones, mice and keyboards"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
+      <Extensions>
+        <!-- `dcx` in a terminal. -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="dcx.exe"
+          uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="dcx.exe"/>
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+        <!-- Off until the user turns it on in Windows' settings, Apps, Startup. The app's own switch
+             cannot work in a package (crates/dc-desktop/src/login.rs). -->
+        <uap5:Extension Category="windows.startupTask" Executable="device-center.exe"
+          uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL" uap10:Parameters="--tray">
+          <uap5:StartupTask TaskId="DeviceCenterTray" Enabled="false" DisplayName="@DISPLAY_NAME@"/>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <!-- What the app reaches through Windows' own interfaces: which program plays music
+         (GlobalSystemMediaTransportControlsSessionManager) and paired Bluetooth devices (RFCOMM).
+         Mice, keyboards and dongles are opened with CreateFile, which needs none. -->
+    <uap7:Capability Name="globalMediaControl"/>
+    <rescap:Capability Name="runFullTrust"/>
+    <DeviceCapability Name="bluetooth"/>
+  </Capabilities>
+</Package>

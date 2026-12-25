@@ -221,14 +221,18 @@ pub struct LoginEnv {
 }
 
 /// This system's way to open at login: an XDG autostart entry (Linux), the `Run` key (Windows),
-/// a `LaunchAgent` (macOS). `None` when the program or the folder is not known, and in a Flatpak
-/// sandbox: its autostart folder is its own, so the desktop would never read the entry.
+/// a `LaunchAgent` (macOS). `None` when the program or the folder is not known, and where the system
+/// would never read the entry: in a Flatpak sandbox, whose autostart folder is its own, and in a
+/// Windows app package, whose writes to the registry are.
 #[must_use]
 pub fn for_this_system(env: &LoginEnv) -> Option<Box<dyn LoginItem>> {
     if env.sandboxed {
         return None;
     }
     let program = env.program.clone()?;
+    if crate::sandbox::in_app_package(&program) {
+        return None;
+    }
     #[cfg(windows)]
     {
         Some(Box::new(RunKeyLogin::new(WinRunKey, program)))

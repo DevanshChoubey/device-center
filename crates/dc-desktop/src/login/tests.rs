@@ -285,3 +285,18 @@ fn a_sandbox_has_no_way_to_open_at_login() {
     };
     assert!(for_this_system(&env).is_none());
 }
+
+#[test]
+fn an_app_package_has_no_way_to_open_at_login() {
+    // Its `Run` key is a private copy, which would read back On and which Windows never runs.
+    let tmp = tempfile::tempdir().unwrap();
+    let env = LoginEnv {
+        program: Some(tmp.path().join("device-center.exe")),
+        xdg_config_home: Some(tmp.path().as_os_str().to_owned()),
+        home: Some(tmp.path().as_os_str().to_owned()),
+        sandboxed: false,
+    };
+    assert!(for_this_system(&env).is_some());
+    std::fs::write(tmp.path().join("AppxManifest.xml"), "<Package/>").unwrap();
+    assert!(for_this_system(&env).is_none());
+}

@@ -35,7 +35,7 @@ Nothing is installed without a click.
 | macOS `.dmg` | "Install and restart" puts the new app in the place of the old one and starts it. Where that is not possible, "Open download" opens the disk image and you drag the app to Applications ([below](#macos)) |
 | Linux `.deb` from the releases page | "Install and restart" asks for your password (`pkexec dpkg --install`) and starts the app again |
 | `.tar.gz`, `.zip`, a build from source | Only told; "Update" opens the release page |
-| Flatpak, Snap, AUR, RPM, a distribution's package, Homebrew | Nothing is ever asked: "Updates come from your software centre" |
+| Flatpak, Snap, AUR, RPM, a distribution's package, Homebrew, a Windows app package (MSIX) | Nothing is ever asked: "Updates come from your software centre" |
 
 A `.deb` install is recognised by dpkg's own file list and by `/usr/share/device-center/installed-from`, which the
 release's `.deb` carries. When in doubt, the app only tells. If a new `.deb` needs packages that are not

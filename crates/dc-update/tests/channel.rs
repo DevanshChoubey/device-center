@@ -20,6 +20,7 @@ fn facts(os: Os, exe: &str) -> Facts {
         dpkg_files: None,
         deb_marker: false,
         uninstaller: false,
+        app_package: false,
         cask: false,
         replaceable: true,
     }
@@ -48,6 +49,8 @@ fn windows_and_macos() {
     assert_eq!(channel(&win), Channel::Manual, "the .zip");
     win.uninstaller = true;
     assert_eq!(channel(&win), Channel::WindowsSetup);
+    win.app_package = true;
+    assert_eq!(channel(&win), Channel::Managed, "the Microsoft Store");
     let mut mac = facts(
         Os::Mac,
         "/Applications/Device Center.app/Contents/MacOS/device-center",
@@ -59,6 +62,16 @@ fn windows_and_macos() {
         channel(&facts(Os::Mac, "/usr/local/bin/dcx")),
         Channel::Manual
     );
+}
+
+#[test]
+fn an_app_package_is_known_by_the_manifest_beside_the_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("dcx.exe");
+    std::fs::write(&exe, "x").unwrap();
+    assert!(!dc_update::facts(&exe).app_package);
+    std::fs::write(dir.path().join("AppxManifest.xml"), "<Package/>").unwrap();
+    assert!(dc_update::facts(&exe).app_package);
 }
 
 #[test]

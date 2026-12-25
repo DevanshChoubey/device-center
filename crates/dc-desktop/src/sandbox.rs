@@ -1,4 +1,5 @@
-//! Whether the app runs inside a Flatpak sandbox, where some of the desktop is out of reach.
+//! Whether the app runs inside a Flatpak sandbox or as a Windows app package, where some of the
+//! desktop is out of reach.
 
 use std::path::Path;
 
@@ -10,6 +11,13 @@ pub const FLATPAK_INFO: &str = "/.flatpak-info";
 #[must_use]
 pub fn in_flatpak(marker: &Path) -> bool {
     marker.is_file()
+}
+
+/// Whether `program` is in a Windows app package (MSIX, the Microsoft Store): Windows' manifest of
+/// the package is beside it (`packaging/windows/msix/package.py`).
+#[must_use]
+pub fn in_app_package(program: &Path) -> bool {
+    program.with_file_name("AppxManifest.xml").is_file()
 }
 
 #[cfg(test)]

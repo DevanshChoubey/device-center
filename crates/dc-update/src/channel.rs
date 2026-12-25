@@ -10,11 +10,15 @@ use crate::Version;
 pub const DEB_MARKER: &str = "/usr/share/device-center/installed-from";
 /// What the marker says.
 pub const DEB_MARKER_TEXT: &str = "github-release-deb";
+/// The manifest at the root of every installed Windows app package (MSIX), where our programs are
+/// too (`packaging/windows/msix/package.py`).
+const APP_PACKAGE_MANIFEST: &str = "AppxManifest.xml";
 
 /// How this copy was installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
-    /// Flatpak, Snap, AUR, a distribution's package: something else updates it. No network.
+    /// Flatpak, Snap, AUR, a distribution's package, the Microsoft Store: something else updates
+    /// it. No network.
     Managed,
     /// An unpacked archive or a build from source: told about new versions, no more.
     Manual,
@@ -95,6 +99,8 @@ pub struct Facts {
     pub deb_marker: bool,
     /// The setup program's `unins000.exe` is beside the program.
     pub uninstaller: bool,
+    /// Windows' manifest of an app package (MSIX, the Microsoft Store) is beside the program.
+    pub app_package: bool,
     /// Homebrew keeps a cask of the app.
     pub cask: bool,
     /// The program is in an app bundle that is this user's, in a folder this user may change.
@@ -109,6 +115,7 @@ pub fn channel(facts: &Facts) -> Channel {
     }
     match facts.os {
         Os::Linux => linux(facts),
+        Os::Windows if facts.app_package => Channel::Managed,
         Os::Windows if facts.uninstaller => Channel::WindowsSetup,
         Os::Mac if facts.cask => Channel::Managed,
         Os::Mac if app_bundle(&facts.exe).is_some() => {
@@ -204,6 +211,7 @@ pub fn facts(exe: &Path) -> Facts {
     let deb_marker =
         std::fs::read_to_string(DEB_MARKER).is_ok_and(|text| text.trim() == DEB_MARKER_TEXT);
     let uninstaller = exe.with_file_name("unins000.exe").is_file();
+    let app_package = exe.with_file_name(APP_PACKAGE_MANIFEST).is_file();
     let cask = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"]
         .iter()
         .any(|root| Path::new(root).join("device-center").is_dir());
@@ -215,6 +223,7 @@ pub fn facts(exe: &Path) -> Facts {
         dpkg_files,
         deb_marker,
         uninstaller,
+        app_package,
         cask,
         replaceable,
     }
