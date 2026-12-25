@@ -103,6 +103,9 @@ Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://g
 - **Noise control and sound.** Noise cancelling, ambient sound, equalizer, and what a touch does, where the model has it.
 - **Buttons and keys.** Choose what a button or key does. It is stored in the device, a copy is made first, and you can put it back.
 - **DPI, polling rate and lights** of mice and keyboards.
+- **One colour on all devices.** Pick a colour, or Off, for every connected mouse and keyboard whose lights the app can set. "Put back" returns the lights from before.
+- **Actions.** A mouse button or a key opens a program, types a text, presses keys or puts a scene on. The app must be running.
+- **Macros in the mouse.** Store a macro in a Logitech or Razer mouse that has memory for it. It works without the app. Some games forbid macros.
 - **Scenes.** Keep how your devices are set under a name, and put it all back at once. Noise control can also follow the program in front, but not on GNOME with Wayland.
 - **Keep music quality in calls.** When an app opens the microphone of a Bluetooth headset, music turns dull. One button gives the app another microphone (macOS, and Linux with WirePlumber 0.5 or later). [How it works](docs/music-quality.md).
 - **On your desktop.** Global shortcuts, [widgets for Linux](docs/widgets.md), and [`dcx`](docs/command-line.md) for the terminal and scripts.
@@ -111,7 +114,7 @@ Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://g
 
 - **Firmware updates.** For these you still need the maker's app now and then.
 - **Hearing tests, accounts, cloud copies, maps of lost earbuds.** Left out on purpose.
-- **Macros, buttons that open programs, lights that follow a game.** Not there.
+- **Lights that follow a game, the sound or the screen.** Not there.
 
 The full list, brand by brand: [what the makers' apps do and ours does not](docs/vendor-parity.md).
 
