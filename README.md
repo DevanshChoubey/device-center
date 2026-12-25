@@ -36,7 +36,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | MonsGeek M1 V5 TMR | Its lights only |
 | Logitech G502 X LIGHTSPEED, by its receiver | Its DPI and polling rate are shown. No change was tried |
 
-**Everything else below is built and not tried yet with this app.** We build it from what other open projects and owners found out. A command is only sent when two sources agree on it, or when it was recorded from a real device ([the rule](docs/engineering-rules.md#h-wire-safety)). If you have one of these devices, [your report](#tell-us-if-it-works) is what we need most.
+**Everything else below is built and not tried yet with this app.** We build it from what other open projects and owners found out. Our rule: a setting is only changed with a command that two sources agree on, or that was recorded from a real device ([the rule](docs/engineering-rules.md#h-wire-safety)). Where the sources are weaker, the pages in [docs](docs) say so. If you have one of these devices, [your report](#tell-us-if-it-works) is what we need most.
 
 ### Headphones and earbuds
 
