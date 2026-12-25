@@ -17,7 +17,7 @@ use dc_api::scenes::{Group, Item, Library, Part, Reach, Scene};
 use dc_api::testing::ReplayOptions;
 use dc_api::{ListeningMode, NcAsmSetting, Setting, WriteOutcome};
 use dc_app::route::Route;
-use dc_app::scenes::{Import, SceneHub, ScenesPage};
+use dc_app::scenes::{SceneHub, ScenesPage};
 use egui::accesskit::Role;
 use rig::inputs::{MOUSE, mouse, page};
 use rig::{Rig, ThemeMode};
@@ -467,10 +467,12 @@ fn pictures() {
         rig.click("Studio Cans: Noise control");
         rig.snapshot(&format!("scenes_new_{word}"));
         rig.click("Back to Scenes");
-        rig.core_mut().scenes.show_import(Import::Shown(
-            Box::new(all),
-            std::collections::BTreeSet::new(),
-        ));
+        rig.core_mut()
+            .scenes
+            .show_import(dc_app::scenes::Import::Shown(
+                Box::new(all),
+                std::collections::BTreeSet::new(),
+            ));
         rig.go(Route::Scenes(ScenesPage::Import));
         rig.snapshot(&format!("scenes_import_{word}"));
         rig.click("Back to Scenes");
