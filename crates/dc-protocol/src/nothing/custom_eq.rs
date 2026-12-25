@@ -37,12 +37,14 @@ impl Curve {
 /// The frequency and Q of each band, as the vendor sets them for a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bands {
-    /// Ear (2): mid Q 0.7, treble 3400 Hz.
+    /// Ear (2), Ear (3) and one Ear (a) (B183): mid Q 0.7, treble 3400 Hz.
     Ear2,
     /// CMF Buds Pro 2 and CMF Headphone Pro: mid Q 0.66, treble 3500 Hz.
     BudsPro2,
-    /// CMF Buds 2a: mid Q 0.7, treble 6900 Hz.
+    /// CMF Buds 2a and one CMF Buds Pro 2 (B187): mid Q 0.7, treble 6900 Hz.
     Buds2a,
+    /// Headphone (a) and Headphone (1) Pro: mid Q 0.7, treble 3500 Hz.
+    HeadphoneA,
 }
 
 const BASS_HZ_140: [u8; 4] = [0x00, 0x00, 0x0C, 0x43];
@@ -55,19 +57,21 @@ impl Bands {
     // derived-doc: Zyrecx/noctalia-plugins `nothing-ear/PROTOCOL.md` L420-429 (B155: written and
     // read back), commit 3018710; arslanovngc/nada `crates/protocol/src/command.rs` L385-386
     // (B172: captured), commit 415eb84; both read 2026-12-21. B175 and B185: at `guard/lists.rs` `WRITES_BY_MODEL`.
+    // The others: the maker's list, at `RESTS_ON`, and only for models without an equalizer screen of their own, whose numbers differ.
     #[must_use]
     pub const fn of(id: u16) -> Option<Self> {
         match id {
-            0xB155 => Some(Self::Ear2),
+            0xB155 | 0xB173 | 0xB183 => Some(Self::Ear2),
             0xB172 | 0xB175 => Some(Self::BudsPro2),
-            0xB185 => Some(Self::Buds2a),
+            0xB185 | 0xB187 => Some(Self::Buds2a),
+            0xB186 | 0xB192 | 0xB198 => Some(Self::HeadphoneA),
             _ => None,
         }
     }
 
     const fn mid_q(self) -> [u8; 4] {
         match self {
-            Self::Ear2 | Self::Buds2a => [0x33, 0x33, 0x33, 0x3F],
+            Self::Ear2 | Self::Buds2a | Self::HeadphoneA => [0x33, 0x33, 0x33, 0x3F],
             Self::BudsPro2 => [0xC3, 0xF5, 0x28, 0x3F],
         }
     }
@@ -75,7 +79,7 @@ impl Bands {
     const fn treble_hz(self) -> [u8; 4] {
         match self {
             Self::Ear2 => [0x00, 0x80, 0x54, 0x45],
-            Self::BudsPro2 => [0x00, 0xC0, 0x5A, 0x45],
+            Self::BudsPro2 | Self::HeadphoneA => [0x00, 0xC0, 0x5A, 0x45],
             Self::Buds2a => [0x00, 0xA0, 0xD7, 0x45],
         }
     }

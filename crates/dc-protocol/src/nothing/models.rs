@@ -218,8 +218,7 @@ const NC_EAR_1: NoiseTable = NoiseTable(&[
 ///
 /// The first CMF Buds, too: YTArmen/cmf-buds-linux `README.md` L134 (commit 1e4dc03, a real pair, firmware 1.0.5.050) has 01
 /// for the strongest, 05 and 07; the vendor's list has one strength (Omega-Destroyer/PairFree `data/nothing/devices.json`, commit 629c1344).
-/// Its 02 and 03 are weaker ones by the first and none by the second, so noise control stays off on it
-/// (`guard::OFF_ON_MODEL`). Read 2026-12-24.
+/// Its 02 and 03 are weaker ones by the first and none by the second, so they are not offered. Read 2026-12-24.
 const NC_BUDS_2A: NoiseTable =
     NoiseTable(&[(0x01, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
 /// Ear (Stick) (`EarStick.js`): off is 01.
@@ -375,6 +374,8 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         caps: NothingCaps {
             eq_listening_mode_type: true,
             enhanced_bass: Some(5),
+            // Not upstream's: the maker's list has it (`guard::RESTS_ON`).
+            in_ear_detection: true,
             low_latency: true,
             spatial_audio: true,
             dual_connection: true,
@@ -516,6 +517,8 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         eq: EQ_BASIC,
         caps: NothingCaps {
             low_latency: true,
+            // Not upstream's: the maker's list has it, and a real one answers the reading (`guard::RESTS_ON`).
+            dual_connection: true,
             ..NONE
         },
     },
@@ -543,6 +546,8 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         noise: NC_LEVELS,
         eq: EQ_ADVANCED,
         caps: NothingCaps {
+            // Not upstream's: a real one took it and reads it back (`guard::RESTS_ON`).
+            enhanced_bass: Some(5),
             personalized_anc: true,
             in_ear_detection: true,
             low_latency: true,
@@ -575,6 +580,8 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         noise: NC_EAR_1,
         eq: EQ_EAR_1,
         caps: NothingCaps {
+            // Not upstream's: the maker's list has it (`guard::RESTS_ON`).
+            in_ear_detection: true,
             low_latency: true,
             no_utc_time_update: true,
             ..NONE
@@ -639,29 +646,42 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
     },
 ];
 
-/// Models that came out after upstream's list: recognised, and read only where every model answers
-/// alike (battery, firmware). Their settings are refused with a reason ([`super::guard`]), so the
-/// tables here are empty: nobody has checked what they hold.
+/// Models that came out after upstream's list. What they have is the maker's own list, and each change that is offered has its
+/// row in [`super::guard::RESTS_ON`]; without one it is refused.
 // derived-doc: two lists of the vendor app's models agree on the id and the name: ear-web
 // `res/js/control.js` (B189 L586, B192 L618, commit 108c854) and
 // bestK1ngArthur/swift-nothing-ear `Sources/SwiftNothingEar/DeviceModel.swift` (L174-214, commit 24f3891),
-// both read 2026-12-21.
+// both read 2026-12-21. The features: Nothing X 3.10.5 `ear_white_list.json`, in Omega-Destroyer/PairFree
+// `data/nothing/devices.json` L4140 (B192), L4286 (B189), commit 629c1344, read 2026-12-25.
 pub static EXTRA_MODELS: [NothingModel; 2] = [
     NothingModel {
         id: 0xB189,
         name: "CMF Clip Pro",
         battery: Buds,
         noise: NC_NONE,
-        eq: EqTable(&[]),
-        caps: NONE,
+        eq: EQ_LMT_DIRAC_0,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            ..NONE
+        },
     },
     NothingModel {
         id: 0xB192,
         name: "Nothing Headphone (1) Pro",
         battery: Single,
-        noise: NC_NONE,
-        eq: EqTable(&[]),
-        caps: NONE,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            in_ear_detection: true,
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            ..NONE
+        },
     },
 ];
 

@@ -5,8 +5,11 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::nothing::custom_eq::{Bands, Curve};
 use crate::nothing::frame::{FrameError, encode};
+use crate::nothing::gesture::accepted;
 use crate::nothing::gesture::{Action, Control, Gesture, GestureWrite, Press};
 use crate::nothing::models::{NOTHING_MODELS, model_by_id};
+
+mod makers_list;
 
 /// One of each request, with both equalizer kinds.
 const EVERY_REQUEST: [Request; 28] = [
@@ -290,12 +293,13 @@ fn a_preset_is_the_frame_the_vendor_app_sent() {
 // (e31159c7, heard on a B173); ezvk/nadamas `README.md` L93 (4b3b3d95, a B190); lucaciuc/NothingX `PROTOCOL.md` L93-L98 (95fddeca,
 // the vendor app). One byte on a B184: chukfinley/nada `docs/PROTOCOL.md` L103-109 (4e7b1a7).
 #[test]
-fn spatial_audio_is_two_bytes_except_on_a_buds_2_plus() {
+fn spatial_audio_is_two_bytes_except_on_a_buds_2_plus_and_one_buds_pro_2() {
     for model in &NOTHING_MODELS {
         let sent = [true, false].map(|on| Request::SetSpatial(on).frame(Some(model), 9));
         let want: Option<[&[u8]; 2]> = match model.id {
             0xB173 | 0xB179 | 0xB190 => Some([&[1, 0], &[0, 0]]),
-            0xB184 => Some([&[1], &[0]]),
+            // B187: ezvk/nadamas `features.py` L64-L80 (4b3b3d95) and BudsLink.
+            0xB184 | 0xB187 => Some([&[1], &[0]]),
             _ => None,
         };
         // A model without it is refused by the session, which looks at the table first.
@@ -336,8 +340,9 @@ fn a_write_with_a_disputed_layout_goes_only_where_it_is_checked() {
         (
             Request::SetLatency(true),
             &[
-                0xB155, 0xB162, 0xB168, 0xB170, 0xB171, 0xB173, 0xB174, 0xB175, 0xB179, 0xB181,
-                0xB184, 0xB185, 0xB190, 0xB193,
+                0xB155, 0xB157, 0xB162, 0xB163, 0xB164, 0xB168, 0xB170, 0xB171, 0xB172, 0xB173,
+                0xB174, 0xB175, 0xB179, 0xB181, 0xB183, 0xB184, 0xB185, 0xB186, 0xB187, 0xB190,
+                0xB193, 0xB198,
             ],
         ),
     ];
@@ -408,7 +413,11 @@ fn hex(text: &str) -> Vec<u8> {
 // `features.py` L134-145, commit 4b3b3d95).
 #[test]
 fn captured_low_latency_is_one_byte() {
-    for id in [0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB190] {
+    // And since 2026-12-25 the models at `RESTS_ON`, which the app itself sends one byte.
+    for id in [
+        0xB157, 0xB163, 0xB164, 0xB172, 0xB173, 0xB174, 0xB175, 0xB179, 0xB183, 0xB184, 0xB186,
+        0xB187, 0xB189, 0xB190, 0xB192, 0xB198,
+    ] {
         for (on, frame) in [
             (true, "55 60 01 40 f0 01 00 01 01 50 32"),
             (false, "55 60 01 40 f0 01 00 01 02 10 33"),
@@ -533,13 +542,16 @@ fn an_unchecked_reading_is_asked_only_where_it_is_checked() {
     let checked: [(Request, &[u16]); 3] = [
         (
             Request::CustomEq,
-            &[0xB155, 0xB170, 0xB172, 0xB175, 0xB184, 0xB185],
+            &[
+                0xB155, 0xB170, 0xB172, 0xB173, 0xB175, 0xB183, 0xB184, 0xB185, 0xB186, 0xB187,
+                0xB198,
+            ],
         ),
         (
             Request::Gestures,
             &[
-                0xB155, 0xB162, 0xB170, 0xB172, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185,
-                0xB187, 0xB193,
+                0xB155, 0xB157, 0xB162, 0xB163, 0xB168, 0xB170, 0xB172, 0xB173, 0xB174, 0xB175,
+                0xB179, 0xB181, 0xB183, 0xB184, 0xB185, 0xB186, 0xB187, 0xB193, 0xB198,
             ],
         ),
         (Request::PairedDevices, &[0xB170, 0xB172]),
@@ -556,18 +568,156 @@ fn an_unchecked_reading_is_asked_only_where_it_is_checked() {
     }
 }
 
-// A model that is only recognised is asked for what every model answers, and nothing else.
+// A model that came after upstream's list takes only the writes with a row of their own.
 #[test]
-fn a_recognised_model_gets_only_the_common_requests() {
+fn a_newer_model_takes_only_the_writes_with_a_source() {
     for model in &EXTRA_MODELS {
         for request in EVERY_REQUEST {
-            let common = feature(request).is_none();
-            assert_eq!(
-                request.frame(Some(model), 1).is_ok(),
-                common,
-                "{} {request:?}",
-                model.name
-            );
+            if request.frame(Some(model), 1).is_err() || !SETS.contains(&request.kind()) {
+                continue;
+            }
+            assert!(rests(model, request.kind()), "{} {request:?}", model.name);
         }
     }
+    for id in SETS {
+        let clip = model_by_id(0xB189).unwrap();
+        assert_eq!(write_off(clip, id).is_none(), rests(clip, id), "{id:#06x}");
+    }
+}
+
+// Rule H2 of 2026-12-25: one official source, two separate ones, or a run on a real device. An entry with neither fails.
+#[test]
+fn what_is_opened_by_its_source_has_one() {
+    let mut seen = BTreeSet::new();
+    for r in RESTS_ON {
+        let label = format!("{:04X} {:#06x}", r.model, r.id);
+        assert!(model_by_id(r.model).is_some(), "{label}");
+        assert!(SETS.contains(&r.id), "{label}");
+        assert_eq!(r.on.lacks(r.id), None, "{label}");
+        assert!(seen.insert((r.model, r.id)), "{label}: twice");
+        // It does open the write, so a row never stands beside a list that keeps it closed.
+        let feature = EVERY_REQUEST
+            .into_iter()
+            .find(|q| q.kind() == r.id)
+            .and_then(feature)
+            .unwrap();
+        let model = model_by_id(r.model).unwrap();
+        assert_eq!(off(model, feature), None, "{label}");
+        assert_eq!(write_off(model, r.id), None, "{label}");
+    }
+}
+
+// Every official row against the maker's list itself: the model's row names the setting, and has the numbers we send.
+#[test]
+fn every_official_row_is_on_the_makers_list() {
+    for r in RESTS_ON {
+        let Basis::Official { .. } = r.on else {
+            continue;
+        };
+        let row = makers_list::LIST.iter().find(|l| l.id == r.model).unwrap();
+        let label = format!("{:04X} {:#06x}", r.model, r.id);
+        match r.id {
+            kind::LATENCY_SET => assert!(row.low_latency, "{label}"),
+            kind::IN_EAR_SET => assert!(row.ear_detection, "{label}"),
+            kind::DUAL_SET => assert!(row.dual && !row.dual_restarts, "{label}"),
+            kind::LISTENING_MODE_SET => assert!(row.dirac_opteo, "{label}"),
+            kind::EQ_SET => assert!(!row.dirac_opteo, "{label}"),
+            kind::CUSTOM_EQ_SET => {
+                let want = match Bands::of(r.model).unwrap() {
+                    Bands::Ear2 => (70, 340_000),
+                    Bands::Buds2a => (70, 690_000),
+                    Bands::HeadphoneA => (70, 350_000),
+                    Bands::BudsPro2 => (66, 350_000),
+                };
+                assert_eq!(row.curve, want, "{label}");
+            }
+            // The rows of `accepted` and the modes: the next test, and `NC_LEVELS`.
+            kind::GESTURES_SET => assert!(!row.controls.is_empty(), "{label}"),
+            kind::ANC_SET => assert_eq!(r.model, 0xB192, "{label}"),
+            other => panic!("no column for {other:#06x}"),
+        }
+    }
+}
+
+// Each press of a model opened by the maker's list takes the list's operations, without those of a Nothing phone, "answer" (a press in a
+// call), and the camera; its one noise entry is four actions (lucaciuc/NothingX 95fddeca `PROTOCOL.md` L130-L135).
+#[test]
+fn the_presses_take_what_the_makers_list_has() {
+    let every = |device, button| match (device, button) {
+        (2, 1) => vec![Control::Left, Control::Right],
+        (4, 1) => vec![Control::CaseDial],
+        (4, 9) => vec![Control::CaseDialInCall],
+        (6, 1) => vec![Control::Wheel],
+        (6, 0x0A) => vec![Control::Button],
+        other => panic!("{other:?}"),
+    };
+    for r in RESTS_ON.iter().filter(|r| r.id == kind::GESTURES_SET) {
+        let row = makers_list::LIST.iter().find(|l| l.id == r.model).unwrap();
+        for (device, button, press, operations) in row.controls {
+            let press = match press {
+                1 => Press::Single,
+                2 => Press::Double,
+                3 => Press::Triple,
+                7 => Press::Hold,
+                9 => Press::DoubleHold,
+                10 => Press::Rotate,
+                other => panic!("{other}"),
+            };
+            let want: BTreeSet<u8> = operations
+                .iter()
+                .copied()
+                .filter(|o| ![0x03, 0x18, 0x1F, 0x20, 0x21].contains(o))
+                // The Ear (Stick) has noise control on its newest firmware only, and it is off here.
+                .filter(|o| r.model != 0xB157 || *o != 0x0A)
+                .collect();
+            for control in every(*device, *button) {
+                let taken: BTreeSet<u8> = accepted(r.model, control, press)
+                    .iter()
+                    .map(|action| {
+                        let g = GestureWrite::One(Gesture {
+                            control,
+                            press,
+                            action: *action,
+                        });
+                        *g.payload().last().unwrap()
+                    })
+                    .filter(|a| ![0x14, 0x15, 0x16].contains(a))
+                    .collect();
+                assert_eq!(taken, want, "{:04X} {control:?} {press:?}", r.model);
+            }
+        }
+    }
+}
+
+// What is said to be untried can be changed.
+#[test]
+fn what_nobody_tried_is_offered() {
+    for model in NOTHING_MODELS.iter().chain(&EXTRA_MODELS) {
+        for words in not_tried(model.id) {
+            let id = match *words {
+                "equalizer presets" | "the Dirac preset" if model.caps.eq_listening_mode_type => {
+                    kind::LISTENING_MODE_SET
+                }
+                "equalizer presets" => kind::EQ_SET,
+                "low latency" => kind::LATENCY_SET,
+                "your own curve" => kind::CUSTOM_EQ_SET,
+                "gestures" | "gestures of the right earbud" => kind::GESTURES_SET,
+                "multipoint" => kind::DUAL_SET,
+                "in-ear detection" => kind::IN_EAR_SET,
+                "noise control" => kind::ANC_SET,
+                other => panic!("no write for {other}"),
+            };
+            assert_eq!(write_off(model, id), None, "{} {words}", model.name);
+        }
+    }
+}
+
+// provenance: derived-doc: `F051 01 06` for level 3 on a real Ear (3), read back as `01 06` (oneydef/EarA-linux issue 29).
+#[test]
+fn an_ear_3_gets_twice_the_bass_level() {
+    let bass = Request::SetBass { on: true, level: 3 };
+    assert_eq!(
+        bass.frame(model_by_id(0xB173), 9).unwrap(),
+        encode(0xF051, 9, &[1, 6]).unwrap()
+    );
 }

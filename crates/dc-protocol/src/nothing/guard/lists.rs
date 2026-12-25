@@ -361,12 +361,8 @@ const CUSTOM_EQ_UNCHECKED: &str = NOT_SHOWN;
 const GESTURES_UNCHECKED: &str = NOT_SHOWN;
 // Not checked on the model.
 const PAIRED_UNCHECKED: &str = NOT_SHOWN;
-/// Why nothing but the battery and the firmware is read on [`EXTRA_MODELS`]: no checked source has its
-/// commands.
-///
-/// [`EXTRA_MODELS`]: crate::nothing::models::EXTRA_MODELS
-pub(super) const NEW_MODEL: &str =
-    "the settings of this model are not confirmed yet, so Device Center does not show them";
+/// Why a setting is not changed on a model that came after upstream's list, when nothing in [`super::RESTS_ON`] opens it.
+pub(super) const NEW_MODEL: &str = ONLY_SHOWN;
 /// Why a value the model was never seen to take is refused.
 pub(super) const VALUE_OFF: &str = "this value is not one that was checked on this model";
 
@@ -445,16 +441,28 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         "BudsLink and nadamas: one byte. ear-web and the vendor app: two; Gadgetbridge has none for it",
     ),
     off(
-        0xB187,
-        Feature::Spatial,
-        SPATIAL_OFF,
-        "BudsLink: one byte. ear-web: two",
-    ),
-    off(
         0xB193,
         Feature::Spatial,
         SPATIAL_OFF,
-        "BudsLink: one byte. kbmod/earlink, on a real pair: two",
+        "BudsLink: one byte, and a real pair answers with one (PairFree `B193_1.0.1.69_0.24.2.txt`). kbmod/earlink: two",
+    ),
+    off(
+        0xB189,
+        Feature::Spatial,
+        SPATIAL_OFF,
+        "The maker's list has it. Its app writes one byte (shu-vro/openbuds) or two (lucaciuc/NothingX), and no real one is on record",
+    ),
+    off(
+        0xB189,
+        Feature::Bass,
+        BASS_OFF,
+        "The maker's list has it, with another scale (type 3), and the app's own code does not settle the level byte",
+    ),
+    off(
+        0xB192,
+        Feature::Spatial,
+        SPATIAL_OFF,
+        "The maker's list has three choices (off, on, on with head tracking); the switch has two and would lose the third",
     ),
 ];
 
@@ -465,7 +473,8 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
 // own list (the same file, L312) and in BudsLink; read back as 00 on a B179 (usamabinshahid97/cmf-companion 817e0274,
 // `Protocol.swift` L113) and in an answer of a B187 (Abberate/nothing-x-app-macos 693163a9, `message.rs` L597, L656).
 pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
-    models: &[0xB193],
+    // The CMF Clip Pro (B189) too: its maker brought it out with the same app version, and nobody has read its presets.
+    models: &[0xB193, 0xB189],
     presets: &[EqPreset::Dirac, EqPreset::Custom],
     others: "06: BudsLink has it as the custom preset, a real pair said it while the vendor app showed Immersion Boost \
             (kbmod/earlink README, commit 2748530). 00: BudsLink alone",
@@ -544,7 +553,7 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
         models: &[
             0xB162, 0xB170, 0xB172, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185, 0xB187, 0xB193,
         ],
-        others: "B155: the one program that wrote it has another order for the right earbud. B190: a real one keeps the \
+        others: "B190: a real one keeps the \
             change, reads it back and goes on doing the old thing (nadamas)",
         reason: GESTURES_READ_ONLY,
     },
@@ -615,16 +624,50 @@ pub const ONE_BYTE: &[(u16, u16)] = &[
     // B179 also usamabinshahid97/cmf-companion; B190, ezvk/nadamas `README.md` L93, `features.py` L64-L80 (4b3b3d95, heard); and the
     // vendor app (lucaciuc/NothingX 95fddeca `PROTOCOL.md` L93-L98). The B179 got one byte until 2026-12-25.
     (0xB184, kind::SPATIAL_SET),
+    // `RESTS_ON`.
+    (0xB187, kind::SPATIAL_SET),
+    (0xB157, kind::LATENCY_SET),
+    (0xB163, kind::LATENCY_SET),
+    (0xB164, kind::LATENCY_SET),
+    (0xB172, kind::LATENCY_SET),
+    (0xB183, kind::LATENCY_SET),
+    (0xB186, kind::LATENCY_SET),
+    (0xB187, kind::LATENCY_SET),
+    (0xB189, kind::LATENCY_SET),
+    (0xB192, kind::LATENCY_SET),
+    (0xB198, kind::LATENCY_SET),
 ];
 
 /// The settings that can be changed on the model `id` though no real one of it was seen to take the change. Words for a sentence.
 #[must_use]
 pub fn not_tried(id: u16) -> &'static [&'static str] {
     match id {
-        0xB157 | 0xB163 | 0xB164 | 0xB173 | 0xB174 | 0xB183 | 0xB186 | 0xB198 => {
-            &["equalizer presets"]
-        }
+        0xB155 => &["gestures of the right earbud"],
+        0xB157 | 0xB163 => &["equalizer presets", "low latency", "gestures"],
+        0xB164 => &["equalizer presets", "low latency"],
         0xB168 => &["the Dirac preset"],
+        0xB172 => &["low latency"],
+        0xB173 => &["equalizer presets"],
+        0xB174 => &["equalizer presets", "multipoint"],
+        0xB179 => &["in-ear detection"],
+        0xB181 => &["in-ear detection", "gestures"],
+        0xB183 | 0xB186 | 0xB198 => &[
+            "equalizer presets",
+            "low latency",
+            "your own curve",
+            "gestures",
+        ],
+        0xB187 => &["low latency", "your own curve"],
+        0xB189 => &["equalizer presets", "low latency", "multipoint", "gestures"],
+        0xB192 => &[
+            "noise control",
+            "equalizer presets",
+            "your own curve",
+            "in-ear detection",
+            "low latency",
+            "multipoint",
+            "gestures",
+        ],
         _ => &[],
     }
 }

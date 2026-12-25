@@ -260,13 +260,18 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
             .contains("not confirmed on this model yet, so Device Center does not set it")
     );
     let latency = NothingSetting::LowLatency(true);
-    // A CMF Buds Pro 2: `guard::WRITES_BY_MODEL`. (A B170 stood here until a source confirmed its
-    // one-byte form on a real one: nothing-toolbox `docs/PROTOCOL.md` L115, L121, eaa27f1; then a B162
-    // until 2026-12-25.)
+    // The own curve of a CMF Buds 2 Plus: `guard::WRITES_BY_MODEL`. (Low latency stood here, on a B170, a B162 and a B172, until
+    // a source was found for every model: `guard::RESTS_ON`.)
+    let curve = NothingSetting::CustomEq(NothingCurve {
+        bass: 1,
+        mid: 0,
+        treble: 0,
+    });
     assert!(
-        off(0xB172, latency)
+        off(0xB184, curve)
             .contains("not confirmed on this model yet, so Device Center only shows it")
     );
+    assert!(wire(model_by_id(0xB172).unwrap(), latency).is_ok());
     let balanced = NothingSetting::EqPreset(EqPreset::Balanced);
     assert!(
         off(0xB190, balanced)

@@ -246,5 +246,5 @@ request after 3 s is for them.
   What could open them: the values of `28`, `2E`, `1B`, `17` and `18` come again at connecting. Nobody has published such a reading before and after a change.
 - **Adaptive.** `4D` with `FF` is from a Mac's traffic (librepods). With it a Pro 3 echoed `0D 04` (LinuxPods `9b46bf0`
   `docs/protocol/aap/noise-control.md` L221), and a Pro 2 did too (PodBridge issue 159). `D7` works as well on a Pro 3 (capod). The bytes differ, so the packet
-  stays out until the owner decides.
+  stays out until there is a recording (decided 2026-12-25).
 - **Beats** (Studio Buds, Studio Pro, Solo Pro, Studio 3): one owner of the Studio Buds says that Transparency does nothing; for the others only a list of features.

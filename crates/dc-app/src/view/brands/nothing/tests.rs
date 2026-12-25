@@ -455,13 +455,14 @@ fn what_is_turned_off_or_only_read_says_why() {
         noise.sub.as_deref(),
         Some("Not confirmed on this model yet, so Device Center does not show it.")
     );
-    // Scene `nothing-gestures`: the CMF Buds Pro 2.
-    let latency = value(&device(BUDS_PRO_2), "Low latency").unwrap();
-    assert_eq!(latency.value.as_deref(), Some("Off"));
+    // A CMF Buds 2 Plus: its own curve. (The Buds Pro 2's low latency stood here until 2026-12-25: `guard::RESTS_ON`.)
+    let curve = value(&device(0xB184), "Custom EQ").unwrap();
+    assert!(curve.value.is_some());
     assert_eq!(
-        latency.sub.as_deref(),
+        curve.sub.as_deref(),
         Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
+    assert!(switch(&device(BUDS_PRO_2), "Low latency").is_some());
 }
 
 // Scene `nothing-cmf2a`.
@@ -589,8 +590,12 @@ fn gestures_are_chosen_or_shown() {
         ["Button: single press: Channel hop. No option is selected."]
     );
 
-    // Ear (2): read only, with the reason once.
-    let ear_2 = device(EAR_2);
+    // Read only, with the reason once. No model is left where it is so (the Ear (2) was one until 2026-12-25).
+    let ear_2 = with(EAR_2, |n| {
+        n.choices.gestures.clear();
+        let reason = "not confirmed on this model yet, so Device Center only shows it";
+        n.read_only.push((NothingFeature::Gestures, reason));
+    });
     assert_eq!(
         value(&ear_2, "Left: double press")
             .unwrap()
@@ -659,10 +664,30 @@ fn a_model_that_is_only_read_says_so_once() {
     }
 }
 
-// Scene `nothing-clip`: a model that is only recognised.
+// Scene `nothing-clip`: a model that is only recognised. No model is left of which nothing is known (the Clip Pro was one until
+// 2026-12-25), so here one says it of every reading.
 #[test]
 fn a_model_with_no_checked_command_says_so() {
-    let (groups, footnote) = groups(&device(CLIP_PRO));
+    fn unknown<T>(reading: &mut Reading<T>) {
+        *reading = Reading::Unsupported {
+            reason: "the settings of this model are not confirmed yet, so Device Center does not show them"
+                .to_owned(),
+        };
+    }
+    let s = with(CLIP_PRO, |n| {
+        unknown(&mut n.noise_control);
+        unknown(&mut n.personalized_anc);
+        unknown(&mut n.eq_preset);
+        unknown(&mut n.enhanced_bass);
+        unknown(&mut n.low_latency);
+        unknown(&mut n.in_ear_detection);
+        unknown(&mut n.spatial_audio);
+        unknown(&mut n.multipoint);
+        unknown(&mut n.custom_eq);
+        unknown(&mut n.gestures);
+        unknown(&mut n.paired_devices);
+    });
+    let (groups, footnote) = groups(&s);
     assert_eq!(groups, []);
     assert_eq!(
         footnote.as_deref(),

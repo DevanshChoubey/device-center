@@ -211,7 +211,30 @@ type Case = (u16, Control, Press, Action, [u8; 5]);
 // 629c1344 `data/nothing/emulator_vectors.json` L86) for the form; usamabinshahid97/cmf-companion `Protocol.swift` L185 (B179);
 // abhinavbahadursingh/cmfBuds2 `docs/CMF_Buds_2a_app_build_brief.md` L110 (B185); Kaizeur-io/simple-nothing-macos
 // `docs/protocol.md` L97 (B175); VesselWave/nothing-x `docs/investigation.md` L113, L119 (B187: `2,1,9`, `4,1,2`).
-const ONE_ENTRY: [Case; 10] = [
+const ONE_ENTRY: [Case; 13] = [
+    // The vendor app's own frame, and the right earbud as its list for the model has it (`defaultControl`, `03 01 02 09`).
+    (
+        0xB155,
+        Control::Left,
+        Press::Double,
+        Action::Previous,
+        [1, 2, 1, 2, 0x08],
+    ),
+    (
+        0xB155,
+        Control::Right,
+        Press::Double,
+        Action::Next,
+        [1, 3, 1, 2, 0x09],
+    ),
+    // The list's `defaultControl` for the Headphone (a): `06 0A 01 0B`.
+    (
+        0xB186,
+        Control::Button,
+        Press::Single,
+        Action::Assistant,
+        [1, 6, 0x0A, 1, 0x0B],
+    ),
     (
         0xB162,
         Control::Left,
@@ -296,12 +319,10 @@ fn the_models_that_take_one_entry_get_one_entry() {
         let frame = Request::SetGesture(write).frame(model_by_id(id), 1);
         assert!(frame.is_ok(), "{id:04X} {change:?}");
     }
-    // The B170 takes its whole table. No write for a B155, whose right earbud is disputed, nor for a B190, which keeps the
-    // change and does not act on it.
+    // The B170 takes its whole table. No write for a B190, which keeps the change and does not act on it. (A B155 stood here until
+    // 2026-12-25, for its right earbud: the maker's list and the table of a real one have device 03.)
     let next = gesture(Control::Left, Press::Double, Action::Next);
     assert_eq!(single_write(0xB170, next), None);
-    for id in [0xB155, 0xB190] {
-        let write = Request::SetGesture(single_write(id, next).unwrap());
-        assert!(write.frame(model_by_id(id), 1).is_err(), "{id:04X}");
-    }
+    let write = Request::SetGesture(single_write(0xB190, next).unwrap());
+    assert!(write.frame(model_by_id(0xB190), 1).is_err());
 }

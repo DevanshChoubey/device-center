@@ -9,8 +9,8 @@
 //! - [`super::message::Request::frame`], the only way the session builds a frame, also refuses a
 //!   feature that is turned off on the connected model ([`OFF_ON_MODEL`], [`OFF_PRESETS`]), and a
 //!   write whose bytes are not checked there ([`WRITES_BY_MODEL`]). It also refuses a read whose
-//!   reply is not checked there ([`READS_BY_MODEL`]) and everything but the common reads on a
-//!   model that is only recognised ([`EXTRA_MODELS`]).
+//!   reply is not checked there ([`READS_BY_MODEL`]) and, on a model that came after upstream's list
+//!   ([`EXTRA_MODELS`]), every write without a row in [`RESTS_ON`].
 //!
 //! Both fail closed. A Nothing command is one 16-bit id, but the bytes after it differ by model,
 //! so an id two sources agree on can still be wrong for a model: that is what the per-model lists
@@ -21,14 +21,16 @@ use thiserror::Error;
 use super::custom_eq::Bands;
 use super::message::{Request, kind};
 use super::models::{EXTRA_MODELS, EqPreset, NothingModel};
-use crate::wire::Source;
+use crate::wire::{Basis, Source};
 
 mod lists;
+mod rests_on;
 
 pub use lists::{
     NEVER_SENT, OFF_ON_MODEL, OFF_PRESETS, ONE_BYTE, READS_BY_MODEL, SENT_IDS, WRITES_BY_MODEL,
     WRITES_OFF, not_tried,
 };
+pub use rests_on::RESTS_ON;
 
 /// One command id we deliberately send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,17 @@ pub struct SentId {
     pub budslink: &'static str,
     /// The second source that agrees on the same id.
     pub second: Source,
+}
+
+/// A write a model takes, and what that rests on: enough by itself to open it there, and its reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rests {
+    /// The model id.
+    pub model: u16,
+    /// The command id of the write.
+    pub id: u16,
+    /// The source, official or not.
+    pub on: Basis,
 }
 
 /// Command ids that must never be sent: `first` to `last`, both included.
@@ -211,13 +224,31 @@ pub fn off(model: &NothingModel, feature: Feature) -> Option<&'static str> {
 /// [`OFF_ON_MODEL`] this is not a dispute: nobody has looked.
 #[must_use]
 pub fn unchecked(model: &NothingModel, feature: Feature) -> Option<&'static str> {
-    if EXTRA_MODELS.iter().any(|m| m.id == model.id) {
-        return Some(lists::NEW_MODEL);
+    let write = match feature {
+        Feature::CustomEq => Some(kind::CUSTOM_EQ_SET),
+        Feature::Gestures => Some(kind::GESTURES_SET),
+        Feature::Noise
+        | Feature::PersonalizedAnc
+        | Feature::Eq
+        | Feature::Bass
+        | Feature::Latency
+        | Feature::InEar
+        | Feature::Spatial
+        | Feature::Multipoint
+        | Feature::PairedDevices => None,
+    };
+    if write.is_some_and(|id| rests(model, id)) {
+        return None;
     }
     READS_BY_MODEL
         .iter()
         .find(|r| r.feature == feature && !r.models.contains(&model.id))
         .map(|r| r.reason)
+}
+
+/// Whether [`RESTS_ON`] opens the write `id` on `model`.
+fn rests(model: &NothingModel, id: u16) -> bool {
+    RESTS_ON.iter().any(|r| r.model == model.id && r.id == id)
 }
 
 /// Whether `model` takes the command `id` with its first byte alone, where others take two.
@@ -269,8 +300,29 @@ pub fn preset_off(model: &NothingModel, preset: EqPreset) -> Option<&'static str
         .map(|o| o.reason)
 }
 
+/// Every command that changes a setting.
+const SETS: [u16; 11] = [
+    kind::ANC_SET,
+    kind::PERSONALIZED_ANC_SET,
+    kind::EQ_SET,
+    kind::LISTENING_MODE_SET,
+    kind::BASS_SET,
+    kind::LATENCY_SET,
+    kind::IN_EAR_SET,
+    kind::SPATIAL_SET,
+    kind::DUAL_SET,
+    kind::CUSTOM_EQ_SET,
+    kind::GESTURES_SET,
+];
+
 /// Why the command `id` is not written on `model`, if it is not.
 fn write_off(model: &NothingModel, id: u16) -> Option<&'static str> {
+    if rests(model, id) {
+        return None;
+    }
+    if EXTRA_MODELS.iter().any(|m| m.id == model.id) && SETS.contains(&id) {
+        return Some(lists::NEW_MODEL);
+    }
     WRITES_BY_MODEL
         .iter()
         .find(|w| w.id == id && !w.models.contains(&model.id))

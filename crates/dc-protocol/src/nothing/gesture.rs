@@ -261,8 +261,9 @@ pub fn changed(both: bool, table: &[Gesture], change: Gesture) -> Vec<Gesture> {
 // `earlink/earlink/session.py` L248-250 (commit 2748530), one entry for every press. Read 2026-12-24. The others: the sources
 // at `guard/lists.rs` `WRITES_BY_MODEL`, each of which wrote one entry, as the vendor app does (PairFree 629c1344
 // `docs/nothing/PROTOCOL.md` L198). Read 2026-12-25.
-const ONE_EARBUD: [u16; 9] = [
-    0xB162, 0xB173, 0xB174, 0xB175, 0xB179, 0xB184, 0xB185, 0xB187, 0xB193,
+const ONE_EARBUD: [u16; 19] = [
+    0xB155, 0xB157, 0xB162, 0xB163, 0xB168, 0xB173, 0xB174, 0xB175, 0xB179, 0xB181, 0xB183, 0xB184,
+    0xB185, 0xB186, 0xB187, 0xB189, 0xB192, 0xB193, 0xB198,
 ];
 
 /// The noise control actions the vendor app writes, one for each choice of modes (lucaciuc/NothingX 95fddeca `PROTOCOL.md`
@@ -387,17 +388,20 @@ pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Acti
         // The other models: the vendor's list for each, without the actions of a Nothing phone. B162, B173: no "play or
         // pause"; the B173's button on the case is left out.
         (
-            0xB172 | 0xB179 | 0xB184 | 0xB185 | 0xB187 | 0xB193,
+            0xB168 | 0xB172 | 0xB179 | 0xB184 | 0xB185 | 0xB187 | 0xB193,
             Control::Left | Control::Right,
             Press::Double,
         ) => &[PlayPause, Previous, Next, Assistant, Action::None],
         (
-            0xB172 | 0xB173 | 0xB179 | 0xB184 | 0xB185 | 0xB187 | 0xB193,
+            0xB168 | 0xB172 | 0xB173 | 0xB179 | 0xB181 | 0xB184 | 0xB185 | 0xB187 | 0xB189 | 0xB193,
             Control::Left | Control::Right,
             Press::Triple,
-        ) => &[Previous, Next, Assistant, Action::None],
+        )
+        | (0xB189, Control::Left | Control::Right, Press::Double) => {
+            &[Previous, Next, Assistant, Action::None]
+        }
         (
-            0xB172 | 0xB179 | 0xB184 | 0xB185 | 0xB187,
+            0xB168 | 0xB172 | 0xB179 | 0xB184 | 0xB185 | 0xB187,
             Control::Left | Control::Right,
             Press::Hold,
         ) => &[
@@ -409,11 +413,19 @@ pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Acti
             Action::None,
         ],
         (
-            0xB172 | 0xB174 | 0xB179 | 0xB184 | 0xB185 | 0xB187 | 0xB193,
+            0xB157 | 0xB163 | 0xB168 | 0xB172 | 0xB174 | 0xB179 | 0xB184 | 0xB185 | 0xB187 | 0xB189
+            | 0xB193,
             Control::Left | Control::Right,
             Press::DoubleHold,
-        ) => &[VolumeUp, VolumeDown, Assistant, Action::None],
-        (0xB172 | 0xB187, Control::CaseDial, Press::Single | Press::Double | Press::Triple) => &[
+        )
+        | (0xB189, Control::Left | Control::Right, Press::Hold) => {
+            &[VolumeUp, VolumeDown, Assistant, Action::None]
+        }
+        (
+            0xB172 | 0xB187 | 0xB189,
+            Control::CaseDial,
+            Press::Single | Press::Double | Press::Triple,
+        ) => &[
             PlayPause,
             Next,
             Previous,
@@ -430,16 +442,26 @@ pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Acti
             LowLatency,
             Action::None,
         ],
-        (0xB172 | 0xB187, Control::CaseDial, Press::Rotate) => &[Volume, Action::None],
-        (0xB172 | 0xB187, Control::CaseDialInCall, Press::Double) => &[MuteMic, Action::None],
-        (0xB172 | 0xB187, Control::CaseDialInCall, Press::Triple) => &[HangUp, Action::None],
+        (0xB189, Control::CaseDial, Press::Hold) => &[Assistant, LowLatency, Action::None],
+        (0xB172 | 0xB187 | 0xB189, Control::CaseDial, Press::Rotate) => &[Volume, Action::None],
+        (0xB172 | 0xB187 | 0xB189, Control::CaseDialInCall, Press::Double) => {
+            &[MuteMic, Action::None]
+        }
+        (0xB172 | 0xB187 | 0xB189, Control::CaseDialInCall, Press::Triple) => {
+            &[HangUp, Action::None]
+        }
         (0xB193, Control::Left | Control::Right, Press::Hold) => {
             &[NoiseCycle, NoiseAncTransparency, Assistant, Action::None]
         }
         // B174: the same list and `NothingEarOpen.js`.
-        (0xB174 | 0xB162, Control::Left | Control::Right, Press::Double | Press::Triple)
+        (
+            0xB155 | 0xB157 | 0xB162 | 0xB174 | 0xB183,
+            Control::Left | Control::Right,
+            Press::Double | Press::Triple,
+        )
+        | (0xB163, Control::Left | Control::Right, Press::Triple)
         | (0xB173, Control::Left | Control::Right, Press::Double) => SKIP,
-        (0xB162, Control::Left | Control::Right, Press::Hold) => &[
+        (0xB155 | 0xB162 | 0xB183, Control::Left | Control::Right, Press::Hold) => &[
             NoiseCycle,
             NoiseAncOff,
             NoiseTransparencyOff,
@@ -448,16 +470,18 @@ pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Acti
             VolumeDown,
             Assistant,
         ],
-        (0xB162 | 0xB173, Control::Left | Control::Right, Press::DoubleHold) => &[
-            NoiseCycle,
-            NoiseAncOff,
-            NoiseTransparencyOff,
-            NoiseAncTransparency,
-            VolumeUp,
-            VolumeDown,
-            Assistant,
-            Action::None,
-        ],
+        (0xB155 | 0xB162 | 0xB173 | 0xB183, Control::Left | Control::Right, Press::DoubleHold) => {
+            &[
+                NoiseCycle,
+                NoiseAncOff,
+                NoiseTransparencyOff,
+                NoiseAncTransparency,
+                VolumeUp,
+                VolumeDown,
+                Assistant,
+                Action::None,
+            ]
+        }
         (0xB173, Control::Left | Control::Right, Press::Hold) => &[
             NoiseCycle,
             NoiseAncOff,
@@ -481,8 +505,42 @@ pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Acti
             MuteMicButton,
             Action::None,
         ],
-        (0xB174, Control::Left | Control::Right, Press::Hold) => &[VolumeUp, VolumeDown, Assistant],
-        (0xB170, Control::Wheel, Press::Hold) => &[
+        (0xB157 | 0xB174, Control::Left | Control::Right, Press::Hold) => {
+            &[VolumeUp, VolumeDown, Assistant]
+        }
+        // Read 2026-12-25, the maker's list alone: at `guard/lists.rs` `RESTS_ON`. The ear (1) has one noise entry.
+        (0xB181, Control::Left | Control::Right, Press::Hold) => &[NoiseCycle, Action::None],
+        (0xB163, Control::Left | Control::Right, Press::Double) => {
+            &[PlayPause, Previous, Next, Assistant]
+        }
+        (0xB163, Control::Left | Control::Right, Press::Hold) => &[
+            NoiseCycle,
+            NoiseAncOff,
+            NoiseTransparencyOff,
+            NoiseAncTransparency,
+            Assistant,
+        ],
+        // Without the camera button (18), which no source of ours names for a computer.
+        (0xB186 | 0xB198, Control::Button, Press::Single | Press::Hold) => &[
+            Assistant,
+            NoiseCycle,
+            NoiseAncOff,
+            NoiseTransparencyOff,
+            NoiseAncTransparency,
+            MuteMicButton,
+            NextEqPreset,
+            Action::None,
+        ],
+        (0xB192, Control::Button, Press::Single | Press::Hold) => &[
+            Assistant,
+            NoiseCycle,
+            NoiseAncOff,
+            NoiseTransparencyOff,
+            NoiseAncTransparency,
+            MuteMicButton,
+            Action::None,
+        ],
+        (0xB170 | 0xB186 | 0xB192 | 0xB198, Control::Wheel, Press::Hold) => &[
             Action::None,
             NoiseCycle,
             NoiseAncOff,
