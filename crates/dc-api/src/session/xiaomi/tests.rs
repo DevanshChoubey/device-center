@@ -89,11 +89,11 @@ const GESTURES_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 
 
 /// A target info reply with status `01`.
 const INFO_REFUSED: &str = "in fe dc ba 04 02 00 02 01 02 ef";
-/// Target info of other models, with BudsLink's ids (`deviceConfigs/RedmiBuds4Pro.js`,
+/// Target info of other models, with BudsLink's ids (`deviceConfigs/XiaomiBuds5Pro.js`,
 /// `RedmiBuds5.js`, `XiaomiBuds4.js`, `RedmiBuds6Lite.js`, `RedmiBuds6Pro.js`), one of the vendor's list (a headphone,
 /// 20720) and one in no table; the other attributes are those of frame 293.
-const INFO_4_PRO: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 5a 4d ea 0e 04 07 \
-                          e4 ff 64 ef";
+const INFO_BUDS_5_PRO: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 b4 \
+                               04 07 e4 ff 64 ef";
 const INFO_5: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 6a 04 07 e4 \
                       ff 64 ef";
 const INFO_BUDS_4: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 44 04 07 \
@@ -106,7 +106,7 @@ const INFO_HEADPHONES: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 0
                                04 07 e4 ff 64 ef";
 const INFO_UNKNOWN: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 5f ff 04 \
                             07 e4 ff 64 ef";
-/// The settings read of a Redmi Buds 4 Pro, 5 and 6 Lite: gestures, equalizer preset, noise control.
+/// The settings read of a Xiaomi Buds 5 Pro, Redmi Buds 5 and 6 Lite: gestures, equalizer preset, noise control.
 const READ_NOISE: &str = "out fe dc ba c4 f3 00 07 03 00 02 00 07 00 0b ef";
 /// The gestures of [`SETTINGS`]; Standard; noise cancelling.
 const SETTINGS_NOISE: &str = "in fe dc ba 04 f3 00 1a 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
@@ -487,21 +487,21 @@ async fn a_gesture_changes_one_earbud_and_leaves_the_other() {
 #[tokio::test(start_paused = true)]
 async fn what_is_not_sent() {
     let e = connect(&initialised(&[])).await;
-    // No preset the 6 Play's list lacks, and no action the sources dispute.
+    // No preset and no action the 6 Play's list lacks.
     let custom = Setting::Xiaomi(XiaomiSetting::EqPreset(EqPreset::Custom));
     let preset = ApiError::InvalidValue {
         what: "equalizer preset",
     };
     assert_eq!(e.set(custom).await, Err(preset));
-    let hold_none = Setting::Xiaomi(XiaomiSetting::Gesture {
+    let hold_noise = Setting::Xiaomi(XiaomiSetting::Gesture {
         kind: GestureKind::Hold,
         side: Side::Right,
-        action: GestureAction::NoAction,
+        action: GestureAction::NoiseControl,
     });
     let action = ApiError::InvalidValue {
         what: "gesture action",
     };
-    assert_eq!(e.set(hold_none).await, Err(action));
+    assert_eq!(e.set(hold_noise).await, Err(action));
     let other = ApiError::FeatureNotOnModel {
         feature: "Sony headphone settings",
         model: "Redmi Buds 6 Play",
@@ -575,12 +575,16 @@ async fn when_the_link_ends_nothing_stays_current_or_waiting() {
 #[tokio::test(start_paused = true)]
 async fn a_read_only_model_reads_its_settings_and_changes_none() {
     let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
-    // The Redmi Buds 4 Pro: only the vendor's list says what it takes.
-    lines.extend([(10, INFO_4_PRO), (10, READ_NOISE), (20, SETTINGS_NOISE)]);
+    // The Xiaomi Buds 5 Pro: a real pair did not take this protocol's changes.
+    lines.extend([
+        (10, INFO_BUDS_5_PRO),
+        (10, READ_NOISE),
+        (20, SETTINGS_NOISE),
+    ]);
     // No change is sent: one would match no line.
     let e = connect(&lines).await;
     let s = e.state.borrow().clone();
-    assert_eq!(s.model, Some("Redmi Buds 4 Pro"));
+    assert_eq!(s.model, Some("Xiaomi Buds 5 Pro"));
     assert_eq!(s.settings, crate::SettingsSupport::CliOnly);
     let x = e.readings();
     assert_eq!(
@@ -691,16 +695,10 @@ async fn a_model_takes_only_the_changes_two_sources_show() {
     let low_latency = Setting::Xiaomi(XiaomiSetting::LowLatency(true));
     // No change is sent: one would match no line.
     let e = connect(&six_lite(&[])).await;
-    for setting in [
-        low_latency,
-        gesture(GestureKind::Hold, GestureAction::VolumeUp),
-    ] {
-        let refused = e.set(setting).await;
-        assert!(
-            matches!(refused, Err(ApiError::NotSupported { .. })),
-            "{refused:?}"
-        );
-    }
+    assert!(matches!(
+        e.set(low_latency).await,
+        Err(ApiError::NotSupported { .. })
+    ));
     let boost = Setting::Xiaomi(XiaomiSetting::EqPreset(EqPreset::BoostVolume));
     assert!(matches!(
         e.set(boost).await,
@@ -713,24 +711,25 @@ async fn a_model_takes_only_the_changes_two_sources_show() {
     ));
     e.check();
 
-    // The Redmi Buds 6 Pro takes taps, but not "none" for a double tap, nor touch and hold.
+    // The Redmi Buds 6 Pro takes no photo on a double tap, and has no low latency in the vendor's list.
+    // Its touch and hold holds a value that is not in that list, so it is not replaced.
     let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
     lines.extend([(10, INFO_6_PRO), (10, READ_6_PRO), (20, SETTINGS_6_PRO)]);
     let e = connect(&lines).await;
     assert!(matches!(
-        e.set(gesture(GestureKind::Double, GestureAction::NoAction))
+        e.set(gesture(GestureKind::Double, GestureAction::Unknown(9)))
             .await,
         Err(ApiError::InvalidValue { .. })
     ));
-    for setting in [
-        low_latency,
-        gesture(GestureKind::Hold, GestureAction::VolumeUp),
-    ] {
-        assert!(matches!(
-            e.set(setting).await,
-            Err(ApiError::NotSupported { .. })
-        ));
-    }
+    assert!(matches!(
+        e.set(low_latency).await,
+        Err(ApiError::NotSupported { .. })
+    ));
+    assert!(matches!(
+        e.set(gesture(GestureKind::Hold, GestureAction::NoiseControl))
+            .await,
+        Err(ApiError::Refused { .. })
+    ));
     e.check();
 }
 

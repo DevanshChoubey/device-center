@@ -787,8 +787,8 @@ mod tests {
         }
     }
 
-    // provenance: derived-doc docs/xiaomi-id-audit.md "Opened by two separate sources": nobody is known
-    // to have tried the taps of the Redmi Buds 8, and somebody to have tried everything on the Buds 6.
+    // provenance: derived-doc docs/xiaomi-id-audit.md "Opened since 2026-12-25": nobody is known to have
+    // tried touch and hold on the Redmi Buds 8, and somebody to have tried everything on the Buds 6.
     #[test]
     fn xiaomi_earbuds_say_what_nobody_tried() {
         let said = |model| {
@@ -808,8 +808,9 @@ mod tests {
         assert_eq!(
             said("Redmi Buds 8").as_deref(),
             Some(
-                "As far as we know, nobody has tried these changes on this model yet: single, double \
-                 and triple tap. A change counts only when the earbuds confirm it."
+                "As far as we know, nobody has tried these changes on this model yet: touch and \
+                 hold. They come from Xiaomi's own list for this model. A change counts only when the \
+                 earbuds confirm it."
             )
         );
         assert_eq!(said("Redmi Buds 6"), None);

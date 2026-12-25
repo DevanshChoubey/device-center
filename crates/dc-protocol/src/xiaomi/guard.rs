@@ -394,8 +394,9 @@ fn never(opcode: u8, config: Option<u16>) -> Option<&'static NeverSent> {
 
 /// Actions a tap may be given (`8`: none).
 const TAP_ACTIONS: [u8; 6] = [1, 2, 3, 4, 5, 8];
-/// Actions touch and hold may be given: the sources disagree on `0` and `8` for it.
-const HOLD_ACTIONS: [u8; 5] = [1, 2, 3, 4, 5];
+/// Actions touch and hold may be given: also `0`, the voice assistant, and `6`, noise control. `9`, a
+/// photo, changes the single tap too, and is given to neither.
+const HOLD_ACTIONS: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 8];
 
 fn gesture_side(kind: u8, action: u8) -> bool {
     action == 0xFF
@@ -426,7 +427,9 @@ fn payload_ok(frame: &Frame) -> bool {
             !ids.is_empty() && unique
         }
         (REQ, 0xF2, None) => match p {
-            [0x03, 0x00, 0x07, preset] => [0, 1, 5, 6, 7, 10, 0x0E, 0x0F, 0x15].contains(preset),
+            [0x03, 0x00, 0x07, preset] => {
+                [0, 1, 5, 6, 7, 10, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x15].contains(preset)
+            }
             [0x03, 0x00, 0x2F, on] => *on <= 1,
             [0x05, 0x00, 0x02, kind, left, right] => {
                 (*left, *right) != (0xFF, 0xFF)
@@ -581,6 +584,11 @@ mod tests {
             // provenance: derived-upstream: BudsLink XiaomiOpenWearStereoPro.js:12-18 (583a2a9, by the
             // owner of a pair), and derived-doc: Omega-Destroyer/PairFree data/xiaomi/products.json
             // (function 2016 of that model: 21, 14, 15, 1, 6), 629c134, read 2026-12-25
+            // 11, 12 and 13: the vendor's app (SoundEffectExt, in redmi-buds-linux PROTOCOL.md:400-415,
+            // e8a9b48, and PairFree docs/xiaomi/PROTOCOL.md:57, 629c134), of the Xiaomi Buds 4 Pro and 5
+            [3, 0, 0x07, 0x0B],
+            [3, 0, 0x07, 0x0C],
+            [3, 0, 0x07, 0x0D],
             [3, 0, 0x07, 0x0E],
             [3, 0, 0x07, 0x0F],
             [3, 0, 0x07, 0x15],
@@ -609,7 +617,9 @@ mod tests {
         for kind in [1, 2, 4] {
             want.extend([1, 2, 3, 4, 5, 8].map(|a| (kind, a)));
         }
-        want.extend([1, 2, 3, 4, 5].map(|a| (3, a)));
+        // provenance: derived-doc: redmi-buds-linux PROTOCOL.md:381 (0 to 5 and 8 on a real 6 Play),
+        // e8a9b48; xiaomi-buds-watch-control README.md:22 (touch and hold on a real 8 Pro), c4f9e0f
+        want.extend([0, 1, 2, 3, 4, 5, 6, 8].map(|a| (3, a)));
         want.sort_unstable();
         assert_eq!(gestures, want);
         assert!(encode(&gesture(4, 0xFF, 0xFF)).is_err());

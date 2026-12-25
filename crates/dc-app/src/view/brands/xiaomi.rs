@@ -10,7 +10,7 @@
 
 use dc_api::xiaomi::{
     EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, Side, XiaomiFeature, XiaomiModel,
-    XiaomiReadings, XiaomiSetting, gesture_actions, model_of, no_way_back, presets,
+    XiaomiReadings, XiaomiSetting, gesture_actions, model_of, no_way_back, noise_modes, presets,
     read_only_reason, reads_only, settings_not_tried,
 };
 use dc_api::{DeviceSnapshot, Setting};
@@ -88,22 +88,23 @@ fn noise(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
         return;
     }
     k.group("Noise control");
+    let mut segments = vec![Segment::new(Face::Off, "Off", NoiseControl::Off)];
+    if noise_modes(model).contains(&NoiseControl::Transparency) {
+        segments.push(Segment::new(
+            Face::Transparency,
+            "Transparency",
+            NoiseControl::Transparency,
+        ));
+    }
+    segments.push(Segment::new(
+        Face::NoiseCancelling,
+        "Noise Cancelling",
+        NoiseControl::NoiseCancelling,
+    ));
     k.modes(
         "Noise control",
         answered(&r.noise_control),
-        &[
-            Segment::new(Face::Off, "Off", NoiseControl::Off),
-            Segment::new(
-                Face::Transparency,
-                "Transparency",
-                NoiseControl::Transparency,
-            ),
-            Segment::new(
-                Face::NoiseCancelling,
-                "Noise Cancelling",
-                NoiseControl::NoiseCancelling,
-            ),
-        ],
+        &segments,
         |m| noise_words(*m),
         |m| Setting::Xiaomi(XiaomiSetting::NoiseControl(m)),
     )
@@ -249,6 +250,8 @@ fn action_words(action: GestureAction) -> String {
         GestureAction::VolumeUp => "Volume up".to_owned(),
         GestureAction::VolumeDown => "Volume down".to_owned(),
         GestureAction::NoAction => "Nothing".to_owned(),
+        GestureAction::VoiceAssistant => "Voice assistant".to_owned(),
+        GestureAction::NoiseControl => "Noise control".to_owned(),
         GestureAction::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }
@@ -273,6 +276,9 @@ fn eq_words(preset: EqPreset) -> String {
         EqPreset::Harman => "Harman".to_owned(),
         EqPreset::HarmanMaster => "Harman Master".to_owned(),
         EqPreset::Balanced => "Balanced".to_owned(),
+        EqPreset::Classic => "Classic".to_owned(),
+        EqPreset::Audiophile => "Audiophile".to_owned(),
+        EqPreset::LessBass => "Less bass".to_owned(),
         EqPreset::Unknown(raw) => unrecognised(u32::from(raw)),
     }
 }

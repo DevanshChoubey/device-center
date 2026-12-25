@@ -46,8 +46,8 @@ pub(super) fn parse(config: Config, value: &[u8]) -> Result<Parsed, ReadError> {
                     let kind = GestureKind::from_wire(*kind)?;
                     Some(Gesture {
                         kind,
-                        left: GestureAction::of(kind, *left),
-                        right: GestureAction::of(kind, *right),
+                        left: GestureAction::of(*left),
+                        right: GestureAction::of(*right),
                     })
                 });
             Ok(Parsed::Gestures(gestures.collect()))

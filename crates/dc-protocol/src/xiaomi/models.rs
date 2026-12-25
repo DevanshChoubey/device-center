@@ -58,12 +58,13 @@ impl SlotActions {
     }
 }
 
-/// What this app may change on a model. Each needs two independent sources for that model
-/// (`docs/xiaomi-id-audit.md`, "Changes per model", and `evidence::AGREED`).
+/// What this app may change on a model. Each rests on the vendor's own list for that model, or on two
+/// independent sources
+/// (`docs/xiaomi-id-audit.md`, "Changes per model", and `evidence::OPENED`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Changes {
-    /// The noise control mode.
-    pub noise_control: bool,
+    /// The noise control modes that may be selected; empty: the mode is not changed.
+    pub noise_modes: &'static [u8],
     /// The equalizer presets that may be selected; empty: the preset is not changed.
     pub eq_presets: &'static [u8],
     /// Low latency.
@@ -75,7 +76,7 @@ pub struct Changes {
 impl Changes {
     /// Nothing is changed.
     pub const NONE: Changes = Changes {
-        noise_control: false,
+        noise_modes: &[],
         eq_presets: &[],
         low_latency: false,
         gestures: SlotActions::NONE,
@@ -204,172 +205,200 @@ const FIVE_WITH_CUSTOM: &[u8] = &[0x00, 0x06, 0x05, 0x01, 0x0A];
 /// The same without the earbuds' own curve.
 const FOUR_PRESETS: &[u8] = &[0x00, 0x06, 0x05, 0x01];
 
+/// Off, noise cancelling and transparency.
+const ALL_MODES: &[u8] = &[0, 1, 2];
+/// The same without transparency, which the vendor's list does not give the Xiaomi Buds 5 and 6.
+const NO_TRANSPARENCY: &[u8] = &[0, 1];
+
+/// Touch and hold: the voice assistant or noise control.
+const ASSISTANT_OR_NOISE: &[u8] = &[0, 6];
+/// Touch and hold: nothing, the voice assistant or noise control.
+const NOTHING_TOO: &[u8] = &[8, 0, 6];
+/// Touch and hold: nothing or the voice assistant.
+const NOTHING_OR_ASSISTANT: &[u8] = &[8, 0];
+
+/// Every action on every tap.
+const ALL_TAPS: SlotActions = SlotActions {
+    single: TAPS,
+    double: TAPS,
+    triple: TAPS,
+    hold: &[],
+};
+/// The double and triple press of the Xiaomi Buds 3, 3T Pro and 4 Pro (functions 4004 and 4005).
+const PRESSES: SlotActions = SlotActions {
+    single: &[],
+    double: &[3, 4],
+    triple: &[2, 5],
+    hold: ASSISTANT_OR_NOISE,
+};
+/// The taps of the Redmi Buds 4 and 4 Pro (functions 4001 and 4002).
+const FOUR_TAPS: SlotActions = SlotActions {
+    single: &[],
+    double: &[1, 2, 3],
+    triple: &[2, 3, 4, 5],
+    hold: ASSISTANT_OR_NOISE,
+};
+
+/// What is read and changed alike: these modes, presets and gestures.
+const fn changes(
+    noise_modes: &'static [u8],
+    eq_presets: &'static [u8],
+    gestures: SlotActions,
+) -> Caps {
+    Caps {
+        changes: Changes {
+            noise_modes,
+            eq_presets,
+            low_latency: false,
+            gestures,
+        },
+        ..reads(!noise_modes.is_empty(), eq_presets, true)
+    }
+}
+
+/// `gestures` with these actions on touch and hold.
+const fn holding(gestures: SlotActions, hold: &'static [u8]) -> SlotActions {
+    SlotActions { hold, ..gestures }
+}
+
 /// Redmi Buds 3 Pro (`RedmiBuds3Pro.js`): noise control and gestures.
 const CAPS_3_PRO: Caps = Caps {
     changes: Changes {
-        noise_control: true,
+        noise_modes: ALL_MODES,
         ..Changes::NONE
     },
     ..reads(true, &[], true)
 };
-/// Redmi Buds 5 Pro (`RedmiBuds5Pro.js`). "None" is left out where only one source offers it.
-const CAPS_5_PRO: Caps = Caps {
+/// Redmi Buds 4 (`evidence::OPENED`, as the rows below without another source).
+const CAPS_4: Caps = changes(ALL_MODES, &[], FOUR_TAPS);
+/// Redmi Buds 4 Pro.
+const CAPS_4_PRO: Caps = changes(ALL_MODES, FOUR_PRESETS, FOUR_TAPS);
+/// Redmi Buds 4 Active: low latency only.
+const CAPS_4_ACTIVE: Caps = Caps {
     low_latency: true,
     changes: Changes {
-        noise_control: true,
-        eq_presets: FIVE_WITH_CUSTOM,
-        low_latency: false,
-        gestures: SlotActions {
+        low_latency: true,
+        ..Changes::NONE
+    },
+    ..Caps::BATTERY_ONLY
+};
+/// Redmi Buds 5.
+const CAPS_5: Caps = changes(
+    ALL_MODES,
+    FOUR_PRESETS,
+    SlotActions {
+        single: TAPS,
+        ..FOUR_TAPS
+    },
+);
+/// Redmi Buds 5 Pro (`RedmiBuds5Pro.js`). The vendor's list has no "none" on its double and triple tap,
+/// and no low latency.
+const CAPS_5_PRO: Caps = Caps {
+    low_latency: true,
+    ..changes(
+        ALL_MODES,
+        FIVE_WITH_CUSTOM,
+        SlotActions {
             single: TAPS,
             double: TAPS_NO_NONE,
             triple: TAPS_NO_NONE,
-            hold: &[],
+            hold: ASSISTANT_OR_NOISE,
         },
-    },
-    ..reads(true, FIVE_WITH_CUSTOM, true)
+    )
 };
-/// The gestures of the Redmi Buds 6 Pro and 8 Pro that may be changed.
-const PRO_GESTURES: SlotActions = SlotActions {
-    single: TAPS,
-    double: TAPS_NO_NONE,
-    triple: TAPS,
-    hold: &[],
-};
-/// Redmi Buds 6 Pro (`RedmiBuds6Pro.js`).
-const CAPS_6_PRO: Caps = Caps {
+/// Redmi Buds 6. It has the earbuds' own curve from firmware 1.1.5.1 only, so that is read and not
+/// offered: earbuds may store a preset they do not have.
+const CAPS_REDMI_6: Caps = Caps {
     changes: Changes {
-        gestures: PRO_GESTURES,
-        ..CAPS_5_PRO.changes
-    },
-    ..CAPS_5_PRO
-};
-/// Redmi Buds 5 (`evidence::AGREED`). The gestures have one source.
-const CAPS_5: Caps = Caps {
-    changes: Changes {
-        noise_control: true,
         eq_presets: FOUR_PRESETS,
-        ..Changes::NONE
+        ..CAPS_6.changes
     },
-    ..reads(true, FOUR_PRESETS, true)
+    ..CAPS_6
 };
-/// The taps where only the vendor's list offers "none" on the double and the triple tap.
-const ONE_WITH_NONE: SlotActions = SlotActions {
-    single: TAPS,
-    double: TAPS_NO_NONE,
-    triple: TAPS_NO_NONE,
-    hold: &[],
+/// Redmi Buds 6 Lite (its noise control and presets also Komimi and redmi-buds-linux, each with
+/// a real pair).
+const CAPS_6: Caps = changes(
+    ALL_MODES,
+    FIVE_WITH_CUSTOM,
+    holding(ALL_TAPS, ASSISTANT_OR_NOISE),
+);
+/// Redmi Buds 6 Pro (`RedmiBuds6Pro.js`). Low latency is not in the vendor's list.
+const CAPS_6_PRO: Caps = Caps {
+    low_latency: true,
+    ..CAPS_6
 };
-/// Redmi Buds 6 (`evidence::AGREED`).
-const CAPS_6: Caps = Caps {
-    changes: Changes {
-        noise_control: true,
-        eq_presets: FIVE_WITH_CUSTOM,
-        gestures: ONE_WITH_NONE,
-        ..Changes::NONE
-    },
-    ..reads(true, FIVE_WITH_CUSTOM, true)
-};
-/// Redmi Buds 6 Active (`evidence::AGREED`): no noise control.
-const CAPS_6_ACTIVE: Caps = Caps {
-    changes: Changes {
-        eq_presets: SIX_PLAY_PRESETS,
-        gestures: ONE_WITH_NONE,
-        ..Changes::NONE
-    },
-    ..reads(false, SIX_PLAY_PRESETS, true)
-};
-/// Redmi Buds 6 Lite (Komimi and redmi-buds-linux, each with a real pair, and the vendor's list;
-/// the taps are in `evidence::AGREED`).
-const CAPS_6_LITE: Caps = Caps {
-    changes: Changes {
-        noise_control: true,
-        eq_presets: FIVE_WITH_CUSTOM,
-        ..TAPS_ONLY
-    },
-    ..reads(true, FIVE_WITH_CUSTOM, true)
-};
-/// Redmi Buds 6 Play (`RedmiBuds6Play.js`): no noise control.
+/// Redmi Buds 6 Active: no noise control. Its touch and hold has one action beside a photo.
+const CAPS_6_ACTIVE: Caps = changes(&[], SIX_PLAY_PRESETS, ALL_TAPS);
+/// Redmi Buds 6 Play (`RedmiBuds6Play.js`): no noise control. Touch and hold took `01` to `05` too on
+/// a real pair.
 const CAPS_6_PLAY: Caps = Caps {
     low_latency: true,
     writes: true,
     changes: Changes {
-        noise_control: false,
+        noise_modes: &[],
         eq_presets: SIX_PLAY_PRESETS,
         low_latency: true,
-        gestures: SlotActions {
-            single: TAPS,
-            double: TAPS,
-            triple: TAPS,
-            hold: TAPS_NO_NONE,
-        },
+        gestures: holding(ALL_TAPS, &[1, 2, 3, 4, 5, 8, 0]),
     },
     ..reads(false, SIX_PLAY_PRESETS, true)
 };
-/// Every tap with every action, and nothing else.
-const TAPS_ONLY: Changes = Changes {
-    gestures: SlotActions {
-        single: TAPS,
-        double: TAPS,
-        triple: TAPS,
-        hold: &[],
-    },
-    ..Changes::NONE
-};
-/// Redmi Buds 8 (`evidence::AGREED`). The preset is not changed on this one, the 8 Active and the 8
-/// Lite: `00` or `15` is the standard one, and the sources disagree.
+/// Redmi Buds 8. The preset is not changed on this one, the 8 Active and the 8 Lite: `00` or `15` is
+/// the standard one, and the vendor's list and a real pair disagree.
 const CAPS_8: Caps = Caps {
     changes: Changes {
-        noise_control: true,
-        gestures: ONE_WITH_NONE,
+        noise_modes: ALL_MODES,
+        gestures: holding(ALL_TAPS, NOTHING_TOO),
         ..Changes::NONE
     },
     ..reads(true, EIGHT_PRESETS, true)
 };
-/// Redmi Buds 8 Active (`evidence::AGREED`): no noise control, though it answers a change of it.
+/// Redmi Buds 8 Active: no noise control, though it answers a change of it.
 const CAPS_8_ACTIVE: Caps = Caps {
     changes: Changes {
-        gestures: ONE_WITH_NONE,
+        gestures: holding(ALL_TAPS, NOTHING_OR_ASSISTANT),
         ..Changes::NONE
     },
     ..reads(false, EIGHT_PRESETS, true)
 };
-/// Redmi Buds 8 Lite (`RedmiBuds8Lite.js`; noise control in `evidence::AGREED`).
+/// Redmi Buds 8 Lite (`RedmiBuds8Lite.js`).
 const CAPS_8_LITE: Caps = Caps {
-    changes: Changes {
-        noise_control: true,
-        ..TAPS_ONLY
-    },
+    changes: CAPS_8.changes,
     ..reads(true, &[0x00, 0x06, 0x05, 0x01, 0x07, 0x0A], true)
 };
-/// Redmi Buds 8 Pro (`RedmiBuds8Pro.js`): as the 6 Pro without low latency.
-const CAPS_8_PRO: Caps = Caps {
-    low_latency: false,
-    ..CAPS_6_PRO
+/// Redmi Buds 8 Pro (`RedmiBuds8Pro.js`).
+const CAPS_8_PRO: Caps = changes(ALL_MODES, FIVE_WITH_CUSTOM, holding(ALL_TAPS, NOTHING_TOO));
+/// Xiaomi Buds 3 and 3T Pro.
+const CAPS_BUDS_3: Caps = changes(ALL_MODES, &[], PRESSES);
+/// Xiaomi Buds 4 Pro. Its single press has one action.
+/// The vendor's list gives it presets from firmware 2.5.6.4 only, so the preset is not changed.
+const CAPS_BUDS_4_PRO: Caps = Caps {
+    eq_presets: &[0x00, 0x06, 0x05, 0x01, 0x0B, 0x0C],
+    ..changes(ALL_MODES, &[], PRESSES)
 };
-/// Xiaomi `OpenWear` (`evidence::AGREED`).
-const CAPS_OPENWEAR: Caps = Caps {
-    changes: Changes {
-        eq_presets: OPENWEAR_PRESETS,
-        ..TAPS_ONLY
-    },
-    ..reads(false, OPENWEAR_PRESETS, true)
+/// Xiaomi Buds 5. Its standard preset is `00` before firmware 3.0.7.6 and `0E` from it on, so the
+/// preset is not changed.
+const CAPS_BUDS_5: Caps = Caps {
+    eq_presets: &[0x00, 0x0E, 0x01, 0x06, 0x0D, 0x0B, 0x0A],
+    ..changes(NO_TRANSPARENCY, &[], holding(ALL_TAPS, ASSISTANT_OR_NOISE))
 };
-const OPENWEAR_PRESETS: &[u8] = &[0x00, 0x06, 0x01];
-/// Xiaomi `OpenWear` Pro (the vendor's list; the presets in `evidence::AGREED`).
-const CAPS_OPENWEAR_PRO: Caps = Caps {
-    changes: Changes {
-        eq_presets: OPENWEAR_PRO_PRESETS,
-        ..TAPS_ONLY
-    },
-    ..reads(false, OPENWEAR_PRO_PRESETS, true)
-};
-/// Balanced, the two Harman curves, voice and treble.
-const OPENWEAR_PRO_PRESETS: &[u8] = &[0x15, 0x0E, 0x0F, 0x01, 0x06];
-/// Redmi Buds 4 Active (the vendor's list): low latency only.
-const CAPS_4_ACTIVE: Caps = Caps {
-    low_latency: true,
-    ..Caps::BATTERY_ONLY
-};
+/// Xiaomi Buds 6.
+const CAPS_BUDS_6: Caps = changes(
+    NO_TRANSPARENCY,
+    &[0x15, 0x0E, 0x0F, 0x0D, 0x01, 0x06, 0x0A],
+    holding(ALL_TAPS, NOTHING_TOO),
+);
+/// Xiaomi `OpenWear`.
+const CAPS_OPENWEAR: Caps = changes(
+    &[],
+    &[0x00, 0x06, 0x01],
+    holding(ALL_TAPS, ASSISTANT_OR_NOISE),
+);
+/// Xiaomi `OpenWear` Pro: balanced, the two Harman curves, voice and treble.
+const CAPS_OPENWEAR_PRO: Caps = changes(
+    &[],
+    &[0x15, 0x0E, 0x0F, 0x01, 0x06],
+    holding(ALL_TAPS, NOTHING_OR_ASSISTANT),
+);
 /// The presets of the Redmi Buds 8 and 8 Active (the vendor's list).
 const EIGHT_PRESETS: &[u8] = &[0x15, 0x05, 0x01, 0x06, 0x07, 0x0A];
 
@@ -385,19 +414,9 @@ pub static XIAOMI_MODELS: [XiaomiModel; 38] = [
     plain("Redmi Buds 3", MI, &[0x5027, 0x502A]),
     with("Redmi Buds 3 Pro", ZMI, &[0xEA0A, 0xEA0B], CAPS_3_PRO),
     // 0x5034 is web1n's (README.md:19, dd9c92d); BudsLink has the other two.
-    with(
-        "Redmi Buds 4",
-        MI,
-        &[0x5034, 0x5037, 0x505D],
-        reads(true, &[], true),
-    ),
+    with("Redmi Buds 4", MI, &[0x5034, 0x5037, 0x505D], CAPS_4),
     with("Redmi Buds 4 Active", MI, &[0x5069, 0x505F], CAPS_4_ACTIVE),
-    with(
-        "Redmi Buds 4 Pro",
-        ZMI,
-        &[0xEA0E, 0xEA0F],
-        reads(true, FOUR_PRESETS, true),
-    ),
+    with("Redmi Buds 4 Pro", ZMI, &[0xEA0E, 0xEA0F], CAPS_4_PRO),
     with("Redmi Buds 5", MI, &[0x506A, 0x506B, 0x5075], CAPS_5),
     with(
         "Redmi Buds 5 Pro",
@@ -405,9 +424,9 @@ pub static XIAOMI_MODELS: [XiaomiModel; 38] = [
         &[0x506C, 0x506D, 0x506F],
         CAPS_5_PRO,
     ),
-    with("Redmi Buds 6", MI, &[0x509F, 0x50A0], CAPS_6),
+    with("Redmi Buds 6", MI, &[0x509F, 0x50A0], CAPS_REDMI_6),
     with("Redmi Buds 6 Active", MI, &[0x5088, 0x5089], CAPS_6_ACTIVE),
-    with("Redmi Buds 6 Lite", MI, &[0x508A, 0x508B], CAPS_6_LITE),
+    with("Redmi Buds 6 Lite", MI, &[0x508A, 0x508B], CAPS_6),
     with("Redmi Buds 6 Play", MI, &[0x509B], CAPS_6_PLAY),
     with(
         "Redmi Buds 6 Pro",
@@ -436,35 +455,27 @@ pub static XIAOMI_MODELS: [XiaomiModel; 38] = [
         "Xiaomi Buds 3",
         MI,
         &[0x5026, 0x502B, 0x5066, 0x505E, 0x505A],
-        reads(true, &[], true),
+        CAPS_BUDS_3,
     ),
     plain("Xiaomi Buds 3 Pro", MI, &[0x5025]),
-    with("Xiaomi Buds 3T Pro", MI, &[0x502D], reads(true, &[], true)),
+    with("Xiaomi Buds 3T Pro", MI, &[0x502D], CAPS_BUDS_3),
     plain("Xiaomi Buds 4", MI, &[0x5044]),
     with(
         "Xiaomi Buds 4 Pro",
         MI,
         &[0x5035, 0x2717, 0x503B],
-        reads(true, &[0x00, 0x06, 0x05, 0x01, 0x0B, 0x0C], true),
+        CAPS_BUDS_4_PRO,
     ),
-    with(
-        "Xiaomi Buds 5",
-        MI,
-        &[0x5081, 0x5082],
-        reads(true, &[0x00, 0x0E, 0x01, 0x06, 0x0D, 0x0B, 0x0A], true),
-    ),
+    with("Xiaomi Buds 5", MI, &[0x5081, 0x5082], CAPS_BUDS_5),
+    // Read only: the Buds 5 Pro of ncr/omarchy-headphones closed the link on this protocol's frames
+    // (on its serial port service) and took its noise control in another protocol.
     with(
         "Xiaomi Buds 5 Pro",
         MI,
         &[0x50AD, 0x50B4, 0x50AB, 0x50AC],
         reads(true, &[0x0E, 0x0F, 0x0D, 0x06, 0x01, 0x0C, 0x0A], true),
     ),
-    with(
-        "Xiaomi Buds 6",
-        MI,
-        &[0x50EA, 0x50EB],
-        reads(true, &[0x15, 0x0E, 0x0F, 0x0D, 0x01, 0x06, 0x0A], true),
-    ),
+    with("Xiaomi Buds 6", MI, &[0x50EA, 0x50EB], CAPS_BUDS_6),
     // BudsLink has the ids of these two the other way round, except 0x50D7: that one its owner named
     // (BudsLink pull request 186, `583a2a9`).
     with("Xiaomi OpenWear", MI, &[0x507F, 0x5080], CAPS_OPENWEAR),
@@ -476,6 +487,7 @@ pub static XIAOMI_MODELS: [XiaomiModel; 38] = [
     ),
     plain("Redmi Buds 8S", MI, &[0x511C]),
     plain("Xiaomi Air 5", MI, &[0x5113]),
+    // Read only: a real Clip answered nothing after the handshake (JackWPP/MiPods).
     with(
         "Xiaomi Clip",
         MI,
@@ -504,9 +516,9 @@ pub fn is_xiaomi(facts: &DeviceFacts<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::evidence::{AGREED, Change, agreed};
+    use super::super::evidence::{Change, OPENED, opened};
     use super::*;
-    use crate::wire::Source;
+    use crate::wire::Basis;
 
     fn by_name(name: &str) -> Option<&'static XiaomiModel> {
         XIAOMI_MODELS.iter().find(|m| m.name == name)
@@ -567,90 +579,171 @@ mod tests {
         assert_eq!(writers, ["Redmi Buds 6 Play"]);
     }
 
-    /// Model, noise control, presets, low latency, gestures (single, double, triple, hold).
-    type Row = (&'static str, bool, &'static [u8], bool, [&'static [u8]; 4]);
+    /// Model, noise control modes, presets, low latency, gestures (single, double, triple, hold).
+    type Row = (
+        &'static str,
+        &'static [u8],
+        &'static [u8],
+        bool,
+        [&'static [u8]; 4],
+    );
 
     // Typed out, so a change to the table cannot move with the test. provenance, per model
-    // (docs/xiaomi-id-audit.md, "Changes per model", names the lines): the values both sources give.
+    // (docs/xiaomi-id-audit.md, "Changes per model", names the lines): the values the sources give.
     // derived-doc: Omega-Destroyer/PairFree data/xiaomi/products.json (the vendor's list), 0ebba78;
     // muirbil/Komimi docs/PROTOCOL.md, e1ffbd3; redmi-buds-linux PROTOCOL.md, e8a9b48;
     // Sam11112222/xiaomi-buds-watch-control, c4f9e0f; janKonicek/RedmiBuds3Pro_controller, b6497dc;
     // derived-upstream: BudsLink deviceConfigs/*.js, a7fce99. The rows and values added on 2026-12-25
-    // are those both sources of `evidence::AGREED` give, read again that day.
+    // are those of the vendor's list, each at the line `evidence::OPENED` names, read again that day.
     #[expect(clippy::too_many_lines, reason = "one row per model")]
     #[test]
     fn what_each_model_may_change() {
         const ALL: &[u8] = &[1, 2, 3, 4, 5, 8];
         const FIVE: &[u8] = &[1, 2, 3, 4, 5];
         const CUSTOM: &[u8] = &[0, 6, 5, 1, 10];
-        let want: [Row; 14] = [
-            ("Redmi Buds 3 Pro", true, &[], false, [&[]; 4]),
-            ("Redmi Buds 5", true, &[0, 6, 5, 1], false, [&[]; 4]),
+        const MODES: &[u8] = &[0, 1, 2];
+        let want: [Row; 22] = [
+            ("Redmi Buds 3 Pro", MODES, &[], false, [&[], &[], &[], &[]]),
+            (
+                "Redmi Buds 4",
+                MODES,
+                &[],
+                false,
+                [&[], &[1, 2, 3], &[2, 3, 4, 5], &[0, 6]],
+            ),
+            ("Redmi Buds 4 Active", &[], &[], true, [&[], &[], &[], &[]]),
+            (
+                "Redmi Buds 4 Pro",
+                MODES,
+                &[0, 6, 5, 1],
+                false,
+                [&[], &[1, 2, 3], &[2, 3, 4, 5], &[0, 6]],
+            ),
+            (
+                "Redmi Buds 5",
+                MODES,
+                &[0, 6, 5, 1],
+                false,
+                [ALL, &[1, 2, 3], &[2, 3, 4, 5], &[0, 6]],
+            ),
             (
                 "Redmi Buds 5 Pro",
-                true,
+                MODES,
                 CUSTOM,
                 false,
-                [ALL, FIVE, FIVE, &[]],
+                [ALL, FIVE, FIVE, &[0, 6]],
             ),
-            ("Redmi Buds 6", true, CUSTOM, false, [ALL, FIVE, FIVE, &[]]),
+            (
+                "Redmi Buds 6",
+                MODES,
+                &[0, 6, 5, 1],
+                false,
+                [ALL, ALL, ALL, &[0, 6]],
+            ),
             (
                 "Redmi Buds 6 Active",
-                false,
+                &[],
                 &[0, 6, 5, 1, 7],
                 false,
-                [ALL, FIVE, FIVE, &[]],
+                [ALL, ALL, ALL, &[]],
             ),
             (
                 "Redmi Buds 6 Lite",
-                true,
+                MODES,
                 CUSTOM,
                 false,
-                [ALL, ALL, ALL, &[]],
+                [ALL, ALL, ALL, &[0, 6]],
             ),
             (
                 "Redmi Buds 6 Play",
-                false,
+                &[],
                 &[0, 6, 5, 1, 7],
                 true,
-                [ALL, ALL, ALL, FIVE],
+                [ALL, ALL, ALL, &[1, 2, 3, 4, 5, 8, 0]],
             ),
             (
                 "Redmi Buds 6 Pro",
-                true,
+                MODES,
                 CUSTOM,
                 false,
-                [ALL, FIVE, ALL, &[]],
+                [ALL, ALL, ALL, &[0, 6]],
             ),
-            ("Redmi Buds 8", true, &[], false, [ALL, FIVE, FIVE, &[]]),
             (
-                "Redmi Buds 8 Active",
-                false,
+                "Redmi Buds 8",
+                MODES,
                 &[],
                 false,
-                [ALL, FIVE, FIVE, &[]],
+                [ALL, ALL, ALL, &[8, 0, 6]],
             ),
-            ("Redmi Buds 8 Lite", true, &[], false, [ALL, ALL, ALL, &[]]),
+            (
+                "Redmi Buds 8 Active",
+                &[],
+                &[],
+                false,
+                [ALL, ALL, ALL, &[8, 0]],
+            ),
+            (
+                "Redmi Buds 8 Lite",
+                MODES,
+                &[],
+                false,
+                [ALL, ALL, ALL, &[8, 0, 6]],
+            ),
             (
                 "Redmi Buds 8 Pro",
-                true,
+                MODES,
                 CUSTOM,
                 false,
-                [ALL, FIVE, ALL, &[]],
+                [ALL, ALL, ALL, &[8, 0, 6]],
+            ),
+            (
+                "Xiaomi Buds 3",
+                MODES,
+                &[],
+                false,
+                [&[], &[3, 4], &[2, 5], &[0, 6]],
+            ),
+            (
+                "Xiaomi Buds 3T Pro",
+                MODES,
+                &[],
+                false,
+                [&[], &[3, 4], &[2, 5], &[0, 6]],
+            ),
+            (
+                "Xiaomi Buds 4 Pro",
+                MODES,
+                &[],
+                false,
+                [&[], &[3, 4], &[2, 5], &[0, 6]],
+            ),
+            (
+                "Xiaomi Buds 5",
+                &[0, 1],
+                &[],
+                false,
+                [ALL, ALL, ALL, &[0, 6]],
+            ),
+            (
+                "Xiaomi Buds 6",
+                &[0, 1],
+                &[21, 14, 15, 13, 1, 6, 10],
+                false,
+                [ALL, ALL, ALL, &[8, 0, 6]],
             ),
             (
                 "Xiaomi OpenWear",
-                false,
+                &[],
                 &[0, 6, 1],
                 false,
-                [ALL, ALL, ALL, &[]],
+                [ALL, ALL, ALL, &[0, 6]],
             ),
             (
                 "Xiaomi OpenWear Pro",
+                &[],
+                &[21, 14, 15, 1, 6],
                 false,
-                &[0x15, 0x0E, 0x0F, 1, 6],
-                false,
-                [ALL, ALL, ALL, &[]],
+                [ALL, ALL, ALL, &[8, 0]],
             ),
         ];
         let got: Vec<Row> = XIAOMI_MODELS
@@ -661,7 +754,7 @@ mod tests {
                 let g = c.gestures;
                 (
                     m.name,
-                    c.noise_control,
+                    c.noise_modes,
                     c.eq_presets,
                     c.low_latency,
                     [g.single, g.double, g.triple, g.hold],
@@ -672,7 +765,7 @@ mod tests {
         for m in &XIAOMI_MODELS {
             // Nothing is changed that is not read, and confirmed by reading it back.
             let (caps, c) = (m.caps, m.caps.changes);
-            assert!(!c.noise_control || caps.noise_control, "{}", m.name);
+            assert!(c.noise_modes.is_empty() || caps.noise_control, "{}", m.name);
             assert!(!c.low_latency || caps.low_latency, "{}", m.name);
             assert!(
                 c.gestures == SlotActions::NONE || caps.gestures,
@@ -685,46 +778,51 @@ mod tests {
         }
     }
 
-    // The evidence table and the model table say the same: what it opens is offered, and a model that
-    // took no change before it takes nothing that is not in it.
+    const ALL_CHANGES: [Change; 5] = [
+        Change::NoiseControl,
+        Change::EqPreset,
+        Change::Taps,
+        Change::Hold,
+        Change::LowLatency,
+    ];
+
+    fn offers(model: &str, change: Change) -> bool {
+        let c = by_name(model).unwrap().caps.changes;
+        let g = c.gestures;
+        match change {
+            Change::NoiseControl => !c.noise_modes.is_empty(),
+            Change::EqPreset => !c.eq_presets.is_empty(),
+            Change::Taps => !g.double.is_empty() && !g.triple.is_empty(),
+            Change::NothingOnDouble => g.double.contains(&8),
+            Change::Hold => !g.hold.is_empty(),
+            Change::LowLatency => c.low_latency,
+        }
+    }
+
+    // The owner's rule of 2026-12-25: something official, or two separate sources. An entry with
+    // neither fails, and one that says it was tried names the project that did.
     #[test]
-    fn what_two_sources_agree_on_is_what_the_table_offers() {
-        let offers = |model: &str, change| {
-            let c = by_name(model).unwrap().caps.changes;
-            match change {
-                Change::NoiseControl => c.noise_control,
-                Change::EqPreset => !c.eq_presets.is_empty(),
-                Change::Taps => {
-                    let g = c.gestures;
-                    ![g.single, g.double, g.triple].contains(&&[][..])
-                }
-            }
-        };
-        for a in AGREED {
-            assert!(offers(a.model, a.change), "{} {:?}", a.model, a.change);
-            let [one, other] = a.sources.map(|source| {
-                assert!(source.agrees_id(a.change.id()), "{} {:?}", a.model, source);
-                let Source::Command { url, date, .. } = source else {
-                    panic!("{} has no pinned source", a.model);
-                };
-                assert!(url.contains("/blob/") && url.contains("#L"), "{url}");
-                assert_eq!(date, "2026-12-25");
-                url.split("/blob/").next().unwrap()
-            });
-            assert_ne!(one, other);
+    fn what_was_opened_rests_on_something_and_is_what_the_table_offers() {
+        for o in OPENED {
+            let id = o.change.id();
+            assert_eq!(o.basis.lacks(id), None, "{} {:?}", o.model, o.change);
+            let tried = o.tried.and_then(|run| Basis::Seen(run).lacks(id));
+            assert_eq!(tried, None, "{} {:?}", o.model, o.change);
+            assert!(offers(o.model, o.change), "{} {:?}", o.model, o.change);
         }
         // Argued in docs/xiaomi-id-audit.md, "Changes per model", before the table was there.
+        let three = &[Change::NoiseControl, Change::EqPreset, Change::Taps][..];
         let before = [
             ("Redmi Buds 3 Pro", &[Change::NoiseControl][..]),
-            ("Redmi Buds 5 Pro", &ALL_CHANGES),
+            ("Redmi Buds 5 Pro", three),
+            ("Redmi Buds 6 Lite", &three[..2]),
             (
-                "Redmi Buds 6 Lite",
-                &[Change::NoiseControl, Change::EqPreset],
+                "Redmi Buds 6 Play",
+                &[Change::EqPreset, Change::Taps, Change::LowLatency],
             ),
-            ("Redmi Buds 6 Play", &[Change::EqPreset, Change::Taps]),
-            ("Redmi Buds 6 Pro", &ALL_CHANGES),
+            ("Redmi Buds 6 Pro", three),
             ("Redmi Buds 8 Lite", &[Change::Taps]),
-            ("Redmi Buds 8 Pro", &ALL_CHANGES),
+            ("Redmi Buds 8 Pro", three),
             ("Xiaomi OpenWear Pro", &[Change::Taps]),
         ];
         for m in &XIAOMI_MODELS {
@@ -732,19 +830,26 @@ mod tests {
                 let argued = before
                     .iter()
                     .any(|(name, changes)| *name == m.name && changes.contains(&change));
-                let opened = agreed(m.name, change).is_some();
-                assert!(!(argued && opened), "{} {change:?}", m.name);
-                assert_eq!(
-                    offers(m.name, change),
-                    argued || opened,
-                    "{} {change:?}",
-                    m.name
-                );
+                let new = opened(m.name, change).is_some();
+                assert!(!(argued && new), "{} {change:?}", m.name);
+                let offered = offers(m.name, change);
+                assert_eq!(offered, argued || new, "{} {change:?}", m.name);
             }
         }
     }
 
-    const ALL_CHANGES: [Change; 3] = [Change::NoiseControl, Change::EqPreset, Change::Taps];
+    // Real earbuds beat the vendor's list: one Buds 5 Pro closed the link on these frames, one Clip
+    // answered nothing after the handshake, and the 8 Active has no noise control.
+    #[test]
+    fn what_a_real_pair_contradicts_stays_closed() {
+        for name in ["Xiaomi Buds 5 Pro", "Xiaomi Clip"] {
+            assert_eq!(by_name(name).unwrap().caps.changes, Changes::NONE, "{name}");
+        }
+        for name in ["Redmi Buds 8", "Redmi Buds 8 Active", "Redmi Buds 8 Lite"] {
+            assert!(!offers(name, Change::EqPreset), "{name}");
+        }
+        assert!(!offers("Redmi Buds 8 Active", Change::NoiseControl));
+    }
 
     // provenance: derived-doc: web1n/xiaomi-tws-models README.md:5-47 (the decimal ids; the Chinese
     // names are ours in English), dd9c92d, and Omega-Destroyer/PairFree data/xiaomi/products.json

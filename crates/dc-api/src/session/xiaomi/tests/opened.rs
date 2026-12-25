@@ -1,7 +1,7 @@
-//! The changes two separate sources agree on (`dc_protocol::xiaomi::evidence`), with answers made here.
+//! The changes opened since 2026-12-25 (`dc_protocol::xiaomi::evidence`), with answers made here.
 //!
 //! provenance: derived-doc: the layouts are those of the frames above; the values and ids of each model
-//! are the ones both sources of its entry give, read 2026-12-25. The order and the numbers are ours.
+//! are the ones of the vendor's list its entry names, read 2026-12-25. The order and the numbers are ours.
 
 use super::*;
 
@@ -18,11 +18,11 @@ const INFO_6_ACTIVE: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 
 const READ_TWO: &str = "out fe dc ba c4 f3 00 05 03 00 02 00 07 ef";
 const SETTINGS_BALANCED: &str = "in fe dc ba 04 f3 00 15 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 \
                                  03 04 05 03 00 07 15 ef";
-/// The double tap of the left earbud does nothing, and the preset is the earbuds' own curve.
-const SETTINGS_NO_WAY_BACK: &str = "in fe dc ba 04 f3 00 15 00 03 0e 00 02 04 08 08 01 08 01 02 03 \
+/// The double tap of the left earbud takes a photo, and the preset is the earbuds' own curve.
+const SETTINGS_NO_WAY_BACK: &str = "in fe dc ba 04 f3 00 15 00 03 0e 00 02 04 08 08 01 09 01 02 03 \
                                     02 03 04 05 03 00 07 0a ef";
 const SET_DOUBLE_RIGHT_NEXT: &str = "out fe dc ba c4 f2 00 07 04 05 00 02 01 ff 03 ef";
-const GESTURES_RIGHT_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 08 03 02 03 \
+const GESTURES_RIGHT_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 09 03 02 03 \
                                    02 03 04 05 ef";
 
 fn lines(more: &[(u32, &'static str)]) -> Lines {
@@ -44,7 +44,7 @@ const fn double(side: Side) -> Setting {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_redmi_buds_5_takes_the_mode_and_not_the_gestures() {
+async fn a_redmi_buds_5_takes_the_mode_and_only_its_own_actions() {
     let e = connect(&lines(&[
         (10, INFO_5),
         (10, READ_NOISE),
@@ -58,9 +58,14 @@ async fn a_redmi_buds_5_takes_the_mode_and_not_the_gestures() {
     assert_eq!(e.state.borrow().model, Some("Redmi Buds 5"));
     assert_eq!(e.set(TRANSPARENCY).await, CONFIRMED);
     assert_eq!(noise(&e), Some(NoiseControl::Transparency));
+    let volume_up = Setting::Xiaomi(XiaomiSetting::Gesture {
+        kind: GestureKind::Double,
+        side: Side::Left,
+        action: GestureAction::VolumeUp,
+    });
     assert!(matches!(
-        e.set(double(Side::Left)).await,
-        Err(ApiError::NotSupported { .. })
+        e.set(volume_up).await,
+        Err(ApiError::InvalidValue { .. })
     ));
     e.check();
 }
@@ -93,8 +98,7 @@ async fn an_openwear_pro_goes_to_harman_and_back_to_the_preset_it_had() {
     e.check();
 }
 
-// The two sources agree on neither value as one to send to a Redmi Buds 6 Active, so once replaced it
-// could not be put back.
+// This app sends neither value to a Redmi Buds 6 Active, so once replaced it could not be put back.
 #[tokio::test(start_paused = true)]
 async fn a_value_that_could_not_be_put_back_is_not_replaced() {
     let e = connect(&lines(&[
@@ -117,5 +121,74 @@ async fn a_value_that_could_not_be_put_back_is_not_replaced() {
     }
     // The right earbud holds a value that can be set again.
     assert_eq!(e.set(double(Side::Right)).await, CONFIRMED);
+    e.check();
+}
+
+/// A Xiaomi Buds 6 (50EB) with noise cancelling on, the preset Harman and the voice assistant on touch
+/// and hold.
+const INFO_BUDS_6: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 eb 04 07 \
+                           e4 ff 64 ef";
+const SETTINGS_BUDS_6: &str = "in fe dc ba 04 f3 00 1a 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
+                               00 00 03 00 07 0e 04 00 0b 01 00 ef";
+const SET_HOLD_LEFT_NOISE: &str = "out fe dc ba c4 f2 00 07 04 05 00 02 03 06 ff ef";
+const HOLD_LEFT_NOISE: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
+                               06 00 ef";
+const SET_LESS_BASS: &str = "out fe dc ba c4 f2 00 05 06 03 00 07 0d ef";
+const EQ_LESS_BASS: &str = "in fe dc ba 04 f3 00 06 00 07 03 00 07 0d ef";
+
+#[tokio::test(start_paused = true)]
+async fn a_xiaomi_buds_6_takes_touch_and_hold_and_no_transparency() {
+    let e = connect(&lines(&[
+        (10, INFO_BUDS_6),
+        (10, READ_NOISE),
+        (20, SETTINGS_BUDS_6),
+        (60, SET_HOLD_LEFT_NOISE),
+        (70, ACK),
+        (70, ASK_GESTURES),
+        (80, HOLD_LEFT_NOISE),
+        (80, SET_LESS_BASS),
+        (90, ACK_6),
+        (90, ASK_EQ_7),
+        (100, EQ_LESS_BASS),
+    ]))
+    .await;
+    assert_eq!(e.state.borrow().model, Some("Xiaomi Buds 6"));
+    assert!(matches!(
+        e.set(TRANSPARENCY).await,
+        Err(ApiError::InvalidValue { .. })
+    ));
+    let hold = Setting::Xiaomi(XiaomiSetting::Gesture {
+        kind: GestureKind::Hold,
+        side: Side::Left,
+        action: GestureAction::NoiseControl,
+    });
+    assert_eq!(e.set(hold).await, CONFIRMED);
+    assert_eq!(e.set(eq(EqPreset::LessBass)).await, CONFIRMED);
+    e.check();
+}
+
+/// A Redmi Buds 4 Active (505F) has low latency and nothing else.
+const INFO_4_ACTIVE: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 5f 04 \
+                             07 e4 ff 64 ef";
+const READ_LATENCY: &str = "out fe dc ba c4 f3 00 03 03 00 2f ef";
+const LATENCY_OFF: &str = "in fe dc ba 04 f3 00 06 00 03 03 00 2f 00 ef";
+const SET_LATENCY_ON: &str = "out fe dc ba c4 f2 00 05 04 03 00 2f 01 ef";
+const ASK_LATENCY: &str = "out fe dc ba c4 f3 00 03 05 00 2f ef";
+const LATENCY_ON: &str = "in fe dc ba 04 f3 00 06 00 05 03 00 2f 01 ef";
+
+#[tokio::test(start_paused = true)]
+async fn a_redmi_buds_4_active_takes_low_latency() {
+    let e = connect(&lines(&[
+        (10, INFO_4_ACTIVE),
+        (10, READ_LATENCY),
+        (20, LATENCY_OFF),
+        (60, SET_LATENCY_ON),
+        (70, ACK),
+        (70, ASK_LATENCY),
+        (80, LATENCY_ON),
+    ]))
+    .await;
+    let on = Setting::Xiaomi(XiaomiSetting::LowLatency(true));
+    assert_eq!(e.set(on).await, CONFIRMED);
     e.check();
 }

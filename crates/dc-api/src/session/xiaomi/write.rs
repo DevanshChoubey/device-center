@@ -165,9 +165,12 @@ impl Session {
         }
         let (wanted, change) = match setting {
             XiaomiSetting::NoiseControl(mode) => {
-                let wire = mode.wire().ok_or(ApiError::InvalidValue {
-                    what: "noise control mode",
-                })?;
+                let wire = mode
+                    .wire()
+                    .filter(|w| changes.noise_modes.contains(w))
+                    .ok_or(ApiError::InvalidValue {
+                        what: "noise control mode",
+                    })?;
                 (Wanted::NoiseControl(mode), ConfigSet::NoiseControl(wire))
             }
             XiaomiSetting::EqPreset(preset) => {
@@ -182,7 +185,7 @@ impl Session {
             XiaomiSetting::LowLatency(on) => (Wanted::LowLatency(on), ConfigSet::LowLatency(on)),
             XiaomiSetting::Gesture { kind, side, action } => {
                 let wire = action
-                    .wire(kind)
+                    .wire()
                     .filter(|w| changes.gestures.of(kind).contains(w))
                     .ok_or(ApiError::InvalidValue {
                         what: "gesture action",
