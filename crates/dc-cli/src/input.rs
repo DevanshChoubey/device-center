@@ -8,7 +8,8 @@ use clap::Subcommand;
 use dc_api::check::Report;
 use dc_api::input_devices::{
     self, DepthChange, InputDevices, InputField, InputSetting, InputSettings, InputSnapshot,
-    InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, field_word, timer_word, zone_word,
+    InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth, RapidDistances,
+    field_word, timer_word, zone_word,
 };
 use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -85,6 +86,20 @@ pub(crate) enum InputCommand {
         /// On or off.
         state: OnOff,
     },
+    /// Set how far a magnetic key moves for rapid trigger, each from 0.1 to 2 mm; waits for the device to confirm it.
+    /// Rapid trigger stays on or off. `dcx input depth <device> <key> original` puts this back, too.
+    RapidDistances {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        /// Down, until it counts as pressed again, in millimetres, such as 0.2.
+        #[arg(value_parser = input_keys::distance_of)]
+        press: PressDepth,
+        /// Up, until it counts as let go.
+        #[arg(value_parser = input_keys::distance_of)]
+        release: PressDepth,
+    },
 }
 
 /// Runs the command.
@@ -110,6 +125,18 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         InputCommand::RapidTrigger { device, key, state } => {
             let rapid = DepthChange::Rapid(matches!(state, OnOff::On));
             input_keys::change(&devices, device, key, Asked::Depth(rapid), cli.json)
+        }
+        InputCommand::RapidDistances {
+            device,
+            key,
+            press,
+            release,
+        } => {
+            let distances = DepthChange::Distances(RapidDistances {
+                press: Some(*press),
+                release: Some(*release),
+            });
+            input_keys::change(&devices, device, key, Asked::Depth(distances), cli.json)
         }
         InputCommand::Set { device, change } => set(cli, &devices, device, change.as_ref()),
     }

@@ -9,6 +9,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
+use dc_protocol::input::Family;
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 use dc_protocol::input::settings::{self, Dialog, Settings};
 use dc_transport::input::HidError;
@@ -19,7 +20,7 @@ use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, KeyBinding,
     KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition, Known, MouseFunction, Order, PressDepth,
-    Shared, Worker, exchange,
+    RapidMoves, Shared, Worker, exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -46,6 +47,8 @@ const OLDER: &str = "there is an older copy of what the keys of such a device di
 const HAS_COPY: &str = "there is a copy of this profile already, and it is never replaced";
 const NO_FUNCTION: &str = "a button of this device cannot do this";
 const DEPTH_READ_ONLY: &str = "how far the keys of this device are pressed cannot be changed here";
+const NO_WAY_BACK: &str = "the distances this key has for rapid trigger now are none Device Center knows, and it could not put them \
+                           back, so they stay";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
 
 /// A copy of the same profile of such a device that was made under another id: this device at another USB port or by
@@ -126,6 +129,8 @@ pub struct InputKeys {
     pub changed_depths: Vec<(KeyPosition, Option<PressDepth>)>,
     /// The keys whose rapid trigger is not as in that copy, each with whether it was on then.
     pub changed_rapid: Vec<(KeyPosition, bool)>,
+    /// The keys whose distances for rapid trigger are not as in that copy, each with those of then.
+    pub changed_moves: Vec<(KeyPosition, RapidMoves)>,
     /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
     /// that stores them with its buttons. [`InputDevices::restore_keys`] puts them back as well.
     pub changed_settings: Vec<InputField>,
@@ -295,7 +300,7 @@ fn not_changed(why: NotChanged) -> ApiError {
         }
         NotChanged::Depth => ApiError::InvalidValue { what: "depth" },
         NotChanged::Steps => refused(
-            "how far this key must move for rapid trigger is not a distance Device Center knows, so rapid trigger is left as it is",
+            "how far this key must move for rapid trigger is not a distance Device Center knows, so rapid trigger is left as it is. Set both distances first",
         ),
         NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
         NotChanged::TooOften => refused(
@@ -328,22 +333,26 @@ impl InputSnapshot {
             let profile = old.map.value().map(|m| m.profile);
             profile == Some(reading.map.profile)
         };
-        let (depths, changed_depths, changed_rapid) = match old.as_ref().filter(same_profile) {
-            Some(old) if reading.depths.is_empty() => (
-                old.depths.clone(),
-                old.changed_depths.clone(),
-                old.changed_rapid.clone(),
-            ),
-            Some(_) | None => {
-                let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
-                let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
-                (
-                    reading.depths.clone(),
-                    changed.unwrap_or_default(),
-                    rapid.unwrap_or_default(),
-                )
-            }
-        };
+        let (depths, changed_depths, changed_rapid, changed_moves) =
+            match old.as_ref().filter(same_profile) {
+                Some(old) if reading.depths.is_empty() => (
+                    old.depths.clone(),
+                    old.changed_depths.clone(),
+                    old.changed_rapid.clone(),
+                    old.changed_moves.clone(),
+                ),
+                Some(_) | None => {
+                    let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
+                    let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
+                    let moves = backup.and_then(|b| keys::changed_moves(b, reading).ok());
+                    (
+                        reading.depths.clone(),
+                        changed.unwrap_or_default(),
+                        rapid.unwrap_or_default(),
+                        moves.unwrap_or_default(),
+                    )
+                }
+            };
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
         let changed_settings = backup.and_then(|b| keys::changed_settings(b, reading).ok());
         // A change that failed is told until the device says something new.
@@ -377,6 +386,7 @@ impl InputSnapshot {
             changed: changed.unwrap_or_default(),
             changed_depths,
             changed_rapid,
+            changed_moves,
             changed_settings: changed_settings.unwrap_or_default(),
             change,
         });
@@ -391,6 +401,21 @@ impl Worker {
         // A change that is asked for meanwhile does not wait for the rest of the questions.
         let read = desk.read_keys(known, slot, backups.as_ref(), Some(id));
         read.map(|_| ())
+    }
+
+    /// What the keys of the device say about rapid trigger, for a report; `None` for one without magnetic keys.
+    pub(super) fn rapid_report(&mut self, id: DeviceId) -> Option<Result<Vec<String>, ApiError>> {
+        let backups = self.shared.backups();
+        let (desk, known) = self.at(id).ok()?;
+        if known.interface.model.family != Family::RongYuan {
+            return None;
+        }
+        let slot = desk.awake(known, id).ok()?;
+        match desk.read_keys(known, slot, backups.as_ref(), Some(id)) {
+            Ok(reading) => reading.rapid_report().map(Ok),
+            Err(ApiError::NotSupported { .. }) => None,
+            Err(error) => Some(Err(error)),
+        }
     }
 
     pub(super) fn choose_key_copy(
@@ -484,14 +509,30 @@ impl InputKeys {
                     return Err(refused(super::settings::reason(why)));
                 }
                 let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
-                if self.depths.iter().all(|d| d.position != position) {
-                    return Err(refused(NO_DEPTH));
-                }
+                let depth = self.depths.iter().find(|d| d.position == position);
+                let depth = depth.ok_or(refused(NO_DEPTH))?;
                 match change {
                     DepthChange::To(depth) if !limits.contains(depth) => {
                         Err(ApiError::InvalidValue { what: "depth" })
                     }
-                    DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Original => Ok(()),
+                    DepthChange::Rapid(true)
+                        if let Some(moves) = depth.moves.filter(|m| !m.are_known()) =>
+                    {
+                        let why = super::words::unknown_distances(moves);
+                        Err(refused(super::settings::reason(&why)))
+                    }
+                    DepthChange::Distances(new) if !new.fit() => {
+                        Err(ApiError::InvalidValue { what: "distance" })
+                    }
+                    DepthChange::Distances(_)
+                        if !depth.moves.is_some_and(RapidMoves::can_change) =>
+                    {
+                        Err(refused(NO_WAY_BACK))
+                    }
+                    DepthChange::To(_)
+                    | DepthChange::Rapid(_)
+                    | DepthChange::Distances(_)
+                    | DepthChange::Original => Ok(()),
                 }
             }
         }

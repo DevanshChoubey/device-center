@@ -22,6 +22,8 @@ struct State {
     keys: [[u8; 4]; 128],
     depths: [[u8; 2]; 128],
     modes: [u8; 128],
+    /// How far each key moves for rapid trigger, down and up.
+    steps: [[[u8; 2]; 128]; 2],
     writes: usize,
     /// It takes a depth and does not keep it.
     forgetful: bool,
@@ -41,6 +43,8 @@ impl Keyboard {
             keys,
             depths,
             modes: [0; 128],
+            // 0.50 mm.
+            steps: [[[50, 0]; 128]; 2],
             writes: 0,
             forgetful: false,
         })))
@@ -66,8 +70,17 @@ impl State {
             0x8A => return page(self.keys.as_flattened(), frame[3]),
             0xE5 if frame[1] == 0 => return page(self.depths.as_flattened(), frame[3]),
             0xE5 if frame[1] == 7 => return page(&self.modes, frame[3]),
-            // How far a key moves for rapid trigger: 0.50 mm.
-            0xE5 => return [50_u8, 0].repeat(32),
+            0xE5 => {
+                let table = &self.steps[usize::from(frame[1] == 3)];
+                return page(table.as_flattened(), frame[3]);
+            }
+            0x65 if matches!(frame[1], 2 | 3) => {
+                self.writes = self.writes.saturating_add(1);
+                if !self.forgetful {
+                    let table = &mut self.steps[usize::from(frame[1] == 3)];
+                    table[usize::from(frame[3])] = [frame[8], frame[9]];
+                }
+            }
             0x65 if frame[1] == 7 => {
                 self.writes = self.writes.saturating_add(1);
                 if !self.forgetful {
@@ -85,6 +98,8 @@ impl State {
                 let does = [frame[8], frame[9], frame[10], frame[11]];
                 self.keys[usize::from(frame[2])] = does;
             }
+            // Its settings: it does not say them.
+            0x83 | 0x86 | 0x87 | 0x89 | 0x91 => return Vec::new(),
             other => panic!("{other:02X}"),
         }
         answer
@@ -255,4 +270,92 @@ fn rapid_trigger_waits_for_the_keyboard_and_goes_back() {
     r.keyboard.with(|k| k.forgetful = true);
     assert_eq!(r.set(Q, on), Ok(WriteOutcome::NotConfirmed));
     assert_eq!(rapid(), (false, vec![]));
+}
+
+/// 0.2 mm down and up.
+const TWO: DepthChange = DepthChange::Distances(RapidDistances::both(PressDepth(20)));
+
+// What a real MonsGeek M1 V5 TMR probably answers (docs/research/input/remapping.md, "How far a key moves"). The keyboard is synthetic.
+#[test]
+fn a_key_with_a_distance_of_0_says_so_and_gets_two_first() {
+    let r = rig();
+    r.keyboard.with(|k| k.steps = [[[0, 0]; 128]; 2]);
+    r.service.read_keys(r.id).wait().unwrap();
+    let on = DepthChange::Rapid(true);
+    let Err(ApiError::Refused { reason }) = r.set(Q, on) else {
+        panic!("it was turned on");
+    };
+    assert_eq!(
+        reason,
+        "for rapid trigger the keyboard says 0 mm down and 0 mm up, and Device Center does not know such distances, so it is \
+         not turned on. Set both distances first"
+    );
+    assert_eq!(r.keyboard.with(|k| k.writes), 0);
+    let none = DepthChange::Distances(RapidDistances {
+        press: Some(PressDepth(0)),
+        release: Some(PressDepth(20)),
+    });
+    let what = "distance";
+    assert_eq!(r.set(Q, none), Err(ApiError::InvalidValue { what }));
+    assert_eq!(r.set(Q, TWO), Ok(WriteOutcome::Confirmed));
+    let moves = |r: &Rig| {
+        let keys = r.keys();
+        let key = keys.depths.iter().find(|d| d.position == Q);
+        (key.unwrap().moves.unwrap(), keys.changed_moves)
+    };
+    let (now, changed) = moves(&r);
+    assert_eq!(distance_words(now.press), "0.2 mm");
+    assert_eq!((changed.len(), changed[0].1.press.count), (1, 0));
+    assert_eq!(r.set(Q, on), Ok(WriteOutcome::Confirmed));
+    r.clock.advance(2_000);
+    let back = r.service.restore_keys(r.id).wait();
+    assert_eq!(back, Ok(WriteOutcome::Confirmed));
+    assert!(moves(&r).1.is_empty() && r.keys().changed_rapid.is_empty());
+    let q = usize::from(Q.0);
+    r.keyboard.with(|k| {
+        let now = (k.modes[q], k.steps[0][q], k.steps[1][q]);
+        assert_eq!(now, (0, [0, 0], [0, 0]));
+    });
+}
+
+#[test]
+fn a_distance_nobody_knows_stays_and_is_named() {
+    let r = rig();
+    let q = usize::from(Q.0);
+    r.keyboard.with(|k| k.steps[1][q] = 255_u16.to_le_bytes());
+    r.service.read_keys(r.id).wait().unwrap();
+    let Err(ApiError::Refused { reason }) = r.set(Q, DepthChange::Rapid(true)) else {
+        panic!("it was turned on");
+    };
+    assert!(reason.contains("0.5 mm down and 2.55 mm up"), "{reason}");
+    assert!(
+        reason
+            .ends_with("The report of \"Check my device\" has what the keyboard says of every key")
+    );
+    assert!(r.set(Q, TWO).is_err());
+    assert_eq!(r.keyboard.with(|k| k.writes), 0);
+}
+
+// Enough to settle why a key has no rapid trigger, and nothing of what the keys do.
+#[test]
+fn the_report_has_what_the_keyboard_says_about_rapid_trigger() {
+    let r = rig();
+    let q = usize::from(Q.0);
+    r.keyboard.with(|k| {
+        k.steps = [[[0, 0]; 128]; 2];
+        k.steps[0][q] = [20, 0];
+        k.steps[1][q] = [30, 0];
+        k.modes[q] = 0x80;
+    });
+    let text = r.service.check(r.id).wait().unwrap().text;
+    assert!(
+        text.contains("5. Rapid trigger read: ok, firmware 3.06, 100 counts are a millimetre"),
+        "{text}"
+    );
+    assert!(text.contains("mode 80, distances 20 and 30: Q\n"), "{text}");
+    assert!(
+        text.contains("mode 00, distances 0 and 0: Esc 1 2"),
+        "{text}"
+    );
+    assert_eq!(r.keyboard.with(|k| k.writes), 0);
 }

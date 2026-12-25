@@ -17,7 +17,7 @@
 use dc_core::input::InputField;
 use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition,
-    MouseFunction, PressDepth,
+    MouseFunction, PressDepth, RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -147,6 +147,9 @@ pub struct RawDepth {
     /// changed it then ([`KeyBackup::complete`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<u8>,
+    /// How far it moves for rapid trigger, down and up, in the same unit. `None` as for [`Self::mode`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<[u16; 2]>,
 }
 
 impl RawDepth {
@@ -154,8 +157,10 @@ impl RawDepth {
     #[must_use]
     pub fn agrees(&self, other: &Self) -> bool {
         let modes = self.mode.zip(other.mode);
+        let steps = self.steps.zip(other.steps);
         (self.position, self.count, self.per_mm) == (other.position, other.count, other.per_mm)
             && modes.is_none_or(|(a, b)| a == b)
+            && steps.is_none_or(|(a, b)| a == b)
     }
 }
 
@@ -195,6 +200,8 @@ pub struct KeyReading {
     pub rapid_not_tried: bool,
     /// `false` when a change is lost once the device is switched off or unplugged.
     pub kept: bool,
+    /// The firmware version, of a device that was asked for it with its keys: two bytes, `0306` is 3.06.
+    pub firmware: Option<u16>,
     /// The whole map in bytes; empty when it cannot be written back.
     pub(super) raw: Vec<RawKey>,
     /// Every depth in the unit of the keyboard; empty when none was read.
@@ -203,6 +210,43 @@ pub struct KeyReading {
     pub(super) stored: Vec<u8>,
     /// What a Logitech mouse calls itself; empty for others.
     pub(super) name: String,
+}
+
+/// How a key reacts, and its two distances for rapid trigger, as the keyboard has them.
+type Reacts = (Option<u8>, Option<[u16; 2]>);
+
+impl KeyReading {
+    /// What magnetic keys said about rapid trigger, for a report: the firmware, then the mode, both distances as they were
+    /// read, and the keys that have them. Nothing about what the keys do. `None` without such keys.
+    #[must_use]
+    pub fn rapid_report(&self) -> Option<Vec<String>> {
+        let per_mm = self.raw_depths.first()?.per_mm;
+        let [major, minor] = self.firmware?.to_be_bytes();
+        let mut lines = vec![format!(
+            "firmware {major:X}.{minor:02X}, {per_mm} counts are a millimetre"
+        )];
+        let mut groups: Vec<(Reacts, Vec<&str>)> = Vec::new();
+        for depth in &self.raw_depths {
+            let same = (depth.mode, depth.steps);
+            let mut names = self.offers.iter();
+            let name = names.find(|o| o.position == depth.position.into());
+            let name = name.map_or("?", |o| o.name.as_str());
+            if let Some((_, keys)) = groups.iter_mut().find(|(s, _)| *s == same) {
+                keys.push(name);
+            } else {
+                groups.push((same, vec![name]));
+            }
+        }
+        lines.extend(groups.iter().map(|((mode, steps), keys)| {
+            let mode = mode.map_or_else(|| "--".to_owned(), |m| format!("{m:02X}"));
+            let steps = steps.map_or_else(
+                || "not read".to_owned(),
+                |[press, release]| format!("{press} and {release}"),
+            );
+            format!("mode {mode}, distances {steps}: {}", keys.join(" "))
+        }));
+        Some(lines)
+    }
 }
 
 /// The whole map of one profile, as the device reported it.
@@ -356,13 +400,14 @@ impl KeyBackup {
         &self.depths
     }
 
-    /// Whether it is from before it was kept how each key reacts.
+    /// Whether it is from before it was kept how each key reacts, or how far it moves for rapid trigger.
     #[must_use]
     pub fn is_incomplete(&self) -> bool {
-        self.depths.iter().any(|d| d.mode.is_none())
+        let lacks = |d: &RawDepth| d.mode.is_none() || d.steps.is_none();
+        self.depths.iter().any(lacks)
     }
 
-    /// Adds how each key reacts to a copy from before that was kept, from the first reading after it. With this copy
+    /// Adds how each key reacts, and how far it moves for that, to a copy from before that was kept, from the first reading after it. With this copy
     /// nothing of ours changed it in between: without it, no such change is made. With one of `others`, the copies of
     /// such devices under other names, it can have been: what is not as in all of those that say it stays unknown.
     /// Whether something was added.
@@ -371,19 +416,27 @@ impl KeyBackup {
             return false;
         }
         let mut added = false;
-        for depth in self.depths.iter_mut().filter(|d| d.mode.is_none()) {
+        for depth in &mut self.depths {
+            let place = depth.position;
             let mut now = reading.raw_depths.iter();
-            let mode = now
-                .find(|n| n.position == depth.position)
-                .and_then(|n| n.mode);
-            let mut then = others
-                .iter()
-                .filter(|o| o.layout == self.layout && o.profile == self.profile)
-                .flat_map(|o| &o.depths)
-                .filter(|d| d.position == depth.position)
-                .filter_map(|d| d.mode);
-            depth.mode = mode.filter(|m| then.all(|t| t == *m));
-            added |= depth.mode.is_some();
+            let Some(now) = now.find(|n| n.position == place) else {
+                continue;
+            };
+            let then = || {
+                let same = others.iter();
+                let same = same.filter(|o| o.layout == self.layout && o.profile == self.profile);
+                same.flat_map(|o| &o.depths).filter(|d| d.position == place)
+            };
+            if depth.mode.is_none() {
+                let same = |m: &u8| then().filter_map(|d| d.mode).all(|t| t == *m);
+                depth.mode = now.mode.filter(same);
+                added |= depth.mode.is_some();
+            }
+            if depth.steps.is_none() {
+                let same = |s: &[u16; 2]| then().filter_map(|d| d.steps).all(|t| t == *s);
+                depth.steps = now.steps.filter(same);
+                added |= depth.steps.is_some();
+            }
         }
         added
     }
@@ -487,6 +540,8 @@ pub struct RestorePlan {
     pub depths: Vec<RawDepth>,
     /// The places whose rapid trigger is turned on or off again, after the depths.
     pub rapid: Vec<(KeyPosition, bool)>,
+    /// The places whose distances for rapid trigger go back, with those.
+    pub steps: Vec<RawDepth>,
     /// Places that differ from the backup and stay as they are: no two sources show that they can be written.
     pub left_out: Vec<KeyPosition>,
 }
@@ -846,6 +901,25 @@ pub fn changed_rapid(
         let (then_on, now_on) = (then.mode?, now.mode?);
         let (then_on, now_on) = (keymap::is_rapid(then_on), keymap::is_rapid(now_on));
         (then_on != now_on).then_some((KeyPosition(then.position.into()), then_on))
+    };
+    Ok(backup.depths.iter().filter_map(was).collect())
+}
+
+/// The keys whose distances for rapid trigger are not as in `backup`, each with those of then. Empty when `current` has no
+/// depths.
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_moves(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, RapidMoves)>, NotChanged> {
+    changed(backup, current)?;
+    let was = |then: &RawDepth| {
+        let mut now = current.raw_depths.iter();
+        let now = now.find(|now| now.position == then.position)?;
+        let (moves, now) = (keymap::moves(then)?, keymap::moves(now)?);
+        (moves != now).then_some((KeyPosition(then.position.into()), moves))
     };
     Ok(backup.depths.iter().filter_map(was).collect())
 }

@@ -34,14 +34,23 @@ const UNB = (() => {
     ...(fv("in.lightoff", "") ? { readOnly: "Another program switched the whole light off, so it can only be read here. Switch it on there first." } : {}) }));
   /* On the page of how deep a key goes, for one key: a switch where depths can be changed. W, A, S and D had it before the first change. */
   const rapid = (d, key, P, v, c, off) => {
-    const has = (t, k) => t.split(",").includes(k), was = has("w,a,s,d", key), on = has(v.now, key), k = `${d.id}.rapid`;
+    const far = fv("in.moves", "");
+    if (far === "0" || far === "2.55") {
+      const w = fv("in.moveswait", ""), can = far === "0";
+      return (w ? fwait(`Waiting for ${d.name} to confirm rapid trigger of ${P[key].full} with 0.2 mm down and 0.2 mm up…`) : "")
+        + fr("Rapid trigger", can ? "This key has no distances for rapid trigger yet (the keyboard says 0 mm). Set both first; you can change them afterwards."
+          : `The keyboard says ${far} mm down and ${far} mm up for this key, and Device Center does not know such distances. Nothing was changed. A report shows what the keyboard says.`,
+          can ? `<button class="btn small" ${w || off || c.lock ? "disabled" : ""} data-fx="in.moves:0.2">Set both to 0.2 mm</button>` : `<button class="btn small">Check my device</button>`);
+    }    const has = (t, k) => t.split(",").includes(k), was = has("w,a,s,d", key), on = has(v.now, key), k = `${d.id}.rapid`;
     const other = t => { const a = v.now.split(","), b = t.split(","); return [...a, ...b].find(i => a.includes(i) !== b.includes(i)); };
     const say = t => has(t, other(t)) ? `rapid trigger of ${P[other(t)].full}` : `${P[other(t)].full} without rapid trigger`;
     const to = on ? v.now.split(",").filter(i => i !== key).join(",") : `${v.now},${key}`;
     const line = v.wait ? fwait(`Waiting for ${d.name} to confirm ${say(v.wait)}…`)
       : v.bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(v.bad)}. Still ${on ? "with" : "without"} rapid trigger. ${fbtn("Try again", fto(k, v.now, v.bad))}</div>` : "";
     return line + fr("Rapid trigger", `Also reacts when the key changes direction further down${on === was ? "" : `. The original is ${was ? "on" : "off"}.`}`,
-      fsw(on, fto(k, v.now, to), "Rapid trigger", { pending: !!v.wait, disabled: off || c.lock }));
+      fsw(on, fto(k, v.now, to), "Rapid trigger", { pending: !!v.wait, disabled: off || c.lock }))
+      + (on ? [["Presses again after", "How far down it must move again"], ["Lets go after", "How far up it must move"]].map(([t, what]) => fr(t, what + (far ? ". The original is 0 mm." : ""), `<span class="row-value">${far || "0.5"} mm</span>`)
+        + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" min="1" max="20" value="${Math.round((far || .5) * 10)}" aria-label="${P[key].full}, ${t}" ${off || c.lock ? "disabled" : ""}></div>`).join("") : "");
   };
   const scenes = sc => ({
     "Mice and keyboards: settings that were opened": {
