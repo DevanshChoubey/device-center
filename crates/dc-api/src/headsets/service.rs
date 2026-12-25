@@ -383,11 +383,8 @@ impl Worker {
         if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
         }
-        let (HeadsetSetting::Sidetone(value) | HeadsetSetting::PowerOff(value)) = setting;
-        let reading = match setting {
-            HeadsetSetting::Sidetone(_) => &mut known.snapshot.sidetone,
-            HeadsetSetting::PowerOff(_) => &mut known.snapshot.power_off,
-        };
+        let value = setting.value();
+        let reading = setting.reading_of(&mut known.snapshot);
         let since = self.clock.now();
         // One change at a time reaches here, so a pending one cannot be waiting.
         update(reading, |old| match old {

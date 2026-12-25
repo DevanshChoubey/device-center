@@ -70,6 +70,15 @@ pub fn get_feature(node: impl AsFd, report: &mut [u8]) -> io::Result<usize> {
     call(node, 0x07, report)
 }
 
+/// Asks the device for the input report whose id is in the first byte of `report` (`HIDIOCGINPUT`, Linux
+/// 5.11 and later), id first. Returns how many bytes came.
+///
+/// # Errors
+/// As [`set_feature`]; an older kernel refuses it.
+pub fn get_input(node: impl AsFd, report: &mut [u8]) -> io::Result<usize> {
+    call(node, 0x0A, report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,7 +88,12 @@ mod tests {
     #[test]
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     fn the_numbers_are_the_kernels() {
-        for (number, expected) in [(0x06, 0xC05B_4806_u32), (0x07, 0xC05B_4807)] {
+        // HIDIOCGINPUT is nr 0x0A (the same header, Linux 5.11).
+        for (number, expected) in [
+            (0x06, 0xC05B_4806_u32),
+            (0x07, 0xC05B_4807),
+            (0x0A, 0xC05B_480A),
+        ] {
             let mut report = [0u8; 91];
             let code = Feature {
                 number,
@@ -98,6 +112,7 @@ mod tests {
             Some(Errno::NOTTY.raw_os_error())
         );
         assert!(get_feature(&null, &mut [0; 9]).is_err());
+        assert!(get_input(&null, &mut [0; 9]).is_err());
         for wrong in [0, MAX_REPORT + 1] {
             let error = set_feature(&null, &vec![0; wrong]).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput);

@@ -13,6 +13,7 @@ pub mod guard;
 pub mod hidpp;
 pub mod hyperx;
 pub mod kernel;
+pub mod maxwell;
 pub mod models;
 pub mod nova;
 

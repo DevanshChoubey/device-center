@@ -128,6 +128,14 @@ pub trait HidLink: Send {
     /// # Errors
     /// [`HidError`].
     fn read(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, HidError>;
+
+    /// Waits `after`, then asks for the input report `report` (`GET_REPORT`), for a device that does not
+    /// send its replies by itself. The report has its number in front. `None` when there is nothing to ask
+    /// for.
+    ///
+    /// # Errors
+    /// [`HidError`].
+    fn input_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError>;
 }
 
 /// The dongles of this computer.

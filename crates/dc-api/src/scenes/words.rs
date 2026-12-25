@@ -8,6 +8,7 @@ use crate::bose::BoseSetting;
 use crate::cambridge::CambridgeSetting;
 use crate::edifier::EdifierSetting;
 use crate::headsets::HeadsetSetting;
+use dc_protocol::headsets::guard::maxwell::PRESETS;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
@@ -44,6 +45,7 @@ pub fn title(item: &Item) -> String {
         Item::Bluetooth(setting) => bluetooth(setting).0,
         Item::Headset(HeadsetSetting::Sidetone(_)) => "Hear your own voice".to_owned(),
         Item::Headset(HeadsetSetting::PowerOff(_)) => "Switches itself off".to_owned(),
+        Item::Headset(HeadsetSetting::Equalizer(_)) => EQUALIZER.to_owned(),
         Item::Input(setting) => input(setting).0,
         Item::Key { position, .. } => format!("Key {}", u32::from(position.0).saturating_add(1)),
     }
@@ -58,6 +60,9 @@ pub fn value(item: &Item) -> String {
         Item::Headset(HeadsetSetting::Sidetone(level)) => format!("Level {level}"),
         Item::Headset(HeadsetSetting::PowerOff(0)) => "Never".to_owned(),
         Item::Headset(HeadsetSetting::PowerOff(minutes)) => minutes_words(u32::from(*minutes)),
+        Item::Headset(HeadsetSetting::Equalizer(number)) => PRESETS
+            .get(usize::from(*number).wrapping_sub(1))
+            .map_or_else(|| format!("Preset {number}"), |name| (*name).to_owned()),
         Item::Input(setting) => input(setting).1,
         Item::Key { does, .. } => key(*does),
     }

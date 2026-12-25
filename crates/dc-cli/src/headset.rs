@@ -20,7 +20,7 @@ use crate::{Failure, NOT_CONFIRMED, USAGE, app, render, say};
 pub(crate) enum HeadsetCommand {
     /// One line per headset: short id, name, whether it is on, battery.
     List,
-    /// Battery, sidetone, power-off timer and game and chat balance of one headset.
+    /// Battery, sidetone, power-off timer and what else one headset has.
     Status {
         /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
         headset: String,
@@ -49,6 +49,11 @@ pub(crate) enum HeadsetChange {
         /// `never` or minutes.
         #[arg(value_parser = never_or_number)]
         minutes: u8,
+    },
+    /// The equalizer preset, by the number `status` shows.
+    Equalizer {
+        /// A preset's number, from 1.
+        preset: u8,
     },
 }
 
@@ -170,6 +175,7 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
     let setting = match change {
         HeadsetChange::Sidetone { level } => HeadsetSetting::Sidetone(*level),
         HeadsetChange::PowerOff { minutes } => HeadsetSetting::PowerOff(*minutes),
+        HeadsetChange::Equalizer { preset } => HeadsetSetting::Equalizer(*preset),
     };
     match headsets.set(&s.peripheral.id, setting).wait() {
         Ok(WriteOutcome::Confirmed) => {
@@ -181,6 +187,7 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
             let (label, text) = match setting {
                 HeadsetSetting::Sidetone(_) => ("sidetone", sidetone(&now)),
                 HeadsetSetting::PowerOff(_) => ("power-off timer", power_off(&now)),
+                HeadsetSetting::Equalizer(_) => ("equalizer preset", equalizer(&now)),
             };
             say(&format!(
                 "Not confirmed by the headset. Its {label}: {text}"
@@ -207,6 +214,7 @@ fn choices(s: &HeadsetSnapshot, setting: HeadsetSetting) -> String {
     match setting {
         HeadsetSetting::Sidetone(_) => format!("Give off or 1 to {}.", s.sidetone_max),
         HeadsetSetting::PowerOff(_) => format!("Give {}.", minutes_offered(s)),
+        HeadsetSetting::Equalizer(_) => format!("Give 1 to {}.", s.equalizer_presets.len()),
     }
 }
 
@@ -254,6 +262,20 @@ fn lines(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
     lines.push(("Power-off timer", power_off(s)));
     if !s.power_off_choices.is_empty() {
         lines.push(("", format!("minutes: {}", minutes_offered(s))));
+    }
+    if !s.equalizer_presets.is_empty() {
+        lines.push(("Equalizer preset", equalizer(s)));
+        let names: Vec<String> = (1..)
+            .zip(s.equalizer_presets)
+            .map(|(number, name): (u8, _)| format!("{number} {name}"))
+            .collect();
+        lines.push(("", names.join(", ")));
+        lines.push((
+            "Volume limiter",
+            render::reading(&s.volume_limiter, |on| {
+                if *on { "on" } else { "off" }.to_owned()
+            }),
+        ));
     }
     lines.push((
         "Game and chat",
@@ -304,6 +326,17 @@ fn power_off(s: &HeadsetSnapshot) -> String {
             0 => "never".to_owned(),
             1 => "after 1 minute".to_owned(),
             v => format!("after {v} minutes"),
+        })
+    })
+}
+
+fn equalizer(s: &HeadsetSnapshot) -> String {
+    let names = s.equalizer_presets;
+    render::reading(&s.equalizer, |w| {
+        render::write_state(w, |v| {
+            names
+                .get(usize::from(*v).wrapping_sub(1))
+                .map_or_else(|| format!("preset {v}"), |name| format!("{v} {name}"))
         })
     })
 }

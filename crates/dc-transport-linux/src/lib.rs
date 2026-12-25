@@ -1,4 +1,4 @@
-//! The `hidraw` feature report calls of Linux (`HIDIOCSFEATURE`, `HIDIOCGFEATURE`).
+//! The `hidraw` report calls of Linux (`HIDIOCSFEATURE`, `HIDIOCGFEATURE`, `HIDIOCGINPUT`).
 //!
 //! They are `ioctl`s, which need `unsafe`; it all lives in `sys` (rule B1). Which reports may be sent is
 //! not decided here: `dc-transport` calls these with a frame of a protocol's guard.
@@ -7,4 +7,4 @@
 mod sys;
 
 #[cfg(target_os = "linux")]
-pub use sys::{MAX_REPORT, get_feature, set_feature};
+pub use sys::{MAX_REPORT, get_feature, get_input, set_feature};

@@ -1006,6 +1006,7 @@ fn a_new_snapshot_offers_what_the_model_has() {
             let offered = match setting {
                 HeadsetSetting::Sidetone(_) => m.sidetone,
                 HeadsetSetting::PowerOff(_) => m.power_off,
+                HeadsetSetting::Equalizer(_) => unreachable!("not asked here"),
             };
             assert_eq!(
                 session::Session::allowed(m, setting).is_ok(),
@@ -1016,3 +1017,5 @@ fn a_new_snapshot_offers_what_the_model_has() {
         }
     }
 }
+
+mod maxwell;

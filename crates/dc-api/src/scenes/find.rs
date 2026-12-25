@@ -672,6 +672,7 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
     let all = [
         take(&s.sidetone, HeadsetSetting::Sidetone),
         take(&s.power_off, HeadsetSetting::PowerOff),
+        take(&s.equalizer, HeadsetSetting::Equalizer),
     ];
     all.into_iter().flatten().collect()
 }

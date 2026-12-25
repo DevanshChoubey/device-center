@@ -167,6 +167,9 @@ fn each_model_takes_exactly_these_frames() {
         ((0x046D, 0x0AC4), logitech_timer.clone()),
         ((0x046D, 0x0ABA), logitech_timer),
         ((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]]),
+        // Its frames are not made of these requests: `guard/maxwell/tests.rs`.
+        ((0x3329, 0x4B19), vec![]),
+        ((0x3329, 0x4B18), vec![]),
     ];
     let expected: Vec<_> = expected.into_iter().chain(hyperx_frames()).collect();
     assert_eq!(expected.len(), MODELS.len());

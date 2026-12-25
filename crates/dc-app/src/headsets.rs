@@ -114,7 +114,7 @@ impl HeadsetHub {
             || self
                 .list
                 .iter()
-                .any(|s| pending(&s.sidetone) || pending(&s.power_off))
+                .any(|s| pending(&s.sidetone) || pending(&s.power_off) || pending(&s.equalizer))
     }
 
     /// Asks for a change. One at a time: nothing is sent while another waits.

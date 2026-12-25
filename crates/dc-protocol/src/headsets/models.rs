@@ -31,6 +31,8 @@ pub enum Family {
     CloudThree,
     /// `HyperX` Cloud Alpha Wireless.
     CloudAlpha,
+    /// Audeze Maxwell: Airoha's RACE in HID reports, its replies asked for.
+    AudezeMaxwell,
 }
 
 /// Whether a model has a setting here, and if not, why.
@@ -416,6 +418,8 @@ pub static MODELS: &[Model] = &[
         Offer::No(ONE_SOURCE),
         HYPERX_LATER_MINUTES,
     ),
+    super::maxwell::PS_DONGLE,
+    super::maxwell::XBOX_DONGLE,
 ];
 
 /// The model of a dongle.

@@ -23,6 +23,8 @@ use super::{
 use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
 
+mod maxwell;
+
 /// The longest single wait, so that stopping is prompt (rule D4).
 const SLICE: Duration = Duration::from_millis(100);
 /// How many slices without a report before a question counts as not answered (2 s).
@@ -279,6 +281,9 @@ impl Talk<'_> {
 
     /// The current sidetone level, on a model where it can be asked for.
     fn sidetone(&mut self, features: &Features) -> Result<u8, Fault> {
+        if self.model.family == Family::AudezeMaxwell {
+            return self.maxwell_sidetone();
+        }
         if self.model.family == Family::HidPp {
             let feature = features.sidetone.ok_or(Fault::Missing)?;
             let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
@@ -319,7 +324,8 @@ impl Talk<'_> {
                 | Family::HidPp
                 | Family::Centurion
                 | Family::CorsairVoid
-                | Family::CloudAlpha => nova::sidetone(family, max, r),
+                | Family::CloudAlpha
+                | Family::AudezeMaxwell => nova::sidetone(family, max, r),
             };
             said.map(|v| v.map_err(Fault::Invalid))
         })
@@ -328,6 +334,7 @@ impl Talk<'_> {
     /// The current power-off timer, in minutes.
     fn power_off(&mut self, features: &Features) -> Result<u8, Fault> {
         match self.model.family {
+            Family::AudezeMaxwell => self.maxwell_power_off(),
             Family::HidPp => {
                 let feature = features
                     .adc
@@ -408,6 +415,7 @@ impl Talk<'_> {
                 Ok((Some(Ok(battery)), None))
             }
             Family::ArctisPro => self.arctis_pro().map(|b| (Some(b), None)),
+            Family::AudezeMaxwell => self.maxwell_battery().map(|b| (Some(b), None)),
             Family::CorsairVoid => self
                 .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
                 .map(|b| (Some(b), None)),
@@ -598,6 +606,12 @@ impl Session<'_> {
             let answer = talk.power_off(features);
             self.settle(&mut s.power_off, answer, NO_TIMER)?;
         }
+        if self.dongle.model.family == Family::AudezeMaxwell {
+            let answer = talk.maxwell_preset();
+            self.settle(&mut s.equalizer, answer, NOT_THERE)?;
+            let answer = talk.maxwell_limiter();
+            self.limiter(&mut s.volume_limiter, answer)?;
+        }
         Ok(())
     }
 
@@ -623,6 +637,28 @@ impl Session<'_> {
             Err(Fault::Missing) => *reading = unsupported(missing),
             Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
         }
+        Ok(())
+    }
+
+    /// As [`Self::settle`] for the volume limiter, which is only read.
+    fn limiter(
+        &self,
+        reading: &mut Reading<bool>,
+        answer: Result<bool, Fault>,
+    ) -> Result<(), Fault> {
+        *reading = match answer {
+            Ok(value) => Reading::Value {
+                value,
+                freshness: Freshness::Snapshot {
+                    read_at: self.now(),
+                },
+            },
+            Err(Fault::NoReply) => Reading::Error(ReadError::NoReply),
+            Err(Fault::Declined) => Reading::Error(ReadError::NotReported),
+            Err(Fault::Invalid(Invalid { what, raw })) => invalid(what, raw),
+            Err(Fault::Missing) => unsupported(NOT_THERE),
+            Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
+        };
         Ok(())
     }
 
@@ -658,6 +694,19 @@ impl Session<'_> {
     /// Whether `setting` can be asked for on this model.
     pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
         let (offer, valid, what) = match setting {
+            HeadsetSetting::Equalizer(number) => {
+                let presets = super::equalizer_presets(model);
+                let offer = if presets.is_empty() {
+                    Offer::No(super::NO_EQUALIZER)
+                } else {
+                    Offer::Change
+                };
+                (
+                    offer,
+                    (1..=presets.len()).contains(&usize::from(number)),
+                    "equalizer preset",
+                )
+            }
             HeadsetSetting::Sidetone(level) => (
                 model.sidetone,
                 level <= model.sidetone_max,
@@ -689,11 +738,8 @@ impl Session<'_> {
             sent = talk.sent;
             answer
         });
-        let (HeadsetSetting::Sidetone(requested) | HeadsetSetting::PowerOff(requested)) = setting;
-        let reading = match setting {
-            HeadsetSetting::Sidetone(_) => &mut s.sidetone,
-            HeadsetSetting::PowerOff(_) => &mut s.power_off,
-        };
+        let requested = setting.value();
+        let reading = setting.reading_of(s);
         match answer {
             Ok(value) => {
                 let read_at = self.now();
@@ -752,14 +798,20 @@ impl Talk<'_> {
                 cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
             }
             HeadsetSetting::PowerOff(_) => cloud_three_wireless::power_off_changed(r).map(Ok),
+            HeadsetSetting::Equalizer(_) => None,
         })
     }
 
     /// Sends a change and returns the value the headset then says it has.
     fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
+        if self.model.family == Family::AudezeMaxwell {
+            return self.maxwell_change(setting);
+        }
         let request = match setting {
             HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
             HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
+            // Only a Maxwell has presets here, and it was dealt with above.
+            HeadsetSetting::Equalizer(_) => return Err(Fault::Missing),
         };
         match self.model.family {
             Family::HidPp => {
@@ -772,6 +824,7 @@ impl Talk<'_> {
                             .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
                         2,
                     ),
+                    HeadsetSetting::Equalizer(_) => return Err(Fault::Missing),
                 };
                 let feature = feature.ok_or(Fault::Missing)?;
                 self.call(request, Some(feature), function, first)?;
@@ -781,6 +834,7 @@ impl Talk<'_> {
                 let feature = match setting {
                     HeadsetSetting::Sidetone(_) => features.sidetone,
                     HeadsetSetting::PowerOff(_) => features.timer,
+                    HeadsetSetting::Equalizer(_) => return Err(Fault::Missing),
                 };
                 self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
             }
@@ -800,8 +854,7 @@ impl Talk<'_> {
             Family::CloudThree => {
                 self.is_on(features)?;
                 let told = self.told_by_cloud_three(request, setting)?;
-                let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
-                if told != asked {
+                if told != setting.value() {
                     return Ok(told);
                 }
             }
@@ -831,7 +884,9 @@ impl Talk<'_> {
             | Family::CorsairVoid
             | Family::ArctisOne
             | Family::ArctisSeven
-            | Family::ArctisPro => {
+            | Family::ArctisPro
+            // Dealt with above.
+            | Family::AudezeMaxwell => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }
@@ -839,6 +894,7 @@ impl Talk<'_> {
         match setting {
             HeadsetSetting::Sidetone(_) => self.sidetone(features),
             HeadsetSetting::PowerOff(_) => self.power_off(features),
+            HeadsetSetting::Equalizer(_) => Err(Fault::Missing),
         }
     }
 }

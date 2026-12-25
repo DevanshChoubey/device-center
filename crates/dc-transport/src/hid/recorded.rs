@@ -4,7 +4,8 @@
 //!
 //! - `dongle <vendor> <product>`: the listed dongle this is, in hex. First.
 //! - `out <bytes>`: the next report we write, without padding. Anything else is an error.
-//! - `in <bytes>`: a report the dongle then sends, or, before the first `out`, sends by itself.
+//! - `in <bytes>`: a report the dongle then sends, or has when it is asked for one, or, before the first
+//!   `out`, sends by itself.
 //! - `unplug`: from here on the dongle is gone.
 //! - `denied`: the system does not let this user open it.
 //! - `system <status> <capacity>`: what the kernel's battery files say.
@@ -252,6 +253,11 @@ impl HidLink for RecordedHid {
             Some(Step::Out(_)) | None if s.unplugged => Err(HidError::Unplugged),
             Some(Step::Out(_)) | None => Ok(None),
         })
+    }
+
+    /// The recording's next `in` line is what the device has when it is asked.
+    fn input_report(&mut self, _report: u8, _after: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        self.read(Duration::ZERO)
     }
 }
 

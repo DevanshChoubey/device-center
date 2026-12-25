@@ -6,6 +6,8 @@
 
 use thiserror::Error;
 
+pub mod maxwell;
+
 use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
@@ -1061,6 +1063,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::ArctisPro => arctis_pro(request),
         Family::HidPp => hidpp(request, feature),
         Family::Centurion => centurion(request, feature),
+        // Its own frames and list: [`maxwell::encode`].
+        Family::AudezeMaxwell => None,
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging

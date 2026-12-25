@@ -1,0 +1,220 @@
+//! The Audeze Maxwell. The frames and answers are typed from the sources in `docs/headset-id-audit.md`,
+//! "Audeze Maxwell" (derived-upstream: audezectl f6dc2c5 `docs/PROTOCOL.md`, HeadsetControl 580e62d
+//! `audeze_maxwell_device.hpp`); no real capture.
+
+use super::*;
+
+const DONGLE: &str = "dongle 3329 4b19\n";
+
+fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A request to the headset (`route` 80) or the dongle (00).
+fn out(route: u8, body: &[u8]) -> String {
+    let n = u8::try_from(body.len()).unwrap();
+    let head = [6, n + 4, route, 5, 0x5A, n, 0];
+    format!("out {}\n", hex(&[&head[..], body].concat()))
+}
+
+/// The reply report with these messages.
+fn reply(messages: &[(u8, &[u8])]) -> String {
+    let mut fresh = Vec::new();
+    for (kind, body) in messages {
+        fresh.extend([5, *kind, u8::try_from(body.len()).unwrap(), 0]);
+        fresh.extend_from_slice(body);
+    }
+    let n = u8::try_from(fresh.len()).unwrap();
+    format!("in {}\n", hex(&[&[7, n, 0x80][..], &fresh].concat()))
+}
+
+fn battery_is(level: u8) -> String {
+    out(0x80, &[0xD6, 0x0C, 0])
+        + &reply(&[
+            (0x5B, &[0xD6, 0x0C, 0]),
+            (0x5D, &[0xD6, 0x0C, 0, 0, level]),
+        ])
+}
+
+fn key(key: u8, value: u8) -> String {
+    out(0x80, &[1, 9, key, 0]) + &reply(&[(0x5B, &[1, 9, key, 0, 0, value])])
+}
+
+fn parameter(parameter: u8, value: &[u8]) -> String {
+    let answer = [&[0x83, 0x2C, 0, parameter, 0][..], value].concat();
+    out(0x80, &[0x83, 0x2C, parameter, 0]) + &reply(&[(0x5B, &answer)])
+}
+
+/// Sidetone on at level `level`, or off with that level kept.
+fn sidetone(on: u8, level: u8) -> String {
+    parameter(7, &[on]) + &key(0x2C, level)
+}
+
+/// 900 seconds, as audezectl read them on a real one.
+const QUARTER: [u8; 8] = [1, 0, 0x84, 3, 1, 0, 0x84, 3];
+
+fn all_read() -> String {
+    battery_is(83)
+        + &sidetone(1, 5)
+        + &parameter(1, &QUARTER)
+        + &key(0, 3)
+        + &key(0x28, 0x88)
+}
+
+#[test]
+fn a_maxwell_is_read_in_full() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let s = rig.one();
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.peripheral.name.as_deref(), Some("Audeze Maxwell"));
+    assert_eq!(s.battery(), Some(&battery(percent(83), None, 0)));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(5), 0));
+    assert_eq!(s.sidetone_max, 31);
+    assert_eq!(s.power_off, read(WriteState::Confirmed(15), 0));
+    assert_eq!(s.equalizer, read(WriteState::Confirmed(3), 0));
+    assert_eq!(s.equalizer_presets[2], "Bass Boost");
+    assert_eq!(s.volume_limiter, read(true, 0));
+    assert!(matches!(s.balance, Reading::Unsupported { .. }));
+    assert!(!s.not_tried);
+    assert!(rig.recorded.finished());
+}
+
+// Nobody was seen to change a setting on the Xbox dongle.
+#[test]
+fn the_xbox_dongle_says_that_its_changes_are_untried() {
+    let rig = Rig::new(&format!("dongle 3329 4b18\n{}", all_read()));
+    assert!(rig.one().settings_not_tried().is_some());
+}
+
+#[test]
+fn a_dongle_that_answers_for_itself_means_the_headset_is_off() {
+    let off = out(0x80, &[0xD6, 0x0C, 0])
+        + &out(0, &[0xD6, 0x0C, 0])
+        + &reply(&[(0x5B, &[0xD6, 0x0C, 2])]);
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let s = rig.again(&format!("{DONGLE}{off}"));
+    assert_eq!(s.state, HeadsetState::Off);
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(5), 0).make_stale(at(1000)));
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn a_dongle_that_says_nothing_is_no_answer_and_has_no_level() {
+    let silent = out(0x80, &[0xD6, 0x0C, 0]) + &out(0, &[0xD6, 0x0C, 0]);
+    let rig = Rig::new(&format!("{DONGLE}{silent}"));
+    let s = rig.one();
+    assert_eq!(s.state, HeadsetState::NoAnswer);
+    assert!(!matches!(s.battery(), Some(Reading::Value { .. })));
+}
+
+#[test]
+fn an_unplugged_dongle_is_said_to_be_so() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let s = rig.again(&format!("{DONGLE}unplug\n"));
+    assert_eq!(s.state, HeadsetState::Unplugged);
+}
+
+// audezectl f6dc2c5 "Sidetone": written only when it differs, then the level, then both read back.
+#[test]
+fn switching_sidetone_on_writes_the_switch_and_then_the_level() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let change = battery_is(83)
+        + &parameter(7, &[0])
+        + &out(0x80, &[0x82, 0x2C, 7, 0, 1])
+        + &reply(&[(0x5B, &[0x82, 0x2C, 0, 7, 0])])
+        + &out(0x80, &[0, 9, 0x2C, 0, 20])
+        + &reply(&[(0x5B, &[0, 9, 0x2C, 0, 0])])
+        + &sidetone(1, 20);
+    assert_eq!(
+        rig.set(&format!("{DONGLE}{change}"), HeadsetSetting::Sidetone(20)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert_eq!(rig.one().sidetone, read(WriteState::Confirmed(20), 0));
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn sidetone_off_keeps_the_level_and_touches_only_the_switch() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let change = battery_is(83)
+        + &parameter(7, &[1])
+        + &out(0x80, &[0x82, 0x2C, 7, 0, 0])
+        + &reply(&[(0x5B, &[0x82, 0x2C, 0, 7, 0])])
+        + &sidetone(0, 5);
+    assert_eq!(
+        rig.set(&format!("{DONGLE}{change}"), HeadsetSetting::Sidetone(0)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn a_change_that_reads_back_unchanged_is_not_confirmed() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let change = battery_is(83)
+        + &out(0x80, &[0, 9, 0, 0, 7])
+        + &reply(&[(0x5B, &[0, 9, 0, 0, 0])])
+        + &key(0, 3);
+    assert_eq!(
+        rig.set(&format!("{DONGLE}{change}"), HeadsetSetting::Equalizer(7)),
+        Ok(WriteOutcome::NotConfirmed)
+    );
+}
+
+#[test]
+fn the_timer_is_written_whole_and_read_back() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let never = [0; 8];
+    let change = battery_is(83)
+        + &out(0x80, &[&[0x82, 0x2C, 1, 0][..], &never].concat())
+        + &reply(&[(0x5B, &[0x82, 0x2C, 0, 1, 0])])
+        + &parameter(1, &never);
+    assert_eq!(
+        rig.set(&format!("{DONGLE}{change}"), HeadsetSetting::PowerOff(0)),
+        Ok(WriteOutcome::Confirmed)
+    );
+}
+
+// Rule: the headset answers a read before anything is written.
+#[test]
+fn nothing_is_written_to_a_headset_that_does_not_answer() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let off = out(0x80, &[0xD6, 0x0C, 0])
+        + &out(0, &[0xD6, 0x0C, 0])
+        + &reply(&[(0x5B, &[0xD6, 0x0C, 2])]);
+    let result = rig.set(&format!("{DONGLE}{off}"), HeadsetSetting::Sidetone(3));
+    assert_eq!(result, Err(ApiError::NotConnected));
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn an_unknown_preset_or_limiter_value_is_invalid_not_guessed() {
+    let read = battery_is(50)
+        + &sidetone(1, 5)
+        + &parameter(1, &QUARTER)
+        + &key(0, 11)
+        + &key(0x28, 0x80);
+    let rig = Rig::new(&format!("{DONGLE}{read}"));
+    let s = rig.one();
+    assert!(matches!(
+        s.equalizer,
+        Reading::Error(ReadError::InvalidValue { .. })
+    ));
+    assert!(matches!(
+        s.volume_limiter,
+        Reading::Error(ReadError::InvalidValue { .. })
+    ));
+}
+
+#[test]
+fn equalizer_presets_are_offered_only_on_a_maxwell() {
+    for m in MODELS {
+        let offered = session::Session::allowed(m, HeadsetSetting::Equalizer(1)).is_ok();
+        assert_eq!(offered, m.maker == "Audeze", "{}", m.name);
+        assert!(session::Session::allowed(m, HeadsetSetting::Equalizer(11)).is_err());
+    }
+}

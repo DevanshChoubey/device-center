@@ -21,7 +21,7 @@ use dc_protocol::xiaomi::models::XIAOMI_MODELS;
 
 use super::item::{Item, Reach};
 use crate::bose::{BoseSetting, bose_highest_mode};
-use crate::headsets::HeadsetSetting;
+use crate::headsets::{HeadsetSetting, equalizer_presets};
 use crate::input_devices::{
     Dpi, InputSetting, KeyChange, KeyLight, Light, LightEffect, MouseFunction,
 };
@@ -113,6 +113,9 @@ pub(super) fn in_range(item: &Item) -> bool {
         Item::Headset(HeadsetSetting::PowerOff(minutes)) => HEADSETS
             .iter()
             .any(|m| m.power_off_choices.contains(minutes)),
+        Item::Headset(HeadsetSetting::Equalizer(number)) => HEADSETS
+            .iter()
+            .any(|m| (1..=equalizer_presets(m).len()).contains(&usize::from(*number))),
         Item::Input(setting) => input(setting),
         Item::Key {
             does: KeyChange::Function(MouseFunction::DpiHeld(dpi)),

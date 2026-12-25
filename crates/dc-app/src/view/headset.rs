@@ -35,6 +35,10 @@ const SIDETONE: &str = "Hear your own voice";
 const SIDETONE_SUB: &str = "Also called sidetone or microphone monitoring";
 const BALANCE: &str = "Balance";
 const BALANCE_SUB: &str = "Turn the dial on the headset to change it";
+const EQUALIZER: &str = "Equalizer";
+const EQUALIZER_SUB: &str = "The sound presets kept in the headset";
+const LIMITER: &str = "Volume limiter";
+const LIMITER_SUB: &str = "Change it in the maker's app";
 const POWER_OFF: &str = "Turn off when not used";
 const POWER_OFF_SUB: &str = "Minutes until an unused headset switches itself off";
 const SAID_ON_CHANGE: &str = "the headset says it only after a change";
@@ -105,6 +109,8 @@ fn settings_read(s: &HeadsetSnapshot) -> Option<Timestamp> {
     [
         time_of(&s.sidetone),
         time_of(&s.power_off),
+        time_of(&s.equalizer),
+        time_of(&s.volume_limiter),
         time_of(&s.balance),
     ]
     .into_iter()
@@ -312,7 +318,7 @@ struct Stand {
 
 /// Whether two settings are the same one, whatever their values; the value of the first if so.
 fn same(asked: HeadsetSetting, to: fn(u8) -> HeadsetSetting) -> Option<u8> {
-    let (HeadsetSetting::Sidetone(value) | HeadsetSetting::PowerOff(value)) = asked;
+    let value = asked.value();
     (to(value) == asked).then_some(value)
 }
 
@@ -328,7 +334,10 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
             }
         )
     };
-    let waits = matches!(ask, Ask::Waiting(_)) || pending(&s.sidetone) || pending(&s.power_off);
+    let waits = matches!(ask, Ask::Waiting(_))
+        || pending(&s.sidetone)
+        || pending(&s.power_off)
+        || pending(&s.equalizer);
     let rows = Rows {
         s,
         ask,
@@ -440,6 +449,9 @@ impl Rows<'_> {
         if has_balance {
             groups.push(group("Game and chat", vec![self.balance(true)]));
         }
+        if !self.s.equalizer_presets.is_empty() {
+            groups.push(group("Sound", vec![self.equalizer(), self.limiter()]));
+        }
         groups.push(group("Power", vec![self.power_off()]));
         (groups, None)
     }
@@ -510,6 +522,39 @@ impl Rows<'_> {
             &minutes,
             HeadsetSetting::PowerOff,
         )
+    }
+
+    fn equalizer(&self) -> Row<HeadsetSetting> {
+        let reading = &self.s.equalizer;
+        if reading.value().is_none() {
+            return self.dash(EQUALIZER, reading);
+        }
+        let names = self.s.equalizer_presets;
+        let options: Vec<(u8, String)> = (1..).zip(names.iter().map(|&n| n.into())).collect();
+        let words = |v: u8| {
+            names
+                .get(usize::from(v).wrapping_sub(1))
+                .map_or_else(|| format!("Preset {v}"), |&n| n.to_owned())
+        };
+        self.choice(
+            (EQUALIZER, EQUALIZER_SUB),
+            reading,
+            &options,
+            &words,
+            HeadsetSetting::Equalizer,
+        )
+    }
+
+    /// Only read: switching it off would raise how loud the headset can get.
+    fn limiter(&self) -> Row<HeadsetSetting> {
+        match self.s.volume_limiter.value() {
+            Some(on) => Row::Value(Value {
+                title: LIMITER.to_owned(),
+                sub: Some(LIMITER_SUB.to_owned()),
+                value: Some(if *on { "On" } else { "Off" }.to_owned()),
+            }),
+            None => self.dash(LIMITER, &self.s.volume_limiter),
+        }
     }
 
     fn choice(

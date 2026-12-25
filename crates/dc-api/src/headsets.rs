@@ -9,7 +9,8 @@
 //! Which models, and what each can do: `docs/headset-id-audit.md`.
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::headsets::models::{Model, Offer};
+use dc_protocol::headsets::guard::maxwell::PRESETS;
+use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{BatteryReport, Charge as Reported, ChargeWord, Invalid};
 
 use dc_transport::hid::SystemEntry;
@@ -146,6 +147,12 @@ pub struct HeadsetSnapshot {
     pub power_off: Reading<WriteState<u8>>,
     /// The timers that can be set, in minutes, in order.
     pub power_off_choices: Vec<u8>,
+    /// The equalizer preset, numbered from 1. `Unsupported` with the reason on a headset without.
+    pub equalizer: Reading<WriteState<u8>>,
+    /// The names of the presets, the first with number 1.
+    pub equalizer_presets: &'static [&'static str],
+    /// Whether the headset's volume limiter is on. It is only read.
+    pub volume_limiter: Reading<bool>,
     /// The position of the headset's own game and chat dial. It is only read.
     pub balance: Reading<Balance>,
     /// Nobody was seen to change a setting on this very model.
@@ -159,6 +166,42 @@ pub enum HeadsetSetting {
     Sidetone(u8),
     /// Minutes until the headset switches itself off; 0 is never.
     PowerOff(u8),
+    /// The equalizer preset, numbered from 1.
+    Equalizer(u8),
+}
+
+impl HeadsetSetting {
+    /// What it asks for.
+    #[must_use]
+    pub const fn value(self) -> u8 {
+        match self {
+            Self::Sidetone(v) | Self::PowerOff(v) | Self::Equalizer(v) => v,
+        }
+    }
+
+    /// The reading of `s` that it changes.
+    fn reading_of(self, s: &mut HeadsetSnapshot) -> &mut Reading<WriteState<u8>> {
+        match self {
+            Self::Sidetone(_) => &mut s.sidetone,
+            Self::PowerOff(_) => &mut s.power_off,
+            Self::Equalizer(_) => &mut s.equalizer,
+        }
+    }
+}
+
+/// Why a headset has no equalizer preset here.
+pub const NO_EQUALIZER: &str = "this headset has no equalizer presets that Device Center can select";
+/// Why a headset has no volume limiter reading here.
+const NO_LIMITER: &str = "Device Center does not read a volume limiter on this headset";
+
+/// The names of the equalizer presets of `model`, the first with number 1; none where there is no preset.
+#[must_use]
+pub fn equalizer_presets(model: &Model) -> &'static [&'static str] {
+    if model.family == Family::AudezeMaxwell {
+        &PRESETS
+    } else {
+        &[]
+    }
 }
 
 /// The name a headset is listed under.
@@ -201,6 +244,17 @@ impl HeadsetSnapshot {
             sidetone_said_on_change: false,
             power_off: unread(model.power_off),
             power_off_choices: model.power_off_choices.to_vec(),
+            equalizer: if equalizer_presets(model).is_empty() {
+                unsupported(NO_EQUALIZER)
+            } else {
+                Reading::Error(ReadError::NotReadYet)
+            },
+            equalizer_presets: equalizer_presets(model),
+            volume_limiter: if model.family == Family::AudezeMaxwell {
+                Reading::Error(ReadError::NotReadYet)
+            } else {
+                unsupported(NO_LIMITER)
+            },
             balance: if model.balance {
                 Reading::Error(ReadError::NotReadYet)
             } else {
@@ -252,9 +306,14 @@ impl HeadsetSnapshot {
             || unsupported(crate::json::APP_NOT_RUNNING),
             |level| battery_reading(Ok(level), now),
         ));
-        for setting in [&mut self.sidetone, &mut self.power_off] {
+        for setting in [
+            &mut self.sidetone,
+            &mut self.power_off,
+            &mut self.equalizer,
+        ] {
             unknown(setting);
         }
+        unknown(&mut self.volume_limiter);
         unknown(&mut self.balance);
     }
 
@@ -273,6 +332,8 @@ impl HeadsetSnapshot {
         }
         gone(&mut self.sidetone, now);
         gone(&mut self.power_off, now);
+        gone(&mut self.equalizer, now);
+        gone(&mut self.volume_limiter, now);
         gone(&mut self.balance, now);
     }
 }

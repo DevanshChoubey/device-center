@@ -264,6 +264,19 @@ impl HidLink for RawLink {
     fn read(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, HidError> {
         next_report(&mut self.file, limit)
     }
+
+    fn input_report(&mut self, report: u8, after: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        std::thread::sleep(after);
+        // As long as the report we send: a device that is read this way declares both alike.
+        let length = self.report_len.saturating_add(1);
+        let mut buffer = vec![0u8; length.min(MAX_REPORT)];
+        if let Some(id) = buffer.first_mut() {
+            *id = report;
+        }
+        let got = dc_transport_linux::get_input(&self.file, &mut buffer).map_err(|e| failure(&e))?;
+        buffer.truncate(got);
+        Ok(Some(buffer))
+    }
 }
 
 /// Writes one output report, which starts with its number.

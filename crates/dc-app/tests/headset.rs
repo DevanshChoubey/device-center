@@ -927,3 +927,21 @@ fn every_scene_matches_its_snapshot() {
         }
     }
 }
+
+// A Maxwell has presets to choose from and a limiter that is only shown; no other headset has either.
+#[test]
+fn a_maxwell_offers_its_presets_and_shows_its_limiter() {
+    let mut s = charged(model("3329 4b19"), percent(83), false);
+    s.sidetone = read(WriteState::Confirmed(5));
+    s.power_off = read(WriteState::Confirmed(15));
+    s.equalizer = read(WriteState::Confirmed(3));
+    s.volume_limiter = read(true);
+    let rig = tall(s, ThemeMode::Dark);
+    shows(
+        "maxwell",
+        &rig,
+        &["Equalizer", "Bass Boost", "Volume limiter", "On"],
+    );
+    assert_eq!(rig.selected("Equalizer: Bass Boost"), Some(true));
+    assert!(!painted(&page("headset")).iter().any(|t| t == "Equalizer"));
+}
