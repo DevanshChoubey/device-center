@@ -7,7 +7,7 @@
 //!
 //! [`play`] keeps the rules for all of them (they are [`Hands`]): nothing starts while the person holds Shift, Ctrl, Alt or
 //! the logo key, which would change what is typed; every key is let go, also when it is stopped or fails; it ends after
-//! [`LONGEST`]; and a text is typed only when every letter of it can be. Nothing of what is typed is ever logged.
+//! [`LONGEST`], and what takes longer is not begun; and a text is typed only when every letter of it can be. Nothing of what is typed is ever logged.
 
 use std::fmt;
 use std::path::Path;
@@ -52,6 +52,17 @@ pub enum Job {
     Text(String),
     /// Keys, each with the wait after it, all of it so many times.
     Keys(Vec<(KeyStroke, Duration)>, u8),
+}
+
+#[cfg(target_os = "linux")]
+impl Job {
+    /// How many letters or keys it has.
+    fn len(&self) -> usize {
+        match self {
+            Self::Text(text) => text.chars().count(),
+            Self::Keys(keys, times) => keys.len().saturating_mul((*times).into()),
+        }
+    }
 }
 
 impl fmt::Debug for Job {
@@ -101,6 +112,12 @@ pub enum TypeError {
     /// The keyboard layout in use lacks a letter or key. Nothing was typed.
     #[error("the keyboard layout in use does not have every letter")]
     Layout,
+    /// It takes longer than [`LONGEST`]. Nothing was typed.
+    #[error("it takes longer than 30 seconds")]
+    TooLong,
+    /// Caps Lock is on, and what it does to a letter of the text is not certain. Nothing was typed.
+    #[error("Caps Lock is on")]
+    CapsLock,
     /// Shift, Ctrl, Alt or the logo key was held all the time. Nothing was typed.
     #[error("Shift, Ctrl, Alt or the logo key was held down")]
     Held,
@@ -183,7 +200,16 @@ pub fn play<H: Hands>(
     stop: &Stop,
     tell: &dyn Fn(Stage),
 ) -> Result<Played, TypeError> {
-    let end = after(LONGEST);
+    play_within(LONGEST, hands, job, stop, tell)
+}
+
+fn play_within<H: Hands>(
+    longest: Duration,
+    hands: &mut H,
+    job: &Job,
+    stop: &Stop,
+    tell: &dyn Fn(Stage),
+) -> Result<Played, TypeError> {
     // All of it is looked up first, so that nothing is typed when one letter is missing.
     let (strokes, times) = match job {
         Job::Text(text) => {
@@ -200,10 +226,19 @@ pub fn play<H: Hands>(
     };
     let of = strokes.len().saturating_mul(times.into());
     let mut played = Played { done: 0, of };
+    let once: Duration = strokes
+        .iter()
+        .map(|(_, wait)| DOWN.saturating_add(*wait))
+        .sum();
+    if once.saturating_mul(times.into()) > longest {
+        return Err(TypeError::TooLong);
+    }
     if !let_go(hands, stop, tell)? {
         return Ok(played);
     }
     tell(Stage::Typing);
+    // The wait for the person to let go is not taken from the time to type.
+    let end = after(longest);
     for _ in 0..times {
         for (stroke, wait) in &strokes {
             if stop.is_asked() || Instant::now() >= end {
@@ -336,7 +371,16 @@ pub fn run(dir: &Path, job: &Job, stop: &Stop, tell: &dyn Fn(Stage)) -> Result<P
         if on_x11() {
             return play(&mut x11::Server::connect()?, job, stop, tell);
         }
-        play(&mut portal::Lent::take(dir)?, job, stop, tell)
+        let patience = crate::xdp::Patience::until(after(LONGEST), stop.clone());
+        match portal::Lent::take(dir, &patience) {
+            Ok(mut lent) => play(&mut lent, job, stop, tell),
+            // Asked to stop while the desktop showed its window.
+            Err(_) if stop.is_asked() => Ok(Played {
+                done: 0,
+                of: job.len(),
+            }),
+            Err(error) => Err(error),
+        }
     }
     #[cfg(windows)]
     {

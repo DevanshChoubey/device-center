@@ -22,7 +22,7 @@ use zbus::zvariant::{OwnedFd, OwnedObjectPath, Value};
 use super::layout::{Codes, Layout, MAX_LAYOUT, Now, codes_of};
 use super::{Hands, Leave, TypeError};
 use crate::DesktopError;
-use crate::xdp::{Fault, Options, Portals, fault_of};
+use crate::xdp::{Fault, Options, Patience, Portals, fault_of};
 
 const REMOTE: &str = "org.freedesktop.portal.RemoteDesktop";
 /// The first version with a token to come back with.
@@ -46,7 +46,7 @@ impl From<Fault> for TypeError {
     fn from(fault: Fault) -> Self {
         match fault {
             Fault::NotOffered | Fault::NotInstalled => Self::NotOffered,
-            Fault::Dismissed => Self::NotAllowed,
+            Fault::Dismissed | Fault::GaveUp => Self::NotAllowed,
             Fault::Desktop(error) => Self::Desktop(error),
         }
     }
@@ -101,7 +101,7 @@ pub(super) fn forget(dir: &Path) {
 /// Asks the person, in the desktop's window. It takes as long as they do.
 pub(super) fn ask(dir: &Path) -> Result<(), TypeError> {
     keep(dir, None);
-    let session = Session::open(dir)?;
+    let session = Session::open(dir, &Patience::Endless)?;
     drop(session);
     // Without a token the person did not let the desktop remember it, and it would ask at every press.
     token(dir).map(|_| ()).ok_or(TypeError::NotAllowed)
@@ -114,7 +114,7 @@ struct Session {
 }
 
 impl Session {
-    fn open(dir: &Path) -> Result<Self, TypeError> {
+    fn open(dir: &Path, patience: &Patience) -> Result<Self, TypeError> {
         let portals = Portals::connect()?;
         if portals.version(REMOTE)? < VERSION {
             return Err(TypeError::NotOffered);
@@ -123,17 +123,19 @@ impl Session {
         let session = Self { portals, handle };
         let remote = session.portals.portal(REMOTE)?;
         let used = token(dir);
-        session.portals.request("SelectDevices", |mut options| {
-            options.insert("types", Value::from(KEYBOARD));
-            options.insert("persist_mode", Value::from(UNTIL_REVOKED));
-            if let Some(token) = &used {
-                options.insert("restore_token", Value::from(token.clone()));
-            }
-            let args = (&session.handle, options);
-            remote.call_method("SelectDevices", &args).map(drop)
-        })?;
+        session
+            .portals
+            .request_for(patience, "SelectDevices", |mut options| {
+                options.insert("types", Value::from(KEYBOARD));
+                options.insert("persist_mode", Value::from(UNTIL_REVOKED));
+                if let Some(token) = &used {
+                    options.insert("restore_token", Value::from(token.clone()));
+                }
+                let args = (&session.handle, options);
+                remote.call_method("SelectDevices", &args).map(drop)
+            })?;
         // A token is good for one session, also for one that is refused.
-        let started = session.portals.request("Start", |options| {
+        let started = session.portals.request_for(patience, "Start", |options| {
             let args = (&session.handle, "", options);
             remote.call_method("Start", &args).map(drop)
         });
@@ -179,11 +181,12 @@ pub(super) struct Lent {
 
 impl Lent {
     /// Opens a session with the leave the person gave before.
-    pub(super) fn take(dir: &Path) -> Result<Self, TypeError> {
+    /// A window of the desktop, which can come up now, is waited for as long as `patience` says.
+    pub(super) fn take(dir: &Path, patience: &Patience) -> Result<Self, TypeError> {
         if token(dir).is_none() {
             return Err(TypeError::NotAllowed);
         }
-        let session = Session::open(dir)?;
+        let session = Session::open(dir, patience)?;
         Ok(Self {
             keyboard: Keyboard::connect(session.socket()?)?,
             _session: session,
@@ -515,6 +518,9 @@ mod tests {
         keep(&data, None);
         assert_eq!(token(&data), None);
         // Nothing is asked of a desktop without one.
-        assert_eq!(Lent::take(&data).err(), Some(TypeError::NotAllowed));
+        assert_eq!(
+            Lent::take(&data, &Patience::Endless).err(),
+            Some(TypeError::NotAllowed)
+        );
     }
 }

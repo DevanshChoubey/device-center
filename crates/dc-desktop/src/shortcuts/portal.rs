@@ -56,7 +56,7 @@ impl From<Fault> for ShortcutError {
         match fault {
             Fault::NotOffered => Self::NotOffered,
             Fault::NotInstalled => Self::NotInstalled,
-            Fault::Dismissed => Self::Dismissed,
+            Fault::Dismissed | Fault::GaveUp => Self::Dismissed,
             Fault::Desktop(error) => Self::Desktop(error),
         }
     }

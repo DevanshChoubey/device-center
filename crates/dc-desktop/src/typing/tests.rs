@@ -148,3 +148,40 @@ fn a_job_never_shows_what_it_types() {
     );
     assert_eq!(said, "<a text> <keys>");
 }
+
+/// The time to let go of Shift is not taken from the time to type.
+#[test]
+fn a_wait_for_held_keys_cuts_nothing_off() {
+    let mut hands = Fake {
+        // About 0.4 s.
+        held: 40,
+        ..Fake::default()
+    };
+    let letters = "a".repeat(20);
+    let longest = Duration::from_millis(500);
+    let played = play_within(
+        longest,
+        &mut hands,
+        &text(&letters),
+        &Stop::default(),
+        &quiet,
+    );
+    assert_eq!(played, Ok(Played { done: 20, of: 20 }));
+}
+
+#[test]
+fn what_cannot_be_played_in_time_is_not_begun() {
+    let longest = Duration::from_millis(100);
+    let key = KeyStroke::new(0, 4).unwrap();
+    let waits = |times| Job::Keys(vec![(key, Duration::from_millis(30))], times);
+    let play =
+        |hands: &mut Fake, job: &Job| play_within(longest, hands, job, &Stop::default(), &quiet);
+    let mut hands = Fake::default();
+    assert_eq!(play(&mut hands, &waits(3)), Err(TypeError::TooLong));
+    assert_eq!(
+        play(&mut hands, &text(&"a".repeat(8))),
+        Err(TypeError::TooLong)
+    );
+    assert_eq!(hands.log, [""; 0]);
+    assert!(play(&mut hands, &waits(2)).is_ok());
+}

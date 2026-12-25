@@ -176,27 +176,35 @@ fn do_one(cli: &Cli, dir: &Path, action: &Action, after: u8) -> Result<u8, Failu
     }
     let interrupted = app::on_interrupt(Arc::new(app::Wake::default()))?;
     let ended = play(dir, &action.does, after, &interrupted)?;
+    let (answer, hint) = told(cli.json, action, &ended);
+    say(&answer)?;
+    if let Some(hint) = hint {
+        // Beside the answer, which can be JSON.
+        writeln!(std::io::stderr().lock(), "{hint}")?;
+    }
+    Ok(u8::from(!ended.worked()))
+}
+
+/// What is said of how it ended: the answer, and what helps.
+fn told(as_json: bool, action: &Action, ended: &Ended) -> (String, Option<&'static str>) {
     let (what, more) = ended.words(&action.does);
-    if cli.json {
-        let result = match &ended {
+    let text = format!("{what} {more}").trim().to_owned();
+    let answer = if as_json {
+        let result = match ended {
             Ended::Opened => "started",
             Ended::Typed(_) => "typed",
             Ended::Stopped(_) => "stopped",
             Ended::NotOpened(_) | Ended::NotTyped(_) => "failed",
             Ended::Busy => "busy",
         };
-        let value = json!({
-            "format": dc_api::json::FORMAT, "name": action.name, "result": result,
-            "text": format!("{what} {more}").trim(),
-        });
-        say(&value.to_string())?;
+        let format = dc_api::json::FORMAT;
+        json!({ "format": format, "name": action.name, "result": result, "text": text }).to_string()
     } else {
-        say(format!("{what} {more}").trim())?;
-    }
-    if ended == Ended::NotTyped(actions::TypeError::NotAllowed) {
-        say("Allow it with: dcx action allow")?;
-    }
-    Ok(u8::from(!ended.worked()))
+        text
+    };
+    let not_allowed = *ended == Ended::NotTyped(actions::TypeError::NotAllowed);
+    let hint = not_allowed.then_some("Allow it with: dcx action allow");
+    (answer, hint)
 }
 
 fn play(dir: &Path, does: &Does, after: u8, stop: &AtomicBool) -> Result<Ended, Failure> {
@@ -294,4 +302,30 @@ fn import(dir: &Path, mut library: Library, file: &Path, yes: bool) -> Result<u8
         "Imported {taken}. They are off: turn each one on in Device Center, under Settings, Actions."
     ))?;
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A program reads the answer: with `--json` it is one JSON value and nothing else.
+    #[test]
+    fn the_way_to_allow_typing_is_no_part_of_the_answer() {
+        let action = Action {
+            name: "Sign-off".to_owned(),
+            does: Does::Text(actions::Private::new("hunter2".to_owned())),
+            on: true,
+            key: None,
+        };
+        let ended = Ended::NotTyped(actions::TypeError::NotAllowed);
+        let (answer, hint) = told(true, &action, &ended);
+        let value: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(value["result"], "failed");
+        assert_eq!(hint, Some("Allow it with: dcx action allow"));
+        assert!(!answer.contains("dcx") && !answer.contains("hunter2"));
+        assert_eq!(
+            told(false, &action, &Ended::Opened),
+            ("Started.".to_owned(), None)
+        );
+    }
 }

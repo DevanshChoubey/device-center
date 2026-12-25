@@ -105,6 +105,10 @@ fn not_typed(error: &TypeError, does: &Does) -> (&'static str, String) {
             "The keyboard layout in use does not have every letter of this text. Change the text or the layout."
         }
         TypeError::Layout => "This system does not have every key of it.",
+        TypeError::TooLong => "It takes longer than 30 seconds.",
+        TypeError::CapsLock => {
+            "Caps Lock is on, and this text has a letter that may come out wrong with it. Turn Caps Lock off."
+        }
         TypeError::Held => "Shift, Ctrl, Alt or the Windows or Command key was held down.",
         // Some keys may have been typed before the system failed.
         TypeError::Desktop(_) => {

@@ -35,6 +35,7 @@ pub(super) fn trigger(key: ActionKey, layout: Option<&Layout>) -> String {
 /// desktop's page, and the button would send the old one. Words that cannot be read are never called a change.
 ///
 /// observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: "Press Launch7", "Press <Shift>Launch8", "Press F19", "Press <Control>g".
+/// Plasma writes as Qt does: "Shift+Launch (7)", with a comma between two. Qt numbers those keys its own way, so any does.
 pub(super) fn still_means(key: ActionKey, words: &str) -> bool {
     let name = usual(key.number());
     let names = [
@@ -49,13 +50,15 @@ pub(super) fn still_means(key: ActionKey, words: &str) -> bool {
     };
     let is_key = |word: &str| {
         let name = word.strip_prefix(held);
-        name.is_some_and(|name| names.iter().any(|n| n == name))
+        name.is_some_and(|name| name.starts_with("Launch(") || names.iter().any(|n| n == name))
     };
     // Some desktops write "Shift+Launch8".
     let words = words
         .replace("Shift+", "<Shift>")
-        .replace("Ctrl+", "<Control>");
-    words.split_whitespace().any(is_key) || !(words.starts_with("Press ") || words.contains('<'))
+        .replace("Ctrl+", "<Control>")
+        .replace("Launch (", "Launch(");
+    let mut parts = words.split(|c: char| c.is_whitespace() || c == ',');
+    parts.any(is_key) || !(words.starts_with("Press ") || words.contains('<'))
 }
 
 /// The layout of a Wayland desktop: it hands it to every program that asks for the keyboard. No key is heard by that.
@@ -184,6 +187,23 @@ mod tests {
         }
         assert!(!means("shift+f17", "Press Launch8"));
         assert!(means("f16", "Launch (7)") && means("f16", ""));
+    }
+
+    // derived-doc: Qt writes the names of its keys, "Launch (7)", with "Shift+" before; the review of 2026-12-25. Its numbers
+    // are not always those of the keyboard layout, so any of them counts.
+    #[test]
+    fn the_words_of_plasma_mean_the_key_too() {
+        let means = |key: &str, words: &str| {
+            let key = ActionKey::from_text(key).unwrap();
+            still_means(key, words)
+        };
+        assert!(means("shift+f16", "Shift+Launch (7)"));
+        assert!(means("ctrl+f17", "Ctrl+Launch (A)"));
+        assert!(means("shift+f19", "Shift+F19") && means("f19", "F19, Meta+K"));
+        // Another was chosen.
+        assert!(!means("shift+f16", "Ctrl+Launch (7)"));
+        assert!(!means("f16", "Shift+Launch (7)"));
+        assert!(!means("shift+f16", "Shift+K"));
     }
 
     #[test]

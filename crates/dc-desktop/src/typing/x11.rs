@@ -26,6 +26,11 @@ const OFFSET: u16 = 8;
 pub(super) struct Server {
     connection: RustConnection,
     root: Window,
+    mapping: Mapping,
+}
+
+/// What the keys mean at the server.
+struct Mapping {
     /// The first key of `syms`, and how many each has.
     first: u8,
     each: usize,
@@ -59,9 +64,11 @@ impl Server {
         Ok(Self {
             connection,
             root,
-            first,
-            each: mapping.keysyms_per_keycode.into(),
-            syms: mapping.keysyms,
+            mapping: Mapping {
+                first,
+                each: mapping.keysyms_per_keycode.into(),
+                syms: mapping.keysyms,
+            },
         })
     }
 
@@ -71,6 +78,15 @@ impl Server {
         state.reply().map_err(failed)
     }
 
+    fn fake(&self, kind: u8, key: u8) -> Result<(), TypeError> {
+        let sent = self
+            .connection
+            .xtest_fake_input(kind, key, 0, self.root, 0, 0, 0);
+        sent.map_err(failed)?.check().map_err(failed)
+    }
+}
+
+impl Mapping {
     /// The first key that has `wanted` in one of the places `at`, and which of them.
     fn find(&self, at: &[usize], wanted: &dyn Fn(Keysym) -> bool) -> Option<(u8, usize)> {
         let keys = || self.syms.chunks(self.each.max(1)).zip(self.first..=u8::MAX);
@@ -81,44 +97,52 @@ impl Server {
         })
     }
 
-    fn letter(&self, letter: char, group: usize, caps: bool) -> Option<Pressed> {
+    /// The keys for `letter`. Caps Lock turns the two cases of a letter round where one key has both. What it does to another
+    /// letter is up to the kind of the key, which this mapping does not say: such a letter is not typed.
+    fn letter(&self, letter: char, group: usize, caps: bool) -> Result<Pressed, TypeError> {
         let code = |usage| {
-            codes_of(KeyStroke::new(0, usage)?)
-                .ok()?
-                .key
-                .and_then(at_server)
+            let codes = codes_of(KeyStroke::new(0, usage).ok_or(TypeError::Layout)?)?;
+            let key = codes.key.and_then(at_server).ok_or(TypeError::Layout)?;
+            Ok(Pressed(vec![key]))
         };
         match letter {
-            '\n' => return Some(Pressed(vec![code(0x28)?])),
-            '\t' => return Some(Pressed(vec![code(0x2B)?])),
+            '\n' => return code(0x28),
+            '\t' => return code(0x2B),
             _ => {}
         }
         // The core mapping has two groups; in a third nothing is known.
         let places: [usize; 4] = match group {
             0 => [0, 1, 4, 5],
             1 => [2, 3, 6, 7],
-            _ => return None,
+            _ => return Err(TypeError::Layout),
         };
-        let (key, way) = self.find(&places, &|s| s.char() == Some(letter))?;
-        // Caps Lock turns the two cases of a letter round.
-        let turned = caps && way < 2 && letter.is_alphabetic();
-        let shift = (way % 2 == 1) != turned;
+        let find = |wanted: &dyn Fn(Keysym) -> bool| self.find(&places, wanted);
+        let found = find(&|s| s.char() == Some(letter));
+        let (key, way) = found.ok_or(TypeError::Layout)?;
+        let turned = caps && letter.is_alphabetic();
+        if turned && (way >= 2 || !self.has_both_cases(key, &places)) {
+            return Err(TypeError::CapsLock);
+        }
         let mut keys = Vec::new();
         if way >= 2 {
-            keys.push(self.find(&places, &|s| s == syms::ISO_Level3_Shift)?.0);
+            let level3 = find(&|s| s == syms::ISO_Level3_Shift);
+            keys.push(level3.ok_or(TypeError::Layout)?.0);
         }
-        if shift {
-            keys.push(self.find(&places, &|s| s == syms::Shift_L)?.0);
+        if (way % 2 == 1) != turned {
+            keys.push(find(&|s| s == syms::Shift_L).ok_or(TypeError::Layout)?.0);
         }
         keys.push(key);
-        Some(Pressed(keys))
+        Ok(Pressed(keys))
     }
 
-    fn fake(&self, kind: u8, key: u8) -> Result<(), TypeError> {
-        let sent = self
-            .connection
-            .xtest_fake_input(kind, key, 0, self.root, 0, 0, 0);
-        sent.map_err(failed)?.check().map_err(failed)
+    /// Whether the first two levels of `key` are one letter, small and large.
+    fn has_both_cases(&self, key: u8, places: &[usize; 4]) -> bool {
+        let at = usize::from(key.saturating_sub(self.first));
+        let syms = self.syms.chunks(self.each.max(1)).nth(at);
+        let level = |n: usize| Some(Keysym(*syms?.get(*places.get(n)?)?));
+        level(0).zip(level(1)).is_some_and(|(small, large)| {
+            small != large && small.to_uppercase() == large && large.to_lowercase() == small
+        })
     }
 }
 
@@ -135,7 +159,7 @@ impl Hands for Server {
         let caps = u16::from(state.locked_mods) & u16::from(ModMask::LOCK) != 0;
         let letters = text.chars();
         letters
-            .map(|c| self.letter(c, group, caps).ok_or(TypeError::Layout))
+            .map(|c| self.mapping.letter(c, group, caps))
             .collect()
     }
 
@@ -161,5 +185,71 @@ impl Hands for Server {
         // Every one, also when one of them fails.
         let all = stroke.0.iter().rev().map(|k| self.fake(RELEASE, *k));
         all.fold(Ok(()), Result::and)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Three keys of a French keyboard and one of a German one, from number 11 on, then Shift and `AltGr`. Each has group 1
+    /// levels 1 and 2, nothing in group 2, then group 1 levels 3 and 4.
+    ///
+    /// observed: xkeyboard-config of Ubuntu 26.10, symbols/fr "basic" (AE02, AE10, AD01) and symbols/de "basic" (AE11),
+    /// 2026-12-25; `NoSymbol` (0) where there is none, and 0x0AC3 is `oneeighth`.
+    fn mapping() -> Mapping {
+        let sym = |c: char| syms_of(c);
+        let rows = [
+            [sym('é'), sym('2'), sym('~'), 0x0AC3],
+            [sym('à'), sym('0'), sym('@'), sym('°')],
+            [sym('a'), sym('A'), sym('æ'), sym('Æ')],
+            [sym('ß'), sym('?'), sym('\\'), sym('¿')],
+            [syms::Shift_L.0, 0, 0, 0],
+            [syms::ISO_Level3_Shift.0, 0, 0, 0],
+        ];
+        let rows = rows.map(|[one, two, three, four]| [one, two, 0, 0, three, four]);
+        Mapping {
+            first: 11,
+            each: 6,
+            syms: rows.concat(),
+        }
+    }
+
+    /// Latin-1 letters have their own numbers.
+    fn syms_of(c: char) -> u32 {
+        u32::from(c)
+    }
+
+    fn typed(letter: char, caps: bool) -> Result<Vec<u8>, TypeError> {
+        mapping().letter(letter, 0, caps).map(|p| p.0)
+    }
+
+    #[test]
+    fn without_caps_lock_every_letter_has_its_key() {
+        for (letter, keys) in [
+            ('é', vec![11]),
+            ('2', vec![15, 11]),
+            ('a', vec![13]),
+            ('A', vec![15, 13]),
+            ('@', vec![16, 12]),
+            ('æ', vec![16, 13]),
+            ('ß', vec![14]),
+        ] {
+            assert_eq!(typed(letter, false), Ok(keys), "{letter}");
+        }
+        assert_eq!(typed('ñ', false), Err(TypeError::Layout));
+    }
+
+    /// Caps Lock turns only the keys round that have both cases of a letter. For the others Shift gave a digit.
+    #[test]
+    fn with_caps_lock_only_what_is_certain_is_typed() {
+        assert_eq!(typed('a', true), Ok(vec![15, 13]));
+        assert_eq!(typed('A', true), Ok(vec![13]));
+        assert_eq!(typed('2', true), Ok(vec![15, 11]));
+        assert_eq!(typed('@', true), Ok(vec![16, 12]));
+        for letter in ['é', 'à', 'ß', 'æ', 'Æ'] {
+            assert_eq!(typed(letter, true), Err(TypeError::CapsLock), "{letter}");
+        }
+        assert_eq!(typed('ñ', true), Err(TypeError::Layout));
     }
 }
