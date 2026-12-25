@@ -233,6 +233,14 @@ fn check_row(m: &OppoModel, e: &Entry) {
         let n = m
             .noise_of(mode)
             .unwrap_or_else(|| panic!("{name} {mode:?}"));
+        // observed, second hand: on a real Enco X3 the mode's own bit gave another transparency, and the bit of its report child this one
+        // (JonathanChan-geek/EncoX3-Mac docs/evidence/anc-first-cycle.md:14 and 2026-09-23-anc-verified.md:10, 1aec5e6)
+        let set = if m.product_id == 0x06_7410 && mode == NoiseMode::Transparency {
+            assert_eq!(set, [0x04]);
+            vec![0x00, 0x01]
+        } else {
+            set
+        };
         assert_eq!((n.set.to_vec(), n.event.to_vec()), (set, event), "{name}");
     }
     let (presets, not_ported) = e.presets();

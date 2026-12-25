@@ -146,6 +146,10 @@ fn each_devices_md_row_says_what_the_table_says() {
         assert!(note.starts_with("not tested on hardware; "), "{note}");
         let expected: &[&str] = if !confirmed(m) && m.has_no_data() {
             &["not confirmed by an owner: the app and `dcx` read its battery only"]
+        } else if !confirmed(m) && changes_something(m) {
+            &[
+                "noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them",
+            ]
         } else if !confirmed(m) {
             &["not confirmed by an owner: the app and `dcx` read its settings and change none"]
         } else if !changes_something(m) {

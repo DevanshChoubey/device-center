@@ -830,8 +830,15 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
         return Some(OppoPage::Groups(values_only(&ctx, &drawn, String::new())));
     }
     if model.is_unconfirmed() {
-        let note = unconfirmed::note(model, brand);
-        return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));
+        let Some(noise) = drawn.noise.filter(|_| read_only_noise(model).is_none()) else {
+            let note = unconfirmed::note(model, brand);
+            return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));
+        };
+        let note = unconfirmed::noise_only_note(model, brand);
+        return Some(OppoPage::Groups(Groups {
+            noise: Some(noise_group(&ctx, noise)),
+            ..values_only(&ctx, &drawn, note)
+        }));
     }
     if dc_api::oppo::changes_nothing(model) {
         let note = if stale {
@@ -1050,10 +1057,21 @@ fn skeleton(drawn: &Drawn<'_>) -> Skeleton {
     }
 }
 
+/// Whether this mode is changed on `model`: of some models only a part of the modes is.
+fn sets(model: &OppoModel, mode: NoiseMode) -> bool {
+    dc_api::oppo::changes(model, OppoSetting::NoiseControl(mode))
+}
+
 /// The mode a segment sets: the family's mode; for noise cancelling, Auto when the model has it
 /// ("Choosing Noise Cancelling from another mode asks for Auto", NOTES.md).
 fn target(model: &OppoModel, f: Family) -> Option<NoiseMode> {
-    let all = || model.noise.iter().map(|n| n.mode);
+    let all = || {
+        model
+            .noise
+            .iter()
+            .map(|n| n.mode)
+            .filter(|m| sets(model, *m))
+    };
     match f {
         Family::Nc => all()
             .find(|m| {
@@ -1196,6 +1214,7 @@ fn levels(
     let chips = model
         .noise
         .iter()
+        .filter(|n| sets(model, n.mode))
         .filter_map(|n| match n.mode {
             NoiseMode::NoiseCancelling { level: Some(level) } => Some(Chip {
                 value: level,

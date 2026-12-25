@@ -13,9 +13,10 @@
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
 use super::{
-    Answered, ByLink, Feature, Function, Gives, InitSent, MoreSource, NeverSent, Off, Origin, Sent,
-    Switch, Target,
+    Answered, ByLink, Feature, Function, Gives, InitSent, MoreSource, NeverSent, Off, Origin,
+    ReadBack, Sent, Switch, Target,
 };
+use crate::oppo::models::{AncLevel, NoiseMode};
 use crate::wire::Source;
 
 use Gives::{IdOnly, Payload};
@@ -1201,4 +1202,64 @@ pub static MORE_SWITCHES: &[MoreSource] = &[
         Payload,
         hakimifr!("setDynamicLowSound", 0x1D, "50"),
     ),
+];
+
+/// A noise cancelling mode of a level.
+const fn cancelling(level: AncLevel) -> NoiseMode {
+    NoiseMode::NoiseCancelling { level: Some(level) }
+}
+
+/// The noise control modes of the unconfirmed rows that an owner set on a real pair and read back, or a program for that model did
+/// (`docs/oppo-id-audit.md`, "Noise control of four unconfirmed models"). The maker's own data, as `PairFree` has it, is the other source:
+/// the `noise` of each entry in `data/oneplus/devices.json`, 629c134. Every other change of these models stays off. A mode is
+/// added only with a record of a real pair of that model.
+pub const READ_BACK: &[ReadBack] = &[
+    // the light and the smart mode were not tried
+    ReadBack {
+        model: 0x06_0C14,
+        modes: &[
+            NoiseMode::Off,
+            NoiseMode::Transparency,
+            cancelling(AncLevel::High),
+        ],
+        owner: "https://github.com/GazzasaurusRex/oneplus-buds-omarchy/blob/b85229dc650b4ad78a4605d3e61c98b285dad4b7/docs/devices/oneplus-buds-pro.md#L17-L18",
+        maker: "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/data/oneplus/devices.json#L560",
+    },
+    ReadBack {
+        model: 0x06_7410,
+        modes: ALL_LEVELS,
+        owner: "https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/2026-09-23-anc-verified.md#L7-L15",
+        maker: "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/data/oneplus/devices.json#L8340",
+    },
+    // the program for this model does not set Adaptive
+    ReadBack {
+        model: 0x06_8C10,
+        modes: ALL_LEVELS,
+        owner: "https://github.com/Zeno-cc/OPPO-Earbuds-Mac-Controller/blob/ba6917bfc1b4ce36fc8aecd87757577c006a03b9/docs/DEVICE_SUPPORT.md#L13",
+        maker: "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/data/oneplus/devices.json#L10086",
+    },
+    ReadBack {
+        model: 0x06_C010,
+        modes: &[
+            NoiseMode::Off,
+            NoiseMode::Transparency,
+            cancelling(AncLevel::Auto),
+            cancelling(AncLevel::Low),
+            cancelling(AncLevel::Mid),
+            cancelling(AncLevel::High),
+            NoiseMode::Adaptive,
+        ],
+        owner: "https://github.com/biu-ykxl/oppo-enco-controller/blob/4cfd9767cdf9adfdd30de1f3fefed54d248e3226/docs/VERIFIED.md#L18-L34",
+        maker: "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/data/oneplus/devices.json#L12572",
+    },
+];
+
+/// Off, transparency and the four levels.
+const ALL_LEVELS: &[NoiseMode] = &[
+    NoiseMode::Off,
+    NoiseMode::Transparency,
+    cancelling(AncLevel::Auto),
+    cancelling(AncLevel::Low),
+    cancelling(AncLevel::Mid),
+    cancelling(AncLevel::High),
 ];

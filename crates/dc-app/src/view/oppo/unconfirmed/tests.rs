@@ -31,6 +31,10 @@ const ENCO_AIR3: u32 = 0x06_4C10;
 /// derived-private: PN-OPPO-200, the OPPO Enco Free4 (`068C10`): an equalizer whose presets are
 /// not ported yet.
 const ENCO_FREE4: u32 = 0x06_8C10;
+/// derived-private: PN-OPPO-210, the OPPO Enco X3s (`06BC10`): the same tree and presets, and no owner's record.
+const ENCO_X3S: u32 = 0x06_BC10;
+/// derived-private: PN-OPPO-159, the `OnePlus` Buds Pro (`060C14`).
+const BUDS_PRO: u32 = 0x06_0C14;
 /// derived-private: PN-OPPO-221, the realme Buds Wireless 6 ANC (`052052`).
 const WIRELESS6_ANC: u32 = 0x05_2052;
 /// derived-private: PN-OPPO-240, the DIZO `GoPods` (`C70A70`): no setting data.
@@ -230,7 +234,7 @@ fn a_model_with_no_data_has_the_footnote_and_no_row() {
 // A setting dc-api does not read (its presets not ported yet) is no row, never a dash or a guess.
 #[test]
 fn a_setting_that_is_not_read_is_no_row() {
-    let mut s = of(ENCO_FREE4);
+    let mut s = of(ENCO_X3S);
     readings(&mut s).eq_preset = not_on("this model's equalizer presets are not supported yet");
     readings(&mut s).noise_control = live(NoiseMode::Adaptive);
     let p = page_of(&s);
@@ -247,6 +251,37 @@ fn a_setting_that_is_not_read_is_no_row() {
         "{:?}",
         g.sound
     );
+}
+
+// `oppo-unconf-noise`: noise control as on a confirmed model, with the modes the guard's `READ_BACK` has for the model, and every other
+// setting as its value.
+#[test]
+fn a_model_whose_noise_control_was_read_back_has_its_strip() {
+    for (id, name, brand, modes, levels) in [
+        (ENCO_FREE4, "Enco Free4", "OPPO", 3, 4),
+        (BUDS_PRO, "Buds Pro", "OnePlus", 3, 1),
+    ] {
+        let mut s = of(id);
+        readings(&mut s).noise_control = live(NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::High),
+        });
+        let p = page_of(&s);
+        let g = groups(&p);
+        let Some(Noise::Strip(strip)) = &g.noise else {
+            panic!("{name}: {:?}", g.noise);
+        };
+        assert_eq!(strip.block.buttons.len(), modes, "{name}");
+        assert!(strip.block.buttons.iter().all(|b| b.enabled), "{name}");
+        let chips = strip.levels.as_ref().map_or(0, |l| l.chips.len());
+        assert_eq!(chips, levels, "{name}");
+        for c in g.sound.iter().chain(&g.controls) {
+            assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}");
+        }
+        let said = format!(
+            "Only noise control is confirmed on the {name}, so Device Center shows the other settings and does not change them. Change them in the {brand} app."
+        );
+        assert_eq!(g.note, said);
+    }
 }
 
 // A setting of the row that did not answer is its row with the reason and a dash (rule A1), as on
@@ -454,14 +489,20 @@ fn every_unconfirmed_row_has_the_footnote() {
             .name
             .strip_prefix([brand, " "].concat().as_str())
             .unwrap_or(m.name);
-        let want = [
-            "These settings are not confirmed on the ",
-            short,
-            " yet, so Device Center only shows them. Change them in the ",
-            brand,
-            " app.",
-        ]
-        .concat();
+        // the four of docs/oppo-id-audit.md, "Noise control of four unconfirmed models"
+        let noise = [0x06_0C14, 0x06_7410, 0x06_8C10, 0x06_C010].contains(&m.product_id);
+        let (before, after) = if noise {
+            (
+                "Only noise control is confirmed on the ",
+                ", so Device Center shows the other settings and does not change them. Change them in the ",
+            )
+        } else {
+            (
+                "These settings are not confirmed on the ",
+                " yet, so Device Center only shows them. Change them in the ",
+            )
+        };
+        let want = [before, short, after, brand, " app."].concat();
         let s = of_row(m);
         assert!(has_page(&s), "{}", m.name);
         assert_eq!(groups(&page_of(&s)).note, want, "{}", m.name);

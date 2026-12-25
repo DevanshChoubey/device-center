@@ -127,6 +127,60 @@ async fn buds4_transparency_confirms_on_event_bytes() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+/// An OPPO Enco X3 (`067410`; PN-OPPO-195) in Off, which it reports as `08`.
+fn enco_x3() -> Script {
+    let ids = [0x04, 0x11, 0x18, 0x1B];
+    Script::head("OPPO Enco X3", [0x10, 0x74, 0x06])
+        .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+        .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
+        .push_step(step(
+            0x010D,
+            &feature_request(&ids),
+            &feature_reply(&ids.map(|id| (id, 0))),
+        ))
+        .with_gestures()
+}
+
+// observed, second hand: the bytes a real pair took and then reported. The Enco Free4: Zeno-cc/OPPO-Earbuds-Mac-Controller
+// Sources/BudsCore/DeviceProfile.swift:111-180 and docs/DEVICE_SUPPORT.md:13, ba6917b (`04` gives `00 01`, `01` gives `08`). The Enco X3:
+// JonathanChan-geek/EncoX3-Mac docs/evidence/2026-09-23-anc-verified.md:9-14, 1aec5e6 (`00 01` gives `00 01`).
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_model_takes_the_noise_modes_that_were_read_back() {
+    let deep = NoiseMode::NoiseCancelling {
+        level: Some(AncLevel::High),
+    };
+    for (script, mode, set, reported) in [
+        (Script::enco_free4(), NoiseMode::Off, &[1][..], &[8][..]),
+        (Script::enco_free4(), transparency(), &[4], &[0, 1]),
+        (Script::enco_free4(), deep, &[0x10], &[0x10, 0]),
+        (enco_x3(), transparency(), &[0, 1], &[0, 1]),
+        (enco_x3(), deep, &[0x10], &[0x10]),
+    ] {
+        let script = script
+            .push_step(set_step(0x0404, &[&[1, 1], set].concat(), &[0], Some(1000)))
+            .push_step(noise_get(Some(&[&[0, 1, 1], reported].concat())));
+        let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(mode)).await;
+        assert_eq!(outcome, Ok(WriteOutcome::Confirmed), "{mode:?}");
+        assert_eq!(
+            oppo(&s).noise_control,
+            confirmed(mode, snapshot_at(1030)),
+            "{mode:?}"
+        );
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// observed, second hand: `00 02`, the other transparency of a real Enco X3 (2026-09-23-anc-verified.md:15, 1aec5e6), is not the one that was asked for.
+#[tokio::test(start_paused = true)]
+async fn another_transparency_on_an_enco_x3_is_not_a_confirmation() {
+    let script = enco_x3()
+        .push_step(set_step(0x0404, &[1, 1, 0, 1], &[0], Some(1000)))
+        .push_step(noise_get(Some(&[0, 1, 1, 0, 2])));
+    let (_h, outcome, _) = write(&script, OppoSetting::NoiseControl(transparency())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+}
+
 #[tokio::test(start_paused = true)]
 async fn buds4_read_back_of_the_set_bytes_is_not_a_confirmation() {
     // [04] is what we sent, not what Buds 4 report: it names no mode

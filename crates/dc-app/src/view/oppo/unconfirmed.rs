@@ -31,6 +31,14 @@ pub(super) fn note(model: &OppoModel, brand: &str) -> String {
     )
 }
 
+/// The footnote of a model whose noise control somebody read back on a real pair, and nothing else.
+pub(super) fn noise_only_note(model: &OppoModel, brand: &str) -> String {
+    format!(
+        "Only noise control is confirmed on the {}, so Device Center shows the other settings and does not change them. Change them in the {brand} app.",
+        model.name
+    )
+}
+
 /// The EQ preset row of the preset `shown`: its name, or a dash with why for a preset the page
 /// has no name for. A preset the model does not list has the first sentence of the mock's line
 /// (`oppo-eq-unknown`, since 2026-12-17: this page has no option to select); a raw id is never the

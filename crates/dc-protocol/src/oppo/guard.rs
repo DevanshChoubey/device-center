@@ -20,7 +20,7 @@ use super::bitmap::{
 };
 use super::frame;
 use super::messages::Request;
-use super::models::{Feature, OppoModel, all_models};
+use super::models::{Feature, NoiseMode, OppoModel, all_models};
 use crate::wire::Source;
 
 mod lists;
@@ -28,7 +28,7 @@ mod lists;
 pub use lists::{
     ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GAME_SHORT_BITMAP, GESTURE_WRITES,
     HEARING_WRITES, INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL,
-    SENT, SWITCHES,
+    READ_BACK, SENT, SWITCHES,
 };
 
 /// A command we send.
@@ -170,6 +170,31 @@ pub struct ByLink {
     pub feature: Feature,
     /// The reason shown where no link is at hand (the app's page): the switch is read only.
     pub reason: &'static str,
+}
+
+/// The noise control modes of a model no owner has confirmed that were set on a real pair of it and read back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadBack {
+    /// The product id.
+    pub model: u32,
+    /// The modes.
+    pub modes: &'static [NoiseMode],
+    /// The record of the real pair, pinned to a commit.
+    pub owner: &'static str,
+    /// The maker's data for the same model, from another project.
+    pub maker: &'static str,
+}
+
+/// Whether [`READ_BACK`] has the mode this request sets. The bytes are the row's own.
+fn read_back(model: &OppoModel, request: &Request) -> bool {
+    let Request::SetNoiseControl(set) = request else {
+        return false;
+    };
+    READ_BACK
+        .iter()
+        .filter(|r| r.model == model.product_id)
+        .flat_map(|r| r.modes)
+        .any(|mode| model.noise_of(*mode).is_some_and(|n| n.set == *set))
 }
 
 /// What an [`Off`] row turns off.
@@ -620,7 +645,7 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         | Request::Hosts => return None,
         Request::Find(_) => Some(Target::Find),
     };
-    if model.is_unconfirmed() {
+    if model.is_unconfirmed() && !read_back(model, request) {
         return Some(NOT_CONFIRMED);
     }
     if target == Some(Target::Gestures) && !GESTURE_WRITES.contains(&model.product_id) {

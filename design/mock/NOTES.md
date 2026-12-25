@@ -1589,6 +1589,9 @@ device already has. Nothing else on that page moves.
   what it is good for, and what it costs.
 - **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
+- **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the
+  noise control strip in place of its value, and the footnote "Only noise control is confirmed on the {model}, so Device Center shows the other settings and does
+  not change them. Change them in the {brand} app."
 - **Soundcore Liberty 4 Pro** (`soundcore-l4pro`): the mode and its strength are one scale, so the group says in one sentence that a new mode also moves the
   strength.
 

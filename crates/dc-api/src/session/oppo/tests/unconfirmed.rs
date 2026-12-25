@@ -163,7 +163,7 @@ impl Script {
     /// An OPPO Enco Free4 (`068C10`, reply `00 10 8C 06`; PN-OPPO-200): the Nord Buds 4 tree with
     /// Adaptive at slot 11, which it reports (`00 08`); presets none of ours, so no equalizer read;
     /// game mode on, the other switches off.
-    fn enco_free4() -> Self {
+    pub(super) fn enco_free4() -> Self {
         let pairs = [(0x04, 0), (0x11, 0), (0x18, 0), (0x06, 1), (0x1B, 0)];
         Self::head("OPPO Enco Free4", [0x10, 0x8C, 0x06])
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
@@ -178,7 +178,7 @@ impl Script {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_unconfirmed_oppo_model_is_recognised_read_and_never_written() {
+async fn an_unconfirmed_oppo_model_is_recognised_read_and_keeps_what_nobody_read_back() {
     let mut h = start(&Script::enco_free4().text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.model, Some("Enco Free4"));
@@ -196,10 +196,12 @@ async fn an_unconfirmed_oppo_model_is_recognised_read_and_never_written() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
+    // Off and the other modes of its owner's record are changed (`writes.rs`); Adaptive is not in it
     for setting in [
-        OppoSetting::NoiseControl(NoiseMode::Off),
+        OppoSetting::NoiseControl(NoiseMode::Adaptive),
         OppoSetting::EqPreset(OppoEqPreset::Balanced),
         OppoSetting::Switch(Feature::GameMode, false),
+        OppoSetting::Switch(Feature::SpatialAudio, true),
     ] {
         let (h, outcome) = write(&Script::enco_free4(), setting).await;
         assert!(not_confirmed(&outcome), "{setting:?}: {outcome:?}");

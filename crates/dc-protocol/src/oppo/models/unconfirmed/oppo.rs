@@ -13,7 +13,7 @@ use super::super::Feature::{
 use super::super::NOISE_NORD4;
 use super::super::OppoEqPreset::{Bass, Vocal};
 use super::super::added::NOISE_FLAT;
-use super::{NOISE_NORD4_ADAPTIVE, NOISE_NORD4_NO_MID, OppoModel, row};
+use super::{NOISE_NORD4_ADAPTIVE, NOISE_NORD4_NO_MID, NOISE_X3, OppoModel, row};
 
 /// The models, in the order of the source's list (PN-OPPO-172 to PN-OPPO-216). The Enco Air Lite,
 /// R and Air2 have no game mode here: their game-mode push has the state in byte 3 (PN-OPPO-102).
@@ -173,7 +173,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         Oppo,
         "Enco X3",
         true,
-        &NOISE_NORD4,
+        &NOISE_X3,
         &[],
         &[InEarDetection, DualConnection, HighRes, SpatialAudio],
     ),

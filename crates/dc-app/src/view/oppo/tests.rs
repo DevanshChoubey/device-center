@@ -995,7 +995,8 @@ fn devices_md_says_which_models_have_their_settings_in_the_app() {
     for (brand, cell, note) in rows {
         let model = devices_md_model(brand, cell);
         let in_app = note.contains("settings in the app (G105)")
-            || note.contains("the app and `dcx` read its");
+            || note.contains("the app and `dcx` read its")
+            || note.contains("noise control is changed in the app (G125)");
         assert!(in_app, "{cell}: {note}");
         assert!(!note.ends_with("not in the app"), "{cell}: {note}");
         assert!(has_page(&row_of(model)), "{cell}");
