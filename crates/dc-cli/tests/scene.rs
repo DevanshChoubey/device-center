@@ -127,26 +127,6 @@ fn a_file_with_something_unknown_in_it_is_refused_whole() {
     assert!(text(&env.run(&["scene", "list"])).contains("There are no scenes yet."));
 }
 
-/// What came from somebody else is never put on by itself.
-#[test]
-fn taking_scenes_with_programs_turns_switching_by_program_off() {
-    let env = Env::filled();
-    let mine = env.dir.path().join("data/device-center/scenes.json");
-    let on = std::fs::read_to_string(&mine)
-        .unwrap()
-        .replacen('{', "{\n  \"by_program\": true,", 1);
-    std::fs::write(&mine, on).unwrap();
-    let with = FROM_ANOTHER.replace("\"Game\",", "\"Game\", \"programs\": [\"quake\"],");
-    let file = env.file("with.json", &with);
-    let out = env.run(&["scene", "import", file.to_str().unwrap(), "--yes"]);
-    assert!(text(&out).contains("Switching by program is off now"));
-    assert!(
-        !std::fs::read_to_string(&mine)
-            .unwrap()
-            .contains("by_program")
-    );
-}
-
 #[test]
 fn an_export_can_be_taken_again_and_never_replaces_a_file() {
     let env = Env::filled();

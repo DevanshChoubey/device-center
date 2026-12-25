@@ -77,6 +77,7 @@ mod tests {
 
     fn library(otherwise: Option<&str>) -> Library {
         let scene = |name: &str, programs: &[&str]| Scene {
+            by_program: !programs.is_empty(),
             programs: programs.iter().map(|p| (*p).to_owned()).collect(),
             ..Scene::new(name.to_owned())
         };
@@ -86,7 +87,6 @@ mod tests {
                 scene("Draw", &["blender"]),
                 scene("Office", &[]),
             ],
-            by_program: true,
             otherwise: otherwise.map(str::to_owned),
             ..Library::default()
         }

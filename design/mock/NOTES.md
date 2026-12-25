@@ -1587,7 +1587,7 @@ file. A third one would mix them up, so ours are scenes: lamps and homes use the
 | One scene, deleting it, its shortcut; keys and equalizers | `sc-one`, `sc-one-part`, `sc-delete`, `sc-shortcut`, `sc-keys`, `sc-eq` |
 | A new scene, from what the devices say now | `sc-new`, `sc-new-reading`, `sc-new-taken`, `sc-new-none` |
 | Export and import | `sc-exported`, `sc-notexported`, `sc-import-choose`, `sc-import-none`, `sc-import`, `sc-import-bad`, `sc-imported` |
-| By the program in front | `sc-program`, `sc-program-nolists`, `sc-program-on`, `sc-program-pick`, `sc-program-none`, `sc-program-gnome`, `sc-one-gnome` |
+| By the program in front | `sc-program`, `sc-program-on`, `sc-program-pick`, `sc-program-none`, `sc-program-gnome`, `sc-one-gnome` |
 | Tray menu and notification | `sc-tray`, `sc-toast`, `sc-toast-part` |
 
 **Behaviour.**
@@ -1604,8 +1604,8 @@ file. A third one would mix them up, so ours are scenes: lamps and homes use the
 - **Keys and equalizers** are kept beside the scenes, so that they can travel in the file. They are only put on by hand.
 - **The file** is text that can be read, with a version. It names models, never a device: no address, serial number, name of a device, person or computer. Import
   shows what is in it and what it would replace. It is taken whole or not at all, and nothing is sent to a device.
-- **By program:** one switch, off until the person turns it on, and off again when scenes with programs are taken from a file. A scene
-  without programs never switches. The page says what is looked at: the name of the program in front, which stays on this computer. A program is added by bringing it to the front once, and stands for one scene. Its scene
+- **By program:** a switch in each scene, off until the person turns it on, and off again for a scene that is taken from a file. The page says what is looked
+  at: the name of the program in front, which stays on this computer. A program is added by bringing it to the front once, and stands for one scene. Its scene
   is put on after 3 seconds in front. A change made by hand stays until another scene's program comes to the front.
 - **Memory:** a switch by program leaves out what a device stores, because its memory wears out. Those settings say "By hand only: the device may
   store this". Where nobody knows whether it is stored, it counts as stored. **Noise control** (off, noise cancelling, transparency) is let through (the

@@ -95,7 +95,14 @@ impl AppCore {
     pub(super) fn apply_program(&mut self, intent: ProgramIntent) {
         match intent {
             ProgramIntent::Switch(on) => {
-                self.scenes.change(|l| l.by_program = on);
+                let Some((group, name)) = self.scenes.open.clone() else {
+                    return;
+                };
+                self.scenes.change(|l| {
+                    if let Some(scene) = l.get_mut(group, &name) {
+                        scene.by_program = on;
+                    }
+                });
             }
             ProgramIntent::Otherwise(name) => {
                 self.scenes.change(|l| l.otherwise = name);

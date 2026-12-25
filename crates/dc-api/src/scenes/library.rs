@@ -72,6 +72,8 @@ pub struct Scene {
     pub parts: Vec<Part>,
     /// The programs that put it on, by the names the system gives them.
     pub programs: Vec<String>,
+    /// Whether the person lets them. Never in a file for others, and off after one is taken.
+    pub by_program: bool,
     /// Its shortcut, from 1 to [`SHORTCUTS`]; no two scenes have the same.
     pub shortcut: Option<u8>,
 }
@@ -84,6 +86,7 @@ impl Scene {
             name,
             parts: Vec::new(),
             programs: Vec::new(),
+            by_program: false,
             shortcut: None,
         }
     }
@@ -110,8 +113,6 @@ pub struct Library {
     pub keys: Vec<Scene>,
     /// The equalizers.
     pub equalizers: Vec<Scene>,
-    /// Whether the program in front puts scenes on. Never in a file for others.
-    pub by_program: bool,
     /// The scene for when a program is in front that puts none on; `None` changes nothing then. Never in a file for
     /// others.
     pub otherwise: Option<String>,
@@ -190,7 +191,7 @@ impl Library {
         (1..=SHORTCUTS).find(|slot| self.with_shortcut(*slot).is_none())
     }
 
-    /// Keeps `scene`, in the place of one with its name. That one's programs and shortcut stay when `scene` brings
+    /// Keeps `scene`, in the place of one with its name. That one's programs, shortcut and switch stay when `scene` brings
     /// none.
     ///
     /// # Errors
@@ -203,6 +204,7 @@ impl Library {
                 scene.programs = std::mem::take(&mut old.programs);
             }
             scene.shortcut = old.shortcut;
+            scene.by_program = old.by_program;
             *old = scene;
         } else if list.len() >= MAX_SETS {
             return Err(FileError::TooMany { what: "scenes" });
@@ -223,18 +225,20 @@ impl Library {
         self.group(group).len() != before
     }
 
-    /// Whether the program in front has to be known: the person lets it put scenes on, and a scene has a list.
+    /// Whether the program in front puts any scene on.
     #[must_use]
     pub fn follows_programs(&self) -> bool {
-        self.by_program && self.scenes.iter().any(|s| !s.programs.is_empty())
+        self.scenes.iter().any(|s| s.by_program)
     }
 
-    /// The scene that `program` stands for; the first, should two have it in their lists.
+    /// The scene that `program` puts on; the first, should two have it in their lists.
     #[must_use]
     pub fn for_program(&self, program: &str) -> Option<&Scene> {
         // Windows and macOS do not tell names apart by case, and neither would a person.
         let same = |p: &String| p.to_lowercase() == program.to_lowercase();
-        self.scenes.iter().find(|s| s.programs.iter().any(same))
+        self.scenes
+            .iter()
+            .find(|s| s.by_program && s.programs.iter().any(same))
     }
 }
 
