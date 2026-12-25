@@ -309,7 +309,8 @@ mod tests {
             Event::Text("a".to_owned()),
             Event::PointerGone,
         ];
-        assert!(take(&mut events).is_empty());
+        let none: [KeyStroke; 0] = [];
+        assert_eq!(take(&mut events), none);
         assert_eq!(events, [Event::PointerGone]);
     }
 }

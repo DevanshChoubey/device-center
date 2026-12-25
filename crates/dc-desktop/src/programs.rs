@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-#[cfg(any(test, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 mod entry;
 
 use crate::open::{Call, OpenError};
@@ -95,15 +95,19 @@ pub(crate) fn call(id: &str) -> Result<Call, OpenError> {
 
 /// The names of `files` without their ends, for systems where the file has the name of the program.
 #[cfg(not(target_os = "linux"))]
-fn by_file(folders: &[PathBuf], end: &str) -> Vec<Installed> {
+fn by_file(folders: &[PathBuf], end: &str) -> Result<Vec<Installed>, NoList> {
     let all = folders.iter().flat_map(|folder| files(folder, end));
+    // On a system that keeps them elsewhere there is not one of these folders.
+    if !folders.iter().any(|folder| folder.is_dir()) {
+        return Err(NoList::Nothing);
+    }
     let named = all.filter_map(|(short, _)| {
         Some(Installed {
             name: short.file_stem()?.to_str()?.to_owned(),
             id: short.to_str()?.to_owned(),
         })
     });
-    named.collect()
+    Ok(named.collect())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -224,7 +228,7 @@ mod system {
     }
 
     pub(super) fn installed() -> Result<Vec<Installed>, NoList> {
-        Ok(by_file(&folders(), "lnk"))
+        by_file(&folders(), "lnk")
     }
 
     pub(super) fn call(id: &str) -> Result<Call, OpenError> {
@@ -247,7 +251,7 @@ mod system {
     }
 
     pub(super) fn installed() -> Result<Vec<Installed>, NoList> {
-        Ok(by_file(&folders(), "app"))
+        by_file(&folders(), "app")
     }
 
     pub(super) fn call(id: &str) -> Result<Call, OpenError> {
@@ -266,31 +270,35 @@ mod tests {
     use super::entry::Here;
     use super::*;
 
-    fn write(folder: &Path, name: &str, text: &str) {
+    fn write(folder: &Path, name: &str, text: &str) -> std::io::Result<()> {
         let path = folder.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!("[Desktop Entry]\nType=Application\n{text}")).unwrap();
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::write(path, format!("[Desktop Entry]\nType=Application\n{text}"))
     }
 
     #[test]
     fn the_list_has_what_the_menu_shows_and_the_persons_own_entry_counts() {
         let tmp = tempfile::tempdir().unwrap();
         let (own, system) = (tmp.path().join("own"), tmp.path().join("system"));
-        write(&system, "a.desktop", "Name=Files\nExec=sh --old %U\n");
+        write(&system, "a.desktop", "Name=Files\nExec=sh --old %U\n").unwrap();
         write(
             &own,
             "a.desktop",
             "Name=My files\nExec=sh --new \"a b\" %U\n",
-        );
-        write(&system, "kde/b.desktop", "Name=Beta\nExec=sh\n");
-        write(&system, "gone.desktop", "Name=Gone\nExec=sh\n");
-        write(&own, "gone.desktop", "Hidden=true\n");
+        )
+        .unwrap();
+        write(&system, "kde/b.desktop", "Name=Beta\nExec=sh\n").unwrap();
+        write(&system, "gone.desktop", "Name=Gone\nExec=sh\n").unwrap();
+        write(&own, "gone.desktop", "Hidden=true\n").unwrap();
         write(
             &system,
             "c.desktop",
             "Name=Quiet\nExec=sh\nNoDisplay=true\n",
-        );
-        write(&system, "readme.txt", "Name=No\nExec=sh\n");
+        )
+        .unwrap();
+        write(&system, "readme.txt", "Name=No\nExec=sh\n").unwrap();
         let folders = [own, system];
         let here = Here::of("GNOME", "C");
         let mut list = system::list(&folders, &here);

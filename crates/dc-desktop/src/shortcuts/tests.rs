@@ -439,7 +439,7 @@ fn the_keys_of_actions_are_registered_and_given_back_beside_the_shortcuts() {
     let keys = wanted(&["f16", "shift+f17"]);
     own.ask(ShortcutRequest::Restore {
         request: 2,
-        chosen: false,
+        actions: Vec::new(),
         keys,
     });
     // Another app holds the next one: it is left out, and those there are stay.
