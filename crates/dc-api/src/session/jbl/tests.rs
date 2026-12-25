@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use dc_core::{DeviceId, Timestamp, WriteState};
-use dc_protocol::jbl::messages::{Equalizer, NoiseMode, SpatialSound};
+use dc_protocol::jbl::messages::{Equalizer, NoiseMode, PowerOff, SpatialSound};
 use dc_protocol::jbl::models::{JBL_MODELS, NOTIFY, PEER_NAME_SUFFIX, WRITE};
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::task::JoinHandle;
@@ -114,7 +114,7 @@ async fn connect(name: &str, text: &str) -> Device {
 /// A connected Live 770NC whose first reads are done, then `lines`.
 async fn live(lines: &[(u32, &str)]) -> Device {
     let d = connect("JBL Live 770NC", &with(LIVE, lines)).await;
-    d.at(3000).await;
+    d.at(5000).await;
     d
 }
 
@@ -181,6 +181,10 @@ async fn a_live_770nc_is_read_once_it_showed_whose_link_it_is() {
     assert_eq!(j.equalizer, read_at(Equalizer::Bass, 1050));
     assert_eq!(j.spatial_sound, read_at(SpatialSound::Music, 1500));
     assert_eq!(j.low_volume_equalizer, read_at(false, 1950));
+    assert_eq!(j.voice_prompts, read_at(true, 2400));
+    assert_eq!(j.voice_aware, read_at(VoiceAware::Off, 2850));
+    assert_eq!(j.balance, read_at(0, 3300));
+    assert_eq!(j.power_off, read_at(PowerOff::Never, 3750));
     assert!(matches!(
         j.noise_cancelling_level,
         Reading::Unsupported { .. }
@@ -295,11 +299,11 @@ async fn a_change_before_the_link_is_known_is_refused_and_not_sent() {
 // modes
 #[tokio::test(start_paused = true)]
 async fn a_report_of_the_new_mode_confirms_the_change() {
-    let d = live(&[(3000, TO_AMBIENT), (3100, AMBIENT)]).await;
+    let d = live(&[(5000, TO_AMBIENT), (5100, AMBIENT)]).await;
     assert_eq!(d.set(SET_AMBIENT).await, CONFIRMED);
     assert_eq!(
         d.jbl().noise_control,
-        read_at(NoiseMode::AmbientAware, 3100)
+        read_at(NoiseMode::AmbientAware, 5100)
     );
     sleep(Duration::from_secs(10)).await;
     d.check();
@@ -309,18 +313,18 @@ async fn a_report_of_the_new_mode_confirms_the_change() {
 #[tokio::test(start_paused = true)]
 async fn an_acknowledgement_confirms_nothing_and_asks_for_the_mode() {
     let d = live(&[
-        (3000, TO_AMBIENT),
-        (3100, ACK_NOISE),
+        (5000, TO_AMBIENT),
+        (5100, ACK_NOISE),
         // not within 450 ms of the change
-        (3450, ASK_NOISE),
-        (3500, AMBIENT),
+        (5450, ASK_NOISE),
+        (5500, AMBIENT),
     ])
     .await;
     assert_eq!(d.set(SET_AMBIENT).await, CONFIRMED);
-    assert_eq!(d.opened.elapsed().as_millis(), 3500);
+    assert_eq!(d.opened.elapsed().as_millis(), 5500);
     d.check();
 
-    let d = live(&[(3000, TO_AMBIENT), (3100, ACK_NOISE), (3450, ASK_NOISE)]).await;
+    let d = live(&[(5000, TO_AMBIENT), (5100, ACK_NOISE), (5450, ASK_NOISE)]).await;
     assert_eq!(d.set(SET_AMBIENT).await, NOT_CONFIRMED);
     assert_eq!(
         d.noise(),
@@ -337,24 +341,24 @@ async fn an_acknowledgement_confirms_nothing_and_asks_for_the_mode() {
 #[tokio::test(start_paused = true)]
 async fn an_old_report_neither_confirms_nor_ends_the_change() {
     let d = live(&[
-        (3000, TO_AMBIENT),
-        (3050, NC),
-        (3060, "in aa 25 0d 01 00 00 59 59 00 00 00 00 00 00 00 00"),
-        (3450, ASK_NOISE),
-        (3500, NC),
-        (4000, AMBIENT),
+        (5000, TO_AMBIENT),
+        (5050, NC),
+        (5060, "in aa 25 0d 01 00 00 59 59 00 00 00 00 00 00 00 00"),
+        (5450, ASK_NOISE),
+        (5500, NC),
+        (6000, AMBIENT),
     ])
     .await;
     assert_eq!(d.set(SET_AMBIENT).await, CONFIRMED);
-    assert_eq!(d.opened.elapsed().as_millis(), 4000);
+    assert_eq!(d.opened.elapsed().as_millis(), 6000);
     assert_eq!(d.batteries(), [(Part::Single, Ok((89, Some(false))))]);
     d.check();
 
-    let d = live(&[(3000, TO_AMBIENT), (4500, ASK_NOISE), (8500, AMBIENT)]).await;
+    let d = live(&[(5000, TO_AMBIENT), (6500, ASK_NOISE), (10_500, AMBIENT)]).await;
     assert_eq!(d.set(SET_AMBIENT).await, NOT_CONFIRMED);
-    assert_eq!(d.opened.elapsed().as_millis(), 8000);
+    assert_eq!(d.opened.elapsed().as_millis(), 10_000);
     // The late report is what the device says now.
-    d.at(8600).await;
+    d.at(10_600).await;
     assert_eq!(
         d.noise(),
         Some(WriteState::Confirmed(NoiseMode::AmbientAware))
@@ -366,10 +370,10 @@ async fn an_old_report_neither_confirms_nor_ends_the_change() {
 #[tokio::test(start_paused = true)]
 async fn another_mode_reported_is_shown_and_the_change_is_not_confirmed() {
     let d = live(&[
-        (3000, TO_AMBIENT),
-        (3100, TALK),
-        (3450, ASK_NOISE),
-        (3500, TALK),
+        (5000, TO_AMBIENT),
+        (5100, TALK),
+        (5450, ASK_NOISE),
+        (5500, TALK),
     ])
     .await;
     assert_eq!(d.set(SET_AMBIENT).await, NOT_CONFIRMED);
@@ -386,7 +390,7 @@ async fn another_mode_reported_is_shown_and_the_change_is_not_confirmed() {
 // provenance: derived-doc, jbl-ctl jbl.py:113 (0927c9f): `EE`, the length, the command refused
 #[tokio::test(start_paused = true)]
 async fn a_refused_change_says_so_and_keeps_the_value() {
-    let d = live(&[(3000, TO_AMBIENT), (3100, NO_NOISE)]).await;
+    let d = live(&[(5000, TO_AMBIENT), (5100, NO_NOISE)]).await;
     assert_eq!(d.set(SET_AMBIENT).await, Err(CHANGE_REFUSED));
     assert_eq!(
         d.noise(),
@@ -453,16 +457,16 @@ async fn every_setting_of_the_live_770nc_is_changed_and_read_back() {
         club.replacen("aa a2 74 00 03", "aa a2 74 00 04", 1)
     );
     let d = live(&[
-        (3000, &out),
-        (3100, &back),
-        (3550, "out aa 9d 03 00 01 03"),
-        (3600, "in aa 00 02 9d 00"),
-        (4000, "out aa 9d 01 01"),
-        (4050, "in aa 9d 03 02 01 03"),
-        (4450, "out aa 9e 02 00 01"),
-        (4500, "in aa 00 02 9e 00"),
-        (4900, "out aa 9e 01 01"),
-        (4950, "in aa 9e 02 02 01"),
+        (5000, &out),
+        (5100, &back),
+        (5550, "out aa 9d 03 00 01 03"),
+        (5600, "in aa 00 02 9d 00"),
+        (6000, "out aa 9d 01 01"),
+        (6050, "in aa 9d 03 02 01 03"),
+        (6450, "out aa 9e 02 00 01"),
+        (6500, "in aa 00 02 9e 00"),
+        (6900, "out aa 9e 01 01"),
+        (6950, "in aa 9e 02 02 01"),
     ])
     .await;
     for setting in [
@@ -475,9 +479,77 @@ async fn every_setting_of_the_live_770nc_is_changed_and_read_back() {
         assert_eq!(d.set(Setting::Jbl(setting)).await, CONFIRMED, "{setting:?}");
     }
     let j = d.jbl();
-    assert_eq!(j.equalizer, read_at(Equalizer::Club, 3100));
-    assert_eq!(j.spatial_sound, read_at(SpatialSound::Game, 4050));
-    assert_eq!(j.low_volume_equalizer, read_at(true, 4950));
+    assert_eq!(j.equalizer, read_at(Equalizer::Club, 5100));
+    assert_eq!(j.spatial_sound, read_at(SpatialSound::Game, 6050));
+    assert_eq!(j.low_volume_equalizer, read_at(true, 6950));
+    d.check();
+}
+
+// derived-doc: the frames of jbl-ctl (0927c9f) jbl.py:221-278, whose owner changed each on a Live 770NC and read it back. VoiceAware is turned off
+// with the level the headphones reported (:222-224), here 2 and then 3.
+#[tokio::test(start_paused = true)]
+async fn the_balance_the_prompts_voice_aware_and_the_power_off_are_changed_and_read_back() {
+    let d = live(&[
+        (5000, "out aa a8 05 00 01 01 02 5f"),
+        (5050, "in aa 00 02 a8 00"),
+        (5450, "out aa a8 01 01"),
+        (5500, "in aa a8 05 02 01 01 02 5f"),
+        (5900, "out aa 93 02 03 00"),
+        (5950, "in aa 93 02 05 00"),
+        (6350, "out aa 98 03 00 03 01"),
+        (6400, "in aa 00 02 98 00"),
+        (6800, "out aa 98 01 01"),
+        (6850, "in aa 98 03 02 03 01"),
+        (7250, "out aa 98 03 00 03 00"),
+        (7300, "in aa 98 03 02 03 00"),
+        (7700, "out aa 33 03 01 3c 00"),
+        (7750, "in aa 00 02 33 00"),
+        (8150, "out aa 21 01 30"),
+        (8200, "in aa 22 0d 30 00 00 bc 00 00 00 00 00 00 01 3c 00"),
+        (8600, "out aa 33 03 00 78 00"),
+        (8650, "in aa 00 02 33 00"),
+        (9050, "out aa 21 01 30"),
+        (9100, "in aa 22 0d 30 00 00 00 00 00 00 00 00 00 00 78 00"),
+    ])
+    .await;
+    for setting in [
+        JblSetting::Balance(-5),
+        JblSetting::VoicePrompts(false),
+        JblSetting::VoiceAware(VoiceAware::High),
+        JblSetting::VoiceAware(VoiceAware::Off),
+        JblSetting::PowerOff(PowerOff::After(60)),
+        JblSetting::PowerOff(PowerOff::Never),
+    ] {
+        assert_eq!(d.set(Setting::Jbl(setting)).await, CONFIRMED, "{setting:?}");
+    }
+    let j = d.jbl();
+    assert_eq!(j.balance, read_at(-5, 5500));
+    assert_eq!(j.voice_prompts, read_at(false, 5950));
+    assert_eq!(j.voice_aware, read_at(VoiceAware::Off, 7300));
+    assert_eq!(j.power_off, read_at(PowerOff::Never, 9100));
+    for (wrong, what) in [
+        (JblSetting::Balance(16), "balance"),
+        (
+            JblSetting::PowerOff(PowerOff::After(15)),
+            "automatic power off",
+        ),
+    ] {
+        assert_eq!(
+            d.set(Setting::Jbl(wrong)).await,
+            Err(ApiError::InvalidValue { what })
+        );
+    }
+    d.check();
+}
+
+// our rule A1: a status that does not say the automatic power off is "not reported", not a value
+#[tokio::test(start_paused = true)]
+async fn a_status_without_the_power_off_says_so() {
+    let base = LIVE.replace("00 00 78 00", "00 01 ff ff");
+    let d = connect("JBL Live 770NC", &base).await;
+    d.at(4500).await;
+    assert_eq!(d.jbl().power_off, Reading::Error(ReadError::NotReported));
+    assert!(!d.state.borrow().awaiting_first_read);
     d.check();
 }
 
@@ -538,6 +610,10 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
         (JblSetting::Equalizer(Equalizer::Bass), NOT_PROVEN),
         (JblSetting::SpatialSound(SpatialSound::Music), NOT_PROVEN),
         (JblSetting::LowVolumeEqualizer(true), NOT_PROVEN),
+        (JblSetting::VoicePrompts(true), NOT_PROVEN),
+        (JblSetting::VoiceAware(VoiceAware::Low), NOT_PROVEN),
+        (JblSetting::Balance(1), NOT_PROVEN),
+        (JblSetting::PowerOff(PowerOff::Never), NOT_PROVEN),
     ] {
         assert_eq!(
             d.set(Setting::Jbl(setting)).await,
@@ -569,10 +645,10 @@ async fn a_preset_that_is_only_reported_is_refused() {
 // rule A5: one change at a time, and no value moves before the device reports it
 #[tokio::test(start_paused = true)]
 async fn a_second_change_waits_for_the_first() {
-    let d = live(&[(3000, TO_AMBIENT), (3400, AMBIENT)]).await;
+    let d = live(&[(5000, TO_AMBIENT), (5400, AMBIENT)]).await;
     let first = async { d.set(SET_AMBIENT).await };
     let second = async {
-        d.at(3200).await;
+        d.at(5200).await;
         assert!(matches!(d.noise(), Some(WriteState::Pending { .. })));
         assert_eq!(d.noise().unwrap().shown(), &NoiseMode::NoiseCancelling);
         d.set(Setting::Jbl(JblSetting::LowVolumeEqualizer(true)))
@@ -587,14 +663,14 @@ async fn a_second_change_waits_for_the_first() {
 #[tokio::test(start_paused = true)]
 async fn a_failed_change_stays_failed_until_the_device_reports_something_new() {
     let d = live(&[
-        (3000, TO_AMBIENT),
-        (4500, ASK_NOISE),
-        (9000, NC),
-        (10_000, TALK),
+        (5000, TO_AMBIENT),
+        (6500, ASK_NOISE),
+        (11_000, NC),
+        (12_000, TALK),
     ])
     .await;
     assert_eq!(d.set(SET_AMBIENT).await, NOT_CONFIRMED);
-    d.at(9500).await;
+    d.at(11_500).await;
     assert_eq!(
         d.noise(),
         Some(WriteState::NotConfirmed {
@@ -602,7 +678,7 @@ async fn a_failed_change_stays_failed_until_the_device_reports_something_new() {
             last_confirmed: NoiseMode::NoiseCancelling,
         })
     );
-    d.at(10_500).await;
+    d.at(12_500).await;
     assert_eq!(d.noise(), Some(WriteState::Confirmed(NoiseMode::TalkThru)));
     d.check();
 }
@@ -611,22 +687,22 @@ async fn a_failed_change_stays_failed_until_the_device_reports_something_new() {
 #[tokio::test(start_paused = true)]
 async fn a_change_met_before_its_turn_is_not_sent() {
     let lines = [
-        (3000, "out aa 25 01 00"),
-        (3200, AMBIENT),
-        (3300, "in aa 25 0d 01 00 00 5a 5a 00 00 00 00 00 00 00 00"),
-        (3750, ASK_NOISE),
+        (5000, "out aa 25 01 00"),
+        (5200, AMBIENT),
+        (5300, "in aa 25 0d 01 00 00 5a 5a 00 00 00 00 00 00 00 00"),
+        (5750, ASK_NOISE),
     ];
     let d = live(&lines).await;
     d.commands.send(SessionCommand::Refresh).await.unwrap();
-    d.at(3100).await;
+    d.at(5100).await;
     assert_eq!(d.set(SET_AMBIENT).await, CONFIRMED);
-    assert_eq!(d.opened.elapsed().as_millis(), 3200);
-    d.at(3600).await;
+    assert_eq!(d.opened.elapsed().as_millis(), 5200);
+    d.at(5600).await;
     assert_eq!(
         d.noise(),
         Some(WriteState::Confirmed(NoiseMode::AmbientAware))
     );
-    d.at(4000).await;
+    d.at(6000).await;
     d.check();
 }
 
@@ -650,13 +726,13 @@ async fn headphones_whose_two_sides_differ_have_no_level() {
 
 #[tokio::test(start_paused = true)]
 async fn closing_makes_every_value_stale_and_ends_a_waiting_change() {
-    let d = live(&[(3000, TO_AMBIENT)]).await;
+    let d = live(&[(5000, TO_AMBIENT)]).await;
     let (tx, rx) = oneshot::channel();
     d.commands
         .send(SessionCommand::Set(SET_AMBIENT, tx))
         .await
         .unwrap();
-    d.at(3100).await;
+    d.at(5100).await;
     d.commands.send(SessionCommand::Close).await.unwrap();
     assert_eq!(rx.await.unwrap(), NOT_CONFIRMED);
     assert!(d.session.await.unwrap().initialised);

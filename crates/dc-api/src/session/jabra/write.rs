@@ -17,13 +17,13 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::jabra::messages::{Equalizer, HearThroughLevel, NoiseMode, Request};
+use dc_protocol::jabra::messages::{Equalizer, HearThroughLevel, NoiseMode, Request, Switch};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Failure, Identity, Session};
-use crate::jabra::{JabraReadings, JabraSetting, change_refused};
+use crate::jabra::{JabraFeature, JabraReadings, JabraSetting, change_refused};
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -65,6 +65,7 @@ impl Write {
             JabraSetting::NoiseMode(_) => Request::Mode,
             JabraSetting::HearThroughLevel(_) => Request::Level,
             JabraSetting::Equalizer(_) => Request::Equalizer,
+            JabraSetting::Switch(switch, _) => Request::Switch(switch),
         }
     }
 }
@@ -75,6 +76,7 @@ const fn first(setting: JabraSetting) -> Request {
         JabraSetting::NoiseMode(mode) => Request::SetMode(mode),
         JabraSetting::HearThroughLevel(level) => Request::SetLevel(level),
         JabraSetting::Equalizer(_) => Request::EqualizerOn,
+        JabraSetting::Switch(switch, on) => Request::SetSwitch(switch, on),
     }
 }
 
@@ -87,7 +89,8 @@ const fn after(setting: JabraSetting, done: Request) -> Option<Request> {
         (
             JabraSetting::NoiseMode(_)
             | JabraSetting::HearThroughLevel(_)
-            | JabraSetting::Equalizer(_),
+            | JabraSetting::Equalizer(_)
+            | JabraSetting::Switch(..),
             _,
         ) => None,
     }
@@ -151,6 +154,7 @@ impl Session {
                     JabraSetting::Equalizer(preset) => {
                         start(&mut j.equalizer, Equalizer::Preset(preset), now)
                     }
+                    JabraSetting::Switch(switch, on) => start(j.switch_mut(switch), on, now),
                 };
             });
         }
@@ -249,10 +253,12 @@ impl Session {
             Request::Mode => j.noise_mode = Reading::Error(why),
             Request::Level => j.hear_through_level = Reading::Error(why),
             Request::Equalizer => j.equalizer = Reading::Error(why),
+            Request::Switch(switch) => *j.switch_mut(switch) = Reading::Error(why),
             Request::ProductId
             | Request::Firmware
             | Request::Subscribe
             | Request::Battery
+            | Request::SetSwitch(..)
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
@@ -297,6 +303,19 @@ impl Session {
         self.known(Request::Equalizer, wanted, curve, freshness, |j| {
             &mut j.equalizer
         });
+    }
+
+    /// The device said an on/off setting.
+    pub(super) fn switch(&mut self, switch: Switch, on: Result<bool, u8>, freshness: Freshness) {
+        let wanted = matches!(
+            self.write.as_ref().map(|w| w.setting),
+            Some(JabraSetting::Switch(which, want)) if which == switch && on == Ok(want)
+        );
+        let request = Request::Switch(switch);
+        match on {
+            Ok(value) => self.known(request, wanted, value, freshness, |j| j.switch_mut(switch)),
+            Err(raw) => self.unread(request, invalid(JabraFeature::Switch(switch).name(), raw)),
+        }
     }
 
     /// The device answered `question` with `value`: the reading takes it, and it may confirm the
@@ -369,6 +388,7 @@ impl Session {
             JabraSetting::NoiseMode(_) => give_up(&mut j.noise_mode),
             JabraSetting::HearThroughLevel(_) => give_up(&mut j.hear_through_level),
             JabraSetting::Equalizer(_) => give_up(&mut j.equalizer),
+            JabraSetting::Switch(switch, _) => give_up(j.switch_mut(switch)),
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }

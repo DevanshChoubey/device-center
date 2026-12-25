@@ -96,7 +96,17 @@ static TRIED: &[Tried] = &[
     tried(4258, EITHER, true, USUAL),
 ];
 
+/// Rapid trigger: turned on and off, and read back, on a real keyboard (`OpenFun60` fb385b9 `docs/PROTOCOL.md` L3 and L70 to
+/// L80). Hallboard did the same on a TK75 V5, whose model number it does not tell.
+const RAPID: &[(u32, (u16, u16))] = &[(2307, HUNDREDTHS)];
+
 impl Tried {
+    /// Whether rapid trigger was changed on the model `id` with this firmware.
+    pub(super) fn rapid(id: u32, firmware: u16) -> bool {
+        let mut tried = RAPID.iter();
+        tried.any(|(of, (from, to))| *of == id && (*from..*to).contains(&firmware))
+    }
+
     /// What was tried on the model `id` with this firmware.
     pub(super) fn of(id: u32, firmware: u16) -> Option<&'static Self> {
         let of_model = TRIED.iter().find(|t| t.id == id)?;

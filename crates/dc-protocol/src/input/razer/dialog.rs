@@ -70,6 +70,8 @@ impl Turn {
         let by_zero = has.by_zero && command.id & 0x80 == 0 && command.arguments.get(1) == Some(&0);
         let frame = if by_zero {
             Frame::razer_light(*has.products.first()?, bytes)
+        } else if has.sleep_switch && command.id == wire::SET_SLEEP {
+            Frame::razer_sleep(*has.products.first()?, bytes)
         } else {
             Frame::new(Family::Razer, bytes)
         };
@@ -169,6 +171,8 @@ enum Question {
     Profile,
     /// Which profiles it has.
     Profiles,
+    /// Whether it sleeps at all, before its sleep time.
+    Sleeps,
     Setting(InputField),
 }
 
@@ -187,6 +191,8 @@ struct Read {
     gone: Vec<InputField>,
     /// The settings it does not tell: a change of one could not be confirmed.
     untold: Vec<InputField>,
+    /// Whether it is told not to sleep: its sleep time then means nothing.
+    awake: bool,
     values: Vec<(InputField, Result<InputSetting, ReadError>)>,
 }
 
@@ -207,13 +213,18 @@ pub(in crate::input) fn read_all(model: &'static Model) -> Option<Box<dyn Dialog
         left: first
             .into_iter()
             .chain(list)
-            .chain(others.map(Question::Setting))
+            .chain(others.flat_map(|f| {
+                let switch = has.sleep_switch && f == InputField::SleepAfter;
+                let before = switch.then_some(Question::Sleeps);
+                before.into_iter().chain([Question::Setting(f)])
+            }))
             .collect(),
         asking: None,
         silent: 0,
         profiles: Err(ReadError::NotReadYet),
         gone: Vec::new(),
         untold: Vec::new(),
+        awake: false,
         values: Vec::new(),
     }))
 }
@@ -225,6 +236,9 @@ fn untried(has: &Has, offers: &[Offer]) -> Vec<InputField> {
         .filter(|f| has.is_untried(*f))
         .collect()
 }
+
+const NEVER_SLEEPS: &str =
+    "It is set not to sleep, in the maker's app. Turn sleeping on there to choose a time here.";
 
 fn is_profile(field: InputField) -> bool {
     field == InputField::Profile
@@ -257,6 +271,9 @@ impl Read {
         if self.untold.contains(&field) && offer.read_only.is_none() {
             offer.read_only = Some("It does not say what is set here.".to_owned());
         }
+        if self.awake && field == InputField::SleepAfter {
+            offer.read_only = Some(NEVER_SLEEPS.to_owned());
+        }
         offer
     }
 
@@ -266,6 +283,21 @@ impl Read {
         } else {
             self.values.push((field, value));
         }
+    }
+
+    /// Takes the answer whether it sleeps at all. Unless it does, its sleep time is not asked for.
+    fn sleeps(&mut self, said: Result<bool, ReadError>) {
+        let field = InputField::SleepAfter;
+        let value = match said {
+            Ok(true) => return,
+            Ok(false) => {
+                self.awake = true;
+                Ok(InputSetting::SleepAfter(0))
+            }
+            Err(error) => Err(error),
+        };
+        self.left.retain(|q| *q != Question::Setting(field));
+        self.say(field, value);
     }
 
     /// Gives up the questions that are left.
@@ -288,6 +320,7 @@ impl Read {
                     .choose
                     .map(wire::ask_profiles)
                     .ok_or(ReadError::FeatureNotOnModel),
+                Question::Sleeps => Ok(wire::ask_whether_it_sleeps()),
                 Question::Setting(field) => self.used.ask(self.has, field),
             };
             let turn = command.and_then(|c| {
@@ -296,6 +329,7 @@ impl Read {
             match (turn, question) {
                 (Ok(turn), _) => self.asking = Some((question, turn)),
                 (Err(error), Question::Setting(field)) => self.say(field, Err(error)),
+                (Err(error), Question::Sleeps) => self.sleeps(Err(error)),
                 (Err(error), Question::Profile) => self.use_profile(Used(Err(error))),
                 (Err(error), Question::Profiles) => self.profiles = Err(error),
             }
@@ -331,6 +365,13 @@ impl Dialog for Read {
             Question::Profile => self.use_profile(Used::said(self.has, outcome)),
             Question::Profiles => {
                 self.profiles = outcome.arguments().and_then(|a| wire::profiles(&a));
+            }
+            Question::Sleeps => {
+                if outcome == Outcome::Refused {
+                    self.untold.push(InputField::SleepAfter);
+                }
+                let said = outcome.arguments();
+                self.sleeps(said.and_then(|a| wire::sleeps(&a)));
             }
             Question::Setting(field) => {
                 if outcome == Outcome::Refused {
@@ -371,6 +412,8 @@ enum Step {
     Profile,
     /// Ask which profiles it has.
     Profiles,
+    /// Ask whether it sleeps at all.
+    Sleeps,
     /// Ask for the stages it has, for the numbers it gives them.
     Table,
     /// Send the change, whose first stage has this number. Some changes are several commands: this is how many
@@ -418,7 +461,7 @@ pub(in crate::input) fn change(
     let offered = has.fields().contains(&field)
         && (is_profile(field) && offers(known) || has.offer(field, Some(FIRST)).takes(setting));
     // Also what the limits cannot say, such as an effect without its colour.
-    if !offered || wire::set(has.polling, setting, FIRST, FIRST).is_none() {
+    if !offered || has.set(setting, FIRST, FIRST).is_none() {
         return None;
     }
     let mut dialog = Change {
@@ -445,6 +488,8 @@ pub(in crate::input) fn change(
         Step::Profiles
     } else if has.per_profile(field) && has.profiles != Profiles::One {
         Step::Profile
+    } else if has.sleep_switch && field == InputField::SleepAfter {
+        Step::Sleeps
     } else {
         dialog.first_after_profile()
     });
@@ -540,14 +585,15 @@ impl Change {
                 .choose
                 .map(wire::ask_profiles)
                 .ok_or(ReadError::FeatureNotOnModel),
+            Step::Sleeps => Ok(wire::ask_whether_it_sleeps()),
             Step::Table => ask(self.target()),
             Step::Stored(profile) => ask(profile),
-            Step::Write(first, sent) => {
-                wire::set(self.has.polling, &self.setting, self.target(), first)
-                    .and_then(|all| all.into_iter().nth(sent))
-                    .map(|command| self.has.addressed(command))
-                    .ok_or(ReadError::FeatureNotOnModel)
-            }
+            Step::Write(first, sent) => self
+                .has
+                .set(&self.setting, self.target(), first)
+                .and_then(|all| all.into_iter().nth(sent))
+                .map(|command| self.has.addressed(command))
+                .ok_or(ReadError::FeatureNotOnModel),
             Step::Check => self.used.ask(self.has, self.field()),
         }
     }
@@ -604,6 +650,7 @@ impl Dialog for Change {
                 Step::Write(..) => 1,
                 Step::Profile
                 | Step::Profiles
+                | Step::Sleeps
                 | Step::Table
                 | Step::Stored(_)
                 | Step::Still(_)
@@ -624,7 +671,10 @@ impl Dialog for Change {
                 (Err(_), Step::Write(..)) if self.written => {
                     self.step = Some(self.after_writing());
                 }
-                (Err(_), Step::Profile | Step::Profiles | Step::Table | Step::Write(..)) => {
+                (
+                    Err(_),
+                    Step::Profile | Step::Profiles | Step::Sleeps | Step::Table | Step::Write(..),
+                ) => {
                     self.step = Some(Step::Check);
                 }
             }
@@ -652,6 +702,14 @@ impl Dialog for Change {
                 self.profiles = outcome.arguments().and_then(|a| wire::profiles(&a));
                 self.step = Some(self.first_after_profiles());
             }
+            Step::Sleeps => match outcome.arguments().and_then(|a| wire::sleeps(&a)) {
+                Ok(true) => self.step = Some(Step::Write(FIRST, 0)),
+                Ok(false) => {
+                    self.refused = Some(NEVER_SLEEPS.to_owned());
+                    self.end(Ok(InputSetting::SleepAfter(0)));
+                }
+                Err(error) => self.end(Err(error)),
+            },
             Step::Stored(_) => self.stored(outcome.arguments()),
             Step::Still(profile) => self.still(profile, outcome),
             Step::Table => {

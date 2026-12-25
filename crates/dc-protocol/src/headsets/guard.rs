@@ -6,6 +6,7 @@
 
 use thiserror::Error;
 
+use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
 /// The software id in every HID++ request; the reply carries it back. Linux's own driver uses 1.
@@ -14,6 +15,15 @@ pub(crate) const SOFTWARE_ID: u8 = 0x0D;
 pub const FEATURE_SIDETONE: u16 = 0x8300;
 /// HID++ feature: battery voltage and power-off timer.
 pub const FEATURE_ADC: u16 = 0x1F20;
+
+/// The same for the PRO X 2: the bridge in its dongle, behind which the headset has the others.
+pub const FEATURE_BRIDGE: u16 = 0x0003;
+/// Battery.
+pub const FEATURE_BATTERY: u16 = 0x0104;
+/// Power-off timer.
+pub const FEATURE_TIMER: u16 = 0x0108;
+/// Sidetone.
+pub const FEATURE_VOICE: u16 = 0x0604;
 
 /// What can be asked of a dongle. Nothing else can be put in a [`Frame`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +141,12 @@ const fn call(feature: u32, function: u32) -> u32 {
 const NOVA: &[Family] = &[Family::NovaPercent, Family::NovaSteps, Family::NovaFive];
 const NOVA_PERCENT: &[Family] = &[Family::NovaPercent];
 const NOVA_FIVE: &[Family] = &[Family::NovaFive];
+const ARCTIS_ONE: &[Family] = &[Family::ArctisOne];
+const ARCTIS_SEVEN: &[Family] = &[Family::ArctisSeven];
+const OLDER_ARCTIS: &[Family] = &[Family::ArctisOne, Family::ArctisSeven];
+const ARCTIS_PRO: &[Family] = &[Family::ArctisPro];
 const HIDPP: &[Family] = &[Family::HidPp];
+const CENTURION: &[Family] = &[Family::Centurion];
 const VOID: &[Family] = &[Family::CorsairVoid];
 const CLOUD_TWO: &[Family] = &[Family::CloudTwo];
 const CLOUD_THREE: &[Family] = &[Family::CloudThreeS];
@@ -192,6 +207,15 @@ macro_rules! solaar {
         )
     };
 }
+/// `csmarvz/g-lite`, 584433c, MIT: a real PRO X 2, read and set.
+macro_rules! g_lite {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/csmarvz/g-lite/blob/584433cc5a4b3bc72065888f8abc67351ee5badd/docs/",
+            $at
+        )
+    };
+}
 /// `LennardKittner/HyperHeadset`, 4575766, GPL-3.0-or-later.
 macro_rules! hyper {
     ($at:literal) => {
@@ -216,6 +240,15 @@ macro_rules! lam_five {
     ($at:literal) => {
         concat!(
             "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_5.yaml#",
+            $at
+        )
+    };
+}
+/// The same commit: the `SteelSeries` headsets from before the Nova.
+macro_rules! lam_older {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/",
             $at
         )
     };
@@ -356,6 +389,33 @@ pub static SENT: &[Sent] = &[
         ],
     },
     read(
+        ARCTIS_ONE,
+        0x12,
+        "status",
+        [
+            real(hc_later!("steelseries_arctis_1.hpp#L59-L74")),
+            told(lam_older!("base_arctis_1_wireless.yaml#L24-L33")),
+        ],
+    ),
+    read(
+        ARCTIS_SEVEN,
+        0x14,
+        "connection",
+        [
+            real(linux!("hid-steelseries-arctis.c#L105-L122")),
+            told(lam_older!("base_arctis_7.yaml#L60-L67")),
+        ],
+    ),
+    read(
+        ARCTIS_SEVEN,
+        0x18,
+        "battery",
+        [
+            real(hc_later!("steelseries_arctis_7.hpp#L65-L80")),
+            told(lam_older!("base_arctis_7.yaml#L69-L76")),
+        ],
+    ),
+    read(
         HIDPP,
         call(0x0000, 0),
         "find a feature",
@@ -415,6 +475,97 @@ pub static SENT: &[Sent] = &[
                 "lib/logitech_receiver/settings_templates.py#L1619-L1629"
             )),
             real(g933!("notes.txt#L211-L214")),
+        ],
+    ),
+    read(
+        ARCTIS_PRO,
+        0x41,
+        "connection",
+        [
+            real(linux!("hid-steelseries-arctis.c#L138-L158")),
+            told(hc_later!("steelseries_arctis_pro_wireless.hpp#L64-L78")),
+        ],
+    ),
+    read(
+        ARCTIS_PRO,
+        0x40,
+        "battery",
+        [
+            real(lam_older!("arctis_pro_wireless.yaml#L21-L24")),
+            told(hc_later!("steelseries_arctis_pro_wireless.hpp#L80-L98")),
+        ],
+    ),
+    read(
+        CENTURION,
+        call(0x0000, 0),
+        "find a feature",
+        [
+            real(g_lite!("research/prox2.md?plain=1#L72")),
+            told(hc_later!(
+                "protocols/logitech_centurion_protocol.hpp#L411-L454"
+            )),
+        ],
+    ),
+    read(
+        CENTURION,
+        call(0x0003, 0),
+        "connection",
+        [
+            real(g_lite!("reports/prox2-0af7-20261211-0039.txt#L43")),
+            told(hc_later!(
+                "protocols/logitech_centurion_protocol.hpp#L299-L308"
+            )),
+        ],
+    ),
+    read(
+        CENTURION,
+        call(0x0104, 0),
+        "battery",
+        [
+            real(g_lite!("reports/prox2-0af7-20261211-0039.txt#L57")),
+            told(solaar!("lib/logitech_receiver/centurion.py#L212-L230")),
+        ],
+    ),
+    read(
+        CENTURION,
+        call(0x0604, 0),
+        "sidetone level",
+        [
+            real(g_lite!("reports/prox2-0af7-20261211-0039.txt#L59")),
+            told(solaar!(
+                "lib/logitech_receiver/settings_templates.py#L1742-L1748"
+            )),
+        ],
+    ),
+    change(
+        CENTURION,
+        call(0x0604, 1),
+        "sidetone level",
+        (0, 100),
+        [
+            real(g_lite!("research/prox2.md?plain=1#L80")),
+            told(hc_later!("logitech_gpro_x2_lightspeed.hpp#L147-L172")),
+        ],
+    ),
+    read(
+        CENTURION,
+        call(0x0108, 0),
+        "power-off timer",
+        [
+            real(g_lite!("reports/prox2-0af7-20261211-0039.txt#L58")),
+            told(solaar!(
+                "lib/logitech_receiver/settings_templates.py#L1842-L1845"
+            )),
+        ],
+    ),
+    change(
+        CENTURION,
+        call(0x0108, 1),
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            real(g_lite!("research/prox2.md?plain=1#L82")),
+            told(hc_later!("logitech_gpro_x2_lightspeed.hpp#L245-L263")),
         ],
     ),
     read(
@@ -726,6 +877,18 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "it changes how the headset and its dongle talk to each other",
     },
     NeverSent {
+        families: OLDER_ARCTIS,
+        command: 0x01,
+        name: "reset",
+        why: "it resets the headset",
+    },
+    NeverSent {
+        families: CENTURION,
+        command: call(0x010A, 0),
+        name: "firmware update",
+        why: "firmware is not changed here",
+    },
+    NeverSent {
         families: HIDPP,
         command: call(0x00C0, 0),
         name: "firmware update control",
@@ -893,7 +1056,11 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
     let bytes = match model.family {
         Family::NovaFive if request == Request::Save => None,
         Family::NovaPercent | Family::NovaSteps | Family::NovaFive => nova(request),
+        Family::ArctisOne => arctis_one(request),
+        Family::ArctisSeven => arctis_seven(request),
+        Family::ArctisPro => arctis_pro(request),
         Family::HidPp => hidpp(request, feature),
+        Family::Centurion => centurion(request, feature),
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging
@@ -925,6 +1092,82 @@ fn nova(request: Request) -> Option<Vec<u8>> {
         Request::Save => vec![0, 0x09],
         Request::Charging | Request::Connection | Request::FindFeature(_) => return None,
     })
+}
+
+fn arctis_one(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status => Some(vec![0x06, 0x12]),
+        Request::Charging
+        | Request::Connection
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
+    }
+}
+
+fn arctis_seven(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status => Some(vec![0x06, 0x18]),
+        Request::Connection => Some(vec![0x06, 0x14]),
+        Request::Charging
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
+    }
+}
+
+fn arctis_pro(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status => Some(vec![0, 0x40, 0xAA]),
+        Request::Connection => Some(vec![0, 0x41, 0xAA]),
+        Request::Charging
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
+    }
+}
+
+fn centurion(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
+    // The length counts itself out and the byte after it in.
+    let frame = |message: &[u8]| {
+        let length = u8::try_from(message.len()).ok()?.checked_add(1)?;
+        Some([&[0x51, length, 0][..], message].concat())
+    };
+    // Passed on to the headset: the bridge, its function 1, a length of 12 bits, and 0 for the headset.
+    let behind = |index: u8, function: u8, arguments: &[u8]| {
+        let asked = [&[0, index, (function << 4) | SOFTWARE_ID][..], arguments].concat();
+        let length = u8::try_from(asked.len()).ok()?;
+        frame(&[&[BRIDGE, 0x10 | SOFTWARE_ID, 0, length][..], &asked].concat())
+    };
+    let call = |id: u16, function: u8, arguments: &[u8]| {
+        let found = feature.filter(|f| f.id == id && f.index != 0)?;
+        behind(found.index, function, arguments)
+    };
+    match request {
+        Request::Connection => frame(&[BRIDGE, SOFTWARE_ID]),
+        Request::Status => call(FEATURE_BATTERY, 0, &[]),
+        Request::Sidetone => call(FEATURE_VOICE, 0, &[]),
+        // The first microphone.
+        Request::SetSidetone(level) => call(FEATURE_VOICE, 1, &[1, level]),
+        Request::PowerOff => call(FEATURE_TIMER, 0, &[]),
+        Request::SetPowerOff(minutes) => call(FEATURE_TIMER, 1, &[minutes]),
+        // The dongle's own list of features, or the headset's.
+        Request::FindFeature(FEATURE_BRIDGE) => {
+            let [high, low] = FEATURE_BRIDGE.to_be_bytes();
+            frame(&[0, SOFTWARE_ID, high, low])
+        }
+        Request::FindFeature(id) => behind(0, 0, &id.to_be_bytes()),
+        Request::Charging | Request::Save => None,
+    }
 }
 
 fn hidpp(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
@@ -1010,11 +1253,17 @@ fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
         (Family::NovaPercent | Family::NovaSteps | Family::NovaFive, [0, command, rest @ ..])
+        | (Family::ArctisOne | Family::ArctisSeven, [0x06, command, rest @ ..])
         | (Family::CloudThree, [0x66, command, rest @ ..])
         | (Family::CloudAlpha, [0x21, 0xBB, command, rest @ ..])
         | (Family::CloudTwo, [0x06, 0xFF, 0xBB, command, rest @ ..])
         | (Family::CloudThreeS, [0x0C, 0x02, 0x03, 0 | 1, 0, command, rest @ ..]) => {
             Some((u32::from(*command), rest))
+        }
+        (Family::ArctisPro, [0, command, 0xAA, rest @ ..]) => Some((u32::from(*command), rest)),
+        (Family::Centurion, [0x51, length, 0, message @ ..]) => {
+            let whole = usize::from(*length) == message.len().saturating_add(1);
+            centurion_command(message, feature).filter(|_| whole)
         }
         (Family::CorsairVoid, [first, second, rest @ ..]) => {
             Some((u32::from(u16::from_be_bytes([*first, *second])), rest))
@@ -1028,12 +1277,47 @@ fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<
     }
 }
 
+/// The same for the message of a PRO X 2.
+fn centurion_command(message: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
+    const PASS_ON: u8 = 0x10 | SOFTWARE_ID;
+    let bridge = FEATURE_BRIDGE.to_be_bytes();
+    let (length, asked) = match message {
+        // The dongle itself: only where its bridge is, and whether a headset is connected.
+        [0, SOFTWARE_ID, id @ ..] => return (*id == bridge).then_some((0, id)),
+        [BRIDGE, SOFTWARE_ID, rest @ ..] => {
+            return Some((u32::from(FEATURE_BRIDGE) << 8, rest));
+        }
+        [BRIDGE, PASS_ON, 0, length, asked @ ..] => (*length, asked),
+        _ => return None,
+    };
+    if usize::from(length) != asked.len() {
+        return None;
+    }
+    match asked {
+        [0, 0, SOFTWARE_ID, id @ ..] => (*id != bridge).then_some((0, id)),
+        [0, index, function, rest @ ..] if function & 0x0F == SOFTWARE_ID => {
+            let found = feature.filter(|f| f.index == *index)?;
+            let command = (u32::from(found.id) << 8) | u32::from(function >> 4);
+            // A level is that of the first microphone.
+            let rest = match rest {
+                [1, level @ ..] if command == call(0x0604, 1) => level,
+                _ => rest,
+            };
+            Some((command, rest))
+        }
+        _ => None,
+    }
+}
+
 /// The last look at the finished bytes.
 fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), Refusal> {
     let (command, rest) = command_of(family, bytes, feature).ok_or(Refusal::NotListed(u32::MAX))?;
     // A question about a feature counts as the feature: not even its place is asked for.
+    let by_feature = matches!(family, Family::HidPp | Family::Centurion);
     let asked = match (family, command, rest) {
-        (Family::HidPp, 0, [high, low]) => u32::from(u16::from_be_bytes([*high, *low])) << 8,
+        (Family::HidPp | Family::Centurion, 0, [high, low]) => {
+            u32::from(u16::from_be_bytes([*high, *low])) << 8
+        }
         _ => command,
     };
     let denied = |c: u32| {
@@ -1041,21 +1325,21 @@ fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), R
             .iter()
             .find(|n| n.families.contains(&family) && n.command == c)
     };
-    if let Some(never) = denied(command).or_else(|| denied(asked)).or_else(|| {
-        (family == Family::HidPp)
-            .then(|| denied(asked & !0xFF))
-            .flatten()
-    }) {
+    if let Some(never) = denied(command)
+        .or_else(|| denied(asked))
+        .or_else(|| by_feature.then(|| denied(asked & !0xFF)).flatten())
+    {
         return Err(Refusal::NeverSent(never.name));
     }
     let sent = SENT
         .iter()
         .find(|s| s.families.contains(&family) && s.command == command)
         .ok_or(Refusal::NotListed(command))?;
-    if family == Family::HidPp && command == 0 {
-        // Only the two features we use may be looked for.
-        return match asked >> 8 {
-            0x8300 | 0x1F20 => Ok(()),
+    if by_feature && command == 0 {
+        // Only the features we use may be looked for.
+        return match (family, asked >> 8) {
+            (Family::HidPp, 0x8300 | 0x1F20)
+            | (Family::Centurion, 0x0003 | 0x0104 | 0x0108 | 0x0604) => Ok(()),
             _ => Err(Refusal::NotListed(asked)),
         };
     }

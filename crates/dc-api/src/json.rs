@@ -380,6 +380,7 @@ words! {
         Off: "off", Jazz: "jazz", Vocal: "vocal", Bass: "bass", Club: "club", Studio: "studio",
         ExtremeBass: "extreme-bass", Custom: "custom",
     };
+    crate::jbl::VoiceAware { Off: "off", Low: "low", Mid: "medium", High: "high" };
     crate::jbl::SpatialSound { Off: "off", Music: "music", Movie: "movie", Game: "game" };
     huawei::NoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Awareness: "awareness",
@@ -421,7 +422,7 @@ words! {
         LastSaved: "last-saved", Custom: "custom",
     };
     OppoEqPreset {
-        Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass",
+        Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass", Bold: "bold", UltimateSound: "ultimate-sound", HdClarity: "hd-clarity", ThunderingBass: "thundering-bass", Dynaudio: "dynaudio",
         Bass: "bass",
     } Unknown;
     NothingNoise {
@@ -1011,18 +1012,34 @@ fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.value("ear_detection", &a.ear_detection);
 }
 
+impl Json for crate::jbl::PowerOff {
+    fn json(&self) -> Value {
+        match self {
+            Self::Never => json!("off"),
+            Self::After(minutes) => json!({ "after_minutes": minutes }),
+        }
+    }
+}
+
 fn jbl(r: &mut Readings, j: &crate::jbl::JblReadings) {
     r.setting("noise_control", &j.noise_control);
     r.setting("noise_cancelling_level", &j.noise_cancelling_level);
     r.setting("equalizer", &j.equalizer);
     r.setting("spatial_sound", &j.spatial_sound);
     r.setting("low_volume_equalizer", &j.low_volume_equalizer);
+    r.setting("voice_prompts", &j.voice_prompts);
+    r.setting("voice_aware", &j.voice_aware);
+    r.setting("balance", &j.balance);
+    r.setting("auto_power_off", &j.power_off);
 }
 
 fn jabra(r: &mut Readings, j: &JabraReadings) {
     r.setting("noise_control", &j.noise_mode);
     r.setting("hear_through_level", &j.hear_through_level);
     r.setting("equalizer", &j.equalizer);
+    r.setting("in_ear_detection", &j.in_ear_detection);
+    r.setting("auto_pause", &j.auto_pause);
+    r.setting("reduce_wind", &j.reduce_wind);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

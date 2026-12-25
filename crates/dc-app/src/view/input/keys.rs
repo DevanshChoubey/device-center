@@ -249,9 +249,16 @@ fn some(n: usize, part: &str) -> String {
 
 /// How many keys were changed here: what they do, or how deep they go.
 fn all_changed(keys: &InputKeys) -> usize {
-    let depths = keys.changed_depths.iter().map(|(position, _)| position);
-    let only_deep = depths.filter(|p| keys.changed.iter().all(|b| b.position != **p));
+    let depths = changed_in_depth(keys);
+    let only_deep = depths.filter(|p| keys.changed.iter().all(|b| b.position != *p));
     keys.changed.len().saturating_add(only_deep.count())
+}
+
+/// The keys that react in another way than before: their depth, or rapid trigger.
+fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
+    let depths = keys.changed_depths.iter().map(|(position, _)| *position);
+    let rapid = keys.changed_rapid.iter().map(|(position, _)| *position);
+    depths.chain(rapid.filter(|p| keys.changed_depths.iter().all(|(d, _)| d != p)))
 }
 
 /// The settings of these that go back with the buttons, in a sentence, in the order of the page.
@@ -349,6 +356,11 @@ pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
     })
 }
 
+/// Why no key is changed while the keyboard can be using a profile that has no copy.
+const OTHER_KEYS: &str = "Some keys do neither what they did at first nor what you changed them to. This keyboard has several \
+                          profiles and doesn't say which one it uses, so nothing is changed here. Choose the profile you \
+                          changed first, or undo what another program changed.";
+
 /// The line under the row that leads to the page of the keys.
 pub(super) fn keys_sub(s: &InputSnapshot, read: ReadEnd<'_>) -> Option<String> {
     let Some(keys) = &s.keys else {
@@ -357,7 +369,9 @@ pub(super) fn keys_sub(s: &InputSnapshot, read: ReadEnd<'_>) -> Option<String> {
             Some(Err(_)) => Some("Not read".to_owned()),
         };
     };
-    Some(if keys.offers.iter().all(|o| o.read_only.is_some()) {
+    Some(if keys.other_keys.is_some() {
+        "The keyboard can be using another profile".to_owned()
+    } else if keys.offers.iter().all(|o| o.read_only.is_some()) {
         "They can't be changed here".to_owned()
     } else if keys.older.is_empty() {
         count(keys.changed.len()).text
@@ -415,11 +429,11 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
             );
             format!("{}: {still}", told.named(*position))
         }
-        KeyRequest::Depth(position, _) => {
+        KeyRequest::Depth(position, change) => {
             let depth = told.depth(*position).filter(|_| !told.old);
             let still = depth.map_or_else(
                 || "how deep it goes now is not known".to_owned(),
-                |d| format!("still {}", mm(d.press)),
+                |d| format!("still {}", still_is(*change, *d)),
             );
             format!("{}: {still}", told.named(*position))
         }
@@ -442,6 +456,15 @@ fn number(PressDepth(depth): PressDepth) -> String {
     let (whole, rest) = (depth.div_euclid(100), depth.rem_euclid(100));
     let text = format!("{whole}.{rest:02}");
     text.strip_suffix('0').map(str::to_owned).unwrap_or(text)
+}
+
+/// What of `now` a change of it would have changed.
+fn still_is(change: DepthChange, now: KeyDepth) -> String {
+    match (change, now.rapid) {
+        (DepthChange::Rapid(_), true) => "with rapid trigger".to_owned(),
+        (DepthChange::Rapid(_), false) => "without rapid trigger".to_owned(),
+        (DepthChange::To(_) | DepthChange::Original, _) => mm(now.press),
+    }
 }
 
 fn mm(depth: PressDepth) -> String {
@@ -489,7 +512,7 @@ fn is_old(s: &InputSnapshot, map: &Reading<KeyMap>) -> bool {
     stale || s.state != InputState::On
 }
 
-fn from_words(map: &Reading<KeyMap>, now: &Now) -> String {
+pub(super) fn from_words(map: &Reading<KeyMap>, now: &Now) -> String {
     time_of(map).map_or_else(String::new, |at| {
         format!("Values from {}. ", day_time(at, now))
     })
@@ -645,6 +668,8 @@ impl<'a> Told<'a> {
         let (line, retry) = self.line();
         let footnote = if self.old {
             format!("{}{}", from_words(&self.keys.map, now), off_note(self.s))
+        } else if self.keys.other_keys.is_some() {
+            format!("{OTHER_KEYS} Each {part} shows what the {it} last said.")
         } else if fixed {
             format!("Each {part} shows what the {it} last said.")
         } else {
@@ -664,7 +689,8 @@ impl<'a> Told<'a> {
                  US keyboard."
             );
             let not_tried = self.s.keys_not_tried();
-            with(kept, not_tried.or_else(|| self.s.layer_not_tried()))
+            let not_tried = not_tried.or_else(|| self.s.layer_not_tried());
+            with(kept, not_tried.or_else(|| self.s.media_not_tried()))
         };
         KeysView {
             title,
@@ -802,6 +828,8 @@ impl<'a> Told<'a> {
                 let key = self.named(position);
                 match change {
                     DepthChange::To(depth) => format!("{key} at {}", mm(depth)),
+                    DepthChange::Rapid(true) => format!("rapid trigger of {key}"),
+                    DepthChange::Rapid(false) => format!("{key} without rapid trigger"),
                     DepthChange::Original => format!("the original depth of {key}"),
                 }
             }
@@ -844,9 +872,9 @@ impl<'a> Told<'a> {
             KeyRequest::One(position, _) => self
                 .does(position)
                 .map_or_else(String::new, |now| format!(" Still {}.", in_a_sentence(now))),
-            KeyRequest::Depth(position, _) => self
+            KeyRequest::Depth(position, change) => self
                 .depth(position)
-                .map_or_else(String::new, |d| format!(" Still {}.", mm(d.press))),
+                .map_or_else(String::new, |d| format!(" Still {}.", still_is(change, *d))),
             KeyRequest::PutAllBack => self.not_back(differing),
         };
         let text = format!("{name} did not confirm {}.{still}", self.say(requested));
@@ -1030,8 +1058,28 @@ pub struct ChosenDepth {
     pub most: Option<PressDepth>,
     /// How it is changed; `None` when it is only read.
     pub slider: Option<DepthSlider>,
-    /// Whether it also reacts to a change of direction further down.
-    pub rapid: Option<bool>,
+    /// Whether it also reacts to a change of direction further down; `None` when that is not known.
+    pub rapid: Option<RapidRow>,
+}
+
+/// The row of rapid trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RapidRow {
+    /// Whether it is on.
+    pub on: bool,
+    /// What it is, and what it was before the first change here.
+    pub sub: String,
+    /// The switch; `None` when it is only read.
+    pub switch: Option<RapidSwitch>,
+}
+
+/// The switch of rapid trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RapidSwitch {
+    /// Whether it can be used now.
+    pub enabled: bool,
+    /// Whether a change of it waits.
+    pub pending: bool,
 }
 
 /// The page of the depths.
@@ -1107,7 +1155,7 @@ impl Told<'_> {
             older: self.older(copy, now).filter(|_| can),
             only_read: !can,
             keys: offers.iter().map(|o| self.depth_cell(o)).collect(),
-            count: (can && self.chose()).then(|| count(keys.changed_depths.len())),
+            count: (can && self.chose()).then(|| count(changed_in_depth(keys).count())),
             hint: match &drawing {
                 Drawing::Board(board) if !board.as_built => {
                     "The number is the depth in millimetres. The keys are in the order of a list, not as on the \
@@ -1128,7 +1176,7 @@ impl Told<'_> {
                 (false, true) => with(
                     "The keyboard keeps this itself, in the profile in use, also on another computer."
                         .to_owned(),
-                    self.s.depths_not_tried(),
+                    self.s.depth_page_not_tried(),
                 ),
                 (false, false) => {
                     "Each key shows what the keyboard last said, for the profile in use.".to_owned()
@@ -1148,7 +1196,7 @@ impl Told<'_> {
 
     fn depth_cell(&self, offer: &KeyOffer) -> DepthCell {
         let position = offer.position;
-        let changed = self.depth_was(position) != Was::TheSame;
+        let changed = changed_in_depth(self.keys).any(|p| p == position);
         DepthCell {
             position,
             name: full_name(offer),
@@ -1186,7 +1234,8 @@ impl Told<'_> {
                 Some("Changed here. The original is kept exactly.".to_owned())
             }
         };
-        let back = self.enabled && self.keys.has_backup && was != Was::TheSame;
+        let changed = changed_in_depth(self.keys).any(|p| p == position);
+        let back = self.enabled && self.keys.has_backup && changed;
         ChosenDepth {
             position,
             name: full_name(offer),
@@ -1197,7 +1246,32 @@ impl Told<'_> {
             slider: depth
                 .zip(limits)
                 .and_then(|(d, l)| DepthSlider::new(d.press, l, self.enabled, back)),
-            rapid: depth.map(|d| d.rapid),
+            rapid: depth.map(|d| self.rapid(*d, limits.is_some())),
+        }
+    }
+
+    fn rapid(&self, depth: KeyDepth, can: bool) -> RapidRow {
+        const WHAT: &str = "Also reacts when the key changes direction further down";
+        let mut changed = self.keys.changed_rapid.iter();
+        let was = changed
+            .find(|(p, _)| *p == depth.position)
+            .map(|(_, was)| was);
+        let sub = match was {
+            None => WHAT.to_owned(),
+            Some(true) => format!("{WHAT}. The original is on."),
+            Some(false) => format!("{WHAT}. The original is off."),
+        };
+        let pending = matches!(
+            self.waits,
+            Some(KeyRequest::Depth(of, DepthChange::Rapid(_))) if of == depth.position
+        );
+        RapidRow {
+            on: depth.rapid,
+            sub,
+            switch: can.then_some(RapidSwitch {
+                enabled: self.enabled && self.chose(),
+                pending,
+            }),
         }
     }
 }

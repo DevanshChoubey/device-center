@@ -159,13 +159,17 @@ impl Line {
         Ok(Ok(all))
     }
 
-    /// What the device calls itself, when it is a mouse.
     fn mouse(&self) -> Walk<Option<String>> {
+        self.name_of(Kind::Mouse)
+    }
+
+    /// What the device calls itself, when it is of this kind.
+    pub(super) fn name_of(&self, wanted: Kind) -> Walk<Option<String>> {
         if !self.has(DEVICE_NAME)? {
             return Ok(None);
         }
         let kind = self.call(DEVICE_NAME, 2, vec![0; 3])?;
-        if !kind.is_ok_and(|k| kind_of(first(&k)) == Kind::Mouse) {
+        if !kind.is_ok_and(|k| kind_of(first(&k)) == wanted) {
             return Ok(None);
         }
         let Ok(length) = self.call(DEVICE_NAME, 0, vec![0; 3])? else {

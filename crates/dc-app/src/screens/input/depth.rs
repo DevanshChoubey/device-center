@@ -1,5 +1,5 @@
 //! The page of how deep each magnetic key must go (design/mock/inputs.js `deepPage`): one key at a time, as the
-//! service takes it. A keyboard whose depths are only read has no slider.
+//! service takes it, and whether it has rapid trigger. A keyboard whose depths are only read has no control.
 
 use dc_api::input_devices::{DepthChange, KeyPosition, KeyRequest, PressDepth};
 use egui::{
@@ -24,6 +24,7 @@ use crate::view::input::{
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::row_with;
 use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
+use crate::widgets::switch::{SwitchState, switch};
 use crate::widgets::{faded, galley, radius};
 
 /// `.in-side`: the drawing of a pressed key, in the page and in its own units.
@@ -92,7 +93,7 @@ impl Page<'_> {
                 let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
                 write = again.or(write.take());
                 if chosen.slider.is_some() {
-                    rapid(ui, chosen, svgs, pal);
+                    write = rapid(ui, chosen, svgs, pal).or(write.take());
                 }
             });
         }
@@ -301,11 +302,25 @@ impl Page<'_> {
     }
 }
 
-/// Whether the key also reacts to a change of direction, which is only shown.
-fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) {
-    let Some(on) = chosen.rapid else { return };
-    let sub = "Also reacts when the key changes direction further down";
-    let value = if on { "On" } else { "Off" };
-    let spec = plain("Rapid trigger", Some(sub), Some(value));
-    row_with(ui, svgs, &spec, pal, |_| {});
+/// Whether the key also reacts to a change of direction: a switch, or only the value where it is only read.
+fn rapid(ui: &mut Ui, chosen: &ChosenDepth, svgs: &mut Svgs, pal: &Palette) -> Option<KeyRequest> {
+    let row = chosen.rapid.as_ref()?;
+    let title = "Rapid trigger";
+    let Some(can) = row.switch else {
+        let value = if row.on { "On" } else { "Off" };
+        let spec = plain(title, Some(&row.sub), Some(value));
+        row_with(ui, svgs, &spec, pal, |_| {});
+        return None;
+    };
+    let state = if row.on {
+        SwitchState::On
+    } else {
+        SwitchState::Off
+    };
+    let mut clicked = false;
+    row_with(ui, svgs, &plain(title, Some(&row.sub), None), pal, |ui| {
+        clicked = switch(ui, state, can.pending, can.enabled, pal).clicked();
+    });
+    let to = DepthChange::Rapid(!row.on);
+    clicked.then_some(KeyRequest::Depth(chosen.position, to))
 }

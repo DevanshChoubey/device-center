@@ -4,7 +4,7 @@
 
 use dc_core::input::InputField::{
     self, Brightness, Dpi, DpiStages, Light, PollingRate, SleepAfter, SmartReel, Wheel,
-    WheelAcceleration,
+    WheelAcceleration, WheelStage,
 };
 use dc_core::input::LightEffect::{self, Off, Spectrum, Static};
 use dc_core::input::LightZone::{self, Keys, Logo, Strip, Wheel as WheelLight};
@@ -218,10 +218,10 @@ static NAGAS: &[Has] = &[
     Has::new(&[0x008F, 0x0090], 0x1F, 20_000).profiles(Profiles::Several).change(DPI_RATE)
         .untried(STAGES_SLEEP).lights(LOGO_WHEEL_KEYS),
     // Naga V2 Pro: cable, receiver.
-    Has::new(&[0x00A7], 0x1F, 30_000).profiles(Profiles::Several).change(DPI_RATE)
+    Has::new(&[0x00A7], 0x1F, 30_000).profiles(Profiles::Several).change(&[Dpi, PollingRate, WheelStage])
         .untried(STAGES_SLEEP).lights(LOGO_KEYS),
     Has::new(&[0x00A8], 0x1F, 30_000).profiles(Profiles::Several).change(DPI_RATE_SLEEP)
-        .untried(STAGES).lights(LOGO_KEYS),
+        .untried(&[DpiStages, WheelStage]).lights(LOGO_KEYS),
     // Naga V2 HyperSpeed.
     Has::new(&[0x00B4], 0x1F, 30_000).profiles(Profiles::One)
         .change(&[Dpi, DpiStages, PollingRate, SleepAfter]),
@@ -302,7 +302,8 @@ static KEYBOARDS: &[Has] = &[
     Has::new(&[0x0258], 0x1F, 0).untried(NEW_KEYS),
     Has::new(&[0x0271], 0x9F, 0).untried(NEW_KEYS),
     // BlackWidow V4 Low-profile HyperSpeed: receiver, cable.
-    Has::new(&[0x02C9], 0xFF, 0).lights(KEYS),
+    // Its sleep time: secbird's pull request 28 (its owner), and rztray 6518c4d `keyboards.rs` L1732.
+    Has::new(&[0x02C9], 0xFF, 0).change(SLEEP).sleep_switch().lights(KEYS),
     Has::new(&[0x02CC], 0x1F, 0).untried(NEW_KEYS),
     // BlackWidow V4 Mini HyperSpeed: receiver, cable.
     Has::new(&[0x02BA], 0x9F, 0).untried(NEW_KEYS),

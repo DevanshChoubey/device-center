@@ -141,6 +141,13 @@ impl SoundcoreOffer {
         mode_only(self.model)
     }
 
+    /// Whether changing the noise control mode also changes how strong it is: on a Liberty 4 Pro both are one scale.
+    #[must_use]
+    pub fn mode_moves_strength(&self) -> bool {
+        let format = self.model.layout.sound_modes.map(|(_, format)| format);
+        format.is_some_and(|f| f.position.is_some())
+    }
+
     /// Whether the model does not have this reading, as opposed to one that this app cannot read.
     #[must_use]
     pub fn lacks<T>(&self, reading: &Reading<T>) -> bool {

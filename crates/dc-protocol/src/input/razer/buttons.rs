@@ -342,6 +342,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
     let mut plan = RestorePlan {
         writes: Vec::new(),
         depths: Vec::new(),
+        rapid: Vec::new(),
         left_out: Vec::new(),
     };
     let mut keys = current.to_vec();
@@ -423,6 +424,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
                 .collect(),
         },
         not_tried: layout.is_some() && !mouse.tried,
+        media_not_tried: false,
         layer_not_tried: layout.is_some() && mouse.tried && mouse.second == Second::NotTried,
         functions: if layout.is_some() {
             mouse.functions()
@@ -430,6 +432,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
             Vec::new()
         },
         depths_not_tried: false,
+        rapid_not_tried: false,
         offers: raw.iter().filter(shown).filter_map(offer).collect(),
         depths: Vec::new(),
         limits: None,

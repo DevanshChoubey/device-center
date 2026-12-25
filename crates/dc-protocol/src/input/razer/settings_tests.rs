@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use dc_core::ReadError;
 use dc_core::input::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Offer,
+    Colour, Dpi, DpiStages, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
     WheelMode,
 };
 use proptest::prelude::*;
@@ -77,7 +77,7 @@ pub(super) struct Mouse {
 
 fn key(id: u16, a: &[u8]) -> (u16, u8, u8) {
     let profile = match id {
-        wire::POLLING | wire::HIGH_POLLING | wire::SLEEP | wire::PROFILE => 0,
+        wire::POLLING | wire::HIGH_POLLING | wire::SLEEP | wire::SLEEPS | wire::PROFILE => 0,
         _ => a[0],
     };
     let led = match id {
@@ -103,6 +103,7 @@ impl Mouse {
         says.insert((wire::POLLING, 0, 0), vec![1]);
         says.insert((wire::HIGH_POLLING, 0, 0), vec![0, 8]);
         says.insert((wire::SLEEP, 0, 0), vec![0x01, 0x2C]);
+        says.insert((wire::SLEEPS, 0, 0), vec![0, 1]);
         for profile in 0..=5 {
             let mut put = |id, led, a: Vec<u8>| says.insert((id, profile, led), a);
             put(wire::DPI, 0, vec![profile, 0x06, 0x40, 0x06, 0x40]);
@@ -112,6 +113,7 @@ impl Mouse {
             put(wire::WHEEL, 0, vec![profile, 0]);
             put(wire::ACCELERATION, 0, vec![profile, 0]);
             put(wire::SMART_REEL, 0, vec![profile, 1]);
+            put(wire::WHEEL_STAGE, 0, vec![profile, 2]);
             for led in [1, 4, 5, 0x0A] {
                 put(wire::BRIGHTNESS, led, vec![profile, led, 84]);
                 put(wire::LIGHT, led, vec![0, led, 3]);
@@ -893,4 +895,154 @@ fn a_look_sends_only_questions_to_every_model() {
         }
         assert_eq!(look.in_use(), None);
     }
+}
+
+/// A `BlackWidow` V4 Low-profile `HyperSpeed`: it can be told not to sleep. What it says is synthetic, in the layout of
+/// `07:88` in the audit.
+const SLEEPY: u16 = 0x02C9;
+
+fn sleepy(switch: u8, seconds: u16) -> Mouse {
+    let mut keyboard = Mouse::new(Mood::Well, 1);
+    keyboard.says.insert((wire::SLEEPS, 0, 0), vec![0, switch]);
+    keyboard
+        .says
+        .insert((wire::SLEEP, 0, 0), seconds.to_be_bytes().to_vec());
+    keyboard
+}
+
+fn sleep_of(said: &Settings) -> (Result<InputSetting, ReadError>, Offer) {
+    let field = InputField::SleepAfter;
+    let value = said.values.iter().find(|v| v.0 == field).unwrap();
+    let offer = said.offers.iter().find(|o| o.field == field).unwrap();
+    (value.1.clone(), offer.clone())
+}
+
+#[test]
+fn a_keyboard_that_sleeps_takes_a_quarter_of_an_hour_to_an_hour() {
+    let mut keyboard = sleepy(1, 1800);
+    let said = read_from(SLEEPY, &mut keyboard);
+    let (value, offer) = sleep_of(&said);
+    assert_eq!(value, Ok(InputSetting::SleepAfter(1800)));
+    assert_eq!(offer.read_only, None);
+    let at = |id| keyboard.got.iter().position(|g| *g == id).unwrap();
+    assert!(at(wire::SLEEPS) < at(wire::SLEEP));
+
+    let (value, _) = talked(&said, 3600, &mut keyboard);
+    assert_eq!(value, Ok(InputSetting::SleepAfter(3600)));
+    assert!(keyboard.got.contains(&wire::SET_SLEEP));
+    for wrong in [0, 60, 840, 930, 3660] {
+        let wanted = InputSetting::SleepAfter(wrong);
+        assert!(
+            change(model(SLEEPY), 0, &said, &wanted).is_none(),
+            "{wrong}"
+        );
+    }
+    // A mouse keeps its own limits.
+    let mouse = known(V3_PRO);
+    let hour = InputSetting::SleepAfter(3600);
+    assert!(change(model(V3_PRO), 0, &mouse, &hour).is_none());
+}
+
+fn talked(
+    said: &Settings,
+    seconds: u16,
+    keyboard: &mut Mouse,
+) -> (Result<InputSetting, ReadError>, Offer) {
+    let wanted = InputSetting::SleepAfter(seconds);
+    let dialog = change(model(SLEEPY), 0, said, &wanted).unwrap();
+    sleep_of(&talk(dialog, keyboard))
+}
+
+#[test]
+fn a_keyboard_told_not_to_sleep_says_never_and_gets_no_time() {
+    let mut keyboard = sleepy(0, 1800);
+    let (value, offer) = sleep_of(&read_from(SLEEPY, &mut keyboard));
+    assert_eq!(value, Ok(InputSetting::SleepAfter(0)));
+    assert!(offer.read_only.is_some());
+    assert!(!keyboard.got.contains(&wire::SLEEP));
+
+    // It was told so after it was read.
+    let before = read_from(SLEEPY, &mut sleepy(1, 1800));
+    let mut keyboard = sleepy(0, 1800);
+    let (value, _) = talked(&before, 3600, &mut keyboard);
+    assert_eq!(value, Ok(InputSetting::SleepAfter(0)));
+    assert_eq!(keyboard.got, [wire::SLEEPS]);
+}
+
+#[test]
+fn a_sleep_switch_that_makes_no_sense_is_not_a_time() {
+    let mut keyboard = sleepy(2, 1800);
+    let (value, _) = sleep_of(&read_from(SLEEPY, &mut keyboard));
+    assert!(value.is_err());
+    assert!(!keyboard.got.contains(&wire::SLEEP));
+    let before = read_from(SLEEPY, &mut sleepy(1, 1800));
+    let mut keyboard = sleepy(2, 1800);
+    assert!(talked(&before, 3600, &mut keyboard).0.is_err());
+    assert!(!keyboard.got.contains(&wire::SET_SLEEP));
+}
+
+#[test]
+fn only_that_keyboard_takes_a_long_time() {
+    let of = |seconds: u16| {
+        let change = Command::new(wire::SET_SLEEP, 2, seconds.to_be_bytes().to_vec());
+        report(0xFF, &change)
+    };
+    for seconds in [900, 960, 3600] {
+        assert!(Frame::razer_sleep(SLEEPY, of(seconds)).is_ok(), "{seconds}");
+        assert!(
+            Frame::razer_sleep(V3_PRO, of(seconds)).is_err(),
+            "{seconds}"
+        );
+    }
+    for seconds in [0, 60, 840, 901, 3660, 0xFFFF] {
+        assert!(
+            Frame::razer_sleep(SLEEPY, of(seconds)).is_err(),
+            "{seconds}"
+        );
+    }
+    let question = report(0xFF, &Command::new(wire::SLEEP, 2, vec![3, 192]));
+    assert!(Frame::razer_sleep(SLEEPY, question).is_err());
+}
+
+const NAGA_V2_PRO: u16 = 0x00A7;
+
+// derived-upstream: anoraknophobia/RazerTux 552afae7 docs/hardware-notes.md L75-L79 (what the maker's app sent to a real one:
+// class 15, 80 with 01 00, 00 with 01 and the stage, size 2) and jonasthim/razinux 795f88e8
+// docs/research/naga-v2-pro-haptic-wire.md L22 (the maker's own code: 80 and 00, length 2, slot and stage from 1).
+#[test]
+fn the_stage_of_a_wheel_is_asked_for_and_changed() {
+    let ask = wire::ask(Polling::Classic, InputField::WheelStage, 1).unwrap();
+    assert_eq!(ask, Command::new(0x1580, 2, vec![1]));
+    let to = |stage| set_on(&InputSetting::WheelStage(stage), 1);
+    assert_eq!(to(3), Some(vec![Command::new(0x1500, 2, vec![1, 3])]));
+    assert_eq!((to(0), to(7)), (None, None));
+    let says = |stage| heard(InputField::WheelStage, &[1, stage]);
+    assert_eq!(says(6), Ok(InputSetting::WheelStage(6)));
+    assert!(says(0).is_err() && says(7).is_err());
+
+    let mut mouse = Mouse::new(Mood::Well, 1);
+    let (value, offer) = set(NAGA_V2_PRO, &InputSetting::WheelStage(5), &mut mouse);
+    assert_eq!(value, Ok(InputSetting::WheelStage(5)));
+    assert_eq!(offer.limits, Limits::Choices((1..=6).collect()));
+    // It accepts it and stays where it was: a stage that is switched off in the maker's app.
+    let mut mouse = Mouse::new(Mood::Forgetful, 1);
+    let (value, _) = set(NAGA_V2_PRO, &InputSetting::WheelStage(5), &mut mouse);
+    assert_eq!(value, Ok(InputSetting::WheelStage(2)));
+}
+
+#[test]
+fn the_stage_of_a_wheel_is_written_in_profile_1_alone() {
+    for (profile, stage) in [(0, 1), (2, 1), (5, 1), (1, 0), (1, 7)] {
+        refused(0x1500, 2, &[profile, stage]);
+    }
+    refused(0x1500, 3, &[1, 1]);
+    refused(0x1500, 2, &[1, 1, 1]);
+    // Everything else of this class writes what a stage is.
+    for id in [0x1503, 0x1504, 0x1507, 0x1508, 0x1509, 0x150B] {
+        refused(id, 2, &[1, 1]);
+    }
+    let said = read_from(NAGA_V2_PRO, &mut Mouse::new(Mood::Well, 2));
+    let field = InputField::WheelStage;
+    let offer = said.offers.iter().find(|o| o.field == field).unwrap();
+    assert!(offer.read_only.is_some());
 }

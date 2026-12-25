@@ -233,9 +233,40 @@ fn check_row(m: &OppoModel, e: &Entry) {
         let n = m
             .noise_of(mode)
             .unwrap_or_else(|| panic!("{name} {mode:?}"));
+        // observed, second hand: on a real Enco X3 the mode's own bit gave another transparency, and the bit of its report child this one
+        // (JonathanChan-geek/EncoX3-Mac docs/evidence/anc-first-cycle.md:14 and 2026-09-23-anc-verified.md:10, 1aec5e6)
+        let set = if m.product_id == 0x06_7410 && mode == NoiseMode::Transparency {
+            assert_eq!(set, [0x04]);
+            vec![0x00, 0x01]
+        } else {
+            set
+        };
         assert_eq!((n.set.to_vec(), n.event.to_vec()), (set, event), "{name}");
     }
-    let (presets, not_ported) = e.presets();
+    let (presets, not_ported) = match m.product_id {
+        // observed, second hand: these two were read back on real pairs, and their names are the maker's
+        // (`guard::PRESETS_READ_BACK`), where the notes have no name of ours.
+        0x06_0C14 => (
+            vec![
+                (OppoEqPreset::Balanced, 0),
+                (OppoEqPreset::Bass, 1),
+                (OppoEqPreset::Vocal, 2),
+                (OppoEqPreset::Bold, 3),
+            ],
+            false,
+        ),
+        0x06_7410 => (
+            vec![
+                (OppoEqPreset::UltimateSound, 0),
+                (OppoEqPreset::HdClarity, 1),
+                (OppoEqPreset::Vocal, 2),
+                (OppoEqPreset::ThunderingBass, 3),
+                (OppoEqPreset::Dynaudio, 7),
+            ],
+            false,
+        ),
+        _ => e.presets(),
+    };
     let mut got = m.eq_presets.to_vec();
     got.sort_by_key(|(_, slot)| *slot);
     assert_eq!(got, presets.clone(), "{name}");

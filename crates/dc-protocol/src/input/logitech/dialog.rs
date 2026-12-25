@@ -294,6 +294,7 @@ impl Talk {
             InputField::Profile => unseen(Part::Profile),
             InputField::Dpi | InputField::DpiStages => unseen(Part::Resolution),
             InputField::DpiShift | InputField::DpiStart => unseen(Part::Steps),
+            InputField::KeyLight => !self.light_was_seen(),
             InputField::LiftOff => unseen(Part::LiftOff),
             InputField::PollingRate => unseen(Part::Rate),
             InputField::Light(_) => unseen(Part::Lights),
@@ -306,6 +307,7 @@ impl Talk {
             | InputField::Debounce
             | InputField::Wheel
             | InputField::WheelAcceleration
+            | InputField::WheelStage
             | InputField::SmartReel => false,
         }
     }
@@ -938,6 +940,7 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
@@ -951,6 +954,7 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::WheelAcceleration(_)
+        | InputSetting::WheelStage(_)
         | InputSetting::SmartReel(_) => false,
     }
 }

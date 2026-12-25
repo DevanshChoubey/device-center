@@ -276,3 +276,50 @@ fn a_strange_version_is_malformed() {
     );
     assert_eq!(read(Request::Firmware, 0x02, "03 00"), Value::Malformed(1));
 }
+
+// K notes L255-L264 (wind: the slot is in the question and the answer), L266-L277 (in-ear detection: no slot) and L339-L346 (the pause: `00 VV`, asked without a
+// slot). P docs/jabra/SETTINGS.md L56 and L81 have the same bytes in the form of this model, and L209 the wind in that of its successor.
+#[test]
+fn the_on_off_settings() {
+    for (switch, question) in [
+        (Switch::InEarDetection, "04 09 01 46 13 92"),
+        (Switch::AutoPause, "04 09 01 46 13 8e"),
+        (Switch::ReduceWind, "04 09 01 47 13 ef 00"),
+    ] {
+        assert_eq!(Request::Switch(switch).encode(1), Ok(hex(question)));
+    }
+    let change = |switch, on| Request::SetSwitch(switch, on).encode(1);
+    assert_eq!(
+        change(Switch::AutoPause, true),
+        Ok(hex("04 09 01 88 13 8e 00 01"))
+    );
+    assert_eq!(
+        change(Switch::AutoPause, false),
+        Ok(hex("04 09 01 88 13 8e 00 00"))
+    );
+    // only read: docs/jabra-id-audit.md, "Frames"
+    for switch in [Switch::InEarDetection, Switch::ReduceWind] {
+        assert!(change(switch, true).is_err() && change(switch, false).is_err());
+    }
+    let ask = |switch, payload| read(Request::Switch(switch), 0x13, payload);
+    assert_eq!(
+        ask(Switch::InEarDetection, "92 01"),
+        Value::Switch(Switch::InEarDetection, Ok(true))
+    );
+    assert_eq!(
+        ask(Switch::AutoPause, "8e 00 00"),
+        Value::Switch(Switch::AutoPause, Ok(false))
+    );
+    assert_eq!(
+        ask(Switch::ReduceWind, "ef 00 01"),
+        Value::Switch(Switch::ReduceWind, Ok(true))
+    );
+    assert_eq!(
+        ask(Switch::ReduceWind, "ef 00 02"),
+        Value::Switch(Switch::ReduceWind, Err(2))
+    );
+    // another layout is no value
+    assert_eq!(ask(Switch::InEarDetection, "92 00 01"), Value::Malformed(2));
+    assert_eq!(ask(Switch::AutoPause, "8e 01"), Value::Malformed(1));
+    assert_eq!(ask(Switch::AutoPause, "8e 01 01"), Value::Malformed(2));
+}

@@ -129,14 +129,17 @@ fn another_reply_that_counts_one_byte_too_few_is_an_error() {
 // observed: two owners wrote presets 3, 4 and 5 and read them back (GazzasaurusRex `b85229d`,
 // `docs/devices/oneplus-nord-buds-3-pro.md`; S1M0N38/opnb3p `c034d1b`, `docs/wire.md`). The frame is
 // typed out from the layout `aa len ctrl 00 cmd seq paylen payload`. The Nord Buds 3 take the same
-// three (an owner heard each: chiragverma11/melodyctl issue 1).
+// three (an owner heard each: chiragverma11/melodyctl issue 1). An owner of an OPPO Enco X3 wrote 0, 1, 2, 3 and 7 and read them
+// back (JonathanChan-geek/EncoX3-Mac docs/evidence/2026-09-23-audio-verified.md:11-15, 1aec5e6).
 #[test]
-fn only_the_nord_buds_3_and_3_pro_take_presets_above_3() {
+fn only_the_nord_buds_3_and_3_pro_and_the_enco_x3_take_presets_above_3() {
     let refused = Err(Refusal::Payload(0x0406));
     for m in all_models() {
         for id in 0..=0x10 {
             let sent = Request::SetModelEqPreset(m.product_id, id).encode(1);
-            if [0x06_4414, 0x06_5014].contains(&m.product_id) && (3..=5).contains(&id) {
+            let nord = [0x06_4414, 0x06_5014].contains(&m.product_id) && (3..=5).contains(&id);
+            let enco_x3 = m.product_id == 0x06_7410 && [0, 1, 2, 3, 7].contains(&id);
+            if nord || enco_x3 {
                 assert_eq!(sent, Ok(vec![0xaa, 8, 0, 0, 6, 4, 1, 1, 0, id]));
                 assert_eq!(set_eq_preset(m, id).encode(1), sent);
                 assert_eq!(write_off(m, &set_eq_preset(m, id)), None);

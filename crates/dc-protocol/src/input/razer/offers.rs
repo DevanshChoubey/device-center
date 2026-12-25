@@ -2,10 +2,12 @@
 //! nothing.
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, LightEffect, LightZone, Limits, Offer};
+use dc_core::input::{InputField, InputSetting, LightEffect, LightZone, Limits, Offer};
 
 use super::lighting::ANY_LED;
-use super::settings::{self as wire, Command, DPI_MIN, FIRST, SLEEP_RANGE, STAGES_MAX};
+use super::settings::{
+    self as wire, Command, DPI_MIN, FIRST, LONG_SLEEP_RANGE, SLEEP_RANGE, STAGES_MAX, WHEEL_STAGES,
+};
 
 /// Whether a device has several stored profiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +107,8 @@ pub(super) struct Has {
     dimmest: u16,
     /// Whether its one light is changed by the number 0, although it is read by its own.
     pub by_zero: bool,
+    /// Whether it can be told not to sleep, and then takes longer times. It is asked before its sleep time counts.
+    pub sleep_switch: bool,
     /// The settings that can be changed.
     change: &'static [InputField],
     /// Those that can be changed too, though nobody was seen to do it on this model: two sources agree on how.
@@ -144,6 +148,7 @@ impl Has {
             effects: EFFECTS,
             dimmest: 0,
             by_zero: false,
+            sleep_switch: false,
             change: &[],
             untried: &[],
             read: &[],
@@ -173,6 +178,11 @@ impl Has {
 
     pub(super) const fn sleep_id(mut self, id: u8) -> Self {
         self.ids.sleep = id;
+        self
+    }
+
+    pub(super) const fn sleep_switch(mut self) -> Self {
+        self.sleep_switch = true;
         self
     }
 
@@ -252,7 +262,7 @@ impl Has {
     pub(super) fn id_for(&self, command: &Command) -> u8 {
         match command.id {
             wire::STAGES | wire::SET_STAGES => self.ids.stages,
-            wire::SLEEP | wire::SET_SLEEP => self.ids.sleep,
+            wire::SLEEP | wire::SET_SLEEP | wire::SLEEPS => self.ids.sleep,
             wire::BRIGHTNESS | wire::SET_BRIGHTNESS | wire::LIGHT | wire::SET_LIGHT => {
                 self.ids.lights
             }
@@ -280,6 +290,21 @@ impl Has {
         all
     }
 
+    /// The commands that set `setting` of `profile`, in order ([`wire::set`]).
+    pub(super) fn set(
+        &self,
+        setting: &InputSetting,
+        profile: u8,
+        first: u8,
+    ) -> Option<Vec<Command>> {
+        if let InputSetting::SleepAfter(seconds) = setting
+            && self.sleep_switch
+        {
+            return wire::set_long_sleep(*seconds).map(|command| vec![command]);
+        }
+        wire::set(self.polling, setting, profile, first)
+    }
+
     /// Whether each profile of the device has its own value of `field`.
     pub(super) fn per_profile(&self, field: InputField) -> bool {
         match field {
@@ -290,6 +315,7 @@ impl Has {
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::WheelStage
             | InputField::Light(_)
             | InputField::Brightness(_) => true,
             InputField::SleepAfter
@@ -302,6 +328,7 @@ impl Has {
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::WheelRelease
+            | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
@@ -336,6 +363,8 @@ impl Has {
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::WheelRelease
+            | InputField::KeyLight
+            | InputField::WheelStage
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
@@ -374,6 +403,8 @@ impl Has {
                 | InputField::OnboardProfiles
                 | InputField::Layers
                 | InputField::WheelRelease
+                | InputField::KeyLight
+                | InputField::WheelStage
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed
                 | InputField::PointerSpeed
@@ -400,8 +431,15 @@ impl Has {
                 Limits::Choices(all.filter(has).collect())
             }
             InputField::SleepAfter => {
-                let (min, max, step) = SLEEP_RANGE;
+                let (min, max, step) = if self.sleep_switch {
+                    LONG_SLEEP_RANGE
+                } else {
+                    SLEEP_RANGE
+                };
                 Limits::Range { min, max, step }
+            }
+            InputField::WheelStage => {
+                Limits::Choices((FIRST..=WHEEL_STAGES).map(u16::from).collect())
             }
             InputField::Brightness(_) => Limits::Range {
                 min: self.dimmest,
@@ -423,6 +461,7 @@ impl Has {
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::WheelRelease
+            | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed

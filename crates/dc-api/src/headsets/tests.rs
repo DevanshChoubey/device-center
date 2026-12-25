@@ -244,6 +244,138 @@ fn a_headset_that_does_not_answer_says_so() {
     assert_eq!(s.battery(), Some(&Reading::Error(ReadError::NoReply)));
 }
 
+// derived-upstream: the layouts of docs/headset-id-audit.md, "Frames".
+#[test]
+fn an_older_arctis_has_a_battery_and_no_word_about_charging() {
+    let one = Rig::new("dongle 1038 12b3\nout 06 12\nin 06 12 03 57 00 00 00 00\n");
+    let s = one.one();
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.battery(), Some(&battery(percent(87), None, 0)));
+    assert!(matches!(s.sidetone, Reading::Unsupported { .. }));
+    assert!(matches!(s.power_off, Reading::Unsupported { .. }));
+    assert!(matches!(s.balance, Reading::Unsupported { .. }));
+    let s = one.again("dongle 1038 12b3\nout 06 12\nin 06 12 01 57 00 00 00 00\n");
+    assert_eq!(s.state, HeadsetState::Off);
+
+    let seven = "dongle 1038 12ad\nout 06 14\nin 06 14 03 00\nout 06 18\nin 06 18 40 00\n";
+    let rig = Rig::new(seven);
+    assert_eq!(rig.one().battery(), Some(&battery(percent(64), None, 0)));
+    assert!(rig.recorded.finished());
+}
+
+// derived-upstream: the layouts of docs/headset-id-audit.md, "Frames".
+#[test]
+fn an_arctis_pro_is_asked_for_its_battery_only_while_it_is_connected() {
+    let rig = Rig::new("dongle 1038 1290\nout 00 41 aa\nin 04 02 00\nout 00 40 aa\nin 01 00 00\n");
+    let low = Charge::Level(Level::Low);
+    assert_eq!(rig.one().battery(), Some(&battery(low, None, 0)));
+    assert!(rig.recorded.finished());
+    let away = Rig::new("dongle 1038 1290\nout 00 41 aa\nin 02 02 00\n");
+    assert_eq!(away.one().state, HeadsetState::Off);
+    assert!(away.recorded.finished());
+}
+
+/// What finds the features of a PRO X 2: the bridge, whether it is connected, and the headset's three.
+const PRO_X_2: &str = "dongle 046d 0af7
+out 51 05 00 00 0d 00 03
+in 51 06 00 00 0d 03 00 01
+out 51 03 00 03 0d
+in 51 08 00 03 0d 03 7a 00 01 01
+out 51 0a 00 03 1d 00 05 00 00 0d 01 04
+in 51 03 00 03 1d
+in 51 0b 00 03 10 00 06 00 00 0d 04 00 02
+out 51 0a 00 03 1d 00 05 00 00 0d 06 04
+in 51 0b 00 03 10 00 06 00 00 0d 07 00 01
+out 51 0a 00 03 1d 00 05 00 00 0d 01 08
+in 51 0b 00 03 10 00 06 00 00 0d 06 00 01
+out 51 08 00 03 1d 00 03 00 04 0d
+in 51 0b 00 03 10 00 06 00 04 0d 3b 3b 00
+";
+
+// derived-upstream: the values are those of a real one (csmarvz/g-lite 584433c, docs/reports/prox2-0af7-20261211-0039.txt
+// L36-L59), in the frames of docs/headset-id-audit.md.
+#[test]
+fn a_pro_x_2_has_a_battery_a_sidetone_and_a_timer() {
+    let rig = Rig::new(&format!(
+        "{PRO_X_2}out 51 08 00 03 1d 00 03 00 07 0d
+in 51 0b 00 03 10 00 06 00 07 0d 01 01 00
+out 51 08 00 03 1d 00 03 00 06 0d
+in 51 09 00 03 10 00 04 00 06 0d 0a
+"
+    ));
+    let s = rig.one();
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.battery(), Some(&battery(percent(59), Some(false), 0)));
+    assert_eq!(s.sidetone, read(WriteState::Confirmed(0), 0));
+    assert_eq!(s.power_off, read(WriteState::Confirmed(10), 0));
+    assert!(rig.recorded.finished());
+
+    // A change: it is still connected, then the change, then the question for it again.
+    let on = "dongle 046d 0af7
+out 51 03 00 03 0d
+in 51 08 00 03 0d 03 7a 00 01 01
+out 51 08 00 03 1d 00 03 00 04 0d
+in 51 0b 00 03 10 00 06 00 04 0d 3b 3b 00
+";
+    let level = "out 51 0a 00 03 1d 00 05 00 07 1d 01 32
+in 51 03 00 03 1d
+in 51 08 00 03 10 00 03 00 07 1d
+out 51 08 00 03 1d 00 03 00 07 0d
+in 51 0b 00 03 10 00 06 00 07 0d 01 01 32
+";
+    assert_eq!(
+        rig.set(&format!("{on}{level}"), HeadsetSetting::Sidetone(50)),
+        Ok(WriteOutcome::Confirmed)
+    );
+    // It keeps its old time.
+    let timer = "out 51 09 00 03 1d 00 04 00 06 1d 05
+in 51 08 00 03 10 00 03 00 06 1d
+out 51 08 00 03 1d 00 03 00 06 0d
+in 51 09 00 03 10 00 04 00 06 0d 0a
+";
+    assert_eq!(
+        rig.set(&format!("{on}{timer}"), HeadsetSetting::PowerOff(5)),
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn a_pro_x_2_that_is_off_is_off_and_not_asked_more() {
+    let rig = Rig::new(
+        "dongle 046d 0af7
+out 51 05 00 00 0d 00 03
+in 51 06 00 00 0d 03 00 01
+out 51 03 00 03 0d
+in 51 08 00 03 0d 03 7a 00 00 01
+",
+    );
+    assert_eq!(rig.one().state, HeadsetState::Off);
+    assert!(rig.recorded.finished());
+    // A dongle with its bridge elsewhere: everything else would go to the wrong place.
+    let odd = Rig::new("dongle 046d 0af7\nout 51 05 00 00 0d 00 03\nin 51 06 00 00 0d 04 00 01\n");
+    assert_eq!(odd.one().state, HeadsetState::NoAnswer);
+    assert!(odd.recorded.finished());
+}
+
+// The level is asked only of an Arctis 7 that says it is connected: it is an old one otherwise.
+#[test]
+fn an_arctis_7_that_is_not_connected_is_not_asked_for_its_level() {
+    let asked = |connection: &str| {
+        let rig = Rig::new(&format!(
+            "dongle 1038 1260\nout 06 14\nin 06 14 {connection} 00\n"
+        ));
+        assert!(rig.recorded.finished());
+        rig.one()
+    };
+    assert_eq!(asked("01").state, HeadsetState::Off);
+    let unknown = asked("02");
+    assert_eq!(
+        unknown.battery(),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+}
+
 // ---- changes: only the headset's own answer counts (rule A5)
 
 /// The question whether a Nova 7 is on, around a change.

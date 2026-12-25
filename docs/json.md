@@ -289,6 +289,8 @@ Each of the `settings` has:
 | `wheel` | `steps` or `free` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
 | `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
+| `key-light` | `"automatic"`, or a level: 0 is dark. Only read: `{"by_hand": 5}`, set with the keyboard's own keys, and `"switched-off"`, by another program | `one_of` |
+| `wheel-stage` | The number of the wheel's stage, from 1. What each feels like is set in the maker's app | `one_of` |
 | `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |
 | `pointer-speed` | Percent of the usual speed | `min`, `max` and `step` |
 | `fn-keys-first` | `true`: F1 to F12 are those keys without Fn. `false`: they do what is printed beside it | `one_of` |
@@ -309,7 +311,8 @@ Each of the `settings` has:
 - `dcx input key <device> <key> <action> --json` changes one key, and `dcx input keys <device> restore --json` puts all of
   them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.
 - `dcx input depth <device> <key> <millimetres> --json` changes how far a magnetic key is pressed until it counts;
-  `original` puts it back. It prints the same.
+  `original` puts it and rapid trigger back. It prints the same.
+- `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
 - `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.
 
 Before the first change of a profile, `dcx` and the app keep one copy of what all its keys do, in the folder `key-backups` of the
@@ -325,13 +328,13 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
 | `functions` | What a button can do to the mouse itself: the words below that this mouse takes. With one of `dpi-400` and `dpi-800` it takes any DPI from 100 to 6400. Left out when there are none |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
-| `not_tried`, `depths_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed), and we know of nobody who tried it on this model. Left out otherwise |
+| `not_tried`, `depths_not_tried`, `rapid_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed, rapid trigger), and we know of nobody who tried it on this model. Left out otherwise |
 | `kept` | `false` when the device can forget a change once it is switched off or unplugged. Left out otherwise |
 | `has_copy` | Whether there is a copy of this profile to put back |
 | `changed_settings` | The settings that the mouse stores with its buttons and that differ from the copy, such as `dpi-stages` and `polling-rate`. `restore` puts them back too. Left out when there are none |
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
-| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid` |
+| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid`, whether it also reacts when it changes direction further down |
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
@@ -431,7 +434,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | Name | Value |
 | --- | --- |
 | `noise_control` | `off`, `transparency`, `adaptive`, `noise-cancelling`, or `noise-cancelling-` with `auto`, `low`, `mid` or `high` |
-| `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass` |
+| `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass`, `bold`, `ultimate-sound`, `hd-clarity`, `thundering-bass`, `dynaudio` |
 | `bass_level` | Number, below zero for less bass |
 | `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer`, `hearing_profile` | On or off (`hearing_profile`: whether the earbuds apply the hearing record they hold; added 2026-12-17) |
 | `custom_equalizer` | Read only (added 2026-12-17). The custom presets the earbuds keep, in their order: a list of `{"id": n, "name": "…", "selected": true or false, "min": n, "max": n, "bands": [{"hz": n, "gain": n}, …]}`. Gains are the earbuds' own steps between `min` and `max`, not dB. `unsupported` with a reason where the link's capabilities do not list it or were not read |
@@ -506,6 +509,10 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` (Live 770NC and Tune Flex 2 only) |
 | `spatial_sound` | `off`, `music`, `movie`, `game` (Live 770NC only) |
 | `low_volume_equalizer` | On or off (Live 770NC only) |
+| `voice_prompts` | On or off: spoken, or tones (Live 770NC only) |
+| `voice_aware` | `off`, `low`, `medium`, `high` (Live 770NC only) |
+| `balance` | -15 (left) to 15 (right), 0 is the middle (Live 770NC only) |
+| `auto_power_off` | `off`, or `after_minutes` (Live 770NC only) |
 
 What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
 instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.
@@ -529,6 +536,9 @@ A reading the model lacks is `unsupported` with the reason.
 | `noise_control` | `off`, `hear-through`, `noise-cancelling` |
 | `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most); Elite 8 Active only |
 | `equalizer` | `preset`: `neutral`, `bass-boost`, `smooth`, `speech`, `treble-boost`, `energize` or `custom`; `gains` with `custom` only, five numbers from the lowest band to the highest, in sixtieths of a decibel. The earbuds do not say whether the equalizer is on |
+| `in_ear_detection` | On or off (Elite 8 Active only) |
+| `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection (Elite 8 Active only) |
+| `reduce_wind` | On or off (Elite 8 Active only) |
 
 ### Nothing and CMF
 

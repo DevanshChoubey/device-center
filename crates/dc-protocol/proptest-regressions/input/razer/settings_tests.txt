@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc bd426a98e518ac031aa3fc68d83bf76592f72b9f53c5504dee4420a16037f4ed # shrinks to setting = SmartReel(false), at = 7, to = 148
+cc 0f7115492149990c1f877feb444a74018ad71af35700e92bddb51a2f161db5c2 # shrinks to setting = SleepAfter(2460), first = 0

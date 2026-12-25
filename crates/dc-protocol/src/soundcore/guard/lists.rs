@@ -77,6 +77,21 @@ const A3028_WRITE: Source = Source::Command {
     url: "https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/data/soundcore/emulator_vectors.json#L285-L324",
     date: "2026-12-21",
 };
+/// Each noise control mode set on a real Space One Pro with firmware 04.39 and its state read again: `SoundcoreNext`'s record.
+const A3062_WRITE: Source = Source::Command {
+    name: "06 81 [mode, 51, 01, 01, 00, 05], measured on an A3062",
+    id: 0x0681,
+    url: "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/.scratch/windows-sound-modes/issues/01-sound-mode-core.md#L32-L66",
+    date: "2026-12-25",
+};
+/// The places 1, 6 and 11 with their modes, each set on a real Liberty 4 Pro with firmware 04.29 and read back: `SoundcoreNext`'s record.
+/// The vendor's app sent the same bodies (`captures/a3954_04.29.txt`, which does not have the answers).
+const A3954_WRITE: Source = Source::Command {
+    name: "06 81 [mode, place, pressure update, wind noise, FF], set and read back on an A3954",
+    id: 0x0681,
+    url: "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/.scratch/a3954-settings/issues/04-live-acceptance.md#L36-L45",
+    date: "2026-12-25",
+};
 
 const fn never(first: u16, last: u16, name: &'static str, what: &'static str) -> NeverSentRange {
     NeverSentRange {
@@ -379,6 +394,20 @@ pub const MODEL_SENDS: &[ModelSends] = &[
         )]),
     },
     ModelSends {
+        model: SoundcoreModelId::Liberty4Pro,
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3954.rs:93 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3954_04.29.txt",
+            ),
+            ModelSend {
+                id: 0x0681,
+                first: "PairFree docs/soundcore/PROTOCOL.md:711-712 (A3954CmdService.M0 of the vendor's app 5.0.35), 629c134",
+                second: A3954_WRITE,
+            },
+        ]),
+    },
+    ModelSends {
         model: SoundcoreModelId::LifeQ30,
         sends: Sends::Only(&[
             state_request(
@@ -420,13 +449,21 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::SpaceOnePro,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 a3062.rs:24 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3062_03.37.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3062.rs:24 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3062_03.37.txt",
+            ),
+            ModelSend {
+                id: 0x0681,
+                first: "OpenSCQ30 a3062.rs:39 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab",
+                second: A3062_WRITE,
+            },
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::Space2,
+        // Nobody showed a real one taking a change (docs/soundcore-id-audit.md, "The Space One Pro, which is open, and the Space 2").
         sends: Sends::Only(&[state_request(
             "OpenSCQ30 d1402.rs:24 (RequestState), b9d2bab",
             "crates/dc-protocol/src/soundcore/captures/d1402_02.59.txt",
@@ -603,6 +640,34 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             },
         ],
     },
+    // The vendor's app sends the mode, its place on the scale, the pressure update, wind noise and ff. OpenSCQ30 has four bytes and the
+    // scale the other way round (a3954/), which a real one corrected (PairFree PROTOCOL.md:713-719), so it is no source for this.
+    ModeFields {
+        model: SoundcoreModelId::Liberty4Pro,
+        fields: &[FieldSend {
+            field: ModeField::Ambient,
+            first: "PairFree docs/soundcore/PROTOCOL.md:709-717, 629c134",
+            second: A3954_WRITE,
+        }],
+        carried: &[
+            Carried {
+                at: 1,
+                known: &[(1, 11)],
+            },
+            Carried {
+                at: 2,
+                known: &[(0, 1)],
+            },
+            Carried {
+                at: 3,
+                known: &[(0, 3)],
+            },
+            Carried {
+                at: 4,
+                known: &[(0xFF, 0xFF)],
+            },
+        ],
+    },
     // OpenSCQ30 common/structures/sound_modes.rs:59-98 (b9d2bab) and PairFree docs/soundcore/PROTOCOL.md:402-409 (0ebba78, from the
     // vendor's app 2.9.9 and 5.0.35): the kind of place is 0 to 3, and the level 0 to 10 or 255. For the transparency kind OpenSCQ30
     // has 0 and 1, and the vendor's app 2 as well, so 2 is not carried.
@@ -625,6 +690,44 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             Carried {
                 at: 3,
                 known: &[(0, 10), (0xFF, 0xFF)],
+            },
+        ],
+    },
+    // The levels are 1 to 5 in OpenSCQ30 (a3062/structures.rs:42-53 and :121-164, b9d2bab), and the recorded state has 0 as the adaptive
+    // one. The transparency kind is always 1. The measured headphones reported `11 01 00 00 01` and `51 01 01 00 05`.
+    ModeFields {
+        model: SoundcoreModelId::SpaceOnePro,
+        fields: &[FieldSend {
+            field: ModeField::Ambient,
+            first: "OpenSCQ30 a3062/structures.rs:42-53, b9d2bab",
+            second: A3062_WRITE,
+        }],
+        carried: &[
+            Carried {
+                at: 1,
+                known: &[
+                    (0x10, 0x15),
+                    (0x20, 0x25),
+                    (0x30, 0x35),
+                    (0x40, 0x45),
+                    (0x50, 0x55),
+                ],
+            },
+            Carried {
+                at: 2,
+                known: &[(1, 1)],
+            },
+            Carried {
+                at: 3,
+                known: &[(0, 1)],
+            },
+            Carried {
+                at: 4,
+                known: &[(0, 1)],
+            },
+            Carried {
+                at: 5,
+                known: &[(1, 5)],
             },
         ],
     },

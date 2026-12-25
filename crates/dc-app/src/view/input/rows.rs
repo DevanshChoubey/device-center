@@ -1,8 +1,8 @@
 //! The rows the page kit does not have: resolutions, DPI stages and lights; and every setting in words.
 
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
-    NEVER_FREED, WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
+    LightZone, NEVER_FREED, WheelMode, key_light_words,
 };
 use dc_core::input::SleepTimer;
 
@@ -396,6 +396,8 @@ pub(super) fn title(field: InputField) -> String {
         InputField::SmartReel => "Smart reel",
         InputField::StraightLines => "Straight lines",
         InputField::WheelRelease => "A fast turn frees the wheel",
+        InputField::WheelStage => "Wheel stage",
+        InputField::KeyLight => "Light of the keys",
         InputField::ScrollReversed => "Scroll the other way",
         InputField::ThumbWheelReversed => "Thumb wheel the other way",
         InputField::PointerSpeed => "Pointer speed",
@@ -472,6 +474,10 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::Debounce(ms) => format!("{ms} ms"),
         InputSetting::WheelRelease(NEVER_FREED) => "Never".to_owned(),
         InputSetting::WheelRelease(speed) => format!("{speed} quarter turns a second"),
+        InputSetting::WheelStage(stage) => format!("stage {stage}"),
+        // It is only read, so it stands alone as a value.
+        InputSetting::KeyLight(KeyLight::SwitchedOff) => "Switched off".to_owned(),
+        InputSetting::KeyLight(light) => key_light_words(*light),
         InputSetting::PointerSpeed(percent) => format!("{percent}%"),
         InputSetting::Wheel(WheelMode::Steps) => "In steps".to_owned(),
         InputSetting::Wheel(WheelMode::Free) => "Freely".to_owned(),

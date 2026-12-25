@@ -3,7 +3,7 @@
 # model: Jabra Elite 8 Active
 # address: 02:00:00:00:00:01
 # name: Jabra Elite 8 Active
-# note: the times and sequence numbers are ours; a copy of the dc-api fixture, and then a change to HearThrough with the mode read back as HearThrough (the frames of docs/jabra-id-audit.md)
+# note: the times and sequence numbers are ours; in-ear detection on, no pause and less wind noise are the layouts of L255-L277 and L346 there; a copy of the dc-api fixture, and then a change to HearThrough with the mode read back as HearThrough (the frames of docs/jabra-id-audit.md)
 0 out 04 09 01 46 02 11
 10 in 09 04 01 c8 02 11 47 2e
 10 out 04 09 02 8a 0d 4c 00 00 02 96
@@ -22,7 +22,13 @@
 70 in 09 04 07 c7 13 be 01
 70 out 04 09 08 47 13 7d 00
 80 in 09 04 08 ec 13 7d 05 00 00 1e 00 b4 01 0e 06 c2 18 02 ee ff 8a 06 76 18 0b b8 00 00 06 29 18 2e e0 00 00 06 3d 28 59 10 00 00 08 28
-5000 out 04 09 09 88 13 be 01 02
-5300 in 09 04 09 ca ff 04 09 09 88 13
-5300 out 04 09 0a 47 13 be 01
-5600 in 09 04 0a c7 13 be 02
+80 out 04 09 09 46 13 92
+83 in 09 04 09 c7 13 92 01
+83 out 04 09 0a 46 13 8e
+86 in 09 04 0a c8 13 8e 00 00
+86 out 04 09 0b 47 13 ef 00
+89 in 09 04 0b c8 13 ef 00 01
+5000 out 04 09 0c 88 13 be 01 02
+5300 in 09 04 0c ca ff 04 09 0c 88 13
+5300 out 04 09 0d 47 13 be 01
+5600 in 09 04 0d c7 13 be 02

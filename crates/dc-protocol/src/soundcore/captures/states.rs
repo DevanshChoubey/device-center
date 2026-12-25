@@ -223,8 +223,15 @@ fn listed(model: &SoundcoreModel) -> &'static [u16] {
         ]
     } else if model.id == SoundcoreModelId::Q20i {
         &[0x0101, 0x0681, 0x0283]
-    } else if [SoundcoreModelId::Liberty4, SoundcoreModelId::LifeQ30].contains(&model.id) {
-        // two sources (docs/soundcore-id-audit.md, "Two models without a recording of the vendor's app")
+    } else if [
+        SoundcoreModelId::Liberty4,
+        SoundcoreModelId::Liberty4Pro,
+        SoundcoreModelId::LifeQ30,
+        SoundcoreModelId::SpaceOnePro,
+    ]
+    .contains(&model.id)
+    {
+        // two sources (docs/soundcore-id-audit.md, "Four models without a recording of the vendor's app")
         &[0x0101, 0x0681]
     } else {
         &[0x0101]
@@ -241,7 +248,7 @@ fn only_what_two_sources_have_is_sent() {
         .chain(captured_models())
         .chain(captured_headphones())
         .collect();
-    assert_eq!(models.len(), 14);
+    assert_eq!(models.len(), 15);
     for model in models {
         let listed = listed(model);
         for s in SENT_IDS.iter().chain(OTHER_SENT_IDS) {

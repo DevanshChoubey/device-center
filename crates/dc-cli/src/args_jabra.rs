@@ -2,7 +2,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::jabra::{EqPreset, HearThroughLevel, JabraSetting, NoiseMode};
+use dc_api::jabra::{EqPreset, HearThroughLevel, JabraSetting, NoiseMode, Switch};
+
+use crate::args::OnOff;
 
 /// A Jabra setting to change (Elite 8 Active and Elite 10).
 #[derive(Debug, Subcommand)]
@@ -23,6 +25,11 @@ pub(crate) enum JabraChange {
     Equalizer {
         /// The preset.
         preset: Preset,
+    },
+    /// Whether music pauses when an earbud is taken out; it needs in-ear detection (Elite 8 Active only).
+    AutoPause {
+        /// On or off.
+        state: OnOff,
     },
 }
 
@@ -67,6 +74,9 @@ impl JabraChange {
     /// The setting to send.
     pub(crate) fn setting(&self) -> Setting {
         Setting::Jabra(match self {
+            Self::AutoPause { state } => {
+                JabraSetting::Switch(Switch::AutoPause, matches!(state, OnOff::On))
+            }
             Self::NoiseControl { mode } => JabraSetting::NoiseMode(match mode {
                 Mode::NoiseCancelling => NoiseMode::Anc,
                 Mode::HearThrough => NoiseMode::HearThrough,

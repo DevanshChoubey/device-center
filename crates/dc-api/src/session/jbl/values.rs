@@ -4,19 +4,24 @@ use std::convert::Infallible;
 
 use dc_core::{Battery, Freshness, Percent, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::jbl::guard::encode;
-use dc_protocol::jbl::messages::{Level, Request, Unit, Unreadable};
+use dc_protocol::jbl::messages::{Level, Request, Unit, Unreadable, VoiceLevel};
 use dc_protocol::jbl::models::JblModel;
 
 use crate::jbl::{JblSetting, MODES_NOT_PROVEN, NOT_PROVEN};
 use crate::{ApiError, Setting};
 
-pub(super) fn set_request(setting: JblSetting) -> Request {
+/// The request that makes `setting`; `voice` is the level of `VoiceAware` the device reported last.
+pub(super) fn set_request(setting: JblSetting, voice: VoiceLevel) -> Request {
     match setting {
         JblSetting::NoiseControl(v) => Request::SetNoiseMode(v),
         JblSetting::NoiseCancellingLevel(v) => Request::SetAncLevel(v),
         JblSetting::Equalizer(v) => Request::SetEqualizer(v),
         JblSetting::SpatialSound(v) => Request::SetSpatial(v),
         JblSetting::LowVolumeEqualizer(v) => Request::SetLowVolumeEq(v),
+        JblSetting::VoicePrompts(v) => Request::SetVoicePrompts(v),
+        JblSetting::VoiceAware(v) => v.request(voice),
+        JblSetting::Balance(v) => Request::SetBalance(v),
+        JblSetting::PowerOff(v) => Request::SetPowerOff(v),
     }
 }
 
@@ -28,6 +33,10 @@ pub(super) fn read_request(setting: JblSetting) -> Request {
         JblSetting::Equalizer(_) => Request::Equalizer,
         JblSetting::SpatialSound(_) => Request::Spatial,
         JblSetting::LowVolumeEqualizer(_) => Request::LowVolumeEq,
+        JblSetting::VoicePrompts(_) => Request::VoicePrompts,
+        JblSetting::VoiceAware(_) => Request::VoiceAware,
+        JblSetting::Balance(_) => Request::Balance,
+        JblSetting::PowerOff(_) => Request::Status,
     }
 }
 
@@ -47,6 +56,10 @@ pub(super) fn feature(setting: JblSetting) -> &'static str {
         JblSetting::Equalizer(_) => "equalizer",
         JblSetting::SpatialSound(_) => "spatial sound",
         JblSetting::LowVolumeEqualizer(_) => "low-volume equalizer",
+        JblSetting::VoicePrompts(_) => "voice prompts",
+        JblSetting::VoiceAware(_) => "VoiceAware",
+        JblSetting::Balance(_) => "balance",
+        JblSetting::PowerOff(_) => "automatic power off",
     }
 }
 
@@ -58,7 +71,11 @@ pub(super) fn not_on_model(setting: JblSetting) -> ApiError {
             JblSetting::NoiseCancellingLevel(_)
             | JblSetting::Equalizer(_)
             | JblSetting::SpatialSound(_)
-            | JblSetting::LowVolumeEqualizer(_) => NOT_PROVEN,
+            | JblSetting::LowVolumeEqualizer(_)
+            | JblSetting::VoicePrompts(_)
+            | JblSetting::VoiceAware(_)
+            | JblSetting::Balance(_)
+            | JblSetting::PowerOff(_) => NOT_PROVEN,
         },
     }
 }

@@ -1233,10 +1233,12 @@ mod recognise_tests {
             [
                 "Liberty 4",
                 "Liberty 4 NC",
+                "Liberty 4 Pro",
                 "Life Q30 / Q30",
                 "P30i / R50i NC",
                 "Q20i",
-                "Space A40"
+                "Space A40",
+                "Space One Pro"
             ]
         );
     }

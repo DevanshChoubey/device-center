@@ -1,5 +1,5 @@
 # provenance: derived-doc
-# source: https://github.com/Limplom/jblcli/blob/0376a543f1b874d045c5eb98abc0836fd4395139/tests/fixtures/live770nc_capture.json (a real Live 770NC, firmware 4.9.0, with the maker's Android app, HCI capture of 2026-12-14: the battery, the equalizer and the spatial sound frames verbatim, and the device information with the paired address of this fixture where the capture has zeros); the noise control and low-volume equalizer answers are built from the layouts in src/jblcli/drivers/hp_bes.py L173-L223 there and https://github.com/mauricioprado00/jbl-ctl/blob/0927c9ff70715cd6d4aee3cd63da87ddfe6e0c4d/jbl.py#L129-L144 (its owner's Live 770NC); read 2026-12-20
+# source: https://github.com/Limplom/jblcli/blob/0376a543f1b874d045c5eb98abc0836fd4395139/tests/fixtures/live770nc_capture.json (a real Live 770NC, firmware 4.9.0, with the maker's Android app, HCI capture of 2026-12-14: the battery, the equalizer and the spatial sound frames verbatim, and the device information with the paired address of this fixture where the capture has zeros); the noise control, low-volume equalizer, voice prompts, VoiceAware, balance and status answers are built from the layouts in src/jblcli/drivers/hp_bes.py L173-L223 there and https://github.com/mauricioprado00/jbl-ctl/blob/0927c9ff70715cd6d4aee3cd63da87ddfe6e0c4d/jbl.py#L129-L181 and README.md#L10-L24 (its owner's Live 770NC: prompts on, VoiceAware off, balance in the middle, never off); read 2026-12-20
 # model: JBL Live 770NC
 # address: 02:00:00:00:00:01
 # name: JBL Live 770NC
@@ -15,5 +15,13 @@
 1500 in aa 9d 03 02 01 01
 1900 out aa 9e 01 01
 1950 in aa 9e 02 02 00
+2350 out aa 93 01 04
+2400 in aa 93 02 05 01
+2800 out aa 98 01 01
+2850 in aa 98 03 02 02 00
+3250 out aa a8 01 01
+3300 in aa a8 05 02 01 01 02 64
+3700 out aa 21 01 30
+3750 in aa 22 0d 30 00 00 00 00 00 00 00 00 00 00 78 00
 5000 out aa 91 07 10 01 00 02 00 03 01
 5600 in aa 91 07 12 01 00 02 00 03 01

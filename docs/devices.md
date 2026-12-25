@@ -55,7 +55,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Neckband | OnePlus | Bullets Wireless Z2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only |
 | Earbuds | OnePlus | Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only; recognised only under its own Bluetooth name |
 | Earbuds | OnePlus | Buds Z | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its battery only; recognised only under its own Bluetooth name |
-| Earbuds | OnePlus | Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none; recognised only under its own Bluetooth name |
+| Earbuds | OnePlus | Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and the EQ preset are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them; recognised only under its own Bluetooth name |
 | Earbuds | OnePlus | Nord Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none; recognised only under its own Bluetooth name |
 | Earbuds | OnePlus | Buds N | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none; recognised only under its own Bluetooth name |
 | Earbuds | OnePlus | Nord Buds CE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -102,7 +102,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco R2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco X3i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air2（新声版） | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco X3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
+| Earbuds | OPPO | Enco X3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and the EQ preset are changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | OPPO | Enco Air3s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco R3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -118,7 +118,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco R5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco X3s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Free4（丹拿版） | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
+| Earbuds | OPPO | Enco Free4 Dynaudio | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | OPPO | Enco Air5s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Clip2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air5s（星光版） | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
@@ -229,7 +229,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Soundcore | Liberty 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | Sport X20 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
-| Earbuds | Soundcore | Liberty 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Liberty 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Life Note 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Life P3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | AeroClip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
@@ -252,7 +252,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Soundcore | Q11i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space One | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space Q45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | P31i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | R60i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
@@ -290,21 +290,23 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
 | Earbuds | Honor | Earbuds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
 | Earbuds | Honor | the other 10 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
-| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level and equalizer preset in the app (G146) and `dcx` |
+| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx`; in-ear detection and wind noise shown only |
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite Active 75t, Elite 7 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; case battery, firmware, noise control and equalizer shown in the app (G146) and `dcx`, none changed |
 | Headphones/Earbuds | Jabra | the other 29 models ([jabra-id-audit.md](jabra-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 Gen 2 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, balance, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X (first firmware), Arctis 7+ | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and balance ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | SteelSeries | Arctis Nova 7 and 7X (newer firmware), Arctis Nova 5 and 5X | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, balance, sidetone and power-off timer; on the Nova 7 and 7X we know of nobody who tried the changes ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | SteelSeries | Arctis 1 Wireless, Arctis 7, Arctis Pro Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | G733, G933 | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Logitech | G935, G535, PRO X Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery in words, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
+| Gaming headset (USB dongle) | Logitech | PRO X 2 LIGHTSPEED | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | Corsair | Void Elite Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | HyperX | Cloud II Wireless (HP) | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone on or off and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | HyperX | Cloud III Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery, sidetone on or off and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | HyperX | Cloud Alpha Wireless | 🟡 | 🟡 | — | | | not tested on hardware by us; Linux and Windows; battery and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
 | Gaming headset (USB dongle) | HyperX | Cloud III S Wireless | 🟡 | — | — | | | not tested on hardware by us; Linux only (Windows: its usage page is not one of the maker's own, so it is not opened); battery, sidetone on or off and power-off timer ([headset-id-audit.md](headset-id-audit.md)) |
-| Headphones | JBL | Live 770NC | 🟡 | — | — | | | not tested on hardware by us; noise control, equalizer preset, spatial sound and low-volume equalizer in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
+| Headphones | JBL | Live 770NC | 🟡 | — | — | | | not tested on hardware by us; noise control, equalizer preset, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts and automatic power off in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Tune Flex 2 | 🟡 | — | — | | | not tested on hardware by us; noise control and its level, equalizer preset in the app (G143) and `dcx`; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Wave Buds 2 | 🟡 | — | — | | | not tested on hardware by us; noise control in the app (G143) and `dcx`, but its settings may not appear on Linux, because the earbuds may refuse the system's connection; then, and on Windows and macOS, read over Fast Pair only |
 | Earbuds | JBL | TUNE BUDS | 🟡 | — | — | | | not tested on hardware by us; batteries, firmware and noise control shown in the app (G143) and `dcx`, none changed; Windows and macOS: read over Fast Pair only |
@@ -684,11 +686,17 @@ published recordings of real devices, one or more for each model that is read):
 - **Liberty 4 and Life Q30 / Q30:** only the noise control mode is changed. The two sources are OpenSCQ30 and what PairFree
   got from the vendor's own code. A real Q30 took the change from another project's program; no recording shows a real Liberty 4 taking it. The change is refused where the
   earbuds or headphones report, next to the mode, a value the sources do not both send back.
-- **Display only (9):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune, Space One Pro
-  and Space 2. `dcx status` shows what they report, and no setting of theirs can be
+- **Space One Pro:** only the noise control mode is changed. The owner of a Space One Pro set each mode and read it back
+  (firmware 04.39). The
+  change is refused where the headphones report, next to the mode, a value that no source sends back.
+- **Liberty 4 Pro:** battery, firmware and most settings are shown, and only the noise control mode is changed. On these earbuds the mode and its strength
+  are one scale of 1 to 11, so a new mode goes to its end of it (1 transparency, 6 normal, 11 noise cancelling: the places an owner set and read back on firmware
+  04.29). Another strength is set in the Soundcore app or by touch. In airplane mode the earbuds report a place that nobody explains: then no mode is shown and
+  none is set.
+- **Display only (8):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune and Space 2. `dcx status` shows what they report, and no setting of theirs can be
   changed, in `dcx` or in the app.
-- **Recognised only (26):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
-  a newer protocol; of the other 25 no recording is published.
+- **Recognised only (25):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
+  a newer protocol; of the other 24 no recording is published.
 - The app's page for these devices (G131) has the settings `dcx` has, shows the values alone where nothing is changed,
   and gives the reason for what cannot be changed. A model that is only recognised has a notice instead.
 - **Space A40 case battery:** firmware 04.19 and older count it in steps of ten, 05.33 and newer in percent. On the
@@ -753,7 +761,8 @@ knows it reads the battery and the settings, and it changes a setting when you d
   battery and settings on Linux and Windows, without a receiver and, on Linux, without a rule file. Bluetooth Low Energy only, so not a K380. Not on macOS yet.
   Not tried on a device by us: every setting says so.
 - **What these have,** by Bluetooth and at a Bolt or Lightspeed receiver, where the device lists it: DPI or the pointer speed, the wheel in steps or free, how fast a turn frees it, the direction of the
-  wheel and of the thumb wheel, and whether F1 to F12 need Fn. Not yet: the light of the keyboards, and what the buttons do
+  wheel and of the thumb wheel, whether F1 to F12 need Fn, and the light of the keys (automatic or a level; MX Keys S and others whose
+  light a program can set, not the first MX Keys or the MX Mechanical). Not yet: what the buttons do
   ([what that needs](research/input/logitech-buttons-live.md)). At a Unifying receiver under Linux there are no settings: what is typed would pass through
   ([why](input-id-audit.md#linux-the-kernels-part)).
 - **Logitech mice with profiles in their memory** (such as the G502 X Lightspeed): DPI, DPI stages, polling rate and buttons are stored in the

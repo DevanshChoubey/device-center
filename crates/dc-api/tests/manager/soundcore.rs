@@ -359,7 +359,7 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
 }
 
 // our rule A1: headphones are listed as headphones with one battery, and have no case or second earbud. Those with a capture are
-// read only but for the Q20i and the Life Q30, the others have no settings at all.
+// read only but for the Q20i, the Life Q30 and the Space One Pro, the others have no settings at all.
 #[tokio::test(start_paused = true)]
 async fn headphones_are_listed_as_headphones() {
     let read = [
@@ -385,7 +385,7 @@ async fn headphones_are_listed_as_headphones() {
         assert_eq!(s.parts, [Part::Single], "{}", model.name);
         let shown: Vec<_> = s.battery.iter().map(|b| b.part).collect();
         assert_eq!(shown, [Part::Single], "{}", model.name);
-        let settings = if ["Q20i", "Life Q30 / Q30"].contains(&model.name) {
+        let settings = if ["Q20i", "Life Q30 / Q30", "Space One Pro"].contains(&model.name) {
             SettingsSupport::CliOnly
         } else if read.contains(&model.name) {
             SettingsSupport::ReadingsOnly

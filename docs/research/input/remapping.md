@@ -269,6 +269,12 @@ started from the maker's software (`rongyuan-settings.md`).
   5.FF. A depth that is not a whole hundredth is left out, not rounded.
 - **Limits:** 0.10 to 3.30 mm, what the maker's list has for 4211 ([PB line 107](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/ui/PROTOCOLLO.md?plain=1#L107)) and hallboard for all boards of this
   kind; to 3.40 mm for the FUN60 Ultra, from OF's reading of the maker's software. 0.10 mm was set and felt on two keyboards. 0, or more than 4 mm, is an error.
+- **Rapid trigger** is bit 80 of table 7, one byte a key: `65, 7, 0, key, commit`, the byte at 8. Turned on and off on real keyboards by OF on a FUN60 Ultra
+  ([PROTOCOL.md:70-80](https://github.com/inarisound/OpenFun60/blob/fb385b95b139ba57133b5ab3fd6e9c90542b6f17/docs/PROTOCOL.md?plain=1#L70-L80), [Keyboard.cs:214](https://github.com/inarisound/OpenFun60/blob/fb385b95b139ba57133b5ab3fd6e9c90542b6f17/src/Core/Keyboard.cs#L214), [Tools.cs:210](https://github.com/inarisound/OpenFun60/blob/fb385b95b139ba57133b5ab3fd6e9c90542b6f17/mcp/Tools.cs#L210)) and
+  by HB on a TK75 V5: set for one key, read back and restored ([gui_real.py:92-104](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/tools/gui_real.py#L92-L104)). PB has the same table for the 4211 ([PROTOCOLLO.md:87](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/1f28144eabf983a4cff4559aea52e68bb4fbb5d7/ui/PROTOCOLLO.md?plain=1#L87)).
+  MA's second table (1 is rapid trigger, 5 is snap) contradicts its own text ([PROTOCOL.md:515-518](https://github.com/echtzeit-solutions/monsgeek-akko-linux/blob/b9bce32ba9aaeb8e8c4703946f7c5bc980b3deaa/docs/PROTOCOL.md?plain=1#L515-L518)). We write 00 or 80, and only to a key that does one thing.
+- **How far a key moves for rapid trigger** (tables 2 and 3) is read before it is turned on, also when that is the original that goes back, and never set. A key whose original is on, with a distance nobody knows, is not turned off. 0.01 to 2.00 mm in the maker's software by OF, HB and PB; with
+  anything else it is not turned on, so that a key that is let go always works again.
 - **Table 1** (release) is neither read nor set. OF says that its exact meaning is not known; hallboard's text counts it from
   the bottom, PB from the top.
 - **Mouse buttons on a key:** OF numbers them 240 to 244, MA from 1. They are shown as unknown.

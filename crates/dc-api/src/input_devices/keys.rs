@@ -37,6 +37,10 @@ const REACHED_ANOTHER: &str = "the last change reached another key than the one 
                                changes no more keys of this device. Put that key right with another program";
 const OTHER_PROFILE: &str = "the device changed to another profile meanwhile; try again";
 
+const OTHER_KEYS: &str = "some keys do neither what they do in the copy nor what they were changed to here. The keyboard \
+                          has several profiles and does not say which one it uses, so nothing is changed in this one. \
+                          Choose the profile you changed first, or undo what another program changed";
+
 const OLDER: &str = "there is an older copy of what the keys of such a device did, and it is not what they do \
                      now. Choose first: use that copy, or make a new one of what they do now";
 const HAS_COPY: &str = "there is a copy of this profile already, and it is never replaced";
@@ -100,8 +104,16 @@ pub struct InputKeys {
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
     pub functions: Vec<MouseFunction>,
+    /// The same for turning a key off and for media keys, when only another key was seen to be put on one
+    /// ([`InputSnapshot::media_not_tried`]).
+    pub media_not_tried: bool,
+    /// Its keys are not those that were changed here, and can be of another profile: then nothing is changed, and this is
+    /// why.
+    pub other_keys: Option<&'static str>,
     /// The same for how far a key is pressed ([`InputSnapshot::depths_not_tried`]).
     pub depths_not_tried: bool,
+    /// The same for rapid trigger ([`InputSnapshot::rapid_not_tried`]).
+    pub rapid_not_tried: bool,
     /// Copies that may be of this device. Not empty: nothing can be changed or put back before
     /// [`InputDevices::choose_key_copy`].
     pub older: Vec<OlderCopy>,
@@ -112,6 +124,8 @@ pub struct InputKeys {
     /// The keys that are pressed to another depth than in that copy, each with its depth then; `None` when that
     /// cannot be told exactly.
     pub changed_depths: Vec<(KeyPosition, Option<PressDepth>)>,
+    /// The keys whose rapid trigger is not as in that copy, each with whether it was on then.
+    pub changed_rapid: Vec<(KeyPosition, bool)>,
     /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
     /// that stores them with its buttons. [`InputDevices::restore_keys`] puts them back as well.
     pub changed_settings: Vec<InputField>,
@@ -164,7 +178,8 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::PutAllBack)
     }
 
-    /// Changes how far one magnetic key is pressed when it counts as pressed; [`DepthChange::Original`] puts it back.
+    /// Changes how far one magnetic key is pressed when it counts as pressed, or whether it has rapid trigger;
+    /// [`DepthChange::Original`] puts both back.
     ///
     /// As [`Self::set_key`], with the same copy.
     #[must_use]
@@ -212,7 +227,7 @@ impl Shared {
 pub enum KeyRequest {
     /// One key.
     One(KeyPosition, KeyChange),
-    /// How far one key is pressed.
+    /// How far one key is pressed, or whether it has rapid trigger.
     Depth(KeyPosition, DepthChange),
     /// Every key as in the copy, and how far it is pressed.
     PutAllBack,
@@ -271,6 +286,7 @@ fn not_changed(why: NotChanged) -> ApiError {
         NotChanged::ReadOnly(why) => refused(why),
         NotChanged::OtherDevice => refused("the copy of what the keys did is of another device"),
         NotChanged::OtherProfile => refused(OTHER_PROFILE),
+        NotChanged::OtherKeys => refused(OTHER_KEYS),
         NotChanged::BadBackup => refused(UNREADABLE),
         NotChanged::LeftClick => refused("no button would be left for the left click"),
         NotChanged::NoWayBack => refused("what this key does could not be put back later"),
@@ -278,6 +294,9 @@ fn not_changed(why: NotChanged) -> ApiError {
             refused("the keys of this keyboard are not where they are expected")
         }
         NotChanged::Depth => ApiError::InvalidValue { what: "depth" },
+        NotChanged::Steps => refused(
+            "how far this key must move for rapid trigger is not a distance Device Center knows, so rapid trigger is left as it is",
+        ),
         NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
         NotChanged::TooOften => refused(
             "the memory of the device was written to a moment ago, or too often today; try again \
@@ -309,13 +328,20 @@ impl InputSnapshot {
             let profile = old.map.value().map(|m| m.profile);
             profile == Some(reading.map.profile)
         };
-        let (depths, changed_depths) = match old.as_ref().filter(same_profile) {
-            Some(old) if reading.depths.is_empty() => {
-                (old.depths.clone(), old.changed_depths.clone())
-            }
+        let (depths, changed_depths, changed_rapid) = match old.as_ref().filter(same_profile) {
+            Some(old) if reading.depths.is_empty() => (
+                old.depths.clone(),
+                old.changed_depths.clone(),
+                old.changed_rapid.clone(),
+            ),
             Some(_) | None => {
                 let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
-                (reading.depths.clone(), changed.unwrap_or_default())
+                let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
+                (
+                    reading.depths.clone(),
+                    changed.unwrap_or_default(),
+                    rapid.unwrap_or_default(),
+                )
             }
         };
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
@@ -339,12 +365,18 @@ impl InputSnapshot {
             },
             not_tried: reading.not_tried,
             layer_not_tried: reading.layer_not_tried,
+            media_not_tried: reading.media_not_tried,
+            other_keys: backup
+                .is_some_and(|b| keys::changed(b, reading) == Err(NotChanged::OtherKeys))
+                .then_some(OTHER_KEYS),
             functions: reading.functions.clone(),
             depths_not_tried: reading.depths_not_tried,
+            rapid_not_tried: reading.rapid_not_tried,
             older,
             has_backup: backup.is_some(),
             changed: changed.unwrap_or_default(),
             changed_depths,
+            changed_rapid,
             changed_settings: changed_settings.unwrap_or_default(),
             change,
         });
@@ -459,11 +491,21 @@ impl InputKeys {
                     DepthChange::To(depth) if !limits.contains(depth) => {
                         Err(ApiError::InvalidValue { what: "depth" })
                     }
-                    DepthChange::To(_) | DepthChange::Original => Ok(()),
+                    DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Original => Ok(()),
                 }
             }
         }
     }
+}
+
+/// Adds to a copy what those of older versions lack, unless another copy shows that it can have been changed since.
+fn complete(copy: &mut KeyBackup, reading: &KeyReading, backups: &Backups, id: DeviceId) -> bool {
+    if !copy.is_incomplete() {
+        return false;
+    }
+    let others = backups.others(id, copy.profile());
+    let others: Vec<&KeyBackup> = others.iter().map(|(_, k)| &k.backup).collect();
+    copy.complete(reading, &others)
 }
 
 /// How a conversation about keys went.
@@ -550,7 +592,7 @@ impl Desk<'_> {
             | KeyOutcome::Confirmed(reading)
             | KeyOutcome::Differs(reading, _)
             | KeyOutcome::OtherChanged(reading, _) => {
-                self.keys_are(known, slot, reading, backups);
+                self.keys_are(known, slot, reading, backups, false);
                 Ok(reading.clone())
             }
             KeyOutcome::Refused(why) => {
@@ -570,20 +612,32 @@ impl Desk<'_> {
         result
     }
 
-    /// The device said this about its keys just now.
+    /// The device said this about its keys just now. `ours`: they are what was asked for.
     fn keys_are(
         &self,
         known: &mut Known,
         slot: u8,
         reading: &KeyReading,
         backups: Option<&Backups>,
+        ours: bool,
     ) {
         let profile = reading.map.profile;
         if let Some(snapshot) = known.snapshots.get_mut(&slot) {
             let id = snapshot.peripheral.id;
             let kept = backups.map(|b| b.load(id, profile));
             let backup = match &kept {
-                Some(Ok(Some(kept))) => Some(kept.backup.clone()),
+                Some(Ok(Some(kept))) => {
+                    let mut kept = kept.clone();
+                    if let Some(backups) = backups
+                        && (complete(&mut kept.backup, reading, backups, id)
+                            || (ours && kept.backup.confirm(reading)))
+                        && let Err(failure) = backups.update(id, &kept)
+                    {
+                        // Rapid trigger is then not changed: there is no way back.
+                        let _ = not_kept(failure);
+                    }
+                    Some(kept.backup)
+                }
                 Some(Ok(None) | Err(_)) | None => None,
             };
             let older = match (kept, backups) {
@@ -798,12 +852,12 @@ impl Desk<'_> {
         match &heard.outcome {
             // `Read`: it did already what was asked, and nothing had to be written.
             KeyOutcome::Read(reading) | KeyOutcome::Confirmed(reading) => {
-                self.keys_are(known, slot, reading, Some(backups));
+                self.keys_are(known, slot, reading, Some(backups), true);
                 ended(known, None);
                 Ok(WriteOutcome::Confirmed)
             }
             KeyOutcome::Differs(reading, places) => {
-                self.keys_are(known, slot, reading, Some(backups));
+                self.keys_are(known, slot, reading, Some(backups), false);
                 if unsent {
                     ended(known, None);
                     return Err(refused(NOT_SENT));
@@ -813,7 +867,7 @@ impl Desk<'_> {
             }
             KeyOutcome::OtherChanged(reading, places) => {
                 tracing::warn!(keys = places.len(), "a change reached other keys");
-                self.keys_are(known, slot, reading, Some(backups));
+                self.keys_are(known, slot, reading, Some(backups), false);
                 let changed = places.clone();
                 ended(known, Some(KeyWrite::OtherChanged { requested, changed }));
                 Ok(WriteOutcome::NotConfirmed)

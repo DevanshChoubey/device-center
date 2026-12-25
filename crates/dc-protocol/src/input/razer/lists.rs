@@ -232,6 +232,17 @@ pub static SENT: &[Sent] = &[
         ],
     },
     Sent {
+        command: settings::SLEEPS,
+        name: "whether a keyboard sleeps",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen("https://github.com/infinityInfinite/secbird/issues/37"),
+            code(
+                "https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#L281",
+            ),
+        ],
+    },
+    Sent {
         command: settings::SET_SLEEP,
         name: "change sleep time",
         purpose: Purpose::Change {
@@ -289,6 +300,34 @@ pub static SENT: &[Sent] = &[
         proofs: [
             seen(mouse_control!("PHASE2.md#L33")),
             code(openrazer!("razerchromacommon.c#L1630-L1637")),
+        ],
+    },
+    Sent {
+        command: settings::WHEEL_STAGE,
+        name: "wheel stage",
+        purpose: Purpose::Ask,
+        proofs: [
+            seen(
+                "https://github.com/anoraknophobia/RazerTux/blob/552afae716f1a95fc28a83593ae28568bdea1116/docs/hardware-notes.md?plain=1#L75-L79",
+            ),
+            code(
+                "https://github.com/jonasthim/razinux/blob/795f88e8ebf1c998741e84387dc441c05049b3ac/docs/research/naga-v2-pro-haptic-wire.md?plain=1#L22",
+            ),
+        ],
+    },
+    Sent {
+        command: settings::SET_WHEEL_STAGE,
+        name: "change wheel stage",
+        purpose: Purpose::Change {
+            read_back: settings::WHEEL_STAGE,
+        },
+        proofs: [
+            seen(
+                "https://github.com/anoraknophobia/RazerTux/blob/552afae716f1a95fc28a83593ae28568bdea1116/docs/hardware-notes.md?plain=1#L75-L79",
+            ),
+            code(
+                "https://github.com/jonasthim/razinux/blob/795f88e8ebf1c998741e84387dc441c05049b3ac/docs/research/naga-v2-pro-haptic-wire.md?plain=1#L22",
+            ),
         ],
     },
     Sent {

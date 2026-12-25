@@ -831,15 +831,80 @@ fn every_change(m: &OppoModel) -> Vec<Request> {
     all
 }
 
+/// The noise control bytes a real pair of an unconfirmed model took and showed again, typed out from the records. observed, second hand:
+/// the `OnePlus` Buds Pro (GazzasaurusRex/oneplus-buds-omarchy docs/devices/oneplus-buds-pro.md:17, b85229d: 01, 02, 08), the OPPO Enco X3
+/// (JonathanChan-geek/EncoX3-Mac docs/evidence/anc-first-cycle.md:13 for 01, and 2026-09-23-anc-verified.md:10-14, 1aec5e6) and the Enco Free4 Dynaudio
+/// (biu-ykxl/oppo-enco-controller docs/VERIFIED.md:21-30, 4cfd976: the bits 0, 2, 4, 5, 6, 7 and 11).
+fn opened(id: u32) -> Vec<&'static [u8]> {
+    match id {
+        0x06_0C14 => vec![&[0x01], &[0x02], &[0x08]],
+        0x06_7410 => vec![&[0x01], &[0x00, 0x01], &[0x80], &[0x40], &[0x20], &[0x10]],
+        0x06_C010 => vec![
+            &[0x01],
+            &[0x04],
+            &[0x80],
+            &[0x40],
+            &[0x20],
+            &[0x10],
+            &[0x00, 0x08],
+        ],
+        _ => vec![],
+    }
+}
+
+// Each row is an unconfirmed model with modes it has, and two pinned records of different projects. What is sent and what the earbuds
+// report: the same records.
+#[test]
+fn every_mode_that_was_read_back_has_its_records() {
+    for r in READ_BACK {
+        let m = crate::oppo::models::model_by_product_id(r.model).unwrap();
+        assert!(m.is_unconfirmed(), "{}", m.name);
+        assert!(r.owner.contains("/blob/") && r.owner.contains("#L"));
+        assert!(
+            r.maker
+                .contains("PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/")
+        );
+        assert!(!r.owner.contains("PairFree"));
+        let sets: Vec<_> = r
+            .modes
+            .iter()
+            .map(|mode| m.noise_of(*mode).unwrap().set)
+            .collect();
+        assert_eq!(sets, opened(r.model), "{}", m.name);
+        for set in sets {
+            let sent = Request::SetNoiseControl(set).encode(1).unwrap();
+            assert!(sent.ends_with(set));
+        }
+    }
+    let read = |id, bytes: &[u8]| {
+        crate::oppo::models::model_by_product_id(id)
+            .unwrap()
+            .mode_of_event(bytes)
+    };
+    for id in [0x06_7410, 0x06_8C10, 0x06_C010] {
+        assert_eq!(read(id, &[0x08]), Some(NoiseMode::Off));
+        assert_eq!(read(id, &[0x00, 0x01]), Some(NoiseMode::Transparency));
+    }
+    assert_eq!(read(0x06_C010, &[0x00, 0x08]), Some(NoiseMode::Adaptive));
+    // the other transparency of the Enco X3 has no name here, so it is never shown as this one
+    assert_eq!(read(0x06_7410, &[0x00, 0x02]), None);
+}
+
 // The tier rule (derived-private: PN-OPPO-151): no owner confirmed these models, so every change is
-// off with "not confirmed on this model yet", whatever an `OFF` row says, and every read still goes.
+// off with "not confirmed on this model yet", whatever an `OFF` row says, and every read still goes. Since 2026-12-25 but for the noise
+// control modes and the equalizer presets that were set on a real pair and read back (`READ_BACK`, `PRESETS_READ_BACK`).
 #[test]
 fn an_unconfirmed_model_takes_no_change() {
     let unconfirmed: Vec<&OppoModel> = crate::oppo::models::unconfirmed_models().collect();
     assert_ne!(unconfirmed.len(), 0);
     for m in unconfirmed {
+        let open = opened(m.product_id);
         for r in every_change(m) {
-            assert_eq!(write_off(m, &r), Some(NOT_CONFIRMED), "{} {r:?}", m.name);
+            let sent = matches!(&r, Request::SetNoiseControl(set) if open.contains(set))
+                || matches!(&r, Request::SetEqPreset(0..=3) if m.product_id == 0x06_0C14)
+                || matches!(&r, Request::SetEqPreset(0..=3 | 7) if m.product_id == 0x06_7410);
+            let expected = (!sent).then_some(NOT_CONFIRMED);
+            assert_eq!(write_off(m, &r), expected, "{} {r:?}", m.name);
         }
         for r in [
             Request::Battery,
@@ -856,8 +921,41 @@ fn an_unconfirmed_model_takes_no_change() {
     assert_eq!(write_off(buds4, &Request::SetNoiseControl(&[0x04])), None);
 }
 
+// observed, second hand: the presets a real pair took and then reported: GazzasaurusRex/oneplus-buds-omarchy
+// docs/devices/oneplus-buds-pro.md:21-26, b85229d (0 to 3), JonathanChan-geek/EncoX3-Mac
+// docs/evidence/2026-09-23-audio-verified.md:11-16, 1aec5e6 (0, 1, 2, 3, 7, and 4, which is the owner's own curve).
+#[test]
+fn the_presets_that_were_read_back_and_no_other() {
+    let row = |id| crate::oppo::models::model_by_product_id(id).unwrap();
+    for (id, takes) in [
+        (0x06_0C14, &[0, 1, 2, 3][..]),
+        (0x06_7410, &[0, 1, 2, 3, 7]),
+    ] {
+        let m = row(id);
+        let sent: Vec<u8> = (0..=u8::MAX)
+            .filter(|n| {
+                let request = set_eq_preset(m, *n);
+                write_off(m, &request).is_none() && request.encode(1).is_ok()
+            })
+            .collect();
+        assert_eq!(sent, takes, "{}", m.name);
+        for n in takes {
+            assert!(!matches!(
+                m.preset_of(*n),
+                crate::oppo::models::OppoEqPreset::Unknown(_)
+            ));
+        }
+    }
+    let ids: Vec<u32> = PRESETS_READ_BACK.iter().map(|r| r.model).collect();
+    assert_eq!(ids, [0x06_0C14, 0x06_7410]);
+    for r in PRESETS_READ_BACK {
+        assert!(row(r.model).is_unconfirmed());
+        assert!(!r.owner.contains("PairFree") && r.maker.contains("PairFree"));
+    }
+}
+
 // The `0x0404` payload rule takes every row's SET bytes; an unconfirmed row must not widen it. Each of
-// its SET bytes is already a confirmed row's.
+// its SET bytes is already a confirmed row's, or a real pair of the model took it (`opened`: `00 01`, the Enco X3).
 #[test]
 fn unconfirmed_rows_add_no_noise_payload() {
     let confirmed: Vec<&[u8]> = crate::oppo::models::all_models()
@@ -866,7 +964,8 @@ fn unconfirmed_rows_add_no_noise_payload() {
         .collect();
     for m in crate::oppo::models::unconfirmed_models() {
         for n in m.noise {
-            assert!(confirmed.contains(&n.set), "{} {:?}", m.name, n.mode);
+            let known = confirmed.contains(&n.set) || opened(m.product_id).contains(&n.set);
+            assert!(known, "{} {:?}", m.name, n.mode);
         }
     }
 }

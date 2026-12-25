@@ -1,20 +1,24 @@
 //! The settings that mice and keyboards of offices have, with a receiver or by Bluetooth: how fast a turn frees the wheel,
-//! the direction of both wheels, the pointer speed of those without resolutions, and what F1 to F12 do.
+//! the direction of both wheels, the pointer speed of those without resolutions, what F1 to F12 do, and the light of the
+//! keys.
 //!
 //! As in the `dialog` module, a setting is offered only when the device has its feature and answered the question for it
 //! in the form both sources describe; a change is written once, and asked for again. Sources:
 //! `docs/input-id-audit.md`, "Settings".
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, InputSetting, Limits, NEVER_FREED, Offer};
+use dc_core::input::{InputField, InputSetting, KeyLight, Limits, NEVER_FREED, Offer};
 
 use super::dialog::{Talk, push};
 use super::line::{Walk, first, word};
 use super::stored::AFTER;
 use super::wire::{
-    FN_KEYS, FN_KEYS_2, FN_KEYS_HOSTS, HIRES_WHEEL, HOSTS_INFO, POINTER_SPEED, RELEASES,
-    SMART_SHIFT, SMART_SHIFT_ENHANCED, SPEEDS, THIS_HOST, THUMB_WHEEL, WHEEL_FINE, WHEEL_REVERSED,
+    BACKLIGHT, BACKLIGHT_AUTOMATIC, BACKLIGHT_BY_HAND, BACKLIGHT_KEPT, BACKLIGHT_LEVEL,
+    BACKLIGHT_LEVELS, BACKLIGHT_MODE, BACKLIGHT_SAME, BACKLIGHT_TIMES, DIRECT, FN_KEYS, FN_KEYS_2,
+    FN_KEYS_HOSTS, HIRES_WHEEL, HOSTS_INFO, POINTER_SPEED, RELEASES, SMART_SHIFT,
+    SMART_SHIFT_ENHANCED, SPEEDS, THIS_HOST, THUMB_WHEEL, WHEEL_FINE, WHEEL_REVERSED,
 };
+use crate::input::Kind;
 use crate::input::settings::Settings;
 
 /// Why the direction of a wheel cannot be changed now.
@@ -23,6 +27,10 @@ pub(super) const TAKEN: &str =
 /// Why the speed that frees a wheel cannot be changed.
 pub(super) const NO_WAY_BACK: &str =
     "it is set to a speed that Device Center could not put back, so it can only be read here";
+/// Why the light of the keys cannot be changed.
+pub(super) const SWITCHED_OFF: &str = "another program switched the whole light off, so it can only be read here. Switch it on there first";
+/// The keyboards whose light was seen to follow, through a receiver (`docs/input-id-audit.md`).
+const LIT: [&str; 2] = ["MX Keys S", "MX Keys Mini"];
 /// The usual pointer speed.
 const USUAL: u32 = 256;
 /// The pointer speeds that are offered, in percent: within [`SPEEDS`].
@@ -70,6 +78,64 @@ fn offer(field: InputField, limits: Limits) -> Offer {
     }
 }
 
+/// What a keyboard says of the light of its keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Lit {
+    on: bool,
+    /// The bits that go back as they were.
+    kept: u8,
+    mode: u8,
+    /// Whether it can follow the light around it.
+    automatic: bool,
+    /// The level a program chose.
+    level: u8,
+    times: [u8; 6],
+}
+
+impl Lit {
+    /// Reads the answer. `None` when a program cannot choose a level on this keyboard, or when anything is there that the
+    /// sources do not agree on: a change writes all of it.
+    fn of(p: &[u8]) -> Option<Self> {
+        let (&[on, options, can, _, _, level], rest) = p.split_first_chunk()?;
+        let (&times, rest) = rest.split_first_chunk::<6>()?;
+        let (pairs, _) = times.as_chunks::<2>();
+        let lasts = |t: &[u8; 2]| BACKLIGHT_TIMES.contains(&u16::from_le_bytes(*t));
+        let plain = on <= 1 && options & !(BACKLIGHT_KEPT | BACKLIGHT_MODE) == 0;
+        let whole = plain && pairs.iter().all(lasts) && rest.iter().all(|b| *b == 0);
+        (whole && can & 0x20 != 0).then_some(Self {
+            on: on == 1,
+            kept: options & BACKLIGHT_KEPT,
+            mode: options & BACKLIGHT_MODE,
+            automatic: can & 8 != 0,
+            level,
+            times,
+        })
+    }
+
+    /// `now`: the level it shines with.
+    fn value(self, now: u8) -> Option<KeyLight> {
+        match self.mode {
+            _ if !self.on => Some(KeyLight::SwitchedOff),
+            BACKLIGHT_AUTOMATIC => Some(KeyLight::Automatic),
+            BACKLIGHT_BY_HAND => Some(KeyLight::ByHand(now)),
+            BACKLIGHT_LEVEL => Some(KeyLight::Level(self.level)),
+            // No mode: a keyboard that has them never says so.
+            _ => None,
+        }
+    }
+
+    /// The parameters that change it to `light` and leave the rest.
+    fn changed(self, light: KeyLight) -> Option<Vec<u8>> {
+        let (mode, level) = match light {
+            KeyLight::Automatic => (BACKLIGHT_AUTOMATIC, 0),
+            KeyLight::Level(level) => (BACKLIGHT_LEVEL, level),
+            KeyLight::ByHand(_) | KeyLight::SwitchedOff => return None,
+        };
+        let head = [1, self.kept | mode, BACKLIGHT_SAME, level];
+        Some([&head[..], &self.times, &[0; 6]].concat())
+    }
+}
+
 impl Talk {
     /// Goes through these settings, as far as the answers reach.
     pub(super) fn office(&self, out: &mut Settings) -> Walk<()> {
@@ -87,6 +153,9 @@ impl Talk {
         }
         if self.wants(InputField::FnKeysFirst) {
             self.fn_keys(out)?;
+        }
+        if self.wants(InputField::KeyLight) {
+            self.key_light(out)?;
         }
         Ok(())
     }
@@ -225,6 +294,62 @@ impl Talk {
             Ok(None) => Ok(Some(THIS_HOST)),
             Err(_) => Ok(None),
         }
+    }
+
+    /// Whether somebody was seen to change the light of this keyboard, through a receiver.
+    pub(super) fn light_was_seen(&self) -> bool {
+        let name = self.line.name_of(Kind::Keyboard).ok().flatten();
+        name.is_some_and(|name| LIT.iter().any(|n| n.eq_ignore_ascii_case(&name)))
+    }
+
+    fn key_light(&self, out: &mut Settings) -> Walk<()> {
+        if !self.line.has(BACKLIGHT)? {
+            return Ok(());
+        }
+        let Ok(Some(before)) = self
+            .line
+            .call(BACKLIGHT, 0, vec![0; 3])?
+            .map(|p| Lit::of(&p))
+        else {
+            return Ok(());
+        };
+        // How many levels, with 0, and the one it shines with.
+        let Ok(info) = self.line.call(BACKLIGHT, 2, vec![0; 3])? else {
+            return Ok(());
+        };
+        let (levels, shines) = (first(&info), byte(&info, 1));
+        if !(2..=BACKLIGHT_LEVELS).contains(&levels) {
+            return Ok(());
+        }
+        let Some(light) = before.value(shines) else {
+            return Ok(());
+        };
+        // Its name says whether anybody tried this; by Bluetooth nobody did.
+        if self.line.device() != DIRECT {
+            let _ = self.line.name_of(Kind::Keyboard)?;
+        }
+        let automatic = before.automatic.then_some(KeyLight::Automatic);
+        let all = automatic
+            .into_iter()
+            .chain((0..levels).map(KeyLight::Level));
+        let choices = all.filter_map(KeyLight::number).collect();
+        let offer = Offer {
+            read_only: (!before.on).then(|| SWITCHED_OFF.to_owned()),
+            ..offer(InputField::KeyLight, Limits::Choices(choices))
+        };
+        let mut value = Ok(light);
+        if let Some(InputSetting::KeyLight(wanted)) = self.wanted_of(&offer)
+            && let Some(params) = before.changed(*wanted)
+        {
+            let _ = self.line.call(BACKLIGHT, 1, params)?;
+            let now = self.line.call_in(AFTER, BACKLIGHT, 0, vec![0; 3])?;
+            value = now.and_then(|p| {
+                let now = Lit::of(&p).and_then(|l| l.value(shines));
+                now.ok_or(ReadError::NotReported)
+            });
+        }
+        push(out, offer, value.map(InputSetting::KeyLight));
+        Ok(())
     }
 
     fn fn_keys(&self, out: &mut Settings) -> Walk<()> {

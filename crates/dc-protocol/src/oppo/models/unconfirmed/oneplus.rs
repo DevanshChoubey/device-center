@@ -11,7 +11,7 @@ use super::super::Feature::{
     DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio,
 };
 use super::super::NOISE_NORD4;
-use super::super::OppoEqPreset::{Balanced, Bass, Vocal};
+use super::super::OppoEqPreset::{Balanced, Bass, Bold, Vocal};
 use super::super::added::NOISE_FLAT;
 use super::{NOISE_LIGHT_DEEP_SMART, NOISE_NORD4_NO_MID, OppoModel, row};
 
@@ -39,7 +39,8 @@ pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
         "Buds Pro",
         true,
         &NOISE_LIGHT_DEEP_SMART,
-        &[],
+        // Names and numbers: `guard::PRESETS_READ_BACK`.
+        &[(Balanced, 0x00), (Bass, 0x01), (Vocal, 0x02), (Bold, 0x03)],
         &[InEarDetection, DualConnection],
     ),
     // PN-OPPO-160.

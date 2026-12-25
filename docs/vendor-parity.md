@@ -65,7 +65,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Pointer speed (DPI) | medium | partly: on a Bolt or Lightspeed receiver; `protocol/input/logitech/dialog.rs` | device; may be lost when switched off | hardly tried |
 | Wheel in steps or free | medium | yes; the speed at which it frees itself: no; `protocol/input/logitech/dialog.rs` | device | one source for the "never free" value |
 | Thumb wheel, scroll direction (not verified) | medium | no | device or app `?` | not built |
-| Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: brightness of some G keyboards; `protocol/input/logitech/dialog.rs` | device; other keys: app | the sources disagree on the light of these keyboards (1982) |
+| Keyboard: other F keys, Fn lock, light and its duration [LO1] | medium | partly: Fn lock, the light (`1982`, not its duration) and brightness of some G keyboards; `protocol/input/logitech/office.rs` | device; other keys: app | the duration of the light is known and not built |
 | Easy-Switch: choose the computer [LO1] | high, by the key on the device; low in the app | no; `protocol/input/logitech/never.rs` | device | "change host" is on the never-sent list: the device leaves this computer |
 | Flow: one mouse for several computers, with the clipboard [LO1] | low | no | app, over the home network | network rule |
 | Copy of the settings in the cloud [LO1, LO2] | low | no | cloud | rule: no accounts; export to a file would do |
@@ -253,7 +253,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
 | SmartSound: changes by the surroundings [JA2] | low | no | app `?` | needs the phone |
-| In-ear detection, sidetone [JA2: sidetone] | low | no; [jabra-id-audit.md](jabra-id-audit.md), "Left out" | device | in-ear is proven on the Elite 8 Active: small |
+| In-ear detection, sidetone [JA2: sidetone] | low | in-ear detection shown on the Elite 8 Active; no sidetone, [jabra-id-audit.md](jabra-id-audit.md), "Left out" | device | |
 | Find my Jabra, soundscapes [JA2, JA3] | low | no | app | left out |
 
 ### Sennheiser Smart Control Plus
@@ -415,18 +415,18 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 
 | # | Feature | Brand, models | Evidence we have | What is missing |
 |---|---|---|---|---|
-| 1 | Rapid Trigger on and off, and its two depths | MonsGeek, Akko and others, newer magnetic keyboards | the tables 2, 3 and 7 of `65` and `E5`, from several projects with real keyboards (`docs/research/input/rongyuan-settings.md`, section 7) | building; a safe range for the two depths has one source. The owner has such a keyboard, an M1 V5 TMR, to try it on |
+| 1 | Rapid Trigger on and off, and its two depths | MonsGeek, Akko and others, newer magnetic keyboards | the tables 2, 3 and 7 of `65` and `E5`, from several projects with real keyboards (`docs/research/input/rongyuan-settings.md`, section 7) | on and off: nothing, built on 2026-12-25 (`65`, table 7). The two distances are left as they are; three projects have the same range now (0.01 to 2.00 mm). The owner has such a keyboard, an M1 V5 TMR, to try it on |
 | 2 | A colour for each key | the same, newer boards | `0C`, two real (the same file, section 5) | the owner (d); reading it back is disputed (`8C`), so it may never be confirmed |
 | 3 | What the Fn layer does | the same | `90` and `10`, two real (section 6) | the owner (d). One source says that writing the wrong one of its layers overwrites the other |
 | 4 | Mouse buttons | Attack Shark, AJAZZ and others | `50` and `D0`, two projects on real mice ([input-id-audit.md](input-id-audit.md), "Not supported") | the owner (d): the same number writes the model number on keyboards |
 | 5 | Light below the keys; LED matrix | VIA, version 11 and up | `07 02` and `07 05`, two programs each, none on a real keyboard (`docs/research/input/via.md`) | the owner (d) |
 | 6 | Light up to version 10 | VIA, older Keychron and others | `07 80` to `83`, one real (Keychron K8 Pro) | the owner (d). That it is kept after unplugging has one source |
 | 7 | Knobs | **Vial** keyboards | **new second source, see below** | the owner (d) |
-| 8 | Voice prompts, power-off time, balance, VoiceAware | JBL Live 770NC | jbl-ctl on a real one, PairFree from the maker's app ([jbl-id-audit.md](jbl-id-audit.md), "Left out") | building |
-| 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one ([jabra-id-audit.md](jabra-id-audit.md), "Left out") | building, with the second source named for each command |
+| 8 | Voice prompts, power-off time, balance, VoiceAware | JBL Live 770NC | jbl-ctl on a real one, PairFree from the maker's app ([jbl-id-audit.md](jbl-id-audit.md)) | nothing: built on 2026-12-25 |
+| 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one; the maker's app's table for this model has the pause alike, in-ear detection at another address, and no wind ([jabra-id-audit.md](jabra-id-audit.md)) | the pause: nothing, built on 2026-12-25. The other two are shown; a second recording of the maker's app changing each |
 | 10 | Two devices at once | Bose QuietComfort 45 | the maker's app changes it and the headphones answer (xinutec/volume `db0bd5a`, `docs/bose-settings.md`) | building. The audit says that this settles it |
 | 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | a decision against BudsLink's `04` |
-| 12 | Battery, reading only | SteelSeries Arctis 1, 7, 9, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md), "Not offered") | building |
+| 12 | Battery, reading only | SteelSeries Arctis 1, 7, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md)) | nothing: built on 2026-12-25, for the PRO X 2 with sidetone and power-off timer. The Arctis 9 is not settled |
 
 **The new second source (line 7).** A Vial keyboard changes a knob with `FE 04`, layer, knob, direction, key (two bytes, high first), and reads it with `FE 03`, layer, knob; the answer is
 the key for turning left, then the one for turning right. The numbers and the order agree in two projects:
@@ -508,7 +508,9 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | The same | Sennheiser Momentum True Wireless 4 | (g) its reading command changes older firmware | a real one that answers `1003` with its curve | the same |
 | Equalizer, bass boost, power-off time | Sennheiser Accentum (Plus: the equalizer) | (a), not read back | the usual recording | the same |
 | Any change | Sennheiser Momentum True Wireless 3, Accentum True Wireless, Momentum Sport | (a) | noise control first | the same |
-| Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, Space One Pro, Space 2, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
+| The strength, wind noise, power off and the rest | Soundcore Liberty 4 Pro | (b) SoundcoreNext set and read back most of them; the maker's app is described for a part | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
+| Any change but the noise control mode of the Space One Pro | Soundcore Space One Pro, Space 2 | (a) OpenSCQ30 | the usual recording: the level, the type and wind noise (`06 81`); for the Space 2 also the mode, on a real one | `soundcore/guard/lists.rs` |
+| Any change | Soundcore P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`), all modes | `soundcore/guard/lists.rs` |
 | Anything | Soundcore, 25 models by name only | (a), no real answer published | one long status (`01 01`) of the model, with the firmware | `soundcore/models/rows.rs` |
 | Anything | Soundcore Liberty 5 Pro | (b) | a status with firmware 03.52 or newer, and one change | the same |
 | Kind of place, 22 presets (Life Q30); wind (Liberty 4) | Soundcore | (c) for the presets and the wind; one byte of the Q30 is stored unchecked | one change of each on a real one, read back | `soundcore/guard.rs` |
@@ -566,7 +568,6 @@ Here two agreeing sources are enough, also without hardware, so (c) does not occ
 | Keys kept in the keyboard (`1C00`) | Logitech Craft, K600 TV, K780, K850 | (a) Solaar; and (d) | one key changed with Solaar and read back after switching off | the same |
 | Second set of buttons (G-Shift) | Logitech G mice with profiles | (g) the place is known from three projects; not built | building | `input/logitech/sector.rs` |
 | Lights taken over by a program (`8071`) | newer Logitech G | (f), and (d) | the owner: whether a light may be changed that cannot be read back | `input/logitech/never.rs` |
-| Light of the keys (`1982`) | Logitech office keyboards | (b) on two fields | Options+ changing brightness and time once, recorded over the Bolt receiver | [input-id-audit.md](input-id-audit.md) |
 | When the wheel frees itself: "never" | Logitech (`2110`, `2111`) | (a) Solaar | Options+ setting it to off, recorded | the same |
 | Profiles of formats 6 to 8 | newest Logitech G mice | (a) and unknown layout | a whole profile sector, before and after one change in G HUB | the same |
 | Switching the mouse's own profiles off | Logitech mice that have some | (e) a mouse then refused them; another lost its buttons | nothing | the same |

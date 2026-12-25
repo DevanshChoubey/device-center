@@ -11,8 +11,16 @@ pub enum Family {
     NovaSteps,
     /// `SteelSeries` Arctis Nova 5: a percentage, and its answers have another layout.
     NovaFive,
+    /// `SteelSeries` Arctis 1 Wireless: one question for the connection and the battery.
+    ArctisOne,
+    /// `SteelSeries` Arctis 7 of 2018 and 2019: the connection and the battery are two questions.
+    ArctisSeven,
+    /// `SteelSeries` Arctis Pro Wireless: the same two questions, to its base station.
+    ArctisPro,
     /// Logitech's HID++ 2.0.
     HidPp,
+    /// Logitech's newer protocol, through a bridge in the dongle.
+    Centurion,
     /// Corsair Void.
     CorsairVoid,
     /// `HyperX` Cloud II Wireless sold under HP's vendor id.
@@ -193,6 +201,22 @@ const fn steelseries(
     }
 }
 
+/// A `SteelSeries` headset from before the Nova: only its battery is read.
+const fn older_steelseries(
+    products: &'static [u16],
+    name: &'static str,
+    family: Family,
+    interface: u8,
+) -> Model {
+    let mut model = steelseries(products, name, family, Offer::No(NO_READ_BACK));
+    model.interface = interface;
+    model.usage = (0xFF43, 0x0202);
+    model.report = 6;
+    model.sidetone_max = 0;
+    model.balance = false;
+    model
+}
+
 const fn hyperx(
     products: &'static [u16],
     name: &'static str,
@@ -270,6 +294,19 @@ pub static MODELS: &[Model] = &[
         Family::NovaSteps,
         Offer::No(NO_READ_BACK),
     ),
+    // The ids and the interface: `HeadsetControl` 580e62d, `steelseries_arctis_1.hpp` L24-L27, L52, and
+    // `Linux-Arctis-Manager` 1ccd4e4, `arctis_1_wireless.yaml` L16-L36. Its other ids have one source each.
+    older_steelseries(&[0x12B3, 0x12B6], "Arctis 1 Wireless", Family::ArctisOne, 3),
+    // `HeadsetControl` 580e62d, `steelseries_arctis_7.hpp` L26-L28, L58; `Linux-Arctis-Manager` 1ccd4e4,
+    // `arctis_7.yaml` L13-L29 (interface 5 also from an owner's log of a 12AD).
+    older_steelseries(&[0x1260, 0x12AD], "Arctis 7", Family::ArctisSeven, 5),
+    // The base station: `Linux-Arctis-Manager` 1ccd4e4, `arctis_pro_wireless.yaml` L8-L28, and torvalds/linux c912c0c,
+    // `hid-steelseries-arctis.c` L350-L355 (interface 0).
+    Model {
+        usage: (0xFF00, 1),
+        report: 0,
+        ..older_steelseries(&[0x1290], "Arctis Pro Wireless", Family::ArctisPro, 0)
+    },
     logitech(
         &[0x0AB5, 0x0AFE],
         "G733",
@@ -303,6 +340,20 @@ pub static MODELS: &[Model] = &[
         // famulus 049be0b, `crates/drivers/tests/recordings/logitech-headset.jsonl` L24-L25, L50-L57.
         Offer::Change,
     ),
+    // Read and set on a real one: g-lite 584433c, `docs/research/prox2.md` L68-L82, and its report
+    // `prox2-0af7-20261211-0039.txt` (interface 3, FFA0:0001, report 51).
+    Model {
+        family: Family::Centurion,
+        curves: None,
+        report: 0x51,
+        ..logitech(
+            &[0x0AF7],
+            "PRO X 2 LIGHTSPEED",
+            PRO_X_CURVES,
+            (0xFFA0, 1),
+            Offer::Change,
+        )
+    },
     Model {
         vendor: CORSAIR,
         products: &[0x0A51, 0x0A55, 0x0A75],

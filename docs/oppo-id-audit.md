@@ -1011,12 +1011,12 @@ confirmed rows. Facts cited by key, one per entry of the source's list (keys in 
 repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/` (one table per brand), and
 `unconfirmed/tests/` types out each entry in the source's own terms and checks the row against it.
 
-- **Read, never changed.** `OppoModel::is_unconfirmed` is true for exactly these rows. The guard turns every change
+- **Read, never changed**, but for the noise control of four models (next section). `OppoModel::is_unconfirmed` is true for exactly these rows. The guard turns every other change
   of such a model off (`write_off` gives `NOT_CONFIRMED`, before any `OFF` row), and `dc-api` refuses a write with
   "not confirmed on this model yet, so Device Center only shows its settings" before it looks at the setting,
   so a setting the row lacks is refused with the same words and no byte goes out. Upgrading a model to confirmed is
   moving its row to a confirmed table, with an owner line. No command, switch or payload rule is added: every SET
-  byte string of these rows is already a confirmed row's.
+  byte string of these rows is already a confirmed row's, but for `00 01` of the Enco X3.
 - **Reads.** Battery, noise control, switches and equalizer, as far as the entry's data goes; only reads already on
   `SENT`. The bass level is not read on any row.
 - **Switches.** The entry's switch list, then `1A`, `09`, `1D` from its flags (PN-OPPO-143), only the ids we handle.
@@ -1151,7 +1151,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 | Enco R5 | `06B450` | PN-OPPO-208 | (none) | Vocal 1 | `11`, `06`, `1B` | L, R, case |
 | Enco Clip | `06B810` | PN-OPPO-209 | (none) | Bass 3 | `04`, `11`, `06`, `1B` | L, R, case |
 | Enco X3s | `06BC10` | PN-OPPO-210 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
-| Enco Free4（丹拿版） | `06C010` | PN-OPPO-211 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco Free4 Dynaudio | `06C010` | PN-OPPO-211 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
 | Enco Air5s | `06C810` | PN-OPPO-212 | Nord Buds 4 tree without Medium | not ported yet | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
 | Enco Clip2 | `06E010` | PN-OPPO-213 | (none) | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
 | Enco Air5s（星光版） | `06E810` | PN-OPPO-214 | Nord Buds 4 tree without Medium | not ported yet | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
@@ -1278,6 +1278,39 @@ Not taken from that session, and why:
 - A write counted as done on its acknowledgement: a write still counts only when the earbuds report the value.
 - The source's next try skips a silent service. Only one service is ever opened on a device, `079A` or
   the shared one (section "The shared service"), so there is nothing to skip.
+
+## Noise control of three unconfirmed models
+
+Read 2026-12-25. Owners of real pairs published what they set and what the earbuds reported afterwards. That is the source from real hardware; the other one is the maker's
+own data for the same product id, in PairFree `629c134` `data/oneplus/devices.json` (GPL-3.0). Rows: `READ_BACK` in `guard/lists.rs`. Every other setting of these models stays read only.
+
+| Model | Id | The owner's record | Opened | Not opened |
+| :--- | :--- | :--- | :--- | :--- |
+| OnePlus Buds Pro | `060C14` | [GazzasaurusRex/oneplus-buds-omarchy `b85229d`](https://github.com/GazzasaurusRex/oneplus-buds-omarchy/blob/b85229dc650b4ad78a4605d3e61c98b285dad4b7/docs/devices/oneplus-buds-pro.md#L17-L18) (MIT), firmware 541.541.510: each mode set, read in a new session, and heard | Off `01`, Transparency `02`, Deep `08` | Light `04` and Smart `10`: nobody tried them |
+| OPPO Enco X3 | `067410` | [JonathanChan-geek/EncoX3-Mac `1aec5e6`](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/2026-09-23-anc-verified.md#L7-L15) (GPL-3.0) and [the first round](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/anc-first-cycle.md#L9-L15) | Off `01` (reported as `08`), Transparency `00 01`, Smart `80`, Light `40`, Medium `20`, Deep `10` | the other transparency, `00 02` |
+| OPPO Enco Free4 Dynaudio | `06C010` | [biu-ykxl/oppo-enco-controller `4cfd976`](https://github.com/biu-ykxl/oppo-enco-controller/blob/4cfd9767cdf9adfdd30de1f3fefed54d248e3226/docs/VERIFIED.md#L18-L34) (GPL-3.0), firmware 118 | Off `01`, Transparency `04`, the four levels, Adaptive `00 08` | nothing |
+
+- **The Enco Free4 (`068C10`) is read only.** Zeno-cc/OPPO-Earbuds-Mac-Controller `ba6917b` `docs/DEVICE_SUPPORT.md` L13 (MIT) shows that the status values are from a real pair, not that a change was read
+  back. wang29a/EncoFree4Menu `380b920` `README.md` L34 (GPL-3.0) set Off and Deep on a real "Enco Free4" on 2026-09-24 and saw both reported and Deep read back, but does not give the product id:
+  the Dynaudio edition (`06C010`) has the same name and answers. uninner/EncoFree4-Control `59267e5` `docs/PROTOCOL.md` (MIT) says that the answer to the question still has to be confirmed. What would settle it: a pair that answers `0103` with
+  `00 10 8C 06`, each mode set with `0404`, and `010C` read after it, with the firmware.
+- **The Enco X3 differs from the notes.** The bit of the mode itself, `04`, gave `00 02` on the real pair, another transparency. So this app sends the bit of the report child, `00 01`,
+  and only that answer is a confirmation. The row says so (`NOISE_X3`).
+- **How separate the sources are.** The authors knew the maker's numbers when they tried them, so the numbers may have one origin. What the earbuds reported is their own.
+- **Known harm on the Enco Free4 Dynaudio:** `0403 18 01`, `0403 18 03`, `0403 1B` and `0422` end the link (the same record, sections 4 and 5). None is sent: every switch of these models stays off.
+- **What is missing for the rest:** each switch set, read with `010D`, and set back, with the product id and the firmware. An acknowledgement alone proves nothing.
+
+## Equalizer of two unconfirmed models
+
+Read 2026-12-25. The same two kinds of source as for noise control. The names and numbers are the maker's own catalogue, in PairFree `629c134` `data/oneplus/devices.json`. Rows: `PRESETS_READ_BACK` in
+`guard/lists.rs`. The command is `0406` with the number, read back with `010F`.
+
+| Model | Id | The owner's record | Presets |
+| :--- | :--- | :--- | :--- |
+| OnePlus Buds Pro | `060C14` | GazzasaurusRex/oneplus-buds-omarchy `b85229d` `docs/devices/oneplus-buds-pro.md` L21-L26 (MIT): each selected, read again and heard, the first put back | 0 Balanced, 1 Bass, 2 Clear Vocals (`Vocal`), 3 Bold; L597-L614. The owner calls 1 to 3 Deep Sea Bass, Pure Vocals and Bright & Crisp, and its `profiles.py` L99-L101 treats those as other names of Bass, Serenade and Bold |
+| OPPO Enco X3 | `067410` | JonathanChan-geek/EncoX3-Mac `1aec5e6` `docs/evidence/2026-09-23-audio-verified.md` L9-L16 (GPL-3.0): each set and read back, the first put back | 0 Ultimate sound, 1 HD clarity, 2 Pure vocals (`Vocal`), 3 Thundering bass, 7 Dynaudio featured; L8398-L8419. The owner did not compare names: these are the maker's alone |
+
+- **4 on the Enco X3** is the owner's own curve. It has no name here and cannot be selected here, so while it is in use nothing is offered and nothing is sent.
 
 ## Never sent
 

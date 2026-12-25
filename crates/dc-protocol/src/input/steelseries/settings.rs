@@ -553,6 +553,8 @@ impl Has {
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
             | InputSetting::WheelRelease(_)
+            | InputSetting::WheelStage(_)
+            | InputSetting::KeyLight(_)
             | InputSetting::ScrollReversed(_)
             | InputSetting::ThumbWheelReversed(_)
             | InputSetting::PointerSpeed(_)

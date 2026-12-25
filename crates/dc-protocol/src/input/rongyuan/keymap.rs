@@ -172,6 +172,7 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Aerox9Wireless
         | Layout::Aerox3WirelessGen2
         | Layout::RivalPro
+        | Layout::ApexProTkl2023
         | Layout::Via { .. }
         | Layout::Logitech { .. } => None,
     }
@@ -197,6 +198,7 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
         Write::Depth(depth) => {
             board.can_change(depth.position) && magnetic::fits(depth, board.limits(id))
         }
+        Write::Rapid(position, _) => board.can_change(position) && board.limits(id).is_some(),
     }
 }
 
@@ -241,8 +243,11 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
         }
         magnetic::SET => {
             can_change_somewhere(false, c)
-                && magnetic::set_depth(c, d == 1, u16::from_le_bytes([v0, v1]))
+                && (magnetic::set_depth(c, d == 1, u16::from_le_bytes([v0, v1]))
                     .is_some_and(|built| bytes == built)
+                    || [false, true]
+                        .iter()
+                        .any(|on| bytes == magnetic::set_rapid(c, d == 1, *on)))
         }
         SET => {
             let value = [v0, v1, v2, v3];
@@ -272,6 +277,8 @@ enum Page {
     Keys(u8),
     Mode(u8),
     Depth(u8),
+    /// Of one of the two tables of distances for rapid trigger.
+    Step(usize, u8),
 }
 
 /// The page at `index`, in the order they are read.
@@ -279,7 +286,10 @@ fn page(index: usize) -> Option<Page> {
     let keys = (0..PAGES).map(Page::Keys);
     let modes = (0..magnetic::MODE.1).map(Page::Mode);
     let depths = (0..magnetic::DEPTH.1).map(Page::Depth);
-    keys.chain(modes).chain(depths).nth(index)
+    let steps = magnetic::STEPS.iter().enumerate();
+    let steps =
+        steps.flat_map(|(table, (_, pages))| (0..*pages).map(move |p| Page::Step(table, p)));
+    keys.chain(modes).chain(depths).chain(steps).nth(index)
 }
 
 fn modifier(usage: u8) -> u8 {
@@ -385,6 +395,11 @@ pub(in crate::input) fn is_whole(
         && keys.iter().all(|k| value(k.block).is_some())
 }
 
+/// Whether a key that reacts like this has rapid trigger.
+pub(in crate::input) fn is_rapid(mode: u8) -> bool {
+    magnetic::is_rapid(mode)
+}
+
 /// How to get from `current` to `backup`.
 pub(in crate::input) fn plan(
     backup: &KeyBackup,
@@ -394,6 +409,7 @@ pub(in crate::input) fn plan(
     let mut plan = RestorePlan {
         writes: Vec::new(),
         depths: Vec::new(),
+        rapid: Vec::new(),
         left_out: Vec::new(),
     };
     let id = id_of(backup.layout()).unwrap_or(0);
@@ -410,10 +426,23 @@ pub(in crate::input) fn plan(
     plan.writes.sort_by_key(|k| k.position == 0);
     for depth in backup.depths() {
         let now = depths.iter().find(|d| d.position == depth.position);
-        if now.is_none_or(|now| now == depth) {
+        let Some(now) = now else { continue };
+        if let (Some(then), Some(is)) = (depth.mode, now.mode)
+            && then != is
+        {
+            // Of a key that does several things, only what was read is known.
+            let simple = magnetic::is_plain(then) && magnetic::is_plain(is);
+            if simple && changes(depth.position) {
+                let on = magnetic::is_rapid(then);
+                plan.rapid.push((depth.position.into(), on));
+            } else {
+                add(&mut plan.left_out, depth.position);
+            }
+        }
+        if (now.count, now.per_mm) == (depth.count, depth.per_mm) {
             continue;
         }
-        let same_unit = now.is_some_and(|now| now.per_mm == depth.per_mm);
+        let same_unit = now.per_mm == depth.per_mm;
         let limits = board.and_then(|b| b.limits(id));
         let fits = magnetic::fits(*depth, limits);
         if same_unit && fits && changes(depth.position) {
@@ -429,9 +458,18 @@ pub(in crate::input) fn plan(
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
     Read,
-    Change { new: RawKey },
-    Depth { position: u8, to: Depth },
-    Restore { backup: KeyBackup },
+    Change {
+        new: RawKey,
+    },
+    Depth {
+        position: u8,
+        to: Depth,
+        /// Whether it can turn rapid trigger on, now or when it is put back.
+        steps: bool,
+    },
+    Restore {
+        backup: KeyBackup,
+    },
 }
 
 /// A depth to be set.
@@ -439,6 +477,8 @@ enum Job {
 enum Depth {
     /// This one, which the unit of the keyboard decides how to count.
     New(PressDepth),
+    /// The same depth, with rapid trigger or without.
+    Rapid(bool),
     /// The one of the backup.
     Old(RawDepth),
 }
@@ -448,6 +488,7 @@ enum Depth {
 enum Write {
     Key(RawKey),
     Depth(RawDepth),
+    Rapid(u8, bool),
 }
 
 /// Where the dialog stands.
@@ -484,6 +525,8 @@ pub struct Keys {
     blocks: Vec<u8>,
     modes: Vec<u8>,
     depths: Vec<u8>,
+    /// How far each key moves for rapid trigger, down and up; empty when that is not read.
+    steps: [Vec<u8>; 2],
     /// What every key should do in the end.
     asked: Vec<RawKey>,
     /// And the depth of every key; empty when none is read.
@@ -540,6 +583,7 @@ impl Keys {
             blocks: Vec::new(),
             modes: Vec::new(),
             depths: Vec::new(),
+            steps: [Vec::new(), Vec::new()],
             asked: Vec::new(),
             asked_depths: Vec::new(),
             writes: Vec::new(),
@@ -596,12 +640,28 @@ impl Keys {
         }
         let to = match change {
             DepthChange::Original => Depth::Old(old),
+            // Without it there is no way back.
+            DepthChange::Rapid(_) if !old.mode.is_some_and(magnetic::is_plain) => {
+                return Err(NotChanged::NoWayBack);
+            }
+            DepthChange::Rapid(on) => Depth::Rapid(on),
             DepthChange::To(depth) if limits.is_some_and(|l| l.contains(depth)) => {
                 Depth::New(depth)
             }
             DepthChange::To(_) => return Err(NotChanged::Depth),
         };
-        Ok(Self::new(model, Job::Depth { position, to }, Some(backup)))
+        let on = old.mode.is_some_and(magnetic::is_rapid);
+        let steps = match to {
+            Depth::New(_) => false,
+            Depth::Rapid(true) => true,
+            Depth::Rapid(false) | Depth::Old(_) => on,
+        };
+        let job = Job::Depth {
+            position,
+            to,
+            steps,
+        };
+        Ok(Self::new(model, job, Some(backup)))
     }
 
     pub(in crate::input) fn restore(model: &'static Model, backup: &KeyBackup) -> Self {
@@ -621,7 +681,18 @@ impl Keys {
                 (magnetic::MODE.1, magnetic::DEPTH.1)
             }
         };
-        [PAGES, modes, depths]
+        let rapid = |d: &RawDepth| d.mode.is_some_and(magnetic::is_rapid);
+        let turns_on = match &self.job {
+            Job::Depth { steps, .. } => *steps,
+            Job::Restore { backup } => backup.depths().iter().any(rapid),
+            Job::Read | Job::Change { .. } => false,
+        };
+        let steps = if magnetic && turns_on {
+            magnetic::STEPS[0].1.saturating_add(magnetic::STEPS[1].1)
+        } else {
+            0
+        };
+        [PAGES, modes, depths, steps]
             .iter()
             .fold(0, |sum, n| sum.saturating_add(usize::from(*n)))
     }
@@ -639,6 +710,7 @@ impl Keys {
             Write::Depth(depth) => {
                 magnetic::set_depth(depth.position, self.stores(index), depth.count)?
             }
+            Write::Rapid(position, on) => magnetic::set_rapid(position, self.stores(index), on),
         };
         // What the guard refuses is refused before the first write, not between two.
         is_ours(&report).then_some(report)
@@ -657,6 +729,7 @@ impl Keys {
                 Page::Keys(page) => packet_with(KEYS, [profile, PAGE, page, LAYER]),
                 Page::Depth(page) => table(magnetic::DEPTH.0, page),
                 Page::Mode(page) => table(magnetic::MODE.0, page),
+                Page::Step(of, page) => table(magnetic::STEPS.get(of)?.0, page),
             },
             Step::Write(index) => self.question_of(index)?,
             Step::Done => return None,
@@ -717,6 +790,7 @@ impl Keys {
         self.blocks.clear();
         self.modes.clear();
         self.depths.clear();
+        self.steps.iter_mut().for_each(Vec::clear);
         self.before_page(0);
     }
 
@@ -764,6 +838,11 @@ impl Keys {
             Some(Page::Keys(_)) => self.blocks.extend(report),
             Some(Page::Depth(_)) => self.depths.extend(report),
             Some(Page::Mode(_)) => self.modes.extend(report),
+            Some(Page::Step(of, _)) => {
+                if let Some(steps) = self.steps.get_mut(of) {
+                    steps.extend(report);
+                }
+            }
             None => {}
         }
         self.before_page(index.saturating_add(1));
@@ -810,6 +889,12 @@ impl Keys {
         !magnetic || mode.is_some_and(|m| magnetic::is_plain(*m))
     }
 
+    /// Whether both distances this key moves for rapid trigger are such as the sources know.
+    fn knows_steps(&self, position: u8) -> bool {
+        let known = |steps: &Vec<u8>| magnetic::is_step(position, self.firmware, steps);
+        self.steps.iter().all(known)
+    }
+
     /// Everything is read: is something to be written, or was it?
     fn finish(&mut self, profile: u8) {
         let Some((board, id)) = self.board else {
@@ -853,34 +938,64 @@ impl Keys {
                     return Err(NotChanged::NoWayBack);
                 }
             }
-            Job::Depth { position, to } => {
+            Job::Depth {
+                position,
+                to,
+                steps,
+            } => {
                 let mut depths = self.asked_depths.iter_mut();
                 let depth = depths.find(|d| d.position == position);
                 let depth = depth.ok_or(NotChanged::NoSuchKey)?;
                 let before = *depth;
-                depth.count = match to {
-                    Depth::New(PressDepth(new)) => new.saturating_mul(before.per_mm) / 100,
-                    Depth::Old(old) if old.per_mm == before.per_mm => old.count,
+                match to {
+                    Depth::New(PressDepth(new)) => {
+                        depth.count = new.saturating_mul(before.per_mm) / 100;
+                    }
+                    Depth::Rapid(on) => depth.mode = Some(magnetic::mode(on)),
+                    Depth::Old(old) if old.per_mm == before.per_mm => {
+                        (depth.count, depth.mode) = (old.count, old.mode.or(before.mode));
+                    }
                     Depth::Old(_) => return Err(NotChanged::OtherDevice),
-                };
-                if *depth != before {
-                    self.writes = vec![Write::Depth(*depth)];
-                    if !self.is_plain(position) {
+                }
+                let after = *depth;
+                if after != before {
+                    if !self.is_plain(position) || !after.mode.is_some_and(magnetic::is_plain) {
                         return Err(NotChanged::ReadOnly(BY_PRESS));
                     }
                     if !magnetic::fits(before, board.limits(id)) {
                         return Err(NotChanged::NoWayBack);
                     }
                 }
+                if after.mode != before.mode && steps && !self.knows_steps(position) {
+                    return Err(NotChanged::Steps);
+                }
+                if after.count != before.count {
+                    self.writes.push(Write::Depth(after));
+                }
+                if after.mode != before.mode {
+                    let on = after.mode.is_some_and(magnetic::is_rapid);
+                    self.writes.push(Write::Rapid(position, on));
+                }
             }
             Job::Restore { backup } => {
                 let plan = plan(&backup, &now.raw, &now.raw_depths);
+                let turns_on = plan.rapid.iter().any(|(_, on)| *on);
                 let keys = plan.writes.into_iter().map(Write::Key);
+                let rapid = plan.rapid.into_iter().filter_map(|(position, on)| {
+                    let position = u8::try_from(position.0).ok()?;
+                    // The comparison afterwards names one that is left out.
+                    let safe = !on || self.knows_steps(position);
+                    safe.then_some(Write::Rapid(position, on))
+                });
                 self.writes = keys
                     .chain(plan.depths.into_iter().map(Write::Depth))
+                    .chain(rapid)
                     .collect();
                 self.asked = backup.keys().to_vec();
                 self.asked_depths = backup.depths().to_vec();
+                if turns_on && self.writes.is_empty() {
+                    return Err(NotChanged::Steps);
+                }
                 // The keys can all have been changed; each goes back to the place it was read from.
                 return Ok(());
             }
@@ -895,7 +1010,7 @@ impl Keys {
     fn compare(&mut self, reading: KeyReading) {
         let mut wrong = Vec::new();
         for depth in &self.asked_depths {
-            if !reading.raw_depths.contains(depth) {
+            if !reading.raw_depths.iter().any(|d| d.agrees(depth)) {
                 add(&mut wrong, depth.position);
             }
         }
@@ -929,7 +1044,12 @@ impl Keys {
         let mut raw_depths = Vec::new();
         if !self.depths.is_empty() {
             for (place, _) in board.keys() {
-                raw_depths.push(magnetic::raw_depth(place, self.firmware, &self.depths)?);
+                raw_depths.push(magnetic::raw_depth(
+                    place,
+                    self.firmware,
+                    &self.depths,
+                    &self.modes,
+                )?);
                 let depth = magnetic::depth(place, self.firmware, &self.depths, &self.modes)?;
                 depths.extend(depth);
             }
@@ -957,8 +1077,10 @@ impl Keys {
             },
             not_tried: !tried.is_some_and(|t| t.keys),
             functions: Vec::new(),
+            media_not_tried: false,
             layer_not_tried: false,
             depths_not_tried: board.magnetic && tried.is_none_or(|t| t.depths.is_none()),
+            rapid_not_tried: board.magnetic && !Tried::rapid(id, self.firmware),
             offers: board.keys().map(offer).collect(),
             depths,
             limits: board.limits(id).filter(|_| agrees),

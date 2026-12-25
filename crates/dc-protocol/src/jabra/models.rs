@@ -46,6 +46,8 @@ pub enum Access {
         /// Whether a real one was seen to take an equalizer curve that did not follow the request
         /// that turns the equalizer on. Then a refusal of that request does not end the change.
         curve_alone: bool,
+        /// Whether the on/off settings (in-ear detection, pause, wind) can be read and changed.
+        switches: bool,
     },
 }
 
@@ -89,6 +91,15 @@ impl JabraModel {
             Access::Settings {
                 hear_through_level, ..
             } => hear_through_level,
+        }
+    }
+
+    /// Whether the on/off settings can be read and changed.
+    #[must_use]
+    pub const fn has_switches(&self) -> bool {
+        match self.access {
+            Access::None(_) | Access::Reads => false,
+            Access::Settings { switches, .. } => switches,
         }
     }
 
@@ -137,6 +148,7 @@ pub static JABRA_MODELS: &[JabraModel] = &[
         Access::Settings {
             hear_through_level: true,
             curve_alone: false,
+            switches: true,
         },
     ),
     // undone37/EarCtl src/jabra.rs (8ea6751) changes the curve of a real one without that request.
@@ -146,6 +158,7 @@ pub static JABRA_MODELS: &[JabraModel] = &[
         Access::Settings {
             hear_through_level: false,
             curve_alone: true,
+            switches: false,
         },
     ),
     known("Jabra Elite Active 75t", 9420, Access::Reads),

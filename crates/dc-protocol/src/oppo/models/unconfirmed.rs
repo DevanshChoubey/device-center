@@ -131,6 +131,22 @@ const NOISE_NORD4_ADAPTIVE: [NoiseBytes; 7] = [
     },
 ];
 
+/// The Enco X3: the Nord Buds 4 tree, but Transparency is set by the bit of its report child. The bit of the mode itself (`04`) turned
+/// on another kind of transparency on a real pair (`JonathanChan-geek/EncoX3-Mac` 1aec5e6, `docs/evidence/anc-first-cycle.md:14` and
+/// `2026-09-23-anc-verified.md:10`; PN-OPPO-195 has both children).
+const NOISE_X3: [NoiseBytes; 6] = [
+    NOISE_NORD4[0],
+    NoiseBytes {
+        mode: NoiseMode::Transparency,
+        set: &[0x00, 0x01],
+        event: &[0x00, 0x01],
+    },
+    NOISE_NORD4[2],
+    NOISE_NORD4[3],
+    NOISE_NORD4[4],
+    NOISE_NORD4[5],
+];
+
 /// An unconfirmed row: compared by value, as every row of the private notes, and no bass level.
 const fn row(
     product_id: u32,
@@ -169,12 +185,11 @@ pub fn unconfirmed_models() -> impl Iterator<Item = &'static OppoModel> {
 }
 
 /// The unconfirmed rows that have an equalizer whose presets have no name of ours yet: their rows
-/// list no preset. OPPO Enco X2, X3, Free4, X3s, Free4（丹拿版）, Air5s, Clip2, Air5s（星光版）
-/// and Buds3s (PN-OPPO-187, PN-OPPO-195, PN-OPPO-200, PN-OPPO-210 to PN-OPPO-214, PN-OPPO-216;
+/// list no preset. OPPO Enco X2, Free4, X3s, Free4（丹拿版）, Air5s, Clip2, Air5s（星光版）
+/// and Buds3s (PN-OPPO-187, PN-OPPO-200, PN-OPPO-210 to PN-OPPO-214, PN-OPPO-216;
 /// PN-OPPO-95, PN-OPPO-152).
-const EQ_NOT_PORTED: [u32; 9] = [
-    0x06_3C10, 0x06_7410, 0x06_8C10, 0x06_BC10, 0x06_C010, 0x06_C810, 0x06_E010, 0x06_E810,
-    0x06_F450,
+const EQ_NOT_PORTED: [u32; 8] = [
+    0x06_3C10, 0x06_8C10, 0x06_BC10, 0x06_C010, 0x06_C810, 0x06_E010, 0x06_E810, 0x06_F450,
 ];
 
 /// The switches an unconfirmed entry lists that its row leaves out on purpose: they read "not

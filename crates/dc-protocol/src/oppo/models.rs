@@ -81,6 +81,16 @@ pub enum OppoEqPreset {
     ClearBass,
     /// `bass` (Buds 4).
     Bass,
+    /// "Bold" (`OnePlus` Buds Pro).
+    Bold,
+    /// "Ultimate sound" (OPPO Enco X3).
+    UltimateSound,
+    /// "HD clarity" (the same).
+    HdClarity,
+    /// "Thundering bass" (the same).
+    ThunderingBass,
+    /// "Dynaudio featured" (the same).
+    Dynaudio,
     /// An id with no name: one the model's table does not list (a custom EQ, for example), or lists
     /// without a name.
     Unknown(u8),

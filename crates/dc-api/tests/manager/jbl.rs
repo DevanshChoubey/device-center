@@ -220,7 +220,7 @@ async fn falls_back(transport: Arc<Jbl>, why: &str) -> Harness {
 async fn the_control_link_is_used_when_it_is_this_devices() {
     let transport = jbl(
         Ok(&format!(
-            "{LIVE}3000 out aa 91 01 13\n3100 in aa 91 07 12 01 00 02 00 03 00\n"
+            "{LIVE}5000 out aa 91 01 13\n5100 in aa 91 07 12 01 00 02 00 03 00\n"
         )),
         vec![GFPS_UUID],
     );
@@ -229,7 +229,7 @@ async fn the_control_link_is_used_when_it_is_this_devices() {
         .first("the first reads", |s| {
             s.jbl
                 .as_ref()
-                .is_some_and(|j| j.low_volume_equalizer.value().is_some())
+                .is_some_and(|j| j.power_off.value().is_some())
         })
         .await;
     assert_eq!(
@@ -241,7 +241,7 @@ async fn the_control_link_is_used_when_it_is_this_devices() {
     assert_eq!(refused(&s), None);
     assert_eq!(settable_modes(&s).len(), 4);
     assert_eq!(h.manager().protocol_header(&s.id), None);
-    h.at(3000).await;
+    h.at(5000).await;
     assert_eq!(
         answer(&h.manager().set(&s.id, NOISE_OFF)).await,
         Ok(WriteOutcome::Confirmed)

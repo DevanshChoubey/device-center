@@ -33,7 +33,8 @@ use dc_core::{Clock, Freshness, LinkState, Part, ReadError, Reading};
 use dc_protocol::jbl::frame::{Frame, frames};
 use dc_protocol::jbl::guard::{Refusal, encode};
 use dc_protocol::jbl::messages::{
-    ACK, Batteries, Info, Message, Request, Unit, Unreadable, decode,
+    ACK, Batteries, Info, Message, Request, STATUS, Unit, Unreadable, VoiceAware, VoiceLevel,
+    decode,
 };
 use dc_protocol::jbl::models::JblModel;
 use dc_transport::Link;
@@ -97,6 +98,7 @@ pub(crate) async fn run_jbl(
         asked: None,
         reads: VecDeque::new(),
         write: None,
+        voice: VoiceLevel::Low,
     };
     session.run().instrument(span).await
 }
@@ -148,6 +150,8 @@ struct Session {
     /// What is still to be asked.
     reads: VecDeque<Request>,
     write: Option<Write>,
+    /// The level of `VoiceAware` the device reported last: it goes along when it is turned off.
+    voice: VoiceLevel,
 }
 
 impl Session {
@@ -189,6 +193,10 @@ impl Session {
                 not_read_yet(&mut j.equalizer);
                 not_read_yet(&mut j.spatial_sound);
                 not_read_yet(&mut j.low_volume_equalizer);
+                not_read_yet(&mut j.voice_prompts);
+                not_read_yet(&mut j.voice_aware);
+                not_read_yet(&mut j.balance);
+                not_read_yet(&mut j.power_off);
             }
         });
     }
@@ -267,6 +275,10 @@ impl Session {
             (model.equalizer, Request::Equalizer),
             (model.spatial, Request::Spatial),
             (model.low_volume_eq, Request::LowVolumeEq),
+            (model.voice_prompts, Request::VoicePrompts),
+            (model.voice_aware, Request::VoiceAware),
+            (model.balance, Request::Balance),
+            (model.power_off, Request::Status),
         ] {
             if has && !self.reads.contains(&request) {
                 self.reads.push_back(request);
@@ -325,6 +337,10 @@ impl Session {
     /// Sends what may be sent now: one frame at most.
     async fn advance(&mut self) -> Result<(), Stop> {
         let now = Instant::now();
+        if self.asked.is_none() && self.reads.is_empty() {
+            // The last read was answered or given up. Nothing else may come that would say so later.
+            first_read_over(&self.state);
+        }
         if self.asked.is_some() || self.free_at().is_some_and(|at| at > now) {
             return Ok(());
         }
@@ -338,7 +354,7 @@ impl Session {
             Some(write) if write.sent.is_none() => {
                 write.sent = Some(now);
                 write.read_back = Some(after(now, READ_BACK_AFTER));
-                set_request(write.setting)
+                set_request(write.setting, self.voice)
             }
             Some(write) if write.read_back.is_some_and(|at| at <= now) => {
                 write.read_back = None;
@@ -347,8 +363,6 @@ impl Session {
             Some(_) => return Ok(()),
             None => {
                 let Some(request) = self.reads.pop_front() else {
-                    // The last read was answered or given up.
-                    first_read_over(&self.state);
                     return Ok(());
                 };
                 self.asked = Some((request, after(now, ANSWER_WAIT)));
@@ -404,13 +418,21 @@ impl Session {
                     Request::Equalizer => unanswered(&mut j.equalizer, shown),
                     Request::Spatial => unanswered(&mut j.spatial_sound, shown),
                     Request::LowVolumeEq => unanswered(&mut j.low_volume_equalizer, shown),
+                    Request::VoicePrompts => unanswered(&mut j.voice_prompts, shown),
+                    Request::VoiceAware => unanswered(&mut j.voice_aware, shown),
+                    Request::Balance => unanswered(&mut j.balance, shown),
+                    Request::Status => unanswered(&mut j.power_off, shown),
                     Request::Info
                     | Request::Battery
                     | Request::SetNoiseMode(_)
                     | Request::SetAncLevel(_)
                     | Request::SetEqualizer(_)
                     | Request::SetSpatial(_)
-                    | Request::SetLowVolumeEq(_) => {}
+                    | Request::SetLowVolumeEq(_)
+                    | Request::SetVoicePrompts(_)
+                    | Request::SetVoiceAware(..)
+                    | Request::SetBalance(_)
+                    | Request::SetPowerOff(_) => {}
                 }
             }
         });
@@ -444,9 +466,26 @@ impl Session {
             Message::LowVolumeEq(v) => {
                 self.report(Request::LowVolumeEq, v.map(JblSetting::LowVolumeEqualizer));
             }
+            Message::VoicePrompts(v) => {
+                self.report(Request::VoicePrompts, v.map(JblSetting::VoicePrompts));
+            }
+            Message::VoiceAware(v) => {
+                let value = v.map(|(on, level)| {
+                    self.voice = level;
+                    JblSetting::VoiceAware(if on { level.on() } else { VoiceAware::Off })
+                });
+                self.report(Request::VoiceAware, value);
+            }
+            Message::Balance(v) => self.report(Request::Balance, v.map(JblSetting::Balance)),
+            Message::PowerOff(v) => self.report(Request::Status, v.map(JblSetting::PowerOff)),
             Message::Refused(command) => self.refused(command),
             // `00`, the command acknowledged, a status whose values are not known.
             Message::Other(ACK) => self.acknowledged(frame.payload.first().copied()),
+            // A status without the automatic power off: it is there, and does not say it.
+            Message::Other(STATUS) => {
+                self.answered(Request::Status);
+                self.no_answer(Request::Status, &Reading::Error(ReadError::NotReported));
+            }
             Message::Info(Err(_)) | Message::Other(_) => {}
         }
     }
@@ -462,7 +501,11 @@ impl Session {
         if let Some(write) = self.write.as_mut()
             && write.sent.is_some()
             && write.read_back.is_some()
-            && command == Some(command_of(self.model, set_request(write.setting)))
+            && command
+                == Some(command_of(
+                    self.model,
+                    set_request(write.setting, self.voice),
+                ))
         {
             write.read_back = Some(Instant::now());
         }
@@ -486,7 +529,7 @@ impl Session {
         if self.write.as_ref().is_some_and(|w| {
             w.sent.is_some()
                 && w.read_back.is_some()
-                && command == command_of(self.model, set_request(w.setting))
+                && command == command_of(self.model, set_request(w.setting, self.voice))
         }) && let Some(write) = self.write.take()
         {
             self.readings(|j| for_setting!(j, write.setting, |r, v| fail(r, v)));
@@ -584,13 +627,21 @@ impl Session {
             Request::Equalizer => j.equalizer = no_value(shown),
             Request::Spatial => j.spatial_sound = no_value(shown),
             Request::LowVolumeEq => j.low_volume_equalizer = no_value(shown),
+            Request::VoicePrompts => j.voice_prompts = no_value(shown),
+            Request::VoiceAware => j.voice_aware = no_value(shown),
+            Request::Balance => j.balance = no_value(shown),
+            Request::Status => j.power_off = no_value(shown),
             Request::Info
             | Request::Battery
             | Request::SetNoiseMode(_)
             | Request::SetAncLevel(_)
             | Request::SetEqualizer(_)
             | Request::SetSpatial(_)
-            | Request::SetLowVolumeEq(_) => {}
+            | Request::SetLowVolumeEq(_)
+            | Request::SetVoicePrompts(_)
+            | Request::SetVoiceAware(..)
+            | Request::SetBalance(_)
+            | Request::SetPowerOff(_) => {}
         });
     }
 
@@ -621,7 +672,7 @@ impl Session {
     /// The change to send, or `None` when the device reported this value already.
     fn begin(&self, setting: Setting) -> Result<Option<JblSetting>, ApiError> {
         let setting = own(setting, self.model)?;
-        match encode(self.model, set_request(setting)) {
+        match encode(self.model, set_request(setting, self.voice)) {
             Ok(_) => {}
             Err(Refusal::InvalidValue) => {
                 return Err(ApiError::InvalidValue {

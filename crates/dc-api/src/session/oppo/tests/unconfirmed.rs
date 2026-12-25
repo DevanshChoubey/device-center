@@ -164,8 +164,17 @@ impl Script {
     /// Adaptive at slot 11, which it reports (`00 08`); presets none of ours, so no equalizer read;
     /// game mode on, the other switches off.
     fn enco_free4() -> Self {
+        Self::free4("OPPO Enco Free4", [0x10, 0x8C, 0x06])
+    }
+
+    /// The same for the Enco Free4 Dynaudio (`06C010`; PN-OPPO-211), which has the same tree and switches.
+    pub(super) fn enco_free4_dynaudio() -> Self {
+        Self::free4("OPPO Enco Free4 Dynaudio", [0x10, 0xC0, 0x06])
+    }
+
+    fn free4(name: &'static str, id: [u8; 3]) -> Self {
         let pairs = [(0x04, 0), (0x11, 0), (0x18, 0), (0x06, 1), (0x1B, 0)];
-        Self::head("OPPO Enco Free4", [0x10, 0x8C, 0x06])
+        Self::head(name, id)
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
             .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x00, 0x08]))
             .push_step(step(
@@ -196,10 +205,13 @@ async fn an_unconfirmed_oppo_model_is_recognised_read_and_never_written() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
+    // no record shows a change on a pair with this product id
     for setting in [
         OppoSetting::NoiseControl(NoiseMode::Off),
+        OppoSetting::NoiseControl(NoiseMode::Adaptive),
         OppoSetting::EqPreset(OppoEqPreset::Balanced),
         OppoSetting::Switch(Feature::GameMode, false),
+        OppoSetting::Switch(Feature::SpatialAudio, true),
     ] {
         let (h, outcome) = write(&Script::enco_free4(), setting).await;
         assert!(not_confirmed(&outcome), "{setting:?}: {outcome:?}");

@@ -20,7 +20,7 @@ globalThis.OFFICE = (() => {
     return `${v.pointer ? fgrp("Pointer", kr({ type: "slider", key: "pointer", title: "Pointer speed", sub: "How far the pointer goes when your hand moves. 100% is the usual speed.", value: v.pointer, min: 20, max: 195, words: p => p + "%" })) : ""}
       ${x.dpi ? fgrp("DPI", dpiRows) : ""}
       ${v.fn ? fgrp("Keys", kr({ type: "switch", key: "fn", title: "F1 to F12 without Fn", sub: "Off: these keys do what is printed beside F1 to F12, and Fn makes them F1 to F12. On: the other way round.", value: v.fn })) : ""}
-      ${wheel.length ? fgrp("Wheel", wheel, fv("in.taken", "") ? "" : "A change here can be lost when it is switched off.") : ""}<p class="footnote">${foot}</p>`;
+      ${UNB.keyLight(v, kr)}${wheel.length ? fgrp("Wheel", wheel, fv("in.taken", "") ? "" : "A change here can be lost when it is switched off.") : ""}<p class="footnote">${foot}</p>`;
   };
   const scenes = sc => ({ "Mice and keyboards: Logitech for the office": {
     "in-office": ["MX Master 3S by Bluetooth", sc("inmaster")], "in-office-never": ["No turn frees the wheel", sc("inmaster", { "inmaster.release": "50" })],

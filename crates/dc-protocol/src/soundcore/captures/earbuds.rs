@@ -10,6 +10,7 @@ const A3388: &str = include_str!("a3388_01.49.txt");
 const A3388_OUT: &str = include_str!("a3388_01.49_out_of_case.txt");
 const A3909: &str = include_str!("a3909_01.28.txt");
 const A3953: &str = include_str!("a3953_03.23.txt");
+const A3954: &str = include_str!("a3954_04.29.txt");
 const A3957: &str = include_str!("a3957_03.90.txt");
 const A3959: &str = include_str!("a3959_01.64.txt");
 const A3968: &str = include_str!("a3968_01.65.txt");
@@ -43,6 +44,13 @@ const CAPTURED: &[Captured] = &[
         len: 158,
         minutes: &[10, 20, 30, 60],
         presses: &[Press::Single, Press::Double, Press::Triple],
+    },
+    Captured {
+        suffix: 0xb_3954,
+        capture: A3954,
+        len: 165,
+        minutes: &[10, 20, 30, 60],
+        presses: &[Press::Single, Press::Double, Press::Triple, Press::Long],
     },
     Captured {
         suffix: 0xb_3957,
@@ -243,6 +251,37 @@ fn the_liberty_5_state() {
     assert_eq!((s.ldac, s.dual_enabled), (Some(0), Some(1)));
     assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
     assert_eq!(s.volume_limit, Some((0, 90, 0)));
+}
+
+// observed, second hand: captures/a3954_04.29.txt, with the values that SoundcoreNext's core/data/a3954-state.json expects of it, c1bf3e6. The
+// same layout, read in the vendor's app: PairFree docs/soundcore/PROTOCOL.md:709-711, 629c134. The gap between two commands:
+// SoundcoreNext .scratch/a3954-settings/issues/04-live-acceptance.md:73-81 (250 ms is the least, 350 worked).
+#[test]
+fn the_liberty_4_pro_state() {
+    let model = earbuds(0xb_3954);
+    let s = state(model, A3954);
+    assert_eq!(s.earbud_link, Some((1, 1)));
+    assert_eq!((s.left, s.right, s.case), (96, Some(98), Some(9)));
+    assert_eq!((model.battery_offset, model.battery_max), (0, 100));
+    assert_eq!(model.case_battery_max, 10);
+    assert_eq!(model.layout.case_battery_offset, Some(1));
+    assert_eq!(model.layout.case_battery_none, Some(0xff));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
+    assert_eq!(s.firmware_left.as_deref(), Ok("04.29"));
+    assert_eq!(s.firmware_right.as_deref(), Ok("04.29"));
+    assert_eq!(s.cycle, Some(0x33));
+    assert_eq!(
+        s.flags,
+        [
+            (Flag::LowBatteryPrompt, 1),
+            (Flag::SoundLeakCompensation, 0),
+            (Flag::AutoPlayPause, 0)
+        ]
+    );
+    assert_eq!((s.ldac, s.dual_enabled), (Some(1), Some(1)));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
+    assert_eq!(s.volume_limit, Some((0, 90, 0)));
+    assert_eq!(model.timing.tx_gap_ms, 350);
 }
 
 // observed, second hand: captures/a3968_01.65.txt; the values OpenSCQ30 a3968.rs:155-195 asserts, b9d2bab.

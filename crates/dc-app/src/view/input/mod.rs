@@ -247,9 +247,14 @@ pub fn is_live(s: &InputSnapshot) -> bool {
     }
 }
 
-/// Whether Device Center knows no settings of it.
+/// Whether Device Center knows no settings of it, nor what its keys do.
 #[must_use]
 pub fn not_controlled(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
+    s.keys.is_none() && no_settings(s, read)
+}
+
+/// Whether Device Center knows no settings of it. What its keys do may be known.
+fn no_settings(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
     match &s.settings {
         Some(settings) => settings.offers.is_empty(),
         None => matches!(read, Some(Err(ApiError::NotSupported { .. }))),

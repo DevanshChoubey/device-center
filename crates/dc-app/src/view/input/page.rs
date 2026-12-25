@@ -1,8 +1,8 @@
 //! The settings part of the page of a mouse or keyboard, as plain data.
 
 use dc_api::input_devices::{
-    Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyWrite,
-    LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
+    Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
+    KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, Offer, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -11,7 +11,7 @@ use super::keys::{self, DEPTH_TITLE, keys_title};
 use super::rows::{
     self, ColourRow, DpiRow, InputRow, Resolutions, StagesRow, Swatch, WHITE, ZoneLights,
 };
-use super::{Ask, ReadEnd, name, not_controlled, settings_read, word};
+use super::{Ask, ReadEnd, name, settings_read, word};
 use crate::route::InputSub;
 use crate::view::galaxy::WriteLine;
 use crate::view::headset::Banner;
@@ -87,8 +87,8 @@ pub fn page(
     if s.state == InputState::NoAccess && s.settings.as_ref().is_none_or(|s| s.offers.is_empty()) {
         return InputPage::Nothing;
     }
-    if not_controlled(s, read) {
-        return not_yet(s);
+    if super::no_settings(s, read) {
+        return only_keys(s, keys_read, now);
     }
     let Some(settings) = &s.settings else {
         return without_settings(s, read);
@@ -205,6 +205,31 @@ fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let keys = sub.map(|sub| row(keys_title(s), sub, InputSub::Keys));
     let depths = keys::depths_sub(s).map(|sub| row(DEPTH_TITLE, sub, InputSub::Depth));
     keys.into_iter().chain(depths).collect()
+}
+
+/// The page of one without known settings: what its keys do, when that is known.
+fn only_keys(s: &InputSnapshot, read: KeysRead<'_>, now: &Now) -> InputPage {
+    let it = word(s);
+    match (&s.keys, read) {
+        (Some(keys), _) => InputPage::Groups {
+            groups: vec![InputGroup {
+                title: "Keys",
+                rows: open_rows(s, read),
+                note: None,
+            }],
+            footnote: if s.state == InputState::On {
+                format!("Device Center knows no other settings of this {it} yet.")
+            } else {
+                format!("{}{}", keys::from_words(&keys.map, now), off_note(s))
+            },
+        },
+        // It is asked right now, and it takes a moment.
+        (None, KeysRead::Reading) if it == "keyboard" => InputPage::Loading {
+            title: "Keys".to_owned(),
+            note: format!("Waiting for the {it} to say what its keys do."),
+        },
+        (None, KeysRead::Reading | KeysRead::Ended(_)) => not_yet(s),
+    }
 }
 
 /// Device Center knows no settings of this model.
@@ -327,8 +352,9 @@ const RESOLUTION: [InputField; 5] = [
     InputField::LiftOff,
 ];
 /// The rows about the wheel, in their order.
-const WHEEL: [InputField; 6] = [
+const WHEEL: [InputField; 7] = [
     InputField::Wheel,
+    InputField::WheelStage,
     InputField::WheelRelease,
     InputField::SmartReel,
     InputField::WheelAcceleration,
@@ -348,7 +374,10 @@ fn is_dpi(field: InputField) -> bool {
 }
 
 fn is_light(field: InputField) -> bool {
-    matches!(field, InputField::Light(_) | InputField::Brightness(_))
+    matches!(
+        field,
+        InputField::Light(_) | InputField::Brightness(_) | InputField::KeyLight
+    )
 }
 
 /// One option or place of a control: its value and its label.
@@ -552,8 +581,14 @@ impl Rows<'_> {
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
+            InputField::WheelStage => {
+                "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing."
+            }
             InputField::ScrollReversed => {
                 "A page moves the other way when the wheel turns. Your system can have a setting for it, too."
+            }
+            InputField::KeyLight => {
+                "Automatic follows the light around the keyboard. A level stays until you choose something else."
             }
             InputField::ThumbWheelReversed => "The same for the wheel at the thumb",
             InputField::PointerSpeed => {
@@ -575,18 +610,7 @@ impl Rows<'_> {
                 ));
             }
             InputField::OnboardProfiles => {
-                return Some(match self.shown(field) {
-                    Some(InputSetting::OnboardProfiles(false)) => format!(
-                        "Off: what is chosen here counts, until the {0} is switched off. The buttons of the {0} that \
-                         change its DPI or profile do nothing meanwhile. Switch this on to go back.",
-                        self.word
-                    ),
-                    _ => format!(
-                        "The {0} uses the profile of its factory. Switch this off to change the DPI and the polling \
-                         rate here. Until the {0} is switched off, its buttons for DPI and profile then do nothing.",
-                        self.word
-                    ),
-                });
+                return Some(self.onboard_sub());
             }
             InputField::Layers => "How many sets of keys it can switch between",
             InputField::LayoutOptions
@@ -598,6 +622,21 @@ impl Rows<'_> {
             | InputField::Brightness(_) => return None,
         };
         Some(text.to_owned())
+    }
+
+    fn onboard_sub(&self) -> String {
+        match self.shown(InputField::OnboardProfiles) {
+            Some(InputSetting::OnboardProfiles(false)) => format!(
+                "Off: what is chosen here counts, until the {0} is switched off. The buttons of the {0} that \
+                         change its DPI or profile do nothing meanwhile. Switch this on to go back.",
+                self.word
+            ),
+            _ => format!(
+                "The {0} uses the profile of its factory. Switch this off to change the DPI and the polling \
+                         rate here. Until the {0} is switched off, its buttons for DPI and profile then do nothing.",
+                self.word
+            ),
+        }
     }
 
     /// The rows of a setting the device offers; none of one it does not.
@@ -656,6 +695,8 @@ impl Rows<'_> {
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::PointerSpeed
+            | InputField::WheelStage
+            | InputField::KeyLight
             | InputField::Brightness(_) => self.number(offer, title),
         }]
     }
@@ -687,6 +728,8 @@ impl Rows<'_> {
         };
         let choosable = match field {
             InputField::Wheel
+            | InputField::WheelStage
+            | InputField::KeyLight
             | InputField::PollingRate
             | InputField::SleepAfter
             | InputField::Sleep(_)
@@ -1013,12 +1056,12 @@ impl Rows<'_> {
         }
         // The order of the parts, whatever the order of the offers.
         zones.sort_unstable();
-        if zones.is_empty() {
-            return Vec::new();
+        let mut rows = self.rows(InputField::KeyLight);
+        if !zones.is_empty() {
+            let zones = zones.into_iter().map(|zone| self.zone(zone));
+            rows.push(InputRow::Lights(zones.collect()));
         }
-        vec![InputRow::Lights(
-            zones.into_iter().map(|zone| self.zone(zone)).collect(),
-        )]
+        rows
     }
 
     fn zone(&self, zone: LightZone) -> ZoneLights {
@@ -1273,6 +1316,8 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
+        InputField::WheelStage => small().map(InputSetting::WheelStage),
+        InputField::KeyLight => KeyLight::of_number(value).map(InputSetting::KeyLight),
         InputField::Profile => small().map(InputSetting::Profile),
         InputField::Brightness(zone) => small().map(|v| InputSetting::Brightness(zone, v)),
         InputField::Dpi
@@ -1297,12 +1342,14 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
 fn number_of(setting: &InputSetting) -> Option<u16> {
     match setting {
         InputSetting::LiftOff(height) => Some(height.number()),
+        InputSetting::KeyLight(light) => light.number(),
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
         | InputSetting::SleepAfter(v)
         | InputSetting::Sleep(_, v) => Some(*v),
         InputSetting::Debounce(v)
         | InputSetting::WheelRelease(v)
+        | InputSetting::WheelStage(v)
         | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => Some(u16::from(*v)),
         InputSetting::Dpi(_)
@@ -1328,6 +1375,13 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
 fn label(setting: &InputSetting) -> String {
     match setting {
         InputSetting::PollingRate(rate) => rate.to_string(),
+        InputSetting::WheelStage(stage) => stage.to_string(),
+        InputSetting::KeyLight(light) => match light {
+            KeyLight::Automatic => "Automatic".to_owned(),
+            KeyLight::Level(0) => "Off".to_owned(),
+            KeyLight::Level(level) => level.to_string(),
+            KeyLight::ByHand(_) | KeyLight::SwitchedOff => rows::words(setting),
+        },
         InputSetting::Profile(p) => u16::from(*p).saturating_add(1).to_string(),
         InputSetting::SleepAfter(s) => rows::time_words(*s),
         InputSetting::Sleep(_, s) => rows::time_label(*s),

@@ -10,7 +10,7 @@ use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Feature, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
-    Unported, button,
+    Timing, Unported, button,
 };
 
 /// Liberty 3 Pro. Its wearing detection has the command and meaning of `auto-play-pause`.
@@ -179,14 +179,59 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// Liberty 4 Pro.
-pub(in super::super) const LIBERTY_4_PRO: SoundcoreModel = recognised(
-    SoundcoreModelId::Liberty4Pro,
-    "Liberty 4 Pro",
-    "Soundcore Liberty 4 Pro",
-    Series::A,
-    [0x39, 0x54],
-);
+/// Liberty 4 Pro. The level of an earbud is a percentage, and that of the case a step of ten, where 0 is one step. The state also has
+/// the serial number of the case (bytes 38 to 43), the case's own settings, the air pressure, spatial audio, easy chat and what a
+/// slide does (from byte 132 on), which the app has no reading for. The earbuds drop a command that comes less than 250 ms after
+/// another one, so more time is left (`SoundcoreNext` `.scratch/a3954-settings/issues/04-live-acceptance.md:73-81`, c1bf3e6).
+pub(in super::super) const LIBERTY_4_PRO: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::Liberty4Pro,
+    name: "Liberty 4 Pro",
+    upstream_name: "Soundcore Liberty 4 Pro",
+    series: Series::A,
+    code: [0x39, 0x54],
+    body: Body::Earbuds,
+    battery_offset: 0,
+    battery_max: 100,
+    case_battery_max: 10,
+    layout: StateLayout {
+        body_len: 165,
+        personal: Personal::At(&{
+            let [age, curves, time, custom] = age_and_hear_id(66);
+            [blank(38, 6, 0), age, curves, time, custom]
+        }),
+        case_battery: Some(37),
+        case_battery_none: Some(0xff),
+        case_battery_offset: Some(1),
+        dual_enabled: Some(142),
+        flags: &[
+            flag(Flag::LowBatteryPrompt, 140, [0x10, 0x82]),
+            flag(Flag::SoundLeakCompensation, 153, [0x10, 0x9A]),
+            flag(Flag::AutoPlayPause, 159, [0x01, 0x81]),
+        ],
+        auto_power_off: Some(143),
+        limit_volume: Some(145),
+        ambient_cycle: Some(124),
+        cycle_by_link: true,
+        ldac: Some(141),
+        sound_modes: Some((125, &ModesFormat::LIBERTY_4_PRO)),
+        buttons: Some((116, &ButtonFormat::ONE_BYTE)),
+        equalizer: Some(shown(44, &EqFormat::TWO_CHANNELS)),
+        ..HEAD
+    },
+    auto_power_off_minutes: &[10, 20, 30, 60],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: true,
+    dual_connection: true,
+    button_order: SINGLE_DOUBLE_TRIPLE_LONG,
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: Timing {
+        tx_gap_ms: 350,
+        ..TIMING
+    },
+};
 
 /// Liberty 2 Pro. Its state ends after the touch controls and has no firmware and no serial number: `OpenSCQ30`
 /// asks for those with `01 05`, which this app does not send.

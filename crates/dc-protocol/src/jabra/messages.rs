@@ -43,6 +43,13 @@ pub(super) const CURVE: u8 = 0x7D;
 /// `CONFIG`: whether the music equalizer is on.
 pub(super) const CURVE_ON: u8 = 0x7E;
 
+/// `CONFIG`: whether an earbud that is taken out is noticed.
+pub(super) const WEAR: u8 = 0x92;
+/// `CONFIG`: less wind noise. The next byte is 0, in the question too: without it no answer comes.
+pub(super) const WIND: u8 = 0xEF;
+/// `CONFIG`: whether music pauses when an earbud is taken out. The byte before the value is 0.
+pub(super) const AUTO_PAUSE: u8 = 0x8E;
+
 /// The events asked for: the mask the vendor's app ends up with on an Elite 8 Active and an Elite
 /// 10. It includes a changed setting (4), the link between the earbuds (7) and the noise mode (9).
 pub(super) const EVENT_MASK: [u8; 4] = [0x00, 0x00, 0x02, 0x96];
@@ -193,6 +200,72 @@ impl Equalizer {
     }
 }
 
+/// An on/off setting of the Elite 8 Active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Switch {
+    /// Whether an earbud that is taken out is noticed.
+    InEarDetection,
+    /// Whether music pauses when an earbud is taken out. It needs [`Self::InEarDetection`].
+    AutoPause,
+    /// Less wind noise.
+    ReduceWind,
+}
+
+impl Switch {
+    /// Every one, in the order this app shows them.
+    pub const ALL: [Self; 3] = [Self::InEarDetection, Self::AutoPause, Self::ReduceWind];
+
+    /// The setting byte.
+    const fn byte(self) -> u8 {
+        match self {
+            Self::InEarDetection => WEAR,
+            Self::AutoPause => AUTO_PAUSE,
+            Self::ReduceWind => WIND,
+        }
+    }
+
+    /// The question, as it was asked of a real Elite 8 Active.
+    fn question(self) -> Vec<u8> {
+        match self {
+            Self::InEarDetection => vec![WEAR],
+            Self::AutoPause => vec![AUTO_PAUSE],
+            Self::ReduceWind => vec![WIND, 0],
+        }
+    }
+
+    fn change(self, on: bool) -> Vec<u8> {
+        match self {
+            Self::InEarDetection => vec![WEAR, u8::from(on)],
+            Self::AutoPause => vec![AUTO_PAUSE, 0, u8::from(on)],
+            Self::ReduceWind => vec![WIND, 0, u8::from(on)],
+        }
+    }
+
+    /// What an answer says after the setting byte: whether it is on, or a value we do not know.
+    fn value(self, rest: &[u8]) -> Value {
+        let value = match (self, rest) {
+            (Self::InEarDetection, [value]) | (Self::AutoPause | Self::ReduceWind, [0, value]) => {
+                *value
+            }
+            _ => return Value::Malformed(rest.len()),
+        };
+        Value::Switch(
+            self,
+            match value {
+                0 => Ok(false),
+                1 => Ok(true),
+                other => Err(other),
+            },
+        )
+    }
+}
+
+/// Whether `setting` is the byte of one of the [`Switch`]es.
+#[must_use]
+pub fn is_switch(setting: u8) -> bool {
+    Switch::ALL.iter().any(|s| s.byte() == setting)
+}
+
 /// The highest gain (quarter decibels), centre and width of each band, as four real models report
 /// them. A curve is only read, and only written, for exactly these.
 const BANDS: [(u8, u16, u16); 5] = [
@@ -220,6 +293,10 @@ pub enum Request {
     Level,
     /// Ask the equalizer curve.
     Equalizer,
+    /// Ask an on/off setting.
+    Switch(Switch),
+    /// Change an on/off setting.
+    SetSwitch(Switch, bool),
     /// Change the noise mode.
     SetMode(NoiseMode),
     /// Change the `HearThrough` level.
@@ -253,6 +330,8 @@ impl Request {
             Self::Mode => (Kind::Read, CONFIG, vec![NOISE, MODE]),
             Self::Level => (Kind::Read, CONFIG, vec![NOISE, LEVEL]),
             Self::Equalizer => (Kind::Read, CONFIG, vec![CURVE, 0]),
+            Self::Switch(switch) => (Kind::Read, CONFIG, switch.question()),
+            Self::SetSwitch(switch, on) => (Kind::Write, CONFIG, switch.change(on)),
             Self::SetMode(mode) => (Kind::Write, CONFIG, vec![NOISE, MODE, mode.byte()]),
             Self::SetLevel(level) => (Kind::Write, CONFIG, vec![NOISE, LEVEL, level.byte()]),
             Self::EqualizerOn => (Kind::Write, CONFIG, vec![CURVE_ON, 1]),
@@ -318,6 +397,8 @@ pub enum Value {
     Level(Result<HearThroughLevel, u8>),
     /// The equalizer curve.
     Equalizer(Equalizer),
+    /// An on/off setting.
+    Switch(Switch, Result<bool, u8>),
     /// An answer of another length or layout; the length of its payload.
     Malformed(usize),
 }
@@ -373,6 +454,7 @@ fn value(request: Request, rest: &[u8]) -> Value {
         (Request::Battery, _) => battery(rest).map_or(malformed, Value::Battery),
         (Request::Mode, [byte]) => Value::Mode(NoiseMode::of(*byte).ok_or(*byte)),
         (Request::Level, [byte]) => Value::Level(HearThroughLevel::of(*byte).ok_or(*byte)),
+        (Request::Switch(switch), _) => switch.value(rest),
         (Request::Equalizer, _) => {
             gains(rest).map_or(malformed, |g| Value::Equalizer(Equalizer::of(g)))
         }
@@ -382,6 +464,7 @@ fn value(request: Request, rest: &[u8]) -> Value {
             | Request::Subscribe
             | Request::Mode
             | Request::Level
+            | Request::SetSwitch(..)
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn

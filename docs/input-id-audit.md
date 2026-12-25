@@ -268,15 +268,28 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 | 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
 | 00:C0 | 00:40 | polling rate, newer mice and keyboards | 0 and then 1, then 1, 2, 4, 8, 10, 20 or 40 for 8000, 4000, 2000, 1000, 500, 250, 125 Hz; the answer has it in the second byte | those seven | not on this one: I (Huntsman V2), M |
 | 00:8E | 00:0E | polling rate, Basilisk V4 HyperSpeed receiver | profile, then as 00:85 | those three | not on this one: S, M |
-| 07:83 | 07:03 | sleep time | seconds, 2 bytes, high first | 60 to 900, whole minutes | H |
+| 07:83 | 07:03 | sleep time | seconds, 2 bytes, high first | 60 to 900, whole minutes; 02C9 alone 900 to 3600 | H |
+| 07:88 | never | whether a keyboard sleeps at all | answer: 0, then 0 or 1 | | not on this one: B (issue 37, a real 0290), RT `protocol.md` L281 |
 | 02:94 | 02:14 | scroll wheel | profile, 0 steps or 1 free | 0, 1 | U; H read it |
 | 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
 | 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
+| 15:80 | 15:00 | wheel stage, Naga V2 Pro alone | profile, stage from 1 | 1 to 6, profile 1 alone | not on this one: RTX, RZX |
 | 0F:84 | 0F:04 | brightness | profile, light, 0 to 255 | the bytes of 0 to 100 % | H, S |
 | 0F:82 | 0F:02 | light effect | profile, light, effect, 2 bytes, colours, colours | see below | H, S |
 
 - **07:03** was on the list of commands that are never sent. It moved on two proofs: O (code), and H, which set 360 s and
   300 s on a real mouse and read both back with 07:83.
+- **Wheel stage** (00A7, 00A8): **RTX** anoraknophobia/RazerTux 552afae7 (GPL-2.0), `docs/hardware-notes.md` L75-L79 and `razertux/razer/naga_v2_pro.py`
+  L196-L206: its author recorded the maker's app on an own Naga V2 Pro (2026-10-27) and changes the stage with the same bytes. **RZX** jonasthim/razinux
+  795f88e8 (MIT), `docs/research/naga-v2-pro-haptic-wire.md` L22: read from the maker's own code, never sent to a mouse. Both: length 2, profile and stage from 1.
+  The number is a place in the list of stages that are switched on (RZX), so no name is shown and a mouse may have fewer than six. RTX does not say if its mouse
+  was on the cable or the receiver: the receiver counts as not tried. The commands that write what a stage is (15:03, 04, 07, 09) and 15:08 are not sent.
+  RTX saw the front button stop changing the stage after the maker's app had run; it puts that down to the app, not to these commands.
+- **Sleep time of the 02C9**: 15 to 60 minutes (RT `keyboards.rs` L1732 and `protocol.md` L296; B `features.rs` L244-L269, and B's
+  pull request 28, where the owner of a real 02C9 lists the sleep time as working). The longer times go through a check of their own
+  (`Frame::razer_sleep`); every other device is still refused more than 900. `07:88` is asked first, on reading and right before a
+  change. If the answer is 0, "never" is shown, the time is not asked for, and nothing is written: `07:08`, which would turn sleeping
+  on, is not sent.
 - **0F:82** had one source in `docs/research/input/razer-lighting.md`. Two more were found: H L44-L46 read effect and
   colour of all three lights of a V3 Pro, and G L225-L228 reads the same layout on a wired V3. `SENT` names S and G,
   because H says elsewhere that it uses S as a reference.
@@ -446,8 +459,8 @@ A setting that a device refuses to tell is never offered for change, and one it 
 | 1532:008D | Naga Left Handed Edition | 1F | 20000 | asked | DPI, polling; brightness and effect: logo, wheel | stages | none | O, RT | M L1191-L1195 |
 | 1532:008F | Naga Pro, cable | 1F | 20000 | several | DPI, polling; brightness and effect: logo, wheel, keys | stages, sleep | none | O, RT | M L697-L700 |
 | 1532:0090 | Naga Pro, receiver | 1F | 20000 | several | DPI, polling; brightness and effect: logo, wheel, keys | stages, sleep | none | O, RT | M L692-L696 |
-| 1532:00A7 | Naga V2 Pro, cable | 1F | 30000 | several | DPI, polling; brightness and effect: logo, keys | stages, sleep | none | O, RT | M L995-L999 |
-| 1532:00A8 | Naga V2 Pro, receiver | 1F | 30000 | several | DPI, polling, sleep; brightness and effect: logo, keys | stages | none | O, RT | S `2026-10-06-naga-v2-pro-wireless`; M L988-L994 |
+| 1532:00A7 | Naga V2 Pro, cable | 1F | 30000 | several | DPI, polling, wheel stage; brightness and effect: logo, keys | stages, sleep | none | O, RT | M L995-L999; wheel stage: RTX, RZX |
+| 1532:00A8 | Naga V2 Pro, receiver | 1F | 30000 | several | DPI, polling, sleep; brightness and effect: logo, keys | stages, wheel stage | none | O, RT; wheel stage: RZX | S `2026-10-06-naga-v2-pro-wireless`; M L988-L994 |
 | 1532:00B4 | Naga V2 HyperSpeed, receiver | 1F | 30000 | one | DPI, stages, polling, sleep | none | none | O | S `2026-12-07-naga-v2-hyperspeed`; M L983-L987 |
 | 1532:00E7 | Naga V3 Pro, cable | 1F | 50000 | several | DPI, stages, polling, sleep; brightness and effect: logo, wheel, keys | none | none | P 2904 | S `2026-10-18-naga-v3-pro-wired`; M L706-L708 |
 | 1532:00E8 | Naga V3 Pro, receiver | 1F | 50000 | several | DPI, stages, polling, sleep; brightness and effect: logo, wheel, keys | none | none | P 2904 | S `2026-10-17-naga-v3-pro`; M L701-L705 |
@@ -491,7 +504,7 @@ A setting that a device refuses to tell is never offered for change, and one it 
 | 1532:025A | BlackWidow V3 Pro, cable | 3F |  | asked | none | none | brightness and effect: keys | O, RT | nobody |
 | 1532:0258 | BlackWidow V3 Mini HyperSpeed, cable | 1F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
 | 1532:0271 | BlackWidow V3 Mini HyperSpeed, receiver | 9F |  | asked | none | brightness and effect: keys | none | O, RT | nobody |
-| 1532:02C9 | BlackWidow V4 Low-profile HyperSpeed, receiver | FF |  | asked | brightness and effect: keys | none | none | P 2700 | B L246 |
+| 1532:02C9 | BlackWidow V4 Low-profile HyperSpeed, receiver | FF |  | asked | sleep (15 to 60 minutes); brightness and effect: keys | none | none | P 2700; sleep: RT | B L246; sleep: B's pull request 28 |
 | 1532:02D2 | BlackWidow V4 Low-profile Tenkeyless HyperSpeed, receiver | FF |  | asked | none | polling to 1000 Hz; brightness and effect: keys | none | O, RT | B L250, only read |
 | 1532:02D4 | BlackWidow V4 Low-profile Tenkeyless HyperSpeed, cable | 1F |  | asked | none | polling to 1000 Hz; brightness and effect: keys | none | O, RT | nobody |
 | 1532:02D5 | BlackWidow V4 Tenkeyless HyperSpeed, receiver | 9F |  | asked | none | polling to 1000 Hz; brightness and effect: keys | none | O, RT | nobody |
@@ -1026,7 +1039,16 @@ Added 2026-12-24, for mice and keyboards of offices, by Bluetooth and at every r
 - **Pointer speed:** 256 is the usual one. S takes 46 to 511; 20% to 195% is offered.
 - **F1 to F12:** 1 is what is printed beside them first, 0 is F1 to F12 (S, OL `write/fn_lock.rs` L1-L22). 40A3 keeps it for each computer. An MX Keys S ignores a change for "this one" (0xFF), so the
   real number comes from 1815 (S, OL), and an answer must name the same one. Without 1815 it is 0xFF, as in both.
-- **The light of these keyboards** (1982, 1983) and their other keys (1B04) are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
+- **Light of the keys** (1982, version 3; added 2026-12-24): f0 gives on, options (bits 3 and 4: 1 automatic, 2 set with its own keys, 3 chosen by a program), what it can, effects, level and three times
+  (steps of 5 s, low byte first); f2 how many levels and the one it shines with; f1 writes on, options, effect (FF: as it is), level, the three times, and is kept in the keyboard. Three origins:
+  Logitech's own paper (`x1982_backlight_v3.pdf` in `research/drive-download.zip` of mevdschee/logirgb 210216ec), S `hidpp20.py` L1141-L1161, and OL `backlight.rs` L364-L402 (its own reading of Options+ 2.8).
+  A real MX Keys S answered `01 1D 3D 03 00 00 03 00 06 00 3C 00` and `08 00 05` (AprilNEA/OpenLogi de4fc413, `fixtures/devices/mx-keys-s-001/cases/backlight-state.json` L22, L28). Changed and read back on a
+  real MX Keys Mini at a Bolt receiver, levels 7, 0, 7 and back to automatic (ByYay/peripheral-studio a7a746b3, MIT, `hardware/write-experiment.json` L15; layout from S), and seen on a real MX Keys S at a Bolt receiver
+  (JuhLabs/juhradial-mx 06817758, GPL-3.0, `daemon/src/hidpp/device.rs` L3185-L3213; layout from S). For every other keyboard, and by Bluetooth, "nobody has tried it" is said.
+  OL found a fourth time and a third bit of the mode in Options+; the paper calls both reserved. So a keyboard with any of them set is not offered, nor one on which a program cannot choose a level
+  (versions 1 and 2: MX Keys, MX Mechanical). Everything else goes back as it was read. Automatic is always a way back; "set with its own keys" cannot be written, but ends by itself at the next start. A light
+  that is switched off altogether is only read.
+- **Their other keys** (1B04) and 1983 are not here. The force of the steps (2111, third byte) is left out: no report of a real device.
 
 **Power cycle.** What is in a stored profile is kept (P 385, OL 1892). None of the others is known to be kept. S sets resolution, rate and wheel again when a device comes
 back, which says they are lost. Lights are sent as not stored. The interface should say that a change may be gone
@@ -1101,7 +1123,7 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | HID++ 1.0 registers (old devices) | Not in this step: listed as there, without a level |
 | 0x1001, 0x1F20 (voltage) | No percentage from the device |
 | Other cabled G devices on interface 1 (C07D, C332 and others) | What is typed can arrive there too |
-| 0x1982 keyboard backlight | Settled on 2026-12-24 (Logitech's own paper: there is no fourth fade time). Not built: setting a level switches the automatic mode off, so it needs a switch back |
+| 0x1982 keyboard backlight | Built on 2026-12-24: automatic and levels, version 3. Not built: the three times, and versions 1 and 2, which have on and off alone |
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back |
 | 0x2121 how finely the wheel counts | The kernel sets it |
@@ -1160,6 +1182,7 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1870 (cable only) | Rival 3 Gen 2 | has none | report rate, **changed** | V |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
+| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
@@ -1256,6 +1279,24 @@ device's memory and is not sent. For the Rival 3 Wireless and its Gen 2 the sour
 | Rival Pro | scroll jump, motion sync, LAN mode, low power rate, light of the base | no setting here that fits them |
 | Apex 3 TKL | keys `2A`, `AA`; colours `21` | the keys have one origin (T) and are kept only by the command that saves; the colours cannot be read |
 | Apex Pro Mini Wireless, Apex Pro TKL Wireless Gen 3 | how deep a key goes, rapid trigger, keys | the changes have no question that reads them back; the keys are stored with whole profiles in the memory |
+
+#### Apex Pro TKL (2023), 1628
+
+Interface 1, usage FFC0:0001, feature reports of 644 bytes without a number (Kaan88/mdapex `2d194462` `PROTOCOL.md` L12-L17). Read 2026-12-25, facts only.
+
+| Bytes | Meaning | Sources |
+| :--- | :--- | :--- |
+| `B6 00 n`, then `key 0 0 0 0 0` for each | what these keys do. The answer: `B6 00 00 n`, then `key does a b c d` | Ven0m0/steelseriesgg-rs `f51f5b89` `.claude/rules/experimental-protocol.md` L52 (real, firmware 1.19.7, 2026-11-11, all 91 keys); PashOK7/HallJoy `753f88f8` `steelseries_apex_gen3_protocol.h` L43-L47, L95-L103 (from the firmware of its sister 1642) |
+| `36 00 n`, then `key does a b c d` for each | sets them; no answer | the same L51 (Caps Lock became Escape, felt, read back and restored); mdapex `REVIEW.md` L90-L92 (from the maker's own description) |
+
+`does` is `51` with key codes, `61` with a media key, `00` for nothing. **Weaker:** of these only `51` was changed on a real one; `61` was read on it, and `00` comes from the layout alone. The page and `dcx` say that nobody has tried those two. A key is its number of the USB keyboard page, Fn is `F0` and
+never changed. Without a pause after the question an answer can miss its end (OpenMouse, 23 of 360), so an answer must name every key that was asked for. A count of `FF` brings every default back: the guard
+refuses it. The change is in the working memory; the keyboard stores that when its own menu is used, so the page says that it *can* forget it. The keys only a tall Enter has (`32`, `64`) and the Japanese ones are left
+out, because it was not asked which it is.
+
+**Five profiles.** The keyboard stores five, each with its own keys (mdapex `DESIGN.md` L15-L18), and one can be chosen on it (L380). mdapex switches with `B2 n` and hears of a switch as an event; neither it nor steelseriesgg-rs has a question for the
+profile in use. So the app keeps with the copy what it changed. A key that does neither what it did in the copy nor what it was changed to here makes the whole map one of another profile, or of another program: nothing is changed or put back then, and the page says why.
+Not covered: a profile whose keys are the same as those of the changed one, key for key.
 
 ### Never sent
 

@@ -54,6 +54,10 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     Some(rows.kit.finish())
 }
 
+/// The mode and its strength are one scale on this model, and this app sets the ends of it.
+const MODE_MOVES_STRENGTH: &str = "Changing the mode also changes how strong it is: noise cancelling and transparency go to their end of the \
+     scale. Set another strength in the Soundcore app.";
+
 /// Something a row could not offer, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Because {
@@ -327,6 +331,9 @@ impl<'a, 'b> Rows<'a, 'b> {
             &r.wind_noise,
             SoundcoreSetting::WindNoise,
         );
+        if self.offer.mode_moves_strength() {
+            self.note(MODE_MOVES_STRENGTH.to_owned());
+        }
         self.switch(
             "Environment detection",
             &r.environment_detection,

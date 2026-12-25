@@ -326,9 +326,10 @@ fn every_noise_control_field_entry_is_complete() {
                         "{}",
                         model.name
                     );
-                    assert!(url.contains("/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/"));
+                    let (pin, read) = pinned(model);
+                    assert!(url.contains(pin), "{}", model.name);
                     assert!(url.contains("#L") && !url.contains("OpenSCQ30"));
-                    assert_eq!(date, "2026-12-21", "{}", model.name);
+                    assert_eq!(date, read, "{}", model.name);
                     assert!(!m.carried.is_empty(), "{}", model.name);
                 }
                 Source::GalaxyBudsClient { .. }
@@ -340,22 +341,43 @@ fn every_noise_control_field_entry_is_complete() {
     }
 }
 
-/// The Liberty 4 and the Life Q30, with the noise control block of a recorded state (`captures/a3953_03.23.txt`,
-/// `a3028_04.33.txt`).
-fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 2] {
+/// The commit and the day the second source of a model without a recording of a write was read at.
+fn pinned(model: &SoundcoreModel) -> (&'static str, &'static str) {
+    if [SoundcoreModelId::SpaceOnePro, SoundcoreModelId::Liberty4Pro].contains(&model.id) {
+        (
+            "/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/",
+            "2026-12-25",
+        )
+    } else {
+        (
+            "/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
+            "2026-12-21",
+        )
+    }
+}
+
+/// The models that take the mode alone, with the noise control block of a recorded state (`captures/a3953_03.23.txt`,
+/// `a3028_04.33.txt`, `a3062_03.37.txt`, `a3954_04.29.txt`).
+fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 4] {
     let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
     [
         (row(SoundcoreModelId::Liberty4), vec![2, 0x30, 0, 0, 1, 1]),
         (row(SoundcoreModelId::LifeQ30), vec![0, 0, 0, 0]),
+        (
+            row(SoundcoreModelId::SpaceOnePro),
+            vec![1, 0x50, 1, 1, 0, 5],
+        ),
+        (row(SoundcoreModelId::Liberty4Pro), vec![0, 11, 0, 1, 0xff]),
     ]
 }
 
-// Rules H2 and H3: these two have no recording of a write, so the mode is all they take, and every other command says so.
+const MODE_ALONE: &str =
+    "the noise control mode is the only setting of this model that this app changes yet";
+
+// Rules H2 and H3: these four have no recording of a write and its answer, so the mode is all they take, and every other command says so.
 #[test]
 fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
-    let reason =
-        "the noise control mode is the only setting of this model that this app changes yet";
-    let refused = Err(MessageError::Refused(Refusal::Disabled { reason }));
+    let reason = MODE_ALONE;
     for (model, block) in without_a_recording() {
         assert_eq!(mode_only(model), Some(reason), "{}", model.name);
         assert_eq!(read_only(model), None, "{}", model.name);
@@ -378,7 +400,31 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
             assert_eq!(check_model(model, id), refused, "{} {id:#06x}", model.name);
         }
     }
-    let [(liberty, block), (q30, still)] = without_a_recording();
+    for id in [
+        SoundcoreModelId::Liberty4Nc,
+        SoundcoreModelId::SpaceA40,
+        SoundcoreModelId::P30i,
+        SoundcoreModelId::Q20i,
+        SoundcoreModelId::LifeTune,
+        SoundcoreModelId::Liberty5Pro,
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        assert_eq!(mode_only(model), None, "{}", model.name);
+    }
+}
+
+// Rules H2 and H3: the same command carries more than the mode; those bytes go back as they were.
+#[test]
+fn the_other_sound_modes_of_those_models_stay_closed() {
+    let refused = Err(MessageError::Refused(Refusal::Disabled {
+        reason: MODE_ALONE,
+    }));
+    let [
+        (liberty, block),
+        (q30, still),
+        (one_pro, its),
+        (four_pro, scale),
+    ] = without_a_recording();
     let wind = SoundModes {
         wind_noise: Some(false),
         ..SoundModes::decode(&block, &ModesFormat::LIBERTY_4).unwrap()
@@ -401,28 +447,57 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
     ] {
         assert_eq!(Request::SetSoundModes(next).frame(q30), refused);
     }
-    for id in [
-        SoundcoreModelId::Liberty4Nc,
-        SoundcoreModelId::SpaceA40,
-        SoundcoreModelId::P30i,
-        SoundcoreModelId::Q20i,
-        SoundcoreModelId::Space2,
-        SoundcoreModelId::LifeTune,
-        SoundcoreModelId::Liberty5Pro,
+    // the levels, the type and wind noise of the Space models have one source that shows them written
+    let its = SoundModes::decode(&its, &ModesFormat::SPACE_ONE_PRO).unwrap();
+    for next in [
+        SoundModes {
+            manual_level: Some(3),
+            ..its
+        },
+        SoundModes {
+            nc_mode: Some(NcMode::Manual),
+            ..its
+        },
+        SoundModes {
+            wind_noise: Some(true),
+            ..its
+        },
     ] {
-        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
-        assert_eq!(mode_only(model), None, "{}", model.name);
+        assert_eq!(Request::SetSoundModes(next).frame(one_pro), refused);
     }
+    // Nobody showed a real Space 2 taking a change: it takes none.
+    let space_2 = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::Space2)
+        .unwrap();
+    let modes = SoundModes::decode(&[0, 0x5f, 0xff, 0, 0, 1], &ModesFormat::SPACE_2).unwrap();
+    let normal = SoundModes {
+        ambient: AmbientMode::Normal,
+        ..modes
+    };
+    assert!(Request::SetSoundModes(normal).frame(space_2).is_err());
+    assert!(read_only(space_2).is_some() && mode_only(space_2).is_none());
+    let wind = SoundModes {
+        wind_noise: Some(false),
+        ..SoundModes::decode(&scale, &ModesFormat::LIBERTY_4_PRO).unwrap()
+    };
+    assert_eq!(Request::SetSoundModes(wind).frame(four_pro), refused);
 }
 
 // derived-upstream: the values OpenSCQ30 sends in the bytes a write carries back (a3953/structures.rs:36-46, the level 1 to 6 and the
 // transparency option 0 to 2; common/structures/sound_modes.rs:67-98, the kind 0 to 3, the transparency 0 and 1, the level 0 to 10 or 255),
 // b9d2bab. derived-doc: PairFree has the same limits, but for a transparency kind of 2 on the Life Q30
 // (PROTOCOL_RESEARCH_2026_11_13.md:103-114 and PROTOCOL.md:402-409, 0ebba78, read 2026-12-21). Another value is one no source would send back.
+// The Space One Pro: OpenSCQ30 a3062/structures.rs:42-53 and :121-164.
 #[test]
 fn a_block_with_a_value_no_source_sends_is_not_written() {
     let reason = "this device reports a noise control value that Device Center does not know, so it does not change its noise control";
-    let [(liberty, first), (q30, second)] = without_a_recording();
+    let [
+        (liberty, first),
+        (q30, second),
+        (one_pro, third),
+        (four_pro, fifth),
+    ] = without_a_recording();
     for (model, block, at, known, unknown) in [
         (
             liberty,
@@ -435,6 +510,19 @@ fn a_block_with_a_value_no_source_sends_is_not_written() {
         (q30, &second, 1, vec![0, 3], vec![4, 0xff]),
         (q30, &second, 2, vec![0, 1], vec![2, 0xff]),
         (q30, &second, 3, vec![0, 10, 0xff], vec![11, 0xfe]),
+        (
+            one_pro,
+            &third,
+            1,
+            vec![0x10, 0x11, 0x50, 0x51, 0x55],
+            vec![0, 0x05, 0x16, 0x60, 0xff],
+        ),
+        (one_pro, &third, 2, vec![1], vec![0, 2, 0xff]),
+        (one_pro, &third, 3, vec![0, 1], vec![2, 0xff]),
+        (one_pro, &third, 4, vec![0, 1], vec![2, 0xff]),
+        (one_pro, &third, 5, vec![1, 5], vec![0, 6, 0xff]),
+        (four_pro, &fifth, 2, vec![0, 1], vec![2, 0xff]),
+        (four_pro, &fifth, 4, vec![0xff], vec![0, 1]),
     ] {
         let (_, format) = model.layout.sound_modes.unwrap();
         let write = |value: u8| {
@@ -457,6 +545,32 @@ fn a_block_with_a_value_no_source_sends_is_not_written() {
                 model.name
             );
         }
+    }
+}
+
+// observed, second hand: 13 is the place a real Liberty 4 Pro reported in airplane mode (SoundcoreNext README.md:39, c1bf3e6). It is on no scale,
+// so nothing is changed then, and neither with 0 or 12.
+#[test]
+fn a_liberty_4_pro_in_airplane_mode_is_left_alone() {
+    let [.., (model, _)] = without_a_recording();
+    for (place, taken) in [
+        (0, false),
+        (1, true),
+        (6, true),
+        (11, true),
+        (12, false),
+        (13, false),
+    ] {
+        let reported = [2, place, 0, 1, 0xff];
+        let next = SoundModes {
+            ambient: AmbientMode::NoiseCancelling,
+            ..SoundModes::decode(&reported, &ModesFormat::LIBERTY_4_PRO).unwrap()
+        };
+        assert_eq!(
+            Request::SetSoundModes(next).frame(model).is_ok(),
+            taken,
+            "{place}"
+        );
     }
 }
 

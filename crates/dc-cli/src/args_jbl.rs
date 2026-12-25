@@ -2,7 +2,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::jbl::{Equalizer, JblSetting, LEVELS, NoiseMode, SpatialSound};
+use dc_api::jbl::{
+    BALANCE, Equalizer, JblSetting, LEVELS, NoiseMode, PowerOff, SpatialSound, VoiceAware,
+};
 
 use crate::args::OnOff;
 
@@ -35,6 +37,56 @@ pub(crate) enum JblChange {
         /// On or off.
         state: OnOff,
     },
+    /// Spoken prompts; off leaves tones.
+    VoicePrompts {
+        /// On or off.
+        state: OnOff,
+    },
+    /// How much of your own voice you hear in a call.
+    VoiceAware {
+        /// Off, or how much.
+        level: Voice,
+    },
+    /// The balance between left and right.
+    Balance {
+        /// -15 (left) to 15 (right); 0 is the middle.
+        #[arg(allow_hyphen_values = true, value_parser = clap::value_parser!(i8).range(i64::from(BALANCE.0)..=i64::from(BALANCE.1)))]
+        steps: i8,
+    },
+    /// When it turns itself off.
+    AutoPowerOff {
+        /// Never, or after how many minutes.
+        time: Time,
+    },
+}
+
+/// A value of `VoiceAware`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Voice {
+    /// Off.
+    Off,
+    /// A little.
+    Low,
+    /// More.
+    Medium,
+    /// The most.
+    High,
+}
+
+/// A time the headphones take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Time {
+    /// Never.
+    Never,
+    /// After 30 minutes.
+    #[value(name = "30")]
+    HalfHour,
+    /// After 60 minutes.
+    #[value(name = "60")]
+    Hour,
+    /// After 120 minutes.
+    #[value(name = "120")]
+    TwoHours,
 }
 
 /// A noise control mode.
@@ -109,6 +161,20 @@ impl JblChange {
             Self::LowVolumeEqualizer { state } => {
                 JblSetting::LowVolumeEqualizer(matches!(state, OnOff::On))
             }
+            Self::VoicePrompts { state } => JblSetting::VoicePrompts(matches!(state, OnOff::On)),
+            Self::VoiceAware { level } => JblSetting::VoiceAware(match level {
+                Voice::Off => VoiceAware::Off,
+                Voice::Low => VoiceAware::Low,
+                Voice::Medium => VoiceAware::Mid,
+                Voice::High => VoiceAware::High,
+            }),
+            Self::Balance { steps } => JblSetting::Balance(*steps),
+            Self::AutoPowerOff { time } => JblSetting::PowerOff(match time {
+                Time::Never => PowerOff::Never,
+                Time::HalfHour => PowerOff::After(30),
+                Time::Hour => PowerOff::After(60),
+                Time::TwoHours => PowerOff::After(120),
+            }),
         })
     }
 }

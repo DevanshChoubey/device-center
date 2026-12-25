@@ -6,7 +6,7 @@
 
 use dc_api::jabra::{
     EqPreset, Equalizer, HearThroughLevel, JabraFeature, JabraModel, JabraReadings, JabraSetting,
-    NoiseMode, change_refused, model_of, nothing_sent,
+    NoiseMode, Switch, change_refused, model_of, nothing_sent,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
@@ -89,6 +89,8 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
         .read_only(change_refused(model, JabraFeature::HearThroughLevel));
     }
 
+    switch(&mut k, model, r, Switch::ReduceWind);
+
     k.group("Sound");
     if changes(JabraFeature::Equalizer) {
         k.choice(
@@ -109,10 +111,34 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
         k.value("EQ preset", &r.equalizer, curve);
     }
     k.group_note(EQ_NOTE);
+    k.group("Controls");
+    switch(&mut k, model, r, Switch::InEarDetection);
+    switch(&mut k, model, r, Switch::AutoPause);
     if !changes(JabraFeature::NoiseMode) {
         k.values_only(READ_ONLY_NOTE);
     }
     k.finish()
+}
+
+/// The row of an on/off setting, on a model that has it.
+fn switch(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings, which: Switch) {
+    let reading = r.switch(which);
+    if !has(reading) {
+        return;
+    }
+    let (title, sub) = match which {
+        Switch::InEarDetection => ("In-ear detection", "Notices when you take an earbud out"),
+        Switch::AutoPause => (
+            "Pause when taken out",
+            "Pauses the music when you take an earbud out. Needs in-ear detection",
+        ),
+        Switch::ReduceWind => ("Reduce wind", "Less wind noise outdoors"),
+    };
+    k.switch(title, reading, |on| {
+        Setting::Jabra(JabraSetting::Switch(which, on))
+    })
+    .sub(sub)
+    .read_only(change_refused(model, JabraFeature::Switch(which)));
 }
 
 /// The level of a slider step; the slider has no other.

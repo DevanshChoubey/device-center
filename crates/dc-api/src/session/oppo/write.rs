@@ -203,7 +203,8 @@ pub(crate) fn request_for(
     link: Option<&Capabilities>,
     table: Option<&[GestureEntry]>,
 ) -> Result<Request, ApiError> {
-    if model.is_unconfirmed() {
+    // of these models only the noise control modes that somebody read back on a real pair are changed (the guard's `READ_BACK`)
+    if model.is_unconfirmed() && !crate::oppo::changes(model, setting) {
         return Err(ApiError::NotSupported {
             reason: NOT_CONFIRMED,
         });

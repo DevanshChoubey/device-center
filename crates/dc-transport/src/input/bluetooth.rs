@@ -330,6 +330,7 @@ impl InputLink for Link {
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::symlink;
+    use std::sync::mpsc::Receiver;
 
     use super::*;
 
@@ -471,18 +472,20 @@ mod tests {
         ));
     }
 
-    /// A `BlueZ` of one keyboard, spoken to without a bus. Every call it gets is noted.
+    /// A `BlueZ` of one keyboard, spoken to without a bus. Every call it gets is noted. It says when it listens: a
+    /// call that comes before that is lost.
     ///
     /// derived-doc: bluez `fc302ab` `doc/org.bluez.GattCharacteristic.rst` (`AcquireNotify`, `WriteValue`) and
     /// `src/gatt-client.c` (the names `service%04x` and `char%04x`).
     fn fake_bluez(
         end: std::os::unix::net::UnixStream,
         connected: bool,
-    ) -> std::thread::JoinHandle<Vec<String>> {
+    ) -> (std::thread::JoinHandle<Vec<String>>, Receiver<()>) {
         use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
         use std::io::Write as _;
         const DEVICE: &str = "/org/bluez/hci0/dev_02_00_00_00_00_0A";
-        std::thread::spawn(move || {
+        let (ready, listens) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
             let bus = zbus::blocking::connection::Builder::async_io_unix_stream(end)
                 .server(zbus::Guid::generate())
                 .unwrap()
@@ -491,7 +494,9 @@ mod tests {
                 .unwrap();
             let mut calls = Vec::new();
             let mut ours: Option<File> = None;
-            for message in zbus::blocking::MessageIterator::from(&bus) {
+            let messages = zbus::blocking::MessageIterator::from(&bus);
+            ready.send(()).unwrap();
+            for message in messages {
                 let Ok(message) = message else { break };
                 let header = message.header();
                 let path = header.path().unwrap().as_str().to_owned();
@@ -551,15 +556,18 @@ mod tests {
                 }
             }
             calls
-        })
+        });
+        (thread, listens)
     }
 
-    fn client(end: std::os::unix::net::UnixStream) -> Connection {
-        zbus::blocking::connection::Builder::async_io_unix_stream(end)
+    fn client(end: std::os::unix::net::UnixStream, listens: &Receiver<()>) -> Connection {
+        let bus = zbus::blocking::connection::Builder::async_io_unix_stream(end)
             .p2p()
             .method_timeout(PATIENCE)
             .build()
-            .unwrap()
+            .unwrap();
+        listens.recv().unwrap();
+        bus
     }
 
     // What is typed on such a keyboard goes through the HID service. It is not looked into, nothing of it is
@@ -567,10 +575,11 @@ mod tests {
     #[test]
     fn only_the_makers_characteristic_is_used() {
         let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-        let bluez = fake_bluez(a, true);
+        let (bluez, listens) = fake_bluez(a, true);
         let channel = find(0x046D, 0xB378).unwrap().channel;
         let limit = Duration::from_secs(5);
-        let mut link = Link::open(client(b), "02_00_00_00_00_0A", channel, limit).unwrap();
+        let mut link =
+            Link::open(client(b, &listens), "02_00_00_00_00_0A", channel, limit).unwrap();
         let mut ping = vec![0x11, 0xFF, 0x00, 0x1C, 0, 0, 0x4F];
         ping.resize(20, 0);
         link.send(&Frame::logitech(0, ping).unwrap()).unwrap();
@@ -591,9 +600,14 @@ mod tests {
     #[test]
     fn a_device_that_is_not_connected_is_not_woken() {
         let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
-        let bluez = fake_bluez(a, false);
+        let (bluez, listens) = fake_bluez(a, false);
         let channel = find(0x046D, 0xB378).unwrap().channel;
-        let link = Link::open(client(b), "02_00_00_00_00_0A", channel, Duration::ZERO);
+        let link = Link::open(
+            client(b, &listens),
+            "02_00_00_00_00_0A",
+            channel,
+            Duration::ZERO,
+        );
         assert!(matches!(link.err(), Some(HidError::Os(_))));
         let calls = bluez.join().unwrap();
         assert!(calls.iter().all(|c| !c.contains("service")), "{calls:?}");

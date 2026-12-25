@@ -99,6 +99,16 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a change of the sleep time of a Razer keyboard that takes longer times than the others. [`Self::new`] refuses them.
+    ///
+    /// # Errors
+    /// [`Refused`] for another keyboard, or when it is no such change.
+    pub fn razer_sleep(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = razer::long_sleep_of(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// The command it is, with what it is for.
     #[must_use]
     pub fn command(&self) -> &'static Sent {

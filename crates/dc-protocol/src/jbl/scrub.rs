@@ -11,7 +11,8 @@
 
 use super::frame::{Piece, pieces};
 use super::messages::{
-    ACK, BATTERY, EQUALIZER, INFO, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, REFUSED, SPATIAL,
+    ACK, BALANCE, BATTERY, EQUALIZER, INFO, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, POWER_OFF, REFUSED,
+    SPATIAL, STATUS, STATUS_REQUEST, VOICE_AWARE, VOICE_PROMPTS,
 };
 use crate::sony::scrub::Scrubbed;
 
@@ -67,6 +68,7 @@ impl JblScrubber {
     fn payload(&self, command: u8, payload: &[u8]) -> Vec<u8> {
         match command {
             ACK | INFO_REQUEST | BATTERY | NOISE | SPATIAL | LOW_VOLUME_EQ | REFUSED
+            | STATUS_REQUEST | STATUS | POWER_OFF | VOICE_PROMPTS | VOICE_AWARE | BALANCE
                 if payload.len() <= 16 =>
             {
                 payload.to_vec()
@@ -151,6 +153,7 @@ mod tests {
             "aa a2 02 01 ff",
             "aa 91 07 12 01 00 02 01 03 00 aa 9d 03 02 01 01",
             "aa 00 02 9e 00",
+            "aa 21 01 30 aa 33 03 01 1e 00 aa 93 02 05 01 aa 98 03 02 01 01 aa a8 05 02 01 01 02 64",
         ] {
             let bytes = hex(known);
             let out = JblScrubber::new(OWN).push(&bytes);

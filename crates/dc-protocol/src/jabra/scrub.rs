@@ -12,6 +12,7 @@
 use super::frame::{Frame, Kind, Piece, parse, take};
 use super::messages::{
     BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENTS, FIRMWARE, IDENT, NOISE, PRODUCT, STATUS,
+    is_switch,
 };
 use crate::sony::scrub::Scrubbed;
 
@@ -34,6 +35,7 @@ fn passes(frame: &Frame) -> bool {
         (STATUS, [BATTERY, rest @ ..]) => rest.len() <= 14,
         (CONFIG, [NOISE, rest @ ..]) => rest.len() <= 8,
         (CONFIG, [CURVE_ON, rest @ ..]) => rest.len() <= 1,
+        (CONFIG, [setting, rest @ ..]) if is_switch(*setting) => rest.len() <= 2,
         (CONFIG, [CURVE, rest @ ..]) => rest.len() <= 38,
         // An acknowledgement or refusal: the start of a request, up to its command.
         (0xFF, head) | (0xFE, [_, head @ ..]) => frame.kind == Kind::Reply && head.len() <= 5,
@@ -107,6 +109,8 @@ mod tests {
             "09 04 03 cc 02 03 05 34 2e 36 2e 30",
             "09 04 00 11 12 02 80 4b 00 00 02 15 00 5a 05 00 64",
             "09 04 00 09 0d 4c 07 01 00",
+            "09 04 01 c8 13 ef 00 01",
+            "09 04 01 c7 13 92 01",
         ] {
             let out = JabraScrubber::new().push(&hex(known));
             assert_eq!(

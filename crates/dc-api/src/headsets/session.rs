@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::{
-    FEATURE_ADC, FEATURE_SIDETONE, Feature, Refusal, Request, encode,
+    FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
+    Feature, Refusal, Request, encode,
 };
 use dc_protocol::headsets::hidpp::{self, Reply};
 use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
 use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{
-    Balance, BatteryReport, Charge as ReportedCharge, Invalid, corsair, nova,
+    Balance, BatteryReport, Charge as ReportedCharge, Invalid, arctis, centurion, corsair, nova,
 };
 use dc_transport::hid::{Dongle, HidBus, HidError, HidLink};
 
@@ -42,6 +43,8 @@ const NOT_THERE: &str = "this headset's firmware does not have it";
 pub(super) struct Features {
     adc: Option<Feature>,
     sidetone: Option<Feature>,
+    /// Of a PRO X 2: its power-off timer. Its battery is in `adc`.
+    timer: Option<Feature>,
 }
 
 /// What a session works with.
@@ -192,6 +195,88 @@ impl Talk<'_> {
         Ok(())
     }
 
+    /// The same question to a PRO X 2: to its dongle, or passed on to the headset.
+    fn pass(
+        &mut self,
+        request: Request,
+        feature: Option<Feature>,
+        function: u8,
+    ) -> Result<Vec<u8>, Fault> {
+        let index = feature.map_or(0, |f| f.index);
+        self.ask(request, feature, |report| {
+            let reply = match request {
+                Request::FindFeature(FEATURE_BRIDGE) => centurion::dongle(0, 0, report),
+                Request::Connection => centurion::dongle(centurion::BRIDGE, 0, report),
+                Request::FindFeature(_)
+                | Request::Status
+                | Request::Charging
+                | Request::Sidetone
+                | Request::SetSidetone(_)
+                | Request::PowerOff
+                | Request::SetPowerOff(_)
+                | Request::Save => centurion::headset(index, function, report),
+            };
+            match reply {
+                Reply::Answer(parameters) => Some(Ok(parameters.to_vec())),
+                Reply::Error(_) => Some(Err(Fault::Declined)),
+                Reply::Other => None,
+            }
+        })
+    }
+
+    /// A feature of the headset behind the bridge.
+    fn find_behind(&mut self, id: u16) -> Result<Feature, Fault> {
+        let place = self.pass(Request::FindFeature(id), None, 0)?;
+        hidpp::feature(id, &place).ok_or(Fault::Missing)
+    }
+
+    /// The battery of a PRO X 2, asked only while it is connected.
+    fn pro_x_2(&mut self, known: &mut Features) -> Result<Battery, Fault> {
+        let battery = if let Some(battery) = known.adc {
+            self.is_connected()?;
+            battery
+        } else {
+            let bridge = self.pass(Request::FindFeature(FEATURE_BRIDGE), None, 0)?;
+            let bridge = hidpp::feature(FEATURE_BRIDGE, &bridge).ok_or(Fault::Missing)?;
+            // Everything else is sent to that place.
+            if bridge.index != centurion::BRIDGE {
+                return Err(Fault::Missing);
+            }
+            self.is_connected()?;
+            let battery = self.find_behind(FEATURE_BATTERY)?;
+            // Each has another layout from this version on.
+            for (id, other) in [
+                (FEATURE_VOICE, centurion::OTHER_SIDETONE),
+                (FEATURE_TIMER, centurion::OTHER_TIMER),
+            ] {
+                let found = match self.find_behind(id) {
+                    Ok(found) => Some(found).filter(|f| f.version < other),
+                    Err(Fault::Missing) => None,
+                    Err(fault) => return Err(fault),
+                };
+                if id == FEATURE_VOICE {
+                    known.sidetone = found;
+                } else {
+                    known.timer = found;
+                }
+            }
+            known.adc = Some(battery);
+            battery
+        };
+        let said = self.pass(Request::Status, Some(battery), 0)?;
+        Ok(centurion::battery(&said))
+    }
+
+    /// [`Fault::Off`] when the dongle of a PRO X 2 says that no headset is connected.
+    fn is_connected(&mut self) -> Result<(), Fault> {
+        let said = self.pass(Request::Connection, None, 0)?;
+        match centurion::connected(&said) {
+            Some(true) => Ok(()),
+            Some(false) => Err(Fault::Off),
+            None => Err(Fault::Declined),
+        }
+    }
+
     /// The current sidetone level, on a model where it can be asked for.
     fn sidetone(&mut self, features: &Features) -> Result<u8, Fault> {
         if self.model.family == Family::HidPp {
@@ -206,16 +291,33 @@ impl Talk<'_> {
             return Ok(level);
         }
         let (family, max) = (self.model.family, self.model.sidetone_max);
+        if family == Family::Centurion {
+            let feature = features.sidetone.ok_or(Fault::Missing)?;
+            let said = self.pass(Request::Sidetone, Some(feature), 0)?;
+            let level = centurion::sidetone(&said).ok_or(Fault::Missing)?;
+            return if level <= max {
+                Ok(level)
+            } else {
+                Err(Fault::Invalid(Invalid {
+                    what: "sidetone level",
+                    raw: u16::from(level),
+                }))
+            };
+        }
         self.ask(Request::Sidetone, None, |r| {
             let said = match family {
                 Family::CloudTwo => cloud_two::sidetone(r),
                 Family::CloudThreeS => cloud_three::sidetone(r),
                 Family::CloudThree => cloud_three_wireless::sidetone(r),
-                // The guard sends the question to none of the last three.
+                // The guard sends the question to none of the others.
                 Family::NovaPercent
                 | Family::NovaSteps
                 | Family::NovaFive
+                | Family::ArctisOne
+                | Family::ArctisSeven
+                | Family::ArctisPro
                 | Family::HidPp
+                | Family::Centurion
                 | Family::CorsairVoid
                 | Family::CloudAlpha => nova::sidetone(family, max, r),
             };
@@ -233,6 +335,10 @@ impl Talk<'_> {
                     .ok_or(Fault::Missing)?;
                 self.call(Request::PowerOff, Some(feature), 1, first)
             }
+            Family::Centurion => {
+                let feature = features.timer.ok_or(Fault::Missing)?;
+                first(&self.pass(Request::PowerOff, Some(feature), 0)?)
+            }
             Family::CloudTwo => {
                 self.ask(Request::PowerOff, None, |r| cloud_two::power_off(r).map(Ok))
             }
@@ -245,7 +351,14 @@ impl Talk<'_> {
             Family::CloudAlpha => self.ask(Request::PowerOff, None, |r| {
                 cloud_alpha::power_off(r).map(Ok)
             }),
-            Family::NovaPercent | Family::NovaSteps | Family::NovaFive | Family::CorsairVoid => {
+            // The guard sends the question to none of the others.
+            Family::NovaPercent
+            | Family::NovaSteps
+            | Family::NovaFive
+            | Family::ArctisOne
+            | Family::ArctisSeven
+            | Family::ArctisPro
+            | Family::CorsairVoid => {
                 self.ask(Request::PowerOff, None, |r| nova::power_off(r).map(Ok))
             }
         }
@@ -271,7 +384,30 @@ impl Talk<'_> {
                     Ok((Some(hidpp::battery(p, &curves)), None))
                 })
             }
+            // Also finds the settings, whoever has the level.
+            Family::Centurion => self.pro_x_2(features).map(|b| (Some(b), None)),
             _ if known => Ok((None, None)),
+            Family::ArctisOne => self
+                .ask(Request::Status, None, |r| arctis::one_status(r).map(Ok))
+                .map(|b| (Some(b), None)),
+            Family::ArctisSeven => {
+                let connected = self.ask(Request::Connection, None, |r| {
+                    arctis::seven_connected(r).map(Ok)
+                })?;
+                let battery = match connected {
+                    Some(true) => {
+                        // Two questions at once bring back an old answer (torvalds/linux c912c0c,
+                        // `hid-steelseries-arctis.c` L115-L119).
+                        self.pause(1)?;
+                        self.ask(Request::Status, None, |r| arctis::seven_battery(r).map(Ok))?
+                    }
+                    Some(false) => BatteryReport::HeadsetOff,
+                    // The level is right only for a headset that is connected.
+                    None => BatteryReport::NotReported,
+                };
+                Ok((Some(Ok(battery)), None))
+            }
+            Family::ArctisPro => self.arctis_pro().map(|b| (Some(b), None)),
             Family::CorsairVoid => self
                 .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
                 .map(|b| (Some(b), None)),
@@ -315,6 +451,25 @@ impl Talk<'_> {
                 Ok((battery, balance))
             }
         }
+    }
+
+    /// The battery of an Arctis Pro Wireless, asked only while its base station says that it is connected.
+    fn arctis_pro(&mut self) -> Result<Battery, Fault> {
+        let connected = self.ask(Request::Connection, None, |r| {
+            arctis::pro_connected(r).map(Ok)
+        })?;
+        let battery = match connected {
+            Some(true) => {
+                // The base station drops a question that comes too early, and may then stop answering
+                // (torvalds/linux c912c0c, `hid-steelseries-arctis.c` L148-L152: 0.1 s).
+                self.pause(3)?;
+                self.ask(Request::Status, None, |r| arctis::pro_battery(r).map(Ok))?
+            }
+            Some(false) => Ok(BatteryReport::HeadsetOff),
+            // It repeats an old level for a headset that is not connected.
+            None => Ok(BatteryReport::NotReported),
+        };
+        Ok(battery)
     }
 
     /// Whether the headset is connected, then its level and whether it is charging, on a dongle where these
@@ -585,6 +740,21 @@ impl Talk<'_> {
         }
     }
 
+    /// Sends a change to a Cloud III Wireless and waits for the headset's own word.
+    fn told_by_cloud_three(
+        &mut self,
+        request: Request,
+        setting: HeadsetSetting,
+    ) -> Result<u8, Fault> {
+        // The dongle repeats a change at once. The headset's own word comes up to a second later.
+        self.ask(request, None, |r| match setting {
+            HeadsetSetting::Sidetone(_) => {
+                cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
+            }
+            HeadsetSetting::PowerOff(_) => cloud_three_wireless::power_off_changed(r).map(Ok),
+        })
+    }
+
     /// Sends a change and returns the value the headset then says it has.
     fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
         let request = match setting {
@@ -606,6 +776,14 @@ impl Talk<'_> {
                 let feature = feature.ok_or(Fault::Missing)?;
                 self.call(request, Some(feature), function, first)?;
             }
+            Family::Centurion => {
+                self.is_on(features)?;
+                let feature = match setting {
+                    HeadsetSetting::Sidetone(_) => features.sidetone,
+                    HeadsetSetting::PowerOff(_) => features.timer,
+                };
+                self.pass(request, Some(feature.ok_or(Fault::Missing)?), 1)?;
+            }
             Family::CloudThreeS => {
                 self.is_on(features)?;
                 if matches!(setting, HeadsetSetting::Sidetone(_)) {
@@ -621,15 +799,7 @@ impl Talk<'_> {
             }
             Family::CloudThree => {
                 self.is_on(features)?;
-                // The dongle repeats a change at once. The headset's own word comes up to a second later.
-                let told = self.ask(request, None, |r| match setting {
-                    HeadsetSetting::Sidetone(_) => {
-                        cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
-                    }
-                    HeadsetSetting::PowerOff(_) => {
-                        cloud_three_wireless::power_off_changed(r).map(Ok)
-                    }
-                })?;
+                let told = self.told_by_cloud_three(request, setting)?;
                 let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
                 if told != asked {
                     return Ok(told);
@@ -657,7 +827,11 @@ impl Talk<'_> {
                 self.pause(SAVE_SLICES)?;
                 self.is_on(features)?;
             }
-            Family::CloudTwo | Family::CorsairVoid => {
+            Family::CloudTwo
+            | Family::CorsairVoid
+            | Family::ArctisOne
+            | Family::ArctisSeven
+            | Family::ArctisPro => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

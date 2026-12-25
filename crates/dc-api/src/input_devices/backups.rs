@@ -206,7 +206,12 @@ pub(super) fn older(reading: &KeyReading, backups: &Backups, id: DeviceId) -> Ve
     let mut seen: Vec<Kept> = Vec::new();
     let mut found = Vec::new();
     for (id, k) in kept {
-        let same = |b: &KeyBackup| (b.keys(), b.depths()) == (k.backup.keys(), k.backup.depths());
+        let same = |b: &KeyBackup| {
+            let (one, other) = (b.depths(), k.backup.depths());
+            b.keys() == k.backup.keys()
+                && one.len() == other.len()
+                && one.iter().zip(other).all(|(a, b)| a.agrees(b))
+        };
         if same(&now) {
             return Vec::new();
         }
@@ -226,7 +231,8 @@ pub(super) fn older(reading: &KeyReading, backups: &Backups, id: DeviceId) -> Ve
 
 fn differing(old: &KeyBackup, now: &KeyBackup) -> Vec<KeyPosition> {
     let keys = old.keys().iter().filter(|k| !now.keys().contains(k));
-    let depths = old.depths().iter().filter(|d| !now.depths().contains(d));
+    let depths = old.depths().iter();
+    let depths = depths.filter(|d| !now.depths().iter().any(|n| n.agrees(d)));
     let mut all = Vec::new();
     let keys = keys.map(|k| old.position_of(k));
     for position in keys.chain(depths.map(|d| d.position.into())) {

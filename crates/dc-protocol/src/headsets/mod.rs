@@ -5,6 +5,8 @@
 //! ([`guard`]: which reports may be sent). The facts and their sources are in
 //! `docs/headset-id-audit.md`. No code was copied from any of them.
 
+pub mod arctis;
+pub mod centurion;
 pub mod corsair;
 pub mod descriptor;
 pub mod guard;
@@ -93,19 +95,23 @@ mod tests {
     use proptest::prelude::*;
 
     use super::models::{Family, MODELS};
-    use super::{corsair, hidpp, hyperx, nova};
+    use super::{arctis, centurion, corsair, hidpp, hyperx, nova};
 
     proptest! {
         // Rule B2: no report from a device may panic a parser.
         #[test]
         fn no_report_panics_a_parser(
-            head in proptest::sample::select(vec![0u8, 0x06, 0x0C, 0x0D, 0x11, 0x20, 0x21, 0x64, 0x66, 0xA0, 0xB0]),
+            head in proptest::sample::select(vec![0u8, 0x04, 0x51, 0x06, 0x0C, 0x0D, 0x11, 0x20, 0x21, 0x64, 0x66, 0xA0, 0xB0]),
             rest in proptest::collection::vec(any::<u8>(), 0..70),
         ) {
             let bytes = [&[head][..], &rest].concat();
             for family in [Family::NovaPercent, Family::NovaSteps, Family::NovaFive] {
                 let _ = (nova::status(family, &bytes), nova::sidetone(family, 3, &bytes));
             }
+            let _ = (arctis::one_status(&bytes), arctis::seven_connected(&bytes), arctis::seven_battery(&bytes));
+            let _ = (arctis::pro_connected(&bytes), arctis::pro_battery(&bytes));
+            let _ = (centurion::dongle(3, 0, &bytes), centurion::headset(4, 0, &bytes));
+            let _ = (centurion::battery(&bytes), centurion::connected(&bytes), centurion::sidetone(&bytes));
             let _ = (nova::power_off(&bytes), corsair::status(&bytes));
             for curves in MODELS.iter().filter_map(|m| m.curves) {
                 let _ = hidpp::battery(&bytes, &curves);

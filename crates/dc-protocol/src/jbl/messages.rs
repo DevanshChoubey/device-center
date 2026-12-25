@@ -26,6 +26,18 @@ pub const SPATIAL: u8 = 0x9D;
 pub const LOW_VOLUME_EQ: u8 = 0x9E;
 /// The equalizer.
 pub const EQUALIZER: u8 = 0xA2;
+/// Ask for a part of the status; `30` is the whole of it.
+pub const STATUS_REQUEST: u8 = 0x21;
+/// The status.
+pub const STATUS: u8 = 0x22;
+/// Set the automatic power off.
+pub const POWER_OFF: u8 = 0x33;
+/// Voice prompts and their language.
+pub const VOICE_PROMPTS: u8 = 0x93;
+/// `VoiceAware`: how much of your own voice you hear in a call.
+pub const VOICE_AWARE: u8 = 0x98;
+/// The balance between left and right.
+pub const BALANCE: u8 = 0xA8;
 /// The device refuses a command: `EE`, the command, a code.
 pub const REFUSED: u8 = 0xEE;
 
@@ -126,6 +138,34 @@ pub enum SpatialSound {
     Game,
 }
 
+/// How much of your own voice you hear in a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum VoiceAware {
+    /// Nothing is added.
+    Off,
+    /// A little (`01`).
+    Low,
+    /// More (`02`).
+    Mid,
+    /// The most (`03`).
+    High,
+}
+
+/// When the device turns itself off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum PowerOff {
+    /// Never.
+    Never,
+    /// After this many minutes without sound.
+    After(u16),
+}
+
+/// The times the maker's app offers on a Live 770NC, in minutes.
+pub const POWER_OFF_MINUTES: [u16; 3] = [30, 60, 120];
+
+/// How far the balance goes to each side: what the Live 770NC's owner sets. The maker's app has one step more.
+pub const BALANCE_STEPS: std::ops::RangeInclusive<i8> = -15..=15;
+
 /// Something to ask of the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
@@ -143,6 +183,14 @@ pub enum Request {
     Spatial,
     /// Ask for the low-volume equalizer.
     LowVolumeEq,
+    /// Ask whether voice prompts are spoken.
+    VoicePrompts,
+    /// Ask for `VoiceAware`.
+    VoiceAware,
+    /// Ask for the balance.
+    Balance,
+    /// Ask for the whole status, for the automatic power off in it.
+    Status,
     /// Change the noise control mode.
     SetNoiseMode(NoiseMode),
     /// Change the noise cancelling level.
@@ -153,6 +201,60 @@ pub enum Request {
     SetSpatial(SpatialSound),
     /// Turn the low-volume equalizer on or off.
     SetLowVolumeEq(bool),
+    /// Turn spoken prompts on or off; off leaves tones.
+    SetVoicePrompts(bool),
+    /// Change `VoiceAware`: on or off, and the level, which goes along when it is off.
+    SetVoiceAware(bool, VoiceLevel),
+    /// Change the balance: below 0 is left.
+    SetBalance(i8),
+    /// Change the automatic power off.
+    SetPowerOff(PowerOff),
+}
+
+/// The level of `VoiceAware`. The device keeps it while `VoiceAware` is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceLevel {
+    /// `01`.
+    Low,
+    /// `02`.
+    Mid,
+    /// `03`.
+    High,
+}
+
+impl VoiceLevel {
+    /// The byte of the level.
+    #[must_use]
+    pub const fn wire(self) -> u8 {
+        match self {
+            Self::Low => 1,
+            Self::Mid => 2,
+            Self::High => 3,
+        }
+    }
+
+    /// `VoiceAware` at this level.
+    #[must_use]
+    pub const fn on(self) -> VoiceAware {
+        match self {
+            Self::Low => VoiceAware::Low,
+            Self::Mid => VoiceAware::Mid,
+            Self::High => VoiceAware::High,
+        }
+    }
+}
+
+impl VoiceAware {
+    /// The request for this value, with the level the device has now for off.
+    #[must_use]
+    pub const fn request(self, level: VoiceLevel) -> Request {
+        match self {
+            Self::Off => Request::SetVoiceAware(false, level),
+            Self::Low => Request::SetVoiceAware(true, VoiceLevel::Low),
+            Self::Mid => Request::SetVoiceAware(true, VoiceLevel::Mid),
+            Self::High => Request::SetVoiceAware(true, VoiceLevel::High),
+        }
+    }
 }
 
 /// The bands of a curve, as they follow the header in an equalizer frame.
@@ -290,6 +392,14 @@ pub enum Message {
     Spatial(Result<SpatialSound, Unreadable>),
     /// The low-volume equalizer.
     LowVolumeEq(Result<bool, Unreadable>),
+    /// Whether prompts are spoken.
+    VoicePrompts(Result<bool, Unreadable>),
+    /// Whether `VoiceAware` is on, and its level.
+    VoiceAware(Result<(bool, VoiceLevel), Unreadable>),
+    /// The balance: below 0 is left.
+    Balance(Result<i8, Unreadable>),
+    /// The automatic power off.
+    PowerOff(Result<PowerOff, Unreadable>),
     /// The device refuses this command.
     Refused(u8),
     /// Anything else, by its command byte.
@@ -318,6 +428,14 @@ pub fn decode(frame: &Frame) -> Message {
             [other, ..] => Err(Unreadable::byte("low-volume equalizer", *other)),
             [] => Err(Unreadable::length("low-volume equalizer length", p)),
         }),
+        (VOICE_PROMPTS, [0x05, rest @ ..]) => {
+            Message::VoicePrompts(flag(rest, "voice prompts", "voice prompts length"))
+        }
+        (VOICE_AWARE, [0x02, rest @ ..]) => Message::VoiceAware(voice_aware(rest)),
+        (BALANCE, [0x02, rest @ ..]) => Message::Balance(balance(rest)),
+        (STATUS, [0x30, rest @ ..]) => {
+            power_off(rest).map_or(Message::Other(STATUS), Message::PowerOff)
+        }
         (REFUSED, [command, ..]) => Message::Refused(*command),
         (command, _) => Message::Other(command),
     }
@@ -412,6 +530,64 @@ fn equalizer(p: &[u8]) -> Result<Equalizer, Unreadable> {
         .iter()
         .find(|(_, theirs, gains)| *theirs == category && bands(gains) == curve)
         .map_or(Equalizer::Custom, |p| p.0))
+}
+
+/// One byte, 0 or 1.
+fn flag(p: &[u8], what: &'static str, length: &'static str) -> Result<bool, Unreadable> {
+    match p {
+        [0, ..] => Ok(false),
+        [1, ..] => Ok(true),
+        [other, ..] => Err(Unreadable::byte(what, *other)),
+        [] => Err(Unreadable::length(length, p)),
+    }
+}
+
+/// The level, then whether it is on.
+fn voice_aware(p: &[u8]) -> Result<(bool, VoiceLevel), Unreadable> {
+    let [level, on, ..] = p else {
+        return Err(Unreadable::length("VoiceAware length", p));
+    };
+    let level = match level {
+        1 => VoiceLevel::Low,
+        2 => VoiceLevel::Mid,
+        3 => VoiceLevel::High,
+        other => return Err(Unreadable::byte("VoiceAware level", *other)),
+    };
+    match on {
+        0 => Ok((false, level)),
+        1 => Ok((true, level)),
+        other => Err(Unreadable::byte("VoiceAware", *other)),
+    }
+}
+
+/// `01`, whether it is on, `02`, the value: 84 is left, 100 the middle, 116 right. Off is the middle.
+fn balance(p: &[u8]) -> Result<i8, Unreadable> {
+    let [1, on, 2, value, ..] = p else {
+        return Err(Unreadable::length("balance length", p));
+    };
+    match (on, value) {
+        (0, _) => Ok(0),
+        (1, 84..=116) => i8::try_from(i16::from(*value).saturating_sub(100))
+            .map_err(|_| Unreadable::byte("balance", *value)),
+        (1, other) => Err(Unreadable::byte("balance", *other)),
+        (other, _) => Err(Unreadable::byte("balance switch", *other)),
+    }
+}
+
+/// After nine values this app does not read: whether it is on, and the minutes, low byte first. `None` for a status that says
+/// that it does not have them (`FFFF`) or ends before them.
+fn power_off(p: &[u8]) -> Option<Result<PowerOff, Unreadable>> {
+    let [on, low, high] = p.get(9..12)? else {
+        return None;
+    };
+    let minutes = u16::from_le_bytes([*low, *high]);
+    match (on, minutes) {
+        (_, u16::MAX) => None,
+        (0, _) => Some(Ok(PowerOff::Never)),
+        (1, 0) => Some(Err(Unreadable::byte("automatic power off minutes", 0))),
+        (1, minutes) => Some(Ok(PowerOff::After(minutes))),
+        (other, _) => Some(Err(Unreadable::byte("automatic power off", *other))),
+    }
 }
 
 /// Whether it is on, and its kind.
@@ -627,5 +803,64 @@ mod tests {
             }
         );
         assert!(!text.contains("171") && !text.contains("address"), "{text}");
+    }
+
+    // provenance: derived-doc. mauricioprado00/jbl-ctl (0927c9f) jbl.py:148-181 and README.md:119-136, its owner's Live 770NC, and PairFree
+    // (0ebba78) docs/jbl/PROTOCOL.md:119-135 and :211-213, the maker's app. The status frame with 30 minutes is a real Tune 720BT's, :132.
+    #[test]
+    fn prompts_voice_aware_balance_and_power_off() {
+        assert_eq!(read("aa 93 02 05 01"), Message::VoicePrompts(Ok(true)));
+        assert_eq!(read("aa 93 02 05 00"), Message::VoicePrompts(Ok(false)));
+        // the language
+        assert_eq!(read("aa 93 02 02 01"), Message::Other(VOICE_PROMPTS));
+        assert_eq!(
+            read("aa 98 03 02 02 00"),
+            Message::VoiceAware(Ok((false, VoiceLevel::Mid)))
+        );
+        assert_eq!(
+            read("aa 98 03 02 03 01"),
+            Message::VoiceAware(Ok((true, VoiceLevel::High)))
+        );
+        for wrong in ["aa 98 03 02 04 01", "aa 98 03 02 01 02", "aa 98 02 02 01"] {
+            assert!(
+                matches!(read(wrong), Message::VoiceAware(Err(_))),
+                "{wrong}"
+            );
+        }
+        for (frame, steps) in [
+            ("aa a8 05 02 01 01 02 64", 0),
+            ("aa a8 05 02 01 01 02 54", -16),
+            ("aa a8 05 02 01 01 02 69", 5),
+            ("aa a8 05 02 01 00 02 69", 0),
+        ] {
+            assert_eq!(read(frame), Message::Balance(Ok(steps)), "{frame}");
+        }
+        for wrong in [
+            "aa a8 05 02 01 01 02 53",
+            "aa a8 05 02 01 02 02 64",
+            "aa a8 03 02 01 01",
+        ] {
+            assert!(matches!(read(wrong), Message::Balance(Err(_))), "{wrong}");
+        }
+        assert_eq!(
+            read("AA 22 0D 30 00 00 9E E6 00 01 00 00 00 01 1E 00"),
+            Message::PowerOff(Ok(PowerOff::After(30)))
+        );
+        assert_eq!(
+            read("aa 22 0d 30 00 00 00 00 00 00 00 00 00 00 78 00"),
+            Message::PowerOff(Ok(PowerOff::Never))
+        );
+        assert!(matches!(
+            read("aa 22 0d 30 00 00 00 00 00 00 00 00 00 01 00 00"),
+            Message::PowerOff(Err(_))
+        ));
+        // absent, too short, and another part of the status
+        for other in [
+            "aa 22 0d 30 00 00 00 00 00 00 00 00 00 01 ff ff",
+            "aa 22 03 30 00 00",
+            "aa 22 02 35 01",
+        ] {
+            assert_eq!(read(other), Message::Other(STATUS), "{other}");
+        }
     }
 }

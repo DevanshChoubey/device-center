@@ -1,6 +1,6 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
-use super::{InputField, LiftOff, LightEffect, LightZone, SleepTimer, WheelMode};
+use super::{InputField, KeyLight, LiftOff, LightEffect, LightZone, SleepTimer, WheelMode};
 
 /// The word for a setting. The zone of a light, or which sleep timer, is not in it.
 #[must_use]
@@ -24,6 +24,8 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::SmartReel => "smart-reel",
         InputField::StraightLines => "straight-lines",
         InputField::WheelRelease => "wheel-release",
+        InputField::WheelStage => "wheel-stage",
+        InputField::KeyLight => "key-light",
         InputField::ScrollReversed => "scroll-reversed",
         InputField::ThumbWheelReversed => "thumb-wheel-reversed",
         InputField::PointerSpeed => "pointer-speed",
@@ -91,5 +93,17 @@ pub const fn wheel_word(mode: WheelMode) -> &'static str {
     match mode {
         WheelMode::Steps => "steps",
         WheelMode::Free => "free",
+    }
+}
+
+/// How bright the light of a keyboard is, in words that a sentence can end with.
+#[must_use]
+pub fn key_light_words(light: KeyLight) -> String {
+    match light {
+        KeyLight::Automatic => "automatic".to_owned(),
+        KeyLight::Level(0) => "off".to_owned(),
+        KeyLight::Level(level) => format!("level {level}"),
+        KeyLight::ByHand(level) => format!("level {level}, set with the keyboard's own keys"),
+        KeyLight::SwitchedOff => "switched off by another program".to_owned(),
     }
 }

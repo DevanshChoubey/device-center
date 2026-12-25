@@ -26,7 +26,8 @@ pub(crate) enum OppoChange {
     },
     /// Select an equaliser preset.
     EqPreset {
-        /// The preset: balanced, deep-bass, vocal, clear-bass or bass; or, for a preset that has no
+        /// The preset: balanced, deep-bass, vocal, clear-bass, bass, bold, ultimate-sound, hd-clarity,
+        /// thundering-bass or dynaudio, as the model has them; or, for a preset that has no
         /// agreed name, its number, as `dcx status` shows it.
         #[arg(value_parser = preset_arg)]
         preset: OppoEqPreset,
@@ -252,6 +253,16 @@ pub(crate) enum PresetArg {
     ClearBass,
     /// Bass.
     Bass,
+    /// Bold.
+    Bold,
+    /// Ultimate sound.
+    UltimateSound,
+    /// HD clarity.
+    HdClarity,
+    /// Thundering bass.
+    ThunderingBass,
+    /// Dynaudio featured.
+    Dynaudio,
 }
 
 impl PresetArg {
@@ -262,6 +273,11 @@ impl PresetArg {
             Self::Vocal => OppoEqPreset::Vocal,
             Self::ClearBass => OppoEqPreset::ClearBass,
             Self::Bass => OppoEqPreset::Bass,
+            Self::Bold => OppoEqPreset::Bold,
+            Self::UltimateSound => OppoEqPreset::UltimateSound,
+            Self::HdClarity => OppoEqPreset::HdClarity,
+            Self::ThunderingBass => OppoEqPreset::ThunderingBass,
+            Self::Dynaudio => OppoEqPreset::Dynaudio,
         }
     }
 }
@@ -273,7 +289,9 @@ fn preset_arg(word: &str) -> Result<OppoEqPreset, String> {
         return Ok(named.preset());
     }
     word.parse().map(OppoEqPreset::Unknown).map_err(|_| {
-        "expected balanced, deep-bass, vocal, clear-bass, bass or a preset number".to_owned()
+        "expected balanced, deep-bass, vocal, clear-bass, bass, bold, ultimate-sound, hd-clarity, thundering-bass, dynaudio or a \
+         preset number"
+            .to_owned()
     })
 }
 

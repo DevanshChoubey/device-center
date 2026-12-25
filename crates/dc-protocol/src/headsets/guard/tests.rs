@@ -36,8 +36,18 @@ fn requests() -> Vec<Request> {
 /// The frames a model accepts: the bytes, with a change counted once and its values listed.
 fn accepted(m: &Model) -> Vec<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = Vec::new();
+    // Those of a PRO X 2, where real ones have them.
+    let behind = [(FEATURE_BATTERY, 4), (FEATURE_TIMER, 6), (FEATURE_VOICE, 7)];
+    let behind = behind.map(|(id, index)| {
+        Some(Feature {
+            id,
+            index,
+            version: 0,
+        })
+    });
+    let features = [&[None, Some(ADC), Some(SIDETONE)][..], &behind].concat();
     for r in requests() {
-        for feature in [None, Some(ADC), Some(SIDETONE)] {
+        for feature in features.iter().copied() {
             if let Ok(f) = encode(m, r, feature)
                 && !out.contains(&f.bytes)
             {
@@ -144,6 +154,13 @@ fn each_model_takes_exactly_these_frames() {
         ((0x1038, 0x2232), nova_five),
         ((0x1038, 0x2202), nova.clone()),
         ((0x1038, 0x220E), nova),
+        ((0x1038, 0x12B3), vec![vec![6, 0x12]]),
+        ((0x1038, 0x12AD), vec![vec![6, 0x14], vec![6, 0x18]]),
+        (
+            (0x1038, 0x1290),
+            vec![vec![0, 0x41, 0xAA], vec![0, 0x40, 0xAA]],
+        ),
+        ((0x046D, 0x0AF7), pro_x_2_frames()),
         ((0x046D, 0x0AB5), logitech_timer.clone()),
         ((0x046D, 0x0A5B), logitech_timer.clone()),
         ((0x046D, 0x0A87), logitech_timer.clone()),
@@ -157,6 +174,28 @@ fn each_model_takes_exactly_these_frames() {
         let m = model(vendor, product);
         assert_eq!(sorted(accepted(m)), sorted(frames), "{}", m.name);
     }
+}
+
+// The layout: csmarvz/g-lite 584433c docs/research/prox2.md L16 and L22-L23, and HeadsetControl 580e62d
+// logitech_centurion_protocol.hpp L230-L247 and L559-L590. The features are at 4, 6 and 7, as on real ones.
+fn pro_x_2_frames() -> Vec<Vec<u8>> {
+    let passed_on = |asked: &[u8]| {
+        let n = u8::try_from(asked.len()).unwrap();
+        [&[0x51, n.saturating_add(5), 0, 3, 0x1D, 0, n][..], asked].concat()
+    };
+    let questions = [
+        vec![0x51, 5, 0, 0, 0x0D, 0, 3],
+        vec![0x51, 3, 0, 3, 0x0D],
+        passed_on(&[0, 0, 0x0D, 1, 4]),
+        passed_on(&[0, 0, 0x0D, 1, 8]),
+        passed_on(&[0, 0, 0x0D, 6, 4]),
+        passed_on(&[0, 4, 0x0D]),
+        passed_on(&[0, 7, 0x0D]),
+        passed_on(&[0, 6, 0x0D]),
+    ];
+    let levels = (0..=100).map(|level| passed_on(&[0, 7, 0x1D, 1, level]));
+    let minutes = [0, 1, 2, 5, 10, 15, 30].map(|m| passed_on(&[0, 6, 0x1D, m]));
+    questions.into_iter().chain(levels).chain(minutes).collect()
 }
 
 // Rule H2: two independent sources for every id, at least one of them from a real headset.
@@ -219,6 +258,16 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::NovaFive, &[0, 0x35, 1]),
         Refusal::NeverSent("radio mode")
     );
+    for family in [Family::ArctisOne, Family::ArctisSeven] {
+        assert_eq!(never(family, &[6, 1]), Refusal::NeverSent("reset"));
+        // The timers, the sidetone and the save of these headsets cannot be read back.
+        for command in [0x09, 0x35, 0x51, 0x53] {
+            assert_eq!(
+                never(family, &[6, command, 1]),
+                Refusal::NotListed(u32::from(command))
+            );
+        }
+    }
     // The Cloud III S timer: "never" (0 or 7AC0), a time that is not offered, and one byte.
     for value in [&[0, 0][..], &[0x7A, 0xC0], &[0x02, 0x59], &[10]] {
         let bytes = [&[0x0C, 2, 3, 0, 0, 0x4A], value].concat();
@@ -256,6 +305,29 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::NovaSteps, &[0, 0x39, 1]),
         Refusal::NotListed(0x39)
     );
+}
+
+// Its firmware update, its equalizer, a length that is wrong, a level for another microphone.
+#[test]
+fn a_pro_x_2_is_sent_nothing_else() {
+    let at = |id| {
+        Some(Feature {
+            id,
+            index: 5,
+            version: 0,
+        })
+    };
+    let pro = |bytes: &[u8], feature| check(Family::Centurion, bytes, feature).unwrap_err();
+    let ask = [0x51, 8, 0, 3, 0x1D, 0, 3, 0, 5, 0x1D];
+    assert_eq!(pro(&ask, at(0x010A)), Refusal::NeverSent("firmware update"));
+    let find = [0x51, 10, 0, 3, 0x1D, 0, 5, 0, 0, 0x0D, 1, 0x0A];
+    assert_eq!(pro(&find, None), Refusal::NeverSent("firmware update"));
+    assert_eq!(pro(&ask, at(0x0636)), Refusal::NotListed(call(0x0636, 1)));
+    let mut wrong = ask;
+    wrong[1] = 9;
+    assert_eq!(pro(&wrong, at(0x0108)), Refusal::NotListed(u32::MAX));
+    let other = [0x51, 10, 0, 3, 0x1D, 0, 5, 0, 5, 0x1D, 2, 50];
+    assert_eq!(pro(&other, at(0x0604)), Refusal::Value(call(0x0604, 1)));
 }
 
 // observed: hex-dump/perihub issue 478 (a real 018B) and wushuai0802/myfinder-device-battery issue 4035 (a

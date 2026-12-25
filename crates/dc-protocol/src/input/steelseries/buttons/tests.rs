@@ -185,7 +185,8 @@ fn every_one_is_read_and_only_these() {
         assert!(back_up(&reading).is_some());
     }
     let with = MODELS.iter().filter(|m| read(m, 0, (0, 0)).is_some());
-    assert_eq!(with.count(), ALL.len());
+    // And the Apex Pro TKL (2023), whose keys are in `apex`.
+    assert_eq!(with.count(), ALL.len() + 1);
 }
 
 // derived-upstream: ratcommander-linux 28793474, docs/HARDWARE-RESULTS.md 16-17 and 39-42: button 12 set to F8 on a real

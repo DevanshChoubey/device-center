@@ -46,7 +46,17 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - 31 more Razer mice, keyboards and keypads; more lights, polling rates and sleep times.
 - Lift-off distance and straight lines on Attack Shark, AJAZZ and related mice. Settings on 15 more keyboards of the MonsGeek and Akko family. On VIA
   keyboards the light below the keys, the LED matrix and the light of older firmware.
-- None of these changes for mice and keyboards was checked on a real device. The app says so for models on which nobody was seen to do it.
+- Magnetic keyboards (MonsGeek, Akko and others): rapid trigger on or off for each key.
+- SteelSeries Apex Pro TKL (2023): choose what each key does. It has several profiles and does not say which one it uses, so Device Center changes
+  nothing when the keys are not the ones it knows. Nobody has tried turning a key off or media keys on it yet.
+- Razer Naga V2 Pro: choose the stage of the wheel. BlackWidow V4 Low-profile HyperSpeed: sleep time.
+- Logitech MX Keys S and similar: light of the keys, automatic or a fixed level.
+- Headsets: battery of the SteelSeries Arctis 1 Wireless, Arctis 7 and Arctis Pro Wireless; battery, sidetone and power-off time of the Logitech
+  PRO X 2 LIGHTSPEED.
+- Soundcore Space One Pro and Liberty 4 Pro: noise control. The Liberty 4 Pro also shows its batteries and settings.
+- OPPO Enco X3, Enco Free4 Dynaudio and OnePlus Buds Pro: noise control. Enco X3 and OnePlus Buds Pro: equalizer presets.
+- JBL Live 770NC: balance, VoiceAware, voice prompts and automatic power off. Jabra Elite 8 Active: pause when taken out.
+- We checked none of these new settings on a real device. The app says so for models on which nobody was seen to do it.
 - `dcx input set` takes `dpi-shift`, `dpi-start` and `lift-off`. `dcx music show`, `on` and `off`; `dcx sound-preset show`, `open`, `store` and `undo`.
 
 ### Changed

@@ -27,12 +27,17 @@ pub(super) const PROFILE_POLLING: u16 = 0x008E;
 pub(super) const SET_PROFILE_POLLING: u16 = 0x000E;
 pub(super) const SLEEP: u16 = 0x0783;
 pub(super) const SET_SLEEP: u16 = 0x0703;
+/// Whether a keyboard sleeps at all. Its change is not sent.
+pub(super) const SLEEPS: u16 = 0x0788;
 pub(super) const WHEEL: u16 = 0x0294;
 pub(super) const SET_WHEEL: u16 = 0x0214;
 pub(super) const ACCELERATION: u16 = 0x0296;
 pub(super) const SET_ACCELERATION: u16 = 0x0216;
 pub(super) const SMART_REEL: u16 = 0x0297;
 pub(super) const SET_SMART_REEL: u16 = 0x0217;
+/// Which of its numbered stages the wheel of a Naga V2 Pro is at.
+pub(super) const WHEEL_STAGE: u16 = 0x1580;
+pub(super) const SET_WHEEL_STAGE: u16 = 0x1500;
 pub(super) const BRIGHTNESS: u16 = 0x0F84;
 pub(super) const SET_BRIGHTNESS: u16 = 0x0F04;
 pub(super) const LIGHT: u16 = 0x0F82;
@@ -51,8 +56,13 @@ pub(super) const DPI_MIN: u16 = 100;
 pub(super) const DPI_MAX: u16 = 50_000;
 /// The most stages a mouse holds.
 pub(super) const STAGES_MAX: u8 = 5;
+/// The stages such a wheel can have. Those that are switched off in the maker's app do not count, and what each number is
+/// depends on the order chosen there.
+pub(super) const WHEEL_STAGES: u8 = 6;
 /// Seconds until it sleeps: the lowest, the highest, and the step.
 pub(super) const SLEEP_RANGE: (u16, u16, u16) = (60, 900, 60);
+/// The same for a keyboard that can be told not to sleep.
+pub(super) const LONG_SLEEP_RANGE: (u16, u16, u16) = (900, 3600, 60);
 
 /// The bytes of one stage: its number, X, Y, and two that are 0.
 const ROW: usize = 7;
@@ -84,7 +94,9 @@ impl Command {
     pub(super) fn repeated_in(&self, answer: &[u8]) -> bool {
         let same = |i: usize| self.arguments.get(i) == answer.get(i);
         match self.id {
-            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING => same(0),
+            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING => {
+                same(0)
+            }
             BRIGHTNESS => same(0) && same(1),
             // Its first byte is 0 whatever profile was asked.
             LIGHT => same(1),
@@ -124,6 +136,7 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         InputField::Wheel => of(WHEEL, 2),
         InputField::WheelAcceleration => of(ACCELERATION, 2),
         InputField::SmartReel => of(SMART_REEL, 2),
+        InputField::WheelStage => of(WHEEL_STAGE, 2),
         InputField::Brightness(zone) => {
             let led = lighting::led(zone)?;
             Some(Command::new(BRIGHTNESS, 3, vec![profile, led]))
@@ -143,6 +156,7 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::WheelRelease
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
@@ -173,6 +187,8 @@ pub(super) fn set(
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::KeyLight(_)
+        | InputSetting::WheelStage(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
@@ -223,6 +239,7 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         ),
         InputSetting::WheelAcceleration(value) => on(SET_ACCELERATION, u8::from(*value)),
         InputSetting::SmartReel(value) => on(SET_SMART_REEL, u8::from(*value)),
+        InputSetting::WheelStage(stage) => on(SET_WHEEL_STAGE, *stage),
         InputSetting::Brightness(zone, percent) => {
             lighting::set_brightness(profile, *zone, *percent)
         }
@@ -239,6 +256,7 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
@@ -264,6 +282,19 @@ fn set_stages(stages: &DpiStages, profile: u8, first: u8) -> Option<Command> {
     Some(Command::new(SET_STAGES, 0x26, arguments))
 }
 
+pub(super) fn ask_whether_it_sleeps() -> Command {
+    Command::new(SLEEPS, 2, Vec::new())
+}
+
+/// The answer to [`ask_whether_it_sleeps`].
+pub(super) fn sleeps(answer: &[u8]) -> Result<bool, ReadError> {
+    match byte(answer, 1)? {
+        0 => Ok(false),
+        1 => Ok(true),
+        other => Err(invalid("sleep switch", other)),
+    }
+}
+
 /// Whether `command` is one of ours with every value inside its limits. The guard asks this of every report.
 pub(super) fn within(command: &Command) -> bool {
     let a = command.arguments.as_slice();
@@ -273,9 +304,12 @@ pub(super) fn within(command: &Command) -> bool {
     let any = at(0) <= LAST_PROFILE;
     let rate = |polling: Polling, code| polling.rates().iter().any(|r| r.1 == code);
     match (command.id, command.length) {
-        (PROFILE | POLLING | HIGH_POLLING, 1) | (SLEEP, 2) | (PROFILES, 6 | 0x10) => end(0),
+        (PROFILE | POLLING | HIGH_POLLING, 1) | (SLEEP | SLEEPS, 2) | (PROFILES, 6 | 0x10) => {
+            end(0)
+        }
         (DPI, 7) | (STAGES, 0x26) => any && end(1),
-        (SET_PROFILE, 1) | (WHEEL | ACCELERATION | SMART_REEL | PROFILE_POLLING, 2) => {
+        (SET_PROFILE, 1)
+        | (WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING, 2) => {
             stored && end(1)
         }
         (BRIGHTNESS, 3) | (LIGHT, 0x0C) => any && lighting::is_led(at(1)) && end(2),
@@ -284,12 +318,9 @@ pub(super) fn within(command: &Command) -> bool {
         (SET_POLLING, 1) => rate(Polling::Classic, at(0)) && end(1),
         (SET_HIGH_POLLING, 2) => at(0) <= 1 && rate(Polling::High, at(1)) && end(2),
         (SET_PROFILE_POLLING, 2) => at(0) == FIRST && rate(Polling::PerProfile, at(1)) && end(2),
-        (SET_SLEEP, 2) => {
-            let (min, max, step) = SLEEP_RANGE;
-            let seconds = u16::from_be_bytes([at(0), at(1)]);
-            (min..=max).contains(&seconds) && seconds.checked_rem(step) == Some(0) && end(2)
-        }
+        (SET_SLEEP, 2) => sleeps_within(SLEEP_RANGE, u16::from_be_bytes([at(0), at(1)])) && end(2),
         (SET_WHEEL | SET_ACCELERATION | SET_SMART_REEL, 2) => stored && at(1) <= 1 && end(2),
+        (SET_WHEEL_STAGE, 2) => at(0) == FIRST && is_wheel_stage(at(1)) && end(2),
         (SET_BRIGHTNESS, 3) => {
             stored && lighting::is_led(at(1)) && lighting::is_level(at(2)) && end(3)
         }
@@ -297,6 +328,14 @@ pub(super) fn within(command: &Command) -> bool {
         // An open list: every other command is not ours.
         _ => false,
     }
+}
+
+fn is_wheel_stage(stage: u8) -> bool {
+    (FIRST..=WHEEL_STAGES).contains(&stage)
+}
+
+fn sleeps_within((min, max, step): (u16, u16, u16), seconds: u16) -> bool {
+    (min..=max).contains(&seconds) && seconds.checked_rem(step) == Some(0)
 }
 
 fn may_be_sent(dpi: Dpi) -> bool {
@@ -349,6 +388,27 @@ pub(super) fn command_by_zero(bytes: &[u8]) -> Option<u16> {
     *led = lighting::led(dc_core::input::LightZone::Strip)?;
     let light = [SET_BRIGHTNESS, SET_LIGHT].contains(&id);
     (whole && by_zero && light && within(&command)).then_some(id)
+}
+
+/// Whether `bytes` is, byte for byte, a change of the sleep time inside [`LONG_SLEEP_RANGE`]; if so, which command.
+pub(super) fn command_by_long_sleep(bytes: &[u8]) -> Option<u16> {
+    let command = Command::new(SET_SLEEP, 2, bytes.get(ARGUMENTS)?.get(..2)?.to_vec());
+    let whole = bytes == report(*bytes.get(TRANSACTION)?, &command);
+    (whole && is_long_sleep(&command)).then_some(SET_SLEEP)
+}
+
+/// The command that sets the sleep time of a keyboard that takes longer ones. `None` when it cannot be sent.
+pub(super) fn set_long_sleep(seconds: u16) -> Option<Command> {
+    let command = Command::new(SET_SLEEP, 2, seconds.to_be_bytes().to_vec());
+    is_long_sleep(&command).then_some(command)
+}
+
+/// Whether `command` sets a sleep time inside [`LONG_SLEEP_RANGE`]. [`super::super::guard::Frame::razer_sleep`] decides which
+/// keyboard gets it.
+fn is_long_sleep(command: &Command) -> bool {
+    let time = |a: [u8; 2]| sleeps_within(LONG_SLEEP_RANGE, u16::from_be_bytes(a));
+    let seconds = command.arguments.as_slice().try_into().ok();
+    (command.id, command.length) == (SET_SLEEP, 2) && seconds.is_some_and(time)
 }
 
 fn invalid(what: &'static str, raw: impl Into<u32>) -> ReadError {
@@ -482,6 +542,10 @@ pub(super) fn value(
             switch("wheel acceleration", answer).map(InputSetting::WheelAcceleration)
         }
         InputField::SmartReel => switch("smart reel", answer).map(InputSetting::SmartReel),
+        InputField::WheelStage => match byte(answer, 1)? {
+            stage if is_wheel_stage(stage) => Ok(InputSetting::WheelStage(stage)),
+            other => Err(invalid("wheel stage", other)),
+        },
         InputField::Brightness(zone) => {
             let percent = lighting::percent(byte(answer, 2)?);
             Ok(InputSetting::Brightness(zone, percent))
@@ -502,6 +566,7 @@ pub(super) fn value(
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::WheelRelease
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed

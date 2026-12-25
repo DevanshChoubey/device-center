@@ -3241,6 +3241,10 @@ fn jbl_status_and_changes() {
         ("Equalizer", "Bass  read "),
         ("Spatial sound", "Music  read "),
         ("Low-volume equalizer", "Off  read "),
+        ("Balance", "Middle  read "),
+        ("Voice prompts", "On  read "),
+        ("VoiceAware", "Off  read "),
+        ("Automatic power off", "Never  read "),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");
@@ -3253,15 +3257,27 @@ fn jbl_status_and_changes() {
     for (change, frames, code, says) in [
         (
             ["noise-control", "talkthru"],
-            "2400 out aa 91 07 10 01 00 02 00 03 01\n2450 in aa 91 07 12 01 00 02 00 03 01\n",
+            "4200 out aa 91 07 10 01 00 02 00 03 01\n4250 in aa 91 07 12 01 00 02 00 03 01\n",
             0,
             "Confirmed",
         ),
         (
             ["low-volume-equalizer", "on"],
-            "2400 out aa 9e 02 00 01\n2450 in aa ee 02 9e 01\n",
+            "4200 out aa 9e 02 00 01\n4250 in aa ee 02 9e 01\n",
             1,
             "the device refused the change",
+        ),
+        (
+            ["balance", "-3"],
+            "4200 out aa a8 05 00 01 01 02 61\n4250 in aa a8 05 02 01 01 02 61\n",
+            0,
+            "Confirmed",
+        ),
+        (
+            ["auto-power-off", "30"],
+            "4200 out aa 33 03 01 1e 00\n4250 in aa 22 0d 30 00 00 9e 00 00 00 00 00 00 01 1e 00\n",
+            0,
+            "Confirmed",
         ),
         (
             ["noise-cancelling-level", "3"],
@@ -3280,8 +3296,14 @@ fn jbl_status_and_changes() {
         assert!(text.contains(says), "{text}");
     }
     // clap refuses a level the device does not have
-    let out = env.run(&["set", "x", "jbl", "noise-cancelling-level", "8"]);
-    assert_eq!(out.status.code(), Some(2));
+    for wrong in [
+        ["noise-cancelling-level", "8"],
+        ["balance", "16"],
+        ["auto-power-off", "15"],
+    ] {
+        let out = env.run(&["set", "x", "jbl", wrong[0], wrong[1]]);
+        assert_eq!(out.status.code(), Some(2), "{wrong:?}");
+    }
 }
 
 // provenance: observed by others: `FreeBuds` 5 frames of librebuds c7b0833 test-vectors/round2 (its
@@ -3369,14 +3391,17 @@ fn jabra_status_and_noise_control() {
         ("Noise control", "Noise cancelling  read "),
         ("HearThrough level", "3 of 4  read "),
         ("Equalizer", "Bass boost  read "),
+        ("In-ear detection", "On  read "),
+        ("Pause when taken out", "Off  read "),
+        ("Wind noise reduction", "On  read "),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");
     }
     assert!(!text.contains("Listening mode"), "{text}");
 
-    let change = "301 out 04 09 09 88 13 be 01 01\n310 in 09 04 09 ca ff 04 09 09 88 13\n\
-                  310 out 04 09 0a 47 13 be 01\n320 in 09 04 0a c7 13 be 01\n";
+    let change = "301 out 04 09 0c 88 13 be 01 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
+                  310 out 04 09 0d 47 13 be 01\n320 in 09 04 0d c7 13 be 01\n";
     let fixture = env.fixture("set.txt", &format!("{ELITE_8_ACTIVE}{change}"));
     let set = ["set", name, "jabra", "noise-control", "off"];
     let mut args = vec!["--replay", path(&fixture)];
@@ -3385,6 +3410,22 @@ fn jabra_status_and_noise_control() {
     let text = format!("{}{}", stdout(&out), stderr(&out));
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(text.contains("Confirmed"), "{text}");
+
+    // the same notes, L339-L346: the pause, written and read back
+    let change = "301 out 04 09 0c 88 13 8e 00 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
+                  310 out 04 09 0d 46 13 8e\n320 in 09 04 0d c8 13 8e 00 01\n";
+    let fixture = env.fixture("pause.txt", &format!("{ELITE_8_ACTIVE}{change}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        name,
+        "jabra",
+        "auto-pause",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(stdout(&out).contains("Confirmed"), "{}", stdout(&out));
 
     // Not one of the five levels: refused before anything is sent.
     let fixture = env.fixture("level.txt", ELITE_8_ACTIVE);

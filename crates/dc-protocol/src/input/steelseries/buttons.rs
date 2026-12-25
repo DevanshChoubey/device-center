@@ -215,7 +215,7 @@ fn mouse_number(button: MouseButton) -> u8 {
 
 /// The bytes that ask for `change`; `None` for the original, which is in the backup, and for more than the three
 /// modifiers that fit beside a key.
-fn encode(change: KeyChange) -> Option<Block> {
+pub(super) fn encode(change: KeyChange) -> Option<Block> {
     let mut block = [0; 7];
     match change {
         KeyChange::Off => {}
@@ -338,6 +338,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
     let mut plan = RestorePlan {
         writes: Vec::new(),
         depths: Vec::new(),
+        rapid: Vec::new(),
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();
@@ -501,8 +502,10 @@ impl Buttons {
             kept: false,
             not_tried: !self.mouse.seen.contains(&self.model.product),
             functions: Vec::new(),
+            media_not_tried: false,
             layer_not_tried: false,
             depths_not_tried: false,
+            rapid_not_tried: false,
             raw,
             raw_depths: Vec::new(),
             stored: Vec::new(),

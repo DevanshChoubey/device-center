@@ -12,7 +12,7 @@ use dc_api::input_devices::{
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
-use dc_app::route::Route;
+use dc_app::route::{InputSub, Route};
 use dc_app::view::input::Ask;
 use dc_core::{DeviceId, ReadError, Reading, WriteState};
 use rig::inputs::*;
@@ -103,6 +103,40 @@ fn how_a_mouse_moves_has_a_group_of_its_own() {
     hides("movement", &rig, &["Medium", "Ripple"]);
     rig.click("Lift-off distance: High");
     assert_eq!(fake.sets(), [InputSetting::LiftOff(LiftOff::High)]);
+}
+
+/// A Naga V2 Pro, whose wheel has numbered stages.
+fn staged_wheel() -> InputSnapshot {
+    let mut s = mouse();
+    s.settings = Some(settings(&[(
+        can(InputField::WheelStage, Limits::Choices((1..=6).collect())),
+        InputSetting::WheelStage(2),
+    )]));
+    s
+}
+
+// derived-doc: the texts are the mock's (design/mock/unblock.js, scene unb-wheel, approved as above).
+#[test]
+fn a_wheel_with_stages_has_their_numbers() {
+    let (mut rig, fake) = page(staged_wheel());
+    let texts = [
+        "Wheel",
+        "Wheel stage",
+        "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.",
+        "1",
+        "6",
+    ];
+    shows("wheel stage", &rig, &texts);
+    hides("wheel stage", &rig, &["How the wheel turns", "7"]);
+    rig.click("Wheel stage: 4");
+    assert_eq!(fake.sets(), [InputSetting::WheelStage(4)]);
+
+    let (rig, _) = page(failed(staged_wheel(), InputSetting::WheelStage(6)));
+    let shown = painted(&rig);
+    assert!(
+        shown.iter().any(|t| t.contains("Still stage 2")),
+        "{shown:?}"
+    );
 }
 
 #[test]
@@ -759,6 +793,32 @@ fn without_settings(mut s: InputSnapshot) -> InputSnapshot {
     s
 }
 
+// `in-keys-only`: the Apex Pro TKL (2023), of which only the keys are known.
+#[test]
+fn a_keyboard_of_which_only_the_keys_are_known_has_their_row() {
+    let mut s = without_settings(rig::inputs::fun60());
+    let name = "SteelSeries Apex Pro TKL (2023)";
+    s.peripheral.name = Some(name.to_owned());
+    let keys = s.keys.as_mut().unwrap();
+    keys.depths.clear();
+    keys.limits = None;
+    let not_yet = "This keyboard can't be controlled yet.";
+    let fake = Fake::with(vec![s.clone()]);
+    let reason = "Device Center knows no settings of this model yet";
+    fake.0.lock().unwrap().read_ends = Some(Err(ApiError::NotSupported { reason }));
+    let mut rig = page_in(&fake, ThemeMode::Dark);
+    let foot = "Device Center knows no other settings of this keyboard yet.";
+    shows(
+        "keys",
+        &rig,
+        &["Keys", "What each key does", "2 changed", foot],
+    );
+    assert!(!rig.has(not_yet));
+    rig.click("What each key does");
+    let id = s.peripheral.id;
+    assert_eq!(rig.route(), Route::Input(id, InputSub::Keys));
+}
+
 #[test]
 fn a_device_without_known_settings_cannot_be_controlled_yet() {
     let fake = Fake::with(vec![without_settings(mouse())]);
@@ -990,7 +1050,7 @@ fn every_page_leads_home() {
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
     let failing = InputSetting::PollingRate(500);
-    let scenes: [(&str, InputSnapshot, f32); 15] = [
+    let scenes: [(&str, InputSnapshot, f32); 16] = [
         ("input_stored", g502x(), 1100.0),
         ("input_onboard_on", g502x_blank(true), 900.0),
         ("input_onboard_off", g502x_blank(false), 900.0),
@@ -1010,6 +1070,7 @@ fn the_pages_match_their_snapshots() {
             780.0,
         ),
         ("input_mouse", mouse(), 1640.0),
+        ("input_wheel_stage", staged_wheel(), 780.0),
         (
             "input_mouse_wait",
             pending(mouse(), stages(&[400, 800, 1600, 3200], 3)),

@@ -12,7 +12,7 @@ use super::super::models::{Button, Feature, SOUNDCORE_MODELS, SoundcoreModel};
 use super::states::{model_of, state};
 
 /// A capture, with the last five hex digits of the vendor UUID of its model.
-const CAPTURES: [(u128, &str); 20] = [
+const CAPTURES: [(u128, &str); 21] = [
     (0xb_3936, include_str!("a3936_05.33.txt")),
     (0xb_3952, include_str!("a3952_04.96.txt")),
     (0xb_3953, include_str!("a3953_03.23.txt")),
@@ -34,6 +34,7 @@ const CAPTURES: [(u128, &str); 20] = [
     (0xb_3029, include_str!("a3029_03.50.txt")),
     // the service these headphones list
     (0xb_302a, include_str!("a3028_05.24.txt")),
+    (0xb_3954, include_str!("a3954_04.29.txt")),
 ];
 
 fn row(suffix: u128) -> &'static SoundcoreModel {
@@ -145,7 +146,7 @@ fn a_state_that_names_another_model_is_not_read() {
 // The codes are those of the captures above (docs/soundcore-id-audit.md, "Not settled"): each row has a place for the serial number, or
 // its state could never be read.
 #[test]
-fn thirteen_models_must_be_named_by_their_state() {
+fn fourteen_models_must_be_named_by_their_state() {
     let mut checked: Vec<_> = SOUNDCORE_MODELS
         .iter()
         .filter(|m| m.layout.body_len > 0 && m.layout.code_in_serial)
@@ -162,12 +163,40 @@ fn thirteen_models_must_be_named_by_their_state() {
         [0x39, 0x36],
         [0x39, 0x52],
         [0x39, 0x53],
+        [0x39, 0x54],
         [0x39, 0x55],
         [0x39, 0x57],
         [0x39, 0x59],
         [0x39, 0x68],
     ];
     assert_eq!(checked, codes.map(|code| (code, true)));
+}
+
+// observed, second hand: captures/a3954_04.29.txt, with the values that SoundcoreNext's core/data/a3954-state.json expects of it (c1bf3e6): noise
+// cancelling at place 11, wind noise reduction on, a custom curve of 18 and 8 tenths of a decibel, then flat. 13 is what the same earbuds
+// reported in airplane mode (README.md:39): no place on the scale, so the mode next to it is not one either.
+#[test]
+fn the_noise_control_and_the_equalizer_of_the_liberty_4_pro() {
+    let (model, state) = captured(20);
+    assert_eq!(model.name, "Liberty 4 Pro");
+    let block = state.sound_modes.expect("sound modes");
+    assert_eq!(said(&block), "NoiseCancelling - - - - true - -");
+    assert_eq!((block.raw[1], block.unknown_position()), (11, None));
+    assert_eq!(block.encode().unwrap(), [0, 11, 0, 1, 0xff]);
+    assert_eq!(
+        state.equalizer.unwrap().state(),
+        Ok(EqState::Custom([18, 8, 0, 0, 0, 0, 0, 0]))
+    );
+    for (place, unknown) in [
+        (0, Some(0)),
+        (1, None),
+        (11, None),
+        (12, Some(12)),
+        (13, Some(13)),
+    ] {
+        let block = SoundModes::decode(&[0, place, 1, 1, 0xff], block.format).unwrap();
+        assert_eq!(block.unknown_position(), unknown, "{place}");
+    }
 }
 
 // observed, second hand: captures/a3029_03.50.txt, bytes 35 to 38: 00 00 01 00. PairFree reads the same in them (PROTOCOL.md:417, 0ebba78):

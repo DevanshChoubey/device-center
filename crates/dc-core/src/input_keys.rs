@@ -306,11 +306,13 @@ pub struct KeyDepth {
     pub rapid: bool,
 }
 
-/// A change of how far one magnetic key is pressed when it counts as pressed.
+/// A change of how one magnetic key reacts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DepthChange {
-    /// This depth.
+    /// It counts as pressed at this depth.
     To(PressDepth),
+    /// Whether it also reacts to a change of direction further down.
+    Rapid(bool),
     /// Back to what it was in the backup.
     Original,
 }

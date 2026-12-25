@@ -6,9 +6,9 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED, Offer,
-    effect_word, field_word, function_word, key_action_word, lift_word, timer_word, wheel_word,
-    zone_word,
+    KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED,
+    Offer, effect_word, field_word, function_word, key_action_word, lift_word, timer_word,
+    wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -103,8 +103,17 @@ fn whole(s: &InputSnapshot) -> Value {
         if s.keys_not_tried().is_some() {
             all.insert("not_tried".to_owned(), json!(true));
         }
+        if s.media_not_tried().is_some() {
+            all.insert("media_not_tried".to_owned(), json!(true));
+        }
+        if let Some(why) = k.other_keys {
+            all.insert("other_keys".to_owned(), json!(why));
+        }
         if s.depths_not_tried().is_some() {
             all.insert("depths_not_tried".to_owned(), json!(true));
+        }
+        if s.rapid_not_tried().is_some() {
+            all.insert("rapid_not_tried".to_owned(), json!(true));
         }
         o.insert("keys".to_owned(), Value::Object(all));
     }
@@ -158,7 +167,7 @@ fn value(setting: &InputSetting) -> Value {
             json!(v)
         }
         InputSetting::WheelRelease(NEVER_FREED) => json!("never"),
-        InputSetting::WheelRelease(v) => json!(v),
+        InputSetting::WheelRelease(v) | InputSetting::WheelStage(v) => json!(v),
         InputSetting::PointerSpeed(v) => json!(v),
         InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
             json!(v)
@@ -178,6 +187,12 @@ fn value(setting: &InputSetting) -> Value {
         }
         InputSetting::LiftOff(height) => json!(lift_word(*height)),
         InputSetting::Light(_, l) => light(*l),
+        InputSetting::KeyLight(light) => match light {
+            KeyLight::Automatic => json!("automatic"),
+            KeyLight::Level(level) => json!(level),
+            KeyLight::ByHand(level) => json!({ "by_hand": level }),
+            KeyLight::SwitchedOff => json!("switched-off"),
+        },
     }
 }
 
@@ -300,6 +315,11 @@ fn takes(offer: &Offer) -> Value {
             let all = all.map(|v| value(&InputSetting::WheelRelease(v)));
             json!({ "one_of": all.collect::<Vec<_>>() })
         }
+        Limits::Choices(all) if offer.field == InputField::KeyLight => {
+            let all = all.iter().filter_map(|v| KeyLight::of_number(*v));
+            let all = all.map(|v| value(&InputSetting::KeyLight(v)));
+            json!({ "one_of": all.collect::<Vec<_>>() })
+        }
         Limits::Choices(all) => {
             json!({ "one_of": all.iter().map(|v| shown(*v)).collect::<Vec<_>>() })
         }
@@ -345,6 +365,16 @@ mod tests {
         for (setting, shown) in [
             (InputSetting::WheelRelease(16), json!(16)),
             (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
+            (InputSetting::WheelStage(3), json!(3)),
+            (
+                InputSetting::KeyLight(KeyLight::Automatic),
+                json!("automatic"),
+            ),
+            (InputSetting::KeyLight(KeyLight::Level(0)), json!(0)),
+            (
+                InputSetting::KeyLight(KeyLight::ByHand(5)),
+                json!({ "by_hand": 5 }),
+            ),
             (InputSetting::PointerSpeed(105), json!(105)),
             (InputSetting::ScrollReversed(true), json!(true)),
             (InputSetting::FnKeysFirst(false), json!(false)),

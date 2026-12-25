@@ -37,8 +37,8 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 | DPI, polling, lights | 0096, 0093, 0068, 006A, 00A1 | interface, second source | M L754-759, L1126-1146, L1201-1207; O; RT | **Open**; 006A and 00A1 not tried; 0068 without lights (its mat has the same id) |
 | Wheel mode, acceleration, smart reel (`02:30`) | 00E7, 00E8 | second source | O's pull requests 2904 and 2945 (two owners), B's pull request 62 | Ready. The old mode is read for about a second; ask `15:8B` first |
 | Wheel (`02:30`) | 00E2, 00E3 | | **Known harm:** B issue 126, the wheel "stops working ... locks itself to tactile" | Closed. Opens: captures of the maker's app from two of these mice, and a replay after which the wheel works |
-| Wheel | 00A7, 00A8 | | `02:B0` is refused. A stage of its own, `15:00` 1 to 6: anoraknophobia/RazerTux 552afae7, jonasthim/razinux 795f88e8 | Ready as another kind of setting |
-| Sleep time | 02C9 | second source | RT; B's pull request 28 (a real one); 15 to 60 minutes | Ready: needs its own limits and the switch `07:88` |
+| Wheel | 00A7, 00A8 | | `02:B0` is refused. A stage of its own, `15:00` 1 to 6: anoraknophobia/RazerTux 552afae7, jonasthim/razinux 795f88e8 | **Open** as another kind of setting, 1 to 6; on the receiver not tried |
+| Sleep time | 02C9 | second source | RT; B's pull request 28 (a real one); 15 to 60 minutes | **Open**, with its own limits. `07:88` is asked first; `07:08` is not sent |
 | Sleep time | other keyboards | | RT alone | Closed. Opens: `07:83`, `07:03`, `07:83` on one |
 | Lights, class 03 | 0043; 0040, 0034 on and off only | read-back | O; mbuesch/razer f63d9ea3, older than O | Ready: three commands and three questions for one light |
 | Lights | 0067, 0088 | | seen to fail more often than to work (M) | Closed. Opens: one run in the used profile, read before and after, with the colour seen |
@@ -50,7 +50,7 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 
 | Setting | Found | Result |
 |---|---|---|
-| Keyboard backlight, 1982 | Logitech's own paper (in mevdschee/logirgb 210216e), Solaar e7304c4 `hidpp20.py` L1141-1161, OpenLogi de4fc413, writes on two real keyboards. The "fourth fade time" does not exist | Ready. Setting a level switches the automatic mode off, so it needs a switch to get back to it |
+| Keyboard backlight, 1982 | Logitech's own paper (in mevdschee/logirgb 210216e), Solaar e7304c4 `hidpp20.py` L1141-1161, OpenLogi de4fc413, writes on two real keyboards. The "fourth fade time" does not exist | **Open** for version 3: automatic and levels in one row, so the way back is always there. Tried by others on an MX Keys Mini and an MX Keys S at a receiver |
 | 1990 | It is the feature of the Litra lamps | Closed: no keyboard on record has it |
 | Wheel never free (`FF`), wheel force, 2110 and 2111 | The papers of both, Solaar `settings_templates.py` L698-779, logiops d3a6685 | Ready: two new kinds of setting |
 | Lights in the stored profiles of G915 TKL, G815 | csmarvz/g-lite 584433c, thisfrontenddev/dotfiles e5b85a0, two owners | Ready: writes the profile memory |
@@ -73,6 +73,10 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 | Sidetone | Cloud Alpha Wireless | the change has three sources, the question `05` only HyperHeadset | Closed. Opens: the answer to `21 BB 05` before and after `21 BB 10 01` |
 | Battery, sidetone, timer | Arctis Nova 5, 5X | HeadsetControl `steelseries_arctis_nova_5.hpp` L178-287 (real), Linux-Arctis-Manager 1ccd4e4, real answers in Arctis-Sound-Manager 4a0f228 | **Open**, without a save command (one source; the one that sends it also sends `35`, the radio mode) |
 | Sidetone, timer | Nova 7 and 7X, newer firmware; 22AB (new) | The maker's description gives them the Gen 2's protocol; read back on a real 227E | **Open**, not tried |
+| Battery | Arctis 1 Wireless, Arctis 7 | HeadsetControl 580e62d `steelseries_arctis_1.hpp` L59-L74, `_7.hpp` L65-L80 (owners); Linux-Arctis-Manager 1ccd4e4 `base_arctis_1_wireless.yaml` L24-L33, `base_arctis_7.yaml` L60-L76; the Linux driver | **Open**, reading only |
+| Battery | Arctis Pro Wireless | the Linux driver, HeadsetControl 580e62d, Linux-Arctis-Manager 1ccd4e4 (an owner's answer) | **Open**, reading only, in five steps |
+| Battery, sidetone, timer | Logitech PRO X 2 (0AF7) | a real one in csmarvz/g-lite 584433c (read, set, heard, read again), HeadsetControl, Solaar, the Linux driver | **Open**. Its equalizer: ready, not built |
+| Battery | Arctis 9 | interface 0 against 2 | Closed. Opens: its descriptors and the answer to `20` |
 | Read-back | Nova 7 first firmware, 7P | nobody shows an answer | Closed. Opens: the answers to `20` and `A0` of a 2202 |
 | 2258, 22A4 | Nova 7X | percentage against five steps | Closed. Opens: one `B0` answer with the headset more than half full |
 | Timer | Corsair HS80 RGB Wireless, Virtuoso XT | sources agree | Closed: a change needs software mode |
@@ -84,7 +88,7 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 
 | Setting | Models | Found | Result |
 |---|---|---|---|
-| Keys, `36` and `B6` | Apex Pro TKL 2023, 1628 (no entry yet) | Ven0m0/steelseriesgg-rs f51f5b8 (changed, read back, restored), Kaan88/mdapex 2d19446, PashOK7/HallJoy 753f88f | Ready |
+| Keys, `36` and `B6` | Apex Pro TKL 2023, 1628 (new) | Ven0m0/steelseriesgg-rs f51f5b8 (changed, read back, restored), Kaan88/mdapex 2d19446, PashOK7/HallJoy 753f88f | **Open**, 83 keys. Off (`00`) and media keys (`61`): nobody has tried them, and the page and `dcx` say so. It has five profiles (mdapex DESIGN.md L15-L18, L380) and no two sources have a question for the one in use, so nothing is written over keys that are neither the copy nor ours. Left out: the two keys only a tall Enter has and the Japanese ones, because which it is would need another question; mouse buttons and macros on a key |
 | How deep a key goes, live | 1642; 1610, 1614, 1640 | the question has one origin | Closed. Opens: `B8 61` of a 1628 or `B1 01 1A` of a 1640 from a second person |
 | DPI, brightness, buttons | Rival 3 Gen 2, 1870 | the changes are proven; the questions `B4`, `A3`, `AA` are read from the firmware only | Closed. Opens: those three answers of one mouse. **Correction:** our audit said that alloyctl saw no answer; it never asked these |
 | Sleep | Aerox 9 | the question `E9` in steelmc alone | Closed. Opens: `A9` or `E9` and the time that GG shows |
@@ -100,6 +104,8 @@ OM OpenMouse-Project/mouse-protocol da38edb5, IX codewithwan/innox2-mac 50500d13
 | Lift-off distance (byte 52), straight lines (byte 53) | mice with PAW3395 (two heights), PAW3950 and 3955 (three) | OM (real 1755, 1851, 1893), IX (real 1506), DM (real 1893) | **Open** |
 | Ripple control (bit 2 of byte 12) | the same | OM and IX call it ripple, DM and three others motion sync or "smooth" | Closed. Opens: the maker's app switching one of the two, with the block before and after |
 | Buttons (`50`, read by `D0`) | 1755, 1851 | OM wrote, read back and restored on both; IX only on 1506 | **Asks the owner**: on no id did both see it work, which the approval asks for. Built as a commit of its own that is not on the branch |
+| Rapid trigger on and off | magnetic keyboards of the newer set, firmware 3.00 to 5.FF | OpenFun60 fb385b9 (real FUN60 Ultra), hallboard e44694eb `tools/gui_real.py` L92-L104 (real TK75 V5, set, read back, restored) | **Open**; "not tried" on every model but the FUN60 Ultra |
+| How far a key moves for it | the same | OpenFun60 `mcp/Tools.cs` L209, hallboard `magnet.py` L72-L73, PlayerintheBUG 1f28144e `ui/PROTOCOLLO.md` L109: 0.01 to 2.00 mm | Ready: two more sliders |
 | Models whose command set was uncertain | 15 with the chip YC3123 | the maker's list (sharkfin), the chip in the board's name, five real keyboards of that chip, two firmware images | **Open** |
 | | 12 with RY6602 (3543 3579 3582 3658 3954 3955 4017 4018 4311 4374 4379 4397) | the same with one real keyboard | Closed. Opens: `8F` and `89` of one more |
 | | 12 with RY6609, 2 with PAN1086, 969 1308 1991 | no real keyboard | Closed. Opens: `8F` and `89` of one of them |
@@ -146,7 +152,9 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Equalizer | Buds Pro 2; Nord Buds 3 | GazzasaurusRex/oneplus-buds-omarchy b85229d L28-35; melodyctl issue 1; the maker's data | **Open** |
 | Gestures, find | OnePlus Buds 4 | pacceka-buddha/BudsControl 7a93986 L38-39, erratos/OpoMelodyTray 2b3bf7b L128-130 | **Open** |
 | Voice assistant gesture | realme | 04 in captures of four models, 03 in the maker's data for 57 | Closed. Opens, for each model: a phone's log of setting it, and the tap that starts it |
-| OPPO, OnePlus and realme models nobody confirmed | Enco X3, Enco Free4, Buds Pro | owners' records found for a part | Ready: noise control and equalizer. The rest closed, with the record above |
+| Noise control | OPPO Enco X3, Enco Free4（丹拿版）, OnePlus Buds Pro | JonathanChan-geek/EncoX3-Mac 1aec5e6, biu-ykxl/oppo-enco-controller 4cfd976, GazzasaurusRex/oneplus-buds-omarchy b85229d L17-18; the maker's data in PairFree 629c134 | **Open** for the modes on record |
+| Equalizer | OPPO Enco X3 (0, 1, 2, 3, 7), OnePlus Buds Pro (0 to 3, heard) | the same; the names are the maker's own, in PairFree 629c134 `data/oneplus/devices.json` L597-L614, L8398-L8419 | **Open**, five and four presets by name |
+| Noise control | OPPO Enco Free4 `068C10` | Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b `docs/DEVICE_SUPPORT.md` L13: status values only; wang29a/EncoFree4Menu 380b920 `README.md` L34: Off and Deep set and read back, without the product id | Closed. Opens: the same record from a pair that answers `0103` with `00 10 8C 06` |
 | Enco Free4 Dynaudio, `18` `1B` `0422` | | **Known harm: they drop the link** | Closed |
 | Equalizer | Galaxy Buds Core, Buds3, Buds FE | Mr-L3gne/buds-studio a0ef0a2 L455, Sliv3er/Silverbud fd579bb L117, agentsc07/buds-sidekick 0c9cc51 L16; GalaxyBudsClient | **Open** |
 | Low latency | Galaxy Buds Core | buds-studio L489; Samsung's app in PairFree | **Open** |
@@ -157,10 +165,17 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Sound mode | Edifier W830NB | TIANLI0/EncoDeck 8ee8018 L423-430 | **Open** |
 | Equalizer | Edifier Fit900NB | pgntgz/QuietFlow f861e06 L54-56 (capture); edifier-connect-next L152 | **Open** |
 | Equalizer; ambient level | Edifier W830NB | only value 0 is on record | Closed. Opens: one other preset written and read; `C1 [1B 05 07]` and the answer to `CC` |
-| Noise mode | Soundcore Space One Pro, Space 2 | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab, PairFree | Ready: `06 81` with six bytes, five carried back |
-| All settings | Soundcore Liberty 4 Pro | SoundcoreNext and PairFree | Ready, a larger piece of work |
+| Noise mode | Soundcore Space One Pro | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab | **Open**: `06 81` with six bytes, five carried back |
+| Noise mode | Soundcore Space 2 | OpenSCQ30 b9d2bab, PairFree 629c134 ("not tried on the headphones") | Closed. Opens: `06 81` on a real one, and the state read after it |
+| Pause when taken out | Jabra Elite 8 Active | Kindleshard/unofficial-jabra-elite-8-active cb19218 L339-L346 (real); PairFree 0ebba78 `docs/jabra/SETTINGS.md` L56, the form of this model | **Open** |
+| In-ear detection | Jabra Elite 8 Active | the same, L272-L277 (sent to `04`); L81, the form of this model (sent to `08`) | Shown, closed for changes. Opens: a second phone's log of Jabra's app switching it, `13 92 00` and `13 92 01` with the address and the answers |
+| Wind noise | Jabra Elite 8 Active | the same, L255-L264; the form of this model does not have it, L209 is the Gen 2's | Shown, closed for changes. Opens: a second phone's log of Jabra's app switching it on this model, `13 EF 00 00` and `13 EF 00 01` with the answers |
+| Balance, VoiceAware, voice prompts, automatic power off | JBL Live 770NC | mauricioprado00/jbl-ctl 0927c9f `jbl.py:148-181`, `:221-278` (real); PairFree 0ebba78 L119-135, L197, L211-213 (the maker's app) | **Open** |
+| Battery, firmware, settings shown; noise mode | Soundcore Liberty 4 Pro | SoundcoreNext c1bf3e6 (capture, set and read back), PairFree 629c134 L709-719 | **Open**: the mode goes to its end of the scale |
+| The other settings | Soundcore Liberty 4 Pro | the same | Ready one by one: strength, wind noise, spatial audio, easy chat, power off, limit |
 | Noise mode | Soundcore P31i, P40i | no frame of a real one | Closed. Opens: one `06 81` and the next state |
 | Press and hold | AirPods | applied, but never told back | Closed. Opens: a recorded `09 1A` sent by the AirPods |
+| Two devices at once | Bose QuietComfort 45 | xinutec/volume db0bd5a `docs/bose-settings.md` L61-74 (its own pair: switched, read back, restored); the maker's command and its one byte: [bose-id-audit.md](../bose-id-audit.md), `0x010A` | Ready. Turning it off can end our own link: it needs a question first, then a new connection and a reading before it counts as done. That is a kind of confirmation the app does not have yet |
 | Two devices at once | Bose QC Ultra Earbuds | one source, and a disagreement | Closed. Opens: `01 0A 02 01 07` and `... 06` with the answers |
 
 ## Found on the way: what is sent today and should be looked at

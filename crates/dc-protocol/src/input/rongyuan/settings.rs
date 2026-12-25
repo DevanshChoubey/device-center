@@ -233,6 +233,8 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::StraightLines
         | InputField::SmartReel
         | InputField::WheelRelease
+        | InputField::WheelStage
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
@@ -279,6 +281,8 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::StraightLines
         | InputField::SmartReel
         | InputField::WheelRelease
+        | InputField::WheelStage
+        | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
@@ -396,6 +400,8 @@ fn write(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option<Vec<
         | InputSetting::StraightLines(_)
         | InputSetting::SmartReel(_)
         | InputSetting::WheelRelease(_)
+        | InputSetting::WheelStage(_)
+        | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)

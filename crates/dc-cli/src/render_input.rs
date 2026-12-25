@@ -4,9 +4,9 @@ use std::fmt::Write as _;
 
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED, Offer,
-    PressDepth, SleepTimer, effect_word, function_word, key_action_word, lift_word, wheel_word,
-    zone_word,
+    KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits,
+    NEVER_FREED, Offer, PressDepth, SleepTimer, effect_word, function_word, key_action_word,
+    key_light_words, lift_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -121,6 +121,8 @@ fn label(field: InputField) -> String {
         InputField::SmartReel => "Smart reel".to_owned(),
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
+        InputField::WheelStage => "Wheel stage".to_owned(),
+        InputField::KeyLight => "Light of the keys".to_owned(),
         InputField::ScrollReversed => "Scroll direction reversed".to_owned(),
         InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
         InputField::PointerSpeed => "Pointer speed".to_owned(),
@@ -156,8 +158,14 @@ fn number(field: InputField, v: u16) -> String {
         }
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
         InputField::Brightness(_) | InputField::PointerSpeed => format!("{v}%"),
+        InputField::KeyLight => match KeyLight::of_number(v) {
+            Some(KeyLight::Level(level)) => level.to_string(),
+            Some(light) => key_light_words(light),
+            None => v.to_string(),
+        },
         InputField::WheelRelease if v == u16::from(NEVER_FREED) => "never".to_owned(),
         InputField::WheelRelease
+        | InputField::WheelStage
         | InputField::Dpi
         | InputField::DpiStages
         | InputField::StraightLines
@@ -191,6 +199,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Sleep(_, v) => number(field, *v),
         InputSetting::Debounce(v)
         | InputSetting::WheelRelease(v)
+        | InputSetting::WheelStage(v)
         | InputSetting::DpiShift(v)
         | InputSetting::DpiStart(v)
         | InputSetting::Profile(v)
@@ -209,6 +218,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
         InputSetting::Light(_, l) => light(*l),
+        InputSetting::KeyLight(l) => key_light_words(*l),
     }
 }
 
@@ -293,6 +303,8 @@ fn takes(offer: &Offer) -> String {
                 | InputField::WheelAcceleration
                 | InputField::SmartReel
                 | InputField::WheelRelease
+                | InputField::WheelStage
+                | InputField::KeyLight
                 | InputField::PointerSpeed
                 | InputField::ScrollReversed
                 | InputField::ThumbWheelReversed
@@ -365,7 +377,10 @@ pub(crate) fn depth_limits(limits: DepthLimits) -> String {
 /// What a key does now, and how far it is pressed.
 fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     let depth = keys.depths.iter().find(|d| d.position == offer.position);
-    let at = depth.map_or_else(String::new, |d| format!(", at {} mm", mm(d.press)));
+    let at = depth.map_or_else(String::new, |d| {
+        let rapid = if d.rapid { ", rapid trigger" } else { "" };
+        format!(", at {} mm{rapid}", mm(d.press))
+    });
     does(offer, map) + &at
 }
 
@@ -382,6 +397,9 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         "Keys",
         &render::reading(&keys.map, |_| copy.to_owned()),
     )];
+    if let Some(why) = keys.other_keys {
+        lines.push(render::value_line("", &format!("Not changed: {why}.")));
+    }
     for older in &keys.older {
         let made = older.made.map_or_else(
             || "of a day not known".to_owned(),

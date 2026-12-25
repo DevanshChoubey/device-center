@@ -31,6 +31,20 @@ pub(super) fn note(model: &OppoModel, brand: &str) -> String {
     )
 }
 
+/// The footnote of a model whose noise control somebody read back on a real pair, with (`eq`) or without its equalizer presets, and
+/// nothing else.
+pub(super) fn partly_note(model: &OppoModel, brand: &str, eq: bool) -> String {
+    let what = if eq {
+        "noise control and the EQ preset are"
+    } else {
+        "noise control is"
+    };
+    format!(
+        "Only {what} confirmed on the {}, so Device Center shows the other settings and does not change them. Change them in the {brand} app.",
+        model.name
+    )
+}
+
 /// The EQ preset row of the preset `shown`: its name, or a dash with why for a preset the page
 /// has no name for. A preset the model does not list has the first sentence of the mock's line
 /// (`oppo-eq-unknown`, since 2026-12-17: this page has no option to select); a raw id is never the
@@ -54,7 +68,12 @@ pub(super) fn eq_row(ctx: &Ctx<'_>, shown: OppoEqPreset) -> Control {
             | OppoEqPreset::DeepBass
             | OppoEqPreset::Vocal
             | OppoEqPreset::ClearBass
-            | OppoEqPreset::Bass,
+            | OppoEqPreset::Bass
+            | OppoEqPreset::Bold
+            | OppoEqPreset::UltimateSound
+            | OppoEqPreset::HdClarity
+            | OppoEqPreset::ThunderingBass
+            | OppoEqPreset::Dynaudio,
             None,
         ) => format!("{} sent a value Device Center could not read.", ctx.name),
     };

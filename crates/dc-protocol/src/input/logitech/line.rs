@@ -73,6 +73,11 @@ impl Line {
         })
     }
 
+    /// The number of the device at its receiver, or [`DIRECT`].
+    pub(super) fn device(&self) -> u8 {
+        self.device
+    }
+
     /// Whether anything went out that changes something.
     pub(super) fn changed(&self) -> bool {
         self.changed

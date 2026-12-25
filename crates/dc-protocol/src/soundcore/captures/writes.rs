@@ -20,6 +20,7 @@ const A3936: &str = include_str!("a3936_06.43.txt");
 const A3936_OLDER: &str = include_str!("a3936_05.33.txt");
 const A3959: &str = include_str!("a3959_01.65.txt");
 const A3004: &str = include_str!("a3004_05.08_app.txt");
+const A3954: &str = include_str!("a3954_04.29.txt");
 /// A change of the mode by another project's program, on an owner's headphones.
 const A3028: &str = include_str!("a3028_05.24.txt");
 
@@ -201,6 +202,61 @@ fn the_liberty_4_writes_are_those_of_two_sources() {
             "{wind}"
         );
     }
+}
+
+// observed, second hand: captures/a3954_04.29.txt: the vendor's app moved one slider over its eleven places, and the mode is that of the place. Ours
+// are the three places that the owner set and read back (SoundcoreNext .scratch/a3954-settings/issues/04-live-acceptance.md:39-45, c1bf3e6):
+// each of them is one of the recorded writes, and a mode that stays keeps its place.
+#[test]
+fn the_liberty_4_pro_writes_are_among_those_of_the_vendors_app() {
+    let model = row(0x3954);
+    let recorded = sent(A3954, 0x0681);
+    assert_eq!(recorded.len(), 11);
+    for body in &recorded {
+        let mode = match body[1] {
+            1..=5 => 1,
+            6 => 2,
+            _ => 0,
+        };
+        assert_eq!((body[0], &body[2..]), (mode, &[0, 1, 0xff][..]));
+    }
+    let writes = mode_writes(model, &[1, 3, 0, 1, 0xff]);
+    assert_eq!(writes[0], [0, 11, 0, 1, 0xff]);
+    assert_eq!(writes[1], [1, 3, 0, 1, 0xff]);
+    assert_eq!(writes[2], [2, 6, 0, 1, 0xff]);
+    for body in writes {
+        assert!(recorded.contains(&body), "{body:02x?}");
+    }
+    // wind that is heard (bit 1) is not sent, and the pressure update goes back as reported
+    let writes = mode_writes(model, &[2, 6, 1, 3, 0xff]);
+    assert_eq!(writes[0], [0, 11, 1, 1, 0xff]);
+    assert_eq!(writes[1], [1, 1, 1, 1, 0xff]);
+}
+
+// observed, second hand: SckraT/SoundcoreNext `.scratch/windows-sound-modes/issues/01-sound-mode-core.md:32-66`, c1bf3e6, read 2026-12-25: a real
+// Space One Pro, firmware 04.39, Windows, 2026-11-21, took `[mode, 51, 01, 01, 00, 05]` for each mode and showed it at byte 69 of the next state.
+// It reported `02 11 01 00 00 01` before. The checksum of the whole frame is the sum of the bytes before it.
+#[test]
+fn the_space_one_pro_writes_are_those_a_real_one_took() {
+    let model = row(0x3062);
+    let expected = [0, 1, 2].map(|mode| vec![mode, 0x51, 1, 1, 0, 5]);
+    assert_eq!(mode_writes(model, &[2, 0x51, 1, 1, 0, 5]), expected);
+    let expected = [0, 1, 2].map(|mode| vec![mode, 0x11, 1, 0, 0, 1]);
+    assert_eq!(mode_writes(model, &[2, 0x11, 1, 0, 0, 1]), expected);
+    let normal = Frame {
+        command: 0x0681,
+        body: vec![2, 0x51, 1, 1, 0, 5],
+    };
+    assert_eq!(
+        encode(Direction::HostToDevice, &normal).unwrap(),
+        [
+            0x08, 0xee, 0, 0, 0, 0x06, 0x81, 0x10, 0, 0x02, 0x51, 1, 1, 0, 5, 0xe7
+        ]
+    );
+    let recorded = state(model, include_str!("a3062_03.37.txt"));
+    let block = recorded.sound_modes.unwrap().raw[..6].to_vec();
+    let expected = [0, 1, 2].map(|mode| vec![mode, 0x50, 1, 1, 0, 5]);
+    assert_eq!(mode_writes(model, &block), expected);
 }
 
 // observed, second hand: both states of the P30i have ff in byte 5, and every write of the vendor's app has 00. No recording has another value, so

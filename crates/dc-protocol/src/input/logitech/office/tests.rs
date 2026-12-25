@@ -6,6 +6,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::input::logitech::ROOT;
+use crate::input::logitech::wire::DEVICE_NAME;
 use crate::input::settings::{self, Dialog};
 use crate::input::{Family, Model, find, guard};
 
@@ -51,14 +52,20 @@ impl Fake {
         match (feature, function) {
             // What the wheel can do: turn round, and switch between steps and free.
             (HIRES_WHEEL, 0) => vec![15, 0x0C],
-            (SMART_SHIFT | POINTER_SPEED | FN_KEYS | FN_KEYS_2 | HOSTS_INFO, 0)
-            | (SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL, 1) => held,
+            // Levels, and the one it shines with.
+            (BACKLIGHT, 2) => vec![8, 5],
+            // Its name; the kind is a keyboard.
+            (DEVICE_NAME, 0) => vec![u8::try_from(held.len()).unwrap()],
+            (DEVICE_NAME, 2) => vec![0],
+            (SMART_SHIFT | POINTER_SPEED | FN_KEYS | FN_KEYS_2 | HOSTS_INFO | BACKLIGHT, 0)
+            | (SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME, 1) => held,
             (FN_KEYS_HOSTS, 0) => {
                 assert_eq!(p[0], THIS_HOST);
                 held
             }
             _ => {
-                self.written.push((feature, p[..3].to_vec()));
+                let length = if feature == BACKLIGHT { 16 } else { 3 };
+                self.written.push((feature, p[..length].to_vec()));
                 if self.obeys {
                     self.write(feature, p);
                 }
@@ -80,6 +87,8 @@ impl Fake {
             FN_KEYS_HOSTS if p[0] == held[0] || p[0] == THIS_HOST => held[1] = p[1],
             FN_KEYS_HOSTS => {}
             POINTER_SPEED => *held = p[..2].to_vec(),
+            // What it can, and its effects, stay.
+            BACKLIGHT => *held = [&p[..2], &held[2..5], &p[3..10]].concat(),
             _ => {
                 let length = held.len();
                 held.copy_from_slice(&p[..length]);
@@ -375,4 +384,155 @@ proptest! {
             }
         }
     }
+}
+
+// derived-upstream: AprilNEA/OpenLogi de4fc413, fixtures/devices/mx-keys-s-001/cases/backlight-state.json L22: a real
+// MX Keys S, set to level 0 by a program.
+const DARK: [u8; 12] = [1, 0x1D, 0x3D, 3, 0, 0, 3, 0, 6, 0, 0x3C, 0];
+
+/// The same, with these options and this level.
+fn lit(options: u8, level: u8) -> [u8; 12] {
+    let mut held = DARK;
+    held[1] = options;
+    held[5] = level;
+    held
+}
+
+fn key_light(light: KeyLight) -> InputSetting {
+    InputSetting::KeyLight(light)
+}
+
+#[test]
+fn the_light_of_the_keys_says_who_decides_on_it() {
+    let light = |held: [u8; 12]| {
+        let settings = read_of(KEYS, &mut fake(&[(BACKLIGHT, &held)]));
+        value(&settings, InputField::KeyLight)
+    };
+    assert_eq!(light(DARK), Some(key_light(KeyLight::Level(0))));
+    assert_eq!(light(lit(0x1D, 4)), Some(key_light(KeyLight::Level(4))));
+    assert_eq!(light(lit(0x0D, 0)), Some(key_light(KeyLight::Automatic)));
+    // The level that its own keys set is in the other answer.
+    assert_eq!(light(lit(0x15, 0)), Some(key_light(KeyLight::ByHand(5))));
+}
+
+// The layout: Logitech's paper on 1982, version 3, table 2; Solaar e7304c4c `hidpp20.py` L1156-L1161; and what
+// ByYay/peripheral-studio a7a746b sends to a real MX Keys Mini (`hardware/runtime.py` L674-L677).
+#[test]
+fn a_level_and_the_way_back_to_automatic() {
+    let kept = [3, 0, 6, 0, 0x3C, 0, 0, 0, 0, 0, 0, 0];
+    let sent = |options, level| [&[1, options, 0xFF, level][..], &kept].concat();
+    for product in [KEYS, BOLT] {
+        let mut keys = fake(&[(BACKLIGHT, &lit(0x0D, 0))]);
+        let level = key_light(KeyLight::Level(7));
+        let after = set(product, &mut keys, &level).unwrap();
+        assert_eq!(value(&after, InputField::KeyLight), Some(level));
+        let back = key_light(KeyLight::Automatic);
+        let after = set(product, &mut keys, &back).unwrap();
+        assert_eq!(value(&after, InputField::KeyLight), Some(back));
+        assert_eq!(
+            keys.written,
+            [(BACKLIGHT, sent(0x1D, 7)), (BACKLIGHT, sent(0x0D, 0))]
+        );
+        assert_eq!(*keys.held(BACKLIGHT), lit(0x0D, 0));
+    }
+}
+
+#[test]
+fn a_keyboard_that_keeps_its_light_says_so() {
+    let mut keys = fake(&[(BACKLIGHT, &lit(0x0D, 0))]);
+    keys.obeys = false;
+    let after = set(KEYS, &mut keys, &key_light(KeyLight::Level(3))).unwrap();
+    assert_eq!(keys.written.len(), 1);
+    let kept = Some(key_light(KeyLight::Automatic));
+    assert_eq!(value(&after, InputField::KeyLight), kept);
+}
+
+#[test]
+fn what_could_not_be_put_back_is_not_changed() {
+    // Switched off altogether.
+    let mut off = lit(0x0D, 0);
+    off[0] = 0;
+    let mut keys = fake(&[(BACKLIGHT, &off)]);
+    let settings = read_of(KEYS, &mut keys);
+    let now = value(&settings, InputField::KeyLight);
+    assert_eq!(now, Some(key_light(KeyLight::SwitchedOff)));
+    let why = settings.offers[0].read_only.as_deref();
+    assert_eq!(why, Some(SWITCHED_OFF));
+    assert_eq!(set(KEYS, &mut keys, &key_light(KeyLight::Level(3))), None);
+    let mut usual = fake(&[(BACKLIGHT, &DARK)]);
+    for wrong in [
+        KeyLight::Level(8),
+        KeyLight::ByHand(3),
+        KeyLight::SwitchedOff,
+    ] {
+        assert_eq!(set(KEYS, &mut usual, &key_light(wrong)), None);
+    }
+    assert_eq!((keys.written, usual.written), (vec![], vec![]));
+}
+
+#[test]
+fn a_light_the_sources_do_not_know_is_not_offered() {
+    let mut odd: Vec<Vec<u8>> = Vec::new();
+    // An MX Keys for Mac: no level that a program can choose (the same project, mx-keys-mac-001, L28).
+    odd.push(vec![1, 5, 5, 0]);
+    // A bit nobody names, no mode, no time, too long a time, a fourth time.
+    for (at, byte) in [(1, 0x3D), (1, 5), (6, 0), (7, 6)] {
+        let mut held = DARK.to_vec();
+        held[at] = byte;
+        odd.push(held);
+    }
+    odd.push([&DARK[..], &[1]].concat());
+    for held in odd {
+        let settings = read_of(KEYS, &mut fake(&[(BACKLIGHT, &held)]));
+        assert_eq!(settings.offers, [], "{held:?}");
+    }
+    // One without a sensor has no automatic.
+    let mut plain = lit(0x1D, 2);
+    plain[2] = 0x35;
+    let settings = read_of(KEYS, &mut fake(&[(BACKLIGHT, &plain)]));
+    let levels = Limits::Choices((0..8).collect());
+    assert_eq!(settings.offers[0].limits, levels);
+}
+
+#[test]
+fn the_keyboards_somebody_tried_are_known_by_their_name() {
+    let untried = |product, name: &str| {
+        let mut keys = fake(&[(DEVICE_NAME, name.as_bytes()), (BACKLIGHT, &DARK)]);
+        !read_of(product, &mut keys).not_tried.is_empty()
+    };
+    assert!(!untried(BOLT, "MX KEYS S"));
+    assert!(!untried(BOLT, "MX Keys Mini"));
+    assert!(untried(BOLT, "MX Keys S B"));
+    // Both were seen at a receiver.
+    assert!(untried(KEYS, "MX Keys S"));
+}
+
+#[test]
+fn only_a_light_that_can_be_put_back_is_a_report_of_ours() {
+    use crate::input::Frame;
+    use crate::input::logitech::wire::long;
+    let good = [1, 0x1D, 0xFF, 7, 3, 0, 6, 0, 0x3C, 0, 0, 0, 0, 0, 0, 0];
+    let allowed = |params: &[u8]| Frame::logitech(BACKLIGHT, long(1, 9, 1, params)).is_ok();
+    assert!(allowed(&good));
+    // Off altogether; no mode, by hand, a bit without a name; an effect; a level too many; a level with automatic; no
+    // time, too long a time; a byte behind them.
+    for (at, byte) in [
+        (0, 0),
+        (1, 5),
+        (1, 0x15),
+        (1, 0x3D),
+        (2, 0),
+        (3, 8),
+        (1, 0x0D),
+        (4, 0),
+        (5, 6),
+        (10, 1),
+    ] {
+        let mut wrong = good;
+        wrong[at] = byte;
+        assert!(!allowed(&wrong), "{at} {byte}");
+    }
+    // Its effect for a while.
+    let effect = crate::input::logitech::wire::short(1, 9, 3, [0, 0, 0]);
+    assert!(Frame::logitech(BACKLIGHT, effect).is_err());
 }

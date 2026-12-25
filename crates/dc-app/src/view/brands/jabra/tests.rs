@@ -53,6 +53,18 @@ fn all() -> JabraReadings {
         noise_mode: live(NoiseMode::Anc),
         hear_through_level: live(level(3)),
         equalizer: live(Equalizer::Preset(EqPreset::Neutral)),
+        in_ear_detection: live(true),
+        auto_pause: live(false),
+        reduce_wind: live(true),
+    }
+}
+
+/// The same on a model that is not asked for the level and the on/off settings.
+fn fewer() -> JabraReadings {
+    JabraReadings {
+        noise_mode: live(NoiseMode::Anc),
+        equalizer: live(Equalizer::Preset(EqPreset::Neutral)),
+        ..nothing("not read")
     }
 }
 
@@ -132,7 +144,7 @@ fn set(setting: JabraSetting) -> Setting {
 fn an_elite_8_active_has_every_setting() {
     let (g, note) = groups(&device(ELITE_8, all()));
     let names: Vec<&str> = g.iter().map(|g| g.title.as_str()).collect();
-    assert_eq!(names, ["Noise control", "Sound"]);
+    assert_eq!(names, ["Noise control", "Sound", "Controls"]);
     assert_eq!(note, "Every setting shows what the earbuds last confirmed.");
     assert_eq!(g[1].note.as_deref(), Some(EQ_NOTE));
 
@@ -170,6 +182,60 @@ fn an_elite_8_active_has_every_setting() {
     assert_eq!(
         eq.write(1),
         Some(set(JabraSetting::Equalizer(EqPreset::BassBoost)))
+    );
+    let switches: Vec<_> = g
+        .iter()
+        .flat_map(|g| &g.rows)
+        .filter_map(|r| match r {
+            Row::Switch(s) => Some((s.title.as_str(), s.write())),
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        })
+        .collect();
+    let to = |switch, on| Some(set(JabraSetting::Switch(switch, on)));
+    assert_eq!(
+        switches,
+        [("Pause when taken out", to(Switch::AutoPause, true))]
+    );
+}
+
+// `jabra`: these two have a value and the reason, and no control.
+#[test]
+fn an_elite_8_active_shows_two_settings_without_a_control() {
+    let (g, _) = groups(&device(ELITE_8, all()));
+    let read: Vec<_> = g
+        .iter()
+        .flat_map(|g| &g.rows)
+        .filter_map(|r| match r {
+            Row::Value(v) => Some((v.title.as_str(), v.value.as_deref(), v.sub.as_deref())),
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Slider(_)
+            | Row::Switch(_)
+            | Row::Reason(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                "Reduce wind",
+                Some("On"),
+                Some(
+                    "Device Center only reads this setting: one source alone shows it changed on this model."
+                )
+            ),
+            (
+                "In-ear detection",
+                Some("On"),
+                Some(
+                    "Device Center only reads this setting: the sources disagree on where a change of it is sent."
+                )
+            ),
+        ]
     );
 }
 
@@ -217,9 +283,7 @@ fn a_curve_that_is_no_preset_selects_none() {
 // `jabra-10`
 #[test]
 fn an_elite_10_has_no_level() {
-    let mut r = all();
-    r.hear_through_level = no("not read");
-    let rows = rows(&device("Jabra Elite 10", r));
+    let rows = rows(&device("Jabra Elite 10", fewer()));
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(matches!(
         (&rows[0], &rows[1]),
@@ -230,9 +294,7 @@ fn an_elite_10_has_no_level() {
 // `jabra-read`
 #[test]
 fn a_model_that_is_only_read_shows_values() {
-    let mut r = all();
-    r.hear_through_level = no("not read");
-    let s = device("Jabra Elite Active 75t", r);
+    let s = device("Jabra Elite Active 75t", fewer());
     let (_, note) = groups(&s);
     assert_eq!(note, READ_ONLY_NOTE);
     let rows = rows(&s);
@@ -251,6 +313,9 @@ fn nothing(reason: &str) -> JabraReadings {
         noise_mode: no(reason),
         hear_through_level: no(reason),
         equalizer: no(reason),
+        in_ear_detection: no(reason),
+        auto_pause: no(reason),
+        reduce_wind: no(reason),
     }
 }
 
@@ -285,7 +350,10 @@ fn before_and_without_an_answer() {
     let none = |why: ReadError| JabraReadings {
         noise_mode: Reading::Error(why.clone()),
         hear_through_level: Reading::Error(why.clone()),
-        equalizer: Reading::Error(why),
+        equalizer: Reading::Error(why.clone()),
+        in_ear_detection: Reading::Error(why.clone()),
+        auto_pause: Reading::Error(why.clone()),
+        reduce_wind: Reading::Error(why),
     };
     let mut s = device(ELITE_8, none(ReadError::NotReadYet));
     // Only just connected: the answers are still on their way.

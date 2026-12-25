@@ -15,7 +15,7 @@ use crate::huawei::{HuaweiSetting, settable_modes as huawei_modes};
 use crate::input_devices::{
     InputKeys, InputSettings, InputSnapshot, InputState, KeyAction, KeyChange,
 };
-use crate::jabra::{Equalizer as JabraEqualizer, JabraSetting};
+use crate::jabra::{Equalizer as JabraEqualizer, JabraSetting, Switch as JabraSwitch};
 use crate::jbl::JblSetting;
 use crate::nothing::{NothingEq, NothingFeature, NothingReadings, NothingSetting};
 use crate::oppo::{Feature, OppoSetting};
@@ -239,20 +239,7 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
             to(VivoSetting::GameMode(*on))
         });
     } else if let Some(j) = &s.jbl {
-        let to = |x| Some(Setting::Jbl(x));
-        f.take(NOISE, &j.noise_control, |m| {
-            to(JblSetting::NoiseControl(*m))
-        });
-        f.take(LEVEL, &j.noise_cancelling_level, |l| {
-            to(JblSetting::NoiseCancellingLevel(*l))
-        });
-        f.take(EQUALIZER, &j.equalizer, |p| to(JblSetting::Equalizer(*p)));
-        f.take("Spatial sound", &j.spatial_sound, |v| {
-            to(JblSetting::SpatialSound(*v))
-        });
-        f.take("Low-volume equalizer", &j.low_volume_equalizer, |on| {
-            to(JblSetting::LowVolumeEqualizer(*on))
-        });
+        jbl(f, j);
     } else if let Some(h) = &s.huawei {
         let to = |x| Some(Setting::Huawei(x));
         f.take(NOISE, &h.noise_control, |m| {
@@ -268,18 +255,58 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
             to(HuaweiSetting::LowLatency(*on))
         });
     } else if let Some(j) = &s.jabra {
-        let to = |x| Some(Setting::Jabra(x));
-        f.take(NOISE, &j.noise_mode, |m| to(JabraSetting::NoiseMode(*m)));
-        f.take("HearThrough level", &j.hear_through_level, |l| {
-            to(JabraSetting::HearThroughLevel(*l))
-        });
-        f.take(EQUALIZER, &j.equalizer, |e| match e {
-            JabraEqualizer::Preset(p) => to(JabraSetting::Equalizer(*p)),
-            // Only a preset can be set.
-            JabraEqualizer::Custom(_) => None,
-        });
+        jabra(f, j);
     } else {
         sony(f, s);
+    }
+}
+
+fn jbl(f: &mut Finder<'_>, j: &crate::jbl::JblReadings) {
+    let to = |x| Some(Setting::Jbl(x));
+    f.take(NOISE, &j.noise_control, |m| {
+        to(JblSetting::NoiseControl(*m))
+    });
+    f.take(LEVEL, &j.noise_cancelling_level, |l| {
+        to(JblSetting::NoiseCancellingLevel(*l))
+    });
+    f.take(EQUALIZER, &j.equalizer, |p| to(JblSetting::Equalizer(*p)));
+    f.take("Spatial sound", &j.spatial_sound, |v| {
+        to(JblSetting::SpatialSound(*v))
+    });
+    f.take("Low-volume equalizer", &j.low_volume_equalizer, |on| {
+        to(JblSetting::LowVolumeEqualizer(*on))
+    });
+    f.take("Balance", &j.balance, |v| to(JblSetting::Balance(*v)));
+    f.take("Voice prompts", &j.voice_prompts, |on| {
+        to(JblSetting::VoicePrompts(*on))
+    });
+    f.take("VoiceAware", &j.voice_aware, |v| {
+        to(JblSetting::VoiceAware(*v))
+    });
+    f.take("Automatic power off", &j.power_off, |v| {
+        to(JblSetting::PowerOff(*v))
+    });
+}
+
+fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
+    let to = |x| Some(Setting::Jabra(x));
+    f.take(NOISE, &j.noise_mode, |m| to(JabraSetting::NoiseMode(*m)));
+    f.take("HearThrough level", &j.hear_through_level, |l| {
+        to(JabraSetting::HearThroughLevel(*l))
+    });
+    f.take(EQUALIZER, &j.equalizer, |e| match e {
+        JabraEqualizer::Preset(p) => to(JabraSetting::Equalizer(*p)),
+        // Only a preset can be set.
+        JabraEqualizer::Custom(_) => None,
+    });
+    for (title, switch) in [
+        ("In-ear detection", JabraSwitch::InEarDetection),
+        ("Pause when taken out", JabraSwitch::AutoPause),
+        ("Reduce wind", JabraSwitch::ReduceWind),
+    ] {
+        f.take(title, j.switch(switch), |on| {
+            to(JabraSetting::Switch(switch, *on))
+        });
     }
 }
 
@@ -535,7 +562,11 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     JblSetting::NoiseCancellingLevel(_)
                     | JblSetting::Equalizer(_)
                     | JblSetting::SpatialSound(_)
-                    | JblSetting::LowVolumeEqualizer(_) => true,
+                    | JblSetting::LowVolumeEqualizer(_)
+                    | JblSetting::VoicePrompts(_)
+                    | JblSetting::VoiceAware(_)
+                    | JblSetting::Balance(_)
+                    | JblSetting::PowerOff(_) => true,
                 }
         }
         Setting::Huawei(x) => crate::huawei::model_of(s).is_some_and(|m| {
@@ -686,7 +717,8 @@ fn settings(s: &InputSettings) -> Vec<Found> {
 /// The title of a setting whose value is not known.
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
-        Dpi, DpiStages, InputField as F, InputSetting as I, LiftOff, Light, LightEffect, WheelMode,
+        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, LiftOff, Light, LightEffect,
+        WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
@@ -705,6 +737,8 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::LiftOff => I::LiftOff(LiftOff::Low),
         F::StraightLines => I::StraightLines(false),
         F::WheelRelease => I::WheelRelease(0),
+        F::WheelStage => I::WheelStage(1),
+        F::KeyLight => I::KeyLight(KeyLight::Automatic),
         F::ScrollReversed => I::ScrollReversed(false),
         F::ThumbWheelReversed => I::ThumbWheelReversed(false),
         F::PointerSpeed => I::PointerSpeed(0),

@@ -13,8 +13,8 @@ use thiserror::Error;
 
 use super::frame::{Kind, assemble};
 use super::messages::{
-    BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENT_MASK, EVENTS, EqPreset, FIRMWARE, IDENT, LEVEL,
-    MODE, NOISE, PRODUCT, STATUS, curve,
+    AUTO_PAUSE, BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENT_MASK, EVENTS, EqPreset, FIRMWARE,
+    IDENT, LEVEL, MODE, NOISE, PRODUCT, STATUS, WEAR, WIND, curve,
 };
 use crate::wire::Source;
 
@@ -85,6 +85,21 @@ macro_rules! vendor_app {
             "docs/jabra/PROTOCOL.md",
             $line,
             "the vendor's app"
+        )
+    };
+}
+
+/// A line of `PairFree`'s settings table: the forms of the vendor's app, per model.
+macro_rules! vendor_form {
+    ($name:literal, $opcode:literal, $sub:literal, $line:literal, $at:literal) => {
+        source!(
+            $name,
+            $opcode,
+            $sub,
+            "Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
+            "docs/jabra/SETTINGS.md",
+            $line,
+            $at
         )
     };
 }
@@ -194,6 +209,72 @@ pub static SENT: &[Sent] = &[
         sources: [
             elite8!("WRITE 13 7e 01", 0x13, 0x7E, "164"),
             vendor_app!("enable byte 13/7E", 0x13, 0x7E, "210"),
+        ],
+    },
+    Sent {
+        kind: Kind::Read,
+        command: CONFIG,
+        setting: WEAR,
+        what: "ask in-ear detection",
+        sources: [
+            elite8!("In-ear detection 13 92", 0x13, 0x92, "272"),
+            vendor_form!(
+                "Head_detection",
+                0x13,
+                0x92,
+                "81",
+                "the vendor's app, Elite 8 Active"
+            ),
+        ],
+    },
+    Sent {
+        kind: Kind::Read,
+        command: CONFIG,
+        setting: AUTO_PAUSE,
+        what: "ask whether music pauses when an earbud is taken out",
+        sources: [
+            elite8!("Auto-pause music 8e", 0x13, 0x8E, "339-346"),
+            vendor_form!(
+                "Auto_pause_resume_music",
+                0x13,
+                0x8E,
+                "56",
+                "the vendor's app, Elite 8 Active"
+            ),
+        ],
+    },
+    Sent {
+        kind: Kind::Write,
+        command: CONFIG,
+        setting: AUTO_PAUSE,
+        what: "change whether music pauses when an earbud is taken out",
+        sources: [
+            elite8!("Auto-pause music 8e", 0x13, 0x8E, "339-346"),
+            vendor_form!(
+                "Auto_pause_resume_music",
+                0x13,
+                0x8E,
+                "56",
+                "the vendor's app, Elite 8 Active"
+            ),
+        ],
+    },
+    // The form of the first Elite 8 Active is older than this setting; that of its successor has it. That is no second
+    // source for this model, so it is only read.
+    Sent {
+        kind: Kind::Read,
+        command: CONFIG,
+        setting: WIND,
+        what: "ask whether wind noise is reduced",
+        sources: [
+            elite8!("Reduce wind, read 13 ef 00", 0x13, 0xEF, "259-264"),
+            vendor_form!(
+                "wind_noise_reduction",
+                0x13,
+                0xEF,
+                "209",
+                "the vendor's app, Elite 8 Active Gen 2"
+            ),
         ],
     },
 ];
@@ -337,10 +418,15 @@ fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
     match (kind, command, payload) {
         (Kind::Read, IDENT, [PRODUCT | FIRMWARE])
         | (Kind::Read, STATUS, [BATTERY])
-        | (Kind::Read, CONFIG, [NOISE, MODE | LEVEL] | [CURVE, 0])
-        | (Kind::Write, CONFIG, [NOISE, MODE, 1 | 2 | 4] | [NOISE, LEVEL, 0..=4] | [CURVE_ON, 1]) => {
-            true
-        }
+        | (Kind::Read, CONFIG, [NOISE, MODE | LEVEL] | [CURVE | WIND, 0] | [WEAR | AUTO_PAUSE])
+        | (
+            Kind::Write,
+            CONFIG,
+            [NOISE, MODE, 1 | 2 | 4]
+            | [NOISE, LEVEL, 0..=4]
+            | [CURVE_ON, 1]
+            | [AUTO_PAUSE, 0, 0 | 1],
+        ) => true,
         (Kind::Write, DEVICE, [EVENTS, mask @ ..]) => mask == EVENT_MASK,
         // Only the curves of the presets: another gain was never checked on real earbuds here.
         (Kind::Write, CONFIG, [CURVE, ..]) => {
@@ -406,8 +492,11 @@ mod tests {
                 (Kind::Read, 0x02, vec![0x11]),
                 (Kind::Read, 0x12, vec![0x02]),
                 (Kind::Read, 0x13, vec![0x7D, 0x00]),
+                (Kind::Read, 0x13, vec![0x8E]),
+                (Kind::Read, 0x13, vec![0x92]),
                 (Kind::Read, 0x13, vec![0xBE, 0x01]),
                 (Kind::Read, 0x13, vec![0xBE, 0x02]),
+                (Kind::Read, 0x13, vec![0xEF, 0x00]),
                 (Kind::Write, 0x13, vec![0x7E, 0x01]),
             ]
         );
@@ -437,6 +526,31 @@ mod tests {
                 (2, 4)
             ]
         );
+        // the pause has a byte of 0 before the value
+        for (slot, value) in [(0, 2), (1, 0), (1, 1)] {
+            assert!(write(CONFIG, &[0x8E, slot, value]).is_err());
+        }
+        assert!(write(CONFIG, &[0x8E, 1]).is_err());
+        assert!(write(CONFIG, &[0x8E, 0, 0]).is_ok());
+        assert!(write(CONFIG, &[0x8E, 0, 1]).is_ok());
+        // the wind and in-ear detection are only read
+        for payload in [
+            &[0xEF, 0, 0][..],
+            &[0xEF, 0, 1],
+            &[0x92, 0],
+            &[0x92, 1],
+            &[0x92, 0, 1],
+        ] {
+            let setting = payload[0];
+            assert_eq!(
+                write(CONFIG, payload),
+                Err(Refusal::NotListed(CONFIG, setting))
+            );
+        }
+        // auto-answer, auto-mute, sidetone and the sleep timer are on no list
+        for setting in [0x91, 0x8F, 0x7C, 0x90] {
+            assert!(write(CONFIG, &[setting, 0, 1]).is_err());
+        }
         assert!(write(DEVICE, &[EVENTS, 0, 0, 2, 0x96]).is_ok());
         assert!(write(DEVICE, &[EVENTS, 0xFF, 0xFF, 0xFF, 0xFF]).is_err());
         for preset in EqPreset::ALL {

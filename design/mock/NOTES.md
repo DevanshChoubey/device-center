@@ -1347,7 +1347,7 @@ shown. The page that sets several keys at once is approved and is **for later**.
   here (a macro, a DPI step) is named in words, and no action is marked in its place. "The original" is what a key did before the first change made here. "Put the
   original back" is for the chosen key, at once; "Put every original back…" asks first, with device, part and effect, also when it is tried again.
 - **Key depth:** choose a key, then move the slider; it asks once, where it is let go. "Put every original back…" is one for what the keys do and how deep they go.
-  Whether a key reacts to a change of direction (rapid trigger) is only shown. Where depths are only read, the page says so and has no slider.
+  Whether a key reacts to a change of direction (rapid trigger) is a switch below it since 2026-12-25 ("Settings that were opened"). Where depths are only read, the page says so and has no slider.
 - **Which ones are the original?** When a copy of the keys is there under another name (another USB port, or another keyboard of the model) and differs, nothing can be
   changed before one is chosen. No button is the first choice, and no copy is deleted.
 - **Layers:** a keyboard with several shows one at a time.
@@ -1572,6 +1572,52 @@ In the mock: `#notices=1` opens it, `#notices=cleared` shows it empty. The mock 
 **Built:** the rules in `view/notices.rs` and `view/notices/cleared.rs`, the state in `core/notices.rs`, the drawing in `screens/notices.rs`, the sizes in
 `theme/notices.rs`; tests in `tests/notices.rs`, pictures `notices_*`.
 
+## Settings that were opened (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+The owner: "we need to make this work, search github and find sources". Where two separate sources were found, the setting gets its row on the page the
+device already has. Nothing else on that page moves.
+
+**Where** (`unblock.js`; `UNB` in `inputs.js`):
+
+| What | Scenes |
+|---|---|
+| Movement: lift-off distance, straight lines | `unb-move`, `unb-move-wait`, `unb-move-failed` |
+| A sensor with three heights: Low, Medium, High | `unb-move-three` |
+| The stage of a wheel that has numbered ones | `unb-wheel`, `unb-wheel-wait`, `unb-wheel-failed` |
+| The light of the keys of an office keyboard (Logitech MX Keys S and others) | `unb-light`, `unb-light-wait`, `unb-light-failed` |
+| The light below the keys of a VIA keyboard, beside the one of the keys | `unb-below`, `unb-below-failed` |
+
+- **Movement** is a group of its own between "Buttons" and "Wheel". The heights are chips; straight lines is a switch. Under each title one line says
+  what it is good for, and what it costs.
+- **Wheel stage** (Razer Naga V2 Pro): six chips, 1 to 6, in the group "Wheel". The names in the maker's app follow the order chosen there, and Device Center does
+  not read that order, so the line under the title says that the number's feel, and how many there are, is set there, and that a higher number may do nothing. A stage that is switched off there is not taken, and the row says so
+  like every change that is not confirmed.
+- **Light of the keys:** one row of chips, "Automatic", "Off" and the levels 1 to 7, in the group "Lighting". Automatic is how the keyboard comes, and always there to go back to. A level
+  that was set with the keyboard's own keys is said in words, "level 5, set with the keyboard's own keys", and no chip is chosen: it ends by itself. When another program switched the
+  whole light off, the row has the reason in place of the chips, because Device Center could not put that back.
+- **Rapid trigger** (`in-depth`, `in-depth-rapid-wait`, `in-depth-rapid-failed`, `in-depth-rapid-on`): a switch under the depth of the chosen key, with what it was
+  before the first change here. "Put the original back" puts both back. How far the key moves for it is neither shown nor changed; when the keyboard has a distance that
+  no source knows, it is not turned on.
+- **A keyboard of which only the keys are known** (`in-keys-only`, the SteelSeries Apex Pro TKL of 2023): its page has the group "Keys" with the row that leads to them, and the
+  footnote "Device Center knows no other settings of this keyboard yet." in place of "can't be controlled yet". The page of the keys (`in-keys-untried-media`) says that
+  nobody has tried to turn a key off or to make it a media key.
+- **Another profile** (`in-keys-other-profile`): that keyboard has five profiles and does not say which it uses. When a key does neither what it did at first nor what it was changed to
+  here, nothing is changed or put back. The footnote says why and what helps, no key has choices, and the row on the keyboard's page says "The keyboard can be using another profile".
+- **Depth and rapid trigger** nobody has tried on a model: one sentence names both, "to change how deep a key of this model must go, or to turn rapid trigger on or off on it, yet".
+- **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
+- A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
+- **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the
+  noise control strip in place of its value, and the footnote "Only noise control is confirmed on the {model}, so Device Center shows the other settings and does
+  not change them. Change them in the {brand} app." Where the presets were read back too and the maker names them (`oppo-unconf-eq`, the Enco X3 and the OnePlus Buds
+  Pro), the preset row has its chips, and the footnote begins "Only noise control and the EQ preset are confirmed on the {model}".
+- **Jabra Elite 8 Active** (`jabra`, `jabra-pause-wait`): "Reduce wind" ends "Noise control"; a new group "Controls" has "In-ear detection" and "Pause when taken out".
+  Only the pause has a switch. The other two show their value and why it is not changed.
+- **JBL Live 770NC** (`jbl`, `jbl-balance-wait`, `jbl-poweroff-failed`): "Balance" is a slider at the end of "Sound", from 15 steps to the left to 15 to the right. A new
+  group "More settings" has VoiceAware ("How much of your own voice you hear in a call"), voice prompts ("Off leaves tones") and the automatic power off (never, 30
+  minutes, 1 hour, 2 hours).
+- **Soundcore Liberty 4 Pro** (`soundcore-l4pro`): the mode and its strength are one scale, so the group says in one sentence that a new mode also moves the
+  strength.
+
 ## Scenes (approved 2026-12-24 by the coordinator, under the owner's delegation)
 
 The makers' apps switch settings by game or program, each for its own devices. A scene is one named set of settings for one or more devices of any
@@ -1614,24 +1660,6 @@ file. A third one would mix them up, so ours are scenes: lamps and homes use the
   is not in front any more. A device that refuses or does not confirm is left alone until the person puts a scene on.
 - **GNOME on Wayland** has no way to know the program in front, and the page says so. We make no GNOME extension.
 - "‹ Home" is at the top left, and "‹ Scenes" beside it on every page under Scenes.
-
-## Settings that were opened (approved 2026-12-24 by the coordinator, under the owner's delegation)
-
-The owner: "we need to make this work, search github and find sources". Where two separate sources were found, the setting gets its row on the page the
-device already has. Nothing else on that page moves.
-
-**Where** (`unblock.js`; `UNB` in `inputs.js`):
-
-| What | Scenes |
-|---|---|
-| Movement: lift-off distance, straight lines | `unb-move`, `unb-move-wait`, `unb-move-failed` |
-| A sensor with three heights: Low, Medium, High | `unb-move-three` |
-| The light below the keys of a VIA keyboard, beside the one of the keys | `unb-below`, `unb-below-failed` |
-
-- **Movement** is a group of its own between "Buttons" and "Wheel". The heights are chips; straight lines is a switch. Under each title one line says
-  what it is good for, and what it costs.
-- **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
-- A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
 
 ## Sound presets in the headphones (approved 2026-12-24 by the coordinator, under the owner's delegation)
 

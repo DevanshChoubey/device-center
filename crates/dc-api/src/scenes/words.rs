@@ -11,10 +11,10 @@ use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
-    SleepTimer, WheelMode, function_word, key_action_word, lift_word,
+    SleepTimer, WheelMode, function_word, key_action_word, key_light_words, lift_word,
 };
-use crate::jabra::JabraSetting;
-use crate::jbl::JblSetting;
+use crate::jabra::{JabraSetting, Switch as JabraSwitch};
+use crate::jbl::{JblSetting, PowerOff};
 use crate::json::Json;
 use crate::nothing::NothingSetting;
 use crate::oppo::{Feature, OppoSetting};
@@ -206,13 +206,7 @@ fn bluetooth(setting: &Setting) -> Words {
             VivoSetting::GameMode(on) => of(GAME, on_off(*on)),
             VivoSetting::WearDetection(on) => of("In-ear detection", on_off(*on)),
         },
-        Setting::Jbl(s) => match s {
-            JblSetting::NoiseControl(m) => of(NOISE, said(m)),
-            JblSetting::NoiseCancellingLevel(l) => of(LEVEL, l.to_string()),
-            JblSetting::Equalizer(p) => of(EQUALIZER, said(p)),
-            JblSetting::SpatialSound(v) => of("Spatial sound", said(v)),
-            JblSetting::LowVolumeEqualizer(on) => of("Low-volume equalizer", on_off(*on)),
-        },
+        Setting::Jbl(s) => jbl(*s),
         Setting::Huawei(s) => match s {
             HuaweiSetting::NoiseControl(m) => of(NOISE, said(m)),
             HuaweiSetting::CancellingLevel(l) => of(LEVEL, said(l)),
@@ -220,11 +214,35 @@ fn bluetooth(setting: &Setting) -> Words {
             HuaweiSetting::Equalizer(p) => of(EQUALIZER, said(p)),
             HuaweiSetting::WearDetection(on) => of("Wearing detection", on_off(*on)),
         },
-        Setting::Jabra(s) => match s {
-            JabraSetting::NoiseMode(m) => of(NOISE, said(m)),
-            JabraSetting::HearThroughLevel(l) => of("HearThrough level", l.get().to_string()),
-            JabraSetting::Equalizer(p) => of(EQUALIZER, said(p)),
-        },
+        Setting::Jabra(s) => jabra(*s),
+    }
+}
+
+fn jbl(setting: JblSetting) -> Words {
+    match setting {
+        JblSetting::NoiseControl(m) => of(NOISE, said(&m)),
+        JblSetting::NoiseCancellingLevel(l) => of(LEVEL, l.to_string()),
+        JblSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        JblSetting::SpatialSound(v) => of("Spatial sound", said(&v)),
+        JblSetting::LowVolumeEqualizer(on) => of("Low-volume equalizer", on_off(on)),
+        JblSetting::VoicePrompts(on) => of("Voice prompts", on_off(on)),
+        JblSetting::VoiceAware(v) => of("VoiceAware", said(&v)),
+        JblSetting::Balance(v) => of("Balance", crate::jbl::balance_words(v)),
+        JblSetting::PowerOff(PowerOff::Never) => of("Automatic power off", "Never".to_owned()),
+        JblSetting::PowerOff(PowerOff::After(m)) => {
+            of("Automatic power off", minutes_words(m.into()))
+        }
+    }
+}
+
+fn jabra(setting: JabraSetting) -> Words {
+    match setting {
+        JabraSetting::NoiseMode(m) => of(NOISE, said(&m)),
+        JabraSetting::HearThroughLevel(l) => of("HearThrough level", l.get().to_string()),
+        JabraSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        JabraSetting::Switch(JabraSwitch::InEarDetection, on) => of("In-ear detection", on_off(on)),
+        JabraSetting::Switch(JabraSwitch::AutoPause, on) => of("Pause when taken out", on_off(on)),
+        JabraSetting::Switch(JabraSwitch::ReduceWind, on) => of("Reduce wind", on_off(on)),
     }
 }
 
@@ -413,8 +431,8 @@ fn zone(zone: LightZone) -> &'static str {
         LightZone::Strip => "strip",
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
-        LightZone::Stages => "DPI stages",
         LightZone::Below => "below the keys",
+        LightZone::Stages => "DPI stages",
     }
 }
 
@@ -490,6 +508,8 @@ fn input(setting: &InputSetting) -> Words {
             };
             of("A fast turn frees the wheel", value)
         }
+        InputSetting::WheelStage(stage) => of("Wheel stage", stage.to_string()),
+        InputSetting::KeyLight(light) => of("Light of the keys", plain(&key_light_words(*light))),
         InputSetting::ScrollReversed(on) => of("Scroll the other way", on_off(*on)),
         InputSetting::ThumbWheelReversed(on) => of("Thumb wheel the other way", on_off(*on)),
         InputSetting::PointerSpeed(percent) => of("Pointer speed", format!("{percent}%")),

@@ -194,6 +194,10 @@ fn about_shows_the_firmware_and_not_the_dcx_notice() {
     for (fixture, model) in [
         ("oppo_nord4_init_derived.txt", "OnePlus Nord Buds 4"),
         ("oppo_free4_unconfirmed_derived.txt", "OPPO Enco Free4"),
+        (
+            "oppo_free4_dynaudio_unconfirmed_derived.txt",
+            "OPPO Enco Free4 Dynaudio",
+        ),
     ] {
         let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
         rig.at("14:28:02");
@@ -335,16 +339,16 @@ fn unconfirmed(fixture: &str) -> Rig {
     rig
 }
 
-// `oppo-unconf`: an OPPO Enco Free4 (derived-private: PN-OPPO-200; the session's values are the
+// `oppo-unconf`: an OPPO Enco X3s (derived-private: PN-OPPO-210; the session's values are the
 // fixture's synthetic inputs: Adaptive, game mode on, the other switches off). Each value is a row
 // with no control, its equalizer (presets not ported yet) is no row, and the footnote says why.
 #[test]
 fn an_unconfirmed_oppo_model_shows_its_values_only() {
-    let mut rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
+    let mut rig = unconfirmed("oppo_x3s_unconfirmed_derived.txt");
     assert!(rig.has("Studio Cans"));
-    assert!(rig.has("OPPO Enco Free4"), "the model, with its brand");
+    assert!(rig.has("OPPO Enco X3s"), "the model, with its brand");
     assert!(!rig.has(NOTICE), "the values in place of the notice");
-    assert!(rig.has(&unconfirmed_note("Enco Free4", "OPPO")));
+    assert!(rig.has(&unconfirmed_note("Enco X3s", "OPPO")));
     assert!(!rig.has(W3_WORDS));
     let mut shown = painted(&rig);
     // Controls is under the first window height
@@ -364,6 +368,77 @@ fn an_unconfirmed_oppo_model_shows_its_values_only() {
         assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
     }
     assert!(rig.has("About"));
+}
+
+// `oppo-unconf-noise`: an OPPO Enco Free4 Dynaudio, whose noise control an owner set and read back (docs/oppo-id-audit.md, "Noise control
+// of three unconfirmed models"). The strip has the modes that were, and the other settings stay values.
+#[test]
+fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
+    #[cfg(feature = "snapshots")]
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let mut rig = Rig::new(
+            "oppo_free4_dynaudio_unconfirmed_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:02");
+        rig.show(Screen::Device);
+        assert_eq!(
+            rig.drawn_mode_status(),
+            line("Adaptive \u{b7} confirmed by the device")
+        );
+        for segment in ["Transparency", "Noise Cancelling"] {
+            assert_eq!(rig.selected(segment), Some(false), "{segment}");
+            assert!(!rig.disabled(segment), "{segment}");
+        }
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_unconf_noise_{theme}"));
+        #[cfg(not(feature = "snapshots"))]
+        let _ = theme;
+        to_the_end(&mut rig);
+        assert!(rig.has("Only noise control is confirmed on the Enco Free4 Dynaudio, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        assert!(!rig.has(&unconfirmed_note("Enco Free4 Dynaudio", "OPPO")));
+        for title in ["Game mode", "In-ear detection", "Spatial audio"] {
+            assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
+        }
+        #[cfg(feature = "snapshots")]
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
+// `oppo-unconf-eq`: an OPPO Enco X3, whose presets were read back too. Their names are the maker's (docs/oppo-id-audit.md, "Equalizer of
+// two unconfirmed models").
+#[test]
+fn a_model_whose_presets_were_read_back_has_their_chips() {
+    #[cfg(feature = "snapshots")]
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let mut rig = Rig::new(
+            "oppo_x3_unconfirmed_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:02");
+        rig.show(Screen::Device);
+        for preset in [
+            "Ultimate sound",
+            "HD clarity",
+            "Vocal",
+            "Thundering bass",
+            "Dynaudio featured",
+        ] {
+            assert!(rig.has(preset), "{preset}");
+        }
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_unconf_eq_{theme}"));
+        #[cfg(not(feature = "snapshots"))]
+        let _ = theme;
+        to_the_end(&mut rig);
+        assert!(rig.has("Only noise control and the EQ preset are confirmed on the Enco X3, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        #[cfg(feature = "snapshots")]
+        results.extend(rig.take_snapshot_results());
+    }
 }
 
 // A DIZO GoPods (derived-private: PN-OPPO-240): no setting data, so the page has its battery and
