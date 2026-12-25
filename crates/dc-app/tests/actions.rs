@@ -221,6 +221,36 @@ fn a_key_the_desktop_takes_back_is_told_once_and_the_action_is_known_to_lack_it(
 }
 
 #[test]
+fn the_key_of_a_deleted_action_is_taken_only_when_no_other_is_left() {
+    let mut library = library();
+    library.deleted.insert(key("f16"));
+    let mut scene = Scene::with(library.clone());
+    scene.give("Sign-off");
+    assert_eq!(scene.asked()[0].1, ["f17"]);
+    // After years of deleting, every key was one.
+    library.deleted.extend(ActionKey::here());
+    let mut scene = Scene::with(library);
+    scene.give("Sign-off");
+    assert_eq!(scene.asked()[0].1, ["f16"]);
+}
+
+#[test]
+fn an_action_that_is_deleted_or_edited_while_the_desktop_asks_leaves_the_mouse_alone() {
+    let mut scene = Scene::with(library());
+    scene.give("Sign-off");
+    let request = scene.asked()[0].0;
+    let mut other = library();
+    other.remove("Sign-off");
+    scene
+        .rig
+        .core_mut()
+        .actions
+        .show(|hub| *hub.library = other);
+    scene.answer(request, Ok(&["f16"]));
+    assert_eq!(scene.written(), []);
+}
+
+#[test]
 fn a_key_that_was_gone_before_the_start_is_not_told_again() {
     let mut library = library();
     library.get_mut("Sign-off").unwrap().key = Some(key("f16"));

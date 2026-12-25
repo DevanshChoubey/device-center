@@ -608,9 +608,11 @@ fn opens(ui: &mut Ui, open: &Open, svgs: &mut Svgs, pal: &Palette) {
         row(ui, svgs, &shown, pal);
     };
     match open {
-        Open::Installed { name, .. } => {
+        Open::Installed { id, name } => {
+            // The entry as well: a file can give any name to any program.
             let title = format!("Opens {}", name.reveal());
-            line(&title, None, Some("One of the installed programs"));
+            let sub = format!("One of the installed programs: {}", id.reveal());
+            line(&title, None, Some(&sub));
         }
         Open::Program { program, args } => {
             line("Opens the program", Some(program.reveal()), None);

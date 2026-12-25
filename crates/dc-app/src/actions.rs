@@ -737,6 +737,7 @@ impl ActionHub {
             offered: &mut self.offered,
             asks_key: &mut self.asks_key,
             done: &mut self.done,
+            library: &mut self.library,
         });
     }
 
@@ -1138,6 +1139,7 @@ pub struct Shown<'a> {
     pub offered: &'a mut Option<(DeviceId, KeyPosition, String)>,
     pub asks_key: &'a mut bool,
     pub done: &'a mut Option<Done>,
+    pub library: &'a mut Library,
 }
 
 impl Drop for Disk {

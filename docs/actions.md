@@ -23,7 +23,8 @@ that the page of a button that still sends it can say so.
 | Windows | `RegisterHotKey` | `SendInput`; not into a program that runs as administrator |
 | macOS | Carbon hot keys | `CGEvent`; needs Accessibility |
 
-A text is typed whole or not at all: when the keyboard layout in use lacks one letter, nothing is typed. While the person holds Shift, Ctrl, Alt or the logo key, it waits.
+A text is typed whole or not at all: when the keyboard layout in use lacks one letter, nothing is typed. While the person holds Shift, Ctrl, Alt or the logo key at the
+start, it waits; one that is pressed in the middle changes what is typed. Text goes to the window in front: if another one takes the focus in the middle, the rest goes there.
 Every key is let go when it ends, is stopped or fails.
 
 **Installed programs** (`dc-desktop/src/programs.rs`): desktop entries on Linux, as their `Exec` says, split without a shell; shortcuts of the Start menu on Windows (apps

@@ -257,10 +257,15 @@ impl AppCore {
         let on_buttons = maps.flat_map(|m| m.keys.iter().filter_map(|b| key_of(b.action)));
         let mut used: BTreeSet<ActionKey> = on_buttons.collect();
         used.extend(self.actions.library().keys());
-        // A device that is away can still have the key of a deleted action on a button.
-        used.extend(&self.actions.library().deleted);
         used.extend(&self.actions.taken);
-        ActionKey::here().into_iter().find(|k| !used.contains(k))
+        // A device that is away can still have the key of a deleted action on a button, so such a key is the last choice.
+        let deleted = &self.actions.library().deleted;
+        let free: Vec<ActionKey> = ActionKey::here()
+            .into_iter()
+            .filter(|k| !used.contains(k))
+            .collect();
+        let new = free.iter().find(|k| !deleted.contains(k));
+        new.or(free.first()).copied()
     }
 
     fn tick_giving(&mut self) -> bool {

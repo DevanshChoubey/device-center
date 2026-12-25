@@ -52,7 +52,7 @@ const ACN = (() => {
   /* ---- One action ---- */
   const TEXT = "Kind regards,\nPriya\nTrail Shop, support team";
   const what = () => ({
-    open: grp("What it does", [line("Opens Files", "One of the installed programs", "")]),
+    open: grp("What it does", [line("Opens Files", "One of the installed programs: org.gnome.Nautilus.desktop", "")]),
     text: grp("What it does", [line("Types a text", "44 letters", go("oneshown", "Show"))]),
     shown: grp("What it does", [line("Types a text", "44 letters", go("onetext", "Hide")), `<div class="chk-text">${TEXT}</div>`], "A new line presses Enter."),
     keys: grp("What it does", [line("1", "Then waits 0.05 s", keys("Ctrl C")), line("2", "Then waits 0.2 s", keys("Alt Tab")), line("3", "Then waits 0.05 s", keys("Ctrl V")), line("Repeats", "", val("2 times"))], "Keys are the places on a US keyboard."),
