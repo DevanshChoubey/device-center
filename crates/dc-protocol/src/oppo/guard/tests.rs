@@ -654,7 +654,8 @@ fn oneplus_writes_that_are_off() {
         (0x06_1014, true, false, &[Wear]),
         (0x05_0C14, true, true, &[]),
         (0x05_1014, false, true, &[]),
-        (0x06_2414, true, true, &[]),
+        // Noise control was on until 2026-12-25: its two sources disagree (`OFF`).
+        (0x06_2414, false, true, &[]),
         (0x06_2C14, false, true, &[]),
         (0x06_5854, false, true, &[]),
     ]);

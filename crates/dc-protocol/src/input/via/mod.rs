@@ -110,6 +110,15 @@ enum LightForm {
 }
 
 impl LightForm {
+    /// Whether a change that was kept is said to be there after the keyboard was unplugged. For the one light up to version 10 nobody
+    /// showed that (`docs/research/input/via.md`).
+    fn survives_unplugging(self) -> bool {
+        match self {
+            Self::One => false,
+            Self::Matrix | Self::Below | Self::Leds | Self::Backlight => true,
+        }
+    }
+
     const ALL: [Self; 5] = [
         Self::One,
         Self::Matrix,

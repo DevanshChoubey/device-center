@@ -165,7 +165,8 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 
 ## Found on the way: what is sent today and should be looked at
 
-1. **Galaxy custom ambient (`82`)** goes out with four bytes; real Buds2 Pro fill in two of their own (BudsSwitch L128, L144-146), and on the Buds3 Pro the
-   fourth byte is "conversation boost", not the tone. Suggested: stop it there until it is written with six.
-2. **Nord Buds 2**: the sources disagree which noise byte is off (01) and which on (02).
+1. **Galaxy custom ambient (`82`)** went out with four bytes where real earbuds have six. **Closed on 2026-12-25** on the Buds2, Buds2 Pro, Buds FE, Buds Core and Buds3 Pro.
+2. **Nord Buds 2**: the sources disagree which noise byte is off and which on. **Closed on 2026-12-25**, and the two are not named.
 3. **DeathAdder V3 Pro receiver (00C3)**: reading `00:05` back does not prove the rate, see above.
+4. **VIA `09` up to version 10**: nobody showed that a change survives unplugging. The page and `dcx` say so since 2026-12-25.
+5. **0287 and 028D** with firmware from 1.5 on have another usage and are not found. Opens: an owner's list of interface and usage on 1.5.

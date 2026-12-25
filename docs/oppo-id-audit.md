@@ -836,12 +836,14 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 | Buds Z2 | `061014` | PN-OPPO-53, owner line PN-OPPO-76 | noise control, `04` | (none) |
 | BulletsWireless Z2 ANC | `050C14` | PN-OPPO-54, owner line PN-OPPO-77 | noise control, equalizer | `1D` |
 | Bullets Wireless Z3 | `051014` | PN-OPPO-55, owner line PN-OPPO-78 | equalizer | `1B`, `1D` |
-| Nord Buds 2 | `062414` | PN-OPPO-56, owner line PN-OPPO-79 | noise control, equalizer | `06`, `1D` |
+| Nord Buds 2 | `062414` | PN-OPPO-56, owner line PN-OPPO-79 | equalizer | noise control (since 2026-12-25), `06`, `1D` |
 | Nord Buds 2r | `062C14` | PN-OPPO-57, owner line PN-OPPO-80 | equalizer | `06` |
 | Nord Buds 3r | `065854` | PN-OPPO-58, owner line PN-OPPO-81 | equalizer | `06`, `11`, `1B` |
 
-- **Noise control.** The Buds Pro 4 and Buds Pro 2R have the Nord Buds 4 tree. The Buds Ace, BulletsWireless Z2 ANC
-  and Nord Buds 2 have the Nord Buds 3's flat tree. The Buds Z2 has a flat tree of levels: Off `01`, Transparency
+- **Noise control.** The Buds Pro 4 and Buds Pro 2R have the Nord Buds 4 tree. The Buds Ace and BulletsWireless Z2 ANC
+  have the Nord Buds 3's flat tree. The Nord Buds 2 has it in the maker's data (`01` noise cancelling, `02` Off), and an owner's program has
+  these two the other way round (himanshuxgit/NordBudsMacControl 6e40221, `Main.swift` L15-L21): it is only shown, and neither is named. Opens: `010C`
+  after choosing each mode on the earbuds by hand. The Buds Z2 has a flat tree of levels: Off `01`, Transparency
   `02`, Light (our low) `04`, Deep (our high) `08`, each reported as its own bit (PN-OPPO-53, PN-OPPO-97,
   PN-OPPO-13; the tree shape is the maker's data, with no capture). The Buds Clip, Bullets Wireless Z3, Nord Buds 2r
   and 3r have no noise control. The Buds Pro 4's

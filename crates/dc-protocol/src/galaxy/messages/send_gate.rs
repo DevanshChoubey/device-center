@@ -32,6 +32,10 @@ use super::MessageError;
 use super::values::{NoiseControl, NoiseCycle};
 use crate::galaxy::models::{GalaxyModel, GalaxyModelId};
 
+/// Why the custom ambient sound is only shown where [`Disputes::custom_ambient_longer`] is set.
+const CUSTOM_AMBIENT_ONLY_SHOWN: &str = "changing this could change another setting of these earbuds as well, so \
+    Device Center only shows it";
+
 /// Which settings the sources disagree on for one model. `false` means "no disagreement found",
 /// not "verified": the request still goes through the model's capability gate.
 #[expect(
@@ -54,6 +58,9 @@ pub(super) struct Disputes {
     double_tap: bool,
     /// Custom ambient sound (0x82).
     custom_ambient: bool,
+    /// Custom ambient sound (0x82) has more bytes than the four we write, or nobody showed that it has only four, see
+    /// [`Disputes::custom_ambient`].
+    custom_ambient_longer: bool,
     /// Touch and hold options (0x92).
     touch: bool,
     /// The touch-and-hold noise cycle (0x79) is a newer layout than the one we encode.
@@ -95,6 +102,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // PairFree PROTOCOL.md:405: Samsung's app lists the one-earbud switch for revisions
             // 3 and 4 only; BudsLink and GalaxyBudsClient have it from 3 on.
             one_earbud: true,
+            // MacBuds f0df28a (`docs/PROTOCOL.md`, 4.0) saw no answer to the four bytes on a real one.
+            custom_ambient_longer: true,
             cycle_order: true,
             ..none
         },
@@ -102,6 +111,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // The ambient level has no flag since 2026-12-24: 0 to 2, GalaxyBudsClient's highest step, and
             // furkanisikay/BudsSwitch (4e6f679, `docs/PROTOCOL.md` L122) saw a real one take it. The 3 a real state holds
             // (derived-private: PN-SAM-2) is the step of the extra high volume (0x96, a setting of its own): read as out of range, never sent.
+            // Six bytes, the last two kept as they were, on a real one: BudsSwitch `docs/PROTOCOL.md` L128, L144-146.
+            custom_ambient_longer: true,
             cycle_order: true,
             ..none
         },
@@ -110,6 +121,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             anc_level: true,
             // BudsLink: no double tap volume; GalaxyBudsClient: feature.
             double_tap: true,
+            // Only GalaxyBudsClient and BudsLink, for every model alike; no real one on record.
+            custom_ambient_longer: true,
             // Samsung's app (`pearlmgr`) has the switch, PairFree PROTOCOL.md:412-414;
             // GalaxyBudsClient's BudsFeDeviceSpec.cs does not list `AdjustSoundSync`.
             low_latency: true,
@@ -141,6 +154,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // jcarmog/galaxybook-settings (277defa, `PLAN.md:81`: acknowledged by a real Buds3 Pro)
             // both write 3, and GalaxyBudsClient, which does not list it, is the source of neither.
             // See `docs/galaxy-id-audit.md`, "Adaptive, mode 3 of 0x78".
+            // Six bytes in Samsung's plugin, and the fourth is the conversation boost: shu-vro/openbuds 80cc97a,
+            // `re/vendors/samsung/PROTOCOL.md` L185.
+            custom_ambient_longer: true,
             ..none
         },
         GalaxyModelId::Buds3Fe => Disputes {
@@ -162,6 +178,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
         GalaxyModelId::BudsCore => Disputes {
             // BudsLink: no level adjustment; GalaxyBudsClient: feature.
             anc_level: true,
+            // Six bytes, no answer to them seen: buds-studio a0ef0a2, `docs/PROTOCOLO.md`, table 12.2.
+            custom_ambient_longer: true,
             cycle_order: true,
             // Low latency has no flag since 2026-12-24: Samsung's app (`pianomgr`) has the switch (PairFree
             // PROTOCOL.md:421-422), and a real one acknowledged it (Mr-L3gne/buds-studio a0ef0a2, `docs/PROTOCOLO.md` L489,
@@ -347,6 +365,12 @@ impl Disputes {
 
     /// Custom ambient sound (0x82).
     pub(super) fn custom_ambient(self) -> Result<(), MessageError> {
+        if self.custom_ambient_longer {
+            return Err(MessageError::Unproven {
+                what: "custom ambient sound",
+                reason: CUSTOM_AMBIENT_ONLY_SHOWN,
+            });
+        }
         refuse(
             self.custom_ambient,
             "custom ambient sound of this model: the sources disagree",

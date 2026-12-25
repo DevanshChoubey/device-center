@@ -221,7 +221,7 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
   reports that BudsLink's level slider works on it (BudsLink issue 15, 2026-02-27), but one project's
   payload is one source; missing is a capture of `83 <level>` and `42 83 <level>`;
 - voice detection: Buds3 FE; one-earbud control: Buds2, Buds3; sidetone: Buds3; double tap for
-  volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro;
+  volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro, and since 2026-12-25 Buds2, Buds2 Pro, Buds FE, Buds Core and Buds3 Pro;
 - touch and hold options: Buds3, Buds3 FE, Buds4, Buds4 Pro (four bytes or other codes); the
   option codes themselves are checked on every model (0 to 6 on the Buds, 1 to 6 elsewhere);
 - noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds Pro (since
@@ -254,8 +254,15 @@ real Buds4 Pro (R640XXU0AZD2, status revision 4) and Buds2 (revision 11).
   `re/vendors/samsung/PROTOCOL.md` L183-184) and a real one (linziyou0601/galaxy-buds-mac-control f1ec18f, `README.md` L71).
   GalaxyBudsClient's table has 2 steps and none; the two with evidence of their own count.
 
-**To look at: 0x82 (custom ambient sound) goes out with four bytes.** Real Buds2 Pro fill in two more of their own (BudsSwitch L128,
-L144-146), and on the Buds3 Pro the fourth byte is "conversation boost". Not changed here.
+**0x82 (custom ambient sound) is only shown since 2026-12-25,** but on the Buds Pro. We send four bytes: on, left, right, tone.
+
+- Buds2 Pro: a real one takes six, the last two kept as they were (BudsSwitch 4e6f679, `docs/PROTOCOL.md` L128, L144-146).
+- Buds3 Pro: six in Samsung's plugin, and the fourth is the conversation boost, not the tone (openbuds 80cc97a, `PROTOCOL.md` L185).
+- Buds Core: six (buds-studio a0ef0a2, `docs/PROTOCOLO.md`, 12.2), and no answer to them was seen.
+- Buds2: a real one did not answer (MacBuds f0df28a, 4.0). Buds FE: nobody shows a real one.
+- Buds Pro: the owner tried every setting of this app on a real one (`docs/devices.md`), so its four bytes stay.
+
+Opens each: the maker's app changing one value, with the bytes it sends and the status before and after.
 
 ## Ambient level of the Buds2 (0x84, added 2026-12-21)
 

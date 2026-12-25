@@ -363,11 +363,15 @@ impl Rows<'_> {
         };
         let keys = if keyboard { "Keys" } else { "Buttons" };
         let lost = |of: fn(InputField) -> bool| {
-            self.forgets(of).then_some(if self.by_cable_only {
-                "A change here is lost when it is unplugged."
-            } else {
-                "A change here can be lost when it is switched off."
-            })
+            // Of a mouse it was seen; of a keyboard nobody showed that it stays.
+            self.forgets(of)
+                .then_some(if self.by_cable_only && keyboard {
+                    "A change here can be lost when it is unplugged."
+                } else if self.by_cable_only {
+                    "A change here is lost when it is unplugged."
+                } else {
+                    "A change here can be lost when it is switched off."
+                })
         };
         let groups = [
             (

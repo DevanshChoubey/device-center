@@ -735,6 +735,13 @@ pub static OFF: &[Off] = &[
         // Nothing shows 3D audio working on these earbuds.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
+    // The Nord Buds 2: the sources disagree on which byte is off and which is noise cancelling (`models/oneplus.rs`). Written until
+    // 2026-12-25.
+    Off {
+        models: &[0x06_2414],
+        what: Target::NoiseControl,
+        reason: "not confirmed on this model yet, so Device Center only shows it",
+    },
     // derived-private: PN-OPPO-140: the Buds T500's owner line does not name noise control.
     Off {
         models: &[0x06_7052],

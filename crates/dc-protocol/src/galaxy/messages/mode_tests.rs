@@ -447,14 +447,30 @@ fn custom_ambient_sound_per_model() {
             tone,
         })
     };
-    // Volumes 0 to 2 on these (BudsLink ambientCustomizeVolume 2), 0 to 4 on the Buds3 Pro.
-    for id in [M::Buds2, M::Buds2Pro, M::BudsFe, M::BudsCore] {
-        expect(id, custom(2, 1, 4), Sent(0x82, &[1, 2, 1, 4]));
-        expect(id, custom(3, 1, 0), OutOfRange(3));
-        expect(id, custom(1, 1, 5), OutOfRange(5));
+    // Volumes 0 to 4 (BudsLink ambientCustomizeVolume 4). The one model whose owner tried the four bytes.
+    expect(M::BudsPro, custom(2, 1, 4), Sent(0x82, &[1, 2, 1, 4]));
+    expect(M::BudsPro, custom(5, 1, 0), OutOfRange(5));
+    expect(M::BudsPro, custom(1, 1, 5), OutOfRange(5));
+    // Sent as four bytes until 2026-12-25, where real ones have six or nobody showed four. Now nothing goes out,
+    // whatever the values are.
+    for id in [M::Buds2, M::Buds2Pro, M::BudsFe, M::BudsCore, M::Buds3Pro] {
+        for enabled in [false, true] {
+            for left in 0..=5 {
+                for tone in 0..=5 {
+                    let request = Request::SetAmbientCustom(AmbientCustom {
+                        enabled,
+                        left,
+                        right: left,
+                        tone,
+                    });
+                    assert!(
+                        matches!(request.frame(model(id)), Err(MessageError::Unproven { .. })),
+                        "{id:?}"
+                    );
+                }
+            }
+        }
     }
-    expect(M::Buds3Pro, custom(4, 4, 0), Sent(0x82, &[1, 4, 4, 0]));
-    expect(M::Buds3Pro, custom(5, 4, 0), OutOfRange(5));
     // Disputed: BudsLink lacks it and GalaxyBudsClient has it (Buds3, Buds3 FE, Buds4), or
     // Samsung's plugin writes six bytes with no tone (Buds4 and Buds4 Pro).
     for id in [M::Buds3, M::Buds3Fe, M::Buds4, M::Buds4Pro] {

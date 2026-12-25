@@ -212,7 +212,7 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
             step: STEP,
         },
         read_only: None,
-        kept: true,
+        kept: form.survives_unplugging(),
     };
     let does_what = Offer {
         field: InputField::Light(zone(form)),
@@ -223,7 +223,7 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
             colours: form.values().contains(&LightValue::Colour),
         },
         read_only: None,
-        kept: true,
+        kept: form.survives_unplugging(),
     };
     vec![
         (bright, brightness(form, light).ok_or(ReadError::NoReply)),

@@ -401,7 +401,7 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   Buds4), the noise cancelling level (Buds FE, Buds Core, Buds3 FE), voice
   detection (Buds3 FE), noise control with one earbud (Buds2, Buds3), sidetone (Buds3), double tap
   for volume (Buds FE, Buds4, Buds4 Pro; the Buds4 took it up to 0.1.17), custom ambient sound
-  (Buds3, Buds3 FE, Buds4, Buds4 Pro), touch and hold (Buds3, Buds3 FE, Buds4, Buds4 Pro), the
+  (all but the Buds Pro), touch and hold (Buds3, Buds3 FE, Buds4, Buds4 Pro), the
   ambient mode (Buds3) and the adaptive mode (Buds3, Buds3 FE). The exact list is
   `send_gate.rs` in dc-protocol.
 - **Ambient level:** Buds2 and Buds2 Pro 0 to 2; Buds3 Pro 0 to 4, and its noise cancelling level too. Real ones accepted these in other projects.
