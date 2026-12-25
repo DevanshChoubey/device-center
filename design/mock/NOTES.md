@@ -1596,14 +1596,17 @@ device already has. Nothing else on that page moves.
   that was set with the keyboard's own keys is said in words, "level 5, set with the keyboard's own keys", and no chip is chosen: it ends by itself. When another program switched the
   whole light off, the row has the reason in place of the chips, because Device Center could not put that back.
 - **Rapid trigger** (`in-depth`, `in-depth-rapid-wait`, `in-depth-rapid-failed`, `in-depth-rapid-on`): a switch under the depth of the chosen key, with what it was
-  before the first change here. "Put the original back" puts both back. How far the key moves for it is neither shown nor changed; when the keyboard has a distance that
-  no source knows, it is not turned on.
+  before the first change here. "Put the original back" puts both back. While it is on, two rows show how far the key moves for it, "Presses again after" and "Lets go after", each with a slider
+  from 0.1 to 2 mm and the original.
+- **No distance yet** (`in-depth-rapid-zero`, `in-depth-rapid-zero-wait`, `in-depth-rapid-set`): a key that never had rapid trigger can say 0 for both. Then there is no switch: the row names both as they were read, and
+  has "Set both to 0.2 mm". Once the keyboard confirms them, the switch is there. "Put the original back" turns it off and puts the zeros back. With another number nobody knows (`in-depth-rapid-odd`) there is nothing to press; the
+  row says that "Check my device" lists them. (Proposed 2026-12-25; waits for the coordinator's approval.)
 - **A keyboard of which only the keys are known** (`in-keys-only`, the SteelSeries Apex Pro TKL of 2023): its page has the group "Keys" with the row that leads to them, and the
   footnote "Device Center knows no other settings of this keyboard yet." in place of "can't be controlled yet". The page of the keys (`in-keys-untried-media`) says that
   nobody has tried to turn a key off or to make it a media key.
 - **Another profile** (`in-keys-other-profile`): that keyboard has five profiles and does not say which it uses. When a key does neither what it did at first nor what it was changed to
   here, nothing is changed or put back. The footnote says why and what helps, no key has choices, and the row on the keyboard's page says "The keyboard can be using another profile".
-- **Depth and rapid trigger** nobody has tried on a model: one sentence names both, "to change how deep a key of this model must go, or to turn rapid trigger on or off on it, yet".
+- **Depth and rapid trigger** nobody has tried on a model: one sentence names both, "to change how deep a key of this model must go, or its rapid trigger, yet".
 - **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
 - **An OPPO or OnePlus model nobody confirmed, whose noise control was read back on a real pair** (`oppo-unconf-noise`): the page of an unconfirmed model with the
