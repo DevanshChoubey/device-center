@@ -136,6 +136,8 @@ Our bytes are compared in `crates/dc-protocol/src/bose/guard/tests.rs`. Nothing 
 - **Two devices at once, off:** a 4066 and 4082 drop the second device. On a 4075 one owner's computer, the one that had asked, was cut
   off after the answer (Jaisalrathi1829/Void-Controller `ed40f91` `docs/protocol-notes.md` L983). The answer decides; a link that
   closes without one confirms nothing.
+  So turning it off is a sensitive action (rule A4): the app and `dcx` name the device, the model and what is disconnected, and
+  ask before anything is sent; on the 4075 with what happened there (`bose_asks_first`, `crates/dc-api/src/bose_offer.rs`).
 - **Seen and left closed:** auto power off on the QC Headphones (4075). Two owners changed it, but 38 seconds after a short time was set and taken
   back one pair went away (mzbali/quietcontrol `docs/HARDWARE_CHECK.md` L244-252); its author asks not to repeat it. Equalizer and self voice on the
   4083: one real source. QC45 auto power off: not shown by Bose's app, and the second source does not log a change.

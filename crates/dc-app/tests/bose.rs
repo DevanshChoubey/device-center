@@ -163,3 +163,42 @@ fn device_pages_match_their_snapshots() {
         }
     }
 }
+
+// Rule A4, the coordinator's ruling of 2026-12-25: turning two devices at once off disconnects the other one, which can
+// be this computer, so the person is asked first. provenance of the bytes: derived-doc, xinutec/volume f4b8631
+// `docs/bose-settings.md` L62-L73 (`01 0A 02 01`, then 01 or 00).
+#[test]
+fn turning_two_devices_off_asks_before_anything_is_sent() {
+    const SWITCH: &str = "Connect to two devices";
+    const TITLE: &str = "Turn off two devices at once on Harbour Cans?";
+    const OFF: [u8; 5] = [0x01, 0x0a, 0x02, 0x01, 0x00];
+    let mut rig = bose(ULTRA_HEADPHONES);
+    rig.show(Screen::Device);
+    let before = rig.written_chunks();
+    for no in ["Cancel", "Escape"] {
+        rig.click(SWITCH);
+        for text in [
+            TITLE,
+            "Device Harbour Cans",
+            "Model Bose QuietComfort Ultra Headphones",
+            "Part Connect to two devices",
+            "Effect Disconnects the other device",
+        ] {
+            assert!(rig.has(text), "{text}");
+        }
+        if no == "Cancel" {
+            rig.click("Cancel");
+        } else {
+            rig.press_escape();
+        }
+        assert!(!rig.has(TITLE), "{no}");
+        rig.at("14:28:05");
+        assert_eq!(rig.written_chunks(), before, "{no}");
+    }
+    rig.click(SWITCH);
+    rig.click("Turn Off");
+    assert!(!rig.has(TITLE));
+    rig.at("14:28:06");
+    let sent = rig.written_chunks().split_off(before.len());
+    assert_eq!(sent.iter().filter(|c| **c == OFF).count(), 1, "{sent:x?}");
+}

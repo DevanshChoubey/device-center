@@ -65,6 +65,7 @@ mod select;
 mod shortcut;
 mod sound_preset;
 mod soundfix;
+mod two_devices;
 mod update;
 mod widget;
 
@@ -572,6 +573,9 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         return Err(Failure::new(1, render::busy(&s)));
     }
     let setting = setting(&s, change)?;
+    if !two_devices::may_send(&s, setting)? {
+        return Ok(USAGE);
+    }
     let ticket = app.manager.set(&s.id, setting);
     if let Some(Err(e)) = ticket.poll() {
         return Err(Failure::new(1, api_error(&s, &e)));

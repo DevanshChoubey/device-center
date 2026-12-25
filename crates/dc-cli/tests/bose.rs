@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 const QCUE: &str = include_str!("../../dc-api/tests/fixtures/qc_ultra_earbuds_init_derived.txt");
+const QCUH: &str = include_str!("../../dc-api/tests/fixtures/qc_ultra_headphones_init_derived.txt");
 const QC35II: &str = include_str!("../../dc-api/tests/fixtures/qc35_ii_init_derived.txt");
 const QCH2: &str = include_str!("../../dc-api/tests/fixtures/qc_headphones_2_init_derived.txt");
 
@@ -205,6 +206,17 @@ fn a_setting_not_confirmed_on_the_model_is_not_sent() {
             stderr(&out)
         );
     }
+}
+
+// Rule A4: with nobody to ask, two devices at once is not turned off. Were it sent, the replay would answer "not in the
+// script" and not this.
+#[test]
+fn two_devices_at_once_is_not_turned_off_without_a_terminal() {
+    let env = Env::new();
+    let f = env.fixture(QCUH);
+    let out = env.run(&f, &["set", "Harbour Cans", "bose", "multipoint", "off"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(stderr(&out).contains("needs a terminal to confirm; nothing was sent"));
 }
 
 // derived-doc: docs/bose-id-audit.md, "Turned off": refused with the reason, nothing sent.

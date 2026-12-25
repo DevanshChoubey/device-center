@@ -281,6 +281,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::ConfirmTwoDevices) => {
+            core.confirm_two_devices();
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetSoundFix(device, on)) => {
             core.set_soundfix(device, on);
             ui.ctx().request_repaint();

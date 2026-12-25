@@ -54,6 +54,7 @@ mod notices;
 mod programs;
 mod scenes;
 mod sound_presets;
+mod two_devices;
 
 use batteries::Batteries;
 pub use sound_presets::{PresetIntent, SoundPresets};
@@ -192,6 +193,8 @@ pub struct AppCore {
     forget_dialog: Option<(DeviceId, Confirmation)>,
     /// Keep music quality: its open question, and whether apps have a microphone.
     music: music::Music,
+    /// The open question before "Connect to two devices" is turned off.
+    two_devices: Option<two_devices::Asked>,
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
@@ -275,6 +278,7 @@ impl AppCore {
             link_requests: LinkRequests::new(),
             forget_dialog: None,
             music: music::Music::default(),
+            two_devices: None,
             links: BTreeMap::new(),
             real_links: BTreeMap::new(),
             scroll_reset: false,
@@ -1212,8 +1216,13 @@ impl AppCore {
     /// Asks the device to change `setting` (what a screen's `Intent::Write` asks for). One
     /// request per call; refused here, with nothing sent, while the device has one outstanding
     /// (see [`Writes::request`]). Returns whether it was sent. Nothing is shown as applied: the
-    /// device's snapshot says when it is pending, confirmed or not confirmed.
+    /// device's snapshot says when it is pending, confirmed or not confirmed. A change that is asked
+    /// about first ([`AppCore::two_devices_dialog`]) only opens the question.
     pub(crate) fn request_write(&mut self, id: DeviceId, setting: Setting) -> bool {
+        !self.asks_before(id, setting) && self.write_now(id, setting)
+    }
+
+    fn write_now(&mut self, id: DeviceId, setting: Setting) -> bool {
         self.changed_by_hand(id, &dc_api::scenes::Item::Bluetooth(setting));
         self.send_write(id, setting)
     }
@@ -1260,6 +1269,7 @@ impl AppCore {
         self.forget_dialog = None;
         self.finds.cancel();
         self.music.cancel();
+        self.two_devices = None;
         self.input_devices.keep_changes();
     }
 
@@ -1268,6 +1278,7 @@ impl AppCore {
         if self.forget_dialog.is_some() && self.forget_dialog().is_none() {
             self.forget_dialog = None;
         }
+        self.close_two_devices();
     }
 
     /// Confirms the open Forget dialog: sends exactly one forget with the confirmation the dialog

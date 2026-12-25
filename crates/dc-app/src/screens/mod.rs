@@ -175,6 +175,8 @@ pub enum Intent {
     SetMic(DeviceId, crate::view::microphone::Control, bool),
     /// Keep music quality, after the question that there is no other microphone.
     ConfirmKeep,
+    /// Turn "Connect to two devices" off, after the question that names what it disconnects.
+    ConfirmTwoDevices,
     /// Turn sound correction on or off: this computer does it.
     SetSoundFix(DeviceId, bool),
     /// Something on the Sound presets page of a device.
