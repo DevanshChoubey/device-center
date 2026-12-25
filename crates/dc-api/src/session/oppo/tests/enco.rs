@@ -204,15 +204,7 @@ async fn enco_buds_reads_the_battery_and_writes_nothing() {
 /// Rows that have an equalizer but no preset of ours (derived-private: PN-OPPO-187, PN-OPPO-210, PN-OPPO-211,
 /// PN-OPPO-214, PN-OPPO-216, PN-OPPO-95; the realme two: Omega-Destroyer/PairFree 629c134,
 /// `data/oneplus/realme.json` L10861-L10878 and L11154-L11171).
-const EQ_NOT_PORTED: [&str; 7] = [
-    "Enco X2",
-    "Enco X3s",
-    "Enco Free4 Dynaudio",
-    "Enco Air5s（星光版）",
-    "Enco Buds3s",
-    "Buds Air 3",
-    "Buds Air 3 Neo",
-];
+const EQ_NOT_PORTED: [&str; 3] = ["Enco X2", "Buds Air 3", "Buds Air 3 Neo"];
 
 /// The reason the equalizer of those rows reads and is refused with.
 const NOT_PORTED: &str = "this model's equalizer presets are not supported yet";

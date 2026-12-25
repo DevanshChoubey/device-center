@@ -108,16 +108,19 @@ fn assert_buds4_style_tree(m: &OppoModel) {
 }
 
 // derived-private: PN-OPPO-49 (`statusQuery` "05 06 1D"; flat tree; `eqPresets` 11/0, 13/2, 12/1;
-// no `gameSoundFx`), PN-OPPO-95 (11 Balanced, 12 Bass; 13 Bold has no preset of ours).
+// no `gameSoundFx`), PN-OPPO-95 (11 Balanced, 12 Bass), 13 Bold: `named`.
 #[test]
 fn buds_ace_row() {
     let m = model(BUDS_ACE);
     assert_flat_tree(m);
     assert_eq!(
         m.eq_presets,
-        &[(OppoEqPreset::Balanced, 0), (OppoEqPreset::Bass, 1)]
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::Bass, 1),
+            (OppoEqPreset::Bold, 2),
+        ]
     );
-    assert_eq!(m.preset_of(2), OppoEqPreset::Unknown(2));
     assert_eq!(ids(m), vec![0x06, 0x1d]);
 }
 
@@ -130,11 +133,14 @@ fn buds_clip_row() {
     assert_eq!(m.noise, []);
     assert_eq!(
         m.eq_presets,
-        &[(OppoEqPreset::Balanced, 0), (OppoEqPreset::Vocal, 2)]
+        &[
+            (OppoEqPreset::Balanced, 0),
+            (OppoEqPreset::Vibrant, 3),
+            (OppoEqPreset::Vocal, 2),
+            (OppoEqPreset::Dynaudio, 4),
+        ]
     );
-    for id in [1, 3, 4] {
-        assert_eq!(m.preset_of(id), OppoEqPreset::Unknown(id));
-    }
+    assert_eq!(m.preset_of(1), OppoEqPreset::Unknown(1));
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x06, 0x1b]);
 }
 

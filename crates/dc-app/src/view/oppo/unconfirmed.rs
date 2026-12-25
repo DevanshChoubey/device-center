@@ -8,7 +8,7 @@
 
 use dc_api::oppo::{
     Feature, Gesture, OppoEqPreset, OppoModel, OppoSetting, Side, changes_gesture,
-    gestures_not_tried, may_change,
+    gestures_not_tried, may_change, not_tried, settings_not_tried,
 };
 use dc_core::Reading;
 
@@ -42,17 +42,24 @@ pub(super) fn note(model: &OppoModel, brand: &str) -> String {
 pub(super) fn groups(ctx: &Ctx<'_>, drawn: &Drawn<'_>) -> Groups {
     let (model, brand) = (ctx.model, ctx.brand);
     let mut groups = values_only(ctx, drawn, String::new());
+    // What a real pair was seen to take. What only the maker's list opens has a sentence of its own.
     let mut changed: Vec<&'static str> = Vec::new();
+    let new = not_tried(model);
+    let mut tried = |what: &'static str| {
+        if !new.contains(&what) {
+            changed.push(what);
+        }
+    };
     if let Some(noise) = drawn.noise.filter(|_| read_only_noise(model).is_none()) {
         groups.noise = Some(noise_group(ctx, noise));
-        changed.push("noise control");
+        tried("noise control");
     }
     let eq = drawn.eq.filter(|_| !model.eq_presets.is_empty());
     if let Some(eq) = eq.filter(|_| read_only_preset(model).is_none())
         && let Some(row) = groups.sound.first_mut()
     {
         *row = eq_control(ctx, eq);
-        changed.push("the EQ preset");
+        tried("the EQ preset");
     }
     for (feature, _, title, sub) in SWITCHES {
         let Some((_, r)) = drawn.switches.iter().find(|(f, _)| *f == feature) else {
@@ -65,21 +72,33 @@ pub(super) fn groups(ctx: &Ctx<'_>, drawn: &Drawn<'_>) -> Groups {
         if let Some(row) = rows.find(|row| row.title() == title) {
             *row = switch_control(ctx, (feature, title, sub), r);
         }
-        changed.push(feature.name());
+        tried(feature.name());
     }
     if changes(model, Feature::HearingProfile) {
-        changed.push("the hearing profile");
+        tried("the hearing profile");
     }
     let gestures = Gesture::ALL
         .into_iter()
         .any(|g| changes_gesture(model, Side::Left, g));
     if gestures && gestures_not_tried(model).is_none() {
-        changed.push("gestures");
+        tried("gestures");
     }
-    groups.note = if changed.is_empty() {
+    groups.note = if changed.is_empty() && new.is_empty() {
         note(model, brand)
     } else if drawn.any(|r| r.stale()) {
         EARLIER_NOTE.to_owned()
+    } else if let Some(new) = settings_not_tried(model) {
+        let confirmed = confirmed(&changed)
+            .map(|what| format!("Only {what} confirmed on the {}. ", model.name))
+            .unwrap_or_default();
+        let rest = if shows_more(model, drawn) {
+            format!(
+                " Device Center shows the other settings and does not change them. Change them in the {brand} app."
+            )
+        } else {
+            String::new()
+        };
+        format!("{confirmed}{new}{rest}")
     } else {
         partly_note(model, brand, &changed)
     };
@@ -91,12 +110,27 @@ fn changes(model: &OppoModel, feature: Feature) -> bool {
     model.has(feature) && may_change(model, OppoSetting::Switch(feature, true))
 }
 
+/// Whether the page has a setting this app only shows.
+fn shows_more(model: &OppoModel, drawn: &Drawn<'_>) -> bool {
+    drawn.noise.is_some() && read_only_noise(model).is_some()
+        || drawn.eq.is_some() && (model.eq_presets.is_empty() || read_only_preset(model).is_some())
+        || drawn.bass.is_some()
+        || drawn.switches.iter().any(|(f, _)| !changes(model, *f))
+}
+
+/// The settings `changed` with their verb: "noise control and gestures are".
+fn confirmed(changed: &[&str]) -> Option<String> {
+    match changed {
+        [] => None,
+        [one] => Some(format!("{one} is")),
+        [first @ .., last] => Some(format!("{} and {last} are", first.join(", "))),
+    }
+}
+
 /// The footnote of a model with only the settings `changed` open.
 fn partly_note(model: &OppoModel, brand: &str, changed: &[&str]) -> String {
-    let what = match changed {
-        [] => return note(model, brand),
-        [one] => format!("{one} is"),
-        [first @ .., last] => format!("{} and {last} are", first.join(", ")),
+    let Some(what) = confirmed(changed) else {
+        return note(model, brand);
     };
     format!(
         "Only {what} confirmed on the {}, so Device Center shows the other settings and does not change them. Change them in the {brand} app.",
@@ -144,7 +178,12 @@ pub(super) fn eq_row(ctx: &Ctx<'_>, shown: OppoEqPreset) -> Control {
             | OppoEqPreset::DynaudioHighRes
             | OppoEqPreset::Default
             | OppoEqPreset::DynaudioSimpleClear
-            | OppoEqPreset::DynaudioWarmSoft,
+            | OppoEqPreset::DynaudioWarmSoft
+            | OppoEqPreset::Gentle
+            | OppoEqPreset::RenoDawn
+            | OppoEqPreset::RenoSunriseGlow
+            | OppoEqPreset::RenoPurpleGalaxy
+            | OppoEqPreset::GalacticMonologue,
             None,
         ) => format!("{} sent a value Device Center could not read.", ctx.name),
     };

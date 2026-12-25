@@ -1,5 +1,7 @@
 //! Models no owner has confirmed (derived-private: PN-OPPO-151): recognised and read, and every
-//! change refused with "not confirmed on this model yet" before a byte goes out.
+//! change that no public source opens refused with "not confirmed on this model yet" before a byte goes
+//! out. The bytes of what the maker's own list opens are typed out from it (docs/oppo-id-audit.md, "Opened by
+//! the maker's own list").
 //!
 //! derived-private: PN-OPPO-11 (product id `00 <id LE>`), PN-OPPO-12 (a SET is the slot's bit),
 //! PN-OPPO-13 (a report is the report child's bit), PN-OPPO-16 (the preset id is the `0x0406` id),
@@ -22,6 +24,31 @@ async fn write(script: &Script, setting: OppoSetting) -> (Harness, Result<WriteO
     h.at(1000).await;
     let outcome = h.set(Setting::Oppo(setting)).await.await.unwrap();
     (h, outcome)
+}
+
+/// The answer to a read of the noise mode that reports `event`.
+fn reports(event: &[u8]) -> Step {
+    step(0x010C, &[1, 1], &[&[0, 1, 1], event].concat())
+}
+
+/// `setting` is sent with `payload` and counts once `read` says it, not on the acknowledgement alone: where
+/// the earbuds still say what they said, it is not confirmed.
+async fn takes(
+    script: fn() -> Script,
+    setting: OppoSetting,
+    (command, payload): (u16, &[u8]),
+    (read, before): (Step, Step),
+) {
+    for (read, want) in [
+        (read, WriteOutcome::Confirmed),
+        (before, WriteOutcome::NotConfirmed),
+    ] {
+        let mut set = step(command, payload, &[0]);
+        set.at = Some(1000);
+        let script = script().push_step(set).push_step(read);
+        let (_h, outcome) = write(&script, setting).await;
+        assert_eq!(outcome, Ok(want), "{setting:?}");
+    }
 }
 
 /// Every setting reading of a model with no data: unknown, never "not on" the model.
@@ -97,16 +124,28 @@ async fn an_unconfirmed_oneplus_model_is_recognised_and_read() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// Every kind of change the row's data allows is refused, and no SET goes out (the script has none,
-// so one would be a mismatch).
+// The maker's list opens noise control (strong 4) and the equalizer (Balanced 0). Every other kind of change
+// the row's data allows is refused, and no SET goes out (the script has none, so one would be a mismatch).
 #[tokio::test(start_paused = true)]
-async fn an_unconfirmed_oneplus_model_takes_no_change() {
+async fn an_unconfirmed_oneplus_model_takes_only_what_the_makers_list_opens() {
     let high = NoiseMode::NoiseCancelling {
         level: Some(AncLevel::High),
     };
-    for setting in [
+    takes(
+        Script::buds_ace3,
         OppoSetting::NoiseControl(high),
+        (0x0404, &[1, 1, 0x10]),
+        (reports(&[0x10]), reports(&[0, 1])),
+    )
+    .await;
+    takes(
+        Script::buds_ace3,
         OppoSetting::EqPreset(OppoEqPreset::Balanced),
+        (0x0406, &[0]),
+        (step(0x010F, &[], &[0, 0]), step(0x010F, &[], &[0, 1])),
+    )
+    .await;
+    for setting in [
         OppoSetting::Switch(Feature::InEarDetection, false),
         OppoSetting::Switch(Feature::SpatialAudio, true),
     ] {
@@ -168,10 +207,11 @@ impl Script {
             .with_gestures()
     }
 
-    /// The same for the Enco Free4 Dynaudio (`06C010`; PN-OPPO-211), which has the same tree and switches; its presets
-    /// have no name here, so no equalizer read.
+    /// The same for the Enco Free4 Dynaudio (`06C010`; PN-OPPO-211), which has the same tree and switches.
     pub(super) fn enco_free4_dynaudio() -> Self {
-        Self::free4("OPPO Enco Free4 Dynaudio", [0x10, 0xC0, 0x06]).with_gestures()
+        Self::free4("OPPO Enco Free4 Dynaudio", [0x10, 0xC0, 0x06])
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures()
     }
 
     fn free4(name: &'static str, id: [u8; 3]) -> Self {
@@ -265,7 +305,7 @@ impl Script {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_unconfirmed_realme_model_is_recognised_read_and_never_written() {
+async fn an_unconfirmed_realme_model_is_recognised_and_takes_only_what_the_makers_list_opens() {
     let mut h = start(&Script::wireless6_anc().text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.model, Some("Buds Wireless 6 ANC"));
@@ -285,9 +325,22 @@ async fn an_unconfirmed_realme_model_is_recognised_read_and_never_written() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
-    for setting in [
+    // Transparency 1 and Nature Balance 0 (realme.json L209-L242 and L244-L274).
+    takes(
+        Script::wireless6_anc,
         OppoSetting::NoiseControl(NoiseMode::Transparency),
+        (0x0404, &[1, 1, 2]),
+        (reports(&[2]), reports(&[0x10])),
+    )
+    .await;
+    takes(
+        Script::wireless6_anc,
         OppoSetting::EqPreset(OppoEqPreset::Balanced),
+        (0x0406, &[0]),
+        (step(0x010F, &[], &[0, 0]), step(0x010F, &[], &[0, 3])),
+    )
+    .await;
+    for setting in [
         OppoSetting::Switch(Feature::WindNoise, false),
         OppoSetting::BassLevel(1),
     ] {
@@ -347,9 +400,10 @@ const AIR3_IDS: [u8; 4] = [0x04, 0x11, 0x06, 0x1A];
 
 // A realme Buds Air 3 (`060812`, reply `00 12 08 06`): its settings are the maker's data (Omega-Destroyer/PairFree
 // 629c134, `data/oneplus/realme.json` L10825-L10889). In-ear detection is changed (an owner's test,
-// `guard::TWO_SOURCES`); noise control and wind noise reduction have one source and are only read.
+// `guard::TWO_SOURCES`), and noise control by the maker's own list (off 0, `guard::OFFICIAL`); wind noise
+// reduction is only read.
 #[tokio::test(start_paused = true)]
-async fn a_realme_buds_air_3_is_read_and_changes_what_two_sources_open() {
+async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {
     let switches = |wear| {
         step(
             0x010D,
@@ -372,14 +426,15 @@ async fn a_realme_buds_air_3_is_read_and_changes_what_two_sources_open() {
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-    for setting in [
-        OppoSetting::NoiseControl(NoiseMode::Off),
-        OppoSetting::Switch(Feature::WindNoise, false),
-    ] {
-        let (h, outcome) = write(&air3(), setting).await;
-        assert!(not_confirmed(&outcome), "{setting:?}: {outcome:?}");
-        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-    }
+    let mut noise_off = step(0x0404, &[1, 1, 1], &[0]);
+    noise_off.at = Some(1000);
+    let script = air3().push_step(noise_off).push_step(reports(&[1]));
+    let (_h, outcome) = write(&script, OppoSetting::NoiseControl(NoiseMode::Off)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    let wind = OppoSetting::Switch(Feature::WindNoise, false);
+    let (h, outcome) = write(&air3(), wind).await;
+    assert!(not_confirmed(&outcome), "{outcome:?}");
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 impl Script {
@@ -402,7 +457,7 @@ impl Script {
 }
 
 // A neckband without `oneButton` is a row again: it shows the one battery its reply carries, no
-// buds and no case, and reads its settings; every change is refused as not confirmed.
+// buds and no case, and reads its settings; a switch is refused as not confirmed.
 #[tokio::test(start_paused = true)]
 async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
     let mut h = start(&Script::enco_m33().text(), None).await;
@@ -427,8 +482,8 @@ async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
-    let off = OppoSetting::NoiseControl(NoiseMode::Transparency);
-    let (h, outcome) = write(&Script::enco_m33(), off).await;
+    let on = OppoSetting::Switch(Feature::DynamicBass, true);
+    let (h, outcome) = write(&Script::enco_m33(), on).await;
     assert!(not_confirmed(&outcome), "{outcome:?}");
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -497,4 +552,24 @@ async fn an_opened_switch_is_changed_once_the_read_back_shows_it() {
         "{outcome:?}"
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A change nobody has tried goes out only where the earbuds list the command (bit 8 for noise control, bit 10 for the
+// equalizer: `Omega-Destroyer/PairFree` docs/oneplus/CAPABILITIES.md L15 and L17, 629c134). These list
+// switch changes alone.
+#[tokio::test(start_paused = true)]
+async fn an_untried_change_the_earbuds_do_not_list_is_not_sent() {
+    for setting in [
+        OppoSetting::NoiseControl(NoiseMode::Off),
+        OppoSetting::EqPreset(OppoEqPreset::Balanced),
+    ] {
+        let (h, outcome) = write(&with_link(Script::buds_ace3()), setting).await;
+        let listed = dc_protocol::oppo::guard::NOT_LISTED;
+        assert!(
+            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == listed),
+            "{setting:?}: {outcome:?}"
+        );
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
 }

@@ -32,10 +32,14 @@ pub(crate) fn by_name(s: &DeviceSnapshot) -> Vec<(String, String)> {
 /// That nobody is known to have tried a change the app and `dcx` offer on this model. None for every
 /// other device.
 pub(crate) fn not_tried(s: &DeviceSnapshot) -> Vec<(String, String)> {
-    dc_api::oppo::model(s)
-        .and_then(dc_api::oppo::gestures_not_tried)
-        .map(|text| ("Gestures".to_owned(), text))
+    let Some(model) = dc_api::oppo::model(s) else {
+        return Vec::new();
+    };
+    let settings = dc_api::oppo::settings_not_tried(model);
+    let gestures = dc_api::oppo::gestures_not_tried(model);
+    [("Settings", settings), ("Gestures", gestures)]
         .into_iter()
+        .filter_map(|(label, text)| Some((label.to_owned(), text?)))
         .collect()
 }
 
@@ -256,6 +260,11 @@ fn eq_preset(p: OppoEqPreset) -> String {
         OppoEqPreset::Default => "default".to_owned(),
         OppoEqPreset::DynaudioSimpleClear => "Dynaudio Simple & Clear".to_owned(),
         OppoEqPreset::DynaudioWarmSoft => "Dynaudio Warm & Soft".to_owned(),
+        OppoEqPreset::Gentle => "gentle".to_owned(),
+        OppoEqPreset::RenoDawn => "Reno Featured (Dawn)".to_owned(),
+        OppoEqPreset::RenoSunriseGlow => "Reno Featured (Sunrise Glow)".to_owned(),
+        OppoEqPreset::RenoPurpleGalaxy => "Reno Featured (Purple Galaxy)".to_owned(),
+        OppoEqPreset::GalacticMonologue => "Galactic Monologue".to_owned(),
         OppoEqPreset::Unknown(id) => format!("preset {id} (no name known)"),
     }
 }

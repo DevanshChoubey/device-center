@@ -13,7 +13,9 @@
 
 use std::collections::BTreeSet;
 
-use dc_api::oppo::{Gesture, OppoSetting, Side, changes, changes_gesture, gestures_not_tried};
+use dc_api::oppo::{
+    Gesture, OppoSetting, Side, changes, changes_gesture, gestures_not_tried, not_tried,
+};
 use dc_core::Brand;
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::guard::write_off_on_link;
@@ -224,6 +226,19 @@ fn each_devices_md_row_says_what_the_table_says() {
         let mut said = note.trim_start_matches("not tested on hardware; ");
         // What the row adds, exactly where the table has it: the models on the chip's shared service,
         // and the one whose real earbuds make no sound (docs/oppo-id-audit.md, "Find my earbuds").
+        let mut new = not_tried(m);
+        if gestures_not_tried(m).is_some() {
+            new.push("gestures");
+        }
+        let new = new.join(", ").replace("the EQ", "EQ");
+        let new = match new.rsplit_once(", ") {
+            Some((first, last)) => format!("{first} and {last}"),
+            None => new,
+        };
+        let tried = format!(
+            "; nobody is known to have tried its {}",
+            new.replace("some ", "")
+        );
         for (applies, words) in [
             (
                 on_shared_service(&m.label()).is_some(),
@@ -233,10 +248,7 @@ fn each_devices_md_row_says_what_the_table_says() {
                 m.product_id == 0x06_5452,
                 "; no find my earbuds: they make no sound",
             ),
-            (
-                gestures_not_tried(m).is_some(),
-                "; nobody is known to have tried its gestures",
-            ),
+            (!new.is_empty(), tried.as_str()),
         ] {
             let without = said.strip_suffix(words);
             assert_eq!(without.is_some(), applies, "{}: {said}", c[2]);

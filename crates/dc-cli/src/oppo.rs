@@ -29,7 +29,8 @@ pub(crate) enum OppoChange {
         /// The preset: balanced, deep-bass, vocal, clear-bass, bass, bold, ultimate-sound, hd-clarity,
         /// thundering-bass, dynaudio, bass-boost, natural-inspiration, classic, dynamic-bass, clear,
         /// vibrant, crisp-highs, dynaudio-original, dynaudio-high-res, default,
-        /// dynaudio-simple-clear or dynaudio-warm-soft, as the model has them; or, for a preset that
+        /// dynaudio-simple-clear, dynaudio-warm-soft, gentle, reno-dawn, reno-sunrise-glow,
+        /// reno-purple-galaxy or galactic-monologue, as the model has them; or, for a preset that
         /// has no agreed name, its number, as `dcx status` shows it.
         #[arg(value_parser = preset_arg)]
         preset: OppoEqPreset,
@@ -289,6 +290,16 @@ pub(crate) enum PresetArg {
     DynaudioSimpleClear,
     /// Dynaudio Warm & Soft.
     DynaudioWarmSoft,
+    /// Gentle.
+    Gentle,
+    /// Reno Featured (Dawn).
+    RenoDawn,
+    /// Reno Featured (Sunrise Glow).
+    RenoSunriseGlow,
+    /// Reno Featured (Purple Galaxy).
+    RenoPurpleGalaxy,
+    /// Galactic Monologue.
+    GalacticMonologue,
 }
 
 impl PresetArg {
@@ -316,6 +327,11 @@ impl PresetArg {
             Self::Default => OppoEqPreset::Default,
             Self::DynaudioSimpleClear => OppoEqPreset::DynaudioSimpleClear,
             Self::DynaudioWarmSoft => OppoEqPreset::DynaudioWarmSoft,
+            Self::Gentle => OppoEqPreset::Gentle,
+            Self::RenoDawn => OppoEqPreset::RenoDawn,
+            Self::RenoSunriseGlow => OppoEqPreset::RenoSunriseGlow,
+            Self::RenoPurpleGalaxy => OppoEqPreset::RenoPurpleGalaxy,
+            Self::GalacticMonologue => OppoEqPreset::GalacticMonologue,
         }
     }
 }
@@ -442,6 +458,11 @@ mod tests {
             ("default", OppoEqPreset::Default),
             ("dynaudio-simple-clear", OppoEqPreset::DynaudioSimpleClear),
             ("dynaudio-warm-soft", OppoEqPreset::DynaudioWarmSoft),
+            ("gentle", OppoEqPreset::Gentle),
+            ("reno-dawn", OppoEqPreset::RenoDawn),
+            ("reno-sunrise-glow", OppoEqPreset::RenoSunriseGlow),
+            ("reno-purple-galaxy", OppoEqPreset::RenoPurpleGalaxy),
+            ("galactic-monologue", OppoEqPreset::GalacticMonologue),
         ];
         let error = preset_arg("loud").unwrap_err();
         let cli = crate::args::Cli::command();

@@ -11,7 +11,7 @@ use super::super::Feature::{
     DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio, VocalEnhancement,
 };
 use super::super::NOISE_NORD4;
-use super::super::OppoEqPreset::{Bass, Dynaudio, HdClarity, ThunderingBass, UltimateSound, Vocal};
+use super::super::OppoEqPreset::{Dynaudio, HdClarity, ThunderingBass, UltimateSound, Vocal};
 use super::super::added::NOISE_FLAT;
 use super::super::named;
 use super::{NOISE_NORD4_ADAPTIVE, NOISE_NORD4_NO_MID, NOISE_X3, OppoModel, row};
@@ -32,7 +32,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco M33",
         true,
         &NOISE_FLAT,
-        &[(Vocal, 0x03)],
+        &named::NATURE_BASS_BOLD_VOCALS,
         &[DynamicBass],
     ),
     // PN-OPPO-176.
@@ -70,7 +70,15 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
     // PN-OPPO-184.
     row(0x06_2C10, Oppo, "Enco W31 Lite", true, &[], &[], &[]),
     // PN-OPPO-185.
-    row(0x06_3010, Oppo, "Enco R", true, &[], &[(Vocal, 0x02)], &[]),
+    row(
+        0x06_3010,
+        Oppo,
+        "Enco R",
+        true,
+        &[],
+        &named::NATURE_BASS_VOCALS_GENTLE,
+        &[],
+    ),
     // PN-OPPO-186.
     row(
         0x06_3410,
@@ -78,7 +86,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air2",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[],
     ),
     // PN-OPPO-187. equalizer not ported.
@@ -98,7 +106,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Free2i",
         true,
         &NOISE_FLAT,
-        &[(Vocal, 0x02)],
+        &named::CLASSIC,
         &[InEarDetection, DualConnection, GameMode],
     ),
     // PN-OPPO-189.
@@ -108,7 +116,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air2i",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[GameMode],
     ),
     // PN-OPPO-190.
@@ -118,7 +126,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air3",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-191.
@@ -128,7 +136,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco R Pro",
         true,
         &NOISE_FLAT,
-        &[(Vocal, 0x02)],
+        &named::RENO_DAWN,
         &[InEarDetection, GameMode],
     ),
     // PN-OPPO-192.
@@ -138,7 +146,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco R2",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::RENO_SUNRISE_GLOW,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-193.
@@ -148,7 +156,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco X3i",
         true,
         &NOISE_NORD4,
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[
             InEarDetection,
             DualConnection,
@@ -165,7 +173,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air2（新声版）",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[GameMode, SpatialAudio],
     ),
     // PN-OPPO-195. The equalizer: `guard::PRESETS_READ_BACK`.
@@ -191,7 +199,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air3s",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-197.
@@ -201,7 +209,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air4 Pro",
         true,
         &NOISE_NORD4,
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[
             InEarDetection,
             DualConnection,
@@ -217,7 +225,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco R3",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::RENO_PURPLE_GALAXY,
         &[GameMode, SpatialAudio],
     ),
     // PN-OPPO-199.
@@ -227,7 +235,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air 3i",
         true,
         &[],
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[GameMode],
     ),
     // PN-OPPO-200. The equalizer: `guard::TWO_SOURCES`.
@@ -253,7 +261,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air4",
         true,
         &NOISE_FLAT,
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-202.
@@ -263,7 +271,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air4i",
         true,
         &[],
-        &[(Vocal, 0x01)],
+        &named::NATURE_VOCALS_BASS,
         &[DualConnection, SpatialAudio],
     ),
     // PN-OPPO-203.
@@ -273,7 +281,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco R3 Pro",
         true,
         &NOISE_NORD4,
-        &[(Vocal, 0x02)],
+        &named::GALACTIC,
         &[
             InEarDetection,
             DualConnection,
@@ -289,7 +297,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Buds3 Pro+",
         true,
         &NOISE_FLAT,
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-205.
@@ -299,7 +307,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Buds3",
         true,
         &[],
-        &[(Vocal, 0x01)],
+        &named::NATURE_VOCALS_BASS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-206.
@@ -309,7 +317,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco R4",
         true,
         &[],
-        &[(Vocal, 0x01)],
+        &named::NATURE_VOCALS_BASS,
         &[DualConnection, SpatialAudio],
     ),
     // PN-OPPO-207.
@@ -319,7 +327,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air4（新声版）",
         true,
         &[],
-        &[(Vocal, 0x01)],
+        &named::NATURE_VOCALS_BASS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-208.
@@ -329,7 +337,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco R5",
         true,
         &[],
-        &[(Vocal, 0x01)],
+        &named::NATURE_VOCALS_BASS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
     // PN-OPPO-209.
@@ -339,17 +347,17 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Clip",
         true,
         &[],
-        &[(Bass, 0x03)],
+        &named::OPEN,
         &[InEarDetection, DualConnection, GameMode, SpatialAudio],
     ),
-    // PN-OPPO-210. equalizer not ported.
+    // PN-OPPO-210.
     row(
         0x06_BC10,
         Oppo,
         "Enco X3s",
         true,
         &NOISE_NORD4_ADAPTIVE,
-        &[],
+        &named::ULTIMATE_VOCALS_BASS_DYNAUDIO,
         &[
             InEarDetection,
             DualConnection,
@@ -358,14 +366,14 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
             SpatialAudio,
         ],
     ),
-    // PN-OPPO-211. equalizer not ported.
+    // PN-OPPO-211.
     row(
         0x06_C010,
         Oppo,
         "Enco Free4 Dynaudio",
         true,
         &NOISE_NORD4_ADAPTIVE,
-        &[],
+        &named::ULTIMATE_VOCALS_BASS_DYNAUDIO,
         &[
             InEarDetection,
             DualConnection,
@@ -406,14 +414,14 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
             SpatialAudio,
         ],
     ),
-    // PN-OPPO-214. equalizer not ported.
+    // PN-OPPO-214.
     row(
         0x06_E810,
         Oppo,
         "Enco Air5s（星光版）",
         true,
         &NOISE_NORD4_NO_MID,
-        &[],
+        &named::ULTIMATE_BASS_VOCALS,
         &[
             InEarDetection,
             DualConnection,
@@ -429,17 +437,17 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
         "Enco Air4s",
         true,
         &NOISE_FLAT,
-        &[(Vocal, 0x02)],
+        &named::NATURE_BASS_VOCALS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
-    // PN-OPPO-216. equalizer not ported.
+    // PN-OPPO-216.
     row(
         0x06_F450,
         Oppo,
         "Enco Buds3s",
         true,
         &[],
-        &[],
+        &named::ULTIMATE_BASS_VOCALS,
         &[DualConnection, GameMode, SpatialAudio],
     ),
 ];

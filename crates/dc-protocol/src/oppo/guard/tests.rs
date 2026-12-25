@@ -1,11 +1,18 @@
 //! Tests of the OPPO wire guard: the lists, and that the encoder obeys them.
 
-use super::two_sources::tests::typed;
+use super::official::tests::typed as listed_by_maker;
+use super::two_sources::tests::typed as agreed;
 use super::*;
 use crate::oppo::models::OPPO_MODELS;
 
 fn refusal(command: u16, payload: &[u8]) -> Option<Refusal> {
     encode(command, 1, payload).err()
+}
+
+/// Whether the tables typed out from the sources have the change `request` makes on `m`: the maker's own
+/// list, or two public sources.
+fn typed(m: &OppoModel, request: &Request) -> bool {
+    agreed(m, request) || listed_by_maker(m, request)
 }
 
 // Rule H2: everything we send has a second source besides BudsLink that gives the same id.
@@ -651,16 +658,17 @@ fn assert_writes(want: &[Writes]) {
 // `SENT` / `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a
 // bitmap this app does not read, PN-OPPO-18); bass boost `1D` (no line names it); 3D audio on the
 // Buds Pro 4 (`spatialModes`, so it may go through `0x0422`, PN-OPPO-51, PN-OPPO-98); the Buds Pro
-// 2R's noise control and wear detection (its line names neither); the equalizer of the Buds Ace
-// (not named); high-res audio and dual connection on every model.
+// 2R's wear detection (not named); high-res audio and dual connection on every model.
 #[test]
 fn oneplus_writes_that_are_off() {
     use Feature::InEarDetection as Wear;
     assert_writes(&[
-        (0x06_2814, true, false, &[]),
+        // The Buds Ace's equalizer and the Buds Pro 2R's noise control since 2026-12-25, by the maker's
+        // own list (`official`).
+        (0x06_2814, true, true, &[]),
         (0x06_E410, false, true, &[Wear]),
         (0x06_7814, true, true, &[Wear]),
-        (0x06_3414, false, true, &[]),
+        (0x06_3414, true, true, &[]),
         (0x06_1014, true, false, &[Wear]),
         (0x05_0C14, true, true, &[]),
         (0x05_1014, false, true, &[]),
@@ -776,8 +784,8 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 // `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a bitmap this
 // app does not read, PN-OPPO-18); voice boost `09` and dynamic sound `1D` (no line names them);
 // wind noise reduction on the Buds Air 5, Air 5 Pro and Air8 Pro, 3D audio on the Air 5 Pro and
-// T500, and wear detection on the Air 5 Pro (not named); noise control on the T500 (not named);
-// the equalizer of the Air 5 Pro and Air8 Pro (not named), of the T200 Lite (its line names no
+// T500, and wear detection on the Air 5 Pro (not named);
+// the equalizer of the Air 5 Pro (not named), of the T200 Lite (its line names no
 // feature: "every feature except find my earbuds", PN-OPPO-137) and of the T01 (not named, and
 // its presets have no name here); high-res audio and dual connection on every model. Written since
 // 2026-12-25 by two public sources each (`two_sources`), whatever the line names: the Air 5's voice boost
@@ -796,7 +804,9 @@ fn realme_writes_that_are_off() {
         (0x06_1C12, true, true, &[Voice, Spatial, Wear, Wind]),
         (0x06_3412, true, true, &[Wear, Wind]),
         (0x06_3012, true, true, &[Spatial, Wear, Wind]),
-        (0x06_6C12, true, false, &[Wear, Spatial]),
+        // The Air8 Pro's equalizer and the T500's noise control since 2026-12-25, by the maker's own list
+        // (`official`).
+        (0x06_6C12, true, true, &[Wear, Spatial]),
         (0x06_5C12, false, true, &[Spatial]),
         (0x06_4412, false, false, &[]),
         (0x06_0020, false, false, &[]),
@@ -807,7 +817,7 @@ fn realme_writes_that_are_off() {
         (0x06_5052, false, true, &[]),
         (0x06_2412, true, true, &[Spatial]),
         (0x06_3C12, true, true, &[Voice, Spatial, Bass, Wind]),
-        (0x06_7052, false, true, &[]),
+        (0x06_7052, true, true, &[]),
         (0x06_6452, true, true, &[Wear, Spatial, Wind, Bass]),
         (0x05_0812, true, true, &[Spatial]),
     ]);
@@ -909,7 +919,7 @@ fn every_mode_that_was_read_back_has_its_records() {
 // The tier rule (derived-private: PN-OPPO-151): no owner confirmed these models, so every change is
 // off with "not confirmed on this model yet", whatever an `OFF` row says, and every read still goes. Since 2026-12-25 but for the noise
 // control modes and the equalizer presets that were set on a real pair and read back (`READ_BACK`, `PRESETS_READ_BACK`)
-// and what two public sources open (`two_sources`); of that, game mode and dual connection wait for the link.
+// and what the maker's own list (`official`) or two public sources open (`two_sources`); of that, game mode and dual connection wait for the link.
 #[test]
 fn an_unconfirmed_model_takes_no_change() {
     let unconfirmed: Vec<&OppoModel> = crate::oppo::models::unconfirmed_models().collect();
@@ -1316,7 +1326,9 @@ fn the_bitmap_opens_nothing_else() {
                 Request::SetFeatureSwitch(Feature::SpatialAudio, _)
                     if SPATIAL_BY_LINK.contains(&m.product_id)
             );
-            if gated {
+            // What only the maker's list opens needs the command in the bitmap: see
+            // `earbuds_that_leave_the_command_out_are_not_written`.
+            if gated || listed_by_maker(m, &r) {
                 continue;
             }
             for c in &open {

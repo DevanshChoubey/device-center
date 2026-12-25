@@ -269,8 +269,26 @@ fn presets_of(m: &OppoModel, e: &Entry) -> (Vec<(OppoEqPreset, u8)>, bool) {
             ],
             false,
         ),
+        // The Open Buds and Enco Clip also read Bass 3, of the entry's list by version.
+        id @ (0x06_5C14 | 0x06_B810) => {
+            let mut all = makers(id);
+            all.push((OppoEqPreset::Bass, 3));
+            (all, false)
+        }
+        // The maker's own list (`guard::OFFICIAL`), typed out in its tests, where the notes lack names. It
+        // must have what the notes have.
+        id if !makers(id).is_empty() => {
+            let (ours, _) = e.presets();
+            assert!(ours.iter().all(|p| makers(id).contains(p)), "{}", m.name);
+            (makers(id), false)
+        }
         _ => e.presets(),
     }
+}
+
+fn makers(id: u32) -> Vec<(OppoEqPreset, u8)> {
+    let listed = crate::oppo::guard::makers_presets(id).iter();
+    listed.map(|(id, preset)| (*preset, *id)).collect()
 }
 
 /// The row of one entry matches the entry, field by field.

@@ -116,6 +116,16 @@ pub enum OppoEqPreset {
     DynaudioSimpleClear,
     /// "Dynaudio Warm & Soft" (the same).
     DynaudioWarmSoft,
+    /// "Gentle" (the `OnePlus` Nord Buds CE and OPPO Enco R).
+    Gentle,
+    /// "Reno Featured (Dawn)" (OPPO Enco R Pro).
+    RenoDawn,
+    /// "Reno Featured (Sunrise Glow)" (OPPO Enco R2).
+    RenoSunriseGlow,
+    /// "Reno Featured (Purple Galaxy)" (OPPO Enco R3).
+    RenoPurpleGalaxy,
+    /// "Galactic Monologue" (OPPO Enco R3 Pro).
+    GalacticMonologue,
     /// An id with no name: one the model's table does not list (a custom EQ, for example), or lists
     /// without a name.
     Unknown(u8),

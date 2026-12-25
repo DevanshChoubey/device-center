@@ -144,7 +144,10 @@ fn only_the_models_with_their_own_list_take_presets_above_3() {
             let same = [0x06_4014, 0x06_7814, 0x06_EC10];
             let two_sources = (same.contains(&m.product_id) && [0, 1, 2, 3, 7].contains(&id))
                 || (m.product_id == 0x06_E010 && [0, 2, 3, 4].contains(&id));
-            if nord || enco_x3 || two_sources {
+            // The maker's own list, `heymelody_app_whitelist.json` L7568-L7593 and L8993-L9006 (`guard::OFFICIAL`).
+            let makers = (m.product_id == 0x06_E410 && [0, 2, 3, 4].contains(&id))
+                || (m.product_id == 0x06_4C14 && (3..=5).contains(&id));
+            if nord || enco_x3 || two_sources || makers {
                 assert_eq!(sent, Ok(vec![0xaa, 8, 0, 0, 6, 4, 1, 1, 0, id]));
                 assert_eq!(set_eq_preset(m, id).encode(1), sent);
                 assert_eq!(write_off(m, &set_eq_preset(m, id)), None);

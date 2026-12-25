@@ -394,30 +394,19 @@ fn x_row() {
     assert_eq!(ids(m), vec![0x04, 0x18]);
 }
 
-// The rows that have an equalizer whose presets this app does not name. PN-OPPO-187 (Enco X2), PN-OPPO-210
-// (X3s), PN-OPPO-211 (Free4（丹拿版）), PN-OPPO-214 (Air5s（星光版）), PN-OPPO-216 (Buds3s): each lists presets, none
-// of ours (PN-OPPO-95; the firmware-gated ones left out, PN-OPPO-152). The realme Buds Air 3 and Air 3
+// The rows that have an equalizer whose presets this app does not name. PN-OPPO-187 (Enco X2): copies of the
+// maker's list differ. The Enco X3s, Free4（丹拿版）, Air5s（星光版）and Buds3s have the maker's names since
+// 2026-12-25 (`guard::OFFICIAL`). The realme Buds Air 3 and Air 3
 // Neo: "Balanced", "Bass Boost+" and "Bright" (derived-upstream: Omega-Destroyer/PairFree 629c134,
 // `data/oneplus/realme.json` L10861-L10878 and L11154-L11171). The Enco Buds entry has none
 // (PN-OPPO-64, PN-OPPO-96).
 #[test]
-fn seven_rows_have_an_equalizer_whose_presets_are_not_ported() {
+fn three_rows_have_an_equalizer_whose_presets_are_not_ported() {
     let unported: Vec<&str> = super::super::all_models()
         .filter(|m| m.eq_not_ported())
         .map(|m| m.name)
         .collect();
-    assert_eq!(
-        unported,
-        [
-            "Buds Air 3 Neo",
-            "Enco X2",
-            "Enco X3s",
-            "Enco Free4 Dynaudio",
-            "Enco Air5s（星光版）",
-            "Enco Buds3s",
-            "Buds Air 3"
-        ]
-    );
+    assert_eq!(unported, ["Buds Air 3 Neo", "Enco X2", "Buds Air 3"]);
     for m in super::super::all_models().filter(|m| m.eq_not_ported()) {
         assert_eq!(m.eq_presets, [], "{}", m.name);
     }

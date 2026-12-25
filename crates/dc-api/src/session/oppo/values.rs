@@ -524,7 +524,12 @@ fn preset_said(o: &mut OppoReadings, model: &OppoModel, id: u8, freshness: Fresh
         | OppoEqPreset::DynaudioHighRes
         | OppoEqPreset::Default
         | OppoEqPreset::DynaudioSimpleClear
-        | OppoEqPreset::DynaudioWarmSoft) => seen(&mut o.eq_preset, preset, freshness),
+        | OppoEqPreset::DynaudioWarmSoft
+        | OppoEqPreset::Gentle
+        | OppoEqPreset::RenoDawn
+        | OppoEqPreset::RenoSunriseGlow
+        | OppoEqPreset::RenoPurpleGalaxy
+        | OppoEqPreset::GalacticMonologue) => seen(&mut o.eq_preset, preset, freshness),
     }
 }
 

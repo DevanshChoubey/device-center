@@ -548,6 +548,51 @@ pub fn may_change(model: &OppoModel, setting: OppoSetting) -> bool {
     changes(model, setting) || change_refusal(model, setting) == Some(CAPS_NOT_READ)
 }
 
+/// The settings of `model`, gestures aside, with a change this app offers though, as far as we know,
+/// nobody has tried it on this model: the maker's app lists it for the model. Each is named as on the
+/// page, and "some" says that other values of it were tried.
+#[must_use]
+pub fn not_tried(model: &OppoModel) -> Vec<&'static str> {
+    let new = |setting| request_of(model, setting).is_some_and(|r| untried(model, &r));
+    let split = |settings: Vec<OppoSetting>, every: &'static str, some: &'static str| {
+        let offered = settings.into_iter().filter(|s| changes(model, *s));
+        let (new, tried): (Vec<OppoSetting>, Vec<OppoSetting>) = offered.partition(|s| new(*s));
+        match (new.is_empty(), tried.is_empty()) {
+            (true, _) => None,
+            (false, true) => Some(every),
+            (false, false) => Some(some),
+        }
+    };
+    let noise = model.noise.iter();
+    let noise = noise.map(|n| OppoSetting::NoiseControl(n.mode)).collect();
+    let presets = model.eq_presets.iter();
+    let presets = presets.map(|(p, _)| OppoSetting::EqPreset(*p)).collect();
+    let switches = Feature::ALL.into_iter().filter(|f| {
+        let switch = OppoSetting::Switch(*f, true);
+        new(switch) && may_change(model, switch)
+    });
+    split(noise, "noise control", "some noise control modes")
+        .into_iter()
+        .chain(split(presets, "the EQ preset", "some EQ presets"))
+        .chain(switches.map(Feature::name))
+        .collect()
+}
+
+/// That, as far as we know, nobody has tried the changes of [`not_tried`] on `model`, though the maker's
+/// app lists them. `None` where there is none.
+#[must_use]
+pub fn settings_not_tried(model: &OppoModel) -> Option<String> {
+    let what = match not_tried(model).as_slice() {
+        [] => return None,
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    Some(format!(
+        "{NOT_TRIED_START} these changes on this model yet: {what}. They come from the maker's own list for this \
+         model. A change counts only when the earbuds confirm it."
+    ))
+}
+
 /// That, as far as we know, nobody has tried to change a gesture of `model`, though two separate
 /// sources agree how and this app offers it. `None` for every other model.
 #[must_use]

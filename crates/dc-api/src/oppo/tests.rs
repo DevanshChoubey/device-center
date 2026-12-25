@@ -320,16 +320,48 @@ fn a_shared_name_without_a_product_id_names_no_model() {
     assert_eq!(s.parts, &[Part::Single]);
 }
 
-// derived-private: PN-OPPO-151 (no owner confirmed the `OnePlus` Buds Ace 3, PN-OPPO-168): the app
-// draws its settings as values only, and no change of it is offered.
+// derived-private: PN-OPPO-151 (no owner confirmed the OPPO Enco W51, PN-OPPO-179, and the `OnePlus` Buds
+// Ace 3, PN-OPPO-168). No public source opens a setting of the first: the app draws its settings as values
+// only. The maker's own list opens the second's noise control and equalizer (`guard::OFFICIAL`), nothing else.
 #[test]
 fn an_unconfirmed_model_only_reads() {
-    let ace3 = dc_protocol::oppo::models::model_by_product_id(0x06_6414).unwrap();
-    assert!(reads_only(ace3));
-    assert!(!changes(ace3, OppoSetting::EqPreset(OppoEqPreset::Bass)));
+    let model = |id| dc_protocol::oppo::models::model_by_product_id(id).unwrap();
+    let w51 = model(0x06_0C10);
+    assert!(reads_only(w51));
+    assert!(!changes_switch(w51, Feature::InEarDetection));
+    let ace3 = model(0x06_6414);
     assert!(!changes_switch(ace3, Feature::InEarDetection));
+    assert!(changes(ace3, OppoSetting::EqPreset(OppoEqPreset::Bass)));
+    assert!(!changes(ace3, OppoSetting::EqPreset(OppoEqPreset::Bold)));
     let off = OppoSetting::NoiseControl(NoiseMode::Off);
-    assert!(!changes(ace3, off));
+    assert!(changes(ace3, off));
+    assert!(!changes(model(0x06_3C10), off));
+}
+
+// What nobody is known to have tried is said, in other words than what an owner confirmed. On the Buds Pro
+// two noise modes are new (docs/oppo-id-audit.md, "Opened by the maker's own list") and the others were seen; the
+// Buds Clip has two new presets; the Nord Buds 4 Pro has nothing new.
+#[test]
+fn what_only_the_makers_list_opens_is_said_to_be_untried() {
+    let model = |id| dc_protocol::oppo::models::model_by_product_id(id).unwrap();
+    for (id, what) in [
+        (0x06_6414, &["noise control", "the EQ preset"][..]),
+        (0x06_0C14, &["some noise control modes"]),
+        (0x06_E410, &["some EQ presets"]),
+        (0x06_7052, &["noise control"]),
+        (0x06_6814, &[]),
+    ] {
+        assert_eq!(not_tried(model(id)), what, "{id:06X}");
+    }
+    assert_eq!(settings_not_tried(model(0x06_6814)), None);
+    assert_eq!(
+        settings_not_tried(model(0x06_6414)).as_deref(),
+        Some(
+            "As far as we know, nobody has tried these changes on this model yet: noise control and the EQ \
+             preset. They come from the maker's own list for this model. A change counts only when the earbuds \
+             confirm it."
+        )
+    );
 }
 
 // derived-private: PN-OPPO-301 (realme Buds Air 7: double 581, triple 8825, per-bud hold 8833),
@@ -391,8 +423,10 @@ fn a_gesture_is_changed_only_to_what_the_model_offers() {
     assert!(!changes_gesture(pro2, Side::Left, Gesture::DoubleTap));
     let ace3 = model_by_product_id(0x06_6414).unwrap();
     assert!(!changes_gesture(ace3, Side::Left, Gesture::DoubleTap));
-    // Gestures do not make a model writable on the app's page.
-    assert!(reads_only(ace3));
+    // Gestures do not make a model writable on the app's page: the Enco Air has nothing else.
+    let enco_air = model_by_product_id(0x06_1810).unwrap();
+    assert!(changes_gesture(enco_air, Side::Left, Gesture::DoubleTap));
+    assert!(reads_only(enco_air));
 }
 
 // derived-private: PN-OPPO-251 (`oneButton` neckbands, `bothHold` rows) and PN-OPPO-248 (the Buds
@@ -455,7 +489,7 @@ fn a_snapshot_without_the_new_readings_loads_them_as_not_read_yet() {
 fn a_change_that_is_not_made_has_its_reason() {
     let t500 = model_by_product_id(0x06_7052).unwrap();
     assert_eq!(
-        change_refusal(t500, OppoSetting::NoiseControl(NoiseMode::Off)),
+        change_refusal(t500, OppoSetting::Switch(Feature::SpatialAudio, true)),
         Some("not confirmed on this model yet, so Device Center only shows it")
     );
     assert_eq!(

@@ -12,7 +12,7 @@ The earbuds' own requests are answered, with one source each (section "Answers")
 
 The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). High-res audio (`18`) and, on the rows no owner line names for it, dual connection (`11`), every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
-realme rows, and most settings of the unconfirmed rows (sections below) are read but not changed. Since 2026-12-25 a setting is also changed where two separate public sources agree on it for the model (section "Opened with two public sources"); where another section says that such a setting is read only, that section is older. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
+realme rows, and most settings of the unconfirmed rows (sections below) are read but not changed. Since 2026-12-25 a setting is also changed where two separate public sources agree on it for the model (section "Opened with two public sources"), or the maker's own list has it for the model ("Opened by the maker's own list"); where another section says that such a setting is read only, that section is older. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -297,24 +297,19 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Equalizer, in-ear detection `04` and game mode `06`, Buds Pro 2 | Its owner confirmation names only noise control among its settings, and says low latency does not work yet (PN-OPPO-10) |
 | Dynamic bass `1D`, Buds Ace, Buds Pro 4, Buds Pro 2R, BulletsWireless Z2 ANC, Bullets Wireless Z3, Nord Buds 2 | No owner confirmation names bass boost (PN-OPPO-72 to PN-OPPO-81) |
 | Game mode `06`, Buds Pro 2R | Its owner says low latency does not work yet (PN-OPPO-75) |
-| Noise control and in-ear detection `04`, Buds Pro 2R | Its owner confirmation names neither (PN-OPPO-75) |
-| Equalizer, Buds Ace | Its owner confirmation names noise control and low latency only (PN-OPPO-72) |
+| In-ear detection `04`, Buds Pro 2R | Its owner confirmation does not name it (PN-OPPO-75) |
 | Game mode `06`, Enco Air2 Pro, Buds2 Pro, Free2 | The Air2 Pro's and Buds2 Pro's owner lines do not name low latency (PN-OPPO-82, PN-OPPO-89); the Free2's owner says the source app shows it off (PN-OPPO-91) |
 | Dynamic bass `1D`, Enco Air5 Pro and Enco X4 | No owner confirmation names bass boost (PN-OPPO-86, PN-OPPO-93) |
 | 3D audio `1B`, Enco X4 | Spatial types (`spatialModes`, PN-OPPO-70): it may go through `0x0422` (PN-OPPO-98) |
 | 3D audio `1B`, Enco Free3 | Its owner confirmation does not name 3D audio (PN-OPPO-92) |
 | In-ear detection `04`, Enco Air5 Pro | Its owner confirmation does not name wear detection (PN-OPPO-86) |
-| Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95). A change to Clear Vocals moves the earbuds off a preset this app cannot name, and no other preset can be picked here to move them back, so the change could not be undone in this app. Local design, since 2026-12-17 |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
 | Game mode `06`, realme Buds Air 3S, Air 5 Pro, Clip, T200 Lite | Their owner lines do not name low latency (PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137) |
 | Voice boost `09`, Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T100, T310, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141) |
 | Dynamic sound `1D`, Buds Air8 Pro, Clip, T200, T310, T500, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141; `1D` is realme's dynamic sound, PN-OPPO-143) |
 | Wind noise reduction `1A`, Buds Air 5, Air 5 Pro, Air8 Pro | Their owner confirmations do not name it (PN-OPPO-126, PN-OPPO-127, PN-OPPO-130) |
-| Equalizer, in-ear detection `04` and 3D audio `1B`, Buds Air 5 Pro | Its owner confirmation names noise control and says the switches are read back (PN-OPPO-127) |
-| Equalizer, Buds Air8 Pro | Its owner confirmation does not name it (PN-OPPO-130) |
-| Equalizer, Buds T200 Lite | Its owner confirmation names no feature by name ("every feature except find my earbuds", PN-OPPO-137) |
 | Equalizer, Buds T01 | Its owner confirmation does not name it (PN-OPPO-132), and the sources disagree about its preset names (section "Extra sources") |
-| Noise control and 3D audio `1B`, Buds T500 | Its owner confirmation names neither (PN-OPPO-140) |
+| 3D audio `1B`, Buds T500 | Its owner confirmation does not name it (PN-OPPO-140) |
 
 `Target::Every` (the Buds Wireless 3 `200005` row of `OFF`) covers noise control too: since noise control has its own
 target, a noise control change to these earbuds is refused like every other change.
@@ -1011,7 +1006,8 @@ confirmed rows. Facts cited by key, one per entry of the source's list (keys in 
 repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/` (one table per brand), and
 `unconfirmed/tests/` types out each entry in the source's own terms and checks the row against it.
 
-- **Read, never changed**, but for the noise control of four models (next section). `OppoModel::is_unconfirmed` is true for exactly these rows. The guard turns every other change
+- **Read, and changed only where a public source opens it** (the next sections, "Opened with two public sources" and "Opened by the maker's own list").
+  The tables below are what the private notes list; the presets shown since 2026-12-25 are the maker's (`models/named.rs`). `OppoModel::is_unconfirmed` is true for exactly these rows. The guard turns every other change
   of such a model off (`write_off` gives `NOT_CONFIRMED`, before any `OFF` row), and `dc-api` refuses a write with
   "not confirmed on this model yet, so Device Center only shows its settings" before it looks at the setting,
   so a setting the row lacks is refused with the same words and no byte goes out. Upgrading a model to confirmed is
@@ -1314,8 +1310,8 @@ Read 2026-12-25. The same two kinds of source as for noise control. The names an
 
 ## Opened with two public sources
 
-Read 2026-12-25, under the owner's rule of that day (`docs/engineering-rules.md` H2). A setting is changed on a model where two separate public
-sources agree on the command, its values and the model. Rows: `TWO_SOURCES` in `guard/two_sources.rs`; its tests type every byte out from
+Read 2026-12-25. A setting is changed on a model where two separate public sources agree on the command, its values and the model; what one official
+source opens is in "Opened by the maker's own list". Rows: `TWO_SOURCES` in `guard/two_sources.rs`; its tests type every byte out from
 the sources and compare it with what the encoder writes. **Nothing here was tried by us on a real device.**
 
 What counts as one source:
@@ -1440,31 +1436,121 @@ Notes on single rows:
 - **OPPO Enco Buds2.** Real pairs answer the question for their product id with `060C12`, the realme Buds Q2s' id (QuickBuds `docs/OPPO-PROTOCOL.md` L1113 and
   L1123; JASSIJAWA/oppo-enco-buds2-windows-dashboard `345bf5c` `opov1_client.py` L41). With that id and the exact Bluetooth name "OPPO Enco Buds2" they are
   read as the Enco Buds2; a renamed pair is still read as the Q2s. Its bitmap is four bytes long (`9B 2C 50 80`), so it is on `GAME_SHORT_BITMAP`.
-- **realme Buds Air 3 and Air 3 Neo** had no settings here. Their rows now have what the maker's data lists; noise control and wind noise reduction of the
-  Air 3 are read, with one source.
+- **realme Buds Air 3 and Air 3 Neo** had no settings here. Their rows now have what the maker's data lists; wind noise reduction of the Air 3 is
+  read, with one source; its noise control is in "Opened by the maker's own list".
 
 ### What stays closed, and why
 
 | Model | Setting | Why |
 | :--- | :--- | :--- |
 | OPPO Enco X2 `063C10` | dual connection | two sources agree, but turning it on restarted a real pair (FlymeEars `README.md` L147) |
-| OPPO Enco X2 | noise control | its tree has two transparencies, as the Enco X3's, where `04` turned on the other one; no source says what a real X2 reports after a change |
-| OPPO Enco X2 | equalizer | the owner's record does not say which number is which name |
 | OPPO Enco Free4 `068C10` | dual connection | only the value it already had was written (Enco-Free4-Control `Feature_Status.md` L21) |
 | OPPO Enco Free4, Free4 Dynaudio | 3D audio | it dropped the link of a real Free4 Dynaudio (oppo-enco-controller `docs/VERIFIED.md` L83) |
 | OPPO Enco Air5s, Clip2 | 3D audio, game mode of the Air5s | they switch it with `0422` and `0423`, which are not sent |
 | OPPO Enco X3, Air5s | gestures | the records write the whole table at once, this app writes one gesture |
-| OPPO Enco Buds3 Pro+ `06A010` | noise control | the sources disagree about off and noise cancelling |
-| OnePlus Nord Buds 2 `062414` | noise control | the sources disagree about the same two |
-| realme Buds Air Pro `200006` | noise control | the maker's data writes it with kind `02`, an owner's record with kind `01` |
 | realme Buds Air6 `063412` | dual connection | an owner's test and Gadgetbridge name it, but the maker's data does not list it |
 | realme Buds Air 5 | auto answer, dynamic bass | the earbuds do not report the first; the maker's data does not list switch `1D` for the model |
 | realme Buds Air6 Pro | vocal enhancement | a real pair lists it (buds-lite), but no record of a change |
 | OPPO Enco Buds2 Pro, Air2 Pro, Free2; OnePlus Buds Pro 2, Pro 2R | game mode | no owner's test names it, or the owner says that it does not work |
-| realme Buds T01 | equalizer | the sources disagree about the names |
 | every model | high-res audio | it drops the link or is refused |
 | every model not on the list before | find my earbuds | a sound in the ear; no model was added |
-| the other unconfirmed models, DIZO included | every setting | one source, the maker's data, or none |
+| the other unconfirmed models | switches and gestures | read from the maker's list, not checked against every copy yet |
+| models without data in any list, DIZO included | every setting | no source |
+
+## Opened by the maker's own list
+
+Read 2026-12-25, under the owner's rule of that day (`docs/engineering-rules.md` H2): one official source is enough. The kind of every source here
+is **official**: the maker's own app lists the setting for the model. Rows: `OFFICIAL` in `guard/official.rs`, each with the app, the place in it
+and the pinned public reading (`wire::Basis`). Its tests type every byte out from the list and compare it with what the encoder
+writes; an entry without an app, a place or a pinned reading fails. **As far as we know, nobody has tried any of these on the model**, and the app and
+`dcx status` say so, in other words than for what an owner confirmed.
+
+- **HeyMelody** (OnePlus and OPPO): its bundled model list, the data file itself. "whitelist" is `melody-core/src/main/assets/heymelody_app_whitelist.json` in
+  yoejian233-byte/OppoPods-Next `e778730` (GPL-3.0), each model's `function.noiseReductionMode` and `function.equalizerMode`. The English names of the presets are from
+  Omega-Destroyer/PairFree `629c134` (GPL-3.0) `data/oneplus/devices.json`, read from HeyMelody 117.6.6.
+- **realme Link 5.8.811.2814** (realme): `assets/headsetRusConfig/` and, for older models, `HeadsetLocalRusConfigManager`, as PairFree `629c134`
+  `data/oneplus/realme.json` and `docs/oneplus/PROTOCOL.md` L235 to L262 have them, with the classes named.
+- **The commands.** `0404 01 01 <1 << protocolIndex>` and `0406 <protocolIndex>`: PairFree `docs/oneplus/PROTOCOL.md` L113, L115 and L122 to L128 (HeyMelody),
+  L248 and L250 (realme Link: `TLHeadsetConnectionImp`, `O5` and `T5`). The same frames are recorded from real pairs of sister models.
+- **Copies compared.** HeyMelody's list as twelve public projects have it: 1812z/OppoPods, 3295074384/OppoPodsWindows, GalileoNio/OPods-for-Mac, Kyocius/CurryPods,
+  SleepyEr1c/OPPO-Pods-Connect, chiragverma11/melodyctl, pzcn/OPods, swift-lee/heymelody-windows, wudongsen937-cell/enco-x4-downgrade-toolkit,
+  xiaozhangup/Kashishu and both files of OppoPods-Next, and PairFree's reading. realme Link's: PairFree, spizganed/QuickBuds, TheMridul/LeyMelody and
+  shivang-sharma-dev/AeroBuds. For every row below, each copy that has the setting has the same numbers. Where copies differ the setting is closed (the second table).
+- **On the link.** The earbuds must answer the read first (`010C`, `010F`). Where they send their list of commands and it leaves the change out (bit 8
+  for noise control, bit 10 for the equalizer; PairFree `docs/oneplus/CAPABILITIES.md` L15 and L17), nothing is sent.
+- **Not offered:** transparency with voices, adaptive noise cancelling with its own levels, and presets that need a firmware version.
+
+| Model | Id | Noise control | Equalizer | Where |
+| :--- | :--- | :--- | :--- | :--- |
+| OnePlus Buds Ace | `062814` |  | 0 Balanced, 1 Bass, 2 Bold | whitelist L9264 to L9277 |
+| OnePlus Buds Clip | `06E410` |  | 3 Vibrant, 4 Dynaudio featured | whitelist L7568 to L7593 |
+| OnePlus Buds Pro 2R | `063414` | off `01`, transparency `04`, smart `80`, light `40`, moderate `20`, strong `10` |  | whitelist L7994 to L8037 |
+| realme Buds Air8 Pro | `066C12` |  | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L3895 to L3925 |
+| realme Buds T500 | `067052` | off `01`, transparency `02`, noise cancelling `08` |  | PairFree `realme.json` L917 to L933 |
+| OnePlus Buds Pro | `060C14` | smart `10`, light `04` |  | whitelist L8282 to L8303 |
+| OnePlus Nord Buds | `061414` |  | 0 Balanced, 1 Bass, 2 Clear Vocals, 3 Bold | whitelist L10403 to L10420 |
+| OnePlus Buds N | `061814` |  | 0 Balanced, 1 Bass, 2 Clear Vocals, 3 Bold | PairFree `devices.json` L1257 to L1287 |
+| OnePlus Nord Buds CE | `061C14` |  | 0 Balanced, 1 Bass, 2 Clear Vocals, 3 Gentle | whitelist L10659 to L10676 |
+| OnePlus Buds Pro 2（轻享版） | `063014` | off `01`, transparency `04`, smart `80`, light `40`, moderate `20`, strong `10` | 0 Balanced, 1 Bass, 2 Clear Vocals, 3 Bold | whitelist L8151 to L8194 and L8195 to L8216 |
+| OnePlus Buds V | `064814` |  | 0 Balanced, 1 Bold, 2 Bass | whitelist L10296 to L10309 |
+| OnePlus Buds Ace 2 | `064C14` | off `02`, transparency `04`, noise cancelling `01` | 3 Balanced, 4 Clear Vocals, 5 Bass | whitelist L8979 to L8992 and L8993 to L9006 |
+| OnePlus Open Buds | `065C14` |  | 0 Default, 1 Vibrant, 2 Pure vocals | whitelist L7712 to L7728 |
+| OnePlus Buds 3V | `066054` |  | 0 Balanced, 1 Bass, 2 Clear Vocals | whitelist L10209 to L10222 |
+| OnePlus Buds Ace 3 | `066414` | off `01`, transparency `04`, smart `80`, light `40`, moderate `20`, strong `10` | 0 Balanced, 1 Bass, 2 Clear Vocals | whitelist L8816 to L8859 and L8860 to L8873 |
+| OnePlus Flow Buds | `067414` | off `01`, transparency `04`, smart `80`, light `40`, strong `10` | 0 Balanced, 1 Bass, 2 Clear Vocals | whitelist L6853 to L6894 and L6895 to L6908 |
+| OPPO Enco M33 | `050C10` | off `02`, transparency `04`, noise cancelling `01` | 0 Nature Balance, 1 Bass boost, 2 Bold, 3 Clear vocals | whitelist L6647 to L6660 and L6661 to L6678 |
+| OPPO Enco R | `063010` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals, 3 Gentle | whitelist L5816 to L5833 |
+| OPPO Enco Air2 | `063410` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L4776 to L4789 |
+| OPPO Enco Free2i | `064010` | off `02`, transparency `04`, noise cancelling `01` | 0 Classic, 1 Dynamic bass, 2 Clear vocals, 3 Clear | whitelist L2723 to L2741 and L2742 to L2759 |
+| OPPO Enco Air2i | `064410` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L5029 to L5042 |
+| OPPO Enco Air3 | `064C10` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L4361 to L4374 |
+| OPPO Enco R Pro | `065010` | off `02`, transparency `04`, noise cancelling `01` | 0 Reno Featured (Dawn), 1 Bass boost, 2 Clear vocals | whitelist L5651 to L5669 and L5670 to L5683 |
+| OPPO Enco R2 | `065810` |  | 0 Reno Featured (Sunrise Glow), 1 Bass boost, 2 Clear vocals | whitelist L5747 to L5760 |
+| OPPO Enco X3i | `066810` | off `01`, transparency `04`, smart `80`, light `40`, moderate `20`, strong `10` | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L1978 to L2021 and L2022 to L2035 |
+| OPPO Enco Air2（新声版） | `066C10` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L4682 to L4695 |
+| OPPO Enco Air3s | `067810` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L4513 to L4526 |
+| OPPO Enco Air4 Pro | `067C10` | off `01`, transparency `04`, smart `80`, light `40`, moderate `20`, strong `10` | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L3790 to L3833 and L3834 to L3847 |
+| OPPO Enco R3 | `068410` |  | 0 Reno Featured (Purple Galaxy), 1 Bass boost, 2 Clear vocals | whitelist L5575 to L5588 |
+| OPPO Enco Air 3i | `068810` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L4961 to L4974 |
+| OPPO Enco Air4 | `069010` |  | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L4149 to L4162 |
+| OPPO Enco Air4i | `069850` |  | 0 Nature Balance, 1 Clear vocals, 2 Bass boost | whitelist L4893 to L4906 |
+| OPPO Enco R3 Pro | `069C10` | off `01`, transparency `04`, smart `80`, light `40`, moderate `20`, strong `10` | 0 Galactic Monologue, 1 Bass boost, 2 Clear vocals | whitelist L5457 to L5500 and L5501 to L5514 |
+| OPPO Enco Buds3 Pro+ | `06A010` | off `02`, transparency `04`, noise cancelling `01` | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L6137 to L6150 and L6151 to L6164 |
+| OPPO Enco Buds3 | `06A450` |  | 0 Nature Balance, 1 Clear vocals, 2 Bass boost | whitelist L6449 to L6462 |
+| OPPO Enco R4 | `06AC50` |  | 0 Nature Balance, 1 Clear vocals, 2 Bass boost | whitelist L5351 to L5364 |
+| OPPO Enco Air4（新声版） | `06B050` |  | 0 Nature Balance, 1 Clear vocals, 2 Bass boost | whitelist L4036 to L4049 |
+| OPPO Enco R5 | `06B450` |  | 0 Nature Balance, 1 Clear vocals, 2 Bass boost | whitelist L5234 to L5247 |
+| OPPO Enco Clip | `06B810` |  | 0 Default, 1 Vibrant, 2 Pure vocals | whitelist L1663 to L1679 |
+| OPPO Enco X3s | `06BC10` | off `01`, transparency `04`, smart `80`, light `40`, moderate `20`, strong `10`, adaptive `00 08` | 0 Ultimate sound, 1 Pure vocals, 2 Thundering bass, 3 Dynaudio featured | whitelist L1810 to L1857 and L1858 to L1876 |
+| OPPO Enco Free4 Dynaudio | `06C010` |  | 0 Ultimate sound, 1 Pure vocals, 2 Thundering bass, 3 Dynaudio featured | whitelist L2380 to L2402 |
+| OPPO Enco Air5s（星光版） | `06E810` | off `01`, transparency `04`, smart `80`, light `40`, strong `10` | 0 Ultimate sound, 1 Thundering bass, 2 Pure vocals | whitelist L3404 to L3445 and L3446 to L3459 |
+| OPPO Enco Air4s | `06F010` | off `02`, transparency `04`, noise cancelling `01` | 0 Nature Balance, 1 Bass boost, 2 Clear vocals | whitelist L3930 to L3943 and L3944 to L3957 |
+| OPPO Enco Buds3s | `06F450` |  | 0 Ultimate sound, 1 Thundering bass, 2 Pure vocals | whitelist L6039 to L6052 |
+| realme Buds Wireless 3 Neo | `050C12` |  | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L7555 to L7585 |
+| realme Buds Wireless 6 Neo | `051812` |  | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L8054 to L8084 |
+| realme Buds Wireless 6 | `051C52` |  | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L15 to L45 |
+| realme Buds Wireless 6 ANC | `052052` | off `01`, transparency `02`, smart `20`, light `04`, moderate `10`, strong `08` | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L209 to L242 and L244 to L274 |
+| realme Buds Air 3 | `060812` | off `01`, transparency `02`, light `04`, strong `08` |  | PairFree `realme.json` L10834 to L10859 |
+| realme Buds N1 Pro | `063812` | off `01`, transparency `02`, smart `20`, light `04`, moderate `10`, strong `08` | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L8520 to L8553 and L8555 to L8585 |
+| realme Buds N1 | `064012` | off `01`, transparency `02`, light `04`, moderate `10`, strong `08` | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L8248 to L8277 and L8279 to L8309 |
+| realme TechLife Buds | `066012` |  | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L440 to L470 |
+| realme Buds T500 Pro Harry Potter Edition | `067452` | off `01`, transparency `02`, smart `20`, light `04`, moderate `10`, strong `08` | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L5547 to L5580 and L5582 to L5612 |
+| realme TechLife Buds T500 Pro | `067852` | off `01`, transparency `02`, smart `20`, light `04`, moderate `10`, strong `08` | 0 Nature Balance, 1 Bass Boost, 2 Clear Vocals, 3 Clear Bass | PairFree `realme.json` L1186 to L1219 and L1221 to L1251 |
+
+What the maker's list does not settle:
+
+| Model | Setting | Why |
+| :--- | :--- | :--- |
+| OnePlus Nord Buds 2 `062414` | noise control | the program of an owner of a real pair has off and noise cancelling the other way round (himanshuxgit/NordBudsMacControl `6e40221` `Main.swift` L15 to L21), and a real pair counts for more |
+| OPPO Enco X2 `063C10` | noise control | the list has two kinds of transparency under one, and on a real Enco X3 with the same tree the first number turned on the other kind |
+| OPPO Enco X2 | equalizer | the copies differ: some have a fourth preset |
+| OnePlus Buds Z2 `061014` | equalizer | the list has presets but not the flag that the model has an equalizer |
+| OnePlus Open Buds `065C14`, OPPO Enco Clip `06B810` | the preset Bass, 3 | it is in a second list, for newer versions of the app, which one copy lacks for the Open Buds; it is read |
+| realme Buds Air Pro `200006` | noise control | realme Link writes it with kind `02`, a real pair took kind `01` |
+| realme Buds T01 `064412` | equalizer | two readings name its presets differently |
+| realme Buds T110, T100, Air 3, Air 3 Neo, Q2s | equalizer | the same older list of realme Link ("Balanced", "Bass Boost+", "Bright") that is disputed for the T01 |
+| realme Buds Wireless 2S `050412`, Wireless 2 Neo `C70A6D` | equalizer | which of two lists they have depends on the firmware (PairFree `PROTOCOL.md` L260) |
+| realme Buds Wireless 3 `200005` | every setting | the id is not in the maker's list |
 
 ## Never sent
 

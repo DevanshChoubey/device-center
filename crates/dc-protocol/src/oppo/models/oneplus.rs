@@ -61,14 +61,6 @@ pub(super) const NOISE_LIGHT_DEEP: [NoiseBytes; 4] = [
     },
 ];
 
-/// Balanced 0, Bass 1 (Buds Ace; PN-OPPO-49).
-const PRESETS_BALANCED_0_BASS_1: [(OppoEqPreset, u8); 2] =
-    [(OppoEqPreset::Balanced, 0x00), (OppoEqPreset::Bass, 0x01)];
-
-/// Balanced 0, Vocal 2 (Buds Clip; PN-OPPO-50).
-const PRESETS_CLIP: [(OppoEqPreset, u8); 2] =
-    [(OppoEqPreset::Balanced, 0x00), (OppoEqPreset::Vocal, 0x02)];
-
 /// Balanced 0, Vocal 2, Bass 1 (Nord Buds 3r; PN-OPPO-58).
 const PRESETS_VOCAL_2_BASS_1: [(OppoEqPreset, u8); 3] = [
     (OppoEqPreset::Balanced, 0x00),
@@ -88,7 +80,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &NOISE_FLAT,
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_BALANCED_0_BASS_1,
+        eq_presets: &named::BOLD_2_NO_VOCALS,
         features: &[GameMode, DynamicBass],
         bass_level: false,
         session: SessionRules::Lockstep,
@@ -101,7 +93,7 @@ pub const ONEPLUS_MODELS: [OppoModel; 10] = [
         left_right_case: true,
         noise: &[],
         noise_report: NoiseReport::Value,
-        eq_presets: &PRESETS_CLIP,
+        eq_presets: &named::BUDS_CLIP,
         features: &[
             InEarDetection,
             DualConnection,

@@ -559,6 +559,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
 /// observed: OPPO Enco X3 (`067410`), each written and read back ([`PRESETS_READ_BACK`]).
 ///
 /// The Buds Pro 3, Buds Pro 4, Enco X4 and Enco Clip2: two public sources each ([`super::TWO_SOURCES`]).
+/// The Buds Clip and Buds Ace 2: the maker's own list ([`super::OFFICIAL`]).
 pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[
     (0x06_4414, &[3, 4, 5]),
     (0x06_5014, &[3, 4, 5]),
@@ -567,6 +568,8 @@ pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[
     (0x06_7814, &[0, 1, 2, 3, 7]),
     (0x06_EC10, &[0, 1, 2, 3, 7]),
     (0x06_E010, &[0, 2, 3, 4]),
+    (0x06_E410, &[0, 2, 3, 4]),
+    (0x06_4C14, &[3, 4, 5]),
 ];
 
 /// The unconfirmed rows whose equalizer presets an owner set on a real pair and read back (`docs/oppo-id-audit.md`, "Equalizer
@@ -632,14 +635,8 @@ pub static OFF: &[Off] = &[
         // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    // derived-private: PN-OPPO-75: the Buds Pro 2R's owner line names neither noise control nor
-    // wear detection, and says low latency does not work yet.
-    Off {
-        models: &[0x06_3414],
-        what: Target::NoiseControl,
-        // Nothing shows noise control working on the Buds Pro 2R.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
+    // derived-private: PN-OPPO-75: the Buds Pro 2R's owner line does not name wear detection, and says
+    // low latency does not work yet.
     Off {
         models: &[0x06_3414],
         what: Target::Switch(Feature::InEarDetection),
@@ -650,14 +647,6 @@ pub static OFF: &[Off] = &[
         models: &[0x06_3414],
         what: Target::Switch(Feature::GameMode),
         // Game mode is reported not to work on the Buds Pro 2R yet.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-72: the Buds Ace's owner line names noise control and low latency
-    // only.
-    Off {
-        models: &[0x06_2814],
-        what: Target::Equalizer,
-        // Nothing shows the equalizer working on the Buds Ace.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-51 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
@@ -737,12 +726,6 @@ pub static OFF: &[Off] = &[
         // Nothing shows wind noise reduction working on these earbuds.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
-    Off {
-        models: &[0x06_6C12],
-        what: Target::Equalizer,
-        // Nothing shows the equalizer working on these earbuds.
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
     // derived-private: PN-OPPO-127, PN-OPPO-140: these lines do not name 3D audio.
     Off {
         models: &[0x06_7052],
@@ -755,13 +738,6 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_2414],
         what: Target::NoiseControl,
-        reason: "not confirmed on this model yet, so Device Center only shows it",
-    },
-    // derived-private: PN-OPPO-140: the Buds T500's owner line does not name noise control.
-    Off {
-        models: &[0x06_7052],
-        what: Target::NoiseControl,
-        // Nothing shows noise control working on the Buds T500.
         reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-114, PN-OPPO-132: the sources disagree about the Buds T01's preset

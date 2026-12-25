@@ -251,6 +251,11 @@ pub fn eq_label(preset: OppoEqPreset) -> Option<&'static str> {
         OppoEqPreset::Default => Some("Default"),
         OppoEqPreset::DynaudioSimpleClear => Some("Dynaudio Simple & Clear"),
         OppoEqPreset::DynaudioWarmSoft => Some("Dynaudio Warm & Soft"),
+        OppoEqPreset::Gentle => Some("Gentle"),
+        OppoEqPreset::RenoDawn => Some("Reno Featured (Dawn)"),
+        OppoEqPreset::RenoSunriseGlow => Some("Reno Featured (Sunrise Glow)"),
+        OppoEqPreset::RenoPurpleGalaxy => Some("Reno Featured (Purple Galaxy)"),
+        OppoEqPreset::GalacticMonologue => Some("Galactic Monologue"),
         OppoEqPreset::Unknown(_) => None,
     }
 }
@@ -301,7 +306,12 @@ fn preset_label(preset: OppoEqPreset) -> Option<&'static str> {
         | OppoEqPreset::DynaudioHighRes
         | OppoEqPreset::Default
         | OppoEqPreset::DynaudioSimpleClear
-        | OppoEqPreset::DynaudioWarmSoft => eq_label(preset),
+        | OppoEqPreset::DynaudioWarmSoft
+        | OppoEqPreset::Gentle
+        | OppoEqPreset::RenoDawn
+        | OppoEqPreset::RenoSunriseGlow
+        | OppoEqPreset::RenoPurpleGalaxy
+        | OppoEqPreset::GalacticMonologue => eq_label(preset),
     }
 }
 
@@ -892,12 +902,16 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
             Group::Controls => controls.push(c),
         }
     }
-    let note = if stale { EARLIER_NOTE } else { CONFIRMED_NOTE };
+    let note = match dc_api::oppo::settings_not_tried(model) {
+        _ if stale => EARLIER_NOTE.to_owned(),
+        Some(new) => format!("{CONFIRMED_NOTE} {new}"),
+        None => CONFIRMED_NOTE.to_owned(),
+    };
     Some(OppoPage::Groups(Groups {
         noise,
         sound,
         controls,
-        note: note.to_owned(),
+        note,
     }))
 }
 
@@ -1298,7 +1312,12 @@ fn preset_words(p: OppoEqPreset) -> String {
             | OppoEqPreset::DynaudioHighRes
             | OppoEqPreset::Default
             | OppoEqPreset::DynaudioSimpleClear
-            | OppoEqPreset::DynaudioWarmSoft,
+            | OppoEqPreset::DynaudioWarmSoft
+            | OppoEqPreset::Gentle
+            | OppoEqPreset::RenoDawn
+            | OppoEqPreset::RenoSunriseGlow
+            | OppoEqPreset::RenoPurpleGalaxy
+            | OppoEqPreset::GalacticMonologue,
         ) => "a preset this model does not list".to_owned(),
     }
 }
@@ -1332,7 +1351,12 @@ fn not_listed_line(model: &OppoModel, shown: OppoEqPreset, brand: &str) -> Optio
         | OppoEqPreset::DynaudioHighRes
         | OppoEqPreset::Default
         | OppoEqPreset::DynaudioSimpleClear
-        | OppoEqPreset::DynaudioWarmSoft => None,
+        | OppoEqPreset::DynaudioWarmSoft
+        | OppoEqPreset::Gentle
+        | OppoEqPreset::RenoDawn
+        | OppoEqPreset::RenoSunriseGlow
+        | OppoEqPreset::RenoPurpleGalaxy
+        | OppoEqPreset::GalacticMonologue => None,
     }
 }
 
@@ -1369,6 +1393,8 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         .model
         .eq_presets
         .iter()
+        // One this app only reads has its chip while it is the one that is on.
+        .filter(|(p, _)| *p == shown || dc_api::oppo::changes(ctx.model, OppoSetting::EqPreset(*p)))
         .filter_map(|(p, _)| {
             Some(Chip {
                 value: *p,

@@ -185,13 +185,10 @@ pub fn unconfirmed_models() -> impl Iterator<Item = &'static OppoModel> {
 }
 
 /// The unconfirmed rows that have an equalizer whose presets have no name of ours yet: their rows
-/// list no preset. OPPO Enco X2, X3s, Free4（丹拿版）, Air5s（星光版）and Buds3s (PN-OPPO-187, PN-OPPO-210,
-/// PN-OPPO-211, PN-OPPO-214, PN-OPPO-216; PN-OPPO-95, PN-OPPO-152); realme Buds Air 3 ("Balanced",
+/// list no preset. OPPO Enco X2 (PN-OPPO-187; copies of the maker's list differ); realme Buds Air 3 ("Balanced",
 /// "Bass Boost+" and "Bright" in `Omega-Destroyer/PairFree` 629c134, `data/oneplus/realme.json`
 /// L10861-L10878).
-const EQ_NOT_PORTED: [u32; 6] = [
-    0x06_3C10, 0x06_BC10, 0x06_C010, 0x06_E810, 0x06_F450, 0x06_0812,
-];
+const EQ_NOT_PORTED: [u32; 2] = [0x06_3C10, 0x06_0812];
 
 /// The switches an unconfirmed entry lists that its row leaves out on purpose: they read "not
 /// ported yet", never "not on" the model.

@@ -1188,13 +1188,23 @@ fn a_setting_that_is_not_changed_is_its_value_and_why() {
             "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app."
         )
     );
-    let p = page_of(&by_id(0x06_7052));
+    // The Buds Wireless 3 of `200005` aside, the Nord Buds 2 is the one confirmed model whose noise control is not changed.
+    let mut nord2 = by_id(0x06_2414);
+    readings(&mut nord2).noise_control = live(NoiseMode::Transparency);
+    let p = page_of(&nord2);
     assert_eq!(
         groups(&p).noise,
         Some(Noise::ReadOnly {
-            value: "Off".to_owned(),
-            line: "Not confirmed on this model yet, so Device Center only shows it. You can change it in the Realme app.".to_owned(),
+            value: "Transparency".to_owned(),
+            line: "Not confirmed on this model yet, so Device Center only shows it. You can change it in the OnePlus app.".to_owned(),
         })
+    );
+    // The T500's since 2026-12-25, by the maker's own list: a control, and the footnote says that nobody tried it.
+    let p = page_of(&by_id(0x06_7052));
+    assert!(matches!(groups(&p).noise, Some(Noise::Strip(_))));
+    assert_eq!(
+        groups(&p).note,
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control. They come from the maker's own list for this model. A change counts only when the earbuds confirm it."
     );
     let mut t01 = by_id(0x06_4412);
     readings(&mut t01).eq_preset = live(OppoEqPreset::Unknown(1));
