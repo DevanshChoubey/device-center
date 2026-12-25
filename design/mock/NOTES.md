@@ -1737,11 +1737,11 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 | The row in Settings; none yet; the list | `ac-settings`, `ac-empty`, `ac-list` |
 | Leave to type | `ac-type-ask`, `-wait`, `-no`, `-mac`, `-os` |
 | Not possible, or not readable | `ac-os`, `ac-install`, `ac-failed` |
-| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-keys-enter`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait`, `ac-key-used`, `ac-file-program`, `-text`, `-runs`, `ac-away`, `ac-no-keys`, `ac-not-said` |
+| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-keys-enter`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait`, `ac-key-used`, `ac-file-program`, `-text`, `-runs`, `ac-away`, `ac-another`, `ac-no-keys`, `ac-not-said` |
 | Try it | `ac-try`, `-1`, `-held`, `-play`, `-done`, `-opened`, `-stopped`, `-layout`, `-gone`, `-no` |
 | Making one | `ac-new` (list of programs), `-none`, `-nolist`, `-other`, `-file`, `-web`, `-bad`, `-taken`, `-text`, `-long`, `-nokeys`, `-keys`, `-enter`, `-toolong`, `-scene`, `-noscene`, `ac-record`, `ac-edit` |
 | Export and import | `ac-exported`, `ac-notexported`, `ac-import-choose`, `-none`, `ac-import`, `ac-import-bad`, `ac-imported` |
-| On a button | `ac-button`, `-made`, `-looks`, `-desktop`, `-saves`, `-not-saved`, `-next`, `-moved`, `-refused`, `-wait`, `-failed`, `-has`, `-off`, `-gone`, `-full`, `-os`, `-install` |
+| On a button | `ac-button`, `-made`, `-looks`, `-desktop`, `-saves`, `-not-saved`, `-next`, `-moved`, `-refused`, `-wait`, `-failed`, `-has`, `-off`, `-gone`, `-old`, `-full`, `-os`, `-install` |
 | Tray and notifications | `ac-tray`, `ac-toast`, `ac-toast-key` |
 
 **Behaviour.**
@@ -1750,11 +1750,14 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
   the device, with the usual confirmed change. If the desktop's window is closed, nothing is written. The key belongs to the action, so two buttons can share one.
 - **Which key:** one that no button is known to send. Devices that were not read yet are read first; what a device that is away did last, and the copies of what
   buttons did at first, count too. On Windows and a Mac another program can hold a key: then the next one is taken, each is tried once, and the page says which. The key is
-  written to the disk before the device gets it. The system and a device take one change at a time, so each step waits for its turn and says so.
+  written to the disk before the device gets it. The system and a device take one change at a time, so each step waits for its turn and says so, with "Cancel" beside it. Whatever else is
+  chosen for that button meanwhile, or deleting the action, ends it: the last choice counts.
 - **One from a file** is turned on for the first time only on its own page, where all of it is shown: every program and argument whole and on as many lines as it needs, a
   text without a click. The switch of the list and the page of a button lead there.
-- **What is read before it is typed** has marks: ↵ for a new line, [Tab], and [special space] for a blank that is not the usual one. Signs that nobody can see are refused.
+- **What is read before it is typed** has marks: ↵ for a new line, [Tab], [special space] for a blank that is not the usual one, and [joins] and
+  [keeps apart] for the signs of Persian and Indian writing that nobody sees. Signs that nobody can see are refused.
 - **A file that is a program** (.exe, .vbs, .lnk, .jar, .desktop and so on, or with the right to run) has "This file is a program: opening it runs it." wherever it is shown.
+- **Two of one model:** the one that is away is called "another one of this model". A mouse at another USB port is still the same one: only its last reading counts.
 - **A device that is away** is shown with "(as last read)" and the time. "Its button works" is said only when the system has given the key.
 - **"Save" that cannot be clicked** always has its reason above it or beside the field it is about.
 - **What a button has** is read from what the device says it does. When its action was deleted, the page says "Does now: F17, an action that was deleted".

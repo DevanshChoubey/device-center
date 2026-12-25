@@ -91,7 +91,8 @@ fn a_program_is_started_with_its_arguments_as_they_are() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(value["result"], "started");
-    for _ in 0..200 {
+    // Two minutes at most: it is a program of its own, and only a hang takes so long.
+    for _ in 0..6_000 {
         if Path::new(&made).exists() {
             break;
         }

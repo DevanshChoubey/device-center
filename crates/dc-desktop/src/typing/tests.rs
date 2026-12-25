@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::*;
 
@@ -47,6 +47,52 @@ impl Hands for Fake {
         self.log.push(format!("-{stroke}"));
         Ok(())
     }
+}
+
+/// A clock that goes on only when somebody rests, and so many times longer than asked. No real time decides in these tests.
+struct Test {
+    now: Cell<Duration>,
+    slow: u32,
+    /// The rest with this number takes a minute, as when the computer sleeps.
+    hangs_at: Option<usize>,
+    rests: Cell<usize>,
+}
+
+impl Test {
+    fn slow(slow: u32) -> Self {
+        Self {
+            now: Cell::default(),
+            slow,
+            hangs_at: None,
+            rests: Cell::default(),
+        }
+    }
+}
+
+impl Clock for Test {
+    fn now(&self) -> Duration {
+        self.now.get()
+    }
+
+    fn sleep(&self, wait: Duration) {
+        self.rests.set(self.rests.get() + 1);
+        let hangs = self.hangs_at == Some(self.rests.get());
+        let took = if hangs {
+            Duration::from_mins(1)
+        } else {
+            wait * self.slow
+        };
+        self.now.set(self.now.get() + took);
+    }
+}
+
+fn play(
+    hands: &mut Fake,
+    job: &Job,
+    stop: &Stop,
+    tell: &dyn Fn(Stage),
+) -> Result<Played, TypeError> {
+    play_by(&Test::slow(1), hands, job, stop, tell)
 }
 
 fn quiet(_: Stage) {}
@@ -105,12 +151,10 @@ fn a_long_wait_does_not_hold_up_a_stop() {
     };
     let key = KeyStroke::new(0, 4).unwrap();
     let job = Job::Keys(vec![(key, Duration::from_secs(5)); 3], 1);
-    let began = Instant::now();
-    assert_eq!(
-        play(&mut hands, &job, &stop, &quiet),
-        Ok(Played { done: 1, of: 3 })
-    );
-    assert!(began.elapsed() < Duration::from_secs(2));
+    let clock = Test::slow(1);
+    let played = play_by(&clock, &mut hands, &job, &stop, &quiet);
+    assert_eq!(played, Ok(Played { done: 1, of: 3 }));
+    assert!(clock.now() < Duration::from_millis(100));
 }
 
 #[test]
@@ -149,39 +193,57 @@ fn a_job_never_shows_what_it_types() {
     assert_eq!(said, "<a text> <keys>");
 }
 
-/// The time to let go of Shift is not taken from the time to type.
+/// The longest text there can be, after a wait for Shift, on a computer that rests ten times longer than it is asked to.
+// observed: GitHub's macOS computers, 2026-12-25: a text of 20 letters was cut after 7.
 #[test]
-fn a_wait_for_held_keys_cuts_nothing_off() {
-    let mut hands = Fake {
-        // About 0.4 s.
-        held: 40,
-        ..Fake::default()
+fn a_text_that_has_begun_is_finished_also_by_a_slow_computer() {
+    for slow in [1, 10] {
+        let mut hands = Fake {
+            held: 30,
+            ..Fake::default()
+        };
+        let clock = Test::slow(slow);
+        let job = text(&"a".repeat(2_000));
+        let played = play_by(&clock, &mut hands, &job, &Stop::default(), &quiet);
+        let all = 2_000;
+        assert_eq!(played, Ok(Played { done: all, of: all }), "{slow} times");
+    }
+}
+
+#[test]
+fn a_hang_ends_it_with_every_key_let_go_and_is_told() {
+    let mut hands = Fake::default();
+    let clock = Test {
+        // Two rests for each letter: while the key is down, and after it.
+        hangs_at: Some(5),
+        ..Test::slow(1)
     };
-    let letters = "a".repeat(20);
-    let longest = Duration::from_millis(500);
-    let played = play_within(
-        longest,
+    let played = play_by(
+        &clock,
         &mut hands,
-        &text(&letters),
+        &text("abcdef"),
         &Stop::default(),
         &quiet,
     );
-    assert_eq!(played, Ok(Played { done: 20, of: 20 }));
+    assert_eq!(played, Err(TypeError::Hung(Played { done: 3, of: 6 })));
+    assert_eq!(hands.log, ["+a", "-a", "+b", "-b", "+c", "-c"]);
+    // So slow that it would take most of an hour.
+    let clock = Test::slow(100);
+    let job = text(&"a".repeat(2_000));
+    let played = play_by(&clock, &mut hands, &job, &Stop::default(), &quiet);
+    assert!(matches!(played, Err(TypeError::Hung(p)) if p.done > 0 && p.done < 2_000));
 }
 
 #[test]
 fn what_cannot_be_played_in_time_is_not_begun() {
-    let longest = Duration::from_millis(100);
     let key = KeyStroke::new(0, 4).unwrap();
-    let waits = |times| Job::Keys(vec![(key, Duration::from_millis(30))], times);
-    let play =
-        |hands: &mut Fake, job: &Job| play_within(longest, hands, job, &Stop::default(), &quiet);
+    let waits = |times| Job::Keys(vec![(key, Duration::from_millis(4_990)); 2], times);
     let mut hands = Fake::default();
-    assert_eq!(play(&mut hands, &waits(3)), Err(TypeError::TooLong));
-    assert_eq!(
-        play(&mut hands, &text(&"a".repeat(8))),
-        Err(TypeError::TooLong)
-    );
+    let played = play(&mut hands, &waits(4), &Stop::default(), &quiet);
+    assert_eq!(played, Err(TypeError::TooLong));
+    let long = text(&"a".repeat(3_000));
+    let played = play(&mut hands, &long, &Stop::default(), &quiet);
+    assert_eq!(played, Err(TypeError::TooLong));
     assert_eq!(hands.log, [""; 0]);
-    assert!(play(&mut hands, &waits(2)).is_ok());
+    assert!(play(&mut hands, &waits(3), &Stop::default(), &quiet).is_ok());
 }

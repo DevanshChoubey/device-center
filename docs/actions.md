@@ -9,7 +9,8 @@ kind "Actions" stands on the page of what each button does. Mock: `design/mock/a
    so two buttons can send the same one.
 2. The key is one that no button is known to send: devices that were not read are read first, and what a device that is away did last and the copies in
    `key-backups` count too. The system is asked for it (`GlobalShortcuts` portal, `RegisterHotKey`, Carbon). When it is this app's, it is written to `actions.json`, and
-   only then to the device, with the change that every key gets and that the device confirms (`dc-app/src/core/actions.rs`). Each step waits for its turn; nothing is dropped.
+   only then to the device, with the change that every key gets and that the device confirms (`dc-app/src/core/actions.rs`). Each step waits for its turn, and
+   right before the device is written to it is looked at again: the action is there, has this key, and nothing else was chosen for the button since.
 3. When the key comes, the app does the action. It hears no other key. When the app does not run, the button does nothing.
 
 Which button has which action is what the devices say they do. What each said last is in `action-places.json`, with its time, for when the device is away; the pages say "as
@@ -26,9 +27,10 @@ that the page of a button that still sends it can say so.
 | macOS | Carbon hot keys | `CGEvent`; needs Accessibility |
 
 A text is typed whole or not at all: when the keyboard layout in use lacks one letter, nothing is typed. While the person holds Shift, Ctrl, Alt or the logo key at the
-start, it waits, and the 30 s begin after that; one that is pressed in the middle changes what is typed. Text goes to the window in front: if another one takes the focus in the middle, the rest goes there.
+start, it waits, and the time to type begins after that; one that is pressed in the middle changes what is typed. Text goes to the window in front: if another one takes the focus in the middle, the rest goes there.
 Every key is let go when it ends, is stopped or fails. On X11 with Caps Lock on, a letter whose key does not have both cases (é, à, ß) is refused: what comes out is not certain.
-When the desktop shows a window at a press, "Stop" and the 30 s end the wait.
+When the desktop shows a window at a press, "Stop" and 30 s end the wait. An action that would take more than 30 s is refused before it begins. One that has begun is finished, also by a
+computer that is much slower than it should be; only a hang of 10 s at one key, or 5 minutes in all, ends it, and that is told.
 
 **Installed programs** (`dc-desktop/src/programs.rs`): desktop entries on Linux, as their `Exec` says, split without a shell; shortcuts of the Start menu on Windows (apps
 of the Store have none and are not listed); the folders Applications on macOS. In a Flatpak there is no list, and no other program can be started.
@@ -68,7 +70,7 @@ a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no r
   where a text is read. What cannot be seen, turns the direction of a text or is for private use is refused (`dc-api/src/actions/seen.rs`).
 - A path on another computer (`\\server\…`) is never looked at for a page: Windows would sign in there. Only doing the action opens it.
 - When the desktop had to show its window at a press, nothing is typed for that press: another window can be in front by then.
-- "Take back" stops an action that types, waits until none is being done, and deletes `typing-leave`. The desktop's own list is not changed.
+- "Take back" stops an action that types and deletes `typing-leave` at once, and once more when no action is being done any more: one that starts writes it anew. The desktop's own list is not changed.
 - No more is saved than is read again (2 MB).
 - Texts, programs with their arguments, and keys are in no log, no error and no `Debug` output (`dc_core::sequence`). They are plain text in `actions.json` in the data
   folder, which only this user can read, and the pages say so.

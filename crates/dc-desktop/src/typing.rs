@@ -6,8 +6,8 @@
 //! - macOS: `CGEvent`, once the person has allowed it under Accessibility.
 //!
 //! [`play`] keeps the rules for all of them (they are [`Hands`]): nothing starts while the person holds Shift, Ctrl, Alt or
-//! the logo key, which would change what is typed; every key is let go, also when it is stopped or fails; it ends after
-//! [`LONGEST`], and what takes longer is not begun; and a text is typed only when every letter of it can be. Nothing of what is typed is ever logged.
+//! the logo key, which would change what is typed; every key is let go, also when it is stopped or fails; what takes
+//! longer than [`LONGEST`] is not begun, and what has begun is finished unless it hangs; and a text is typed only when every letter of it can be. Nothing of what is typed is ever logged.
 
 use std::fmt;
 use std::path::Path;
@@ -35,8 +35,12 @@ pub(crate) use layout::tests::TWO as TWO_LAYOUTS;
 #[cfg(target_os = "linux")]
 pub(crate) use layout::{Layout, MAX_LAYOUT, code_of};
 
-/// The longest that one action plays.
+/// The longest that one action may take, as worked out from its waits.
 pub const LONGEST: Duration = Duration::from_secs(30);
+/// One key that takes so much longer than it should is a hang.
+const HANG: Duration = Duration::from_secs(10);
+/// The end in any case: ten times what an action may take.
+const HARD_END: Duration = Duration::from_secs(300);
 /// How long it waits for the person to let go of Shift and the like.
 const LET_GO: Duration = Duration::from_secs(5);
 /// How long a key is down, and the rest after a letter of a text.
@@ -125,6 +129,9 @@ pub enum TypeError {
     /// Shift, Ctrl, Alt or the logo key was held all the time. Nothing was typed.
     #[error("Shift, Ctrl, Alt or the logo key was held down")]
     Held,
+    /// The computer hung or slept in the middle, so the rest was left out: another window can be in front by then.
+    #[error("it took much too long")]
+    Hung(Played),
     /// The system failed. Keys may have been typed before that.
     #[error(transparent)]
     Desktop(#[from] DesktopError),
@@ -175,20 +182,43 @@ pub enum Stage {
     Typing,
 }
 
-/// Rests until `until`, unless it is to stop. Whether to go on.
-fn rest(until: Instant, stop: &Stop) -> bool {
+/// The time and resting, which the tests have of their own: a busy computer rests much longer than it is asked to.
+trait Clock {
+    /// The time since some start.
+    fn now(&self) -> Duration;
+
+    /// Rests for at least `wait`.
+    fn sleep(&self, wait: Duration);
+}
+
+struct Real(Instant);
+
+impl Clock for Real {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+
+    fn sleep(&self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
+}
+
+/// Rests for `wait`, unless it is to stop. Whether to go on.
+fn rest(clock: &dyn Clock, wait: Duration, stop: &Stop) -> bool {
+    let until = clock.now().saturating_add(wait);
     loop {
         if stop.is_asked() {
             return false;
         }
-        let left = until.saturating_duration_since(Instant::now());
+        let left = until.saturating_sub(clock.now());
         if left.is_zero() {
             return true;
         }
-        std::thread::sleep(left.min(LOOK));
+        clock.sleep(left.min(LOOK));
     }
 }
 
+#[cfg(target_os = "linux")]
 fn after(wait: Duration) -> Instant {
     let now = Instant::now();
     now.checked_add(wait).unwrap_or(now)
@@ -204,11 +234,11 @@ pub fn play<H: Hands>(
     stop: &Stop,
     tell: &dyn Fn(Stage),
 ) -> Result<Played, TypeError> {
-    play_within(LONGEST, hands, job, stop, tell)
+    play_by(&Real(Instant::now()), hands, job, stop, tell)
 }
 
-fn play_within<H: Hands>(
-    longest: Duration,
+fn play_by<H: Hands>(
+    clock: &dyn Clock,
     hands: &mut H,
     job: &Job,
     stop: &Stop,
@@ -234,30 +264,41 @@ fn play_within<H: Hands>(
         .iter()
         .map(|(_, wait)| DOWN.saturating_add(*wait))
         .sum();
-    if once.saturating_mul(times.into()) > longest {
+    if once.saturating_mul(times.into()) > LONGEST {
         return Err(TypeError::TooLong);
     }
-    if !let_go(hands, stop, tell)? {
+    if !let_go(clock, hands, stop, tell)? {
         return Ok(played);
     }
     tell(Stage::Typing);
-    // The wait for the person to let go is not taken from the time to type.
-    let end = after(longest);
+    // It fits, so once it has begun it is finished, also by a computer that rests much longer than it is asked to: half a text is
+    // worse than a slow one. What ends it is a hang.
+    let began = clock.now();
     for _ in 0..times {
         for (stroke, wait) in &strokes {
-            if stop.is_asked() || Instant::now() >= end {
+            if stop.is_asked() {
                 return Ok(played);
+            }
+            let at = clock.now();
+            if at.saturating_sub(began) >= HARD_END {
+                return Err(TypeError::Hung(played));
             }
             let down = hands.down(stroke);
             if down.is_ok() {
                 // A stop waits these few milliseconds: the key goes up in any case.
-                std::thread::sleep(DOWN);
+                clock.sleep(DOWN);
             }
             let up = hands.up(stroke);
             down.and(up)?;
             played.done = played.done.saturating_add(1);
-            if !rest(after(*wait).min(end), stop) {
+            if !rest(clock, *wait, stop) {
                 return Ok(played);
+            }
+            let took = clock.now().saturating_sub(at);
+            let over = took.saturating_sub(DOWN).saturating_sub(*wait);
+            if over >= HANG && played.done < of {
+                // As when the computer slept: another window can be in front now.
+                return Err(TypeError::Hung(played));
             }
         }
     }
@@ -265,18 +306,23 @@ fn play_within<H: Hands>(
 }
 
 /// Waits until the person holds nothing that would change the keys. Whether to go on.
-fn let_go<H: Hands>(hands: &mut H, stop: &Stop, tell: &dyn Fn(Stage)) -> Result<bool, TypeError> {
-    let until = after(LET_GO);
+fn let_go<H: Hands>(
+    clock: &dyn Clock,
+    hands: &mut H,
+    stop: &Stop,
+    tell: &dyn Fn(Stage),
+) -> Result<bool, TypeError> {
+    let until = clock.now().saturating_add(LET_GO);
     let mut told = false;
     while hands.held()? {
         if !told {
             tell(Stage::LetGo);
             told = true;
         }
-        if Instant::now() >= until {
+        if clock.now() >= until {
             return Err(TypeError::Held);
         }
-        if !rest(after(LOOK), stop) {
+        if !rest(clock, LOOK, stop) {
             return Ok(false);
         }
     }

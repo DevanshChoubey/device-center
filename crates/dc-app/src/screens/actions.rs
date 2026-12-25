@@ -171,10 +171,10 @@ fn why(no: NoActionKeys) -> &'static str {
 
 /// "Thumb button of Basilisk V3 Pro", and "as last read" when the device is away.
 fn place_words(place: &Place) -> String {
-    let old = if place.as_of.is_some() {
-        " (as last read)"
-    } else {
-        ""
+    let old = match (place.as_of.is_some(), place.another) {
+        (true, true) => " (another one of this model, as last read)",
+        (true, false) => " (as last read)",
+        (false, _) => "",
     };
     format!("{} of {}{old}", place.button, place.device_name)
 }
@@ -719,6 +719,11 @@ fn where_it_is(
                 let (at, tz) = core.now();
                 let read = crate::view::time::day_time(as_of, &crate::view::time::Now { at, tz });
                 sub = format!("{sub}. Last read: {read}");
+                if place.another {
+                    sub.push_str(
+                        ". It is not the one that is connected now, but another one of this model",
+                    );
+                }
             }
             let link = RowSpec {
                 chevron: true,

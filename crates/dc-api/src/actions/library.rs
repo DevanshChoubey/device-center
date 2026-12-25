@@ -1,6 +1,6 @@
 //! The actions of a person, and the rules each one keeps.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dc_core::sequence::{Private, Sequence};
 use dc_desktop::shortcuts::ActionKey;
@@ -240,7 +240,7 @@ impl Does {
                 // Enter and Tab are keys of their own.
                 let plain = text.reveal().replace(['\n', '\t'], " ");
                 // A special blank is typed as it is, and marked where the text is read.
-                let seen = super::seen::all_seen(&plain);
+                let seen = super::seen::can_be_typed(&plain);
                 seen.then_some(()).ok_or(Limit::Unseen)
             }
             Self::Keys(keys) => check_keys(keys),
@@ -257,6 +257,9 @@ pub struct Library {
     /// The keys of actions that were deleted. A button can still send one, and its page can then say what it was. Never in an
     /// export.
     pub deleted: BTreeSet<ActionKey>,
+    /// The keys that another program took, each with the action that has another one now. A button can still send one. Never in an
+    /// export.
+    pub replaced: BTreeMap<ActionKey, String>,
 }
 
 impl Library {
@@ -283,8 +286,10 @@ impl Library {
         let Some(action) = self.get_mut(name) else {
             return false;
         };
-        action.key = Some(key);
+        let before = action.key.replace(key).filter(|b| *b != key);
         self.deleted.remove(&key);
+        self.replaced.remove(&key);
+        self.replaced.extend(before.map(|b| (b, name.to_owned())));
         true
     }
 
@@ -350,6 +355,13 @@ impl Library {
         if let Some(action) = old.and_then(|old| self.get_mut(old)) {
             name.clone_into(&mut action.name);
             action.does = does;
+            for named in self
+                .replaced
+                .values_mut()
+                .filter(|n| Some(n.as_str()) == old)
+            {
+                name.clone_into(named);
+            }
             return Ok(());
         }
         if self.actions.len() >= MAX_ACTIONS {
@@ -371,6 +383,14 @@ impl Library {
             return false;
         };
         self.deleted.extend(self.actions.remove(at).key);
+        let deleted = &mut self.deleted;
+        self.replaced.retain(|key, of| {
+            let stays = of != name;
+            if !stays {
+                deleted.insert(*key);
+            }
+            stays
+        });
         true
     }
 

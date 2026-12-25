@@ -114,12 +114,13 @@ struct Session {
 }
 
 impl Session {
-    fn open(dir: &Path, patience: &Patience) -> Result<Self, TypeError> {
+    /// The session, and how long the desktop took to start it.
+    fn open(dir: &Path, patience: &Patience) -> Result<(Self, Duration), TypeError> {
         let portals = Portals::connect()?;
         if portals.version(REMOTE)? < VERSION {
             return Err(TypeError::NotOffered);
         }
-        let handle = portals.session(REMOTE)?;
+        let handle = portals.session(REMOTE, patience)?;
         let session = Self { portals, handle };
         let remote = session.portals.portal(REMOTE)?;
         let used = token(dir);
@@ -135,10 +136,12 @@ impl Session {
                 remote.call_method("SelectDevices", &args).map(drop)
             })?;
         // A token is good for one session, also for one that is refused.
+        let began = Instant::now();
         let started = session.portals.request_for(patience, "Start", |options| {
             let args = (&session.handle, "", options);
             remote.call_method("Start", &args).map(drop)
         });
+        let took = began.elapsed();
         let results = started.inspect_err(|_| keep(dir, None))?;
         let new = results.get("restore_token");
         let new = new.and_then(|v| String::try_from(v.try_clone().ok()?).ok());
@@ -149,7 +152,7 @@ impl Session {
             keep(dir, None);
             return Err(TypeError::NotAllowed);
         }
-        Ok(session)
+        Ok((session, took))
     }
 
     fn socket(&self) -> Result<UnixStream, TypeError> {
@@ -172,7 +175,7 @@ fn broken(error: &dyn std::fmt::Display) -> TypeError {
     DesktopError::Refused(format!("the desktop's keyboard: {error}")).into()
 }
 
-/// Whether the desktop took so long to open a session that it must have shown its window: nothing else says that. A person
+/// Whether the desktop took so long to start a session that it must have shown its window: nothing else says that. A person
 /// needs longer to click, and a computer that is slower than that only has to be asked again.
 ///
 /// observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: with a leave, opening a session and typing three letters took 0.15 s.
@@ -194,9 +197,8 @@ impl Lent {
         if token(dir).is_none() {
             return Err(TypeError::NotAllowed);
         }
-        let began = Instant::now();
-        let session = Session::open(dir, patience)?;
-        if was_asked(began.elapsed()) {
+        let (session, took) = Session::open(dir, patience)?;
+        if was_asked(took) {
             return Err(TypeError::Asked);
         }
         Ok(Self {

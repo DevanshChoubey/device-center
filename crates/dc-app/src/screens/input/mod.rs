@@ -147,7 +147,7 @@ pub fn keys(
     let read = hub.keys_read_ended(id);
     let mut page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     if let input::KeysPage::Shown(view) = &mut page {
-        crate::screens::actions::button::name(view, core);
+        crate::screens::actions::button::name(view, core, id);
     }
     draw.keys(ui, core, &page, svgs)
 }

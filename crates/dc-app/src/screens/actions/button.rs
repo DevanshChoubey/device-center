@@ -9,7 +9,7 @@ use egui::Ui;
 use super::{Intent, RUNS, ask, key_words, spec, why};
 use crate::actions::{ActionIntent, GiveStage, Kept};
 use crate::core::AppCore;
-use crate::core::actions::key_of;
+use crate::core::actions::{Was, key_of};
 use crate::paint::svg::Svgs;
 use crate::screens::sony_touch::{note_line, pick_specs, write_line};
 use crate::theme::tokens::Palette;
@@ -36,6 +36,8 @@ pub const NEXT: &str = "Waiting until the device has taken the change before\u{2
 /// When the actions could not be written.
 pub const NOT_SAVED: &str =
     "Your actions could not be saved on this computer, so nothing was changed on the device.";
+/// Beside each of them.
+pub const CANCEL: &str = "Cancel";
 /// When it gave none.
 pub const REFUSED: &str =
     "Your desktop did not give Device Center the key, so nothing was changed on the device.";
@@ -52,7 +54,7 @@ pub(crate) fn foot() -> String {
 }
 
 /// Has the page call the keys of actions by the names of the actions.
-pub(crate) fn name(view: &mut KeysView, core: &AppCore) {
+pub(crate) fn name(view: &mut KeysView, core: &AppCore, device: DeviceId) {
     let library = core.actions.library();
     let mut named: Vec<(ActionKey, &Action)> = library
         .actions
@@ -85,15 +87,25 @@ pub(crate) fn name(view: &mut KeysView, core: &AppCore) {
     let Some(chosen) = &mut view.chosen else {
         return;
     };
+    // Where the one that waits can be cancelled.
+    let giving = core.actions.giving().filter(|g| {
+        let here = (g.device, g.position) == (device, chosen.position);
+        here && waiting(&g.stage).is_some()
+    });
+    if giving.is_some() {
+        chosen.kind = ActionKind::Actions;
+    }
     let Some(now) = chosen.now else { return };
     if let Some(action) = key_of(now).and_then(|k| library.with_key(k)) {
         let off = if action.on { "" } else { ", which is off" };
         chosen.does = format!("Does now: the action {}{off}", action.name);
         chosen.kind = ActionKind::Actions;
-    } else if core.is_of_deleted(now)
-        && let Some(key) = key_of(now)
-    {
-        chosen.does = format!("Does now: {}, an action that was deleted", key_words(key));
+    } else if let Some((was, key)) = core.was_of(now).zip(key_of(now)) {
+        let key = key_words(key);
+        chosen.does = match was {
+            Was::Deleted => format!("Does now: {key}, an action that was deleted"),
+            Was::Replaced(name) => format!("Does now: {key}, the old key of {name}"),
+        };
         chosen.kind = ActionKind::Actions;
     }
 }
@@ -207,6 +219,10 @@ fn given(ui: &mut Ui, giving: &crate::actions::Giving, pal: &Palette) -> Option<
         let text = text.to_owned();
         (WriteLine::NotConfirmed { text }, Some(again))
     };
+    if let Some(text) = waiting(&giving.stage) {
+        let clicked = super::play::strip(ui, &super::play::Lead::Spinner, text, CANCEL, pal);
+        return clicked.then_some(ActionIntent::CancelGive);
+    }
     let (line, retry) = match giving.stage {
         GiveStage::Looking | GiveStage::System(_) | GiveStage::Saving(_) | GiveStage::Device(_) => {
             let text = waiting(&giving.stage).unwrap_or_default().to_owned();
@@ -229,10 +245,19 @@ fn state(
 ) -> Option<Intent> {
     let now = chosen.now?;
     let Some(action) = core.actions.library().with_key(key_of(now)?) else {
-        if core.is_of_deleted(now) {
-            let sub = "Choose another action, or put the original back.";
-            row(ui, svgs, &spec("It does nothing now", Some(sub)), pal);
-        }
+        let (title, sub) = match core.was_of(now)? {
+            Was::Deleted => (
+                "It does nothing now".to_owned(),
+                "Choose another action, or put the original back.".to_owned(),
+            ),
+            Was::Replaced(name) => (
+                format!("It does not do {name} any more"),
+                format!(
+                    "Another program uses this key now. Choose {name} again to give the button its new key."
+                ),
+            ),
+        };
+        row(ui, svgs, &spec(&title, Some(&sub)), pal);
         return None;
     };
     let name = || action.name.clone();

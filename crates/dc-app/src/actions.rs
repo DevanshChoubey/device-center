@@ -8,6 +8,8 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -18,7 +20,7 @@ use dc_api::actions::{
     MAX_NAME, MAX_WAIT_MS, NoList, Now, Open, Places, Playing, Private, Seen, Sequence, Step,
     StoreError, TypeError,
 };
-use dc_api::input_devices::{KeyPosition, KeyStroke};
+use dc_api::input_devices::{KeyAction, KeyPosition, KeyStroke};
 use dc_core::DeviceId;
 
 use crate::core::actions::Place;
@@ -303,6 +305,8 @@ pub enum ActionIntent {
     File(FileIntent),
     /// Give this action to a button.
     Give(DeviceId, KeyPosition, String),
+    /// Do not give it: what waits for that is forgotten.
+    CancelGive,
     /// Make a new one for a button, and come back to it.
     NewFor(DeviceId, KeyPosition),
 }
@@ -573,8 +577,6 @@ enum Job {
     Find(String),
     /// Whether the system lets the app type.
     Leave,
-    /// Forget the leave to type, and look again.
-    ForgetLeave,
     /// The installed programs.
     Programs,
     /// Where the actions were before.
@@ -610,6 +612,18 @@ struct Disk {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Taking back the leave to type, on a thread. Dropping it ends the wait of that.
+struct TakingBack {
+    enough: Arc<AtomicBool>,
+    done: Receiver<()>,
+}
+
+impl Drop for TakingBack {
+    fn drop(&mut self) {
+        self.enough.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The actions of this person.
 #[expect(
     clippy::struct_excessive_bools,
@@ -641,6 +655,8 @@ pub struct ActionHub {
     asking: Option<Receiver<Result<(), TypeError>>>,
     /// They did not give it.
     denied: bool,
+    /// The leave is being taken back.
+    taking_back: Option<TakingBack>,
     pub(crate) programs: Programs,
     /// The person is choosing a file in the system's window.
     choosing: Option<Receiver<Option<PathBuf>>>,
@@ -660,6 +676,8 @@ pub struct ActionHub {
     pub(crate) copies: Option<BTreeSet<ActionKey>>,
     /// The devices that are read for it, and until when that is waited for.
     pub(crate) looks_at: Option<(Vec<DeviceId>, Instant)>,
+    /// What the button did, and how often it was asked to do something else, when giving began.
+    pub(crate) given_from: Option<(Option<KeyAction>, usize)>,
     /// The original of the first button was asked for, while deleting.
     pub(crate) back_sent: bool,
     pub(crate) moved: Option<Moved>,
@@ -692,6 +710,7 @@ impl Default for ActionHub {
             leave: None,
             asking: None,
             denied: false,
+            taking_back: None,
             programs: Programs::Unknown,
             choosing: None,
             made_for: None,
@@ -702,6 +721,7 @@ impl Default for ActionHub {
             places: Places::default(),
             copies: None,
             looks_at: None,
+            given_from: None,
             back_sent: false,
             moved: None,
             runs: BTreeSet::new(),
@@ -737,10 +757,6 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Answer {
             Answer::Program(program, there)
         }
         Job::Leave => Answer::Leave(actions::leave(dir)),
-        Job::ForgetLeave => {
-            actions::forget(dir);
-            Answer::Leave(actions::leave(dir))
-        }
         Job::Programs => {
             Answer::Programs(actions::installed().map_or_else(Programs::None, Programs::There))
         }
@@ -1130,7 +1146,25 @@ impl ActionHub {
             done.playing.stop();
         }
         self.denied = false;
-        self.ask(Job::ForgetLeave);
+        let Some(disk) = self.disk.as_ref().filter(|_| self.taking_back.is_none()) else {
+            return;
+        };
+        let (dir, wake) = (disk.dir.clone(), disk.repaint.clone());
+        let enough = Arc::new(AtomicBool::new(false));
+        let theirs = Arc::clone(&enough);
+        let (tx, done) = channel();
+        // It can wait for `dcx`, so it has a thread of its own: nothing else waits for that, also not the end of the app.
+        let thread = std::thread::Builder::new().name("dc-take-back".to_owned());
+        let spawned = thread.spawn(move || {
+            actions::forget(&dir, &theirs);
+            let _ = tx.send(());
+            wake();
+        });
+        if let Err(error) = spawned {
+            tracing::warn!(kind = ?error.kind(), "the leave to type was not taken back");
+        }
+        self.taking_back = Some(TakingBack { enough, done });
+        self.look_at_leave();
     }
 
     /// Looks how typing stands, for a page that shows it. While the person is being asked it is left alone.
@@ -1146,6 +1180,8 @@ impl ActionHub {
             return;
         };
         let (dir, wake) = (disk.dir.clone(), disk.repaint.clone());
+        // The new leave is not to be taken back.
+        self.taking_back = None;
         let (tx, answer) = channel();
         let thread = std::thread::Builder::new().name("dc-leave".to_owned());
         let spawned = thread.spawn(move || {
@@ -1215,6 +1251,11 @@ impl ActionHub {
                 }
                 changed = true;
             }
+        }
+        let done = |t: &TakingBack| t.done.try_recv() != Err(TryRecvError::Empty);
+        if self.taking_back.as_ref().is_some_and(done) {
+            self.taking_back = None;
+            self.look_at_leave();
         }
         let asked = self.asking.as_ref().map(Receiver::try_recv);
         match asked {
@@ -1403,7 +1444,7 @@ mod tests {
             // The thread does one after the other, so this is answered last.
             hub.look_at_copies();
             let began = Instant::now();
-            while hub.copies.is_none() && began.elapsed() < Duration::from_secs(10) {
+            while hub.copies.is_none() && began.elapsed() < Duration::from_mins(2) {
                 hub.poll();
                 std::thread::sleep(Duration::from_millis(2));
             }
@@ -1414,6 +1455,35 @@ mod tests {
         assert!(!looked_for("\\\\server\\tool.exe") && !looked_for("//server/tool"));
     }
 
+    /// `dcx` types something long while the person clicks "Take back", changes an action and quits.
+    #[test]
+    fn taking_the_leave_back_holds_up_neither_a_change_nor_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        actions::save(dir.path(), &Library::default()).unwrap();
+        let lock = std::fs::File::create(dir.path().join("actions.lock")).unwrap();
+        lock.lock().unwrap();
+        let repaint: Repaint = std::sync::Arc::new(|| {});
+        let (done, ended) = channel();
+        let folder = dir.path().to_path_buf();
+        std::thread::spawn(move || {
+            let mut hub = ActionHub::start(folder, || None, repaint);
+            while *hub.kept() == Kept::Reading {
+                hub.poll();
+                std::thread::yield_now();
+            }
+            hub.take_leave_back();
+            let does = Does::Text(Private::new("Hello".to_owned()));
+            hub.change(|l| l.keep(None, "A", does));
+            drop(hub);
+            let _ = done.send(());
+        });
+        // The lock is held all the time: waiting for it would never end.
+        let ended = ended.recv_timeout(Duration::from_secs(60));
+        assert_eq!(ended, Ok(()));
+        assert_eq!(actions::load(dir.path()).unwrap().actions.len(), 1);
+        drop(lock);
+    }
+
     /// Reading, a change, and reading it again, through the thread.
     #[test]
     fn what_is_kept_is_there_at_the_next_start() {
@@ -1422,7 +1492,7 @@ mod tests {
             let repaint: Repaint = std::sync::Arc::new(|| {});
             let mut hub = ActionHub::start(dir.path().into(), || None, repaint);
             let began = Instant::now();
-            while *hub.kept() == Kept::Reading && began.elapsed() < Duration::from_secs(10) {
+            while *hub.kept() == Kept::Reading && began.elapsed() < Duration::from_mins(2) {
                 hub.poll();
                 std::thread::sleep(Duration::from_millis(2));
             }

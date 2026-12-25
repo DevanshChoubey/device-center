@@ -46,6 +46,17 @@ pub struct Place {
     pub button: String,
     /// When it was read, for a device that is away or was not read since: it can do something else now.
     pub as_of: Option<Timestamp>,
+    /// It is not the device of this name that is here now, but another one of the same model.
+    pub another: bool,
+}
+
+/// What became of an action whose key a button still sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Was {
+    /// It was deleted.
+    Deleted,
+    /// Another program took its key, and this action has another one.
+    Replaced(String),
 }
 
 /// What a press of the button of an action does.
@@ -225,12 +236,13 @@ impl AppCore {
         }
     }
 
-    /// Whether this is a key of an action that was deleted.
+    /// Whose key it was, when it is one that an action had and none has now.
     #[must_use]
-    pub fn is_of_deleted(&self, action: KeyAction) -> bool {
+    pub fn was_of(&self, action: KeyAction) -> Option<Was> {
         let library = self.actions.library();
-        key_of(action)
-            .is_some_and(|k| library.deleted.contains(&k) && library.with_key(k).is_none())
+        let key = key_of(action).filter(|k| library.with_key(*k).is_none())?;
+        let replaced = library.replaced.get(&key).cloned().map(Was::Replaced);
+        replaced.or_else(|| library.deleted.contains(&key).then_some(Was::Deleted))
     }
 
     /// Puts the originals of the buttons back, one after the other; then the action is deleted. One that its device does
@@ -269,6 +281,9 @@ impl AppCore {
     fn delete_open(&mut self) {
         self.actions.deleting = Deleting::No;
         if let Some(name) = self.actions.open.take() {
+            if self.actions.giving.as_ref().is_some_and(|g| g.name == name) {
+                self.drop_giving();
+            }
             self.actions.change(|l| l.remove(&name));
             self.actions.keys_due = true;
             self.send_keys();
@@ -300,6 +315,9 @@ impl AppCore {
             // Another program may have let go of one since. Each is tried once for a click.
             self.actions.taken.clear();
         }
+        let does = (!self.input_devices.busy(device)).then(|| self.does_now(device, position));
+        let changes = self.input_devices.changes_of(device, position);
+        self.actions.given_from = Some((does.flatten(), changes));
         self.actions.giving = Some(Giving {
             device,
             position,
@@ -307,6 +325,40 @@ impl AppCore {
             stage,
         });
         self.tick_giving();
+    }
+
+    /// What a button does, as last read.
+    fn does_now(&self, device: DeviceId, position: KeyPosition) -> Option<KeyAction> {
+        let list = self.input_devices.list().iter();
+        let device = list
+            .filter(|s| s.peripheral.id == device)
+            .find_map(|s| s.keys.as_ref());
+        let keys = &device?.map.value()?.keys;
+        keys.iter()
+            .find(|k| k.position == position)
+            .map(|k| k.action)
+    }
+
+    /// Whether what waits is still wanted: the action is there, and nothing else was chosen for its button since, here or on the
+    /// device itself.
+    fn is_still_wanted(&self, giving: &Giving) -> bool {
+        let (device, position) = (giving.device, giving.position);
+        let Some((does, changes)) = self.actions.given_from else {
+            return self.actions.library().get(&giving.name).is_some();
+        };
+        let now = self.does_now(device, position);
+        let same = does.zip(now).is_none_or(|(before, now)| before == now);
+        same && changes == self.input_devices.changes_of(device, position)
+            && self.actions.library().get(&giving.name).is_some()
+    }
+
+    /// Forgets what is being given to a button. A key that was asked for only for that is given back.
+    fn drop_giving(&mut self) {
+        let giving = self.actions.giving.take();
+        self.actions.given_from = None;
+        self.actions.looks_at = None;
+        let asked = giving.is_some_and(|g| matches!(g.stage, GiveStage::System(_)));
+        self.actions.keys_due |= asked;
     }
 
     /// Asks the system for the keys as they are to be, when it can take it: it takes one change at a time, and nothing that
@@ -351,15 +403,24 @@ impl AppCore {
 
     /// Notes which buttons send the keys of actions, for when their device is away.
     fn see_places(&mut self) {
-        for s in self.input_devices.list() {
+        let here = dc_api::input_devices::once_each(self.input_devices.list());
+        let on = |s: &&InputSnapshot| s.state == InputState::On;
+        let names: Vec<String> = here
+            .iter()
+            .filter(on)
+            .map(crate::view::input::name)
+            .collect();
+        for s in &here {
             if let Some((buttons, freshness)) = buttons_of(s)
                 && let Some(at) = read_at(freshness)
             {
+                let name = crate::view::input::name(s);
                 self.actions.see(Seen {
                     device: s.peripheral.id,
-                    name: crate::view::input::name(s),
                     at,
                     buttons,
+                    alike: names.iter().filter(|n| **n == name).count(),
+                    name,
                 });
             }
         }
@@ -401,12 +462,13 @@ impl AppCore {
         used.extend(self.actions.library().keys());
         used.extend(&self.actions.taken);
         // A device that was never read since can still have the key of a deleted action on a button: the last choice.
-        let deleted = &self.actions.library().deleted;
+        let library = self.actions.library();
+        let old = |k: &ActionKey| library.deleted.contains(k) || library.replaced.contains_key(k);
         let free: Vec<ActionKey> = ActionKey::here()
             .into_iter()
             .filter(|k| !used.contains(k))
             .collect();
-        let new = free.iter().find(|k| !deleted.contains(k));
+        let new = free.iter().find(|k| !old(k));
         new.or(free.first()).copied()
     }
 
@@ -420,9 +482,16 @@ impl AppCore {
         if let Some(ended) = &ended {
             self.system_answered(ended);
         }
-        while let Some(giving) = self.actions.giving.clone()
-            && self.give_step(&giving)
-        {
+        while let Some(giving) = self.actions.giving.clone() {
+            // Looked at before every step, so also right before the device gets its key.
+            if !self.is_still_wanted(&giving) {
+                self.drop_giving();
+                self.send_keys();
+                return true;
+            }
+            if !self.give_step(&giving) {
+                break;
+            }
             changed = true;
         }
         changed
@@ -435,7 +504,12 @@ impl AppCore {
                 if !self.look_for_keys() {
                     return false;
                 }
-                let next = self.free_key();
+                let next = self.free_key().or_else(|| {
+                    // Each was refused once since the start, which can be long ago.
+                    let again = self.asks_in_a_window() && !self.actions.taken.is_empty();
+                    self.actions.taken.retain(|_| !again);
+                    self.free_key()
+                });
                 self.actions.keys_due |= next.is_some();
                 self.stage(next.map_or(GiveStage::NoneLeft, GiveStage::System));
                 self.send_keys();
@@ -449,8 +523,13 @@ impl AppCore {
                 if self.input_devices.busy(giving.device) {
                     return false;
                 }
+                let action = self.actions.library().get(&giving.name);
+                let has_it = action.is_some_and(|a| a.key == Some(key));
                 self.actions.giving = None;
-                self.send_key(giving.device, giving.position, key);
+                self.actions.given_from = None;
+                if has_it {
+                    self.send_key(giving.device, giving.position, key);
+                }
             }
             GiveStage::System(_) => {
                 let due = self.actions.keys_due;
@@ -465,14 +544,17 @@ impl AppCore {
     /// The system answered a request for the keys of actions.
     fn system_answered(&mut self, ended: &Result<(), ShortcutError>) {
         let asked_for = self.actions.asked_for.take();
-        let Some(Giving { name, stage, .. }) = self.actions.giving.clone() else {
+        let giving = self.actions.giving.clone();
+        let Some(Giving { name, stage, .. }) = giving.filter(|g| self.is_still_wanted(g)) else {
+            // What it was asked for is not wanted any more.
+            self.actions.keys_due |= asked_for.is_some();
             return;
         };
         let GiveStage::System(key) = stage else {
             return;
         };
         if asked_for != Some(key) {
-            // That was a request from before this one.
+            // That was a request from before this one. What it was for goes with the next.
             return;
         }
         if ended.is_ok() && self.desktop.shortcuts.has_action_key(key) {
@@ -528,6 +610,22 @@ impl AppCore {
         self.apply_action(ActionIntent::Give(device, position, name.to_owned()));
     }
 
+    /// Another change of a button, as its page asks for it (tests).
+    #[cfg(feature = "test-seams")]
+    pub fn change_button(&mut self, device: DeviceId, request: KeyRequest) {
+        self.input_devices.request_keys(device, request);
+    }
+
+    /// The same for a setting of a device (tests).
+    #[cfg(feature = "test-seams")]
+    pub fn change_setting(
+        &mut self,
+        device: DeviceId,
+        setting: dc_api::input_devices::InputSetting,
+    ) {
+        self.input_devices.request(device, setting);
+    }
+
     /// Why no button can have an action here.
     #[must_use]
     pub fn no_action_keys(&self) -> Option<NoActionKeys> {
@@ -546,11 +644,12 @@ impl AppCore {
             position: button.position,
             button: button.name.clone(),
             as_of,
+            another: false,
         };
         let mut places = Vec::new();
-        // What was read of these is current. The same device by its other way, cable or receiver, has another id.
+        // What was read of these is current. The same device by its other way, cable or receiver, is there once.
         let mut read = Vec::new();
-        for s in self.input_devices.list() {
+        for s in &dc_api::input_devices::once_each(self.input_devices.list()) {
             let Some((buttons, freshness)) = buttons_of(s) else {
                 continue;
             };
@@ -560,18 +659,19 @@ impl AppCore {
             let name = crate::view::input::name(s);
             let ours = buttons.iter().filter(|b| b.key == key);
             places.extend(ours.map(|b| place(s.peripheral.id, &name, b, None)));
-            read.push(name);
+            read.push((s.peripheral.id, name));
         }
         for seen in self.actions.places.all() {
-            if read.contains(&seen.name) {
+            if read.iter().any(|(id, _)| *id == seen.device) {
                 continue;
             }
+            // An older reading of the same device, at another USB port, is not among them any more.
+            let another = read.iter().any(|(_, name)| *name == seen.name);
             for button in seen.buttons.iter().filter(|b| b.key == key) {
-                let same =
-                    |p: &Place| (&p.device_name, p.position) == (&seen.name, button.position);
-                if !places.iter().any(same) {
-                    places.push(place(seen.device, &seen.name, button, Some(seen.at)));
-                }
+                places.push(Place {
+                    another,
+                    ..place(seen.device, &seen.name, button, Some(seen.at))
+                });
             }
         }
         places
@@ -655,6 +755,10 @@ impl AppCore {
                 self.actions.offered = None;
                 self.give(device, position, &name);
             }
+            ActionIntent::CancelGive => {
+                self.drop_giving();
+                self.send_keys();
+            }
             ActionIntent::NewFor(device, position) => {
                 self.actions.made_for = Some((device, position));
                 self.edit(Draft::default());
@@ -667,7 +771,10 @@ impl AppCore {
     /// Turns an action on or off. One from a file is turned on where all of it is shown; the page to go to for that.
     fn switch(&mut self, name: String, on: bool) -> Option<Route> {
         let action = self.actions.library().get(&name)?;
-        if on && action.unread && self.actions.open.as_ref() != Some(&name) {
+        // The last one that was open is still noted in the list.
+        let on_its_page = *self.route() == Route::Actions(ActionsPage::One)
+            && self.actions.open.as_ref() == Some(&name);
+        if on && action.unread && !on_its_page {
             return self.apply_action(ActionIntent::Open(name));
         }
         self.actions.change(|l| {
@@ -742,6 +849,11 @@ impl AppCore {
             .change(|l| l.keep(old.as_deref(), &name, does))?;
         // The page says why before it can be clicked.
         kept.ok()?;
+        if let Some(giving) = &mut self.actions.giving
+            && Some(&giving.name) == old.as_ref()
+        {
+            giving.name.clone_from(&name);
+        }
         let made_for = self.actions.made_for;
         self.actions.leave_pages();
         if let Some((device, position)) = made_for {

@@ -5,6 +5,9 @@
 //! 2026-12-25. The Braille blank, private use and what is no character are beside those. How emoji are put together is from
 //! UTS #51, <https://www.unicode.org/reports/tr51/>, not read for this: more signs count as an emoji here than there.
 
+/// They join two letters, or keep them apart, and nothing is drawn for them.
+const JOINER: char = '\u{200D}';
+const SPLIT: char = '\u{200C}';
 /// The mark of a new line, which presses Enter.
 const ENTER: char = '\u{21B5}';
 
@@ -36,10 +39,19 @@ fn is_emoji(c: char) -> bool {
         | '\u{3030}' | '\u{303D}' | '\u{3297}' | '\u{3299}' | '\u{1F000}'..='\u{1FAFF}')
 }
 
+/// Whether nothing of a text to be typed is hidden. The signs that join and split letters, as Persian and Indian writing need
+/// them, are allowed: they are marked where a text from a file is read.
+pub(super) fn can_be_typed(text: &str) -> bool {
+    let without: String = text
+        .chars()
+        .filter(|c| !matches!(*c, JOINER | SPLIT))
+        .collect();
+    all_seen(text) || all_seen(&without)
+}
+
 /// Whether a page can show all of `text`. The signs that emoji are made with are allowed in an emoji only.
 pub(super) fn all_seen(text: &str) -> bool {
     const PICTURE: char = '\u{FE0F}';
-    const JOINER: char = '\u{200D}';
     let mut before: [Option<char>; 2] = [None, None];
     let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {
@@ -64,14 +76,19 @@ pub(super) fn all_seen(text: &str) -> bool {
     true
 }
 
-/// `text` as it is read before it is typed: each new line, tab and special blank has a mark.
+/// `text` as it is read before it is typed: each new line, tab, special blank and sign that nobody sees has a
+/// mark.
 #[must_use]
 pub fn marked(text: &str) -> String {
+    // Those in an emoji are seen: they make one picture of two.
+    let emoji = all_seen(&text.replace(['\n', '\t', SPLIT], " "));
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
             '\n' => out.extend([ENTER, '\n']),
             '\t' => out.push_str("[Tab]"),
+            SPLIT => out.push_str("[keeps apart]"),
+            JOINER if !emoji => out.push_str("[joins]"),
             c if is_special_space(c) => out.push_str("[special space]"),
             c => out.push(c),
         }

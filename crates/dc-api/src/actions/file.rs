@@ -4,6 +4,8 @@
 //! (rule D5): its size is bounded before it is read, everything is checked, and it is taken whole or not at all. An error
 //! never quotes the file: it can hold a password.
 
+use std::collections::BTreeMap;
+
 use dc_desktop::shortcuts::ActionKey;
 use serde::{Deserialize, Serialize};
 
@@ -62,6 +64,8 @@ struct RawFile {
     actions: Vec<RawAction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     deleted: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    replaced: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -214,14 +218,17 @@ pub fn parse(bytes: &[u8], kind: Kind) -> Result<Library, FileError> {
         return Err(FileError::Newer);
     }
     let raw: RawFile = serde_json::from_slice(bytes).map_err(|_| FileError::NotOurs)?;
-    if kind == Kind::ForOthers && !raw.deleted.is_empty() {
+    if kind == Kind::ForOthers && !(raw.deleted.is_empty() && raw.replaced.is_empty()) {
         return Err(FileError::NotOurs);
     }
     let deleted = raw.deleted.iter().map(|k| ActionKey::from_text(k));
+    let replaced = raw.replaced.into_iter();
+    let replaced = replaced.map(|(k, name)| Some((ActionKey::from_text(&k)?, name)));
     let actions = raw.actions.into_iter().map(|a| action_of(a, kind));
     let library = Library {
         actions: actions.collect::<Option<_>>().ok_or(FileError::NotOurs)?,
         deleted: deleted.collect::<Option<_>>().ok_or(FileError::NotOurs)?,
+        replaced: replaced.collect::<Option<_>>().ok_or(FileError::NotOurs)?,
     };
     library
         .check()
@@ -250,6 +257,12 @@ impl Library {
                 .iter()
                 .filter(|_| local)
                 .map(|k| k.to_text())
+                .collect(),
+            replaced: self
+                .replaced
+                .iter()
+                .filter(|_| local)
+                .map(|(k, name)| (k.to_text(), name.clone()))
                 .collect(),
         };
         // Strings and numbers only, so this cannot fail.

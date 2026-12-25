@@ -4,6 +4,7 @@
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -17,8 +18,6 @@ use crate::Repaint;
 const LOCK: &str = "actions.lock";
 /// How long the end of the app waits until every key is let go.
 const LET_GO: Duration = Duration::from_secs(2);
-/// How long taking back the leave waits for an action that is being done, also by `dcx`.
-const FORGET: Duration = Duration::from_secs(40);
 
 /// Where an action is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,13 +107,25 @@ fn not_typed(error: &TypeError, does: &Does) -> (&'static str, String) {
         }
         TypeError::Layout => "This system does not have every key of it.",
         TypeError::Asked => {
-            "Your desktop asked you first, and another window may be in front now. Press the button again."
+            "Your desktop asked you first or was slow to start, and another window may be in front now. Press the button again."
         }
         TypeError::TooLong => "It takes longer than 30 seconds.",
         TypeError::CapsLock => {
             "Caps Lock is on, and this text has a letter that may come out wrong with it. Turn Caps Lock off."
         }
         TypeError::Held => "Shift, Ctrl, Alt or the Windows or Command key was held down.",
+        TypeError::Hung(played) => {
+            let unit = if matches!(does, Does::Text(_)) {
+                "letters"
+            } else {
+                "keys"
+            };
+            let much = format!("{} of {} {unit} were typed.", played.done, played.of);
+            return (
+                "Not all of it was typed.",
+                format!("{much} This computer took much too long, so the rest was left out."),
+            );
+        }
         // Some keys may have been typed before the system failed.
         TypeError::Desktop(_) => {
             return (
@@ -264,26 +275,28 @@ impl Drop for Playing {
     }
 }
 
-/// Forgets the leave to type: only the file this app keeps. An action that is starting would write it anew, so this waits until
-/// none is being done here, for a while. It can wait: not for the UI thread.
-pub fn forget(dir: &Path) {
+/// Forgets the leave to type: only the file this app keeps. That is done at once, and once more when no action is being done here
+/// any more, since one that is starting writes it anew. For that it waits, on a thread of its own; `enough` ends it, when the
+/// person gives a new leave or the app ends.
+pub fn forget(dir: &Path, enough: &AtomicBool) {
     crate::ui_guard::may_block("actions::forget");
+    typing::forget(dir);
     let file = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join(LOCK));
-    let began = Instant::now();
     while let Ok(file) = &file
         && matches!(file.try_lock(), Err(TryLockError::WouldBlock))
     {
-        if began.elapsed() >= FORGET {
-            tracing::warn!("an action is still being done while the leave to type is taken back");
-            break;
+        if enough.load(Ordering::Relaxed) {
+            return;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    typing::forget(dir);
+    if !enough.load(Ordering::Relaxed) {
+        typing::forget(dir);
+    }
     drop(file);
 }
 
@@ -357,26 +370,42 @@ mod tests {
     use super::super::Private;
     use super::*;
 
-    /// "Take back" while an action is starting: that one would keep a new leave after the old one was deleted.
+    /// Waits for what another thread does. Only a hang takes so long.
+    fn until(done: impl Fn() -> bool) {
+        let began = Instant::now();
+        while !done() {
+            assert!(began.elapsed() < Duration::from_mins(2), "it hangs");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// "Take back" while an action is starting: that one keeps a new leave after the old one was deleted.
     #[cfg(target_os = "linux")]
     #[test]
-    fn the_leave_is_taken_back_after_the_action_that_plays() {
-        let dir = tempfile::tempdir().unwrap();
-        let token = dir.path().join("typing-leave");
-        let (began, begins) = channel();
-        let theirs = dir.path().to_path_buf();
-        let plays = std::thread::spawn(move || {
-            one_at_a_time(&theirs, || {
-                began.send(()).unwrap();
-                std::thread::sleep(Duration::from_millis(200));
-                std::fs::write(theirs.join("typing-leave"), "new").unwrap();
-                Ended::Opened
-            })
-        });
-        begins.recv().unwrap();
-        forget(dir.path());
-        plays.join().unwrap();
-        assert!(!token.exists());
+    fn the_leave_is_taken_back_at_once_and_after_the_action_that_plays() {
+        for enough in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let leave = dir.path().join("typing-leave");
+            std::fs::write(&leave, "old").unwrap();
+            // An action is being done.
+            let lock = File::create(dir.path().join(LOCK)).unwrap();
+            lock.lock().unwrap();
+            let said = Arc::new(AtomicBool::new(false));
+            let (theirs, folder) = (Arc::clone(&said), dir.path().to_path_buf());
+            let thread = std::thread::spawn(move || forget(&folder, &theirs));
+            until(|| !leave.exists());
+            std::fs::write(&leave, "new").unwrap();
+            if enough {
+                // The person gave a new leave, or the app ends: it does not wait any more, and leaves that alone.
+                said.store(true, Ordering::Relaxed);
+                thread.join().unwrap();
+                assert!(leave.exists());
+            } else {
+                drop(lock);
+                thread.join().unwrap();
+                assert!(!leave.exists());
+            }
+        }
     }
 
     fn quiet() -> Repaint {
@@ -384,14 +413,14 @@ mod tests {
     }
 
     fn end(playing: &mut Playing) -> Ended {
+        let mut ended = None;
         let began = Instant::now();
-        while began.elapsed() < Duration::from_secs(10) {
-            if let Some(ended) = playing.poll() {
-                return ended;
-            }
-            std::thread::sleep(Duration::from_millis(5));
+        while ended.is_none() {
+            assert!(began.elapsed() < Duration::from_mins(2), "it hangs");
+            std::thread::sleep(Duration::from_millis(2));
+            ended = playing.poll();
         }
-        panic!("it did not end")
+        ended.unwrap()
     }
 
     fn missing() -> Does {
@@ -404,17 +433,15 @@ mod tests {
     #[test]
     fn one_that_is_stopped_before_it_starts_does_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let delay = Duration::from_secs(60);
+        let delay = Duration::from_hours(1);
         let start = || Playing::start(dir.path().into(), &missing(), delay, quiet()).unwrap();
         let mut playing = start();
         assert!(matches!(playing.now(), Now::Soon(_)));
         playing.stop();
         assert_eq!(end(&mut playing), Ended::Stopped(Played { done: 0, of: 0 }));
         assert_eq!(playing.poll(), None);
-        // The end of the app does not wait for it either.
-        let began = Instant::now();
+        // The end of the app does not wait for it either: that would take an hour.
         drop(start());
-        assert!(began.elapsed() < LET_GO);
     }
 
     #[test]

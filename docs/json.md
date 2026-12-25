@@ -398,7 +398,8 @@ Importing never sends anything to a device.
 | `does` | `installed` (`program`, `entry`), `program` (`program`, `arguments`: how many), `file`, `web`, `text` (`letters`), `keys` (`keys`, `times`) or `scene` (`scene`) |
 
 `dcx --json action show NAME` prints `{"format":1,"action":{…}}` with one more member, `in_full`: lines with **all** it does, also its text and arguments. In a text
-↵ marks a new line, `[Tab]` a tab and `[special space]` a blank that is not the usual one.
+↵ marks a new line, `[Tab]` a tab, `[special space]` a blank that is not the usual one, and `[joins]` and `[keeps apart]` signs between letters that
+nobody sees.
 The last line says it when a terminal would run a command, because Enter, Ctrl + M or Ctrl + J is pressed.
 
 `dcx --json action run NAME` prints how it ended. The exit code is 0 for `started` and `typed`:

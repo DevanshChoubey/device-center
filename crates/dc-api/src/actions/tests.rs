@@ -299,7 +299,6 @@ fn nothing_that_cannot_be_seen_or_told_apart_is_taken() {
         '\u{17B4}',
         '\u{180B}',
         '\u{FE0F}',
-        '\u{200D}',
         '\u{E0100}',
         '\u{1D173}',
         '\u{E000}',
@@ -330,7 +329,6 @@ fn nothing_that_cannot_be_seen_or_told_apart_is_taken() {
         assert_eq!(text(emoji).check(), Ok(()), "{emoji}");
         assert!(valid_name(emoji), "{emoji}");
     }
-    assert_eq!(text("\u{1F468}\u{200D}").check(), Err(Limit::Unseen));
     assert_eq!(text("\u{2764}\u{FE0F}\u{FE0F}").check(), Err(Limit::Unseen));
 }
 
@@ -433,4 +431,43 @@ fn a_file_that_is_a_program_is_said_to_run() {
     for path in ["/a/list.ods", "/a/exe", "C:\\a.exe.txt"] {
         assert!(!file(path).in_full().contains(&runs.to_owned()), "{path}");
     }
+}
+
+/// Persian needs them in the middle of words. In names, programs and paths they would hide.
+#[test]
+fn signs_that_join_letters_can_be_typed_and_are_marked_where_a_text_is_read() {
+    let word = "\u{0645}\u{06CC}\u{200C}\u{062E}";
+    assert_eq!(text(word).check(), Ok(()));
+    let read = text(word).in_full().pop().unwrap();
+    assert_eq!(read, "\u{0645}\u{06CC}[keeps apart]\u{062E}");
+    assert_eq!(text("a\u{200D}b").in_full()[1], "a[joins]b");
+    // In an emoji it is seen.
+    assert_eq!(
+        text("\u{1F468}\u{200D}\u{1F4BB}\n").in_full()[1],
+        "\u{1F468}\u{200D}\u{1F4BB}\u{21B5}"
+    );
+    for hidden in ["a\u{200C}b", "a\u{200D}b"] {
+        assert!(!valid_name(hidden));
+        assert_eq!(program("a", &[hidden]).check(), Err(Limit::Unseen));
+        assert_eq!(file(&format!("/{hidden}")).check(), Err(Limit::Unseen));
+    }
+}
+
+#[test]
+fn a_key_that_was_replaced_is_remembered_with_its_action() {
+    let key = |k: &str| ActionKey::from_text(k).unwrap();
+    let mut library = some();
+    library.give_key("Copy", key("f18"));
+    library.give_key("Copy", key("f19"));
+    assert_eq!(library.replaced.get(&key("f18")).unwrap(), "Copy");
+    library.keep(Some("Copy"), "Copy it", text("x")).unwrap();
+    let back = parse(library.to_text(Kind::Local).as_bytes(), Kind::Local).unwrap();
+    assert_eq!(back.replaced.get(&key("f18")).unwrap(), "Copy it");
+    assert!(!library.to_text(Kind::ForOthers).contains("f18"));
+    // Another action gets it, or the action is deleted.
+    let mut other = library.clone();
+    other.give_key("Office", key("f18"));
+    assert!(other.replaced.is_empty());
+    library.remove("Copy it");
+    assert!(library.replaced.is_empty() && library.deleted.contains(&key("f18")));
 }

@@ -403,29 +403,37 @@ fn nothing_is_written_to_the_mouse_when_the_action_cannot_be_saved() {
     let mut scene = Scene::with(library());
     let repaint: dc_api::Repaint = std::sync::Arc::new(|| {});
     scene.rig.core_mut().actions = ActionHub::start(dir.path().into(), || None, repaint);
-    let settle = |scene: &mut Scene| {
-        for _ in 0..40 {
-            std::thread::sleep(std::time::Duration::from_millis(5));
+    // The disk has a thread of its own. Only a hang takes minutes.
+    let until = |scene: &mut Scene, done: &dyn Fn(&Scene) -> bool| {
+        let began = std::time::Instant::now();
+        while !done(scene) {
+            assert!(
+                began.elapsed() < std::time::Duration::from_mins(2),
+                "it hangs"
+            );
             scene.rig.advance_ms(20);
         }
     };
-    settle(&mut scene);
+    let ready = dc_app::actions::Kept::Ready;
+    until(&mut scene, &|s| *s.rig.core().actions.kept() == ready);
     // A folder is in the place of the file, so it cannot be written.
     let file = dir.path().join(dc_api::actions::FILE);
     let aside = dir.path().join("aside");
     std::fs::rename(&file, &aside).unwrap();
     std::fs::create_dir_all(file.join("x")).unwrap();
     scene.give("Sign-off");
-    settle(&mut scene);
+    let asked = GiveStage::System(key("f16"));
+    until(&mut scene, &|s| s.stage() == Some(asked.clone()));
     let request = scene.asked()[0].0;
     scene.answer(request, Ok(&["f16"]));
-    settle(&mut scene);
+    until(&mut scene, &|s| s.stage() == Some(GiveStage::NotSaved));
     assert_eq!(scene.written(), []);
     // The disk works again: "Try again" does all of it.
     std::fs::remove_dir_all(&file).unwrap();
     scene.give("Sign-off");
-    settle(&mut scene);
+    until(&mut scene, &|s| !s.written().is_empty());
     assert_eq!(scene.written(), [press_of("f16")]);
+    // It was on the disk before the mouse got it.
     let kept = dc_api::actions::load(dir.path()).unwrap();
     assert_eq!(kept.get("Sign-off").unwrap().key, Some(key("f16")));
 }
@@ -488,6 +496,175 @@ fn a_new_key_is_one_that_no_button_can_send_yet() {
     }
     scene.rig.advance_ms(100);
     assert_eq!(scene.asked()[0].1, ["f17"]);
+}
+
+/// The stages in which giving waits: the devices are read, the desktop's window is open, or the mouse takes another change.
+fn waits_at(stage: usize) -> Scene {
+    let mut scene = Scene::with(library());
+    if stage == 0 {
+        let mut other = mouse_with_keys();
+        other.peripheral.id = DeviceId::from_bytes([9; 16]);
+        other.keys = None;
+        let mut state = scene.fake.0.lock().unwrap();
+        state.list.push(other);
+        state.key_read_ends = None;
+        drop(state);
+        scene.rig.advance_ms(2_000);
+        scene.give("Sign-off");
+        assert_eq!(scene.stage(), Some(GiveStage::Looking));
+    } else if stage == 1 {
+        scene.give("Sign-off");
+        assert_eq!(scene.stage(), Some(GiveStage::System(key("f16"))));
+    } else {
+        // Another button is being changed.
+        let forward = KeyRequest::One(KeyPosition(5), KeyChange::Off);
+        let mouse = scene.mouse;
+        scene.rig.core_mut().change_button(mouse, forward);
+        scene.give("Sign-off");
+        let request = scene.asked()[0].0;
+        scene.answer(request, Ok(&["f16"]));
+        assert_eq!(scene.stage(), Some(GiveStage::Device(key("f16"))));
+        scene.fake.0.lock().unwrap().key_sets.clear();
+    }
+    scene
+}
+
+/// Lets everything that waits go on.
+fn go_on(scene: &mut Scene) {
+    let mut state = scene.fake.0.lock().unwrap();
+    state.key_read_ends = Some(Ok(()));
+    state.set_ends = Some(Ok(dc_api::WriteOutcome::Confirmed));
+    drop(state);
+    let mut rounds = 0;
+    for _ in 0..4 {
+        scene.rig.advance_ms(300);
+        while let Some((request, keys)) = scene.asked().pop() {
+            rounds += 1;
+            assert!(rounds < 6, "it asks again and again");
+            let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+            scene.answer(request, Ok(&keys));
+        }
+    }
+}
+
+/// While giving an action waits, the person chooses something else for that button: the last choice counts.
+#[test]
+fn another_change_of_the_button_is_never_written_over() {
+    for stage in 0..3 {
+        let mut scene = waits_at(stage);
+        let middle = KeyRequest::One(
+            BACK,
+            KeyChange::Mouse(dc_api::input_devices::MouseButton::Middle),
+        );
+        let mouse = scene.mouse;
+        if stage == 2 {
+            // The mouse is busy: its first change has to end before it takes the next.
+            scene.fake.0.lock().unwrap().set_ends = Some(Ok(dc_api::WriteOutcome::Confirmed));
+        }
+        scene.rig.core_mut().change_button(mouse, middle);
+        go_on(&mut scene);
+        let to_back = |r: &KeyRequest| matches!(r, KeyRequest::One(p, _) if *p == BACK);
+        let written: Vec<_> = scene.written().into_iter().filter(to_back).collect();
+        // A mouse that is busy takes no other change, but the person has shown that they want something else.
+        let wanted: &[KeyRequest] = if stage < 2 { &[middle] } else { &[] };
+        assert_eq!(written, wanted, "stage {stage}");
+        assert_eq!(scene.stage(), None);
+    }
+}
+
+/// Every original is put back, or another profile is chosen, while giving waits.
+#[test]
+fn a_change_of_all_buttons_ends_it_too() {
+    let mut scene = waits_at(1);
+    let mouse = scene.mouse;
+    let profile = dc_api::input_devices::InputSetting::Profile(1);
+    scene.rig.core_mut().change_setting(mouse, profile);
+    go_on(&mut scene);
+    assert_eq!(scene.written(), []);
+    assert_eq!(scene.stage(), None);
+}
+
+#[test]
+fn a_deleted_action_is_given_to_no_button_and_nothing_is_asked_for_it() {
+    for stage in 0..3 {
+        let mut scene = waits_at(stage);
+        scene
+            .rig
+            .go(Route::Actions(dc_app::actions::ActionsPage::List));
+        scene.rig.click_first("Sign-off");
+        scene.rig.click("Delete\u{2026}");
+        scene.rig.click("Delete");
+        go_on(&mut scene);
+        assert_eq!(scene.written(), [], "stage {stage}");
+        assert_eq!(scene.stage(), None, "stage {stage}");
+    }
+}
+
+#[test]
+fn a_renamed_action_still_goes_to_its_button() {
+    for stage in 0..3 {
+        let mut scene = waits_at(stage);
+        scene
+            .rig
+            .go(Route::Actions(dc_app::actions::ActionsPage::List));
+        scene.rig.click_first("Sign-off");
+        scene.rig.click("Edit");
+        scene.rig.core_mut().actions.show(|hub| {
+            "Bye".clone_into(&mut hub.draft.as_mut().unwrap().name);
+        });
+        scene.rig.advance_ms(50);
+        scene.rig.click("Save");
+        go_on(&mut scene);
+        assert_eq!(scene.written(), [press_of("f16")], "stage {stage}");
+        assert_eq!(scene.key_of("Bye"), Some(key("f16")));
+    }
+}
+
+#[test]
+fn the_person_can_cancel_while_it_waits() {
+    for stage in 0..3 {
+        let mut scene = waits_at(stage);
+        scene.rig.resize(1140.0, 1400.0, 1.0);
+        let mouse = scene.mouse;
+        scene
+            .rig
+            .go(Route::Input(mouse, dc_app::route::InputSub::Keys));
+        let button = scene.rig.button_starting("Back button");
+        scene.rig.click_first(&button);
+        if !scene.rig.has("Cancel") {
+            scene.rig.click("Actions");
+        }
+        scene.rig.click("Cancel");
+        assert_eq!(scene.stage(), None);
+        go_on(&mut scene);
+        assert_eq!(scene.written(), [], "stage {stage}");
+    }
+}
+
+/// Two mice of one model. What the one that is away did is not what the other does.
+#[test]
+fn of_two_mice_that_are_alike_the_one_that_is_away_is_called_another_one() {
+    let mut library = library();
+    library.get_mut("Sign-off").unwrap().key = Some(key("f16"));
+    let mut scene = Scene::with(library);
+    let mut other = mouse_with_keys();
+    other.peripheral.id = DeviceId::from_bytes([9; 16]);
+    let map = &mut other.keys.as_mut().unwrap().map;
+    let dc_core::Reading::Value { value, .. } = map else {
+        panic!("a map")
+    };
+    let stroke = key("f16").stroke().unwrap();
+    value.keys[3].action = dc_api::input_devices::KeyAction::Key(stroke);
+    scene.fake.0.lock().unwrap().list.push(other);
+    scene.rig.advance_ms(2_000);
+    scene.fake.0.lock().unwrap().list.pop();
+    scene.rig.advance_ms(2_000);
+    let core = scene.rig.core();
+    let action = core.actions.library().get("Sign-off").unwrap();
+    let [place] = &core.places_of(action)[..] else {
+        panic!("one place")
+    };
+    assert!(place.as_of.is_some() && place.another);
 }
 
 #[path = "actions/walk.rs"]

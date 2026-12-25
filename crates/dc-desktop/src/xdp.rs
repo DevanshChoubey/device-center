@@ -163,9 +163,13 @@ impl Portals {
     }
 
     /// A new session of the portal `interface`.
-    pub(crate) fn session(&self, interface: &'static str) -> Result<OwnedObjectPath, Fault> {
+    pub(crate) fn session(
+        &self,
+        interface: &'static str,
+        patience: &Patience,
+    ) -> Result<OwnedObjectPath, Fault> {
         let portal = self.portal(interface)?;
-        let results = self.request("CreateSession", |mut options| {
+        let results = self.request_for(patience, "CreateSession", |mut options| {
             options.insert("session_handle_token", Value::from(token()));
             portal.call_method("CreateSession", &(options,)).map(drop)
         })?;
@@ -250,55 +254,49 @@ mod tests {
         ));
     }
 
-    /// A desktop that never answers.
-    struct Silent;
-
-    impl Stream for Silent {
-        type Item = u8;
-
-        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<u8>> {
-            Poll::Pending
-        }
+    /// A desktop that answers at the look with this number, counted from 1, and wakes nobody. At the third look the person
+    /// stops it, when there is a stop here.
+    struct Answers {
+        at: usize,
+        looks: usize,
+        stop: Option<Stop>,
     }
 
-    #[test]
-    fn a_wait_for_the_desktops_window_ends_with_a_stop_and_with_the_limit() {
-        let far = Instant::now().checked_add(Duration::from_mins(1)).unwrap();
-        let stop = Stop::default();
-        let theirs = stop.clone();
-        let began = Instant::now();
-        let stopper = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(50));
-            theirs.stop();
-        });
-        let ended = Patience::until(far, stop).next(pin!(Silent));
-        assert_eq!(ended, Err(Fault::GaveUp));
-        stopper.join().unwrap();
-        let soon = Instant::now().checked_add(Duration::from_millis(50));
-        let patience = Patience::until(soon.unwrap(), Stop::default());
-        assert_eq!(patience.next(pin!(Silent)), Err(Fault::GaveUp));
-        assert!(began.elapsed() < Duration::from_secs(10));
-    }
-
-    /// It has its answer after a while and wakes nobody.
-    struct Late(Instant);
-
-    impl Stream for Late {
+    impl Stream for Answers {
         type Item = u8;
 
-        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<u8>> {
-            if Instant::now() < self.0 {
-                return Poll::Pending;
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<u8>> {
+            self.looks += 1;
+            assert!(self.looks < 100, "it goes on although it is to end");
+            if self.looks == 3
+                && let Some(stop) = &self.stop
+            {
+                stop.stop();
             }
-            Poll::Ready(Some(7))
+            if self.looks == self.at {
+                Poll::Ready(Some(7))
+            } else {
+                Poll::Pending
+            }
         }
     }
 
+    // No real time decides here: the ends are an hour away, or past.
     #[test]
-    fn an_answer_that_comes_is_seen_by_a_wait_that_can_end() {
-        let after = |wait| Instant::now().checked_add(wait).unwrap();
-        let patience = Patience::until(after(Duration::from_secs(10)), Stop::default());
-        let late = Late(after(Duration::from_millis(50)));
-        assert_eq!(patience.next(pin!(late)), Ok(Some(7)));
+    fn a_wait_for_the_desktops_window_ends_with_an_answer_a_stop_or_the_limit() {
+        let answers = |at, stop| Answers { at, looks: 0, stop };
+        let now = Instant::now();
+        let far = now.checked_add(Duration::from_hours(1)).unwrap();
+        let patience = Patience::until(far, Stop::default());
+        assert_eq!(patience.next(pin!(answers(5, None))), Ok(Some(7)));
+        let stop = Stop::default();
+        let patience = Patience::until(far, stop.clone());
+        let stopped = patience.next(pin!(answers(1_000, Some(stop))));
+        assert_eq!(stopped, Err(Fault::GaveUp));
+        let patience = Patience::until(now, Stop::default());
+        assert_eq!(
+            patience.next(pin!(answers(1_000, None))),
+            Err(Fault::GaveUp)
+        );
     }
 }

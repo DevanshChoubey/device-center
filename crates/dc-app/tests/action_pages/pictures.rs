@@ -116,6 +116,31 @@ fn one_whose_button_is_not_known_to_work() {
 }
 
 #[test]
+fn another_one_of_the_model_and_the_old_key() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        // The mouse without an action takes the place of the one that has it.
+        let mut twin = mouse_with_keys();
+        twin.peripheral.id = dc_core::DeviceId::from_bytes([9; 16]);
+        scene.fake.0.lock().unwrap().list.push(twin);
+        scene.rig.advance_ms(2_000);
+        scene.fake.0.lock().unwrap().list.remove(0);
+        scene.rig.advance_ms(2_000);
+        scene.open("Open Files");
+        drawn(scene, "another", word);
+    });
+    let replaced = || {
+        let mut library = library();
+        library.give_key("Open Files", key("f18"));
+        library
+    };
+    both(&mut results, &replaced, &mouse, &|scene, word| {
+        scene.on_button();
+        drawn(scene, "button_old", word);
+    });
+}
+
+#[test]
 fn keys_with_enter() {
     let mut results = egui_kittest::SnapshotResults::new();
     let typed = |last: KeyStroke| {

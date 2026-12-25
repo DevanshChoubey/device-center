@@ -40,7 +40,7 @@ use super::{
 use crate::DesktopError;
 use crate::sandbox::{FLATPAK_INFO, in_flatpak};
 use crate::typing::Layout;
-use crate::xdp::{APP_ID, Fault, Options, Portals, Results, fault_of};
+use crate::xdp::{APP_ID, Fault, Options, Patience, Portals, Results, fault_of};
 
 /// GNOME's Settings, as an application on the session bus.
 const GNOME_SETTINGS: &str = "org.gnome.Settings";
@@ -195,7 +195,7 @@ impl Session {
     fn open() -> Result<Self, ShortcutError> {
         let portals = Portals::connect()?;
         portals.version(SHORTCUTS)?;
-        let handle = portals.session(SHORTCUTS)?;
+        let handle = portals.session(SHORTCUTS, &Patience::Endless)?;
         Ok(Self {
             portals,
             handle: Arc::new(Mutex::new(handle)),
@@ -255,7 +255,7 @@ impl Session {
 impl Sessions for Session {
     fn renew(&mut self) -> Result<(), ShortcutError> {
         self.close();
-        let new = self.portals.session(SHORTCUTS)?;
+        let new = self.portals.session(SHORTCUTS, &Patience::Endless)?;
         *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = new;
         Ok(())
     }

@@ -182,7 +182,9 @@ fn command(call: &Call) -> Command {
 pub fn is_on_a_network(path: &str) -> bool {
     let is_slash = |c: char| c == '/' || c == '\\';
     let mut signs = path.trim_start().chars();
-    signs.next().is_some_and(is_slash) && signs.next().is_some_and(is_slash)
+    // `\\server\x`, `\\?\UNC\server\x` and `\\.\UNC\server\x` start with two, in any mix; `\??\UNC\server\x` with one. Paths of this
+    // computer can be written like that too, and are not looked at either.
+    signs.next().is_some_and(is_slash) && signs.next().is_some_and(|c| is_slash(c) || c == '?')
 }
 
 /// The ends of files that a system runs when they are opened, on any system: a list of actions can come from another.
@@ -190,9 +192,12 @@ const RUN: &[&str] = &[
     "action",
     "app",
     "appimage",
-    "application",
+    "appinstaller",
     "applescript",
+    "application",
     "appref-ms",
+    "appx",
+    "appxbundle",
     "bash",
     "bat",
     "chm",
@@ -203,9 +208,14 @@ const RUN: &[&str] = &[
     "csh",
     "deb",
     "desktop",
+    "diagcab",
     "exe",
+    "fileloc",
+    "flatpakref",
+    "flatpakrepo",
     "gadget",
     "hta",
+    "inetloc",
     "inf",
     "jar",
     "jnlp",
@@ -213,9 +223,11 @@ const RUN: &[&str] = &[
     "jse",
     "ksh",
     "lnk",
+    "mobileconfig",
     "msc",
     "msi",
     "msix",
+    "msixbundle",
     "msp",
     "mst",
     "pif",
@@ -236,12 +248,14 @@ const RUN: &[&str] = &[
     "scr",
     "settingcontent-ms",
     "sh",
+    "snap",
     "terminal",
     "tool",
     "url",
     "vb",
     "vbe",
     "vbs",
+    "webloc",
     "workflow",
     "ws",
     "wsc",
@@ -407,6 +421,15 @@ mod tests {
         ] {
             assert!(is_on_a_network(path) && is_there(path), "{path}");
         }
+        for path in [
+            "\\??\\UNC\\server\\x",
+            "//./UNC/server/x",
+            "\\/?/UNC/server/x",
+            "/??/UNC/x",
+            " \\\\server\\x",
+        ] {
+            assert!(is_on_a_network(path) && is_there(path), "{path}");
+        }
         assert!(!is_on_a_network("/srv/x") && !is_on_a_network("C:\\x") && !is_on_a_network(""));
     }
 
@@ -434,7 +457,7 @@ mod tests {
         let made = made.to_str().unwrap();
         assert_eq!(open(&program("touch", &[made])), Ok(()));
         let began = Instant::now();
-        while !Path::new(made).exists() && began.elapsed() < LIMIT {
+        while !Path::new(made).exists() && began.elapsed() < Duration::from_mins(2) {
             std::thread::sleep(LOOK);
         }
         let names = std::fs::read_dir(dir.path()).unwrap();

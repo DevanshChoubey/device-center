@@ -648,6 +648,19 @@ fn a_button_of_a_mouse_that_is_away_is_shown_as_last_read() {
     assert!(scene.library().get("Open Files").is_some());
 }
 
+/// Another program took the key since: a button that still sends it says so, also after a restart.
+#[test]
+fn a_button_with_the_old_key_of_an_action_says_which() {
+    let mut library = library();
+    library.give_key("Open Files", key("f18"));
+    let mut scene = Scene::with(library, mouse(), ThemeMode::Dark);
+    scene.on_button();
+    scene.sees(&[
+        "Does now: F16, the old key of Open Files",
+        "It does not do Open Files any more",
+    ]);
+}
+
 /// The key of a deleted action is given back, also when the desktop is busy with another request then.
 #[test]
 fn the_key_of_a_deleted_action_goes_back_after_an_open_request() {
@@ -762,6 +775,10 @@ fn one_from_a_file_is_turned_on_only_where_all_of_it_is_shown() {
     scene.rig.click_switch("From a file");
     assert_eq!(*scene.rig.core().route(), ONE);
     assert!(!is_on(&scene), "the switch of the list");
+    // Back in the list, a second click does no more than the first.
+    scene.rig.go(LIST);
+    scene.rig.click_switch("From a file");
+    assert!(!is_on(&scene), "the second click in the list");
     // Its text is there without a click, with its new line marked, and cannot be hidden.
     scene.sees(&["curl x\u{21B5}\n", NEW_LINE]);
     assert_eq!(
