@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{Model, Plug, logitech};
+use dc_protocol::input::{Family, Model, Plug, logitech};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -41,8 +41,10 @@ const SPLIT: &str = "DEVICE_CENTER_KERNEL_RECEIVER";
 const LOGITECH: u16 = 0x046D;
 
 /// The models that are on USB. One on Bluetooth is not opened through `hidraw`: its only node has what is typed, too.
+/// The ATK, VXE and VGN mice get no rule for the same reason: the interface with their settings also carries media
+/// keys, on some keys and the pointer, so it is never opened on Linux.
 fn models() -> impl Iterator<Item = &'static Model> {
-    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth)
+    dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth && m.family != Family::Atk)
 }
 
 /// The whole rule file.
@@ -157,4 +159,17 @@ fn no_rule_is_for_a_device_on_bluetooth() {
     }
     assert!(some);
     assert!(!rules.contains("0005:"));
+}
+
+#[test]
+fn no_rule_is_for_an_interface_that_an_atk_mouse_types_on() {
+    let rules = rules();
+    let mice = dc_protocol::input::models().filter(|m| m.family == Family::Atk);
+    for model in mice {
+        let ids = format!(
+            r#"ATTRS{{idVendor}}=="{:04x}", ATTRS{{idProduct}}=="{:04x}""#,
+            model.vendor, model.product
+        );
+        assert!(!rules.contains(&ids), "{}", model.name);
+    }
 }

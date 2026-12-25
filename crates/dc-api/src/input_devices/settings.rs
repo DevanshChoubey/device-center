@@ -151,7 +151,8 @@ fn can_have_nothing(family: Family) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => false,
+        | Family::Via
+        | Family::Atk => false,
     }
 }
 

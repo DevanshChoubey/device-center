@@ -8,7 +8,9 @@ use dc_core::input::{InputField, InputSetting, Offer};
 use dc_core::{ReadError, Timestamp};
 
 use super::keys::{KeyBackup, NotChanged};
-use super::{Exchange, Family, Model, Plug, corsair, logitech, razer, rongyuan, steelseries, via};
+use super::{
+    Exchange, Family, Model, Plug, atk, corsair, logitech, razer, rongyuan, steelseries, via,
+};
 
 /// What a device said of its settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -97,7 +99,8 @@ pub fn glance(
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => None,
+        | Family::Via
+        | Family::Atk => None,
     }
 }
 
@@ -112,6 +115,7 @@ pub fn read(model: &'static Model, slot: u8) -> Option<Box<dyn Dialog>> {
         Family::Corsair => Some(corsair::read_settings()),
         Family::CorsairNxp => corsair::nxp::read(model),
         Family::Via => Some(Box::new(via::Read::new())),
+        Family::Atk => Some(atk::settings::read(model)),
     }
 }
 
@@ -135,6 +139,7 @@ pub fn change(
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries => steelseries::settings::change(model, setting),
         Family::Corsair => None,
+        Family::Atk => Some(atk::settings::change(model, setting)),
     }
 }
 

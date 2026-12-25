@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use crate::headsets::descriptor::Descriptor;
 
+pub mod atk;
 pub mod corsair;
 pub mod guard;
 pub mod keys;
@@ -52,6 +53,8 @@ pub enum Family {
     CorsairNxp,
     /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
     Via,
+    /// ATK, VXE and VGN wireless mice ([`atk`]).
+    Atk,
 }
 
 /// How it is connected.
@@ -223,6 +226,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(steelseries::MODELS)
         .chain(corsair::MODELS)
         .chain(corsair::nxp::MODELS)
+        .chain(atk::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -243,7 +247,8 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::SteelSeries
             | Family::Corsair
             | Family::CorsairNxp
-            | Family::Via,
+            | Family::Via
+            | Family::Atk,
             _,
         ) => None,
     }
@@ -257,7 +262,7 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Via | Family::CorsairNxp => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair => true,
+        Family::RongYuan | Family::Corsair | Family::Atk => true,
     }
 }
 
@@ -279,7 +284,8 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => ask(model),
+        | Family::Via
+        | Family::Atk => ask(model),
     }
 }
 
@@ -294,7 +300,8 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => None,
+        | Family::Via
+        | Family::Atk => None,
     }
 }
 
@@ -309,6 +316,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Corsair => Box::new(corsair::Battery::new(model)),
         Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
         Family::Via => Box::new(via::Battery::new()),
+        Family::Atk => Box::new(atk::Battery::new(model)),
     }
 }
 

@@ -160,7 +160,8 @@ impl Device {
                         | Family::Logitech
                         | Family::SteelSeries
                         | Family::Corsair
-                        | Family::CorsairNxp,
+                        | Family::CorsairNxp
+                        | Family::Atk,
                     )
                     | None => NO_ACCESS,
                 })
@@ -183,7 +184,9 @@ impl Device {
                 | Family::Corsair
                 | Family::CorsairNxp
                 | Family::Logitech
-                | Family::Via,
+                | Family::Via
+                // Which mouse it is only its answer says, and it may be one that is not opened here.
+                | Family::Atk,
             )
             | None => Control::NotYet,
         };
