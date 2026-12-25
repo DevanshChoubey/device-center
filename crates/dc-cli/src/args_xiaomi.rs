@@ -61,6 +61,12 @@ pub(crate) enum PresetArg {
     BoostVolume,
     /// The earbuds' own curve, as set in the Xiaomi app.
     Custom,
+    /// Harman.
+    Harman,
+    /// Harman Master.
+    HarmanMaster,
+    /// Balanced.
+    Balanced,
 }
 
 /// A touch gesture on the command line.
@@ -118,6 +124,9 @@ impl XiaomiChange {
                 PresetArg::Treble => EqPreset::Treble,
                 PresetArg::BoostVolume => EqPreset::BoostVolume,
                 PresetArg::Custom => EqPreset::Custom,
+                PresetArg::Harman => EqPreset::Harman,
+                PresetArg::HarmanMaster => EqPreset::HarmanMaster,
+                PresetArg::Balanced => EqPreset::Balanced,
             }),
             Self::LowLatency { state } => XiaomiSetting::LowLatency(state.is_on()),
             Self::Gesture {

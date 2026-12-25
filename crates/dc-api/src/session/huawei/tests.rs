@@ -467,7 +467,7 @@ async fn honor_earbuds_are_told_the_level_they_reported() {
 
 #[test]
 fn a_model_known_by_name_only_says_so_everywhere() {
-    let model = model_by_name("HUAWEI FreeBuds 3").unwrap();
+    let model = model_by_name("HUAWEI FreeBuds 4").unwrap();
     let id = DeviceId::from_bytes([7; 16]);
     let mut s = DeviceSnapshot::not_connected(id, None, Some(model.name), None);
     huawei_unreadable(&mut s, model, &ReadError::NotConnected);
@@ -482,4 +482,115 @@ fn a_model_known_by_name_only_says_so_everywhere() {
         s.huawei.unwrap().noise_control,
         Reading::Unsupported { reason: why }
     );
+}
+
+/// A frame with these fields: (tag, value), in the layout and with the check of the captured ones.
+fn made(direction: &str, command: u16, fields: &[(u8, &[u8])]) -> String {
+    let mut body = vec![0];
+    body.extend(command.to_be_bytes());
+    for (tag, value) in fields {
+        body.extend([*tag, u8::try_from(value.len()).unwrap()]);
+        body.extend(*value);
+    }
+    let mut raw = vec![0x5a];
+    raw.extend(u16::try_from(body.len()).unwrap().to_be_bytes());
+    raw.extend(body);
+    let sum = crc(&raw).to_be_bytes();
+    raw.extend(sum);
+    let mut line = direction.to_owned();
+    for byte in raw {
+        write!(line, " {byte:02x}").unwrap();
+    }
+    line
+}
+
+// provenance: the change frames are captured ones of the same requests on other models (HuaweiPods
+// bb3ffac HuaweiAncPacketsTest.kt); that this model takes them is dc_protocol::huawei::evidence. The
+// answers are made here in the captured layout.
+#[tokio::test(start_paused = true)]
+async fn a_freelace_pro_2_takes_the_mode_the_level_and_low_latency() {
+    let number = info("BTFT0020-00014D");
+    let one_battery = made("in", 0x0108, &[(1, &[77]), (3, &[0])]);
+    let latency_on = made("in", 0x2B6C, &[(2, &[1])]);
+    let nc_ultra = made("in", 0x2B2A, &[(1, &[2, 1])]);
+    let aware = made("in", 0x2B2A, &[(1, &[2, 2])]);
+    let lines = [
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, number.as_str()),
+        (100, ASK_NOISE),
+        (100, ASK_LATENCY),
+        (110, one_battery.as_str()),
+        (120, NC_DYNAMIC),
+        (130, LATENCY_OFF),
+        (1000, "out 5a 00 07 00 2b 04 01 02 01 02 c1 5e"),
+        (1050, nc_ultra.as_str()),
+        (2000, "out 5a 00 07 00 2b 04 01 02 02 ff aa bf"),
+        (2050, aware.as_str()),
+        (3000, "out 5a 00 06 00 2b 6c 01 01 01 a4 11"),
+        (3050, latency_on.as_str()),
+    ];
+    let e = connect("HUAWEI FreeLace Pro 2", &lines).await;
+    let levels: Vec<Option<u8>> = e
+        .state
+        .borrow()
+        .battery
+        .iter()
+        .map(|b| b.reading.value().map(|b| b.percent.get()))
+        .collect();
+    assert_eq!(levels, [Some(77)]);
+    for (at, setting) in [
+        (1000, HuaweiSetting::CancellingLevel(CancellingLevel::Ultra)),
+        (2000, HuaweiSetting::NoiseControl(NoiseMode::Awareness)),
+        (3000, HuaweiSetting::LowLatency(true)),
+    ] {
+        e.sleep_until_ms(at).await;
+        assert_eq!(e.set(setting).await, CONFIRMED, "{setting:?}");
+    }
+    assert!(matches!(
+        e.set(HuaweiSetting::Equalizer(EqPreset::Bass)).await,
+        Err(ApiError::Refused { .. })
+    ));
+    e.check();
+}
+
+// provenance: observed by others: the first reply is the captured one of a FreeArc whose own curve
+// (100) is in use, its change to a preset the captured frame (HuaweiPods bb3ffac
+// HuaweiEqualizerCodecFreeArcTest.kt:27-31 and 67-69). The other replies are made here.
+#[tokio::test(start_paused = true)]
+async fn a_freearc_changes_its_preset_unless_a_curve_of_its_own_is_in_use() {
+    const OWN_CURVE: &str = "in 5a 00 62 00 2b 4a 01 01 01 02 01 64 03 05 01 0a 02 03 09 04 01 01 05 \
+        01 0a 06 0a 00 00 00 00 00 00 00 00 00 00 07 18 e6 88 91 e7 9a 84 e9 9f b3 e6 95 88 20 31 00 \
+        00 00 00 00 00 00 00 00 00 08 24 64 0a 00 00 00 00 00 00 00 00 00 00 e6 88 91 e7 9a 84 e9 9f \
+        b3 e6 95 88 20 31 00 00 00 00 00 00 00 00 00 00 18 85";
+    const TO_SPORT: &str = "out 5a 00 06 00 2b 49 01 01 0a 9e 71";
+    let number = info("BTFT0021-00015D");
+    let start = |state| {
+        [
+            (0, ASK_INFO),
+            (0, ASK_BATTERY),
+            (100, number.as_str()),
+            (100, ASK_EQ),
+            (110, BATTERY),
+            (120, state),
+        ]
+    };
+    let e = connect("HUAWEI FreeArc", &start(OWN_CURVE)).await;
+    let sport = HuaweiSetting::Equalizer(EqPreset::Sport);
+    assert_eq!(
+        confirmed(&e.readings().eq_preset),
+        Some(EqPreset::Unknown(100))
+    );
+    assert!(matches!(e.set(sport).await, Err(ApiError::Refused { .. })));
+    e.check();
+
+    let offered: &[u8] = &[1, 10, 2, 3, 9];
+    let bass = made("in", 0x2B4A, &[(1, &[1]), (2, &[2]), (3, offered)]);
+    let now_sport = made("in", 0x2B4A, &[(1, &[1]), (2, &[10]), (3, offered)]);
+    let mut lines = start(&bass).to_vec();
+    lines.extend([(1000, TO_SPORT), (1050, now_sport.as_str())]);
+    let e = connect("HUAWEI FreeArc", &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(sport).await, CONFIRMED);
+    e.check();
 }

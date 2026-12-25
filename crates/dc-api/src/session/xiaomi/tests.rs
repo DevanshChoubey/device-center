@@ -24,6 +24,7 @@ use crate::session::COMMAND_CAPACITY;
 use crate::xiaomi::{EqPreset, FAMILY_LABEL, GestureAction, NoiseControl, Side, XiaomiSetting};
 use crate::{Setting, WriteOutcome};
 
+mod opened;
 mod repeats;
 mod reports;
 mod unanswered;
@@ -88,9 +89,11 @@ const GESTURES_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 
 
 /// A target info reply with status `01`.
 const INFO_REFUSED: &str = "in fe dc ba 04 02 00 02 01 02 ef";
-/// Target info of other models, with BudsLink's ids (`deviceConfigs/RedmiBuds5.js`,
-/// `XiaomiBuds4.js`, `RedmiBuds6Lite.js`, `RedmiBuds6Pro.js`), one of the vendor's list (a headphone,
+/// Target info of other models, with BudsLink's ids (`deviceConfigs/RedmiBuds4Pro.js`,
+/// `RedmiBuds5.js`, `XiaomiBuds4.js`, `RedmiBuds6Lite.js`, `RedmiBuds6Pro.js`), one of the vendor's list (a headphone,
 /// 20720) and one in no table; the other attributes are those of frame 293.
+const INFO_4_PRO: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 5a 4d ea 0e 04 07 \
+                          e4 ff 64 ef";
 const INFO_5: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 6a 04 07 e4 \
                       ff 64 ef";
 const INFO_BUDS_4: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 50 44 04 07 \
@@ -103,7 +106,7 @@ const INFO_HEADPHONES: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 0
                                04 07 e4 ff 64 ef";
 const INFO_UNKNOWN: &str = "in fe dc ba 04 02 00 13 00 02 05 01 20 22 20 22 05 03 27 17 5f ff 04 \
                             07 e4 ff 64 ef";
-/// The settings read of a Redmi Buds 5 and 6 Lite: gestures, equalizer preset, noise control.
+/// The settings read of a Redmi Buds 4 Pro, 5 and 6 Lite: gestures, equalizer preset, noise control.
 const READ_NOISE: &str = "out fe dc ba c4 f3 00 07 03 00 02 00 07 00 0b ef";
 /// The gestures of [`SETTINGS`]; Standard; noise cancelling.
 const SETTINGS_NOISE: &str = "in fe dc ba 04 f3 00 1a 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 \
@@ -572,12 +575,12 @@ async fn when_the_link_ends_nothing_stays_current_or_waiting() {
 #[tokio::test(start_paused = true)]
 async fn a_read_only_model_reads_its_settings_and_changes_none() {
     let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
-    // The Redmi Buds 5: only the vendor's list says what it takes.
-    lines.extend([(10, INFO_5), (10, READ_NOISE), (20, SETTINGS_NOISE)]);
+    // The Redmi Buds 4 Pro: only the vendor's list says what it takes.
+    lines.extend([(10, INFO_4_PRO), (10, READ_NOISE), (20, SETTINGS_NOISE)]);
     // No change is sent: one would match no line.
     let e = connect(&lines).await;
     let s = e.state.borrow().clone();
-    assert_eq!(s.model, Some("Redmi Buds 5"));
+    assert_eq!(s.model, Some("Redmi Buds 4 Pro"));
     assert_eq!(s.settings, crate::SettingsSupport::CliOnly);
     let x = e.readings();
     assert_eq!(
@@ -690,7 +693,7 @@ async fn a_model_takes_only_the_changes_two_sources_show() {
     let e = connect(&six_lite(&[])).await;
     for setting in [
         low_latency,
-        gesture(GestureKind::Double, GestureAction::Next),
+        gesture(GestureKind::Hold, GestureAction::VolumeUp),
     ] {
         let refused = e.set(setting).await;
         assert!(

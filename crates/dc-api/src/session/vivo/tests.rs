@@ -366,17 +366,43 @@ async fn a_tws_5_is_asked_the_version_4_way_and_only_what_was_tried() {
             (210, "in ff 04 00 04 00 1b 81 30 00 02 03 01"),
             (210, "out ff 04 00 01 00 1b 02 30 00"),
             (220, "in ff 04 00 04 00 1b 82 30 00 02 03 01"),
+            // voices, then back to noise cancelling with both presets kept, then the level "bus"
+            (220, "out ff 04 00 03 00 1b 01 30 02 03 02"),
+            (230, "in ff 04 00 04 00 1b 81 30 00 02 03 02"),
+            (230, "out ff 04 00 01 00 1b 02 30 00"),
+            (240, "in ff 04 00 04 00 1b 82 30 00 02 03 02"),
+            (240, "out ff 04 00 03 00 1b 01 30 00 03 02"),
+            (250, "in ff 04 00 04 00 1b 81 30 00 00 03 02"),
+            (250, "out ff 04 00 01 00 1b 02 30 00"),
+            (260, "in ff 04 00 04 00 1b 82 30 00 00 03 02"),
+            (260, "out ff 04 00 03 00 1b 01 30 00 07 02"),
+            (270, "in ff 04 00 04 00 1b 81 30 00 00 07 02"),
+            (270, "out ff 04 00 01 00 1b 02 30 00"),
+            (280, "in ff 04 00 04 00 1b 82 30 00 00 07 02"),
         ],
     )
     .await;
     let v = e.readings();
-    assert!(matches!(v.noise_level, Reading::Unsupported { .. }));
+    assert!(matches!(
+        v.noise_level,
+        Reading::Value {
+            value: WriteState::Confirmed(NoiseLevel::Adaptive),
+            ..
+        }
+    ));
     assert!(matches!(v.equalizer, Reading::Unsupported { .. }));
     assert_eq!(
         e.state.borrow().firmware,
         Reading::Error(ReadError::NotReported)
     );
     assert_eq!(e.set(noise(NoiseMode::Transparency)).await, CONFIRMED);
+    for setting in [
+        VivoSetting::Transparency(TransparencyKind::Voice),
+        VivoSetting::NoiseControl(NoiseMode::NoiseCancelling),
+        VivoSetting::NoiseLevel(NoiseLevel::Bus),
+    ] {
+        assert_eq!(e.set(Setting::Vivo(setting)).await, CONFIRMED);
+    }
     assert_eq!(
         e.set(Setting::Vivo(VivoSetting::GameMode(true))).await,
         Err(ApiError::FeatureNotOnModel {
@@ -405,10 +431,17 @@ async fn an_air3_pro_gets_its_fixed_bytes() {
             (40, "in ff 03 00 04 00 1b 82 30 00 01 04 00"),
             (40, "out ff 03 00 00 00 1b 02 18"),
             (50, "in ff 03 00 02 00 1b 82 18 00 01"),
+            (50, "out ff 03 00 00 00 1b 02 51"),
+            (60, "in ff 03 00 02 00 1b 82 51 00 00"),
             (200, "out ff 03 00 03 00 1b 01 30 02 04 00"),
             (210, "in ff 03 00 04 00 1b 81 30 00 02 04 00"),
             (210, NOISE),
             (220, "in ff 03 00 04 00 1b 82 30 00 02 04 00"),
+            // game mode on: taken, then read back
+            (220, "out ff 03 00 01 00 1b 01 51 01"),
+            (230, "in ff 03 00 02 00 1b 81 51 00 01"),
+            (230, "out ff 03 00 00 00 1b 02 51"),
+            (240, "in ff 03 00 02 00 1b 82 51 00 01"),
         ],
     )
     .await;
@@ -426,6 +459,10 @@ async fn an_air3_pro_gets_its_fixed_bytes() {
         Reading::Unsupported { .. }
     ));
     assert_eq!(e.set(noise(NoiseMode::Transparency)).await, CONFIRMED);
+    assert_eq!(
+        e.set(Setting::Vivo(VivoSetting::GameMode(true))).await,
+        CONFIRMED
+    );
     e.check();
 }
 
@@ -497,6 +534,7 @@ async fn the_name_stands_when_the_model_question_is_not_answered() {
             (5020, NOISE),
             (5030, "in ff 03 00 04 00 1b 82 30 00 01 04 00"),
             (5030, "out ff 03 00 00 00 1b 02 18"),
+            (10_030, "out ff 03 00 00 00 1b 02 51"),
         ],
     )
     .await;
@@ -537,6 +575,7 @@ async fn the_readings_are_awaited_after_a_late_greeting() {
             (11_000, MODEL),
             (16_000, NOISE),
             (21_000, "out ff 03 00 00 00 1b 02 18"),
+            (26_000, "out ff 03 00 00 00 1b 02 51"),
         ],
     )
     .await;

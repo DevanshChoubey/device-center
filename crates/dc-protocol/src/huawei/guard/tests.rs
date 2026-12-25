@@ -1,5 +1,6 @@
 //! The lists and every frame the guard can encode, against the published frames.
 
+use super::super::evidence::{AGREED, What};
 use super::super::frame::tests::hex;
 use super::super::messages::{CancellingLevel, EqPreset};
 use super::super::models::{HONOR_WEAR, HUAWEI_MODELS, model_by_name};
@@ -218,6 +219,197 @@ fn requests_match_captured_frames() {
     }
 }
 
+// The bytes of everything the second sources opened (`evidence::AGREED`): what we write is what each
+// of them writes.
+// provenance: observed by others: FreeArc presets HuaweiPods bb3ffac
+// HuaweiEqualizerCodecFreeArcTest.kt:27-31; the Pro 3's 5 is the FreeBuds 7's captured frame, and its
+// 2, 3 and 9 are the FreeArc's. Changes of the others: the captured frames of the same request in
+// `requests_match_captured_frames`, whose layout OpenFreebuds eeac9cd handler/{anc,low_latency,
+// config_auto_pause,config_equalizer}.py writes for these models too
+#[expect(clippy::too_many_lines, reason = "one row per frame")]
+#[test]
+fn what_two_sources_agree_on_is_written_as_they_write_it() {
+    let (off, on) = (NoiseMode::Off, NoiseMode::NoiseCancelling);
+    let mut opened = std::collections::HashSet::new();
+    for (name, request, bytes) in [
+        (
+            "HUAWEI FreeArc",
+            eq(EqPreset::Default),
+            "5A0006002B490101012F1A",
+        ),
+        (
+            "HUAWEI FreeArc",
+            eq(EqPreset::Sport),
+            "5A0006002B4901010A9E71",
+        ),
+        (
+            "HUAWEI FreeArc",
+            eq(EqPreset::Bass),
+            "5A0006002B490101021F79",
+        ),
+        (
+            "HUAWEI FreeArc",
+            eq(EqPreset::Treble),
+            "5A0006002B490101030F58",
+        ),
+        (
+            "HUAWEI FreeArc",
+            eq(EqPreset::Voice),
+            "5A0006002B49010109AE12",
+        ),
+        (
+            "HUAWEI FreeBuds 5i",
+            eq(EqPreset::Default),
+            "5A0006002B490101012F1A",
+        ),
+        (
+            "HUAWEI FreeBuds 5i",
+            eq(EqPreset::Bass),
+            "5A0006002B490101021F79",
+        ),
+        (
+            "HUAWEI FreeBuds 5i",
+            eq(EqPreset::Treble),
+            "5A0006002B490101030F58",
+        ),
+        (
+            "HUAWEI FreeBuds 5i",
+            eq(EqPreset::Voice),
+            "5A0006002B49010109AE12",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 3",
+            eq(EqPreset::Default),
+            "5A0006002B490101056F9E",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 3",
+            eq(EqPreset::Bass),
+            "5A0006002B490101021F79",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 3",
+            eq(EqPreset::Treble),
+            "5A0006002B490101030F58",
+        ),
+        (
+            "HUAWEI FreeBuds Pro 3",
+            eq(EqPreset::Voice),
+            "5A0006002B49010109AE12",
+        ),
+        (
+            "HUAWEI FreeBuds SE 2",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeBuds SE 2",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeClip",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeClip",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeClip",
+            Request::SetWearDetection(true),
+            "5A0006002B10010101A956",
+        ),
+        (
+            "HUAWEI FreeClip",
+            Request::SetWearDetection(false),
+            "5A0006002B10010100B977",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            Request::SetLowLatency(true),
+            "5A0006002B6C010101A411",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            Request::SetLowLatency(false),
+            "5A0006002B6C010100B430",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            noise(off, None),
+            "5A0007002B0401020000D22D",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            noise(on, None),
+            "5A0007002B04010201FFFFEC",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            noise(NoiseMode::Awareness, None),
+            "5A0007002B04010202FFAABF",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            level(CancellingLevel::Cozy),
+            "5A0007002B0401020101F13D",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            level(CancellingLevel::Ultra),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            level(CancellingLevel::Dynamic),
+            "5A0007002B0401020103D17F",
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            level(CancellingLevel::General),
+            "5A0007002B0401020100E11C",
+        ),
+    ] {
+        let sent = encode(model(name), request).unwrap();
+        assert_eq!(sent, unspaced(bytes), "{name} {request:?}");
+        opened.insert((name, u16::from_be_bytes([sent[4], sent[5]])));
+    }
+    for a in AGREED {
+        let change = if a.command == EQ { EQ_SET } else { a.command };
+        let read = a.what == What::Batteries;
+        assert!(read || opened.contains(&(a.model, change)), "{}", a.model);
+        for source in a.sources {
+            assert!(source.agrees_id(a.command), "{} {:04X}", a.model, a.command);
+        }
+        assert_ne!(repository(a.sources[0]), repository(a.sources[1]));
+    }
+}
+
+/// Bytes as `HuaweiPods` writes them, without spaces.
+fn unspaced(bytes: &str) -> Vec<u8> {
+    let pairs = bytes.as_bytes().chunks(2);
+    let text = pairs.map(|b| std::str::from_utf8(b).unwrap());
+    hex(&text.collect::<Vec<_>>().join(" "))
+}
+
+fn eq(preset: EqPreset) -> Request {
+    Request::SetEqualizer(preset)
+}
+
+fn level(level: CancellingLevel) -> Request {
+    Request::SetLevel(level)
+}
+
+fn repository(source: Source) -> &'static str {
+    let Source::Command { url, .. } = source else {
+        panic!("{source:?}");
+    };
+    url.split("/blob/").next().unwrap()
+}
+
 // provenance: observed by others: HyperEars 4b5ab1a docs/honor-x5s-protocol.md:21-23 (Honor's own
 // app); the level byte is the one the earbuds report (MFBuds e5aaee3 docs/protocol.md:73,
 // my-x5s-pro 085240f README.md:157-159)
@@ -277,7 +469,7 @@ fn a_model_is_refused_what_nobody_showed_it_taking() {
     }
     assert!(refused("HUAWEI FreeBuds Pro 4", Request::LowLatency));
     for request in every_request() {
-        assert!(refused("HUAWEI FreeBuds 3", request));
+        assert!(refused("HUAWEI FreeBuds 4", request));
     }
 }
 

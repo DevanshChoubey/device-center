@@ -169,7 +169,7 @@ pub static VIVO_MODELS: &[VivoModel] = &[
             levels: false,
             // The two others were not tried on this model.
             presets: &[EqPreset::Standard, EqPreset::Vocal, EqPreset::Bass],
-            game_mode: false,
+            game_mode: true,
             wear: false,
         },
     ),
@@ -199,7 +199,7 @@ pub static VIVO_MODELS: &[VivoModel] = &[
             wear: true,
         },
     ),
-    // Tried over another transport with the battery and noise control only.
+    // The battery, noise control and its levels were tried; the equalizer and game mode were not.
     tested(
         "vivo TWS 5",
         Tested {
@@ -207,7 +207,7 @@ pub static VIVO_MODELS: &[VivoModel] = &[
             code: "DPD2523",
             firmware: Some("2.11.1"),
             registers: false,
-            levels: false,
+            levels: true,
             presets: &[],
             game_mode: false,
             wear: false,

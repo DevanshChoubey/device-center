@@ -5,8 +5,8 @@
 //! (only its batteries and firmware are read, or it is known by name only) has no page of settings.
 
 use dc_api::huawei::{
-    CancellingLevel, EqPreset, Feature, HuaweiModel, HuaweiSetting, NoiseMode, model_of, refuses,
-    settable_modes,
+    CancellingLevel, EqPreset, Feature, HuaweiModel, HuaweiSetting, NoiseMode, model_of,
+    no_way_back, refuses, settable_modes,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Part, PartReading};
@@ -50,6 +50,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
             |l| level(*l),
             |l| Setting::Huawei(HuaweiSetting::CancellingLevel(l)),
         )
+        .locked(no_way_back(model, Feature::CancellingLevel, r).map(plain))
         .read_only(refuses(model, Feature::CancellingLevel));
     }
 
@@ -67,6 +68,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
             |p| preset(*p),
             |p| Setting::Huawei(HuaweiSetting::Equalizer(p)),
         )
+        .locked(no_way_back(model, Feature::Equalizer, r).map(plain))
         .read_only(refuses(model, Feature::Equalizer));
     }
     if has(Feature::LowLatency) {
@@ -93,6 +95,11 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         }
     }
     Some(k.finish())
+}
+
+/// dc-api's words, with the app's name as the app writes it.
+fn plain(reason: &str) -> String {
+    reason.replace("device-center", "Device Center")
 }
 
 /// The features with a row of their own on every model that has them.

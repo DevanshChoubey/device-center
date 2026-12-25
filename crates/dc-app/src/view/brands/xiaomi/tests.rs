@@ -424,10 +424,10 @@ fn the_6_pro_switches_noise_control_and_only_reads_low_latency() {
     assert_eq!(m.retry, noise(NoiseControl::Off));
 }
 
-// provenance: docs/xiaomi-id-audit.md "Changes per model", the Redmi Buds 6 Lite's row
+// provenance: docs/xiaomi-id-audit.md "Changes per model", the Redmi Buds 5's row
 #[test]
 fn gestures_that_never_change_say_so_once() {
-    let mut s = buds("Redmi Buds 6 Lite");
+    let mut s = buds("Redmi Buds 5");
     let (cards, note) = groups(&s);
     assert_eq!(note, ONLY_SHOWN_NOTE);
     assert!(cards.iter().all(|g| g.note.is_none()));
@@ -507,7 +507,7 @@ fn a_setting_the_model_does_not_list_has_no_row() {
 
 #[test]
 fn a_mode_no_source_names_is_shown_as_its_code() {
-    let mut s = buds("Redmi Buds 5");
+    let mut s = buds("Redmi Buds 4 Pro");
     readings(&mut s).noise_control = live(NoiseControl::Unknown(3));
     assert_eq!(
         value(&s, "Noise control").value.as_deref(),
@@ -544,4 +544,51 @@ fn nothing_read_yet_names_every_gesture_once() {
     titles.sort_unstable();
     titles.dedup();
     assert_eq!(titles.len(), 10, "each title says which earbud it is");
+}
+
+// provenance: docs/xiaomi-id-audit.md "Opened by two separate sources"
+#[test]
+fn the_page_says_what_nobody_tried() {
+    let note = |model| groups(&buds(model)).1;
+    assert_eq!(
+        note("Redmi Buds 6 Active"),
+        format!(
+            "{CONFIRMED_NOTE} As far as we know, nobody has tried these changes on this model yet: EQ \
+             preset, single, double and triple tap. A change counts only when the earbuds confirm it."
+        )
+    );
+    assert_eq!(note("Redmi Buds 6"), CONFIRMED_NOTE);
+}
+
+#[test]
+fn the_openwear_pro_names_its_own_presets() {
+    let mut s = buds("Xiaomi OpenWear Pro");
+    readings(&mut s).eq_preset = live(EqPreset::Balanced);
+    let eq = choice(&s, "EQ preset");
+    assert_eq!(
+        labels(&eq),
+        ["Balanced", "Harman", "Harman Master", "Voice", "Treble"]
+    );
+    assert_eq!((on(&eq), eq.enabled), (vec!["Balanced"], true));
+}
+
+// On a model opened by two sources, a value this app could not set again stays (dc-api refuses the
+// change for the same reason).
+#[test]
+fn a_value_that_could_not_be_put_back_keeps_its_row_off() {
+    let why =
+        "The earbuds use a value Device Center could not set again, so it does not replace it.";
+    let mut s = buds("Redmi Buds 6 Active");
+    let mut g = taps();
+    g[1].left = GestureAction::NoAction;
+    let x = readings(&mut s);
+    x.gestures = live(g);
+    x.eq_preset = live(EqPreset::Custom);
+    for title in ["EQ preset", "Left double tap"] {
+        let row = choice(&s, title);
+        assert!(!row.enabled, "{title}");
+        assert_eq!(row.write(0), None);
+        assert_eq!(row.sub.as_deref(), Some(why));
+    }
+    assert!(choice(&s, "Right double tap").enabled);
 }

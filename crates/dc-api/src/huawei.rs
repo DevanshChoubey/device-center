@@ -6,6 +6,7 @@
 //! `Unsupported`. This module is the only place a front end imports Huawei types from.
 
 use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::huawei::evidence::{What, agreed};
 use dc_protocol::huawei::models::{Maker, Second, model_by_name};
 
 pub use dc_protocol::huawei::messages::{CancellingLevel, EqPreset, NoiseMode};
@@ -79,6 +80,38 @@ pub fn refuses(model: &HuaweiModel, feature: Feature) -> Option<&'static str> {
     model
         .nothing_sent()
         .or_else(|| model.never_changes(feature))
+}
+
+/// Why a change is refused while the earbuds hold another value than this app can set.
+const NO_WAY_BACK: &str =
+    "the earbuds use a value device-center could not set again, so it does not replace it";
+
+/// Why `feature` cannot be changed while the device reports these readings, or `None`. A change that
+/// two sources agree on is made only from a value this app can also put back, so not from a curve of
+/// the user's own.
+#[must_use]
+pub fn no_way_back(
+    model: &HuaweiModel,
+    feature: Feature,
+    readings: &HuaweiReadings,
+) -> Option<&'static str> {
+    let stuck = match feature {
+        Feature::Equalizer => {
+            shown(&readings.eq_preset).is_some_and(|p| model.preset_number(*p).is_none())
+        }
+        Feature::CancellingLevel => {
+            shown(&readings.cancelling_level).is_some_and(|level| !model.levels.contains(level))
+        }
+        // Every mode and both positions of a switch are there.
+        Feature::NoiseControl | Feature::InEar | Feature::WearDetection | Feature::LowLatency => {
+            false
+        }
+    };
+    (stuck && agreed(model.name, What::Has(feature)).is_some()).then_some(NO_WAY_BACK)
+}
+
+fn shown<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
+    reading.value().map(WriteState::shown)
 }
 
 /// The noise control modes the model takes, in the order to show them.

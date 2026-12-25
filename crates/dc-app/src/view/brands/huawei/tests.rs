@@ -143,7 +143,7 @@ fn the_page_depends_on_the_model_alone() {
     let mut s = lost(device("HUAWEI FreeBuds 5"));
     assert!(page(&s, &Writes::new(), &now()).is_some());
     // Batteries only, and known by name only.
-    for model in ["HUAWEI FreeClip", "HUAWEI FreeBuds 3"] {
+    for model in ["HUAWEI FreeBuds 3", "HUAWEI FreeBuds 4"] {
         assert_eq!(page(&device(model), &Writes::new(), &now()), None);
     }
     s.huawei = None;
@@ -155,10 +155,34 @@ fn the_page_depends_on_the_model_alone() {
 fn a_model_with_settings_has_the_page_that_add_device_promises() {
     for model in [
         "HUAWEI FreeBuds 4i",
+        "HUAWEI FreeClip",
         "HUAWEI FreeClip 2",
+        "HUAWEI FreeBuds SE 2",
+        "HUAWEI FreeLace Pro 2",
+        "HUAWEI FreeArc",
         "HONOR CHOICE Earbuds X5 Pro",
     ] {
         let drawn = page(&device(model), &Writes::new(), &now());
         assert!(drawn.is_some(), "{model}");
     }
+}
+
+// A curve of the user's own (preset 100 on a FreeArc) could not be put back.
+#[test]
+fn a_preset_that_could_not_be_set_again_keeps_the_others_off() {
+    let mut s = device("HUAWEI FreeArc");
+    let eq = |s: &DeviceSnapshot| choice(&rows(s), "Equalizer").clone();
+    let labels: Vec<String> = eq(&s).options.into_iter().map(|o| o.label).collect();
+    assert_eq!(labels, ["Default", "Sport", "Bass", "Treble", "Voice"]);
+    assert!(eq(&s).enabled);
+    s.huawei.as_mut().unwrap().eq_preset = live(EqPreset::Unknown(100));
+    let held = eq(&s);
+    assert!(!held.enabled);
+    assert_eq!(held.write(0), None);
+    assert_eq!(
+        held.sub.as_deref(),
+        Some(
+            "The earbuds use a value Device Center could not set again, so it does not replace it."
+        )
+    );
 }

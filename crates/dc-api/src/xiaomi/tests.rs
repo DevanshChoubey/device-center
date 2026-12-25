@@ -35,10 +35,11 @@ fn gesture_actions_by_slot() {
     }
 }
 
-// derived-upstream: RedmiBuds6Play.js `eqPreset` and RedmiBuds5Pro.js (10, Custom), c7d169b
+// derived-upstream: RedmiBuds6Play.js `eqPreset` and RedmiBuds5Pro.js (10, Custom), c7d169b, and
+// XiaomiOpenWearStereoPro.js (14, 15 and 21), 583a2a9
 #[test]
 fn presets_round_trip() {
-    for raw in [0, 1, 5, 6, 7, 10] {
+    for raw in [0, 1, 5, 6, 7, 10, 0x0E, 0x0F, 0x15] {
         assert_eq!(EqPreset::of(raw).wire(), Some(raw));
     }
     assert_eq!(EqPreset::of(3), EqPreset::Unknown(3));
@@ -122,7 +123,8 @@ fn model(name: &str) -> &'static XiaomiModel {
 }
 
 // provenance: derived-doc docs/xiaomi-id-audit.md "Changes per model" (2026-12-21), which names
-// the two sources of each: the eight models, and what each takes
+// the two sources of each: the fourteen models, and what each takes (six opened 2026-12-25, whose two
+// sources are in dc_protocol::xiaomi::evidence)
 #[test]
 fn a_front_end_is_told_what_each_model_takes() {
     use GestureKind::{Double, Hold, Single, Triple};
@@ -131,7 +133,10 @@ fn a_front_end_is_told_what_each_model_takes() {
     for (name, noise, eq, latency, gestures) in [
         ("Redmi Buds 3 Pro", true, false, false, &[][..]),
         ("Redmi Buds 5 Pro", true, true, false, taps),
-        ("Redmi Buds 6 Lite", true, true, false, &[]),
+        ("Redmi Buds 5", true, true, false, &[]),
+        ("Redmi Buds 6", true, true, false, taps),
+        ("Redmi Buds 6 Active", false, true, false, taps),
+        ("Redmi Buds 6 Lite", true, true, false, taps),
         (
             "Redmi Buds 6 Play",
             false,
@@ -140,9 +145,12 @@ fn a_front_end_is_told_what_each_model_takes() {
             &[Single, Double, Triple, Hold],
         ),
         ("Redmi Buds 6 Pro", true, true, false, taps),
-        ("Redmi Buds 8 Lite", false, false, false, taps),
+        ("Redmi Buds 8", true, false, false, taps),
+        ("Redmi Buds 8 Active", false, false, false, taps),
+        ("Redmi Buds 8 Lite", true, false, false, taps),
         ("Redmi Buds 8 Pro", true, true, false, taps),
-        ("Xiaomi OpenWear Pro", false, false, false, taps),
+        ("Xiaomi OpenWear", false, true, false, taps),
+        ("Xiaomi OpenWear Pro", false, true, false, taps),
     ] {
         let m = model(name);
         let takes = |f| read_only_reason(m, f).is_none();
@@ -203,4 +211,32 @@ fn the_choices_are_those_the_session_accepts() {
             assert!(actions.iter().all(|a| a.wire(kind).is_some()), "{}", m.name);
         }
     }
+}
+
+// provenance: derived-doc docs/xiaomi-id-audit.md "Opened by two separate sources": the changes no
+// project says it made on a real pair
+#[test]
+fn what_nobody_tried_is_said() {
+    let said: Vec<(&str, String)> = XIAOMI_MODELS
+        .iter()
+        .filter_map(|m| Some((m.name, settings_not_tried(m)?)))
+        .collect();
+    let text = |what: &str| {
+        format!(
+            "As far as we know, nobody has tried these changes on this model yet: {what}. A change \
+             counts only when the earbuds confirm it."
+        )
+    };
+    let taps = "single, double and triple tap";
+    assert_eq!(
+        said,
+        [
+            (
+                "Redmi Buds 6 Active",
+                text("EQ preset, single, double and triple tap")
+            ),
+            ("Redmi Buds 6 Lite", text(taps)),
+            ("Redmi Buds 8", text(taps)),
+        ]
+    );
 }

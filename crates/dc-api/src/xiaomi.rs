@@ -21,7 +21,10 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 pub use dc_protocol::xiaomi::messages::GestureKind;
 pub use dc_protocol::xiaomi::models::{Caps, Changes, SlotActions, XIAOMI_MODELS, XiaomiModel};
 
+use dc_protocol::xiaomi::evidence::{AGREED, Change, agreed};
+
 use crate::DeviceSnapshot;
+use crate::input_devices::NOT_TRIED_START;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
 
@@ -81,6 +84,12 @@ pub enum EqPreset {
     BoostVolume,
     /// The earbuds' own curve (`10`; the vendor app calls it Personalized).
     Custom,
+    /// Harman (`0x0E`).
+    Harman,
+    /// Harman Master (`0x0F`).
+    HarmanMaster,
+    /// Balanced (`0x15`), the standard one of the models that have it.
+    Balanced,
     /// A preset this app does not name.
     Unknown(u8),
 }
@@ -96,6 +105,9 @@ impl EqPreset {
             6 => EqPreset::Treble,
             7 => EqPreset::BoostVolume,
             10 => EqPreset::Custom,
+            0x0E => EqPreset::Harman,
+            0x0F => EqPreset::HarmanMaster,
+            0x15 => EqPreset::Balanced,
             other => EqPreset::Unknown(other),
         }
     }
@@ -110,6 +122,9 @@ impl EqPreset {
             EqPreset::Treble => Some(6),
             EqPreset::BoostVolume => Some(7),
             EqPreset::Custom => Some(10),
+            EqPreset::Harman => Some(0x0E),
+            EqPreset::HarmanMaster => Some(0x0F),
+            EqPreset::Balanced => Some(0x15),
             EqPreset::Unknown(_) => None,
         }
     }
@@ -274,6 +289,70 @@ pub fn read_only_reason(model: &XiaomiModel, feature: XiaomiFeature) -> Option<&
         XiaomiFeature::Gesture(kind) => !changes.gestures.of(kind).is_empty(),
     };
     (!taken).then_some(NOT_CHANGED)
+}
+
+/// Why a change is refused while the earbuds hold another value than this app can set.
+const NO_WAY_BACK: &str =
+    "the earbuds use a value device-center could not set again, so it does not replace it";
+
+/// Why `feature` cannot be changed while the earbuds report these readings, or `None`. A change that
+/// two sources agree on is made only from a value this app can also put back. `side` is the earbud
+/// whose gesture is to change.
+#[must_use]
+pub fn no_way_back(
+    model: &XiaomiModel,
+    feature: XiaomiFeature,
+    side: Side,
+    readings: &XiaomiReadings,
+) -> Option<&'static str> {
+    let changes = &model.caps.changes;
+    let (change, back) = match feature {
+        XiaomiFeature::NoiseControl => (
+            Change::NoiseControl,
+            settled(&readings.noise_control).is_none_or(|m| m.wire().is_some()),
+        ),
+        XiaomiFeature::EqPreset => (
+            Change::EqPreset,
+            settled(&readings.eq_preset)
+                .map(|p| p.wire().unwrap_or(0xFF))
+                .is_none_or(|p| changes.eq_presets.contains(&p)),
+        ),
+        // On and off are both there.
+        XiaomiFeature::LowLatency => return None,
+        XiaomiFeature::Gesture(kind) => (
+            Change::Taps,
+            settled(&readings.gestures)
+                .and_then(|g| g.iter().find(|g| g.kind == kind))
+                .map(|g| g.on(side).wire(kind).unwrap_or(0xFF))
+                .is_none_or(|a| changes.gestures.of(kind).contains(&a)),
+        ),
+    };
+    (!back && agreed(model.name, change).is_some()).then_some(NO_WAY_BACK)
+}
+
+fn settled<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
+    reading.value().map(WriteState::shown)
+}
+
+/// That nobody has tried some changes on this model; `None` where a project made each of them.
+#[must_use]
+pub fn settings_not_tried(model: &XiaomiModel) -> Option<String> {
+    let names: Vec<&str> = AGREED
+        .iter()
+        .filter(|a| a.model == model.name && !a.tried)
+        .map(|a| match a.change {
+            Change::NoiseControl => "noise control",
+            Change::EqPreset => "EQ preset",
+            Change::Taps => "single, double and triple tap",
+        })
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "{NOT_TRIED_START} these changes on this model yet: {}. A change counts only when the \
+             earbuds confirm it.",
+            names.join(", ")
+        )
+    })
 }
 
 /// The equalizer presets the session accepts on `model`, in the table's order.

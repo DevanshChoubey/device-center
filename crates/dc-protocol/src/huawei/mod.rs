@@ -6,6 +6,7 @@
 //! RFCOMM on the serial port service. The two makers share the frames, and each has its own list of
 //! commands (`guard`): the same command number means different things on some of their earbuds.
 
+pub mod evidence;
 pub mod frame;
 pub mod guard;
 pub mod messages;

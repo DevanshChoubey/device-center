@@ -378,7 +378,7 @@ pub(crate) enum Change {
     },
     /// Settings of Xiaomi and Redmi earbuds.
     #[command(
-        about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 3 Pro, 5 Pro, 6 Lite, 6 Play, 6 Pro, 8 Lite, 8 Pro and OpenWear Pro)"
+        about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 3 Pro, 5, 5 Pro, 6, 6 Active, 6 Lite, 6 Play, 6 Pro, 8, 8 Active, 8 Lite, 8 Pro, OpenWear and OpenWear Pro; each takes some of them)"
     )]
     Xiaomi {
         /// The setting to change.
@@ -426,7 +426,7 @@ pub(crate) enum Change {
     },
     /// Settings of Huawei and Honor earbuds.
     #[command(
-        about = "Settings of Huawei and Honor earbuds (FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC and Pro 2 to Pro 5, FreeClip 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 2, SE 4 ANC and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
     )]
     Huawei {
         /// The setting to change.

@@ -131,13 +131,19 @@ fn a_model_shows_what_was_seen_on_it() {
         earbuds,
     ];
     for (model, expected) in [
-        ("vivo TWS Air3 Pro", &["strip", "EQ preset"][..]),
+        (
+            "vivo TWS Air3 Pro",
+            &["strip", "EQ preset", "Game mode"][..],
+        ),
         (
             "vivo TWS 3e",
             &["strip", "EQ preset", "In-ear detection", earbuds],
         ),
         ("vivo TWS 4", &everything),
-        ("vivo TWS 5", &["strip"]),
+        (
+            "vivo TWS 5",
+            &["strip", "Noise cancelling level", "Transparency lets in"],
+        ),
         ("vivo TWS 5 Hi-Fi", &everything),
     ] {
         assert_eq!(titles(&buds(model, NoiseMode::Off)), expected, "{model}");

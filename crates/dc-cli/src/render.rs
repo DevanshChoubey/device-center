@@ -419,7 +419,10 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_cambridge::lines(cambridge);
     }
     if let Some(xiaomi) = &s.xiaomi {
-        return crate::render_xiaomi::lines(xiaomi);
+        let mut lines = crate::render_xiaomi::lines(xiaomi);
+        let not_tried = dc_api::xiaomi::model_of(s).and_then(dc_api::xiaomi::settings_not_tried);
+        lines.extend(not_tried.map(|text| ("Changes".to_owned(), text)));
+        return lines;
     }
     if let Some(sennheiser) = &s.sennheiser {
         return crate::render_sennheiser::lines(s, sennheiser);
@@ -779,6 +782,34 @@ mod tests {
                 format!("Another app is using the {what}' control channel; close it and try again")
             );
         }
+    }
+
+    // provenance: derived-doc docs/xiaomi-id-audit.md "Opened by two separate sources": nobody is known
+    // to have tried the taps of the Redmi Buds 8, and somebody to have tried everything on the Buds 6.
+    #[test]
+    fn xiaomi_earbuds_say_what_nobody_tried() {
+        let said = |model| {
+            let mut s = snapshot();
+            s.model = Some(model);
+            s.xiaomi = Some(dc_api::xiaomi::XiaomiReadings {
+                noise_control: Reading::Error(dc_core::ReadError::NoReply),
+                eq_preset: Reading::Error(dc_core::ReadError::NoReply),
+                low_latency: Reading::Error(dc_core::ReadError::NoReply),
+                gestures: Reading::Error(dc_core::ReadError::NoReply),
+            });
+            settings_lines(&s)
+                .into_iter()
+                .find(|(label, _)| label == "Changes")
+                .map(|(_, text)| text)
+        };
+        assert_eq!(
+            said("Redmi Buds 8").as_deref(),
+            Some(
+                "As far as we know, nobody has tried these changes on this model yet: single, double \
+                 and triple tap. A change counts only when the earbuds confirm it."
+            )
+        );
+        assert_eq!(said("Redmi Buds 6"), None);
     }
 
     // A connected device that stopped answering reads "not responding" with its last frame time,

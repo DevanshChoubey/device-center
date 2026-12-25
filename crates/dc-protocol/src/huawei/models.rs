@@ -29,6 +29,8 @@ pub enum Evidence {
     Recorded,
     /// A project was used on this model; no frames of it are published.
     Used,
+    /// Two separate sources agree on what it answers (`evidence::AGREED`).
+    Agreed,
     /// Only its name is known. Nothing is sent to it.
     NameOnly,
 }
@@ -49,6 +51,15 @@ pub enum Feature {
     /// The equalizer preset.
     Equalizer,
 }
+
+/// The features that are settings.
+const SETTINGS: [Feature; 5] = [
+    Feature::NoiseControl,
+    Feature::CancellingLevel,
+    Feature::WearDetection,
+    Feature::LowLatency,
+    Feature::Equalizer,
+];
 
 /// The second byte of a noise control change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +130,6 @@ const NO_NOISE_CONTROL: &str = "this model has no noise control";
 const LEVELS_DISAGREE: &str = "the sources disagree on what this model's level numbers mean";
 const LEVELS_FAILED: &str = "changing the level failed on a real FreeBuds 5i";
 const LATENCY_IS_HEAD: &str = "on this model the sources disagree on what this command changes";
-const PRESETS_DISAGREE: &str = "the sources disagree on this model's preset numbers";
 const HONOR_LEVELS: &str = "the sources disagree on what Honor's level numbers mean";
 pub(super) const HONOR_WEAR: &str = "the earbuds answer this change and do not make it";
 const HONOR_SILENT: &str = "these earbuds do not answer this request";
@@ -130,7 +140,7 @@ impl HuaweiModel {
     pub const fn nothing_sent(&self) -> Option<&'static str> {
         match self.evidence {
             Evidence::NameOnly => Some(NAME_ONLY),
-            Evidence::Recorded | Evidence::Used => None,
+            Evidence::Recorded | Evidence::Used | Evidence::Agreed => None,
         }
     }
 
@@ -161,15 +171,9 @@ impl HuaweiModel {
     /// Whether any setting can be changed.
     #[must_use]
     pub fn has_settings(&self) -> bool {
-        [
-            Feature::NoiseControl,
-            Feature::CancellingLevel,
-            Feature::WearDetection,
-            Feature::LowLatency,
-            Feature::Equalizer,
-        ]
-        .into_iter()
-        .any(|f| self.never_changes(f).is_none())
+        SETTINGS
+            .into_iter()
+            .any(|f| self.never_changes(f).is_none())
     }
 
     /// Whether a reported model number (`BTFT0013-000141`) is this row's.
@@ -296,6 +300,7 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     HuaweiModel {
         evidence: Evidence::Recorded,
         noise: Some(RESUME),
+        presets: FOUR_PRESETS,
         others: ALL_OTHERS,
         why_not: &[(Level, LEVELS_FAILED)],
         ..named("HUAWEI FreeBuds 5i", &["00013D", "000145"])
@@ -365,8 +370,9 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     HuaweiModel {
         evidence: Evidence::Recorded,
         noise: Some(RESUME),
+        presets: &[(Default, 5), (Bass, 2), (Treble, 3), (Voice, 9)],
         others: ALL_OTHERS,
-        why_not: &[(Level, LEVELS_DISAGREE), (Equalizer, PRESETS_DISAGREE)],
+        why_not: &[(Level, LEVELS_DISAGREE)],
         ..named("HUAWEI FreeBuds Pro 3", &["000149"])
     },
     HuaweiModel {
@@ -419,12 +425,38 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
         others: WORN,
         ..named("HUAWEI FreeBuds 4i", &["000124"])
     },
-    // Read only: the batteries and the firmware version.
+    // Changed because two separate sources agree on it (`evidence::AGREED`).
     HuaweiModel {
         evidence: Evidence::Used,
+        others: &[WearDetection, LowLatency],
         why_not: OPEN,
         ..named("HUAWEI FreeClip", &["00014B"])
     },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        others: &[LowLatency],
+        ..named("HUAWEI FreeBuds SE 2", &["000147"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        one_battery: true,
+        noise: Some(RESUME),
+        levels: ALL_LEVELS,
+        others: &[LowLatency],
+        ..named("HUAWEI FreeLace Pro 2", &["00014D"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Agreed,
+        presets: &[
+            (Default, 1),
+            (Sport, 10),
+            (Bass, 2),
+            (Treble, 3),
+            (Voice, 9),
+        ],
+        ..named("HUAWEI FreeArc", &["00015D"])
+    },
+    // Read only: the batteries and the firmware version.
     HuaweiModel {
         evidence: Evidence::Used,
         ..named("HUAWEI FreeBuds Pro", &["00003C"])
@@ -432,10 +464,6 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     HuaweiModel {
         evidence: Evidence::Used,
         ..named("HUAWEI FreeBuds SE", &["00012B"])
-    },
-    HuaweiModel {
-        evidence: Evidence::Used,
-        ..named("HUAWEI FreeBuds SE 2", &["000147"])
     },
     HuaweiModel {
         evidence: Evidence::Used,
@@ -449,27 +477,25 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
         ..named("HUAWEI FreeLace Pro", &["000117"])
     },
     HuaweiModel {
-        evidence: Evidence::Used,
-        one_battery: true,
-        ..named("HUAWEI FreeLace Pro 2", &["00014D"])
-    },
-    // Known by name only.
-    HuaweiModel {
+        evidence: Evidence::Agreed,
         other_names: &["FreeBuds 3"],
         ..named("HUAWEI FreeBuds 3", &["000027"])
     },
+    HuaweiModel {
+        evidence: Evidence::Agreed,
+        ..named("HUAWEI FreeBuds SE 3", &["00015B"])
+    },
+    // Known by name only.
     named("HUAWEI FreeBuds 3i", &["000039"]),
     named("HUAWEI FreeBuds 4", &["000129"]),
     HuaweiModel {
         other_names: &["HUAWEI FreeBuds Pro 2 +"],
         ..named("HUAWEI FreeBuds Pro 2+", &["00013F"])
     },
-    named("HUAWEI FreeBuds SE 3", &[]),
     named("HUAWEI FreeBuds SE 5 MAX", &["00017D"]),
     named("HUAWEI FreeBuds Neo", &["000175"]),
     named("HUAWEI FreeBuds Lipstick", &["00012A"]),
     named("HUAWEI FreeBuds Lipstick 2", &["000151"]),
-    named("HUAWEI FreeArc", &["00015D"]),
     HuaweiModel {
         one_battery: true,
         ..named("HUAWEI FreeLace", &[])
@@ -518,6 +544,7 @@ pub fn model_by_name(name: &str) -> Option<&'static HuaweiModel> {
 mod tests {
     use std::collections::HashSet;
 
+    use super::super::evidence::{AGREED, What, agreed};
     use super::*;
 
     fn recognise(name: Option<&str>, spp: bool) -> Option<&'static str> {
@@ -589,17 +616,25 @@ mod tests {
         );
     }
 
-    // Nothing is changed on a model without frames of its own, except the FreeBuds 4i, whose owner
-    // described them (docs/huawei-id-audit.md), or on one whose number cannot be checked.
+    // Nothing is changed on a model whose number cannot be checked, or on one without frames of its
+    // own, except where two separate sources agree on the change for this very model (`evidence`), and
+    // on the FreeBuds 4i, whose owner described its frames (docs/huawei-id-audit.md).
     #[test]
     fn a_model_that_takes_changes_has_evidence_and_a_number() {
         for m in HUAWEI_MODELS.iter().filter(|m| m.has_settings()) {
             assert!(!m.ids.is_empty(), "{}", m.name);
-            assert!(
-                m.evidence == Evidence::Recorded || m.name == "HUAWEI FreeBuds 4i",
-                "{}",
-                m.name
-            );
+            let changed = SETTINGS
+                .into_iter()
+                .filter(|f| m.never_changes(*f).is_none());
+            for feature in changed {
+                assert!(
+                    m.evidence == Evidence::Recorded
+                        || agreed(m.name, What::Has(feature)).is_some()
+                        || m.name == "HUAWEI FreeBuds 4i",
+                    "{} {feature:?}",
+                    m.name
+                );
+            }
         }
         let settable: Vec<&str> = HUAWEI_MODELS
             .iter()
@@ -627,7 +662,71 @@ mod tests {
         assert_eq!(pro.lacks(Feature::NoiseControl), Some(UNPROVEN));
         assert!(!pro.has_settings());
         assert_eq!(pro.nothing_sent(), None);
-        let three = model_by_name("HUAWEI FreeBuds 3").unwrap();
-        assert_eq!(three.nothing_sent(), Some(NAME_ONLY));
+        let four = model_by_name("HUAWEI FreeBuds 4").unwrap();
+        assert_eq!(four.nothing_sent(), Some(NAME_ONLY));
+    }
+
+    // Each entry of the evidence table is a row or a feature of the model table, and what is on it
+    // has its two sources there.
+    #[test]
+    fn what_two_sources_agree_on_is_what_the_table_offers() {
+        for a in AGREED {
+            let m = model_by_name(a.model).unwrap();
+            assert_eq!(m.name, a.model);
+            assert_eq!(m.maker, Maker::Huawei);
+            assert_eq!(m.nothing_sent(), None, "{}", a.model);
+            match a.what {
+                What::Batteries => assert_eq!(m.evidence, Evidence::Agreed, "{}", a.model),
+                What::Has(feature) => assert_eq!(m.never_changes(feature), None, "{}", a.model),
+            }
+        }
+        for m in HUAWEI_MODELS
+            .iter()
+            .filter(|m| m.evidence == Evidence::Agreed)
+        {
+            assert!(agreed(m.name, What::Batteries).is_some(), "{}", m.name);
+        }
+    }
+
+    // provenance: derived-doc: the pages and tables named in `evidence`, read again 2026-12-25
+    #[test]
+    fn the_rows_opened_by_two_sources() {
+        let row = |name: &str| *model_by_name(name).unwrap();
+        for name in ["HUAWEI FreeBuds 3", "HUAWEI FreeBuds SE 3"] {
+            assert!(!row(name).has_settings(), "{name}");
+        }
+        assert!(row("HUAWEI FreeBuds SE 3").reports("BTFT0016-00015B"));
+        let presets = |name| row(name).presets.to_vec();
+        assert_eq!(presets("HUAWEI FreeBuds 5i"), FOUR_PRESETS);
+        assert_eq!(
+            presets("HUAWEI FreeBuds Pro 3"),
+            [(Default, 5), (Bass, 2), (Treble, 3), (Voice, 9)]
+        );
+        assert_eq!(
+            presets("HUAWEI FreeArc"),
+            [
+                (Default, 1),
+                (Sport, 10),
+                (Bass, 2),
+                (Treble, 3),
+                (Voice, 9)
+            ]
+        );
+        let changed = |name| {
+            let m = row(name);
+            SETTINGS
+                .into_iter()
+                .filter(|f| m.never_changes(*f).is_none())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(changed("HUAWEI FreeBuds SE 2"), [LowLatency]);
+        assert_eq!(changed("HUAWEI FreeClip"), [WearDetection, LowLatency]);
+        assert_eq!(changed("HUAWEI FreeArc"), [Equalizer]);
+        assert_eq!(
+            changed("HUAWEI FreeLace Pro 2"),
+            [NoiseControl, Level, LowLatency]
+        );
+        // Off, on and the byte after them are one source's on the FreeLace Pro.
+        assert!(!row("HUAWEI FreeLace Pro").has_settings());
     }
 }

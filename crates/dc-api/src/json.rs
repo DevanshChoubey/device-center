@@ -409,7 +409,8 @@ words! {
     } Unknown;
     XiaomiEqPreset {
         Standard: "standard", Voice: "voice", Bass: "bass", Treble: "treble",
-        BoostVolume: "boost-volume", Custom: "custom",
+        BoostVolume: "boost-volume", Custom: "custom", Harman: "harman",
+        HarmanMaster: "harman-master", Balanced: "balanced",
     } Unknown;
     XiaomiAction {
         PlayPause: "play-pause", Previous: "previous-track", Next: "next-track",

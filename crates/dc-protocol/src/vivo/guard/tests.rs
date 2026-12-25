@@ -11,7 +11,7 @@ fn pinned(source: &Source, command: u16) -> &'static str {
     };
     assert!(source.agrees_id(command), "{command:#x}");
     assert!(url.contains("/blob/") && url.contains("#L"), "{url}");
-    assert_eq!(date, "2026-12-21");
+    assert!(["2026-12-21", "2026-12-25"].contains(&date), "{date}");
     url.split("/blob/").next().unwrap()
 }
 
@@ -102,7 +102,12 @@ fn each_model_takes_only_the_payloads_seen_on_it() {
     }
     assert_eq!(
         changes(model("vivo TWS Air3 Pro")),
-        [one(0x0118, &[0, 1, 2]), fixed(&[4, 0])].concat()
+        [
+            one(0x0118, &[0, 1, 2]),
+            fixed(&[4, 0]),
+            one(0x0151, &[0, 1])
+        ]
+        .concat()
     );
     assert_eq!(
         changes(model("vivo TWS 3e")),
@@ -219,6 +224,16 @@ fn the_frame_version_follows_the_generation() {
         bytes(air3, 0x0130, &[0, 4, 0], false),
         [0xFF, 3, 0, 3, 0, 0x1B, 1, 0x30, 0, 4, 0]
     );
+    // Game mode on it: WearEars 10857e8 VivoGaiaClient.java L403-L409 (version 3, one byte), read
+    // 2026-12-25
+    assert_eq!(
+        bytes(air3, 0x0151, &[1], false),
+        [0xFF, 3, 0, 1, 0, 0x1B, 1, 0x51, 1]
+    );
+    assert_eq!(
+        bytes(air3, 0x0251, &[], false),
+        [0xFF, 3, 0, 0, 0, 0x1B, 2, 0x51]
+    );
     let tws4 = "vivo TWS 4";
     assert_eq!(
         bytes(tws4, 0x0203, &[], true),
@@ -236,6 +251,12 @@ fn the_frame_version_follows_the_generation() {
     assert_eq!(
         bytes(tws5, 0x0130, &[0, 3, 1], false),
         [0xFF, 4, 0, 3, 0, 0x1B, 1, 0x30, 0, 3, 1]
+    );
+    // The level "bus" with voices let in: NativeComplements bfd9958 VivoEarbuds.java L24-L34, L66,
+    // L83 and L149-L167, read 2026-12-25
+    assert_eq!(
+        bytes(tws5, 0x0130, &[0, 7, 2], false),
+        [0xFF, 4, 0, 3, 0, 0x1B, 1, 0x30, 0, 7, 2]
     );
     // a generation's question is not another's
     assert!(encode(model(tws4), 0x0230, &[0], false).is_err());

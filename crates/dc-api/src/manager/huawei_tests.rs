@@ -64,6 +64,18 @@ fn listed_earbuds_say_what_can_be_done_with_them() {
         (
             "HUAWEI FreeBuds 3",
             Brand::Huawei,
+            SettingsSupport::ReadingsOnly,
+            3,
+        ),
+        (
+            "HUAWEI FreeLace Pro 2",
+            Brand::Huawei,
+            SettingsSupport::CliOnly,
+            1,
+        ),
+        (
+            "HUAWEI FreeBuds 4",
+            Brand::Huawei,
             SettingsSupport::NotSupported,
             3,
         ),

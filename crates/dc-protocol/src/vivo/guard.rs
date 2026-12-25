@@ -34,7 +34,8 @@ pub struct WriteEvidence {
     pub command: u16,
     /// The payloads, in our words.
     pub payload: &'static str,
-    /// The project that saw it work on a real device of this model.
+    /// The project that saw it work on a real device of this model. Two separate sources would do
+    /// (the rule for earbuds since 2026-12-25); every change so far has one from a real device.
     pub on_hardware: Source,
     /// An independent project with the same number and payload.
     pub second: Source,
@@ -68,6 +69,27 @@ macro_rules! at {
                 $line
             ),
             date: "2026-12-21",
+        }
+    };
+}
+
+/// The same for the entries read on 2026-12-25, when a second source for one model opened them.
+macro_rules! later {
+    ($name:literal, $id:literal, $repo:literal, $commit:literal, $file:literal, $line:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/",
+                $repo,
+                "/blob/",
+                $commit,
+                "/",
+                $file,
+                "#L",
+                $line
+            ),
+            date: "2026-12-25",
         }
     };
 }
@@ -473,6 +495,27 @@ pub static WRITES: &[WriteEvidence] = &[
         ),
     },
     WriteEvidence {
+        model: "vivo TWS Air3 Pro",
+        command: 0x0151,
+        payload: "00 or 01",
+        on_hardware: later!(
+            "游戏低延迟; README L106: 低延迟回执实测 on a TWS Air3 Pro",
+            0x0151,
+            "hdzw1155/WearEars",
+            "10857e83bed948f9f355eb8c93e97113e4ee02e0",
+            "drivers/vivo/src/com/hdz/wearcontrol/vivo/VivoGaiaClient.java",
+            "61"
+        ),
+        second: later!(
+            "set_low_latency_gaming in the maker's app; the app's own table gives it to this model",
+            0x0151,
+            "flexd1/HyperVivoPods",
+            "7333ff2a326f7a463f3981d398e17322d9ec7ed4",
+            "app/src/main/java/dev/hypervivopods/panel/pods/VivoProtocol.kt",
+            "97"
+        ),
+    },
+    WriteEvidence {
         model: "vivo TWS 3e",
         command: 0x0130,
         payload: "mode 0 to 2, then 03",
@@ -622,22 +665,24 @@ pub static WRITES: &[WriteEvidence] = &[
     WriteEvidence {
         model: "vivo TWS 5",
         command: 0x0130,
-        payload: "mode 0 to 2, then the level and kind it reported (03 01 in both sources)",
-        on_hardware: at!(
-            "001B 0130 / 8130",
+        payload: "mode 0 to 2, the level, the kind of transparency",
+        // The mode with 03 01 also in FxRayHughes/vivopods-mac be25133 README.md L106 and Star-ZER0
+        // 7c5c566 handmade/vivo-Protocol.txt L13-L17.
+        on_hardware: later!(
+            "Effect: every level and kind read back on a TWS 5, firmware 2.10.5 (pull request 31)",
             0x0130,
-            "FxRayHughes/vivopods-mac",
-            "be2513351f66a3643863d263587bc7aefd9e81b3",
-            "README.md",
-            "106"
+            "AIXINJUELUOAI/NativeComplements",
+            "bfd9958ee067d358df202966dc613ffaaddf776b",
+            "app/src/full/java/dev/local/sunwindowdemo/features/bluetooth/VivoEarbuds.java",
+            "24-L34"
         ),
-        second: at!(
-            "设置包",
+        second: later!(
+            "noise_reduction 5 in the maker's own table, the class of the TWS 4 and the 5 Hi-Fi",
             0x0130,
-            "Star-ZER0/Pods-Protocol-Reverse-Engineering",
-            "7c5c56620232463e7da84132b1dd927a7a35d635",
-            "handmade/vivo-Protocol.txt",
-            "13-L17"
+            "Kyocius/CurryPods",
+            "0eaa22fe12033ba1b5083b9b97cbfc12ce7ed18b",
+            "Assets/Vivo/Data/DeviceModels.json",
+            "2520-L2531"
         ),
     },
     WriteEvidence {

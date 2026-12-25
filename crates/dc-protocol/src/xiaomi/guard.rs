@@ -426,7 +426,7 @@ fn payload_ok(frame: &Frame) -> bool {
             !ids.is_empty() && unique
         }
         (REQ, 0xF2, None) => match p {
-            [0x03, 0x00, 0x07, preset] => [0, 1, 5, 6, 7, 10].contains(preset),
+            [0x03, 0x00, 0x07, preset] => [0, 1, 5, 6, 7, 10, 0x0E, 0x0F, 0x15].contains(preset),
             [0x03, 0x00, 0x2F, on] => *on <= 1,
             [0x05, 0x00, 0x02, kind, left, right] => {
                 (*left, *right) != (0xFF, 0xFF)
@@ -578,6 +578,12 @@ mod tests {
             // data/xiaomi/products.json (function 2016 of the 5 Pro, 6 Lite, 6 Pro and 8 Pro),
             // 0ebba78, read 2026-12-21
             [3, 0, 0x07, 10],
+            // provenance: derived-upstream: BudsLink XiaomiOpenWearStereoPro.js:12-18 (583a2a9, by the
+            // owner of a pair), and derived-doc: Omega-Destroyer/PairFree data/xiaomi/products.json
+            // (function 2016 of that model: 21, 14, 15, 1, 6), 629c134, read 2026-12-25
+            [3, 0, 0x07, 0x0E],
+            [3, 0, 0x07, 0x0F],
+            [3, 0, 0x07, 0x15],
             [3, 0, 0x2F, 0],
             [3, 0, 0x2F, 1],
         ]
@@ -607,6 +613,25 @@ mod tests {
         want.sort_unstable();
         assert_eq!(gestures, want);
         assert!(encode(&gesture(4, 0xFF, 0xFF)).is_err());
+    }
+
+    // provenance: observed by others: ChristianVeneko/redmi-buds-bar
+    // Tests/BudsProtocolTests/Fixtures.swift:19-20 (8c2bedb), recorded with a real Redmi Buds 8, read
+    // 2026-12-25
+    #[test]
+    fn a_noise_control_change_is_the_recorded_frame() {
+        for (seq, mode, bytes) in [
+            (0x0A, 0, "fedcbac40800040a020400ef"),
+            (0x0B, 1, "fedcbac40800040b020401ef"),
+        ] {
+            let sent = encode(&Frame {
+                seq,
+                ..frame(REQ, 0x08, vec![2, 4, mode])
+            })
+            .unwrap();
+            let sent: Vec<String> = sent.iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(sent.concat(), bytes);
+        }
     }
 
     #[test]

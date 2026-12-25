@@ -4,7 +4,7 @@ Every frame the Huawei and Honor module sends or reads, with its sources. Writte
 `crates/dc-protocol/src/huawei/guard.rs` (`SENT_HUAWEI`, `SENT_HONOR`, `NEVER_SENT`) and the models in `huawei/models.rs`; those
 files are the authority and their tests check them.
 
-**Result.** Of 45 models (32 Huawei, 13 Honor), 16 change settings, 8 show the batteries and the firmware version, and 21 are
+**Result.** Of 45 models (32 Huawei, 13 Honor), 20 change settings, 7 show the batteries and the firmware version, and 18 are
 known by name only and are sent nothing. Honor earbuds have their own list of commands and one setting, the noise control mode.
 The owner has none of these devices, and nothing here has been tried on a real device by us.
 
@@ -31,6 +31,20 @@ layouts, values and published frames. No code is copied.
 | Nezerkill/honor-earbuds `470d310`, TeskiOke/HonorEarbuds `5339563` | | (the second has no licence) | The Earbuds X5 has another, one-byte layout, so it is known by name only | Yes |
 
 OpenFreebuds' issues could not be read from here, only its repository.
+
+### Read on 2026-12-25
+
+Since that day a change may be offered where two separate sources agree on the command, its values and that this model takes it, and a
+model known by name only may be read where two agree on the question and the answer. The two sources of each are data, in
+`huawei/evidence.rs`, with the line. What kind each is:
+
+| Source | Commit | Kind |
+| :--- | :--- | :--- |
+| OpenFreebuds, `docs/devices/*.md` | `eeac9cd` | A page per model that ticks what was tried on a real one and marks the rest untested. Only ticks count |
+| PairFree, `data/huawei/devices.json`, `docs/huawei/` | `629c134` | Huawei's own apps, read: Audio Connect 2.0.7 and AI Life. `tools/import_huawei_app.py` shows which features come from the app's files. Its equalizer lists count only where they hold more than the public projects had, since the script keeps the older list when the app has none |
+| HuaweiPods | `bb3ffac` | Captures of Huawei's app with a real FreeArc and FreeBuds 5i |
+| LibreBuds, `test-vectors/round2/equalizer.jsonl` L3 | `c7b0833` | A reply captured from a real FreeBuds Pro 3 |
+| ncr/omarchy-headphones, `docs/captures/huawei-freebuds-se-3.txt` | `beb14a2` | Questions and replies captured from a real FreeBuds SE 3 |
 
 ## Link
 
@@ -71,15 +85,21 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeBuds Pro 5 | freebuds-client, HuaweiPods, LibreBuds | As the 6i |
 | FreeBuds Pro 2 | HuaweiPods, from a user's capture; LibreBuds; PairFree | As the 6i |
 | FreeBuds Pro 4 | freebuddies, HuaweiPods | As the 6i without low latency |
-| FreeBuds Pro 3 | LibreBuds, HuaweiPods | Three modes, wearing detection, low latency |
-| FreeBuds 5i | HyperEars, HuaweiPods | Three modes, wearing detection, low latency |
+| FreeBuds Pro 3 | LibreBuds, HuaweiPods. Equalizer: LibreBuds' captured reply, Huawei's app | Three modes, equalizer (default 5, bass 2, treble 3, voice 9), wearing detection, low latency |
+| FreeBuds 5i | HyperEars, HuaweiPods. Equalizer: OpenFreebuds (ticked), HuaweiPods (captures) | Three modes, equalizer (1, 2, 3, 9), wearing detection, low latency |
+| FreeLace Pro 2 | OpenFreebuds (ticked), Huawei's app | Three modes, four levels, low latency. One battery |
+| FreeClip | OpenFreebuds (ticked), Huawei's app | Wearing detection, low latency |
+| FreeBuds SE 2 | OpenFreebuds (ticked), Huawei's app | Low latency |
+| FreeArc | HuaweiPods (captures), Huawei's app | Equalizer (default 1, sport 10, bass 2, treble 3, voice 9). Huawei's app calls 10 "Lively" |
 | FreeBuds 4E | HuaweiPods; features: PairFree | Noise cancelling and off, two levels, three presets, wearing detection |
 | FreeBuds SE 4 ANC | OpenFreebuds, HuaweiPods | Three modes, three levels, equalizer, low latency |
 | FreeClip 2 | OpenFreebuds, HuaweiPods | Equalizer, wearing detection, low latency |
 | FreeBuds 4i | FreeBuddy (described, no frame published for each setting); PairFree | Three modes, wearing detection |
 | HONOR CHOICE Earbuds X5 Pro, X5s Pro | MFBuds; HyperEars, my-x5s-pro. One model number | Three modes |
-| FreeClip, FreeBuds Pro, SE, SE 2, Studio, FreeLace Pro, FreeLace Pro 2, HONOR Earbuds 4 | A project was used on them | None: batteries and firmware only |
-| FreeBuds 3, 3i, 4, Pro 2+, SE 3, SE 5 MAX, Neo, Lipstick, Lipstick 2, FreeArc, FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, 3 Pro, S2, X10 Pro, X9, FlyPods 3, Magic Earbuds | A name | Nothing is sent |
+| FreeBuds Pro, SE, Studio, FreeLace Pro, HONOR Earbuds 4 | A project was used on them | None: batteries and firmware only |
+| FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | None: batteries and firmware only |
+| FreeBuds SE 3 | omarchy-headphones (capture), Huawei's app | None: batteries and firmware only |
+| FreeBuds 3i, 4, Pro 2+, SE 5 MAX, Neo, Lipstick, Lipstick 2, FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, 3 Pro, S2, X10 Pro, X9, FlyPods 3, Magic Earbuds | A name | Nothing is sent |
 
 ## What confirms a change
 
@@ -100,7 +120,16 @@ preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing
 
 ## Left out
 
-- **Levels of the FreeBuds Pro 3 and of Honor earbuds, presets of the Pro 3**: the sources give the numbers different meanings.
+- **Levels of the FreeBuds Pro 3 and of Honor earbuds**: the sources give the numbers different meanings. For the Pro 3's presets
+  OpenFreebuds has other numbers (5, 1, 2, 9) in a list it marks as maybe working; the reply captured from a real pair offers 2, 3, 5
+  and 9, so its list is wrong and not a source.
+- **Noise control of the FreeLace Pro**: OpenFreebuds changes it with `FF` after the mode. Huawei's app has the mode and a level there
+  and no `FF`, so that byte has one source. **Of the FreeBuds 3**: its change has two sources, reading it back (`2B 05`) one.
+- **Equalizer of the FreeBuds SE 2, FreeClip and FreeLace Pro 2**: OpenFreebuds alone; the list with Huawei's app may be copied from it.
+- **Low latency of the FreeArc**: Huawei's app alone.
+- **HONOR Earbuds 2 Lite**: OpenFreebuds has it from the owner of a 2 SE, a sister model. PairFree adds the battery to it by itself.
+- **A value the app cannot set** (a curve of the user's own, for example): on the models opened this way no other preset or level is set
+  while it is in use, because it could not be put back.
 - **Level of the FreeBuds 5i**: HyperEars tried it on the earbuds and it failed (L102-111).
 - **Low latency of the FreeBuds Pro 4**: freebuddies' log shows `2B 6C` changing head control there; others call it low latency.
 - **Wearing detection on Honor**: read, never changed (above).

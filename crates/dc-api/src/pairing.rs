@@ -1470,7 +1470,8 @@ mod huawei_tests {
                 Brand::Honor,
                 Support::CliOnly,
             ),
-            ("HUAWEI FreeClip", Brand::Huawei, Support::NotPorted),
+            ("HUAWEI FreeClip", Brand::Huawei, Support::CliOnly),
+            ("HUAWEI FreeBuds 3", Brand::Huawei, Support::NotPorted),
             ("HONOR Earbuds X9", Brand::Honor, Support::NotPorted),
         ] {
             let kind = Kind::Huawei(model_by_name(name).unwrap());
