@@ -87,6 +87,11 @@ fn question(id: u16) -> Command {
     Command::new(id, 2, Vec::new())
 }
 
+/// Whether a light of the model with this USB product id can be changed.
+pub(super) fn is_lit(product: u16) -> bool {
+    has::of(product).is_some_and(offers::Has::is_lit)
+}
+
 /// The change of a light that the mouse with this product id takes by the number 0 ([`super::guard::Frame::razer_light`]).
 pub(super) fn light_of(product: u16, bytes: &[u8]) -> Option<u16> {
     has::of(product).filter(|h| h.by_zero)?;

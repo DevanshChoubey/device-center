@@ -34,7 +34,7 @@ pub use access::{
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
-    LightZone, Limits, NEVER_FREED, Offer, WheelMode,
+    LightTraits, LightZone, Limits, NEVER_FREED, Offer, WheelMode,
 };
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
@@ -64,6 +64,7 @@ mod made_up;
 mod not_tried;
 pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
+pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
 mod words;
 
@@ -136,6 +137,8 @@ pub struct InputSnapshot {
     pub only_ours: bool,
     /// Whether the system reads this battery: it is not asked here, and [`beside`] puts the system's in.
     pub battery_from_system: bool,
+    /// Whether it is known to have a light that can be set, before its settings were read.
+    pub known_lit: bool,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
     /// What its keys and buttons do; `None` until [`InputDevices::read_keys`] was answered, and for a model whose
@@ -156,6 +159,8 @@ pub struct InputSettings {
     /// The offers nobody was seen to change on this model: two separate sources say how
     /// ([`InputSnapshot::settings_not_tried`]).
     pub not_tried: Vec<InputField>,
+    /// What is particular about its lights.
+    pub light_traits: LightTraits,
 }
 
 enum Order {
@@ -706,9 +711,12 @@ impl Shared {
         for id in known.withdrawn.drain(..) {
             news |= all.remove(&id).is_some();
         }
-        for snapshot in known.snapshots.values() {
+        let model = known.interface.model;
+        for snapshot in known.snapshots.values_mut() {
+            let name = snapshot.peripheral.name.as_deref().unwrap_or_default();
+            snapshot.known_lit = dc_protocol::input::settings::is_lit(model, name);
             let old = all.insert(snapshot.peripheral.id, snapshot.clone());
-            news |= old.as_ref() != Some(snapshot);
+            news |= old.as_ref() != Some(&*snapshot);
         }
         drop(all);
         if news {
@@ -731,6 +739,8 @@ mod tests_keys;
 mod tests_live;
 #[cfg(test)]
 mod tests_logitech;
+#[cfg(test)]
+mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]
 mod tests_one_entry;
 #[cfg(test)]

@@ -24,7 +24,7 @@ mod keycode;
 pub(in crate::input) mod keymap;
 pub(in crate::input) mod light;
 mod never;
-mod read;
+pub(in crate::input) mod read;
 mod sent;
 mod size;
 mod vial;

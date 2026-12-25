@@ -35,7 +35,9 @@ const REST_MS: i64 = 1_000;
 /// The time [`MOST`] counts for.
 const DAY_MS: i64 = 86_400_000;
 /// The most changes in a day.
-const MOST: usize = 100;
+const MOST: usize = MOST_A_DAY as usize;
+/// The same, to be told.
+pub const MOST_A_DAY: u8 = 100;
 /// The DPI that a button can switch to while it is held: every mouse that takes one has a sensor for all of them.
 pub const HELD_DPI: std::ops::RangeInclusive<u16> = 100..=6400;
 

@@ -72,6 +72,7 @@ impl Known {
                 by_bluetooth: interface.model.plug == Plug::Bluetooth,
                 only_ours,
                 battery_from_system: self.system_battery,
+                known_lit: false,
                 settings: None,
                 keys: None,
             }

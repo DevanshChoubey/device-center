@@ -7,7 +7,7 @@
 use dc_core::input::{Colour, LightZone};
 use proptest::prelude::*;
 
-use super::super::read::colour;
+use super::super::read::{colour, nearest};
 use super::super::{MESSAGE, MODEL};
 use super::*;
 use crate::input::settings;
@@ -504,4 +504,25 @@ proptest! {
         prop_assert_eq!(dialog.next(), None);
         prop_assert_eq!(dialog.taken_as(), None);
     }
+}
+
+#[test]
+fn a_colour_that_was_read_goes_back_to_the_same_one_or_a_hair_beside() {
+    // The hue of a faint colour has fewer steps than its red, green and blue.
+    for hue in 0..=255 {
+        for saturation in 0..=255 {
+            let shown = colour(hue, saturation);
+            let again = nearest(shown).unwrap();
+            let beside = [
+                shown.r.abs_diff(again.r),
+                shown.g.abs_diff(again.g),
+                shown.b.abs_diff(again.b),
+            ];
+            assert!(
+                beside.iter().all(|d| *d <= 3),
+                "{hue} {saturation} {beside:?}"
+            );
+        }
+    }
+    assert_eq!(nearest(Colour { r: 0, g: 0, b: 0 }), None);
 }

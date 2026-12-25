@@ -27,9 +27,9 @@ pub(super) const FRESH: Duration = Duration::from_secs(10);
 
 /// Its model has no known settings.
 const NO_SETTINGS: &str = "Device Center knows no settings of this model yet";
-pub(super) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
+pub(crate) const NO_ANSWER: &str = "the device gave no answer; it may be asleep or out of reach";
 /// A change that ended before anything that changes the device went out.
-pub(super) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
+pub(crate) const NOT_SENT: &str = "the change was not sent, because the device did not answer as expected before it; \
      it may be asleep or out of reach. Try again";
 /// It answered, or did not, and named no settings.
 const NOTHING_NAMED: &str = "the device named no settings; it may be asleep, or be a model whose \
@@ -343,6 +343,7 @@ impl InputSettings {
             values,
             profile_lights: profile_lights(&said.offers, model),
             not_tried: said.not_tried.clone(),
+            light_traits: settings::light_traits(model, said),
         }
     }
 }

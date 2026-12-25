@@ -14,12 +14,14 @@ use super::*;
 const SIZE: usize = 255;
 const DPI_SHIFT: KeyPosition = KeyPosition(5);
 
-struct State {
+pub(super) struct State {
+    /// What it calls itself.
+    name: &'static [u8],
     list: Vec<u8>,
-    profile: Vec<u8>,
+    pub(super) profile: Vec<u8>,
     writing: Vec<u8>,
     /// How many profiles were stored.
-    stored: usize,
+    pub(super) stored: usize,
     /// 1: its profiles decide, 2: the computer.
     mode: u8,
     /// Where the copies must be before anything is stored.
@@ -27,9 +29,9 @@ struct State {
 }
 
 #[derive(Clone)]
-struct Mouse(Arc<Mutex<State>>);
+pub(super) struct Mouse(Arc<Mutex<State>>);
 
-fn sealed(mut sector: Vec<u8>) -> Vec<u8> {
+pub(super) fn sealed(mut sector: Vec<u8>) -> Vec<u8> {
     let body = sector.len().saturating_sub(2);
     let crc = sector[..body].iter().fold(0xFFFF_u16, |crc, byte| {
         (0..8).fold(crc ^ (u16::from(*byte) << 8), |crc: u16, _| {
@@ -42,6 +44,10 @@ fn sealed(mut sector: Vec<u8>) -> Vec<u8> {
 
 impl Mouse {
     fn new(dir: &Path) -> Self {
+        Self::named(dir, NAME)
+    }
+
+    pub(super) fn named(dir: &Path, name: &'static [u8]) -> Self {
         let mut list = vec![0xFF; SIZE];
         list.splice(..8, [0, 1, 1, 0xFF, 0, 2, 0, 0xFF]);
         let mut profile = vec![0xFF; SIZE];
@@ -56,6 +62,7 @@ impl Mouse {
         ];
         profile.splice(32..52, buttons.concat());
         Self(Arc::new(Mutex::new(State {
+            name,
             list: sealed(list),
             profile: sealed(profile),
             writing: Vec::new(),
@@ -65,7 +72,7 @@ impl Mouse {
         })))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+    pub(super) fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.0.lock().unwrap())
     }
 }
@@ -129,8 +136,8 @@ impl State {
             }
         } else {
             match (FEATURES[usize::from(index).wrapping_sub(1)], function) {
-                (0x0005, 0) => vec![u8::try_from(NAME.len()).unwrap()],
-                (0x0005, 1) => NAME[usize::from(p[0])..].to_vec(),
+                (0x0005, 0) => vec![u8::try_from(self.name.len()).unwrap()],
+                (0x0005, 1) => self.name[usize::from(p[0])..].to_vec(),
                 (0x0005, _) => vec![3],
                 (0x8100, _) => self.onboard(function, p),
                 (0x2201, 1) => vec![0, 0, 100, 0xE0, 50, 0x64, 0],
