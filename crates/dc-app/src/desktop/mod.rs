@@ -573,7 +573,7 @@ impl DesktopHub {
     /// Puts back the keys of actions, and the shortcuts a Linux desktop had, once the system is ready; once per run.
     pub fn restore_action_keys(
         &mut self,
-        chosen: bool,
+        chosen: shortcuts::Chosen,
         keys: impl FnOnce() -> Vec<(dc_api::actions::ActionKey, String)>,
     ) {
         if !self.restored.actions && self.shortcuts.is_ready() {

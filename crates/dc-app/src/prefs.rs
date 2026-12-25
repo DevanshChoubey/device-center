@@ -50,7 +50,7 @@ const SHORTCUT_KEYS: [&str; crate::desktop::shortcuts::ACTIONS] = [
 const LAST_KEY: &str = "last-headphones";
 /// The key of [`Prefs::updates`].
 const UPDATES_KEY: &str = "updates";
-/// The key of [`Prefs::shortcuts_chosen`].
+/// The key of [`Prefs::chosen`].
 const CHOSEN_KEY: &str = "shortcuts-chosen";
 
 /// Which theme the app draws (Settings > General > Appearance).
@@ -171,9 +171,9 @@ pub struct Prefs {
     /// The headphones last connected through the app and confirmed by the OS, by id (never an
     /// address): the target of the Connect shortcut when sound plays to no headphones.
     pub last_connected: Option<dc_core::DeviceId>,
-    /// The person has chosen the shortcuts' keys in the desktop's window (Linux). GNOME gives them only to an app that asks
-    /// for them again at every start, and asks nobody then.
-    pub shortcuts_chosen: bool,
+    /// The shortcuts whose keys the person chose in the desktop's window (Linux), in `Action::ALL`'s order. GNOME gives them
+    /// only to an app that asks for them again at every start.
+    pub chosen: crate::desktop::shortcuts::Chosen,
     /// Check for updates automatically. On by default (the owner asked for automatic).
     pub updates: bool,
 }
@@ -210,7 +210,7 @@ impl Default for Prefs {
             ear: EarPrefs::default(),
             keys: [None; crate::desktop::shortcuts::ACTIONS],
             last_connected: None,
-            shortcuts_chosen: false,
+            chosen: crate::desktop::shortcuts::Chosen::default(),
             updates: true,
         }
     }
@@ -275,7 +275,7 @@ impl Prefs {
                 EAR_PAUSE_KEY => prefs.ear.pause = switch(value).unwrap_or(defaults.ear.pause),
                 EAR_RESUME_KEY => prefs.ear.resume = switch(value).unwrap_or(defaults.ear.resume),
                 LAST_KEY => prefs.last_connected = device_id(value),
-                CHOSEN_KEY => prefs.shortcuts_chosen = switch(value).unwrap_or(false),
+                CHOSEN_KEY => prefs.chosen = crate::desktop::shortcuts::Chosen::parse(value),
                 UPDATES_KEY => prefs.updates = switch(value).unwrap_or(defaults.updates),
                 other => {
                     if let Some(slot) = SHORTCUT_KEYS
@@ -303,9 +303,6 @@ impl Prefs {
         if self.tray_click {
             lines.push(format!("{TRAY_CLICK_KEY}=on\n"));
         }
-        if self.shortcuts_chosen {
-            lines.push(format!("{CHOSEN_KEY}=on\n"));
-        }
         if self.tray_mark {
             lines.push(format!("{TRAY_MARK_KEY}=on\n"));
         }
@@ -313,6 +310,10 @@ impl Prefs {
             if let Some(keys) = keys {
                 lines.push(format!("{key}={}\n", keys.to_text()));
             }
+        }
+        let chosen = self.chosen.to_text();
+        if !chosen.is_empty() {
+            lines.push(format!("{CHOSEN_KEY}={chosen}\n"));
         }
         if let Some(id) = self.last_connected {
             lines.push(format!("{LAST_KEY}={id}\n"));
@@ -560,6 +561,23 @@ mod tests {
             prefs.render(),
             "appearance=system\ntray=off\nalerts=off\ntold-background=on\near-pause=on\near-resume=on\n"
         );
+    }
+
+    // observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: a new session has none of them until they are asked for.
+    #[test]
+    fn the_shortcuts_a_linux_desktop_was_asked_for_are_kept() {
+        use crate::desktop::shortcuts::Chosen;
+        assert!(!Prefs::default().render().contains("shortcuts-chosen"));
+        let prefs = Prefs {
+            chosen: Chosen::parse("mute,scene-2"),
+            ..Prefs::default()
+        };
+        let text = prefs.render();
+        assert!(text.contains("shortcuts-chosen=mute,scene-2\n"), "{text}");
+        assert_eq!(Prefs::parse(&text), prefs);
+        // One of a later version is left out.
+        let read = Prefs::parse("shortcuts-chosen=mute, ring,scene-2\n");
+        assert_eq!(read.chosen, prefs.chosen);
     }
 
     // Feature 8 (coordinator 2026-12-06): the keys the system accepted on Windows and macOS, and

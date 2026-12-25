@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 use dc_api::input_devices::{
     DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
     KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect, Limits,
-    NEVER_FREED, Offer, PressDepth, SleepTimer, effect_word, function_word, key_action_word,
-    key_light_words, lift_word, wheel_word, zone_word,
+    NEVER_FREED, Offer, PressDepth, SleepTimer, distance_words, effect_word, function_word,
+    key_action_word, key_light_words, lift_word, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -378,7 +378,17 @@ pub(crate) fn depth_limits(limits: DepthLimits) -> String {
 fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     let depth = keys.depths.iter().find(|d| d.position == offer.position);
     let at = depth.map_or_else(String::new, |d| {
-        let rapid = if d.rapid { ", rapid trigger" } else { "" };
+        let moves = d.moves.map(|m| {
+            let (press, release) = (distance_words(m.press), distance_words(m.release));
+            (m.are_known(), format!("{press} down and {release} up"))
+        });
+        let rapid = match (d.rapid, moves) {
+            (true, Some((_, moves))) => format!(", rapid trigger, {moves}"),
+            (true, None) => ", rapid trigger".to_owned(),
+            // Of a key without it only what stands in its way is said.
+            (false, Some((false, moves))) => format!(", for rapid trigger {moves}"),
+            (false, Some((true, _)) | None) => String::new(),
+        };
         format!(", at {} mm{rapid}", mm(d.press))
     });
     does(offer, map) + &at

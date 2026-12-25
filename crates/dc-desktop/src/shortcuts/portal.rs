@@ -8,6 +8,11 @@
 //! are. `Activated` reports a press, again and again while the key is held, and `Deactivated` that it was let go.
 //! When a session is opened and what is bound in it is [`Keeper`]'s.
 //!
+//! What the person changes later on the desktop's own page comes as `ShortcutsChanged`. Version 2 of the interface opens that
+//! page (`ConfigureShortcuts`). GNOME does so only for an app whose id has a dot in it: its answer for ours is "Invalid
+//! `app_id`", which the portal keeps to itself (observed: gnome-control-center 51.0, 2026-12-25). So outside Flatpak, GNOME's
+//! Settings are asked for the app's page.
+//!
 //! A desktop with no portal, or a portal without this interface, answers
 //! [`ShortcutError::NotOffered`]. An app outside Flatpak is told apart between starts only if
 //! the portal's host registry (`org.freedesktop.host.portal.Registry`, xdg-desktop-portal 1.19)
@@ -18,6 +23,7 @@
 //! waits for the user), one for the signals.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -32,9 +38,13 @@ use super::{
     ShortcutSink, Style, Trigger, names,
 };
 use crate::DesktopError;
+use crate::sandbox::{FLATPAK_INFO, in_flatpak};
 use crate::typing::Layout;
-use crate::xdp::{Fault, Options, Portals, Results, fault_of};
+use crate::xdp::{APP_ID, Fault, Options, Portals, Results, fault_of};
 
+/// GNOME's Settings, as an application on the session bus.
+const GNOME_SETTINGS: &str = "org.gnome.Settings";
+const GNOME_SETTINGS_PATH: &str = "/org/gnome/Settings";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 /// How many requests may wait for the portal thread.
 const REQUESTS: usize = 8;
@@ -128,7 +138,7 @@ fn run(sink: &ShortcutSink, requests: &Receiver<ShortcutRequest>, stopping: &Arc
         let Outcome { result, left } = match request {
             ShortcutRequest::Choose { .. } => keeper.choose(),
             ShortcutRequest::Actions { keys, .. } => keeper.actions(keys),
-            ShortcutRequest::Restore { chosen, keys, .. } => keeper.restore(chosen, keys),
+            ShortcutRequest::Restore { actions, keys, .. } => keeper.restore(actions, keys),
             // The desktop chooses the keys here; the app does not record any.
             ShortcutRequest::Set { .. } => Outcome {
                 result: Err(DesktopError::NotOnThisSystem.into()),
@@ -279,12 +289,64 @@ impl Sessions for Session {
         Ok(self.bound(&results))
     }
 
+    fn open_page(&mut self) -> bool {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let sandboxed = in_flatpak(Path::new(FLATPAK_INFO));
+        let opened = if is_gnome(&desktop) && !sandboxed {
+            self.open_gnome_settings()
+        } else {
+            self.open_portal_page()
+        };
+        opened.unwrap_or_else(|error| {
+            tracing::debug!(%error, "the desktop did not open its page of shortcuts");
+            false
+        })
+    }
+
     fn trigger(&mut self, key: ActionKey) -> String {
         if matches!(self.layout, Read::NotYet) {
             self.layout = names::layout().map_or(Read::Unknown, |l| Read::Known(Box::new(l)));
         }
         names::trigger(key, self.layout.known())
     }
+}
+
+impl Session {
+    /// The portal's own way, from version 2 on.
+    fn open_portal_page(&self) -> Result<bool, ShortcutError> {
+        let shortcuts = self.portal()?;
+        if shortcuts.get_property::<u32>("version").unwrap_or(1) < 2 {
+            return Ok(false);
+        }
+        let options = Options::new();
+        shortcuts
+            .call_method("ConfigureShortcuts", &(&self.handle(), "", options))
+            .map_err(|e| ShortcutError::from(fault_of(&e)))?;
+        Ok(true)
+    }
+
+    /// The app's page in GNOME's Settings.
+    // observed: gnome-control-center 51.0 (Ubuntu 26.10), 2026-12-25: its action `launch-panel` with ("applications", [id]) opens
+    // the page that has "Global Shortcuts".
+    fn open_gnome_settings(&self) -> Result<bool, ShortcutError> {
+        let page = ("applications", vec![Value::from(APP_ID)]);
+        self.portals
+            .bus()
+            .call_method(
+                Some(GNOME_SETTINGS),
+                GNOME_SETTINGS_PATH,
+                Some("org.freedesktop.Application"),
+                "ActivateAction",
+                &("launch-panel", vec![Value::from(page)], Options::new()),
+            )
+            .map_err(|e| ShortcutError::from(fault_of(&e)))?;
+        Ok(true)
+    }
+}
+
+/// Whether this is GNOME (or Ubuntu's), from the names in `XDG_CURRENT_DESKTOP`, with a colon between them.
+fn is_gnome(desktop: &str) -> bool {
+    desktop.split(':').any(|d| d.eq_ignore_ascii_case("GNOME"))
 }
 
 /// The shortcuts that are held down.
@@ -399,6 +461,12 @@ pub(super) fn preferred_trigger(keys: Keys) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ubuntu_is_gnome_and_plasma_is_not() {
+        assert!(is_gnome("ubuntu:GNOME") && is_gnome("GNOME"));
+        assert!(!is_gnome("KDE") && !is_gnome(""));
+    }
 
     #[test]
     fn what_the_desktop_lists_is_shown_in_its_own_words() {

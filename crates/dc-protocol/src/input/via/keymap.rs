@@ -211,6 +211,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         writes,
         depths: Vec::new(),
         rapid: Vec::new(),
+        steps: Vec::new(),
         left_out: shape.map_or_else(Vec::new, |s| left.iter().map(|k| s.position(k)).collect()),
     }
 }
@@ -723,6 +724,7 @@ impl Keys {
             not_tried: !SEEN.contains(&self.ids),
             functions: Vec::new(),
             media_not_tried: false,
+            firmware: None,
             layer_not_tried: false,
             depths_not_tried: false,
             rapid_not_tried: false,

@@ -2,8 +2,9 @@
 //!
 //! What GNOME does shapes this (observed: GNOME Shell 51.0, xdg-desktop-portal 1.21.1 and its GNOME part 51.0 of Ubuntu
 //! 26.10, 2026-12-25): a session starts with nothing, also when the person chose keys before; it takes one bind, and
-//! refuses a second; a bind of what was chosen before asks nobody; and a window that is closed leaves the session with
-//! nothing. The keys that are left out of a bind are given back.
+//! refuses a second; a bind of what was chosen before asks nobody, so its window for choosing comes only once; and a window
+//! that is closed leaves the session with nothing. The keys that are left out of a bind are given back. A key the person took
+//! away on the desktop's own page stays away when it is bound again.
 
 use super::{Action, ActionKey, Bound, ShortcutError, Style};
 
@@ -26,6 +27,9 @@ pub(super) trait Sessions {
     /// Binds these, after the person has agreed in the desktop's window, if it asks.
     fn bind(&mut self, wanted: &[Wanted]) -> Result<Bound, ShortcutError>;
 
+    /// Opens the desktop's own page about this app's keys, where the person changes them. Whether it has one.
+    fn open_page(&mut self) -> bool;
+
     /// The name of a key of an action at this desktop.
     fn trigger(&mut self, key: ActionKey) -> String;
 }
@@ -33,8 +37,8 @@ pub(super) trait Sessions {
 /// What is wanted of the desktop.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Wish {
-    /// The shortcuts of [`Action`]: the person chose them.
-    chosen: bool,
+    /// The shortcuts of [`Action`] that the person was asked for.
+    shortcuts: Vec<Action>,
     /// The keys of actions, each with the name of its action.
     keys: Vec<(ActionKey, String)>,
 }
@@ -66,33 +70,53 @@ impl<S: Sessions> Keeper<S> {
 
     /// The person wants to choose the keys of the shortcuts.
     pub(super) fn choose(&mut self) -> Outcome {
+        // The desktop asks nobody about what it knows, so a bind would change nothing.
+        let known = |a: &Action| self.wish.shortcuts.contains(a);
+        if Action::ALL.iter().all(known) && self.sessions.open_page() {
+            let result = self.sessions.list();
+            return Outcome { result, left: None };
+        }
         let keys = self.wish.keys.clone();
-        self.change(Wish { chosen: true, keys })
+        let shortcuts = Action::ALL.to_vec();
+        self.change(Wish { shortcuts, keys })
     }
 
-    /// Actions need these keys now.
+    /// Actions need these keys now. When the person took one of them away on the desktop's page, only they can give it back
+    /// there, so the page is opened.
     pub(super) fn actions(&mut self, keys: Vec<(ActionKey, String)>) -> Outcome {
-        let chosen = self.wish.chosen;
-        self.change(Wish { chosen, keys })
+        if self.used && self.wish.keys == keys {
+            let listed = self.sessions.list();
+            let lacks = |b: &Bound| keys.iter().any(|(key, _)| !b.action_keys.contains(key));
+            if listed.as_ref().is_ok_and(lacks) && self.sessions.open_page() {
+                return Outcome {
+                    result: listed,
+                    left: None,
+                };
+            }
+        }
+        let shortcuts = self.wish.shortcuts.clone();
+        self.change(Wish { shortcuts, keys })
     }
 
-    /// The app starts: what was there before. A desktop that kept it is not asked again.
-    pub(super) fn restore(&mut self, chosen: bool, keys: Vec<(ActionKey, String)>) -> Outcome {
+    /// The app starts: what was there before. A desktop that kept it is not asked again, and nothing else is asked for:
+    /// nobody expects a window now.
+    pub(super) fn restore(
+        &mut self,
+        mut shortcuts: Vec<Action>,
+        keys: Vec<(ActionKey, String)>,
+    ) -> Outcome {
         let listed = self.sessions.list();
-        let there = |action: &Action| {
-            listed
-                .as_ref()
-                .is_ok_and(|b| b.triggers.contains_key(action))
-        };
-        self.wish = Wish {
-            chosen: chosen || Action::ALL.iter().any(there),
-            keys,
-        };
         let has_all = listed.as_ref().is_ok_and(|bound| {
-            let keys = self.wish.keys.iter();
-            let shortcuts = !self.wish.chosen || !bound.triggers.is_empty();
-            shortcuts && keys.clone().all(|(key, _)| bound.action_keys.contains(key))
+            let has = |a: &Action| bound.triggers.contains_key(a);
+            let keys = keys.iter().all(|(k, _)| bound.action_keys.contains(k));
+            keys && shortcuts.iter().all(has)
         });
+        // What the desktop kept stays: it is not left out of a later bind.
+        let there = listed.iter().flat_map(|b| b.triggers.keys());
+        shortcuts.extend(there);
+        shortcuts.sort_unstable();
+        shortcuts.dedup();
+        self.wish = Wish { shortcuts, keys };
         Outcome {
             result: if has_all { listed } else { self.bind() },
             left: None,
@@ -125,8 +149,7 @@ impl<S: Sessions> Keeper<S> {
     }
 
     fn wanted(&mut self) -> Vec<Wanted> {
-        let chosen = Action::ALL.into_iter().filter(|_| self.wish.chosen);
-        let shortcuts = chosen.map(|a| Wanted {
+        let shortcuts = self.wish.shortcuts.iter().map(|a| Wanted {
             id: a.id().to_owned(),
             title: a.title().to_owned(),
             trigger: super::portal::preferred_trigger(a.suggested()),
@@ -163,6 +186,10 @@ mod tests {
         closes: bool,
         /// Keys the person leaves without a trigger.
         disabled: Vec<String>,
+        /// How often its page about the app's keys was opened.
+        pages: usize,
+        /// It is too old to have that page.
+        old: bool,
     }
 
     fn bound(ids: &BTreeMap<String, String>) -> Bound {
@@ -199,11 +226,17 @@ mod tests {
                     return Err(ShortcutError::Dismissed);
                 }
             }
+            let named = |w: &Wanted| (w.id.clone(), w.trigger.clone());
+            self.kept = wanted.iter().map(named).collect();
             let agreed = wanted.iter().filter(|w| !self.disabled.contains(&w.id));
-            let all: BTreeMap<_, _> = agreed.map(|w| (w.id.clone(), w.trigger.clone())).collect();
-            self.kept.clone_from(&all);
+            let all: BTreeMap<_, _> = agreed.map(named).collect();
             self.session = Some(all.clone());
             Ok(bound(&all))
+        }
+
+        fn open_page(&mut self) -> bool {
+            self.pages = self.pages.saturating_add(usize::from(!self.old));
+            !self.old
         }
 
         fn trigger(&mut self, key: ActionKey) -> String {
@@ -240,7 +273,7 @@ mod tests {
         let mut desktop = keeper.sessions;
         desktop.session = None;
         let mut keeper = Keeper::new(desktop);
-        let outcome = keeper.restore(true, Vec::new());
+        let outcome = keeper.restore(Action::ALL.to_vec(), Vec::new());
         assert_eq!(works(&keeper), ALL);
         assert_eq!(outcome.result.unwrap().triggers.len(), 6);
         assert_eq!(keeper.sessions.asked, 1);
@@ -248,10 +281,54 @@ mod tests {
 
     #[test]
     fn keys_can_be_chosen_a_second_time() {
+        for old in [true, false] {
+            let mut keeper = Keeper::new(Gnome {
+                old,
+                ..Gnome::default()
+            });
+            assert!(keeper.choose().result.is_ok());
+            assert!(keeper.choose().result.is_ok());
+            assert_eq!(works(&keeper), ALL);
+        }
+    }
+
+    /// GNOME's window comes only for what is new to it. Without its page a second "Change…" showed nothing at all.
+    #[test]
+    fn keys_that_the_desktop_knows_are_changed_on_its_page() {
         let mut keeper = Keeper::new(Gnome::default());
         assert!(keeper.choose().result.is_ok());
+        assert_eq!((keeper.sessions.asked, keeper.sessions.pages), (1, 0));
         assert!(keeper.choose().result.is_ok());
-        assert_eq!(works(&keeper), ALL);
+        assert_eq!((keeper.sessions.asked, keeper.sessions.pages), (1, 1));
+    }
+
+    #[test]
+    fn a_key_of_an_action_that_was_taken_away_is_asked_for_on_the_desktops_page() {
+        let mut keeper = Keeper::new(Gnome::default());
+        assert!(keeper.actions(vec![key("f16")]).result.is_ok());
+        // The person takes it away there.
+        keeper.sessions.disabled = vec!["f16".to_owned()];
+        keeper.sessions.session = Some(BTreeMap::new());
+        let outcome = keeper.actions(vec![key("f16")]);
+        assert!(outcome.result.unwrap().action_keys.is_empty());
+        assert_eq!((keeper.sessions.asked, keeper.sessions.pages), (1, 1));
+    }
+
+    /// As after an update that brought more shortcuts.
+    #[test]
+    fn a_shortcut_that_is_new_opens_no_window_at_the_start_and_none_after_it_was_closed() {
+        let two = ["connect", "mute"].map(|id| (id.to_owned(), String::new()));
+        let mut keeper = Keeper::new(Gnome {
+            kept: two.into(),
+            closes: true,
+            ..Gnome::default()
+        });
+        let chosen = vec![Action::Mute, Action::Connect];
+        assert!(keeper.restore(chosen, Vec::new()).result.is_ok());
+        assert_eq!((works(&keeper).len(), keeper.sessions.asked), (2, 0));
+        // Now the person asks for all, and closes the window: the two still work, and it stays closed.
+        assert_eq!(keeper.choose().result, Err(ShortcutError::Dismissed));
+        assert_eq!((works(&keeper).len(), keeper.sessions.asked), (2, 1));
     }
 
     #[test]
@@ -307,7 +384,7 @@ mod tests {
             session: Some(BTreeMap::from([("f16".to_owned(), "F16".to_owned())])),
             ..Gnome::default()
         });
-        let outcome = keeper.restore(false, vec![key("f16")]);
+        let outcome = keeper.restore(Vec::new(), vec![key("f16")]);
         assert_eq!(outcome.result.unwrap().action_keys.len(), 1);
         assert_eq!(keeper.sessions.asked, 0);
     }

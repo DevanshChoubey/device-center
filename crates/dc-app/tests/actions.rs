@@ -189,24 +189,35 @@ fn what_was_given_before_is_asked_for_at_the_start() {
 }
 
 #[test]
-fn a_key_the_desktop_takes_back_is_told_and_its_action_has_none() {
+fn a_key_the_desktop_takes_back_is_told_once_and_the_action_is_known_to_lack_it() {
     let mut library = library();
     library.get_mut("Sign-off").unwrap().key = Some(key("f16"));
     let mut scene = Scene::with(library);
     let request = scene.asked()[0].0;
     scene.answer(request, Ok(&["f16"]));
-    assert_eq!(scene.key_of("Sign-off"), Some(key("f16")));
-    let gone = ShortcutEvent::Changed(Bound::none(Style::Desktop));
-    scene
-        .rig
-        .desktop_says(&scene.remote, Event::Shortcuts(gone));
-    scene.rig.advance_ms(50);
-    assert_eq!(scene.key_of("Sign-off"), None);
-    let told =
-        scene.remote.commands().into_iter().any(
+    let lacks = |scene: &Scene| {
+        let core = scene.rig.core();
+        core.has_lost_key(core.actions.library().get("Sign-off").unwrap())
+    };
+    assert!(!lacks(&scene));
+    let mut told = 0;
+    // The desktop says it again with every other change on its page.
+    for _ in 0..2 {
+        let gone = ShortcutEvent::Changed(Bound::none(Style::Desktop));
+        scene
+            .rig
+            .desktop_says(&scene.remote, Event::Shortcuts(gone));
+        scene.rig.advance_ms(50);
+        let commands = scene.remote.commands().into_iter();
+        let ours = commands.filter(
             |c| matches!(c, Command::Notify(n) if n.summary == "Sign-off has no key any more"),
         );
-    assert!(told);
+        told += ours.count();
+    }
+    assert_eq!(told, 1);
+    // Its button still sends the key, so the action keeps it: the page can say so, and the desktop can be asked again.
+    assert_eq!(scene.key_of("Sign-off"), Some(key("f16")));
+    assert!(lacks(&scene));
 }
 
 #[test]

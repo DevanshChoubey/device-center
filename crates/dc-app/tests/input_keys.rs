@@ -13,10 +13,12 @@ mod rig;
 use dc_api::input_devices::{
     DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyChange, KeyCopyChoice,
     KeyPosition, KeyRequest, KeyStroke, KeyWrite, MediaKey, OtherAction, PressDepth,
+    RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
 use dc_core::DeviceId;
+use egui::accesskit::Role;
 use rig::inputs::*;
 use rig::{Rig, ThemeMode};
 
@@ -69,11 +71,10 @@ fn a_model_whose_keys_nobody_has_tried_to_change_says_so() {
     assert!(says(&depths_of(&board).0, depths));
     // Where neither was tried, both are named.
     board.keys.as_mut().unwrap().rapid_not_tried = true;
-    let both = "nobody has tried to change how deep a key of this model must go, or to turn rapid trigger on or off on \
-                it, yet. A change counts only when the keyboard confirms it.";
+    let both = "nobody has tried to change how deep a key of this model must go, or its rapid trigger, yet. A change counts only when the keyboard confirms it.";
     assert!(says(&depths_of(&board).0, both));
     board.keys.as_mut().unwrap().depths_not_tried = false;
-    let rapid = "nobody has tried to turn rapid trigger on or off on this model yet.";
+    let rapid = "nobody has tried to change rapid trigger of this model yet.";
     assert!(says(&depths_of(&board).0, rapid));
     // Of a keyboard where only another key was put on one.
     board.keys.as_mut().unwrap().media_not_tried = true;
@@ -673,8 +674,9 @@ fn the_depth_of_one_key_is_set_where_the_slider_is_let_go() {
     );
     assert!(!rig.has("Key depth can be seen here and not changed yet."));
     let sliders = rig.sliders();
-    let [(rect, disabled, _)] = sliders.as_slice() else {
-        assert_eq!(sliders.len(), 1);
+    // Then the two distances of rapid trigger, which it has.
+    let [(rect, disabled, _), _, _] = sliders.as_slice() else {
+        assert_eq!(sliders.len(), 3);
         return;
     };
     assert!(!disabled);
@@ -740,6 +742,111 @@ fn rapid_trigger_is_a_switch_that_waits_for_the_keyboard() {
     let text =
         "MonsGeek FUN60 Ultra did not confirm rapid trigger of Enter. Still without rapid trigger.";
     shows("failed", &rig, &[text]);
+}
+
+/// A keyboard that says 0 for both distances of every key.
+fn no_distances() -> InputSnapshot {
+    let mut s = fun60();
+    for depth in &mut s.keys.as_mut().unwrap().depths {
+        (depth.moves, depth.rapid) = (Some(moves(0)), false);
+    }
+    s
+}
+
+/// Its first key has rapid trigger, with distances that were set here.
+fn with_distances() -> InputSnapshot {
+    let mut s = no_distances();
+    let keys = s.keys.as_mut().unwrap();
+    let first = keys.depths.first_mut().unwrap();
+    (first.moves, first.rapid) = (Some(moves(20)), true);
+    keys.changed_moves = vec![(first.position, moves(0))];
+    keys.changed_rapid = vec![(first.position, false)];
+    s
+}
+
+#[test]
+fn one_distance_is_set_where_its_slider_is_let_go_and_the_other_stays() {
+    let (mut rig, fake) = depths_of(&with_distances());
+    let sliders = rig.sliders();
+    assert_eq!(sliders.len(), 3);
+    // The last one is how far up.
+    let up = sliders[2].0;
+    rig.click_at(up.right_center() - egui::vec2(10.0, 0.0));
+    let to = RapidDistances {
+        press: None,
+        release: Some(PressDepth(200)),
+    };
+    let asked = KeyRequest::Depth(KeyPosition(1), DepthChange::Distances(to));
+    assert_eq!(fake.key_sets(), [asked]);
+    let waits = "Waiting for MonsGeek FUN60 Ultra to confirm rapid trigger of Escape with 2.0 mm up\u{2026}";
+    shows("waits", &rig, &[waits]);
+    assert!(rig.sliders().iter().all(|(_, disabled, _)| *disabled));
+}
+
+// `in-depth-rapid-zero`: no switch that would only fail. The keyboard is told both distances, and then has one.
+#[test]
+fn a_key_whose_distances_are_0_gets_them_before_a_switch() {
+    let enter = KeyPosition(81);
+    let with = |moves, rapid| {
+        let mut s = fun60();
+        let keys = s.keys.as_mut().unwrap();
+        let mut all = keys.depths.iter_mut();
+        let key = all.find(|d| d.position == enter).unwrap();
+        (key.moves, key.rapid) = (Some(moves), rapid);
+        s
+    };
+    let zero = with(moves(0), false);
+    let (mut rig, fake) = depths_of(&zero);
+    rig.click("Enter, 2.0 millimetres");
+    let sub = "This key has no distances for rapid trigger yet (the keyboard says 0 mm). Set both first; you can change them \
+               afterwards.";
+    shows("zero", &rig, &[sub]);
+    assert_eq!(rig.count_with_role(Role::CheckBox, "Rapid trigger"), 0);
+    rig.click("Set both to 0.2 mm");
+    let both = DepthChange::Distances(RapidDistances::both(PressDepth(20)));
+    assert_eq!(fake.key_sets(), [KeyRequest::Depth(enter, both)]);
+    let waits = "Waiting for MonsGeek FUN60 Ultra to confirm rapid trigger of Enter with 0.2 mm down and 0.2 mm up\u{2026}";
+    shows("waits", &rig, &[waits]);
+
+    // Before they are read there is none.
+    let mut early = zero.clone();
+    for depth in &mut early.keys.as_mut().unwrap().depths {
+        depth.moves = None;
+    }
+    let (mut rig, _) = depths_of(&early);
+    rig.click("Enter, 2.0 millimetres");
+    assert_eq!(rig.count_with_role(Role::CheckBox, "Rapid trigger"), 0);
+
+    // With them there is a switch; the distances are shown while it is on, each with the original.
+    let (mut rig, _) = depths_of(&with(moves(20), false));
+    rig.click("Enter, 2.0 millimetres");
+    assert!(!rig.switch_on("Rapid trigger"));
+    hides("off", &rig, &["Presses again after", "Set both to 0.2 mm"]);
+    let mut on = with(moves(20), true);
+    on.keys.as_mut().unwrap().changed_moves = vec![(enter, moves(0))];
+    let (mut rig, _) = depths_of(&on);
+    rig.click("Enter, 2.0 millimetres, changed");
+    let rows = [
+        "Presses again after",
+        "Lets go after",
+        "0.2 mm",
+        "How far up it must move. The original is 0 mm.",
+    ];
+    shows("on", &rig, &rows);
+
+    // A number no source knows: nothing to press, and where to find it for a report.
+    let odd = with(moves(255), false);
+    let (mut rig, _) = depths_of(&odd);
+    rig.click("Enter, 2.0 millimetres");
+    assert!(
+        painted(&rig)
+            .iter()
+            .any(|t| t.contains("2.55 mm down and 2.55 mm up"))
+    );
+    hides("odd", &rig, &["Set both to 0.2 mm"]);
+    assert_eq!(rig.count_with_role(Role::CheckBox, "Rapid trigger"), 0);
+    rig.click("Check my device");
+    assert_eq!(rig.route(), Route::Check(Some(odd.peripheral.id)));
 }
 
 #[test]
@@ -992,6 +1099,23 @@ fn the_pages_match_their_snapshots() {
             let (mut rig, _) = open_in(&s, InputSub::Keys, mode);
             rig.resize(760.0, 1250.0, 1.0);
             rig.snapshot(&format!("input_{name}_narrow_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn rapid_trigger_and_its_distances_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, s, height) in [
+            ("rapid", with_distances(), 1060.0),
+            ("zero", no_distances(), 900.0),
+        ] {
+            let (mut rig, _) = open_in(&s, InputSub::Depth, mode);
+            rig.resize(1140.0, height, 1.0);
+            rig.snapshot(&format!("input_depth_{name}_{theme}"));
             results.extend(rig.take_snapshot_results());
         }
     }

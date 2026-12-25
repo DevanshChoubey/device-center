@@ -412,8 +412,8 @@ pub enum ShortcutRequest {
     Restore {
         /// The app's number for this request, given back with the answer.
         request: u64,
-        /// Whether the shortcuts of [`Action`] were chosen before.
-        chosen: bool,
+        /// The shortcuts that the person was asked for before.
+        actions: Vec<Action>,
         /// The keys of actions.
         keys: Vec<(ActionKey, String)>,
     },

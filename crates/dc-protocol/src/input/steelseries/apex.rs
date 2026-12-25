@@ -197,6 +197,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
         writes: Vec::new(),
         depths: Vec::new(),
         rapid: Vec::new(),
+        steps: Vec::new(),
         left_out: Vec::new(),
     };
     for key in differing(backup, current) {
@@ -322,6 +323,7 @@ impl Keys {
             not_tried: false,
             functions: Vec::new(),
             media_not_tried: true,
+            firmware: None,
             layer_not_tried: false,
             depths_not_tried: false,
             rapid_not_tried: false,

@@ -99,6 +99,40 @@ pub enum KeysView {
     },
 }
 
+/// The shortcuts whose keys the person chose in the desktop's window (Linux), in [`Action::ALL`]'s order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Chosen([bool; ACTIONS]);
+
+impl Chosen {
+    /// All that the desktop was asked for. One that the person left without a key is among them: they can give it one later, on
+    /// the desktop's own page.
+    #[must_use]
+    pub fn all() -> Self {
+        Self([true; ACTIONS])
+    }
+
+    /// Which.
+    #[must_use]
+    pub fn actions(self) -> Vec<Action> {
+        let all = Action::ALL.into_iter().zip(self.0);
+        all.filter(|(_, chosen)| *chosen).map(|(a, _)| a).collect()
+    }
+
+    /// Reads [`Self::to_text`]; a shortcut this version does not know is left out.
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        let has = |action: Action| text.split(',').any(|id| id.trim() == action.id());
+        Self(Action::ALL.map(has))
+    }
+
+    /// The text the settings file keeps.
+    #[must_use]
+    pub fn to_text(self) -> String {
+        let ids: Vec<&str> = self.actions().into_iter().map(Action::id).collect();
+        ids.join(",")
+    }
+}
+
 /// Why a button cannot have an action on this desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoActionKeys {
@@ -135,8 +169,8 @@ pub struct Shortcuts {
     recording: Option<Action>,
     /// What the settings file should keep now, after a user's change took.
     to_save: Option<SavedKeys>,
-    /// The person has chosen keys in the desktop's window (Linux): to be kept, once.
-    chose: bool,
+    /// What the person chose in the desktop's window (Linux), to be kept, once.
+    chose: Option<Chosen>,
     /// The desktop changed what is bound by itself: a key can be gone.
     lost: bool,
     /// The keys of actions that were pressed.
@@ -164,7 +198,9 @@ impl Shortcuts {
                 let (_, asked) = self.waiting.remove(index);
                 match result {
                     Ok(bound) => {
-                        self.chose |= asked == Asked::Choose;
+                        if asked == Asked::Choose {
+                            self.chose = Some(Chosen::all());
+                        }
                         if asked == Asked::Actions {
                             self.actions_ended = Some(Ok(()));
                         }
@@ -244,15 +280,16 @@ impl Shortcuts {
     pub fn restore_actions(
         &mut self,
         desktop: &Desktop,
-        chosen: bool,
+        chosen: Chosen,
         keys: Vec<(ActionKey, String)>,
     ) {
-        if !chosen && keys.is_empty() {
+        let actions = chosen.actions();
+        if actions.is_empty() && keys.is_empty() {
             return;
         }
         let request = ShortcutRequest::Restore {
             request: 0,
-            chosen,
+            actions,
             keys,
         };
         self.send(desktop, Asked::Before, request);
@@ -290,9 +327,9 @@ impl Shortcuts {
         std::mem::take(&mut self.action_presses)
     }
 
-    /// Whether the person chose keys in the desktop's window since the last call.
-    pub fn take_chose(&mut self) -> bool {
-        std::mem::take(&mut self.chose)
+    /// What the person chose in the desktop's window since the last call, to be kept.
+    pub fn take_chosen(&mut self) -> Option<Chosen> {
+        self.chose.take()
     }
 
     /// Why a button cannot have an action here; `None` when it can, or while the system has not said it.
@@ -380,9 +417,9 @@ impl Shortcuts {
                 request: self.next,
                 keys,
             },
-            ShortcutRequest::Restore { chosen, keys, .. } => ShortcutRequest::Restore {
+            ShortcutRequest::Restore { actions, keys, .. } => ShortcutRequest::Restore {
                 request: self.next,
-                chosen,
+                actions,
                 keys,
             },
         };

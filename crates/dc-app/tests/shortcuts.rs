@@ -25,13 +25,13 @@ fn keys(text: &str) -> Keys {
 fn two_set() -> Bound {
     Bound {
         style: Style::Own,
+        action_keys: std::collections::BTreeSet::new(),
         triggers: [
             (Action::NextMode, Trigger::Keys(keys("ctrl+alt+n"))),
             (Action::Connect, Trigger::Keys(keys("ctrl+alt+h"))),
         ]
         .into_iter()
         .collect(),
-        action_keys: std::collections::BTreeSet::new(),
         may_forget: false,
     }
 }
@@ -84,10 +84,35 @@ fn chooses(remote: &dc_api::desktop::fake::Remote) -> Vec<u64> {
         .collect()
 }
 
+/// What the desktop was asked to have again.
+fn restores(remote: &dc_api::desktop::fake::Remote) -> Vec<Vec<Action>> {
+    let commands = remote.commands().into_iter();
+    commands
+        .filter_map(|c| match c {
+            Command::Shortcuts(ShortcutRequest::Restore { actions, .. }) => Some(actions),
+            Command::Shortcuts(
+                ShortcutRequest::Set { .. }
+                | ShortcutRequest::Actions { .. }
+                | ShortcutRequest::Choose { .. },
+            )
+            | Command::Notify(_)
+            | Command::ShowTray(_)
+            | Command::HideTray
+            | Command::SetLogin(_)
+            | Command::Players(_)
+            | Command::Mic(_)
+            | Command::Codec(_)
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
+        })
+        .collect()
+}
+
 /// The desktop's answer: the three shortcuts set, in its own words.
 fn chosen(may_forget: bool) -> Bound {
     Bound {
         style: Style::Desktop,
+        action_keys: std::collections::BTreeSet::new(),
         triggers: [
             (Action::NextMode, Trigger::Desktop("Ctrl+Alt+N".to_owned())),
             (Action::Mute, Trigger::Desktop("Ctrl+Alt+M".to_owned())),
@@ -95,7 +120,6 @@ fn chosen(may_forget: bool) -> Bound {
         ]
         .into_iter()
         .collect(),
-        action_keys: std::collections::BTreeSet::new(),
         may_forget,
     }
 }
@@ -233,7 +257,6 @@ mod snapshots {
         rig.desktop_says(
             &remote,
             Event::Shortcuts(ShortcutEvent::Ready(Ok(Bound {
-                action_keys: std::collections::BTreeSet::new(),
                 may_forget: true,
                 ..Bound::none(Style::Desktop)
             }))),
@@ -266,4 +289,29 @@ mod snapshots {
         rig.snapshot("shortcuts_own_used_dark");
         results.extend(rig.take_snapshot_results());
     }
+}
+
+// observed: GNOME 51 (Ubuntu 26.10), 2026-12-25: after a start none of the shortcuts work until the app asks for them again,
+// and then no window comes up.
+#[test]
+fn what_was_chosen_is_asked_for_again_at_the_next_start() {
+    let mut rig = Rig::state("settings.dark");
+    let remote = rig.mock_desktop();
+    // Nothing was chosen yet, so nothing is asked for.
+    let none: [Vec<Action>; 0] = [];
+    assert_eq!(restores(&remote), none);
+    rig.click("Choose keys\u{2026}");
+    let [request] = chooses(&remote)[..] else {
+        panic!("one choose")
+    };
+    let result = Ok(chosen(false));
+    rig.desktop_says(
+        &remote,
+        Event::Shortcuts(ShortcutEvent::Answer { request, result }),
+    );
+    // The desktop starts again under the same settings, as at the next start of the app.
+    let remote = rig.mock_desktop();
+    let asked = restores(&remote);
+    // Also those that have no key now: the desktop remembers that, and the person can give them one there.
+    assert_eq!(asked, [Action::ALL.to_vec()]);
 }

@@ -19,7 +19,7 @@ const REQUEST: &str = "org.freedesktop.portal.Request";
 const SESSION: &str = "org.freedesktop.portal.Session";
 const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 /// The app's id: its desktop file's name (packaging/linux/device-center.desktop).
-const APP_ID: &str = "device-center";
+pub(crate) const APP_ID: &str = "device-center";
 /// A call (not the person's choice in the desktop's window) that hangs gives up after this.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -119,6 +119,11 @@ impl Portals {
         let handle = results.get("session_handle").and_then(session_handle);
         let none = || DesktopError::Refused("no session from the portal".to_owned());
         handle.ok_or_else(|| Fault::Desktop(none()))
+    }
+
+    /// The connection, for a call to another program of the desktop.
+    pub(crate) fn bus(&self) -> &Connection {
+        &self.bus
     }
 
     /// Ends a session: what it was given is given back.

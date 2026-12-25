@@ -7,7 +7,8 @@
 use dc_api::input_devices::{
     DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState, KeyAction,
     KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
-    KeyWrite, LightZone, MouseFunction, PressDepth,
+    KeyWrite, LightZone, MouseFunction, PressDepth, RapidDistances, RapidMove, RapidMoves,
+    distance_words,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -266,7 +267,12 @@ fn all_changed(keys: &InputKeys) -> usize {
 fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
     let depths = keys.changed_depths.iter().map(|(position, _)| *position);
     let rapid = keys.changed_rapid.iter().map(|(position, _)| *position);
-    depths.chain(rapid.filter(|p| keys.changed_depths.iter().all(|(d, _)| d != p)))
+    let moves = keys.changed_moves.iter().map(|(position, _)| *position);
+    let deep = |p: &KeyPosition| keys.changed_depths.iter().any(|(d, _)| d == p);
+    let quick = |p: &KeyPosition| keys.changed_rapid.iter().any(|(d, _)| d == p);
+    depths
+        .chain(rapid.filter(move |p| !deep(p)))
+        .chain(moves.filter(move |p| !deep(p) && !quick(p)))
 }
 
 /// The settings of these that go back with the buttons, in a sentence, in the order of the page.
@@ -467,11 +473,21 @@ fn number(PressDepth(depth): PressDepth) -> String {
 }
 
 /// What of `now` a change of it would have changed.
+fn moves_in_words(moves: RapidMoves) -> String {
+    let (press, release) = (distance_words(moves.press), distance_words(moves.release));
+    format!("{press} down and {release} up")
+}
+
 fn still_is(change: DepthChange, now: KeyDepth) -> String {
     match (change, now.rapid) {
         (DepthChange::Rapid(_), true) => "with rapid trigger".to_owned(),
         (DepthChange::Rapid(_), false) => "without rapid trigger".to_owned(),
-        (DepthChange::To(_) | DepthChange::Original, _) => mm(now.press),
+        (DepthChange::Distances(_), _) if let Some(moves) = now.moves => {
+            format!("with {}", moves_in_words(moves))
+        }
+        (DepthChange::To(_) | DepthChange::Distances(_) | DepthChange::Original, _) => {
+            mm(now.press)
+        }
     }
 }
 
@@ -839,6 +855,13 @@ impl<'a> Told<'a> {
                     DepthChange::To(depth) => format!("{key} at {}", mm(depth)),
                     DepthChange::Rapid(true) => format!("rapid trigger of {key}"),
                     DepthChange::Rapid(false) => format!("{key} without rapid trigger"),
+                    DepthChange::Distances(new) => {
+                        let one =
+                            |d: Option<PressDepth>, way| d.map(|d| format!("{} {way}", mm(d)));
+                        let both = [one(new.press, "down"), one(new.release, "up")];
+                        let both: Vec<String> = both.into_iter().flatten().collect();
+                        format!("rapid trigger of {key} with {}", both.join(" and "))
+                    }
                     DepthChange::Original => format!("the original depth of {key}"),
                 }
             }
@@ -1078,8 +1101,56 @@ pub struct RapidRow {
     pub on: bool,
     /// What it is, and what it was before the first change here.
     pub sub: String,
-    /// The switch; `None` when it is only read.
+    /// The switch; `None` when it is only read, or cannot be on with the distances it has.
     pub switch: Option<RapidSwitch>,
+    /// What there is in place of the switch, for a key with distances nobody knows.
+    pub way: Option<RapidWay>,
+    /// The two distances, down and up, while it is on.
+    pub distances: Vec<DistanceRow>,
+}
+
+/// The button of a key that cannot have rapid trigger with the distances it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RapidWay {
+    /// "Set both to 0.2 mm".
+    SetBoth {
+        /// Whether it can be used now.
+        enabled: bool,
+    },
+    /// "Check my device".
+    Check,
+}
+
+/// What "Set both to 0.2 mm" sets: the default of the programs that know these keyboards.
+pub const BOTH: PressDepth = PressDepth(20);
+
+/// One distance for rapid trigger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DistanceRow {
+    /// Its title.
+    pub title: &'static str,
+    /// What it is, and what it was before the first change here.
+    pub sub: String,
+    /// How far it is, in words.
+    pub words: String,
+    /// Up, and not down.
+    pub up: bool,
+    /// How it is changed.
+    pub slider: DepthSlider,
+}
+
+impl DistanceRow {
+    /// What a place of the slider asks for.
+    #[must_use]
+    pub fn to(&self, place: i8) -> DepthChange {
+        let depth = Some(DepthSlider::depth(place));
+        let (press, release) = if self.up {
+            (None, depth)
+        } else {
+            (depth, None)
+        };
+        DepthChange::Distances(RapidDistances { press, release })
+    }
 }
 
 /// The switch of rapid trigger.
@@ -1274,13 +1345,75 @@ impl Told<'_> {
             self.waits,
             Some(KeyRequest::Depth(of, DepthChange::Rapid(_))) if of == depth.position
         );
+        let enabled = self.enabled && self.chose();
+        let unknown = depth.moves.filter(|m| can && !m.are_known());
+        if let Some(moves) = unknown.filter(|_| !depth.rapid) {
+            let can = moves.can_change();
+            let says = if moves.press == moves.release {
+                distance_words(moves.press)
+            } else {
+                moves_in_words(moves)
+            };
+            return RapidRow {
+                on: false,
+                sub: if can {
+                    format!(
+                        "This key has no distances for rapid trigger yet (the keyboard says {says}). Set both first; you can \
+                         change them afterwards."
+                    )
+                } else {
+                    format!(
+                        "The keyboard says {} for this key, and Device Center does not know such distances. Nothing was \
+                         changed. A report shows what the keyboard says.",
+                        moves_in_words(moves)
+                    )
+                },
+                switch: None,
+                way: Some(if can {
+                    RapidWay::SetBoth { enabled }
+                } else {
+                    RapidWay::Check
+                }),
+                distances: Vec::new(),
+            };
+        }
         RapidRow {
             on: depth.rapid,
             sub,
-            switch: can.then_some(RapidSwitch {
-                enabled: self.enabled && self.chose(),
-                pending,
-            }),
+            // Not before both distances are known.
+            switch: depth
+                .moves
+                .filter(|_| can)
+                .map(|_| RapidSwitch { enabled, pending }),
+            way: None,
+            distances: depth
+                .moves
+                .filter(|m| can && depth.rapid && m.are_known())
+                .map_or_else(Vec::new, |m| self.distances(depth.position, m, enabled)),
         }
+    }
+
+    fn distances(&self, key: KeyPosition, now: RapidMoves, enabled: bool) -> Vec<DistanceRow> {
+        const DOWN: (&str, &str) = ("Presses again after", "How far down it must move again");
+        const UP: (&str, &str) = ("Lets go after", "How far up it must move");
+        let mut changed = self.keys.changed_moves.iter();
+        let was = changed.find(|(p, _)| *p == key).map(|(_, was)| *was);
+        let row = |(title, what): (_, &str), up: bool, now: RapidMove, was: Option<RapidMove>| {
+            let hundredths = now.thousandths().checked_div(10).unwrap_or(0);
+            let press = PressDepth(u16::try_from(hundredths).ok()?);
+            Some(DistanceRow {
+                title,
+                sub: match was.filter(|was| *was != now) {
+                    None => what.to_owned(),
+                    Some(was) => format!("{what}. The original is {}.", distance_words(was)),
+                },
+                words: distance_words(now),
+                up,
+                slider: DepthSlider::new(press, RapidDistances::LIMITS, enabled, false)?,
+            })
+        };
+        let down = row(DOWN, false, now.press, was.map(|w| w.press));
+        let up = row(UP, true, now.release, was.map(|w| w.release));
+        down.into_iter().chain(up).collect()
     }
 }

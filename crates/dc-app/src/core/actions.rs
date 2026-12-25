@@ -53,11 +53,11 @@ impl AppCore {
     /// The actions' part of a tick. Whether there is anything new to draw.
     pub(super) fn tick_actions(&mut self) -> bool {
         let mut changed = self.actions.poll();
-        if self.desktop.shortcuts.take_chose() {
-            self.settings.update(|p| p.shortcuts_chosen = true);
+        if let Some(chosen) = self.desktop.shortcuts.take_chosen() {
+            self.settings.update(|p| p.chosen = chosen);
         }
         if *self.actions.kept() != Kept::Reading {
-            let chosen = self.settings.prefs().shortcuts_chosen;
+            let chosen = self.settings.prefs().chosen;
             let library = self.actions.library();
             self.desktop
                 .restore_action_keys(chosen, || wanted(&library.actions, None));
