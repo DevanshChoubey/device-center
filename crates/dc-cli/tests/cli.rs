@@ -3391,14 +3391,17 @@ fn jabra_status_and_noise_control() {
         ("Noise control", "Noise cancelling  read "),
         ("HearThrough level", "3 of 4  read "),
         ("Equalizer", "Bass boost  read "),
+        ("In-ear detection", "On  read "),
+        ("Pause when taken out", "Off  read "),
+        ("Wind noise reduction", "On  read "),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");
     }
     assert!(!text.contains("Listening mode"), "{text}");
 
-    let change = "301 out 04 09 09 88 13 be 01 01\n310 in 09 04 09 ca ff 04 09 09 88 13\n\
-                  310 out 04 09 0a 47 13 be 01\n320 in 09 04 0a c7 13 be 01\n";
+    let change = "301 out 04 09 0c 88 13 be 01 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
+                  310 out 04 09 0d 47 13 be 01\n320 in 09 04 0d c7 13 be 01\n";
     let fixture = env.fixture("set.txt", &format!("{ELITE_8_ACTIVE}{change}"));
     let set = ["set", name, "jabra", "noise-control", "off"];
     let mut args = vec!["--replay", path(&fixture)];
@@ -3407,6 +3410,22 @@ fn jabra_status_and_noise_control() {
     let text = format!("{}{}", stdout(&out), stderr(&out));
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(text.contains("Confirmed"), "{text}");
+
+    // the same notes, L255-L264: the wind, written and read back
+    let change = "301 out 04 09 0c 88 13 ef 00 00\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
+                  310 out 04 09 0d 47 13 ef 00\n320 in 09 04 0d c8 13 ef 00 00\n";
+    let fixture = env.fixture("wind.txt", &format!("{ELITE_8_ACTIVE}{change}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        name,
+        "jabra",
+        "reduce-wind",
+        "off",
+    ]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(stdout(&out).contains("Confirmed"), "{}", stdout(&out));
 
     // Not one of the five levels: refused before anything is sent.
     let fixture = env.fixture("level.txt", ELITE_8_ACTIVE);

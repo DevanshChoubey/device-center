@@ -563,8 +563,14 @@ fn jabra_readings(r: &mut JabraReadings, reason: &str) {
         noise_mode,
         hear_through_level,
         equalizer,
+        in_ear_detection,
+        auto_pause,
+        reduce_wind,
     } = r;
     one(noise_mode, reason);
     one(hear_through_level, reason);
     one(equalizer, reason);
+    one(in_ear_detection, reason);
+    one(auto_pause, reason);
+    one(reduce_wind, reason);
 }

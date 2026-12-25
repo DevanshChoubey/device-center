@@ -667,7 +667,7 @@ async fn jabra_readings() {
     assert_names(
         &r,
         "battery_left battery_right battery_case firmware noise_control hear_through_level \
-         equalizer",
+         equalizer in_ear_detection auto_pause reduce_wind",
     );
     assert_values(
         &r,
@@ -680,6 +680,9 @@ async fn jabra_readings() {
             "noise_control": "noise-cancelling",
             "hear_through_level": 3,
             "equalizer": { "preset": "bass-boost" },
+            "in_ear_detection": true,
+            "auto_pause": false,
+            "reduce_wind": true,
         }),
     );
 }

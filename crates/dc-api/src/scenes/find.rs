@@ -15,7 +15,7 @@ use crate::huawei::{HuaweiSetting, settable_modes as huawei_modes};
 use crate::input_devices::{
     InputKeys, InputSettings, InputSnapshot, InputState, KeyAction, KeyChange,
 };
-use crate::jabra::{Equalizer as JabraEqualizer, JabraSetting};
+use crate::jabra::{Equalizer as JabraEqualizer, JabraSetting, Switch as JabraSwitch};
 use crate::jbl::JblSetting;
 use crate::nothing::{NothingEq, NothingFeature, NothingReadings, NothingSetting};
 use crate::oppo::{Feature, OppoSetting};
@@ -288,6 +288,15 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
             // Only a preset can be set.
             JabraEqualizer::Custom(_) => None,
         });
+        for (title, switch) in [
+            ("In-ear detection", JabraSwitch::InEarDetection),
+            ("Pause when taken out", JabraSwitch::AutoPause),
+            ("Reduce wind", JabraSwitch::ReduceWind),
+        ] {
+            f.take(title, j.switch(switch), |on| {
+                to(JabraSetting::Switch(switch, *on))
+            });
+        }
     } else {
         sony(f, s);
     }

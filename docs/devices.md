@@ -290,7 +290,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
 | Earbuds | Honor | Earbuds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
 | Earbuds | Honor | the other 10 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
-| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level and equalizer preset in the app (G146) and `dcx` |
+| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset, in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite Active 75t, Elite 7 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; case battery, firmware, noise control and equalizer shown in the app (G146) and `dcx`, none changed |
 | Headphones/Earbuds | Jabra | the other 29 models ([jabra-id-audit.md](jabra-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |

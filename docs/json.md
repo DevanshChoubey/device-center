@@ -533,6 +533,9 @@ A reading the model lacks is `unsupported` with the reason.
 | `noise_control` | `off`, `hear-through`, `noise-cancelling` |
 | `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most); Elite 8 Active only |
 | `equalizer` | `preset`: `neutral`, `bass-boost`, `smooth`, `speech`, `treble-boost`, `energize` or `custom`; `gains` with `custom` only, five numbers from the lowest band to the highest, in sixtieths of a decibel. The earbuds do not say whether the equalizer is on |
+| `in_ear_detection` | On or off (Elite 8 Active only) |
+| `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection (Elite 8 Active only) |
+| `reduce_wind` | On or off (Elite 8 Active only) |
 
 ### Nothing and CMF
 

@@ -84,6 +84,7 @@ fn an_elite_8_active_has_its_batteries_and_every_setting() {
     ] {
         assert!(rig.has(text), "{text}");
     }
+    assert!(rig.has("Reduce wind"));
     assert!(!rig.has(NOTICE));
     shows(&rig, &["Left", "80", "Right", "85", "Case", "90"]);
     assert_eq!(selected(&rig), ["Noise Cancelling"]);

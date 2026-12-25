@@ -1037,6 +1037,9 @@ fn jabra(r: &mut Readings, j: &JabraReadings) {
     r.setting("noise_control", &j.noise_mode);
     r.setting("hear_through_level", &j.hear_through_level);
     r.setting("equalizer", &j.equalizer);
+    r.setting("in_ear_detection", &j.in_ear_detection);
+    r.setting("auto_pause", &j.auto_pause);
+    r.setting("reduce_wind", &j.reduce_wind);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

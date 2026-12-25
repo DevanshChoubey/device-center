@@ -343,7 +343,12 @@ fn jabra_settled(s: &DeviceSnapshot) -> bool {
     let Some(j) = &s.jabra else {
         return true;
     };
-    !(waiting(&j.noise_mode) || waiting(&j.hear_through_level) || waiting(&j.equalizer))
+    !(waiting(&j.noise_mode)
+        || waiting(&j.hear_through_level)
+        || waiting(&j.equalizer)
+        || waiting(&j.in_ear_detection)
+        || waiting(&j.auto_pause)
+        || waiting(&j.reduce_wind))
 }
 
 /// Whether a connected AirPods or Beats device has reported every setting its model has on this
@@ -512,7 +517,12 @@ fn huawei_pending(s: &DeviceSnapshot) -> bool {
 /// Whether a write to a Jabra setting waits for the device.
 fn jabra_pending(s: &DeviceSnapshot) -> bool {
     s.jabra.as_ref().is_some_and(|j| {
-        pending(&j.noise_mode) || pending(&j.hear_through_level) || pending(&j.equalizer)
+        pending(&j.noise_mode)
+            || pending(&j.hear_through_level)
+            || pending(&j.equalizer)
+            || pending(&j.in_ear_detection)
+            || pending(&j.auto_pause)
+            || pending(&j.reduce_wind)
     })
 }
 

@@ -5,7 +5,7 @@ Every frame the Jabra port sends or reads, with its sources. Written 2026-12-21.
 the authority and their tests check them.
 
 **Result.** Four models are read: Elite 8 Active, Elite 10, Elite Active 75t and Elite 7 Active. On the first two the
-noise mode and the equalizer preset can be changed, and on the Elite 8 Active the HearThrough level too. 29 more
+noise mode and the equalizer preset can be changed, and on the Elite 8 Active the HearThrough level, in-ear detection, the pause when an earbud is taken out and wind noise reduction too. 29 more
 models are recognised by name and are sent nothing. The owner has no Jabra device, and nothing here has been tried on
 a real device by us.
 
@@ -35,7 +35,7 @@ Also read, and not used as evidence for any frame:
 
 | Model | Product id | Read | Changed | Evidence |
 | :--- | :--- | :--- | :--- | :--- |
-| Elite 8 Active | 11847, answered by a real one (K L124) | Batteries, firmware, noise mode, HearThrough level, equalizer | Noise mode, level, equalizer preset | K: each change read back; J, E, P agree |
+| Elite 8 Active | 11847, answered by a real one (K L124) | Batteries, firmware, noise mode, HearThrough level, equalizer, in-ear detection, pause, wind | The same but batteries and firmware | K: each change read back; J, E, P agree |
 | Elite 10 | 11846, from the vendor's app (P) | The same without the level | Noise mode, equalizer preset | J and E: changes on two real ones. The level was never changed on a real one, so it is neither read nor changed |
 | Elite Active 75t | 9420, in a user's report (P) | Case battery, firmware, noise mode, equalizer | Nothing | J's capture, P's report: reads only |
 | Elite 7 Active | 9447, in a user's report (P) | The same | Nothing | P's report: reads only |
@@ -81,7 +81,16 @@ and macOS takes one record: which one they get is not known.
 | `13` change level | `BE 02`, 0 to 4 | acknowledgement | K L149-L155 (read back); P L68. Elite 8 Active only |
 | `13` turn equalizer on | `7E 01` | acknowledgement | K L164; P L210 |
 | `13` change equalizer | `7D 05 00 00 00`, 5 bands with centre, gain, width | acknowledgement | K L166, GnpTest `buildsCapturedEqWrite`; P L95; E L56 (Elite 10) |
+| `13` ask in-ear detection | `92` | `92`, 0 off, 1 on | K L272-L277; F L81. Elite 8 Active only, as the next five |
+| `13` change it | `92`, 0 or 1 | acknowledgement | K L272-L277 (read back); F L81 |
+| `13` ask the pause | `8E` | `8E 00`, 0 off, 1 on | K L339-L346, L398; F L56 |
+| `13` change it | `8E 00`, 0 or 1 | acknowledgement | K L339-L346 (read back); F L56 |
+| `13` ask wind noise reduction | `EF 00` (without the `00` no answer comes) | `EF 00`, 0 off, 1 on | K L255-L264; F L209 |
+| `13` change it | `EF 00`, 0 or 1 | acknowledgement | K L255-L264 (read back); F L209 |
 
+- **F** is `docs/jabra/SETTINGS.md` of P (`0ebba78`): the settings forms of the vendor's app, one per model. L49-L87 is the Elite 8 Active's. It has the pause (L56) and in-ear detection (L81, "Head_detection"),
+  with the same bytes K saw. It gives in-ear detection the address `08`; K saw the app write it to `04` on a real one, and so does this app. Wind noise is newer than this form: L209 is the form of the
+  Elite 8 Active Gen 2, with the same bytes. That is the weaker of the three second sources; K read the value back on the very model.
 - An acknowledgement is a reply `FF` with the first five bytes of the request (K L113); a refusal is `FE` and a code (K
   L115: `FA` illegal; L171: `FD` denied).
 - The reply to a noise question does **not** say whether it is the mode or the level (P L74-L79), so replies are matched
@@ -124,8 +133,8 @@ From P `data/jabra/research/gnp_commands.json`: file access (`03`), tests (`04`,
 
 ## Left out
 
-- The Elite 8 Active's other proven switches (K L262-L277, L340-L353: in-ear detection, wind, auto-pause and more), left
-  for later.
+- The Elite 8 Active's other proven settings (K L272-L277, L339-L355): sidetone, automatic HearThrough, answering and muting by wearing, the mute reminder, the call sound, the sleep timer and the
+  voice, left for later. Each needs its second source named first.
 - P's report files list answers under their first byte, not the selector asked for: do not read them as selectors.
 - GAIA models, the Evolve headsets and every model without a capture: a `dcx record` capture or an open-source client
   that shows answers of a real one over Bluetooth is what is missing.

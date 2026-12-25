@@ -13,7 +13,7 @@ use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
     SleepTimer, WheelMode, function_word, key_action_word, lift_word,
 };
-use crate::jabra::JabraSetting;
+use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
 use crate::json::Json;
 use crate::nothing::NothingSetting;
@@ -231,6 +231,13 @@ fn bluetooth(setting: &Setting) -> Words {
             JabraSetting::NoiseMode(m) => of(NOISE, said(m)),
             JabraSetting::HearThroughLevel(l) => of("HearThrough level", l.get().to_string()),
             JabraSetting::Equalizer(p) => of(EQUALIZER, said(p)),
+            JabraSetting::Switch(JabraSwitch::InEarDetection, on) => {
+                of("In-ear detection", on_off(*on))
+            }
+            JabraSetting::Switch(JabraSwitch::AutoPause, on) => {
+                of("Pause when taken out", on_off(*on))
+            }
+            JabraSetting::Switch(JabraSwitch::ReduceWind, on) => of("Reduce wind", on_off(*on)),
         },
     }
 }

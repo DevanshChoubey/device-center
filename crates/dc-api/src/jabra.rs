@@ -10,7 +10,7 @@
 
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
-pub use dc_protocol::jabra::messages::{EqPreset, Equalizer, HearThroughLevel, NoiseMode};
+pub use dc_protocol::jabra::messages::{EqPreset, Equalizer, HearThroughLevel, NoiseMode, Switch};
 use dc_protocol::jabra::models::{Access, NameOnly};
 pub use dc_protocol::jabra::models::{Body, JABRA_MODELS, JabraModel, model_by_name};
 
@@ -30,6 +30,12 @@ pub struct JabraReadings {
     pub hear_through_level: Reading<WriteState<HearThroughLevel>>,
     /// The music equalizer curve. The earbuds do not say whether the equalizer is on.
     pub equalizer: Reading<WriteState<Equalizer>>,
+    /// Whether an earbud that is taken out is noticed.
+    pub in_ear_detection: Reading<WriteState<bool>>,
+    /// Whether music pauses when an earbud is taken out; it needs in-ear detection.
+    pub auto_pause: Reading<WriteState<bool>>,
+    /// Whether wind noise is reduced.
+    pub reduce_wind: Reading<WriteState<bool>>,
 }
 
 /// A setting a front end can ask a Jabra device to change.
@@ -41,6 +47,8 @@ pub enum JabraSetting {
     HearThroughLevel(HearThroughLevel),
     /// The music equalizer, turned on and set to the curve of a preset.
     Equalizer(EqPreset),
+    /// An on/off setting.
+    Switch(Switch, bool),
 }
 
 impl JabraSetting {
@@ -51,6 +59,7 @@ impl JabraSetting {
             Self::NoiseMode(_) => JabraFeature::NoiseMode,
             Self::HearThroughLevel(_) => JabraFeature::HearThroughLevel,
             Self::Equalizer(_) => JabraFeature::Equalizer,
+            Self::Switch(switch, _) => JabraFeature::Switch(switch),
         }
     }
 }
@@ -64,6 +73,8 @@ pub enum JabraFeature {
     HearThroughLevel,
     /// The music equalizer.
     Equalizer,
+    /// An on/off setting.
+    Switch(Switch),
 }
 
 impl JabraFeature {
@@ -74,6 +85,9 @@ impl JabraFeature {
             Self::NoiseMode => "noise control",
             Self::HearThroughLevel => "HearThrough level",
             Self::Equalizer => "equalizer",
+            Self::Switch(Switch::InEarDetection) => "in-ear detection",
+            Self::Switch(Switch::AutoPause) => "pause when taken out",
+            Self::Switch(Switch::ReduceWind) => "wind noise reduction",
         }
     }
 }
@@ -87,6 +101,7 @@ const CHANGE_NOT_SEEN: &str = "device-center only reads this model: no source sh
                                taking effect on a real one";
 const LEVEL_NOT_SEEN: &str =
     "no source shows the HearThrough level of this model changed on a real one";
+const SWITCH_NOT_SEEN: &str = "no source shows this setting of this model changed on a real one";
 const SIDE_NOT_SEEN: &str = "this model reports the level of the earbud that holds the link, and \
                              device-center cannot tell which of the two that is";
 
@@ -109,12 +124,16 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
         Access::None(NameOnly::OtherProtocol) => Some(OTHER_PROTOCOL),
         Access::Reads => Some(CHANGE_NOT_SEEN),
         Access::Settings {
-            hear_through_level, ..
+            hear_through_level,
+            switches,
+            ..
         } => match feature {
             JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
-            JabraFeature::NoiseMode | JabraFeature::HearThroughLevel | JabraFeature::Equalizer => {
-                None
-            }
+            JabraFeature::Switch(_) if !switches => Some(SWITCH_NOT_SEEN),
+            JabraFeature::NoiseMode
+            | JabraFeature::HearThroughLevel
+            | JabraFeature::Equalizer
+            | JabraFeature::Switch(_) => None,
         },
     }
 }
@@ -179,7 +198,17 @@ impl JabraReadings {
         if let Some(reason) = nothing_sent(model) {
             return Self::unsupported(reason);
         }
+        let switch = || {
+            if model.has_switches() {
+                Reading::Error(why.clone())
+            } else {
+                unsupported(SWITCH_NOT_SEEN)
+            }
+        };
         Self {
+            in_ear_detection: switch(),
+            auto_pause: switch(),
+            reduce_wind: switch(),
             noise_mode: Reading::Error(why.clone()),
             hear_through_level: if model.has_hear_through_level() {
                 Reading::Error(why.clone())
@@ -196,6 +225,27 @@ impl JabraReadings {
             noise_mode: unsupported(reason),
             hear_through_level: unsupported(reason),
             equalizer: unsupported(reason),
+            in_ear_detection: unsupported(reason),
+            auto_pause: unsupported(reason),
+            reduce_wind: unsupported(reason),
+        }
+    }
+
+    /// The reading of an on/off setting.
+    #[must_use]
+    pub const fn switch(&self, switch: Switch) -> &Reading<WriteState<bool>> {
+        match switch {
+            Switch::InEarDetection => &self.in_ear_detection,
+            Switch::AutoPause => &self.auto_pause,
+            Switch::ReduceWind => &self.reduce_wind,
+        }
+    }
+
+    pub(crate) const fn switch_mut(&mut self, switch: Switch) -> &mut Reading<WriteState<bool>> {
+        match switch {
+            Switch::InEarDetection => &mut self.in_ear_detection,
+            Switch::AutoPause => &mut self.auto_pause,
+            Switch::ReduceWind => &mut self.reduce_wind,
         }
     }
 
@@ -204,6 +254,9 @@ impl JabraReadings {
         stale_write(&mut self.noise_mode, since, end_writes);
         stale_write(&mut self.hear_through_level, since, end_writes);
         stale_write(&mut self.equalizer, since, end_writes);
+        for switch in Switch::ALL {
+            stale_write(self.switch_mut(switch), since, end_writes);
+        }
     }
 }
 
@@ -270,14 +323,24 @@ mod tests {
     fn what_can_be_changed_follows_the_evidence() {
         use JabraFeature::{Equalizer, HearThroughLevel, NoiseMode};
         let open = |name| {
-            [NoiseMode, HearThroughLevel, Equalizer]
-                .map(|f| change_refused(named(name), f).is_none())
+            [
+                NoiseMode,
+                HearThroughLevel,
+                Equalizer,
+                JabraFeature::Switch(Switch::InEarDetection),
+                JabraFeature::Switch(Switch::AutoPause),
+                JabraFeature::Switch(Switch::ReduceWind),
+            ]
+            .map(|f| change_refused(named(name), f).is_none())
         };
-        assert_eq!(open("Jabra Elite 8 Active"), [true, true, true]);
-        assert_eq!(open("Jabra Elite 10"), [true, false, true]);
-        assert_eq!(open("Jabra Elite Active 75t"), [false; 3]);
-        assert_eq!(open("Jabra Elite 5"), [false; 3]);
-        assert_eq!(open("Jabra Evolve2 85"), [false; 3]);
+        assert_eq!(open("Jabra Elite 8 Active"), [true; 6]);
+        assert_eq!(
+            open("Jabra Elite 10"),
+            [true, false, true, false, false, false]
+        );
+        assert_eq!(open("Jabra Elite Active 75t"), [false; 6]);
+        assert_eq!(open("Jabra Elite 5"), [false; 6]);
+        assert_eq!(open("Jabra Evolve2 85"), [false; 6]);
     }
 
     // rule A1: a reading that is never asked for says why, and has no error that promises a value

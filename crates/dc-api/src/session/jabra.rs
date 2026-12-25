@@ -26,7 +26,8 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, Part, Percent, ReadError, Reading};
 use dc_protocol::jabra::frame::{Decoder, Frame};
 use dc_protocol::jabra::messages::{
-    Answer, Battery, EarbudLink, Event, Request, Side, Value, answer, event, is_equalizer, is_noise,
+    Answer, Battery, EarbudLink, Event, Request, Side, Switch, Value, answer, event, is_equalizer,
+    is_noise, is_switch,
 };
 use dc_protocol::jabra::models::JabraModel;
 use dc_transport::Link;
@@ -209,6 +210,9 @@ impl Session {
                 not_read_yet(&mut j.noise_mode);
                 not_read_yet(&mut j.hear_through_level);
                 not_read_yet(&mut j.equalizer);
+                for switch in Switch::ALL {
+                    not_read_yet(j.switch_mut(switch));
+                }
             }
         });
         self.queue.push_back(Request::ProductId);
@@ -254,6 +258,11 @@ impl Session {
             self.ask(Request::Level);
         }
         self.ask(Request::Equalizer);
+        if self.model.has_switches() {
+            for switch in Switch::ALL {
+                self.ask(Request::Switch(switch));
+            }
+        }
     }
 
     fn refresh(&mut self) {
@@ -320,8 +329,10 @@ impl Session {
             Request::Mode => self.readings(|j| failure.put(&mut j.noise_mode)),
             Request::Level => self.readings(|j| failure.put(&mut j.hear_through_level)),
             Request::Equalizer => self.readings(|j| failure.put(&mut j.equalizer)),
+            Request::Switch(switch) => self.readings(|j| failure.put(j.switch_mut(switch))),
             // Without the subscription no link event comes, and the levels stay without a side.
             Request::Subscribe
+            | Request::SetSwitch(..)
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
@@ -385,7 +396,9 @@ impl Session {
             }
             Event::Link(link) => self.earbud_link(link),
             Event::ModeChanged => self.changed(),
-            Event::SettingChanged(setting) if is_noise(setting) || is_equalizer(setting) => {
+            Event::SettingChanged(setting)
+                if is_noise(setting) || is_equalizer(setting) || is_switch(setting) =>
+            {
                 self.changed();
             }
             Event::SettingChanged(_) => {}
@@ -442,6 +455,7 @@ impl Session {
             Value::Mode(mode) => self.mode(mode, freshness),
             Value::Level(level) => self.level(level, freshness),
             Value::Equalizer(curve) => self.equalizer(curve, freshness),
+            Value::Switch(switch, on) => self.switch(switch, on, freshness),
             Value::Malformed(len) => self.malformed(request, len),
         }
     }
@@ -477,6 +491,9 @@ impl Session {
                 asked_again(&mut j.noise_mode);
                 asked_again(&mut j.hear_through_level);
                 asked_again(&mut j.equalizer);
+                for switch in Switch::ALL {
+                    asked_again(j.switch_mut(switch));
+                }
             }
         });
         if model.has_settings() {
@@ -554,7 +571,9 @@ impl Session {
             Request::Mode => self.unread(request, invalid("noise mode length")),
             Request::Level => self.unread(request, invalid("HearThrough level length")),
             Request::Equalizer => self.unread(request, invalid("equalizer layout length")),
+            Request::Switch(_) => self.unread(request, invalid("on/off setting length")),
             Request::Subscribe
+            | Request::SetSwitch(..)
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn

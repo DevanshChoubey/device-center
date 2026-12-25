@@ -128,8 +128,8 @@ impl Script {
         self
     }
 
-    /// The first 90 ms of an Elite 8 Active link: 8 requests, the noise mode off, the level 3 and
-    /// no equalizer gains.
+    /// The first 90 ms of an Elite 8 Active link: 11 requests, the noise mode off, the level 3, no
+    /// equalizer gains and the on/off settings.
     fn elite_8() -> Self {
         Self::default()
             .ask(0, PRODUCT)
@@ -150,6 +150,18 @@ impl Script {
             .answer(70, LEVEL_3)
             .ask(70, CURVE)
             .answer(80, NEUTRAL)
+            .switches(80)
+    }
+
+    /// The three on/off settings, asked in 9 ms: in-ear detection on, no pause, wind noise reduced.
+    fn switches(self, at: u32) -> Self {
+        let after = |ms: u32| at.checked_add(ms).unwrap();
+        self.ask(at, "13 92")
+            .answer(after(3), "13 92 01")
+            .ask(after(3), "13 8e")
+            .answer(after(6), "13 8e 00 00")
+            .ask(after(6), "13 ef 00")
+            .answer(after(9), "13 ef 00 01")
     }
 }
 
@@ -256,6 +268,40 @@ async fn an_elite_8_active_is_read() {
     e.check();
 }
 
+// Kindleshard/unofficial-jabra-elite-8-active `jabra-protocol-notes.md` L255-L277 and L339-L346 (cb19218): what a real one answered, took and then
+// answered again. `ef` has its slot byte in the question; the other two have none.
+#[tokio::test(start_paused = true)]
+async fn the_on_off_settings_of_an_elite_8_active_are_read_and_changed() {
+    let script = Script::elite_8()
+        .change(100, "13 92 00")
+        .taken(110)
+        .ask(110, "13 92")
+        .answer(120, "13 92 00")
+        .change(120, "13 8e 00 01")
+        .taken(130)
+        .ask(130, "13 8e")
+        .answer(140, "13 8e 00 01")
+        .change(140, "13 ef 00 00")
+        .taken(150)
+        .ask(150, "13 ef 00")
+        .answer(160, "13 ef 00 00");
+    let e = connect(ELITE_8, script).await;
+    let on = |switch| e.readings().switch(switch).value().cloned();
+    let shown = || Switch::ALL.map(on);
+    let known = |values: [bool; 3]| values.map(|v| Some(WriteState::Confirmed(v)));
+    assert_eq!(shown(), known([true, false, true]));
+    for (switch, value) in [
+        (Switch::InEarDetection, false),
+        (Switch::AutoPause, true),
+        (Switch::ReduceWind, false),
+    ] {
+        let set = Setting::Jabra(JabraSetting::Switch(switch, value));
+        assert_eq!(e.set(set).await, CONFIRMED, "{switch:?}");
+    }
+    assert_eq!(shown(), known([false, true, false]));
+    e.check();
+}
+
 /// The 75t was never seen to take a subscription, so it never says which earbud holds the link.
 #[tokio::test(start_paused = true)]
 async fn a_75t_is_only_asked_questions() {
@@ -316,6 +362,18 @@ async fn an_elite_10_level_is_neither_read_nor_changed() {
         .set(Setting::Jabra(JabraSetting::HearThroughLevel(level(4))))
         .await;
     assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
+    // nobody showed these on an Elite 10
+    for switch in Switch::ALL {
+        assert!(matches!(
+            e.readings().switch(switch),
+            Reading::Unsupported { .. }
+        ));
+        let set = Setting::Jabra(JabraSetting::Switch(switch, true));
+        assert!(matches!(
+            e.set(set).await,
+            Err(ApiError::NotSupported { .. })
+        ));
+    }
     e.check();
 }
 
@@ -572,7 +630,8 @@ async fn an_old_value_asks_again_and_an_event_confirms_nothing() {
         .ask(1320, LEVEL)
         .answer(1330, LEVEL_3)
         .ask(1330, CURVE)
-        .answer(1340, NEUTRAL);
+        .answer(1340, NEUTRAL)
+        .switches(1340);
     let e = connect(ELITE_8, script).await;
     let (outcome, ()) = tokio::join!(e.set(SET_ANC), async {
         sleep(Duration::from_millis(500)).await;
@@ -649,7 +708,8 @@ async fn a_mode_changed_on_the_earbuds_is_read_a_moment_later() {
         .ask(810, LEVEL)
         .answer(820, LEVEL_3)
         .ask(820, CURVE)
-        .answer(830, NEUTRAL);
+        .answer(830, NEUTRAL)
+        .switches(830);
     let e = connect(ELITE_8, script).await;
     sleep(Duration::from_millis(650)).await;
     assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Off)));

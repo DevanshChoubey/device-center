@@ -15,8 +15,11 @@ KIT.brand({
   devices: [
     { id: "jabra", name: "Peak Buds", model: "Jabra Elite 8 Active", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
-        { title: "Noise control", rows: [JABRA.modes("nc"), JABRA.level()] },
-        { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE }] }) },
+        { title: "Noise control", rows: [JABRA.modes("nc"), JABRA.level(), { type: "switch", key: "wind", title: "Reduce wind", sub: "Less wind noise outdoors", value: "on" }] },
+        { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE },
+        { title: "Controls", rows: [
+          { type: "switch", key: "inear", title: "In-ear detection", sub: "Notices when you take an earbud out", value: "on" },
+          { type: "switch", key: "pause", title: "Pause when taken out", sub: "Pauses the music when you take an earbud out. Needs in-ear detection", value: "off" }] }] }) },
     { id: "jabra10", name: "Office Buds", model: "Jabra Elite 10", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
         { title: "Noise control", rows: [JABRA.modes("hear")] },
@@ -43,6 +46,7 @@ KIT.brand({
     "jabra-level-wait": ["Level waiting", { dev: "jabra", f: { level: "3>4" } }],
     "jabra-eq-wait": ["Preset waiting", { dev: "jabra", f: { eq: "neutral>bass" } }],
     "jabra-eq-failed": ["Preset not confirmed", { dev: "jabra", f: { eq: "neutral!bass" } }],
+    "jabra-wind-wait": ["Wind waiting", { dev: "jabra", f: { wind: "on>off" } }],
     "jabra-custom": ["A curve that is no preset", { dev: "jabra", f: { "kit.model": "custom", eq: "custom" } }],
     "jabra-reading": ["First read in flight", { dev: "jabra", f: { "kit.state": "reading" } }],
     "jabra-noanswer": ["No answer", { dev: "jabra", f: { "kit.state": "noanswer" } }],

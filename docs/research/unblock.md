@@ -159,11 +159,13 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Equalizer | Edifier Fit900NB | pgntgz/QuietFlow f861e06 L54-56 (capture); edifier-connect-next L152 | **Open** |
 | Equalizer; ambient level | Edifier W830NB | only value 0 is on record | Closed. Opens: one other preset written and read; `C1 [1B 05 07]` and the answer to `CC` |
 | Noise mode | Soundcore Space One Pro, Space 2 | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab, PairFree 629c134 | **Open**: `06 81` with six bytes, five carried back |
+| In-ear detection, pause when taken out, wind noise | Jabra Elite 8 Active | Kindleshard/unofficial-jabra-elite-8-active cb19218 L255-L277, L339-L346 (real); PairFree 0ebba78 `docs/jabra/SETTINGS.md` L56, L81, L209 (the maker's app) | **Open** |
 | Balance, VoiceAware, voice prompts, automatic power off | JBL Live 770NC | mauricioprado00/jbl-ctl 0927c9f `jbl.py:148-181`, `:221-278` (real); PairFree 0ebba78 L119-135, L197, L211-213 (the maker's app) | **Open** |
 | Battery, firmware, settings shown; noise mode | Soundcore Liberty 4 Pro | SoundcoreNext c1bf3e6 (capture, set and read back), PairFree 629c134 L709-719 | **Open**: the mode goes to its end of the scale |
 | The other settings | Soundcore Liberty 4 Pro | the same | Ready one by one: strength, wind noise, spatial audio, easy chat, power off, limit |
 | Noise mode | Soundcore P31i, P40i | no frame of a real one | Closed. Opens: one `06 81` and the next state |
 | Press and hold | AirPods | applied, but never told back | Closed. Opens: a recorded `09 1A` sent by the AirPods |
+| Two devices at once | Bose QuietComfort 45 | xinutec/volume db0bd5a `docs/bose-settings.md` L61-74 (its own pair: switched, read back, restored); the maker's layout, HellzYeahh/earshot 2da98aa `functions-bose-app-13.3.4.json` L58 | Ready. Turning it off can end our own link: it needs a question first, then a new connection and a reading before it counts as done. That is a kind of confirmation the app does not have yet |
 | Two devices at once | Bose QC Ultra Earbuds | one source, and a disagreement | Closed. Opens: `01 0A 02 01 07` and `... 06` with the answers |
 
 ## Found on the way: what is sent today and should be looked at
