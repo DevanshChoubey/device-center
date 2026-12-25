@@ -251,6 +251,8 @@ type Answer<T> = SyncSender<Result<T, HidFailure>>;
 enum Order {
     SetFeature(Vec<u8>, Answer<()>),
     GetFeature(usize, Answer<Vec<u8>>),
+    SetNumberedFeature(Vec<u8>, Answer<()>),
+    GetNumberedFeature(u8, usize, Answer<Vec<u8>>),
     Write(Vec<u8>, Answer<()>),
     Read(Duration, Answer<Option<Vec<u8>>>),
 }
@@ -329,6 +331,26 @@ impl HidLink {
     /// [`HidFailure`].
     pub fn feature(&mut self, length: usize) -> Result<Vec<u8>, HidFailure> {
         self.ask(Duration::ZERO, |a| Order::GetFeature(length, a))
+    }
+
+    /// Sends a feature report of a device that numbers them: it starts with its number, which is not 0.
+    ///
+    /// # Errors
+    /// [`HidFailure`].
+    pub fn set_numbered_feature(&mut self, report: &[u8]) -> Result<(), HidFailure> {
+        self.ask(Duration::ZERO, |a| {
+            Order::SetNumberedFeature(report.to_vec(), a)
+        })
+    }
+
+    /// Reads the feature report `number`, of at most `length` bytes with its number, which comes in front.
+    ///
+    /// # Errors
+    /// [`HidFailure`].
+    pub fn numbered_feature(&mut self, number: u8, length: usize) -> Result<Vec<u8>, HidFailure> {
+        self.ask(Duration::ZERO, |a| {
+            Order::GetNumberedFeature(number, length, a)
+        })
     }
 
     /// Sends an output report, which starts with its number (0 for none). Input reports that came before are
@@ -462,7 +484,14 @@ impl Device {
                     let _ = answer.send(self.set(IOHIDReportType::Feature, 0, &report));
                 }
                 Order::GetFeature(length, answer) => {
-                    let _ = answer.send(self.get_feature(length));
+                    let _ = answer.send(self.get_feature(0, length));
+                }
+                Order::SetNumberedFeature(report, answer) => {
+                    let number = report.first().copied().unwrap_or(0);
+                    let _ = answer.send(self.set(IOHIDReportType::Feature, number, &report));
+                }
+                Order::GetNumberedFeature(number, length, answer) => {
+                    let _ = answer.send(self.get_feature(number, length));
                 }
                 Order::Write(report, answer) => {
                     let _ = answer.send(self.write(&report));
@@ -497,7 +526,7 @@ impl Device {
         self.check(result)
     }
 
-    fn get_feature(&self, length: usize) -> Result<Vec<u8>, HidFailure> {
+    fn get_feature(&self, number: u8, length: usize) -> Result<Vec<u8>, HidFailure> {
         let mut report = vec![0u8; length.min(HID_REPORT_MAX)];
         let mut got = CFIndex::try_from(report.len()).map_err(|_| HidFailure::Stopped)?;
         // SAFETY: the pointer is valid for `got` bytes during the call, which writes at most that many, puts their
@@ -505,7 +534,7 @@ impl Device {
         let result = unsafe {
             self.hid.report(
                 IOHIDReportType::Feature,
-                0,
+                CFIndex::from(number),
                 NonNull::from(report.as_mut_slice()).cast::<u8>(),
                 NonNull::from(&mut got),
             )

@@ -489,6 +489,22 @@ impl FeatureLink {
     }
 }
 
+impl FeatureLink {
+    /// Asks for the feature report `number`, which is not 0, and gives it with its number in front.
+    ///
+    /// # Errors
+    /// [`HidFailure`].
+    pub fn get_numbered(&self, number: u8) -> Result<Vec<u8>, HidFailure> {
+        let mut report = vec![0; self.length];
+        if let Some(first) = report.first_mut() {
+            *first = number;
+        }
+        let (mut report, count) = request(&self.handle, GET_FEATURE, report)?;
+        report.truncate(count);
+        Ok(report)
+    }
+}
+
 /// A collection of the maker's own, open for its output and input reports.
 #[derive(Debug)]
 pub struct ReportLink {

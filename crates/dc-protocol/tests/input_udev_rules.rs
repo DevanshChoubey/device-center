@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use dc_protocol::input::{Model, Plug, logitech};
+use dc_protocol::input::{ANY_INTERFACE, Model, Plug, logitech};
 
 const FILE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -45,11 +45,21 @@ fn models() -> impl Iterator<Item = &'static Model> {
     dc_protocol::input::models().filter(|m| m.plug != Plug::Bluetooth)
 }
 
+/// The interface that is given access. Of a model whose interface no source says, the third, where the makers of
+/// these mice put their own collection; on another one the program says that it has no access.
+fn interface(model: &Model) -> u8 {
+    if model.interface == ANY_INTERFACE {
+        2
+    } else {
+        model.interface
+    }
+}
+
 /// The whole rule file.
 fn rules() -> String {
     let mut out = String::from(HEADER);
     out.push_str("\n# The interface number.\n");
-    let interfaces: BTreeSet<u8> = models().map(|m| m.interface).collect();
+    let interfaces: BTreeSet<u8> = models().map(interface).collect();
     for n in interfaces {
         writeln!(
             out,
@@ -64,7 +74,7 @@ fn rules() -> String {
     )
     .unwrap_or_default();
     let devices: BTreeSet<(&str, u16, u16, u8)> = models()
-        .map(|m| (m.maker, m.vendor, m.product, m.interface))
+        .map(|m| (m.maker, m.vendor, m.product, interface(m)))
         .collect();
     let mut maker = "";
     for (name, vendor, product, n) in devices {

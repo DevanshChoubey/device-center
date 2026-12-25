@@ -146,7 +146,8 @@ impl Known {
             | Family::Logitech
             | Family::SteelSeries
             | Family::Corsair
-            | Family::CorsairNxp => false,
+            | Family::CorsairNxp
+            | Family::Mchose => false,
             Family::Via => true,
         };
         // It may come back with other firmware.

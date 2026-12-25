@@ -74,7 +74,7 @@ fn to_open(
     main: &HidCollection,
     all: &[HidCollection],
 ) -> Option<Vec<HidCollection>> {
-    if main.ids.interface != model.interface || (main.caps.page, main.caps.usage) != model.usage {
+    if !model.on_interface(main.ids.interface) || (main.caps.page, main.caps.usage) != model.usage {
         return None;
     }
     let reports = match model.channel {
@@ -83,6 +83,10 @@ fn to_open(
                 .caps
                 .has_plain_feature(length)
                 .then(|| vec![main.clone()]);
+        }
+        Channel::Numbered(reports) => {
+            let fits = main.caps.is_the_makers_own() && main.caps.has_numbered_features(reports);
+            return fits.then(|| vec![main.clone()]);
         }
         Channel::Both { feature, output } => {
             let caps = &main.caps;
@@ -147,7 +151,8 @@ mod bus {
     fn plugged() -> Result<Vec<HidCollection>, HidError> {
         hid_collections(&|ids| {
             models().any(|m| {
-                (m.vendor, m.product, m.interface) == (ids.vendor, ids.product, ids.interface)
+                (m.vendor, m.product) == (ids.vendor, ids.product)
+                    && m.on_interface(ids.interface)
                     && ids.bluetooth == (m.plug == Plug::Bluetooth)
             })
         })
@@ -174,7 +179,7 @@ mod bus {
             let collections = same(interface)?;
             // Opening compares what each path leads to now with what was listed.
             let open = match interface.model.channel {
-                Channel::Feature(_) => {
+                Channel::Feature(_) | Channel::Numbered(_) => {
                     let main = collections.first().ok_or(HidError::Unplugged)?;
                     Open::Feature(FeatureLink::open(main).map_err(error)?)
                 }
@@ -204,6 +209,7 @@ mod bus {
                 model: interface.model,
                 collections,
                 open,
+                asked: 0,
             }))
         }
     }
@@ -233,6 +239,8 @@ mod bus {
         model: &'static Model,
         collections: Vec<HidCollection>,
         open: Open,
+        /// The number of the feature report that was last sent, for a channel that numbers them.
+        asked: u8,
     }
 
     impl Link {
@@ -248,6 +256,13 @@ mod bus {
 
         fn write(&mut self, bytes: &[u8]) -> Result<Result<(), HidFailure>, HidError> {
             match (&mut self.open, self.model.channel) {
+                (Open::Feature(link), channel @ Channel::Numbered(_)) => {
+                    if channel.kind_of(bytes).is_none() {
+                        return Err(HidError::NotTheListedInterface);
+                    }
+                    self.asked = bytes.first().copied().unwrap_or(0);
+                    Ok(link.set(bytes))
+                }
                 (Open::Feature(link), channel) => match channel.kind_of(bytes) {
                     Some(ReportKind::Feature) => Ok(link.set(&numbered(bytes))),
                     Some(ReportKind::Output) | None => Err(HidError::NotTheListedInterface),
@@ -283,7 +298,9 @@ mod bus {
         }
 
         fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+            let numbered = matches!(self.model.channel, Channel::Numbered(_));
             let got = match &mut self.open {
+                Open::Feature(link) if numbered => link.get_numbered(self.asked),
                 Open::Feature(link) | Open::Both(link, _) => link.get(),
                 Open::Reports {
                     links,

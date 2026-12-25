@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-use super::{Family, corsair, logitech, razer, rongyuan, steelseries, via};
+use super::{Family, corsair, logitech, mchose, razer, rongyuan, steelseries, via};
 
 /// One independent source of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,6 +133,7 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Corsair => corsair::SENT,
         Family::CorsairNxp => corsair::nxp::SENT,
         Family::Via => via::SENT,
+        Family::Mchose => mchose::SENT,
     }
 }
 
@@ -147,6 +148,7 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Corsair => corsair::NEVER_SENT,
         Family::CorsairNxp => corsair::nxp::NEVER_SENT,
         Family::Via => via::NEVER_SENT,
+        Family::Mchose => mchose::NEVER_SENT,
     }
 }
 
@@ -173,6 +175,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
         Family::Corsair => corsair::command_of(bytes),
         Family::CorsairNxp => corsair::nxp::command_of(bytes),
         Family::Via => via::command_of(bytes),
+        Family::Mchose => mchose::command_of(bytes),
     };
     command.and_then(|c| on_list(family, c))
 }
@@ -181,7 +184,7 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
 mod tests {
     use super::*;
 
-    const FAMILIES: [Family; 7] = [
+    const FAMILIES: [Family; 8] = [
         Family::Razer,
         Family::RongYuan,
         Family::Logitech,
@@ -189,6 +192,7 @@ mod tests {
         Family::Corsair,
         Family::CorsairNxp,
         Family::Via,
+        Family::Mchose,
     ];
 
     /// VIA: the LED matrix. These three were opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree,
@@ -204,7 +208,10 @@ mod tests {
                 let without = family == Family::Via && WITHOUT_A_REAL_KEYBOARD.contains(&s.command);
                 // And one of those that is seen on a real keyboard later leaves that list.
                 assert!(real != without, "{}", s.name);
-                assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
+                // One official reading is enough (H2): `mchose::basis` says which, and the family's test checks it.
+                if !(family == Family::Mchose && mchose::one_reading(s.command)) {
+                    assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
+                }
                 for p in s.proofs {
                     let known = ["https://github.com/", "https://gitlab.com/"];
                     assert!(known.iter().any(|k| p.url.starts_with(k)), "{}", p.url);

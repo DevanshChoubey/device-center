@@ -27,7 +27,7 @@ use super::{InputBus, InputLink};
 fn inspect(device: &RawHid) -> Option<Interface> {
     let model = find(device.vendor, device.product)?;
     if !device.usb
-        || device.interface != Some(model.interface)
+        || !device.interface.is_some_and(|n| model.on_interface(n))
         || !has_the_report(model, &descriptor::parse(&device.descriptor)?)
     {
         return None;
@@ -67,7 +67,7 @@ fn problem(failure: HidFailure) -> HidError {
 /// What a device is opened for.
 fn purpose(channel: Channel) -> HidUse {
     match channel {
-        Channel::Feature(_) => HidUse::Features,
+        Channel::Feature(_) | Channel::Numbered(_) => HidUse::Features,
         // Output reports can only be sent to a device that is listened to; what it sends is dropped.
         Channel::Interrupt { .. } | Channel::Both { .. } => HidUse::Reports,
     }
@@ -106,7 +106,11 @@ impl InputBus for MacInput {
         same(hid_device(entry).as_ref().and_then(inspect), interface)?;
         let channel = interface.model.channel;
         let link = HidLink::open(entry, purpose(channel)).map_err(problem)?;
-        Ok(Box::new(Device { link, channel }))
+        Ok(Box::new(Device {
+            link,
+            channel,
+            asked: 0,
+        }))
     }
 }
 
@@ -115,6 +119,8 @@ impl InputBus for MacInput {
 struct Device {
     link: HidLink,
     channel: Channel,
+    /// The number of the feature report that was last sent, for a channel that numbers them.
+    asked: u8,
 }
 
 #[cfg(target_os = "macos")]
@@ -123,6 +129,10 @@ impl InputLink for Device {
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
+            ReportKind::Feature if matches!(self.channel, Channel::Numbered(_)) => {
+                self.asked = bytes.first().copied().unwrap_or(0);
+                self.link.set_numbered_feature(bytes)
+            }
             ReportKind::Feature => self.link.set_feature(bytes),
             ReportKind::Output => self.link.write(bytes),
         }
@@ -135,6 +145,11 @@ impl InputLink for Device {
             | Channel::Both {
                 feature: length, ..
             } => self.link.feature(length),
+            Channel::Numbered(reports) => {
+                let longest = reports.iter().map(|r| r.1).max().unwrap_or(0);
+                self.link
+                    .numbered_feature(self.asked, longest.saturating_add(1))
+            }
             Channel::Interrupt { reports, limit } => self
                 .link
                 .read(limit)

@@ -16,6 +16,7 @@ pub mod corsair;
 pub mod guard;
 pub mod keys;
 pub mod logitech;
+pub mod mchose;
 pub mod razer;
 pub mod rongyuan;
 pub mod settings;
@@ -52,6 +53,8 @@ pub enum Family {
     CorsairNxp,
     /// Keyboards that speak VIA ([`via`]). They have no USB ids of their own: [`recognise`].
     Via,
+    /// MCHOSE mice ([`mchose`]).
+    Mchose,
 }
 
 /// How it is connected.
@@ -89,6 +92,9 @@ pub enum Channel {
         /// it must differ from `feature`: that is how the two are told apart.
         output: usize,
     },
+    /// Numbered feature reports: number, and length without it. A [`Frame`] and an answer start with the number. The
+    /// answer is read with the number of the report that was last sent.
+    Numbered(&'static [(u8, usize)]),
 }
 
 /// The kinds of report that are sent.
@@ -108,6 +114,7 @@ impl Channel {
             bytes.first() == Some(&number) && Some(bytes.len()) == length.checked_add(1)
         };
         let (feature, output) = match self {
+            Self::Numbered(reports) => (reports.iter().any(|r| output(r.0, r.1)), false),
             Self::Feature(length) => (bytes.len() == length, false),
             Self::Interrupt { reports, .. } => (false, reports.iter().any(|r| output(r.0, r.1))),
             Self::Both {
@@ -122,6 +129,10 @@ impl Channel {
         }
     }
 }
+
+/// [`Model::interface`] of a device of which no source says which interface has the maker's collection: the one is
+/// opened that the descriptor shows to have it. Only for a collection of the maker's own usage page.
+pub const ANY_INTERFACE: u8 = 0xFF;
 
 /// What is plugged in: a device, or the receiver of one.
 #[derive(Debug, PartialEq, Eq)]
@@ -153,6 +164,14 @@ pub struct Model {
     pub charging: bool,
     /// How long it needs before its answer can be read.
     pub wait: Duration,
+}
+
+impl Model {
+    /// Whether the USB interface `number` may be the one that is opened.
+    #[must_use]
+    pub fn on_interface(&self, number: u8) -> bool {
+        self.interface == ANY_INTERFACE || self.interface == number
+    }
 }
 
 /// The next thing to do on the open interface.
@@ -223,6 +242,7 @@ pub fn models() -> impl Iterator<Item = &'static Model> {
         .chain(steelseries::MODELS)
         .chain(corsair::MODELS)
         .chain(corsair::nxp::MODELS)
+        .chain(mchose::MODELS)
 }
 
 /// The known device or receiver with these USB ids.
@@ -243,7 +263,8 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
             | Family::SteelSeries
             | Family::Corsair
             | Family::CorsairNxp
-            | Family::Via,
+            | Family::Via
+            | Family::Mchose,
             _,
         ) => None,
     }
@@ -257,7 +278,7 @@ pub fn has_battery(model: &Model) -> bool {
         Family::Via | Family::CorsairNxp => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
-        Family::RongYuan | Family::Corsair => true,
+        Family::RongYuan | Family::Corsair | Family::Mchose => true,
     }
 }
 
@@ -279,7 +300,8 @@ pub fn ask_without_battery(model: &'static Model) -> Box<dyn Conversation> {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => ask(model),
+        | Family::Via
+        | Family::Mchose => ask(model),
     }
 }
 
@@ -294,7 +316,8 @@ pub fn profile_light(model: &Model, profile: u8) -> Option<&'static str> {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Via => None,
+        | Family::Via
+        | Family::Mchose => None,
     }
 }
 
@@ -309,6 +332,7 @@ pub fn ask(model: &'static Model) -> Box<dyn Conversation> {
         Family::Corsair => Box::new(corsair::Battery::new(model)),
         Family::CorsairNxp => Box::new(corsair::nxp::Present::new(model)),
         Family::Via => Box::new(via::Battery::new()),
+        Family::Mchose => Box::new(mchose::Battery::new(model)),
     }
 }
 
@@ -329,6 +353,9 @@ mod tests {
     fn input_reports_are_read_only_from_a_makers_own_collection() {
         for model in models() {
             if let Channel::Interrupt { .. } | Channel::Both { .. } = model.channel {
+                assert!(model.usage.0 >= 0xFF00, "{}", model.name);
+            }
+            if model.interface == ANY_INTERFACE {
                 assert!(model.usage.0 >= 0xFF00, "{}", model.name);
             }
         }

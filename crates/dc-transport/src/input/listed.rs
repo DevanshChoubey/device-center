@@ -13,6 +13,11 @@ pub(super) fn has_the_report(model: &Model, d: &Descriptor) -> bool {
         .any(|c| (c.page, c.usage) == model.usage)
         && match model.channel {
             Channel::Feature(len) => has_feature(d, len),
+            // Nothing is read but what is asked for, so what else the interface carries does not matter; the
+            // collection must be the maker's own.
+            Channel::Numbered(reports) => {
+                model.usage.0 >= OWN_PAGES && reports.iter().all(|r| has_numbered(d, r.0, r.1))
+            }
             Channel::Both { feature, output } => {
                 only_the_makers(d) && has_feature(d, feature) && has_output(d, 0, output)
             }
@@ -43,6 +48,12 @@ fn only_the_makers(d: &Descriptor) -> bool {
 
 fn has_feature(d: &Descriptor, length: usize) -> bool {
     d.features.iter().any(|f| f.id == 0 && f.len() == length)
+}
+
+fn has_numbered(d: &Descriptor, number: u8, length: usize) -> bool {
+    d.features
+        .iter()
+        .any(|f| (f.id, f.len()) == (number, length))
 }
 
 fn has_output(d: &Descriptor, number: u8, length: usize) -> bool {

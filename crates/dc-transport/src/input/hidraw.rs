@@ -56,7 +56,7 @@ impl HidrawInput {
         let (model, name) = match find(vendor, product) {
             // Its id on Bluetooth is not one it has on USB.
             Some(model) if model.plug == Plug::Bluetooth => return None,
-            Some(model) if number == model.interface => (model, None),
+            Some(model) if model.on_interface(number) => (model, None),
             Some(_) => return None,
             None => (recognise(&descriptor)?, hid_name(&uevent)),
         };
@@ -238,6 +238,7 @@ impl InputBus for HidrawInput {
         Ok(Box::new(Node {
             file,
             channel: interface.model.channel,
+            asked: 0,
         }))
     }
 }
@@ -246,6 +247,8 @@ impl InputBus for HidrawInput {
 struct Node {
     file: File,
     channel: Channel,
+    /// The number of the feature report that was last sent, for a channel that numbers them.
+    asked: u8,
 }
 
 /// The most input reports that are dropped before a question: a device that never stops must not hold us there.
@@ -256,6 +259,11 @@ impl InputLink for Node {
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
+            ReportKind::Feature if matches!(self.channel, Channel::Numbered(_)) => {
+                self.asked = bytes.first().copied().unwrap_or(0);
+                dc_transport_linux::set_feature(&self.file, bytes).map_err(|e| failure(&e))?;
+                Ok(())
+            }
             ReportKind::Feature => {
                 // Number 0: the interface numbers no reports.
                 let mut report = vec![0];
@@ -286,6 +294,17 @@ impl InputLink for Node {
                     .map_err(|e| failure(&e))?;
                 report.truncate(got);
                 Ok(report.split_off(report.len().min(1)))
+            }
+            Channel::Numbered(reports) => {
+                let longest = reports.iter().map(|r| r.1).max().unwrap_or(0);
+                let mut report = vec![0; longest.saturating_add(1)];
+                if let Some(first) = report.first_mut() {
+                    *first = self.asked;
+                }
+                let got = dc_transport_linux::get_feature(&self.file, &mut report)
+                    .map_err(|e| failure(&e))?;
+                report.truncate(got);
+                Ok(report)
             }
             Channel::Interrupt { reports, limit } => Ok(answer_with_number(
                 reports,
