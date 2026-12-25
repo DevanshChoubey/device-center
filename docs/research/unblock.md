@@ -74,7 +74,8 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 | Battery, sidetone, timer | Arctis Nova 5, 5X | HeadsetControl `steelseries_arctis_nova_5.hpp` L178-287 (real), Linux-Arctis-Manager 1ccd4e4, real answers in Arctis-Sound-Manager 4a0f228 | **Open**, without a save command (one source; the one that sends it also sends `35`, the radio mode) |
 | Sidetone, timer | Nova 7 and 7X, newer firmware; 22AB (new) | The maker's description gives them the Gen 2's protocol; read back on a real 227E | **Open**, not tried |
 | Battery | Arctis 1 Wireless, Arctis 7 | HeadsetControl 580e62d `steelseries_arctis_1.hpp` L59-L74, `_7.hpp` L65-L80 (owners); Linux-Arctis-Manager 1ccd4e4 `base_arctis_1_wireless.yaml` L24-L33, `base_arctis_7.yaml` L60-L76; the Linux driver | **Open**, reading only |
-| Battery | Arctis Pro Wireless; Logitech PRO X 2 | proven | Ready: each needs an exchange of its own |
+| Battery | Arctis Pro Wireless | the Linux driver, HeadsetControl 580e62d, Linux-Arctis-Manager 1ccd4e4 (an owner's answer) | **Open**, reading only, in five steps |
+| Battery, sidetone, timer | Logitech PRO X 2 (0AF7) | a real one in csmarvz/g-lite 584433c (read, set, heard, read again), HeadsetControl, Solaar, the Linux driver | **Open**. Its equalizer: ready, not built |
 | Battery | Arctis 9 | interface 0 against 2 | Closed. Opens: its descriptors and the answer to `20` |
 | Read-back | Nova 7 first firmware, 7P | nobody shows an answer | Closed. Opens: the answers to `20` and `A0` of a 2202 |
 | 2258, 22A4 | Nova 7X | percentage against five steps | Closed. Opens: one `B0` answer with the headset more than half full |

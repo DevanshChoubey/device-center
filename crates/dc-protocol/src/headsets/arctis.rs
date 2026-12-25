@@ -1,5 +1,6 @@
-//! Replies of the `SteelSeries` headsets from before the Nova: Arctis 1 Wireless and Arctis 7. Report 6, the
-//! command it answers, then its values. Neither says whether it is charging.
+//! Replies of the `SteelSeries` headsets from before the Nova. Arctis 1 Wireless and Arctis 7: report 6, the command it
+//! answers, then its values. Arctis Pro Wireless: two bytes that do not name their question; the second tells the two
+//! apart. None says whether it is charging.
 
 use super::{BatteryReport, Charge, ChargeWord, Invalid, percent};
 
@@ -42,6 +43,40 @@ pub fn seven_battery(bytes: &[u8]) -> Option<BatteryReport> {
     ))
 }
 
+/// Whether an Arctis Pro Wireless is connected to its base station (`41`). The inner `None`: a number that no source
+/// explains. `None` for another report.
+#[must_use]
+pub fn pro_connected(bytes: &[u8]) -> Option<Option<bool>> {
+    match bytes {
+        [4, 2, ..] => Some(Some(true)),
+        [2, 2, ..] => Some(Some(false)),
+        [_, 2, ..] => Some(None),
+        _ => None,
+    }
+}
+
+/// The battery of an Arctis Pro Wireless that is connected (`40`): five steps. `None` for another report.
+#[must_use]
+pub fn pro_battery(bytes: &[u8]) -> Option<Result<BatteryReport, Invalid>> {
+    let [step, 0, ..] = bytes else {
+        return None;
+    };
+    Some(
+        match step {
+            0 => Ok(ChargeWord::Critical),
+            1 => Ok(ChargeWord::Low),
+            2 => Ok(ChargeWord::Medium),
+            3 => Ok(ChargeWord::High),
+            4 => Ok(ChargeWord::Full),
+            _ => Err(Invalid {
+                what: "battery level",
+                raw: u16::from(*step),
+            }),
+        }
+        .map(|word| level_of(Charge::Word(word))),
+    )
+}
+
 const fn level_of(charge: Charge) -> BatteryReport {
     BatteryReport::Level {
         charge,
@@ -81,6 +116,29 @@ mod tests {
             Some(level_of(Charge::Percent(64)))
         );
         assert_eq!(seven_battery(&[6, 0x14, 64]), None);
+    }
+
+    // observed: Arctis Pro Wireless, firmware, system and date not recorded: Linux-Arctis-Manager 1ccd4e4
+    // daemon/device-configs/arctis_pro_wireless.yaml L21-L22 (`40` was answered with `01 00`). derived-upstream: the rest,
+    // torvalds/linux c912c0c hid-steelseries-arctis.c L284-L309, HeadsetControl 580e62d
+    // steelseries_arctis_pro_wireless.hpp L31-L34.
+    #[test]
+    fn an_arctis_pro_tells_its_two_answers_apart_by_the_second_byte() {
+        assert_eq!(
+            pro_battery(&[1, 0, 0, 0]),
+            Some(Ok(level_of(Charge::Word(ChargeWord::Low))))
+        );
+        assert_eq!(
+            pro_battery(&[4, 0]),
+            Some(Ok(level_of(Charge::Word(ChargeWord::Full))))
+        );
+        assert!(pro_battery(&[5, 0]).unwrap().is_err());
+        assert_eq!(pro_battery(&[4, 2]), None);
+        assert_eq!(pro_battery(&[4]), None);
+        assert_eq!(pro_connected(&[4, 2, 0]), Some(Some(true)));
+        assert_eq!(pro_connected(&[2, 2, 0]), Some(Some(false)));
+        assert_eq!(pro_connected(&[3, 2, 0]), Some(None));
+        assert_eq!(pro_connected(&[4, 0, 0]), None);
     }
 
     // derived-upstream: torvalds/linux c912c0c hid-steelseries-arctis.c, "sometimes overreports battery".

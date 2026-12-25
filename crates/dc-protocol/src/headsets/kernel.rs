@@ -44,7 +44,7 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
     };
     let percent: u8 = supply.capacity?.parse().ok().filter(|p| *p <= 100)?;
     let charge = match family {
-        Family::NovaSteps => Charge::Word(match percent {
+        Family::NovaSteps | Family::ArctisPro => Charge::Word(match percent {
             0 => ChargeWord::Critical,
             25 => ChargeWord::Low,
             50 => ChargeWord::Medium,
@@ -59,7 +59,9 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
             25..=59 => ChargeWord::Medium,
             _ => ChargeWord::High,
         }),
-        Family::NovaFive => return None,
+        // The driver for a PRO X 2 has it as discharging in one of the two states that mean charging
+        // (torvalds/linux 204d9a6, `hid-logitech-headset.c` L36), so its dongle is asked.
+        Family::NovaFive | Family::Centurion => return None,
         Family::NovaPercent
         | Family::CorsairVoid
         | Family::ArctisOne
@@ -69,8 +71,11 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         | Family::CloudThree
         | Family::CloudAlpha => Charge::Percent(percent),
     };
-    // These two never say it: the driver has "Discharging" while they charge, too.
-    let says = !matches!(family, Family::ArctisOne | Family::ArctisSeven);
+    // These never say it: the driver has "Discharging" while they charge, too.
+    let says = !matches!(
+        family,
+        Family::ArctisOne | Family::ArctisSeven | Family::ArctisPro
+    );
     Some(BatteryReport::Level {
         charge,
         charging: says.then_some(charging),
@@ -115,6 +120,21 @@ mod tests {
             read(Family::NovaPercent, "Discharging", "100"),
             Some(level(Charge::Percent(100), false))
         );
+    }
+
+    // derived-upstream: torvalds/linux c912c0c hid-steelseries-arctis.c, `steelseries_arctis_pro_wireless_parse_status`
+    // (0 to 4 as 0 to 100) and 204d9a6 hid-logitech-headset.c.
+    #[test]
+    fn an_arctis_pro_has_steps_and_a_pro_x_2_is_asked_itself() {
+        assert_eq!(
+            read(Family::ArctisPro, "Discharging", "25"),
+            Some(BatteryReport::Level {
+                charge: Charge::Word(ChargeWord::Low),
+                charging: None
+            })
+        );
+        assert_eq!(read(Family::ArctisPro, "Discharging", "26"), None);
+        assert_eq!(read(Family::Centurion, "Discharging", "80"), None);
     }
 
     // derived-upstream: as above, `steelseries_arctis_1_parse_status`, `steelseries_arctis_7_2018_parse_status`:
