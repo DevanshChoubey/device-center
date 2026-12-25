@@ -371,6 +371,7 @@ mod tests {
     use super::*;
 
     /// Waits for what another thread does. Only a hang takes so long.
+    #[cfg(target_os = "linux")]
     fn until(done: impl Fn() -> bool) {
         let began = Instant::now();
         while !done() {
