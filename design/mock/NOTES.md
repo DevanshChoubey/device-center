@@ -1590,6 +1590,48 @@ device already has. Nothing else on that page moves.
 - **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
 
+## Scenes (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+The makers' apps switch settings by game or program, each for its own devices. A scene is one named set of settings for one or more devices of any
+maker: "Office" turns noise cancelling on, makes the light white and sets the DPI to 1000. The states are in `profiles.js`, group "Scenes" (`sc-*`).
+
+**The name.** "Profile" already means what a mouse or keyboard has stored in itself (its row is "Profile in use"), and what Sound correction reads from a
+file. A third one would mix them up, so ours are scenes: lamps and homes use the word for the same thing.
+
+| What | Scenes |
+|---|---|
+| The row in Settings; the line on Home, only when there is a scene | `sc-settings`, `sc-home`, `sc-home-run`, `sc-home-part` |
+| The page: none yet, the list, putting one on, how it ended | `sc-empty`, `sc-list`, `sc-run`, `sc-done`, `sc-part`, `sc-away` |
+| One scene, deleting it, its shortcut; keys and equalizers | `sc-one`, `sc-one-part`, `sc-delete`, `sc-shortcut`, `sc-keys`, `sc-eq` |
+| A new scene, from what the devices say now | `sc-new`, `sc-new-reading`, `sc-new-taken`, `sc-new-none` |
+| Export and import | `sc-exported`, `sc-notexported`, `sc-import-choose`, `sc-import-none`, `sc-import`, `sc-import-bad`, `sc-imported` |
+| By the program in front | `sc-program`, `sc-program-on`, `sc-program-pick`, `sc-program-none`, `sc-program-gnome`, `sc-one-gnome` |
+| Tray menu and notification | `sc-tray`, `sc-toast`, `sc-toast-part` |
+
+**Behaviour.**
+
+- **Made from the devices.** The person sets the devices as they like them, then chooses what the scene holds. Only a value that was read on this link and
+  is confirmed can be chosen; one that is old, waits or is not known shows a dash and why. A device that is away is named under the list.
+- **Putting one on** sends the usual changes, one at a time for each device. A setting that already has its value counts as set, and nothing is sent. The line
+  says "2 of 3 set" and names what failed and on which device. Nothing is tried again by itself. It never says that a scene "is on": a button of the device
+  can change it a moment later.
+- **A device that is away** is named, and its settings count as not set. They are not sent later.
+- **What a scene can hold** is a fixed list: noise control, equalizer, sound and game modes, DPI, polling rate, lights and the like. Never a ring tone, a
+  volume limit, a hearing warning, a connection to another device, or anything that asks first.
+- **Which file:** Import lists the files of this kind in the Downloads folder, the same on every system; another one can be dropped on the page.
+- **Keys and equalizers** are kept beside the scenes, so that they can travel in the file. They are only put on by hand.
+- **The file** is text that can be read, with a version. It names models, never a device: no address, serial number, name of a device, person or computer. Import
+  shows what is in it and what it would replace. It is taken whole or not at all, and nothing is sent to a device.
+- **By program:** a switch in each scene, off until the person turns it on, and off again for a scene that is taken from a file. The page says what is looked
+  at: the name of the program in front, which stays on this computer. A program is added by bringing it to the front once, and stands for one scene. Its scene
+  is put on after 3 seconds in front. A change made by hand stays until another scene's program comes to the front.
+- **Memory:** a switch by program leaves out what a device stores, because its memory wears out. Those settings say "By hand only: the device may
+  store this". Where nobody knows whether it is stored, it counts as stored. **Noise control** (off, noise cancelling, transparency) is let through (the
+  coordinator, 2026-12-24): a person changes it with the headphones' own button many times a day. It is sent only when the confirmed value differs, at most
+  once in 30 seconds for a device, and not when the person changed it meanwhile.
+- **GNOME on Wayland** has no way to know the program in front, and the page says so. We make no GNOME extension.
+- "‹ Home" is at the top left, and "‹ Scenes" beside it on every page under Scenes.
+
 ## Sound presets in the headphones (approved 2026-12-24 by the coordinator, under the owner's delegation)
 
 `sound-presets.js`; states `#scene=presets-*`; pictures `review/presets-*.png`. Why Manual only: `docs/sound-presets.md`.

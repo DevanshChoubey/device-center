@@ -8,10 +8,17 @@ fn keys(text: &str) -> Keys {
 }
 
 #[test]
-fn only_three_actions_can_be_bound_and_none_is_sensitive() {
+fn only_these_actions_can_be_bound_and_none_is_sensitive() {
     assert_eq!(
         Action::ALL.map(Action::id),
-        ["next-mode", "mute", "connect"]
+        [
+            "next-mode",
+            "mute",
+            "connect",
+            "scene-1",
+            "scene-2",
+            "scene-3"
+        ]
     );
     for action in Action::ALL {
         assert_eq!(Action::from_id(action.id()), Some(action));
@@ -21,7 +28,7 @@ fn only_three_actions_can_be_bound_and_none_is_sensitive() {
         assert_eq!(Action::from_id(sensitive), None);
     }
     assert_eq!(Action::from_number(0), None);
-    assert_eq!(Action::from_number(4), None);
+    assert_eq!(Action::from_number(7), None);
 }
 
 #[test]

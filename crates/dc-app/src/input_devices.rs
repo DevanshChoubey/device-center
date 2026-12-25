@@ -241,6 +241,14 @@ pub struct InputHub {
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
     putting_back: Option<DeviceId>,
+    /// Readings for a scene, whichever page is open: of settings, or (`true`) of keys.
+    aside: BTreeMap<(DeviceId, bool), Aside>,
+}
+
+/// A reading for a scene.
+enum Aside {
+    Waits(Answer<()>),
+    Ended(Result<(), ApiError>),
 }
 
 impl InputHub {
@@ -376,6 +384,57 @@ impl InputHub {
             .and_then(|k| k.asked)
             .is_some_and(|at| at.elapsed() >= A_MOMENT);
         long && !self.keys_read.contains_key(&id)
+    }
+
+    /// Has the settings of a device read for a scene, or (`keys`) what its keys do. One that runs goes on.
+    pub(crate) fn read_aside(&mut self, id: DeviceId, keys: bool) {
+        if matches!(self.aside.get(&(id, keys)), Some(Aside::Waits(_))) {
+            return;
+        }
+        let answer = match &self.service {
+            Some(service) if keys => Aside::Waits(service.read_keys(id)),
+            Some(service) => Aside::Waits(service.read(id)),
+            None => Aside::Ended(Err(ApiError::NotConnected)),
+        };
+        self.aside.insert((id, keys), answer);
+    }
+
+    /// Whether such a reading runs.
+    #[must_use]
+    pub fn reads_aside(&self, id: DeviceId) -> bool {
+        let runs = |keys| matches!(self.aside.get(&(id, keys)), Some(Aside::Waits(_)));
+        runs(false) || runs(true)
+    }
+
+    /// How such a reading ended, once.
+    pub(crate) fn take_aside(&mut self, id: DeviceId, keys: bool) -> Option<Result<(), ApiError>> {
+        match self.aside.remove(&(id, keys))? {
+            Aside::Ended(result) => Some(result),
+            waits @ Aside::Waits(_) => {
+                self.aside.insert((id, keys), waits);
+                None
+            }
+        }
+    }
+
+    /// Takes in the answers of those readings. Whether one came.
+    fn poll_aside(&mut self) -> bool {
+        let mut came = false;
+        for reading in self.aside.values_mut() {
+            if let Aside::Waits(answer) = reading
+                && let Some(result) = answer()
+            {
+                *reading = Aside::Ended(result);
+                came = true;
+            }
+        }
+        came
+    }
+
+    /// Whether a change of the device waits for its answer.
+    #[must_use]
+    pub fn busy(&self, id: DeviceId) -> bool {
+        self.asked.contains_key(&id)
     }
 
     /// Which setting was last asked for here.
@@ -581,6 +640,7 @@ impl InputHub {
             .filter_map(|(id, (_, answer))| Some((*id, answer()?)))
             .collect();
         let mut changed = !answered.is_empty();
+        changed |= self.poll_aside();
         // The devices of which another profile was chosen.
         let mut chosen = Vec::new();
         for (id, answer) in answered {

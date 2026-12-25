@@ -103,6 +103,8 @@ pub fn decide(
             }
         }
         Action::Connect => connect(playing, last, facts),
+        // A scene is not about the headphones in use; the app puts it on itself (`crate::scenes`).
+        Action::Scene1 | Action::Scene2 | Action::Scene3 => Decision::Nothing(Nothing::Unclear),
     }
 }
 

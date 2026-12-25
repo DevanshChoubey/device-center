@@ -24,6 +24,12 @@ serde_json = "1"
 ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
 # org.freedesktop.Notifications. The same zbus the tree already builds (accesskit), on async-io.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# Which program is in front (`src/front/`), at the versions the tree already builds for the window. All MIT, or Apache-2.0
+# with others. Nothing is linked: they speak the protocols themselves.
+rustix = { version = "1", features = ["event", "pipe"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+x11rb = "0.13"
 
 # Windows and macOS (ruling C as revised by the owner, 2026-12-05: every system in the same PR).
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

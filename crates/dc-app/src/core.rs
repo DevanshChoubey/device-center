@@ -27,6 +27,7 @@ use crate::input_devices::{InputHub, Part};
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::{Route, SubPage};
+use crate::scenes::SceneHub;
 use crate::screens::tray_batteries::Pick;
 use crate::updates::UpdateHub;
 use crate::view::batteries::{BatteriesPage, TrayOthers, batteries_page, tray_others};
@@ -50,6 +51,8 @@ mod batteries;
 mod find;
 mod music;
 mod notices;
+mod programs;
+mod scenes;
 mod sound_presets;
 
 use batteries::Batteries;
@@ -171,6 +174,11 @@ pub struct AppCore {
     pub input_devices: InputHub,
     /// "Check my device": the check of the open page.
     pub checks: Checks,
+    /// Our own named sets of settings.
+    pub scenes: SceneHub,
+    /// What the scene that is being put on sent.
+    putting: scenes::Putting,
+    programs: programs::Programs,
     /// The presets stored in the headphones.
     sound_presets: SoundPresets,
     /// The forgets in flight and the last one each device refused.
@@ -257,6 +265,9 @@ impl AppCore {
             headsets: HeadsetHub::default(),
             input_devices: InputHub::default(),
             checks: Checks::default(),
+            scenes: SceneHub::default(),
+            putting: scenes::Putting::default(),
+            programs: programs::Programs::default(),
             // No folder here: a test gives its own, the app the real one.
             sound_presets: SoundPresets::default(),
             forgets: Forgets::new(),
@@ -470,12 +481,18 @@ impl AppCore {
             &self.input_devices,
             (booting, self.boot_error.as_deref()),
         );
-        let desktop_changed =
-            self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links) | self.tick_updates();
+        let desktop_changed = self.tick_desktop(changed)
+            | self.tick_shortcuts(&writes, &links)
+            | self.tick_programs()
+            | self.tick_scenes(&writes)
+            | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
+        if let Some(due) = self.programs_due_in() {
+            repaint_after = repaint_after.min(due.max(MIN_IDLE));
         }
         if let Some(due) = self.sound_presets_due() {
             repaint_after = repaint_after.min(due);
@@ -524,6 +541,7 @@ impl AppCore {
             | Route::Sub(..)
             | Route::Input(..)
             | Route::Check(_)
+            | Route::Scenes(_)
             | Route::Settings
             | Route::AddDevice => None,
         };
@@ -565,6 +583,7 @@ impl AppCore {
         if self.closing.is_none() {
             let mics = self.tray_mics(now);
             let list = self.tray_list();
+            let (scenes, clickable) = self.tray_scenes();
             let mut items = menu::items(
                 &Facts {
                     devices: &self.devices,
@@ -575,6 +594,7 @@ impl AppCore {
                 &list,
                 &mut self.desktop.actions,
             );
+            menu::with_scenes(&mut items, scenes, clickable, &mut self.desktop.actions);
             self.add_calls_to_tray(&mut items, now);
             let face = TrayFace {
                 items,
@@ -746,6 +766,12 @@ impl AppCore {
                 self.request_link(id, connect);
             }
             Click::KeepMusic(id) => self.keep_from_tray(id),
+            Click::Scene(number) => {
+                if let Some(name) = self.scenes.numbered(number) {
+                    let by = dc_api::scenes::By::Hand;
+                    self.put_on(dc_api::scenes::Group::Scenes, &name, by, true);
+                }
+            }
             Click::Mute(id, mute) => {
                 self.set_mic(id, crate::view::microphone::Control::Mute, mute);
             }
@@ -898,6 +924,7 @@ impl AppCore {
             Route::Sub(_, _)
             | Route::Input(_, _)
             | Route::Check(_)
+            | Route::Scenes(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -924,6 +951,7 @@ impl AppCore {
             Route::Sub(_, _)
             | Route::Input(_, _)
             | Route::Check(_)
+            | Route::Scenes(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -950,6 +978,7 @@ impl AppCore {
             Route::Sub(_, _)
             | Route::Input(_, _)
             | Route::Check(_)
+            | Route::Scenes(_)
             | Route::Home
             | Route::Batteries
             | Route::Settings
@@ -1181,12 +1210,8 @@ impl AppCore {
     /// (see [`Writes::request`]). Returns whether it was sent. Nothing is shown as applied: the
     /// device's snapshot says when it is pending, confirmed or not confirmed.
     pub(crate) fn request_write(&mut self, id: DeviceId, setting: Setting) -> bool {
-        let Some(manager) = &self.manager else {
-            // The manager is not there (still starting, or closing): nothing can be changed.
-            self.writes.refuse(id, setting, ApiError::NotConnected);
-            return false;
-        };
-        self.writes.request(manager, id, setting)
+        self.changed_by_hand(id, &dc_api::scenes::Item::Bluetooth(setting));
+        self.send_write(id, setting)
     }
 
     /// Whether a change of the device has been asked for and not yet answered. A setting's own
@@ -1291,6 +1316,11 @@ impl AppCore {
             if matches!(self.route, Route::Check(_)) {
                 self.checks.leave();
             }
+            if matches!(self.route, Route::Scenes(_)) && !matches!(route, Route::Scenes(_)) {
+                self.scenes.leave();
+            }
+            self.scenes.deleting = false;
+            self.scenes.adding = None;
             if route == Route::AddDevice {
                 self.add.enter(self.manager.as_ref());
             }

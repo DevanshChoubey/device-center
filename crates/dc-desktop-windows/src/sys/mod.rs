@@ -10,6 +10,7 @@
 
 mod audio;
 mod com;
+pub(crate) mod front;
 pub(crate) mod hotkey;
 pub(crate) mod output;
 pub(crate) mod security;

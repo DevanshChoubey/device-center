@@ -18,13 +18,14 @@ use super::report::ReportIntent;
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
-    galaxy_sub, headphones, headset, home, notices, settings, sub,
+    galaxy_sub, headphones, headset, home, notices, scenes, settings, sub,
 };
 use crate::core::AppCore;
 use crate::paint::glass::{GlassSpec, glass};
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::Svgs;
 use crate::route::{InputSub, Route, SubPage};
+use crate::scenes::ScenesPage;
 use crate::theme::effect::{FLOAT_SHADOW_DARK, FLOAT_SHADOW_LIGHT, RgbaShadow};
 use crate::theme::frame::{RAIL_COL, RAIL_CONTENT_PAD_X};
 use crate::theme::size::{
@@ -188,11 +189,13 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             None
         }
         Some(Intent::WriteHeadset(id, setting)) => {
+            core.changed_by_hand(id, &dc_api::scenes::Item::Headset(setting));
             core.headsets.request(id, setting);
             ui.ctx().request_repaint();
             None
         }
         Some(Intent::WriteInput(id, setting)) => {
+            core.changed_by_hand(id, &dc_api::scenes::Item::Input(setting.clone()));
             core.input_devices.request(id, setting);
             ui.ctx().request_repaint();
             None
@@ -319,6 +322,10 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             None
         }
         Some(Intent::Check(step)) => apply_check(ui, core, step),
+        Some(Intent::Scene(step)) => {
+            ui.ctx().request_repaint();
+            core.apply_scene(step)
+        }
         Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
@@ -351,9 +358,13 @@ fn back_of(route: Route) -> Route {
     match route {
         Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
         Route::Check(None) => Route::Settings,
-        Route::Home | Route::Batteries | Route::Device(_) | Route::Settings | Route::AddDevice => {
-            Route::Home
-        }
+        Route::Scenes(page) if page != ScenesPage::List => Route::Scenes(ScenesPage::List),
+        Route::Home
+        | Route::Batteries
+        | Route::Device(_)
+        | Route::Settings
+        | Route::Scenes(_)
+        | Route::AddDevice => Route::Home,
     }
 }
 
@@ -388,7 +399,16 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
         }
         Route::Device(id) | Route::Sub(id, _) => id,
         // The report about a device that is gone is still the person's.
-        Route::Check(_) | Route::Home | Route::Batteries | Route::Settings | Route::AddDevice => {
+        Route::Scenes(page) if !core.scenes_page_fits(page) => {
+            core.go(Route::Scenes(ScenesPage::List));
+            return;
+        }
+        Route::Check(_)
+        | Route::Home
+        | Route::Batteries
+        | Route::Settings
+        | Route::Scenes(_)
+        | Route::AddDevice => {
             return;
         }
     };
@@ -410,6 +430,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | Route::Input(..)
         | Route::Check(_)
         | Route::Settings
+        | Route::Scenes(_)
         | Route::AddDevice => return,
     };
     let Some(device) = device(core, id) else {
@@ -630,6 +651,7 @@ fn column_width(route: Route, available: f32) -> f32 {
         | Route::Device(_)
         | Route::Sub(..)
         | Route::Input(..)
+        | Route::Scenes(_)
         | Route::Settings => (available * COLUMN_SHARE).clamp(CONTENT_MAX, CONTENT_WIDEST),
     };
     available.min(wide)
@@ -651,6 +673,7 @@ fn route_kind(route: Route) -> u8 {
         Route::Batteries => 5,
         Route::Input(..) => 6,
         Route::Check(_) => 7,
+        Route::Scenes(_) => 8,
     }
 }
 
@@ -689,6 +712,7 @@ fn screen(
         }),
         Route::Settings => settings::show(ui, core, svgs, pal),
         Route::Check(_) => check::show(ui, core, svgs, pal),
+        Route::Scenes(page) => scenes::show(ui, core, page, svgs, pal),
         Route::AddDevice => add::show(ui, core, svgs, pal),
     }
 }

@@ -10,6 +10,7 @@
 //! by the owner's hardware checklist.
 
 mod error;
+pub mod front;
 pub mod hotkey;
 pub mod output;
 mod pick;

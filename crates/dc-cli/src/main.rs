@@ -4,7 +4,7 @@
 //! `dcx pair`, which confirms on a terminal and never pairs without one), feed the desktop widgets
 //! (`dcx waybar`, `dcx widget`), and do what the app's
 //! global shortcuts do (`dcx shortcut`), and read and change the settings of mice and keyboards on USB
-//! (`dcx input`).
+//! (`dcx input`), and put on, export and import scenes (`dcx scene`).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
 //! command or the device it names is wrong (no match, or more than one; `dcx pair` also uses it
@@ -60,6 +60,7 @@ mod render_soundcore;
 mod render_vivo;
 mod render_xiaomi;
 mod report;
+mod scene;
 mod select;
 mod shortcut;
 mod sound_preset;
@@ -193,8 +194,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
-            "Only `dcx list`, `dcx status`, `dcx watch`, `dcx batteries`, `dcx input` and `dcx \
-             update check` can print JSON.",
+            "Only `dcx list`, `dcx status`, `dcx watch`, `dcx batteries`, `dcx input`, `dcx \
+             scene list` and `dcx update check` can print JSON.",
         ));
     }
     if let Some(done) = without_bluetooth(cli) {
@@ -232,6 +233,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Batteries { .. }
         | Command::Headset { .. }
         | Command::Input { .. }
+        | Command::Scene { .. }
         | Command::Update { .. } => Ok(0),
         Command::Waybar { plain } => return widget::waybar(*plain),
         Command::Widget { after } => return widget::widget(after),
@@ -253,6 +255,7 @@ fn without_bluetooth(cli: &Cli) -> Option<Result<u8, Failure>> {
         } => update::check(cli.json, replayed(cli)),
         Command::Headset { command } => headset::run(cli, command),
         Command::Input { command } => input::run(cli, command),
+        Command::Scene { command } => scene::run(cli, command),
         Command::Batteries { watch, passive } => batteries(cli, *watch, *passive),
         // The sound system only.
         Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
@@ -315,8 +318,12 @@ fn has_json(command: &Command) -> bool {
         | Command::Watch { .. }
         | Command::Batteries { .. }
         | Command::Input { .. }
+        | Command::Scene {
+            command: scene::SceneCommand::List,
+        }
         | Command::Update { .. } => true,
-        Command::Set { .. }
+        Command::Scene { .. }
+        | Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }

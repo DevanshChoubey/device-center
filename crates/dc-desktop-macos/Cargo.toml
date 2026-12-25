@@ -11,6 +11,20 @@ publish = false
 [dependencies]
 thiserror.workspace = true
 
+# The program in front (`src/front.rs`, `src/sys/front.rs`), at the versions the tree already builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
+block2 = { version = "0.6.2", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "NSNotification",
+  "NSOperation",
+  "NSString",
+  "NSURL",
+] }
+
 # The workspace lint table, verbatim, except `unsafe_code = "deny"` (the `sys` module allows it) and
 # three added unsafe lints. scripts/check-ffi-lints.sh keeps this in step with the root table.
 [lints.rust]

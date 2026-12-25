@@ -241,7 +241,7 @@ fn link_state(link: LinkState) -> Value {
 }
 
 /// A value as JSON.
-trait Json {
+pub(crate) trait Json {
     fn json(&self) -> Value;
 }
 
