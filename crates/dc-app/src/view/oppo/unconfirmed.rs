@@ -88,9 +88,10 @@ pub(super) fn groups(ctx: &Ctx<'_>, drawn: &Drawn<'_>) -> Groups {
     } else if drawn.any(|r| r.stale()) {
         EARLIER_NOTE.to_owned()
     } else if let Some(new) = settings_not_tried(model) {
-        let confirmed = confirmed(&changed)
-            .map(|what| format!("Only {what} confirmed on the {}. ", model.name))
-            .unwrap_or_default();
+        let confirmed = match confirmed(&changed) {
+            Some(what) => format!("Only {what} confirmed on the {}. ", model.name),
+            None => String::new(),
+        };
         let rest = if shows_more(model, drawn) {
             format!(
                 " Device Center shows the other settings and does not change them. Change them in the {brand} app."
