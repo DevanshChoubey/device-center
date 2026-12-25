@@ -21,6 +21,7 @@ const ACN = (() => {
 
   /* ---- Words ---- */
   const RUNS = "An action works only while Device Center is running. When it is not, the button does nothing.";
+  const FRONT = "Text and keys go to the window that is in front when you press the button.";
   const PLAIN = "What you write in an action is kept as plain text on this computer. Anyone who can open your files can read it, so do not put a password in it.";
   const WHY = {
     shortcut: "Not possible on this desktop: it does not let apps have keys of their own.",
@@ -30,42 +31,44 @@ const ACN = (() => {
   };
 
   /* ---- The list ---- */
-  const LIST = [["Open Files", "Opens the program nautilus", "Thumb button of Basilisk V3 Pro", true], ["Sign-off", "Types a text of 44 letters", "Wheel tilt left of Basilisk V3 Pro", true], ["Copy and paste", "Presses 3 keys, 2 times", "No button has it", true], ["Office", "Puts the scene Office on", "No button has it", false]];
+  const LIST = [["Open Files", "Opens Files", "Thumb button of Basilisk V3 Pro", true], ["Sign-off", "Types a text of 44 letters", "Wheel tilt left of Basilisk V3 Pro", true], ["Copy and paste", "Presses 3 keys, 2 times", "No button has it yet", true], ["Office", "Puts the scene Office on", "No button has it yet", false]];
   const typing = k => ({
-    ask: grp("Typing", [line("Allow typing", "Your desktop asks you once, in a window called Remote Desktop. Turn on Allow Remote Interaction there, leave Remember This Selection on, and click Share. Device Center only types; it sees nothing.", go("typewait", "Allow…"))]),
-    wait: grp("Typing", [line("Allow typing", "In the window called Remote Desktop: turn on Allow Remote Interaction, leave Remember This Selection on, and click Share."), spin("Waiting for your desktop…")]),
+    ask: grp("Typing", [line("Allow typing", "Your desktop opens a window called Remote Desktop. It does not say that Device Center asks. Turn on Allow Remote Interaction, leave Remember This Selection on, and click Share. Device Center uses it only to type while an action plays, and never sees your screen.", go("typewait", "Allow…"))]),
+    wait: grp("Typing", [line("Allow typing", "The window called Remote Desktop comes from Device Center, although it does not say so. Turn on Allow Remote Interaction, leave Remember This Selection on, and click Share."), spin("Waiting for your desktop…")]),
     no: grp("Typing", [line("Allow typing", "Your desktop did not allow it, so no action can type or press keys.", go("typewait", "Ask again…"), { err: true })]),
-    ok: grp("Typing", [line("Allow typing", "Your desktop shows its sharing sign while an action types.", val("Allowed"))]),
+    ok: grp("Typing", [line("Allow typing", "Device Center types only while an action plays. Your desktop shows its sharing sign then.", `<span class="row-actions">${val("Allowed")}${go("typeask", "Take back")}</span>`)]),
     mac: grp("Typing", [line("Allow typing", "macOS lets an app type only when you allow it: System Settings, Privacy & Security, Accessibility, Device Center. Actions that open something work without it.", go("list", "Open settings…"))]),
     os: grp("Typing", [line("Typing and pressing keys", WHY.typing + " Actions that open something or put a scene on work.", dash)])
   })[k];
-  const file = () => grp("File", [line("Export", "All actions in one text file. It holds your texts, and the programs with what they are started with. Read it before you give it to someone.", go("exported", "Export")), line("Import", "Shows all of a file first. What you take is off until you turn it on.", go("choose", "Choose file…"))]);
+  const file = () => grp("File", [line("Export", "All actions in one text file. It holds your texts, and the programs with what they are started with. Read it before you give it to someone.", go("exported", "Export")), line("Import", "Shows all of a file first. Imported actions are off until you turn them on.", go("choose", "Choose file…"))]);
   const list = (said, o = {}) => `${head("Actions")}${said || ""}
     ${lead("An action opens something, types a text, presses keys or puts a scene on. You give it to a button of a mouse or a key of a keyboard.")}
     <div class="group">${(o.all || LIST).map(([n, what, where, on]) => line(n, `${what} · ${where}`, tick(on, n), { to: "one" })).join("")}</div>
     ${acts(go("new", "New action", "primary"))}
-    ${typing(o.typing || "ok")}${file()}<p class="footnote">${RUNS} ${PLAIN}</p>`;
-  const OFFS = LIST.slice(0, 2).concat([["Status report", "Opens the program C:\\Tools\\report.exe", "No button has it", false], ["Greeting", "Types a text of 12 letters", "No button has it", false]]);
+    ${typing(o.typing || "ok")}${file()}<p class="footnote">${RUNS} ${FRONT} ${PLAIN}</p>`;
+  const OFFS = LIST.slice(0, 2).concat([["Status report", "Opens the program C:\\Tools\\report.exe", "No button has it yet", false], ["Greeting", "Types a text of 12 letters", "No button has it yet", false]]);
 
   /* ---- One action ---- */
   const TEXT = "Kind regards,\nPriya\nTrail Shop, support team";
   const what = () => ({
-    open: grp("What it does", [line("Opens", "", val("Program")), line("Program", "", val("nautilus")), line("Started with", "Each line is handed over as it is. No command line reads it.", val("--new-window"))]),
+    open: grp("What it does", [line("Opens Files", "One of the installed programs", "")]),
     text: grp("What it does", [line("Types a text", "44 letters", go("oneshown", "Show"))]),
     shown: grp("What it does", [line("Types a text", "44 letters", go("onetext", "Hide")), `<div class="chk-text">${TEXT}</div>`], "A new line presses Enter."),
     keys: grp("What it does", [line("1", "Then waits 0.05 s", keys("Ctrl C")), line("2", "Then waits 0.2 s", keys("Alt Tab")), line("3", "Then waits 0.05 s", keys("Ctrl V")), line("Repeats", "", val("2 times"))], "Keys are the places on a US keyboard."),
     scene: grp("What it does", [line("Puts a scene on", "", val("Office"))])
   });
   const where = () => ({
+    lost: grp("Where it is", [line("Thumb button", "Basilisk V3 Pro sends the key F16 for it, and your desktop does not give it to Device Center", "", { to: "one" })]),
     text: grp("Where it is", [line("Wheel tilt left", "Basilisk V3 Pro sends the key F17 for it", "", { to: "one" })], "To give it to another button, open the page of a mouse or keyboard, choose the button there, then Actions."),
     one: grp("Where it is", [line("Thumb button", "Basilisk V3 Pro sends the key F16 for it", "", { to: "one" })], "To give it to another button, open the page of a mouse or keyboard, choose the button there, then Actions."),
-    none: grp("Where it is", [line("No button has it", "Open the page of a mouse or keyboard, choose a button there, then Actions.", "")])
+    none: grp("Where it is", [line("No button has it yet", "To give it one, open the page of a mouse or keyboard, choose a button there, then Actions.", "")])
   });
   const one = (name, k, o = {}) => `${head(name)}${o.said || ""}
     ${o.play || acts(go(o.can === false ? "one" : "trying", "Try it", "primary", "", o.can === false), go("edit", "Edit", ""), o.del ? "" : go("del", "Delete…", ""))}
-    ${o.del ? `<div class="group" style="margin-top:14px">${line(`Delete ${name}?`, o.del, `<span class="row-actions">${go("one", "Keep")}${go("list", "Delete")}</span>`)}</div>` : ""}
-    <div class="group" style="margin-top:14px">${line("On", o.on === false ? "It is off: its button does nothing." : "Its button does it.", tick(o.on !== false, "On"))}</div>
-    ${what()[k]}${where()[o.where || (k === "text" || k === "shown" ? "text" : "one")]}<p class="footnote">${RUNS}${k === "text" || k === "shown" ? " " + PLAIN : ""}${o.admin ? " Windows does not let it type into a program that runs as administrator." : ""}</p>`;
+    ${o.del ? `<div class="group" style="margin-top:14px">${line(`Delete ${name}?`, o.del, "")}<div class="row noicon"><span class="row-main"></span><span class="row-actions">${go("one", "Keep")}${go("list", "Delete only")}${go("delback", "Put the original back and delete")}</span></div></div>` : ""}
+    <div class="group" style="margin-top:14px">${line("On", o.on === false ? "It is off: its button does nothing." : o.where === "lost" ? "Its button does nothing now." : o.where === "none" ? "No button has it yet." : "Its button works.", tick(o.on !== false, "On"))}</div>
+    ${what()[k]}${where()[o.where || (k === "text" || k === "shown" ? "text" : "one")]}<p class="footnote">${RUNS}${k === "text" || k === "shown" ? ` ${FRONT} ${PLAIN}` : k === "keys" ? " " + FRONT : ""}${o.admin ? " Windows does not let it type into a program that runs as administrator." : ""}</p>`;
+  const count = n => `<div class="group acn-count" style="margin-top:14px"><b>${n}</b><span class="acn-grow">Go to the window it is meant for, and click where it should type.</span>${go("stopped", "Stop")}</div>`;
   const stop = t => `<div class="group" style="margin-top:14px"><div class="status-line" role="status"><span class="spin-s"></span><span class="acn-grow">${t}</span>${go("stopped", "Stop")}</div></div>`;
 
   /* ---- Making one ---- */
@@ -76,7 +79,13 @@ const ACN = (() => {
     ${body}${acts(go("one", "Save", "primary", "", o.no), go("list", "Cancel", ""))}`;
   const opens = (i, rows, note) => grp("Open", [`<div class="row noicon"><span class="row-main"><span class="row-title">What to open</span></span>${seg(OPENS, i, "What to open", TO2)}</div>`, ...rows], note);
   const rm = n => `<button class="btn small" aria-label="Remove: ${n}">Remove</button>`;
-  const program = bad => opens(0, [field("Program", bad ? "nautlus" : "nautilus", bad ? { sub: "There is no such program on this computer.", err: true } : { sub: "Its name or full path. You can also drop it on this page." }), field("Started with", "--new-window", { right: rm("--new-window") }), line("Add something to start it with", "", go("new", "Add"))], "Each line is handed over as it is, also with spaces in it. No command line reads it, so signs like ; | and $ do nothing special.");
+  const APPS = ["Calculator", "Calendar", "Files", "Firefox", "GIMP", "LibreOffice Calc", "LibreOffice Writer", "Settings", "Text Editor", "Videos"];
+  const fields = bad => [field("Program", bad ? "nautlus" : "nautilus", bad ? { sub: "There is no such program on this computer.", err: true } : { sub: "Its name or full path. You can also drop it on this page." }), field("Started with", "--new-window", { right: rm("--new-window") }), line("Add something to start it with", "", go("newother", "Add"))];
+  const program = bad => opens(0, [line("Installed programs", "Choose one from the list", go("new", "Show the list")), ...fields(bad)], "Each line is handed over as it is, also with spaces in it. No command line reads it, so signs like ; | and $ do nothing special.");
+  const programs = (find, on, why) => why ? opens(0, [line("Installed programs", why, dash), ...fields()], "Each line is handed over as it is. No command line reads it.") : opens(0, [
+    `<div class="row noicon"><input class="scn-name acn-find" value="${find}" placeholder="Search the installed programs" aria-label="Search the installed programs"></div>`,
+    find ? line(`No program has "${find}" in its name`, "It may have another name here, or no entry among the installed programs.", "") : `<div class="acn-list" role="group" aria-label="Installed programs">${APPS.map(n => `<button class="acn-prog" aria-pressed="${n === on}" data-fx="acn::new:">${n}${n === on ? "<b>✓</b>" : ""}</button>`).join("")}</div>`,
+    line("Another program…", "By its name or path, with what it is started with", "", { to: "newother" })]);
   const text = o => grp("Text", [`<div class="acn-area"><textarea class="acn-text" aria-label="Text" rows="6">${o.full ? "A text that is too long " + "and longer ".repeat(30) : TEXT}</textarea></div>`, o.full ? line("Too long", "2,310 of 2,000 letters. Make it shorter.", "", { err: true }) : line("44 of 2,000 letters", "", "", { dim: true })], `A new line presses Enter. ${PLAIN}`);
   const STEPS = [["Ctrl C", "0.05 s"], ["Alt Tab", "0.2 s"], ["Ctrl V", "0.05 s"]];
   const press = o => grp("Keys", [
@@ -90,12 +99,12 @@ const ACN = (() => {
   const imported = k => ({
     choose: `${head("Import")}${lead("These files are in your Downloads folder. You can also drop another one on this page.")}<div class="group">${line("device-center-actions-2026-12-25.json", "", "", { to: "import" })}</div>${acts(go("choose", "Look again", ""), go("list", "Cancel", ""))}`,
     none: `${head("Import")}${lead("Put the file into your Downloads folder, or drop it on this page. Its name starts with device-center-actions.")}${acts(go("choose", "Look again", ""), go("list", "Cancel", ""))}`,
-    ok: `${head("Import")}${banner("warn", "Read all of it first.", "An action can start any program and type anything, as if you did it. Take only what you understand, from someone you trust.")}
-      ${grp("Status report", [line("Take it", "New", tick(true, "Take Status report")), line("Opens the program", "", val("C:\\Tools\\report.exe")), line("Started with", "", val("--send")), line("Started with", "", val("all the files"))])}
-      ${grp("Greeting", [line("Take it", "New", tick(true, "Take Greeting")), `<div class="chk-text">Types 12 letters:\nHello there!</div>`])}
-      ${grp("Sign-off", [line("Take it", "There is one of this name. This one will be called Sign-off 2.", tick(false, "Take Sign-off")), `<div class="chk-text">Presses 2 keys, 1 time:\nLeft Win + R, then waits 0.5 s\nEnter, then waits 0.05 s</div>`])}
-      <p class="footnote">What you take is off. Turn each one on yourself on the page of the actions. No button gets one by this.</p>${acts(go("imported", "Take 2", "primary"), go("list", "Cancel", ""))}`,
-    bad: `${head("Import")}${banner("warn", "This file was not taken.", "Its action 3 lasts longer than 30 seconds.")}${lead("Nothing was changed. A file is taken whole or not at all.")}${acts(go("choose", "Choose another file…", "primary"), go("list", "Back to Actions", ""))}`
+    ok: `${head("Import")}${banner("warn", "Read all of it first.", "An action can start any program and type anything, as if you did it. Import only what you understand, from someone you trust.")}
+      ${grp("Status report", [line("Import this one", "New", tick(true, "Import Status report")), line("Opens the program", "", val("C:\\Tools\\report.exe")), line("Started with", "", val("--send")), line("Started with", "", val("all the files"))])}
+      ${grp("Greeting", [line("Import this one", "New", tick(true, "Import Greeting")), `<div class="chk-text">Types 12 letters:\nHello there!</div>`])}
+      ${grp("Sign-off", [line("Import this one", "There is one of this name. This one will be called Sign-off 2.", tick(false, "Import Sign-off")), `<div class="chk-text">Presses 2 keys, 1 time:\nLeft Win + R, then waits 0.5 s\nEnter, then waits 0.05 s</div>`])}
+      <p class="footnote">Imported actions are off. Turn each one on yourself. No button gets one by itself.</p>${acts(go("imported", "Import 2", "primary"), go("list", "Cancel", ""))}`,
+    bad: `${head("Import")}${banner("warn", "This file was not imported.", "Its action 3 lasts longer than 30 seconds.")}${lead("Nothing was changed. A file is taken whole or not at all.")}${acts(go("choose", "Choose another file…", "primary"), go("list", "Back to Actions", ""))}`
   })[k];
 
   const page = () => {
@@ -103,16 +112,20 @@ const ACN = (() => {
     switch (k) {
       case "empty": return `${head("Actions")}${lead("An action opens something, types a text, presses keys or puts a scene on. You give it to a button of a mouse or a key of a keyboard.")}${acts(go("new", "New action", "primary"))}${typing("ask")}${file()}<p class="footnote">${RUNS} ${PLAIN}</p>`;
       case "list": return list(); case "typeask": return list("", { typing: "ask" }); case "typewait": return list("", { typing: "wait" }); case "typeno": return list("", { typing: "no" }); case "typemac": return list("", { typing: "mac" }); case "typeos": return list("", { typing: "os" });
-      case "os": return `${head("Actions")}${banner("warn", "A button can't have an action here.", WHY.shortcut)}${lead("You can still make actions and start them yourself, with Try it or with dcx action run.")}<div class="group">${line("Open Files", "Opens the program nautilus", tick(true, "Open Files"), { to: "one" })}</div>${acts(go("new", "New action", "primary"))}${file()}`;
+      case "os": return `${head("Actions")}${banner("warn", "A button can't have an action here.", WHY.shortcut)}${lead("You can still make actions and start them yourself, with Try it or with dcx action run.")}<div class="group">${line("Open Files", "Opens Files", tick(true, "Open Files"), { to: "one" })}</div>${acts(go("new", "New action", "primary"))}${file()}`;
       case "install": return `${head("Actions")}${banner("warn", "A button can't have an action here.", WHY.install)}${lead("You can still make actions and start them yourself, with Try it or with dcx action run.")}${acts(go("new", "New action", "primary"))}${file()}`;
       case "failed": return `${head("Actions")}${banner("warn", "Your actions could not be read.", "The file is left as it is, and nothing is written over it. Actions are off until it can be read.")}`;
       case "exported": return list(banner("info", "Saved in your Downloads folder", "as device-center-actions-2026-12-25.json. It holds your texts, and the programs with what they are started with."));
       case "notexported": return list(banner("warn", "The file could not be saved", "in your Downloads folder."));
-      case "imported": return list(banner("info", "2 taken.", "They are off. Turn each one on when you want it."), { all: OFFS });
+      case "imported": return list(banner("info", "2 imported.", "They are off. Turn each one on when you want it."), { all: OFFS });
       case "one": return one("Open Files", "open"); case "onetext": return one("Sign-off", "text"); case "oneshown": return one("Sign-off", "shown"); case "onekeys": return one("Copy and paste", "keys", { where: "none", admin: true }); case "onescene": return one("Office", "scene", { where: "none", on: false });
-      case "del": return one("Open Files", "open", { del: "The thumb button of Basilisk V3 Pro has it. It keeps the key F16, which then does nothing here, until you put its original back or choose something else." });
+      case "del": return one("Open Files", "open", { del: "One button has it, as last read: the thumb button of Basilisk V3 Pro. Without the action it sends a key that does nothing, until its original is put back." });
+      case "delback": return one("Open Files", "open", { play: `<div class="group" style="margin-top:14px">${spin("Waiting for Basilisk V3 Pro to confirm the original of the thumb button. Then Open Files is deleted.")}</div>` });
+      case "delno": return one("Open Files", "open", { said: banner("warn", "Open Files was not deleted.", "Basilisk V3 Pro did not confirm the original of the thumb button.") });
+      case "nokey": return one("Open Files", "open", { where: "lost", said: banner("warn", "Its button does nothing now.", "The key was taken away or changed in the settings of your desktop.", go("nokeywait", "Ask for it again…")) });
+      case "nokeywait": return one("Open Files", "open", { where: "lost", play: `<div class="group" style="margin-top:14px">${spin("Waiting for your desktop. Click Add in its window.")}</div>` });
       case "notry": return one("Sign-off", "text", { can: false, said: banner("warn", "Your desktop has not allowed typing yet.", "Allow it on the page of the actions.", go("typeask", "Go there")) });
-      case "trying": return one("Sign-off", "text", { play: stop("It starts in 3 s. Click where it should type.") });
+      case "trying": return one("Sign-off", "text", { play: count(3) }); case "trying1": return one("Sign-off", "text", { play: count(1) });
       case "playing": return one("Sign-off", "text", { play: stop("Typing…") });
       case "held": return one("Sign-off", "text", { play: stop("Waiting: let go of Shift, Ctrl, Alt and Win first.") });
       case "done": return one("Sign-off", "text", { said: banner("info", "Typed.", "All 44 letters were handed to your system.") });
@@ -120,13 +133,13 @@ const ACN = (() => {
       case "stopped": return one("Sign-off", "text", { said: banner("info", "Stopped.", "17 of 44 letters were typed.") });
       case "layout": return one("Sign-off", "text", { said: banner("warn", "Nothing was typed.", "The keyboard layout in use does not have every letter of this text. Change the text or the layout.") });
       case "gone": return one("Open Files", "open", { said: banner("warn", "Not started.", "There is no such program on this computer.") });
-      case "new": return make("Open Files", 0, program()); case "newfile": return make("Shopping list", 0, opens(1, [field("File", "/home/priya/Documents/shopping.ods", { sub: "Its full path. You can also drop it on this page." })], "It opens in the program your system uses for such files."));
+      case "new": return make("Open Files", 0, programs("", "Files")); case "newnone": return make("", 0, programs("photoshop"), { no: true }); case "newnolist": return make("Open Files", 0, programs("", "", "This system did not give Device Center a list of the installed programs. Write the program here instead.")); case "newother": return make("Open Files", 0, program()); case "newfile": return make("Shopping list", 0, opens(1, [field("File", "/home/priya/Documents/shopping.ods", { sub: "Its full path. You can also drop it on this page.", right: go("newfile", "Choose…") })], "It opens in the program your system uses for such files."));
       case "newweb": return make("Weather", 0, opens(2, [field("Web address", "https://example.org/weather", { sub: "It starts with https:, http: or mailto:" })], "It opens in your browser."));
       case "newbad": return make("Open Files", 0, program(true), { no: true }); case "newtaken": return make("Open Files", 0, program(), { taken: true, no: true });
       case "newtext": return make("Sign-off", 1, text({})); case "newlong": return make("Sign-off", 1, text({ full: true }), { no: true });
       case "newkeys": return make("Copy and paste", 2, press({})); case "newnokeys": return make("Copy and paste", 2, press({ none: true }), { no: true }); case "record": return make("Copy and paste", 2, press({ rec: true }), { no: true }); case "newtoolong": return make("Copy and paste", 2, press({ full: true }), { no: true });
       case "newscene": return make("Office", 3, scene()); case "newnoscene": return make("Office", 3, scene(true), { no: true });
-      case "edit": return make("Open Files", 0, program(), { title: "Open Files" });
+      case "edit": return make("Open Files", 0, programs("", "Files"), { title: "Open Files" });
       case "choose": return imported("choose"); case "nofile": return imported("none"); case "import": return imported("ok"); case "importbad": return imported("bad");
       default: return list();
     }
@@ -138,15 +151,15 @@ const ACN = (() => {
   const button = {
     on: () => !!btn(),
     /* What the chosen button does now, in place of the key. */
-    now: () => ({ has: "the action Open Files", off: "the action Open Files, which is off", gone: "F16" })[btn()],
+    now: () => ({ has: "the action Open Files", off: "the action Open Files, which is off", gone: "F17, an action that was deleted" })[btn()],
     /* The same in the list of the buttons. */
-    cell: does => does === "F16" && btn() !== "gone" ? "Open Files" : does,
+    cell: does => does !== "F16" ? does : btn() === "gone" ? "F17" : "Open Files",
     body: () => {
       const k = btn(), names = LIST.map(l => l[0]);
       const no = { nosystem: WHY.shortcut, noinstall: WHY.install }[k]; if (no) return `<div class="f-pick acn-why">${line("No action can be chosen", no, dash)}</div>`;
       const wait = k === "desktop" || k === "device", chips = names.map(n => `<button class="chip ${wait && n === "Open Files" ? "pending" : ""}" aria-pressed="${HAS.slice(0, 2).includes(k) && n === "Open Files"}" ${wait ? "disabled" : ""} data-fx="acn::b-desktop:" aria-label="Thumb button: the action ${n}">${n}</button>`).join("");
-      return `<div class="f-pick"><span class="chips">${chips}<button class="chip" aria-pressed="false" ${wait ? "disabled" : ""} data-fx="acn::new:">New action…</button></span></div>
-        ${k === "has" ? line("Open Files", "Opens the program nautilus", `<span class="row-actions">${go("trying", "Try it")}${go("one", "Open…")}</span>`) : ""}${k === "off" ? line("Open Files is off", "The button does nothing until you turn it on.", go("b-has", "Turn on")) : ""}${k === "gone" ? line("No action has this key", "Device Center uses F16 for actions, and none has it now. Choose one, or put the original back.", "") : ""}`;
+      return `<p class="acn-by">Done by Device Center, while it runs</p>${k === "made" ? line("Weather is ready", "Click it below to give it to this button.", "") : ""}<div class="f-pick"><span class="chips">${k === "made" ? `<button class="chip" aria-pressed="false" data-fx="acn::b-desktop:">Weather</button>` : ""}${chips}<button class="chip" aria-pressed="false" ${wait ? "disabled" : ""} data-fx="acn::new:">New action…</button></span></div>
+        ${k === "has" ? line("Open Files", "Opens Files", `<span class="row-actions">${go("trying", "Try it")}${go("one", "Open…")}</span>`) : ""}${k === "off" ? line("Open Files is off", "The button does nothing until you turn it on.", go("b-has", "Turn on")) : ""}${k === "gone" ? line("It does nothing now", "Choose another action, or put the original back.", "") : ""}`;
     },
     line: () => ({ desktop: fwait("Waiting for your desktop. Click Add in its window; the key there is for this action."), device: fwait("Waiting for Basilisk V3 Pro to confirm the action Open Files on the thumb button…"),
       refused: ferr("Your desktop did not give Device Center the key, so nothing was changed on the mouse.", "acn::b-desktop:"), failed: ferr("Basilisk V3 Pro did not confirm the action Open Files on the thumb button. Still changes the DPI.", "acn::b-device:"), full: `<div class="status-line err" role="status">All keys for actions are in use. Delete an action that no button needs.</div>` })[btn()] || "",
@@ -158,12 +171,12 @@ const ACN = (() => {
     "The pages": { "ac-settings": ["The row in Settings", { view: "settings", f: { acn: "row" } }], "ac-empty": ["None yet", V("empty")], "ac-list": ["The list", V("list")],
       "ac-type-ask": ["Typing is not allowed yet (GNOME, KDE)", V("typeask")], "ac-type-wait": ["The desktop is asking", V("typewait")], "ac-type-no": ["The desktop did not allow it", V("typeno")], "ac-type-mac": ["Typing on a Mac", V("typemac")], "ac-type-os": ["No typing on this desktop", V("typeos")],
       "ac-os": ["No keys for apps on this desktop", V("os")], "ac-install": ["A copy that is not installed", V("install")], "ac-failed": ["The file cannot be read", V("failed")] },
-    "One action": { "ac-one": ["Opens a program", V("one")], "ac-one-text": ["Types a text", V("onetext")], "ac-one-shown": ["Types a text, shown", V("oneshown")], "ac-one-keys": ["Presses keys (Windows)", V("onekeys")], "ac-one-scene": ["Puts a scene on, off", V("onescene")], "ac-delete": ["Delete?", V("del")],
-      "ac-try": ["Try it: it starts soon", V("trying")], "ac-try-held": ["Try it: a key is held", V("held")], "ac-try-play": ["Try it: typing", V("playing")], "ac-try-done": ["Try it: typed", V("done")], "ac-try-opened": ["Try it: started", V("opened")], "ac-try-stopped": ["Try it: stopped", V("stopped")], "ac-try-layout": ["Try it: letters are missing", V("layout")], "ac-try-gone": ["Try it: no such program", V("gone")], "ac-try-no": ["Try it: typing is not allowed", V("notry")] },
-    "Making one": { "ac-new": ["Open a program", V("new")], "ac-new-file": ["Open a file", V("newfile")], "ac-new-web": ["Open a web address", V("newweb")], "ac-new-bad": ["No such program", V("newbad")], "ac-new-taken": ["The name is taken", V("newtaken")], "ac-new-text": ["Type a text", V("newtext")], "ac-new-long": ["The text is too long", V("newlong")],
+    "One action": { "ac-one": ["Opens a program", V("one")], "ac-one-text": ["Types a text", V("onetext")], "ac-one-shown": ["Types a text, shown", V("oneshown")], "ac-one-keys": ["Presses keys (Windows)", V("onekeys")], "ac-one-scene": ["Puts a scene on, off", V("onescene")], "ac-delete": ["Delete?", V("del")], "ac-delete-back": ["Putting the original back first", V("delback")], "ac-delete-no": ["The original was not confirmed", V("delno")], "ac-nokey": ["The desktop took its key away", V("nokey")], "ac-nokey-wait": ["Asking for its key again", V("nokeywait")],
+      "ac-try": ["Try it: 3 seconds", V("trying")], "ac-try-1": ["Try it: 1 second", V("trying1")], "ac-try-held": ["Try it: a key is held", V("held")], "ac-try-play": ["Try it: typing", V("playing")], "ac-try-done": ["Try it: typed", V("done")], "ac-try-opened": ["Try it: started", V("opened")], "ac-try-stopped": ["Try it: stopped", V("stopped")], "ac-try-layout": ["Try it: letters are missing", V("layout")], "ac-try-gone": ["Try it: no such program", V("gone")], "ac-try-no": ["Try it: typing is not allowed", V("notry")] },
+    "Making one": { "ac-new": ["Open a program: the list", V("new")], "ac-new-none": ["Nothing found", V("newnone")], "ac-new-nolist": ["The system gives no list", V("newnolist")], "ac-new-other": ["Another program", V("newother")], "ac-new-file": ["Open a file", V("newfile")], "ac-new-web": ["Open a web address", V("newweb")], "ac-new-bad": ["No such program", V("newbad")], "ac-new-taken": ["The name is taken", V("newtaken")], "ac-new-text": ["Type a text", V("newtext")], "ac-new-long": ["The text is too long", V("newlong")],
       "ac-new-nokeys": ["Press keys, none yet", V("newnokeys")], "ac-record": ["Recording", V("record")], "ac-new-keys": ["Press keys", V("newkeys")], "ac-new-toolong": ["It lasts too long", V("newtoolong")], "ac-new-scene": ["Put a scene on", V("newscene")], "ac-new-noscene": ["No scenes yet", V("newnoscene")], "ac-edit": ["Edit", V("edit")] },
     "Export and import": { "ac-exported": ["Exported", V("exported")], "ac-notexported": ["Could not be exported", V("notexported")], "ac-import-choose": ["Which file", V("choose")], "ac-import-none": ["No file yet", V("nofile")], "ac-import": ["What is in the file", V("import")], "ac-import-bad": ["Refused", V("importbad")], "ac-imported": ["Taken, all off", V("imported")] },
-    "On a button": { "ac-button": ["Choose an action", B("pick")], "ac-button-desktop": ["The desktop is asking", B("desktop")], "ac-button-refused": ["The desktop gave no key", B("refused")], "ac-button-wait": ["The mouse has not confirmed", B("device")], "ac-button-failed": ["The mouse did not confirm", B("failed")], "ac-button-has": ["It has one", B("has")], "ac-button-off": ["Its action is off", B("off")], "ac-button-gone": ["Its key has no action", B("gone")],
+    "On a button": { "ac-button": ["Choose an action", B("pick")], "ac-button-made": ["Back from making one", B("made")], "ac-button-desktop": ["The desktop is asking", B("desktop")], "ac-button-refused": ["The desktop gave no key", B("refused")], "ac-button-wait": ["The mouse has not confirmed", B("device")], "ac-button-failed": ["The mouse did not confirm", B("failed")], "ac-button-has": ["It has one", B("has")], "ac-button-off": ["Its action is off", B("off")], "ac-button-gone": ["Its action was deleted", B("gone")],
       "ac-button-full": ["No key is left", B("full")], "ac-button-os": ["Not on this desktop", B("nosystem")], "ac-button-install": ["A copy that is not installed", B("noinstall")] },
     "Tray and notifications": { "ac-tray": ["The tray menu while one plays", { view: "home", f: { acn: "tray", tray: "menu" } }], "ac-toast": ["It could not be done", { view: "home", f: { acn: "toast", toast: "actionfail" } }], "ac-toast-key": ["Its key is no longer ours", { view: "home", f: { acn: "toast", toast: "actionkey" } }] }
   };
