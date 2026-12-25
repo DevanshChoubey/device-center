@@ -4,9 +4,11 @@ Work list of 2026-12-24. **Nothing here was tried on a device by us.** Every fac
 was opened before the row was opened in the code. The exact sources of each command are beside it in the code (`SENT` lists, `has.rs`,
 `models.rs`, `send_gate.rs`, `lists.rs`) and in the audits.
 
-**Rule.** Mice, keyboards, USB headsets: two separate sources that agree; the device answers the question first, the change is read back,
-the original is kept, and "nobody has tried it" is shown where that is so. Earbuds and headphones: two independent sources, one of them from
-real hardware, and the read-back.
+**Rule** (owner, 2026-12-25, for every kind of device; full text: H2 in `docs/engineering-rules.md`). One official source is enough: the maker's own
+app, its data files, documents, published source or firmware, or a published reading that names the app and the place in it. Two separate sources
+that agree only where nothing official exists. A real device beats both, and readings that disagree close the setting. The device answers the question first,
+the change is confirmed, the original is kept, and "nobody has tried it" is shown where that is so. The rows below were looked for under the
+older rules of 2026-12-21 and 2026-12-24.
 
 **Results.** *Open*: in the app and `dcx`. *Ready*: the sources pass, it is not built. *Asks the owner*: passes, but it is on our own
 closed list. *Closed*: with the record that would open it.

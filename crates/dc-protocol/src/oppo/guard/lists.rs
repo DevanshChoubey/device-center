@@ -712,7 +712,7 @@ pub static OFF: &[Off] = &[
     },
     // derived-private: PN-OPPO-143 (`1D` is realme's dynamic sound); no owner line names it.
     Off {
-        models: &[0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_7052],
+        models: &[0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_7052, 0x06_6452],
         what: Target::Switch(Feature::DynamicBass),
         // Only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working.
         reason: "not confirmed on this model yet, so Device Center only shows it",

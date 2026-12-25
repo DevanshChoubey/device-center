@@ -1368,7 +1368,6 @@ Game mode, dual connection, the hearing profile and gestures also wait for what 
 | realme Buds Air 5 Pro | `061C12` | `1A` wind noise reduction | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/DynamicBassCard.tsx` L47 |
 | realme Buds T310 | `063C12` | `09` vocal enhancement | PairFree `realme.json` L7344 to L7350 | owner's record: sammy-buds-ai `test-runs/2026-12-15_campaign-1/REPORT.md` L72 |
 | realme Buds T310 | `063C12` | `1D` dynamic bass | PairFree `realme.json` L7356 | owner's record: sammy-buds-ai `test-runs/2026-12-15_campaign-1/REPORT.md` L75 |
-| realme Buds T500 Pro | `066452` | `1D` dynamic bass | PairFree `realme.json` L5319 | owner's record: realme-t500-control `app.js` L49 |
 | OnePlus Nord Buds 3 | `065014` | `1D` dynamic bass | PairFree `devices.json` L5833 to L5837 | owner's record: Mybuds `PROTOCOL.md` L14 |
 | OPPO Enco Free4 | `068C10` | `04` in-ear detection | PairFree `devices.json` L10347 to L10353 | owner's record: Enco-Free4-Control-for-macOS `docs/Feature_Status.md` L20 |
 | OPPO Enco Free4 | `068C10` | `06` game mode | PairFree `devices.json` L10335 to L10346 | owner's record: Enco-Free4-Control-for-macOS `docs/Feature_Status.md` L24 |
@@ -1405,7 +1404,6 @@ Projects, commits and licences (facts only, no code was copied):
 - 1215chen/realme_buds_watch_controller `188523b`: MIT
 - biu-ykxl/oppo-enco-controller `4cfd976`: GPL-3.0
 - cnnceart/FlymeEars `c10d596`: GPL-3.0-only
-- codeRisshi25/realme-t500-control `01be41e`: GPL-3.0
 - DuGanTaDa/Realme-Web-Control `83f8914`: MIT
 - Galaxy1108/gadgetbridge-webhook `05de261`: AGPL-3.0-or-later (a copy of Gadgetbridge)
 - GazzasaurusRex/oneplus-buds-omarchy `b85229d`: MIT
@@ -1428,9 +1426,8 @@ Notes on single rows:
 - **realme Buds Air 5 Pro.** The project was made on a real pair and marks the equalizer, dynamic bass, feature switches and touch controls as working
   (`README.md` L1509 to L1516). It gives `0B`, `0C` and `11` other meanings than the maker's data does, so those gesture functions stay out. Its author also read the maker's app, so the numbers may have one origin; that they work on the real pair
   is the author's own record.
-- **realme Buds T310 and T500 Pro, dynamic bass.** The maker's data has the bass page with three bands (`"bass": "bands3"`), and its protocol calls switch 29 (`1D`)
-  bass (PairFree `PROTOCOL.md` L253); it does not list 29 among the switches of the model. That the switch works is the owners' record.
-- **realme Buds T500 Pro.** The byte is in `app.js`; the project's `README.md` L15 and L44 to L47 name the switch, the model and the firmware it was tried with (`1.1.0.47`).
+- **realme Buds T310, dynamic bass.** The maker's data has the bass page with three bands (`"bass": "bands3"`), and its protocol calls switch 29 (`1D`)
+  bass (PairFree `PROTOCOL.md` L253); it does not list 29 among the switches of the model. The owner's record shows it written on and off and read back.
 - **OPPO Enco Free4 Dynaudio.** Only "on" was written for the four switches, and each was answered with `00`.
 - **OPPO Enco Clip2 and X3.** The frames were recorded from real pairs. The bitmap of the Clip2 there lists 3D audio by type (bit 47), so `1B` stays closed.
 - **realme Buds Air Pro and T200 Lite.** Their bitmaps end early (`FF FF`, seen on a real pair by an owner, in another public project; `BF 5C C0 20 45 00`, onlymash/WaveTune `f3294d2` `docs/api/OPPO_BLUETOOTH_API.md` L201 to
@@ -1451,6 +1448,7 @@ Notes on single rows:
 | OPPO Enco X3, Air5s | gestures | the records write the whole table at once, this app writes one gesture |
 | realme Buds Air6 `063412` | dual connection | an owner's test and Gadgetbridge name it, but the maker's data does not list it |
 | realme Buds Air 5 | auto answer, dynamic bass | the earbuds do not report the first; the maker's data does not list switch `1D` for the model |
+| realme Buds T500 Pro `066452` | dynamic bass | an owner's program offers `1D` (codeRisshi25/realme-t500-control `01be41e` `app.js` L49), but no record shows a real pair taking the change |
 | realme Buds Air6 Pro | vocal enhancement | a real pair lists it (buds-lite), but no record of a change |
 | OPPO Enco Buds2 Pro, Air2 Pro, Free2; OnePlus Buds Pro 2, Pro 2R | game mode | no owner's test names it, or the owner says that it does not work |
 | every model | high-res audio | it drops the link or is refused |

@@ -157,9 +157,6 @@ macro_rules! at {
     (SAMMY, $path:literal) => {
         concat!("https://github.com/pnagasaisamith/sammy-buds-ai/blob/8d16c0d6dda3cebd59fc3291aa49691d5ce87afb/", $path)
     };
-    (T500_CONTROL, $path:literal) => {
-        concat!("https://github.com/codeRisshi25/realme-t500-control/blob/01be41e73a76c707de1783488ea22e9ab66d0715/", $path)
-    };
     (MYBUDS, $path:literal) => {
         concat!("https://github.com/Vignesh150606/Mybuds/blob/b3ee419377d1c55c57f4a741e3294cbc560e3553/", $path)
     };
@@ -467,13 +464,6 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         Opened::Switch(Feature::DynamicBass),
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L7356")),
         record(at!(SAMMY, "test-runs/2026-12-15_campaign-1/REPORT.md#L75")),
-    ),
-    // realme Buds T500 Pro
-    two(
-        0x06_6452,
-        Opened::Switch(Feature::DynamicBass),
-        maker(at!(PAIRFREE, "data/oneplus/realme.json#L5319")),
-        record(at!(T500_CONTROL, "app.js#L49")),
     ),
     // OnePlus Nord Buds 3
     two(

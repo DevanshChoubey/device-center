@@ -790,7 +790,7 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 // its presets have no name here); high-res audio and dual connection on every model. Written since
 // 2026-12-25 by two public sources each (`two_sources`), whatever the line names: the Air 5's voice boost
 // and wind noise reduction, the Air 5 Pro's equalizer and switches, the T200 Lite's equalizer, the T310's
-// voice boost and dynamic sound and the T500 Pro's dynamic sound.
+// voice boost and dynamic sound.
 #[test]
 fn realme_writes_that_are_off() {
     use Feature::{
@@ -818,7 +818,7 @@ fn realme_writes_that_are_off() {
         (0x06_2412, true, true, &[Spatial]),
         (0x06_3C12, true, true, &[Voice, Spatial, Bass, Wind]),
         (0x06_7052, true, true, &[]),
-        (0x06_6452, true, true, &[Wear, Spatial, Wind, Bass]),
+        (0x06_6452, true, true, &[Wear, Spatial, Wind]),
         (0x05_0812, true, true, &[Spatial]),
     ]);
     // The new rows add no command, switch or payload rule: the T310's Medium is slot 4 -> 0404
