@@ -497,6 +497,18 @@ pub struct Done {
 }
 
 impl Done {
+    /// This action, which stays where `now` says and does nothing (tests).
+    #[cfg(feature = "test-seams")]
+    #[must_use]
+    pub fn held_at(action: &Action, now: Now) -> Self {
+        Self {
+            name: action.name.clone(),
+            does: action.does.clone(),
+            by_key: false,
+            playing: Playing::held_at(now),
+        }
+    }
+
     /// Where it is.
     #[must_use]
     pub fn now(&self) -> Now {
@@ -723,6 +735,7 @@ impl ActionHub {
             programs: &mut self.programs,
             offered: &mut self.offered,
             asks_key: &mut self.asks_key,
+            done: &mut self.done,
         });
     }
 
@@ -928,8 +941,12 @@ impl ActionHub {
         if self.programs == Programs::Reading {
             return;
         }
-        if self.ask(Job::Programs) && !matches!(self.programs, Programs::There(_)) {
+        if matches!(self.programs, Programs::There(_)) {
+            self.ask(Job::Programs);
+        } else if self.ask(Job::Programs) {
             self.programs = Programs::Reading;
+        } else {
+            self.programs = Programs::None(NoList::Nothing);
         }
     }
 
@@ -1119,6 +1136,7 @@ pub struct Shown<'a> {
     pub programs: &'a mut Programs,
     pub offered: &'a mut Option<(DeviceId, KeyPosition, String)>,
     pub asks_key: &'a mut bool,
+    pub done: &'a mut Option<Done>,
 }
 
 impl Drop for Disk {

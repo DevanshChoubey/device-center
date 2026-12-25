@@ -250,8 +250,7 @@ fn list(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<I
     if !all.is_empty() {
         group(ui, pal, |ui| {
             for action in all {
-                let row = ui.push_id(&action.name, |ui| list_row(ui, core, action, svgs, pal));
-                intent = row.inner.or(intent.take());
+                intent = list_row(ui, core, action, svgs, pal).or(intent.take());
             }
         });
     }
@@ -351,12 +350,15 @@ fn typing(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option
             },
             ..spec(title, Some(sub))
         };
-        row_with(ui, svgs, &line, pal, |ui| {
-            if let Some(label) = label
-                && btn(ui, label, BtnKind::Plain, true, true, pal).clicked()
-            {
-                asked = intent;
-            }
+        // Each text has a height of its own.
+        ui.push_id(sub, |ui| {
+            row_with(ui, svgs, &line, pal, |ui| {
+                if let Some(label) = label
+                    && btn(ui, label, BtnKind::Plain, true, true, pal).clicked()
+                {
+                    asked = intent;
+                }
+            });
         });
         if waiting {
             waits(ui, "Waiting for your desktop\u{2026}", pal);
@@ -431,6 +433,9 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
             (false, ..) => "It is off: its button does nothing.",
             (true, true, _) => "No button has it yet.",
             (true, false, true) => "Its button does nothing now.",
+            (true, false, false) if play::cannot(core, action) => {
+                "It can't type here, so its button does nothing."
+            }
             (true, false, false) => "Its button works.",
         };
         row_with(ui, svgs, &spec("On", Some(sub)), pal, |ui| {
@@ -667,10 +672,7 @@ fn where_it_is(
                 chevron: true,
                 ..spec(&place.button, Some(&sub))
             };
-            let clicked = ui.push_id((place.device, place.position), |ui| {
-                row(ui, svgs, &link, pal).clicked()
-            });
-            if clicked.inner {
+            if row(ui, svgs, &link, pal).clicked() {
                 let page = Route::Input(place.device, crate::route::InputSub::Keys);
                 intent = Some(Intent::Go(page));
             }

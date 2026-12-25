@@ -189,6 +189,21 @@ impl Playing {
         })
     }
 
+    /// One that stays at `now` and does nothing (tests).
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn held_at(now: Now) -> Self {
+        let (tell, said) = channel();
+        // It must not look ended.
+        std::mem::forget(tell);
+        Self {
+            stop: Stop::default(),
+            said,
+            now,
+            over: false,
+        }
+    }
+
     /// Asks it to stop. How far it came is told as for any end.
     pub fn stop(&self) {
         self.stop.stop();

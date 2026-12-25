@@ -15,7 +15,8 @@ const ACN = (() => {
   const banner = (cls, bold, rest, right) => `<div class="banner ${cls}" role="status">${cls === "info" ? I.info : I.warn}<span class="grow"><b>${bold}</b> ${rest || ""}</span>${right || ""}</div>`;
   const tick = (on, name) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${name}" data-toggle="acn"></button>`;
   const seg = (all, on, name, to) => `<span class="seg wrap" role="group" aria-label="${name}">${all.map((t, i) => `<button class="${i === on ? "on" : ""}" aria-pressed="${i === on}" ${i === on ? "" : `data-fx="acn::${to[i]}:"`}>${t}</button>`).join("")}</span>`;
-  const field = (label, value, o = {}) => `<div class="row noicon"><span class="row-main"><span class="row-title">${label}</span>${o.sub ? `<span class="row-sub ${o.err ? "scn-err" : ""}">${o.sub}</span>` : ""}</span><input class="scn-name acn-in" value="${esc(value)}" aria-label="${o.aria || label}">${o.right || ""}</div>`;
+  const field = (label, value, o = {}) => `<div class="row noicon"><span class="row-main"><span class="row-title">${label}</span>${o.sub && !o.err ? `<span class="row-sub">${o.sub}</span>` : ""}</span><input class="scn-name acn-in" value="${esc(value)}" aria-label="${o.aria || label}">${o.right || ""}</div>${o.sub && o.err ? wrong(o.sub) : ""}`;
+  const wrong = t => `<div class="status-line err" role="status">${t}</div>`;
   const step = (value, name, less, more) => `<span class="acn-step"><button class="btn small" aria-label="${name}: less" ${less ? "" : "disabled"}>−</button><span class="row-value">${value}</span><button class="btn small" aria-label="${name}: more" ${more ? "" : "disabled"}>+</button></span>`;
   const keys = t => `<span class="f-keys">${t.split(" ").map(c => `<kbd>${c}</kbd>`).join("")}</span>`;
 
@@ -66,7 +67,7 @@ const ACN = (() => {
   const one = (name, k, o = {}) => `${head(name)}${o.said || ""}
     ${o.play || acts(go(o.can === false ? "one" : "trying", "Try it", "primary", "", o.can === false), go("edit", "Edit", ""), o.del ? "" : go("del", "Delete…", ""))}
     ${o.del ? `<div class="group" style="margin-top:14px">${line(`Delete ${name}?`, o.del, "")}<div class="row noicon"><span class="row-main"></span><span class="row-actions">${go("one", "Keep")}${go("list", "Delete only")}${go("delback", "Put the original back and delete")}</span></div></div>` : ""}
-    <div class="group" style="margin-top:14px">${line("On", o.on === false ? "It is off: its button does nothing." : o.where === "lost" ? "Its button does nothing now." : o.where === "none" ? "No button has it yet." : "Its button works.", tick(o.on !== false, "On"))}</div>
+    <div class="group" style="margin-top:14px">${line("On", o.on === false ? "It is off: its button does nothing." : o.where === "lost" ? "Its button does nothing now." : o.where === "none" ? "No button has it yet." : o.can === false ? "It can't type here, so its button does nothing." : "Its button works.", tick(o.on !== false, "On"))}</div>
     ${what()[k]}${where()[o.where || (k === "text" || k === "shown" ? "text" : "one")]}<p class="footnote">${RUNS}${k === "text" || k === "shown" ? ` ${FRONT} ${PLAIN}` : k === "keys" ? " " + FRONT : ""}${o.admin ? " Windows does not let it type into a program that runs as administrator." : ""}</p>`;
   const count = n => `<div class="group acn-count" style="margin-top:14px"><b>${n}</b><span class="acn-grow">Go to the window it is meant for, and click where it should type.</span>${go("stopped", "Stop")}</div>`;
   const stop = t => `<div class="group" style="margin-top:14px"><div class="status-line" role="status"><span class="spin-s"></span><span class="acn-grow">${t}</span>${go("stopped", "Stop")}</div></div>`;
@@ -79,20 +80,20 @@ const ACN = (() => {
     ${body}${acts(go("one", "Save", "primary", "", o.no), go("list", "Cancel", ""))}`;
   const opens = (i, rows, note) => grp("Open", [`<div class="row noicon"><span class="row-main"><span class="row-title">What to open</span></span>${seg(OPENS, i, "What to open", TO2)}</div>`, ...rows], note);
   const rm = n => `<button class="btn small" aria-label="Remove: ${n}">Remove</button>`;
-  const APPS = ["Calculator", "Calendar", "Files", "Firefox", "GIMP", "LibreOffice Calc", "LibreOffice Writer", "Settings", "Text Editor", "Videos"];
+  const APPS = [["Calculator"], ["Files", "org.gnome.Nautilus.desktop"], ["Files", "org.kde.dolphin.desktop"], ["Firefox"], ["GIMP"], ["LibreOffice Calc"], ["LibreOffice Writer"], ["Settings"], ["Text Editor"], ["Videos"], ["Weather"]];
   const fields = bad => [field("Program", bad ? "nautlus" : "nautilus", bad ? { sub: "There is no such program on this computer.", err: true } : { sub: "Its name or full path. You can also drop it on this page." }), field("Started with", "--new-window", { right: rm("--new-window") }), line("Add something to start it with", "", go("newother", "Add"))];
   const program = bad => opens(0, [line("Installed programs", "Choose one from the list", go("new", "Show the list")), ...fields(bad)], "Each line is handed over as it is, also with spaces in it. No command line reads it, so signs like ; | and $ do nothing special.");
   const programs = (find, on, why) => why ? opens(0, [line("Installed programs", why, dash), ...fields()], "Each line is handed over as it is. No command line reads it.") : opens(0, [
     `<div class="row noicon"><input class="scn-name acn-find" value="${find}" placeholder="Search the installed programs" aria-label="Search the installed programs"></div>`,
-    find ? line(`No program has "${find}" in its name`, "It may have another name here, or no entry among the installed programs.", "") : `<div class="acn-list" role="group" aria-label="Installed programs">${APPS.map(n => `<button class="acn-prog" aria-pressed="${n === on}" data-fx="acn::new:">${n}${n === on ? "<b>✓</b>" : ""}</button>`).join("")}</div>`,
+    find ? line(`No program has "${find}" in its name`, "It may have another name here, or no entry among the installed programs.", "") : `<div class="acn-list" role="group" aria-label="Installed programs">${APPS.map(([n, e], i) => `<button class="acn-prog" aria-pressed="${i === on}" data-fx="acn::new:"><span>${n}${e ? ` <span class="scn-dim acn-entry">${e}</span>` : ""}</span>${i === on ? "<b>✓</b>" : ""}</button>`).join("")}</div>`,
     line("Another program…", "By its name or path, with what it is started with", "", { to: "newother" })]);
-  const text = o => grp("Text", [`<div class="acn-area"><textarea class="acn-text" aria-label="Text" rows="6">${o.full ? "A text that is too long " + "and longer ".repeat(30) : TEXT}</textarea></div>`, o.full ? line("Too long", "2,310 of 2,000 letters. Make it shorter.", "", { err: true }) : line("44 of 2,000 letters", "", "", { dim: true })], `A new line presses Enter. ${PLAIN}`);
+  const text = o => grp("Text", [`<div class="acn-area"><textarea class="acn-text" aria-label="Text" rows="6">${o.full ? "A text that is too long " + "and longer ".repeat(30) : TEXT}</textarea></div>`, o.full ? wrong("Too long: 2,310 of 2,000 letters. Make it shorter.") : `<div class="status-line">44 of 2,000 letters</div>`], `A new line presses Enter. ${PLAIN}`);
   const STEPS = [["Ctrl C", "0.05 s"], ["Alt Tab", "0.2 s"], ["Ctrl V", "0.05 s"]];
   const press = o => grp("Keys", [
     o.rec ? `<div class="status-line acn-rec" role="status"><i></i><span class="acn-grow"><b>Recording.</b> Press the keys now. Only this window hears them.</span>${go("newkeys", "Stop recording")}</div>` : line(o.none ? "Record the keys" : "Record them again", "You press them in this window. Nothing is heard outside it, and nothing before you click.", go("record", "Record")),
     ...(o.none ? [] : STEPS.slice(0, o.rec ? 2 : 3).map(([k, w], i) => `<div class="row noicon"><span class="row-main">${keys(k)}</span><span class="row-value scn-dim">then wait</span>${o.rec ? val(w) : step(w, `Wait after ${k}`, true, true) + rm(k)}</div>`)),
     o.none || o.rec ? "" : `<div class="row noicon"><span class="row-main"><span class="row-title">How many times</span></span>${step("2", "How many times", true, true)}</div>`,
-    o.full ? line("Too long", "This takes 41 s. An action can last 30 s at most.", "", { err: true }) : ""], o.rec ? "Escape, Tab and Enter are recorded too. To end, click Stop recording or go to another window." : `Each key is pressed and let go. At most 100 keys. They are the places on a US keyboard. ${PLAIN}`);
+    o.full ? wrong("Too long: this takes 41 s. An action can last 30 s at most.") : ""], o.rec ? "Escape, Tab and Enter are recorded too. To end, click Stop recording or go to another window." : `Each key is pressed and let go. At most 100 keys. They are the places on a US keyboard. ${PLAIN}`);
   const scene = none => grp("Scene", [none ? line("No scenes yet", "Make one under Settings, Scenes.", dash) : `<div class="f-pick" style="padding-top:14px"><span class="chips"><button class="chip" aria-pressed="true">Office</button><button class="chip" aria-pressed="false">Game</button></span></div>`]);
 
   /* ---- Import ---- */
@@ -100,7 +101,7 @@ const ACN = (() => {
     choose: `${head("Import")}${lead("These files are in your Downloads folder. You can also drop another one on this page.")}<div class="group">${line("device-center-actions-2026-12-25.json", "", "", { to: "import" })}</div>${acts(go("choose", "Look again", ""), go("list", "Cancel", ""))}`,
     none: `${head("Import")}${lead("Put the file into your Downloads folder, or drop it on this page. Its name starts with device-center-actions.")}${acts(go("choose", "Look again", ""), go("list", "Cancel", ""))}`,
     ok: `${head("Import")}${banner("warn", "Read all of it first.", "An action can start any program and type anything, as if you did it. Import only what you understand, from someone you trust.")}
-      ${grp("Status report", [line("Import this one", "New", tick(true, "Import Status report")), line("Opens the program", "", val("C:\\Tools\\report.exe")), line("Started with", "", val("--send")), line("Started with", "", val("all the files"))])}
+      ${grp("Status report", [line("Import this one", "New", tick(true, "Import Status report")), `<div class="chk-text">Opens the program: C:\\Tools\\report.exe\nStarted with: --send\nStarted with: all the files</div>`])}
       ${grp("Greeting", [line("Import this one", "New", tick(true, "Import Greeting")), `<div class="chk-text">Types 12 letters:\nHello there!</div>`])}
       ${grp("Sign-off", [line("Import this one", "There is one of this name. This one will be called Sign-off 2.", tick(false, "Import Sign-off")), `<div class="chk-text">Presses 2 keys, 1 time:\nLeft Win + R, then waits 0.5 s\nEnter, then waits 0.05 s</div>`])}
       <p class="footnote">Imported actions are off. Turn each one on yourself. No button gets one by itself.</p>${acts(go("imported", "Import 2", "primary"), go("list", "Cancel", ""))}`,
@@ -124,7 +125,7 @@ const ACN = (() => {
       case "delno": return one("Open Files", "open", { said: banner("warn", "Open Files was not deleted.", "Basilisk V3 Pro did not confirm the original of the thumb button.") });
       case "nokey": return one("Open Files", "open", { where: "lost", said: banner("warn", "Its button does nothing now.", "The key was taken away or changed in the settings of your desktop.", go("nokeywait", "Ask for it again…")) });
       case "nokeywait": return one("Open Files", "open", { where: "lost", play: `<div class="group" style="margin-top:14px">${spin("Waiting for your desktop. Click Add in its window.")}</div>` });
-      case "notry": return one("Sign-off", "text", { can: false, said: banner("warn", "Your desktop has not allowed typing yet.", "Allow it on the page of the actions.", go("typeask", "Go there")) });
+      case "notry": return one("Sign-off", "text", { can: false, said: banner("warn", "Your system has not allowed typing yet.", "More is on the page of the actions.", go("typeask", "Go there")) });
       case "trying": return one("Sign-off", "text", { play: count(3) }); case "trying1": return one("Sign-off", "text", { play: count(1) });
       case "playing": return one("Sign-off", "text", { play: stop("Typing…") });
       case "held": return one("Sign-off", "text", { play: stop("Waiting: let go of Shift, Ctrl, Alt and Win first.") });
@@ -133,13 +134,13 @@ const ACN = (() => {
       case "stopped": return one("Sign-off", "text", { said: banner("info", "Stopped.", "17 of 44 letters were typed.") });
       case "layout": return one("Sign-off", "text", { said: banner("warn", "Nothing was typed.", "The keyboard layout in use does not have every letter of this text. Change the text or the layout.") });
       case "gone": return one("Open Files", "open", { said: banner("warn", "Not started.", "There is no such program on this computer.") });
-      case "new": return make("Open Files", 0, programs("", "Files")); case "newnone": return make("", 0, programs("photoshop"), { no: true }); case "newnolist": return make("Open Files", 0, programs("", "", "This system did not give Device Center a list of the installed programs. Write the program here instead.")); case "newother": return make("Open Files", 0, program()); case "newfile": return make("Shopping list", 0, opens(1, [field("File", "/home/priya/Documents/shopping.ods", { sub: "Its full path. You can also drop it on this page.", right: go("newfile", "Choose…") })], "It opens in the program your system uses for such files."));
+      case "new": return make("Open Files", 0, programs("", 1)); case "newnone": return make("", 0, programs("photoshop"), { no: true }); case "newnolist": return make("Open Files", 0, programs("", "", "This system did not give Device Center a list of the installed programs. Write the program here instead.")); case "newother": return make("Open Files", 0, program()); case "newfile": return make("Shopping list", 0, opens(1, [field("File", "/home/priya/Documents/shopping.ods", { sub: "Its full path. You can also drop it on this page.", right: go("newfile", "Choose…") })], "It opens in the program your system uses for such files."));
       case "newweb": return make("Weather", 0, opens(2, [field("Web address", "https://example.org/weather", { sub: "It starts with https:, http: or mailto:" })], "It opens in your browser."));
       case "newbad": return make("Open Files", 0, program(true), { no: true }); case "newtaken": return make("Open Files", 0, program(), { taken: true, no: true });
       case "newtext": return make("Sign-off", 1, text({})); case "newlong": return make("Sign-off", 1, text({ full: true }), { no: true });
       case "newkeys": return make("Copy and paste", 2, press({})); case "newnokeys": return make("Copy and paste", 2, press({ none: true }), { no: true }); case "record": return make("Copy and paste", 2, press({ rec: true }), { no: true }); case "newtoolong": return make("Copy and paste", 2, press({ full: true }), { no: true });
       case "newscene": return make("Office", 3, scene()); case "newnoscene": return make("Office", 3, scene(true), { no: true });
-      case "edit": return make("Open Files", 0, programs("", "Files"), { title: "Open Files" });
+      case "edit": return make("Open Files", 0, programs("", 1), { title: "Open Files" });
       case "choose": return imported("choose"); case "nofile": return imported("none"); case "import": return imported("ok"); case "importbad": return imported("bad");
       default: return list();
     }
@@ -161,9 +162,9 @@ const ACN = (() => {
       return `<p class="acn-by">Done by Device Center, while it runs</p>${k === "made" ? line("Weather is ready", "Click it below to give it to this button.", "") : ""}<div class="f-pick"><span class="chips">${k === "made" ? `<button class="chip" aria-pressed="false" data-fx="acn::b-desktop:">Weather</button>` : ""}${chips}<button class="chip" aria-pressed="false" ${wait ? "disabled" : ""} data-fx="acn::new:">New action…</button></span></div>
         ${k === "has" ? line("Open Files", "Opens Files", `<span class="row-actions">${go("trying", "Try it")}${go("one", "Open…")}</span>`) : ""}${k === "off" ? line("Open Files is off", "The button does nothing until you turn it on.", go("b-has", "Turn on")) : ""}${k === "gone" ? line("It does nothing now", "Choose another action, or put the original back.", "") : ""}`;
     },
-    line: () => ({ desktop: fwait("Waiting for your desktop. Click Add in its window; the key there is for this action."), device: fwait("Waiting for Basilisk V3 Pro to confirm the action Open Files on the thumb button…"),
-      refused: ferr("Your desktop did not give Device Center the key, so nothing was changed on the mouse.", "acn::b-desktop:"), failed: ferr("Basilisk V3 Pro did not confirm the action Open Files on the thumb button. Still changes the DPI.", "acn::b-device:"), full: `<div class="status-line err" role="status">All keys for actions are in use. Delete an action that no button needs.</div>` })[btn()] || "",
-    foot: () => `The mouse stores a key that no usual keyboard has, and Device Center does the action when that key comes. It hears no other key. ${RUNS} On another computer the button does nothing.`
+    line: () => ({ desktop: fwait("Waiting for your desktop. Click Add in its window; the key there is for this action."), device: fwait("Waiting for Basilisk V3 Pro to confirm Thumb button as the action Open Files…"),
+      refused: ferr("Your desktop did not give Device Center the key, so nothing was changed on the device.", "acn::b-desktop:"), failed: ferr("Basilisk V3 Pro did not confirm Thumb button as the action Open Files. Still changes the DPI.", "acn::b-device:"), full: `<div class="status-line err" role="status">All keys for actions are in use. Delete an action that no button needs.</div>` })[btn()] || "",
+    foot: () => `The device stores a key that no usual keyboard has, and Device Center does the action when that key comes. It hears no other key. ${RUNS} On another computer the button does nothing.`
   };
 
   const V = f => ({ view: "actions", f: { acn: f } }), B = f => ({ view: "device", dev: "inmouse", sub: "in-map", f: { bat: "bat-inputs", "in.dev": "inmouse", "in.key": "thumb", "in.cat": "acts", ...(HAS.includes(f) ? { "inmouse.map": "thumb=F16" } : {}), acn: "b-" + f } });
@@ -186,7 +187,7 @@ const ACN = (() => {
     bar: () => `<button class="back" data-go="home">${I.back}Home</button>${inOne() ? `<button class="back in-up" data-fx="acn::list:">${I.back}<span>Actions</span></button>` : `<button class="back in-up" data-go="settings">${I.back}<span>Settings</span></button>`}`,
     settings: () => at() ? grp("Actions", [`<div class="row noicon link" role="button" tabindex="0" data-go="actions"><span class="row-main"><span class="row-title">Actions</span><span class="row-sub">What a mouse button or a key can do: open something, type a text, press keys, put a scene on</span></span>${I.chev}</div>`]) : "",
     menu: () => at() === "tray" ? `<hr><div class="h" role="menuitem">Stop Sign-off</div>` : "",
-    toasts: () => ({ actionfail: [I.warn, "var(--orange)", "Sign-off: nothing was typed", "The keyboard layout in use does not have every letter of this text."], actionkey: [I.warn, "var(--orange)", "Open Files has no key any more", "Your desktop took it back. Choose the action again on the page of its button."] }),
+    toasts: () => ({ actionfail: [I.warn, "var(--orange)", "Sign-off: nothing was typed", "The keyboard layout in use does not have every letter of this text."], actionkey: [I.warn, "var(--orange)", "Open Files has no key any more", "Your desktop took it back, so its button does nothing now. You can ask for it again on the page of the action."] }),
     scenes: Object.fromEntries(Object.entries(states).map(([g, s]) => [`Actions: ${g[0].toLowerCase()}${g.slice(1)}`, s]))
   };
 })();

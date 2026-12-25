@@ -30,6 +30,8 @@ pub(super) const NOTE: &str = "Each line is handed over as it is, also with spac
 /// The height of the list, which scrolls inside it: "Another program…" and "Save" stay in reach.
 const LIST: f32 = 300.0;
 const ROW: f32 = 34.0;
+/// The most letters of the search.
+pub(super) const SEARCH_LETTERS: usize = 100;
 
 /// The rows under "What to open".
 pub(super) fn show(
@@ -89,7 +91,7 @@ fn list(
     let pad = egui::Margin::symmetric(16, 12);
     egui::Frame::NONE.inner_margin(pad).show(ui, |ui| {
         let size = vec2(ui.available_width(), FIELD.y);
-        if let Some(text) = field(ui, SEARCH, &draft.search, size, 100, pal) {
+        if let Some(text) = field(ui, SEARCH, &draft.search, size, SEARCH_LETTERS, pal) {
             intent = Some(change(DraftChange::Search(text)));
         }
     });

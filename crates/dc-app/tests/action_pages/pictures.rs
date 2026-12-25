@@ -1,0 +1,291 @@
+//! Pictures of the pages of the actions, in both themes.
+
+use std::time::{Duration, Instant};
+
+use dc_api::actions::{Ended, Now, OpenError, Played, TypeError};
+use dc_app::actions::{Done, GiveStage, Giving, Kept, Kind, Note, Recording, Tried};
+
+use super::*;
+
+/// Draws in both themes; every picture of a test is checked at once.
+fn both(
+    results: &mut egui_kittest::SnapshotResults,
+    library: &dyn Fn() -> Library,
+    mouse: &dyn Fn() -> InputSnapshot,
+    draw: &dyn Fn(&mut Scene, &str),
+) {
+    for (theme, word) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let mut scene = Scene::with(library(), mouse(), theme);
+        draw(&mut scene, word);
+        results.extend(scene.rig.take_snapshot_results());
+    }
+}
+
+fn drawn(scene: &mut Scene, name: &str, word: &str) {
+    scene.rig.snapshot(&format!("actions_{name}_{word}"));
+}
+
+#[test]
+fn the_list() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        scene.rig.go(LIST);
+        drawn(scene, "list", word);
+        for (name, leave, denied) in [
+            ("type_ask", Leave::ToAsk, false),
+            ("type_no", Leave::ToAsk, true),
+            ("type_os", Leave::NotOffered, false),
+        ] {
+            scene.show(|hub| (*hub.leave, *hub.denied) = (Some(leave), denied));
+            drawn(scene, name, word);
+        }
+        scene.show(|hub| {
+            *hub.leave = Some(Leave::Given);
+            let name = "device-center-actions-2026-12-25.json".to_owned();
+            *hub.note = Some(Note::Exported(name));
+        });
+        drawn(scene, "exported", word);
+        scene.show(|hub| {
+            *hub.note = None;
+            *hub.kept = Kept::Failed;
+        });
+        drawn(scene, "failed", word);
+    });
+    both(
+        &mut results,
+        &Library::default,
+        &mouse_with_keys,
+        &|scene, word| {
+            scene.rig.go(LIST);
+            drawn(scene, "empty", word);
+        },
+    );
+}
+
+#[test]
+fn one_action() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        for (name, picture) in [
+            ("Open Files", "one"),
+            ("Sign-off", "one_text"),
+            ("Copy and paste", "one_keys"),
+            ("Office", "one_scene"),
+        ] {
+            scene.open(name);
+            drawn(scene, picture, word);
+        }
+        scene.open("Sign-off");
+        scene.rig.click("Show");
+        drawn(scene, "one_shown", word);
+        scene.open("Open Files");
+        scene.rig.click("Delete\u{2026}");
+        drawn(scene, "delete", word);
+        scene.rig.click_and_step("Put the original back and delete");
+        drawn(scene, "delete_back", word);
+        scene.mouse_answers(WriteOutcome::NotConfirmed);
+        let deleting = scene.rig.core().actions.deleting();
+        assert!(matches!(deleting, Deleting::NotBack(_)));
+        drawn(scene, "delete_no", word);
+        let gone = ShortcutEvent::Changed(bound(&["f17"]));
+        scene
+            .rig
+            .desktop_says(&scene.remote, Event::Shortcuts(gone));
+        scene.open("Open Files");
+        drawn(scene, "nokey", word);
+    });
+}
+
+fn tried(scene: &mut Scene, name: &str, ended: Ended) {
+    let does = library().get(name).unwrap().does.clone();
+    scene.show(|hub| {
+        *hub.done = None;
+        *hub.tried = Some(Tried {
+            name: name.to_owned(),
+            does,
+            ended,
+        });
+    });
+}
+
+#[test]
+fn trying_one() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        scene.open("Sign-off");
+        let action = library().get("Sign-off").unwrap().clone();
+        for (name, now) in [("try_held", Now::LetGo), ("try_play", Now::Typing)] {
+            scene.show(|hub| *hub.done = Some(Done::held_at(&action, now)));
+            drawn(scene, name, word);
+        }
+        // Its number changes with the clock, so there is no picture of it.
+        let soon = Instant::now().checked_add(Duration::from_millis(2_900));
+        let soon = Now::Soon(soon.unwrap());
+        scene.show(|hub| *hub.done = Some(Done::held_at(&action, soon)));
+        scene.sees(&["Stop"]);
+        for (name, ended) in [
+            ("try_done", Ended::Typed(Played { done: 44, of: 44 })),
+            ("try_stopped", Ended::Stopped(Played { done: 17, of: 44 })),
+            ("try_layout", Ended::NotTyped(TypeError::Layout)),
+        ] {
+            tried(scene, "Sign-off", ended);
+            drawn(scene, name, word);
+        }
+        scene.show(|hub| {
+            *hub.tried = None;
+            *hub.leave = Some(Leave::ToAsk);
+        });
+        drawn(scene, "try_no", word);
+        scene.open("Open Files");
+        tried(scene, "Open Files", Ended::NotOpened(OpenError::NotFound));
+        drawn(scene, "try_gone", word);
+    });
+}
+
+type Set<'a> = &'a dyn Fn(&mut Draft);
+
+fn draft(scene: &mut Scene, name: &str, word: &str, set: Set<'_>) {
+    scene.show(|hub| {
+        let mut draft = Draft::default();
+        set(&mut draft);
+        *hub.draft = Some(draft);
+    });
+    drawn(scene, name, word);
+}
+
+fn of(name: &str, kind: Kind) -> Draft {
+    let mut draft = Draft::default();
+    name.clone_into(&mut draft.name);
+    draft.named = true;
+    draft.kind = kind;
+    draft
+}
+
+#[test]
+fn making_one_that_opens() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        scene.rig.go(LIST);
+        scene.rig.click("New action");
+        scene.show(|hub| *hub.programs = programs());
+        scene.rig.click("Firefox");
+        drawn(scene, "new", word);
+        draft(scene, "new_none", word, &|d| {
+            d.search = "photoshop".to_owned();
+        });
+        draft(scene, "new_other", word, &|d| {
+            *d = of("Open my files", Kind::Program);
+            d.program = "nautilus".to_owned();
+            d.args = vec!["--new-window".to_owned()];
+        });
+        draft(scene, "new_file", word, &|d| {
+            *d = of("Shopping list", Kind::File);
+            d.file = "/home/priya/Documents/shopping.ods".to_owned();
+        });
+        draft(scene, "new_web", word, &|d| {
+            *d = of("Weather", Kind::Web);
+            d.web = "https://example.org/weather".to_owned();
+        });
+        draft(scene, "new_taken", word, &|d| {
+            *d = of("Open Files", Kind::Web);
+            d.web = "https://example.org".to_owned();
+        });
+        scene.show(|hub| *hub.programs = Programs::None(NoList::Nothing));
+        draft(scene, "new_nolist", word, &|_| {});
+    });
+}
+
+#[test]
+fn making_one_that_types() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let Does::Keys(keys) = copy_and_paste() else {
+        panic!("keys")
+    };
+    both(&mut results, &library, &mouse, &|scene, word| {
+        scene.rig.go(LIST);
+        scene.rig.click("New action");
+        draft(scene, "new_text", word, &|d| {
+            *d = of("Goodbye", Kind::Text);
+            d.text = SECRET.to_owned();
+        });
+        draft(scene, "new_long", word, &|d| {
+            *d = of("Goodbye", Kind::Text);
+            d.text = "and longer ".repeat(210);
+        });
+        draft(scene, "new_nokeys", word, &|d| *d = of("Copy", Kind::Keys));
+        draft(scene, "new_keys", word, &|d| {
+            *d = of("Copy", Kind::Keys);
+            d.keys = keys.clone();
+        });
+        draft(scene, "new_toolong", word, &|d| {
+            *d = of("Copy", Kind::Keys);
+            d.keys = keys.clone();
+            d.keys.steps[0].wait_ms = 5_000;
+            d.keys.times = 8;
+        });
+        draft(scene, "record", word, &|d| {
+            *d = of("Copy", Kind::Keys);
+            d.keys = keys.clone();
+            d.recording = Some(Recording::default());
+        });
+        draft(scene, "new_noscene", word, &|d| {
+            *d = of("Office 2", Kind::Scene);
+        });
+    });
+}
+
+#[test]
+fn a_file() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        let name = "device-center-actions-2026-12-25.json".to_owned();
+        let taken = BTreeSet::from([0, 1]);
+        for (picture, import) in [
+            ("import", Import::Shown(Box::new(incoming()), taken)),
+            ("import_choose", Import::Choose(vec![name])),
+            ("import_none", Import::Choose(Vec::new())),
+        ] {
+            scene.show(|hub| *hub.import = Some(import));
+            scene.rig.go(Route::Actions(ActionsPage::Import));
+            drawn(scene, picture, word);
+        }
+    });
+}
+
+#[test]
+fn on_a_button() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    both(&mut results, &library, &mouse, &|scene, word| {
+        scene.on_button();
+        drawn(scene, "button_has", word);
+        let device = scene.mouse;
+        for (name, stage) in [
+            ("button_desktop", GiveStage::System(key("f18"))),
+            ("button_refused", GiveStage::Refused),
+            ("button_full", GiveStage::NoneLeft),
+        ] {
+            let giving = Giving {
+                device,
+                position: THUMB,
+                name: "Copy and paste".to_owned(),
+                stage,
+            };
+            scene.show(|hub| *hub.giving = Some(giving));
+            drawn(scene, name, word);
+        }
+        scene.show(|hub| *hub.giving = None);
+        scene.open("Open Files");
+        scene.rig.click("Delete\u{2026}");
+        scene.rig.click("Delete only");
+        scene.on_button();
+        drawn(scene, "button_gone", word);
+    });
+    both(&mut results, &library, &mouse_with_keys, &|scene, word| {
+        scene.on_button();
+        scene.rig.click("Actions");
+        drawn(scene, "button", word);
+        let offered = (scene.mouse, THUMB, "Copy and paste".to_owned());
+        scene.show(|hub| *hub.offered = Some(offered));
+        drawn(scene, "button_made", word);
+    });
+}

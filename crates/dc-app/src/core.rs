@@ -602,6 +602,8 @@ impl AppCore {
                 &mut self.desktop.actions,
             );
             menu::with_scenes(&mut items, scenes, clickable, &mut self.desktop.actions);
+            let playing = self.actions.done().map(|d| d.name.as_str());
+            menu::with_stop(&mut items, playing, &mut self.desktop.actions);
             self.add_calls_to_tray(&mut items, now);
             let face = TrayFace {
                 items,
@@ -773,6 +775,7 @@ impl AppCore {
                 self.request_link(id, connect);
             }
             Click::KeepMusic(id) => self.keep_from_tray(id),
+            Click::StopAction => self.stop_action(),
             Click::Scene(number) => {
                 if let Some(name) = self.scenes.numbered(number) {
                     let by = dc_api::scenes::By::Hand;

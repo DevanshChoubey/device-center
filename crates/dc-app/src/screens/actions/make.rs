@@ -95,6 +95,14 @@ fn wrong(ui: &mut Ui, text: &str, pal: &Palette) {
     status_line_in_card(ui, &line, pal);
 }
 
+/// `.scn-name`: the frame of a field.
+fn frame(pal: &Palette) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(pal.fill)
+        .stroke(egui::Stroke::new(1.0, pal.line))
+        .corner_radius(crate::widgets::radius(10.0))
+}
+
 /// A field of one line; what is in it after a key was pressed.
 fn field(
     ui: &mut Ui,
@@ -104,15 +112,27 @@ fn field(
     most: usize,
     pal: &Palette,
 ) -> Option<String> {
+    let (area, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().add(frame(pal).paint(area.shrink(1.0)));
     let mut text = now.to_owned();
+    let font = FontId::new(ROW_TITLE.size, egui::FontFamily::Proportional);
+    let hint = egui::RichText::new(name).color(pal.text_3a);
     let field = TextEdit::singleline(&mut text)
         .id(ui.id().with(("dc-action", name)))
-        .font(FontId::new(ROW_TITLE.size, egui::FontFamily::Proportional))
+        .frame(egui::Frame::NONE)
+        .font(font)
         .text_color(pal.text)
-        .background_color(pal.fill)
+        .hint_text(if most == programs::SEARCH_LETTERS {
+            hint
+        } else {
+            "".into()
+        })
         .vertical_align(Align::Center)
         .char_limit(most);
-    let response = ui.add_sized(size, field);
+    let inside = area.shrink2(vec2(12.0, 2.0));
+    // A child of its own: the field is drawn in its frame and moves nothing of what follows.
+    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt(name).max_rect(inside));
+    let response = inner.add_sized(inside.size(), field);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, name));
     let node = text.clone();
     ui.ctx()
@@ -273,9 +293,9 @@ fn text(ui: &mut Ui, draft: &Draft, pal: &Palette) -> Option<Intent> {
             .show(ui, |ui| {
                 let area = TextEdit::multiline(&mut text)
                     .id(ui.id().with("dc-action-text"))
+                    .frame(frame(pal).inner_margin(egui::Margin::symmetric(12, 10)))
                     .font(FontId::new(ROW_TITLE.size, egui::FontFamily::Proportional))
                     .text_color(pal.text)
-                    .background_color(pal.fill)
                     .desired_width(f32::INFINITY)
                     .desired_rows(6);
                 let response = ui.add(area);
@@ -351,7 +371,7 @@ fn keys(ui: &mut Ui, draft: &Draft, svgs: &mut Svgs, pal: &Palette) -> Option<In
     group_title(ui, "Keys", pal);
     group(ui, pal, |ui| {
         if recording {
-            intent = recording_row(ui, svgs, pal).or(intent.take());
+            intent = recording_row(ui, pal).or(intent.take());
         } else {
             let title = if steps.is_empty() {
                 "Record the keys"
@@ -366,8 +386,7 @@ fn keys(ui: &mut Ui, draft: &Draft, svgs: &mut Svgs, pal: &Palette) -> Option<In
             });
         }
         for at in 0..steps.len() {
-            let clicked = ui.push_id(("step", at), |ui| step(ui, draft, at, recording, svgs, pal));
-            intent = clicked.inner.or(intent.take());
+            intent = step(ui, draft, at, recording, svgs, pal).or(intent.take());
         }
         if !steps.is_empty() && !recording {
             row_with(ui, svgs, &spec("How many times", None), pal, |ui| {
@@ -420,22 +439,10 @@ fn hear(ui: &Ui) -> Option<Intent> {
     (!heard.is_empty()).then(|| change(DraftChange::Heard(heard, now)))
 }
 
-fn recording_row(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    let mut intent = None;
-    let line = RowSpec {
-        icon: None,
-        ..spec(RECORDING, None)
-    };
-    let drawn = row_with(ui, svgs, &line, pal, |ui| {
-        if btn(ui, STOP, BtnKind::Plain, true, true, pal).clicked() {
-            intent = Some(change(DraftChange::Record(false)));
-        }
-        // `.acn-rec i`: the red dot.
-        let (rect, _) = ui.allocate_exact_size(vec2(18.0, 10.0), egui::Sense::hover());
-        ui.painter().circle_filled(rect.center(), 5.0, pal.red);
-    });
-    let _ = drawn;
-    intent
+/// `.acn-rec`: the red dot, what is heard, and the way to end it.
+fn recording_row(ui: &mut Ui, pal: &Palette) -> Option<Intent> {
+    let ended = super::play::strip(ui, &super::play::Lead::Dot, RECORDING, STOP, pal);
+    ended.then(|| change(DraftChange::Record(false)))
 }
 
 fn step(
