@@ -91,6 +91,7 @@ impl AppCore {
         };
         changed |= self.take_answers(&mut run, writes);
         run.rest(self.resting());
+        run.leave_alone(self.left_alone());
         let due = run.due(&self.scene_places(), &|id| self.busy(id));
         changed |= !due.is_empty();
         for step in due {
@@ -160,6 +161,9 @@ impl AppCore {
             };
             match answer {
                 Some(answer) => {
+                    if run.by() == By::Program {
+                        self.answered_program(id, &answer);
+                    }
                     run.answered(id, &answer);
                     changed = true;
                 }

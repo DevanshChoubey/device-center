@@ -28,6 +28,9 @@ pub const NO_FILES: &str = "Put the file into your Downloads folder, or drop it 
 /// Over what a file has.
 pub const LEAD: &str =
     "This is what the file has. Nothing is sent to a device: you put a scene on yourself.";
+/// Under what has programs.
+pub const NAMES: &str = "Programs have other names on other systems, so you may have to add them again on the page of the \
+                         scene. No scene that is taken is put on by its programs until you turn that on there.";
 /// Over everything in it.
 pub const DETAIL: &str = "In detail";
 /// When a file is refused.
@@ -165,6 +168,9 @@ fn shown(
                 });
             }
         });
+    }
+    if incoming.scenes.iter().any(|s| !s.programs.is_empty()) {
+        crate::screens::headphones::footnote_of(ui, NAMES, pal);
     }
     detail(ui, &all, pal);
     let taken = all.iter().filter(|i| !out(i.group, &i.name)).count();

@@ -1637,7 +1637,8 @@ file. A third one would mix them up, so ours are scenes: lamps and homes use the
 - **Memory:** a switch by program leaves out what a device stores, because its memory wears out. Those settings say "By hand only: the device may
   store this". Where nobody knows whether it is stored, it counts as stored. **Noise control** (off, noise cancelling, transparency) is let through (the
   coordinator, 2026-12-24): a person changes it with the headphones' own button many times a day. It is sent only when the confirmed value differs, at most
-  once in 30 seconds for a device, and not when the person changed it meanwhile.
+  once in 30 seconds for a device, and not when the person changed it meanwhile; one that waits is dropped when its program
+  is not in front any more. A device that refuses or does not confirm is left alone until the person puts a scene on.
 - **GNOME on Wayland** has no way to know the program in front, and the page says so. We make no GNOME extension.
 - "‹ Home" is at the top left, and "‹ Scenes" beside it on every page under Scenes.
 

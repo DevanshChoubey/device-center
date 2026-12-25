@@ -47,6 +47,8 @@ pub enum Why {
     Several,
     /// It may be stored in the device, so a switch by program leaves it.
     ByHandOnly,
+    /// The device did not take the last change a program made.
+    LeftAlone,
     /// The person changed it meanwhile.
     Changed,
     /// The device did not confirm it.
@@ -97,6 +99,8 @@ pub struct Run {
     reading: BTreeSet<DeviceId>,
     /// See [`Run::rest`].
     resting: BTreeSet<DeviceId>,
+    /// See [`Run::leave_alone`].
+    alone: BTreeSet<DeviceId>,
 }
 
 /// What an item is called on `place`.
@@ -126,6 +130,7 @@ impl Run {
             to_read: BTreeSet::new(),
             reading: BTreeSet::new(),
             resting: BTreeSet::new(),
+            alone: BTreeSet::new(),
         };
         for part in &scene.parts {
             run.add(part, places);
@@ -187,6 +192,23 @@ impl Run {
         self.resting = devices;
     }
 
+    /// The devices that did not take the last change a program made. A switch by program changes nothing there until the
+    /// person has put a scene on.
+    pub fn leave_alone(&mut self, devices: BTreeSet<DeviceId>) {
+        self.alone = devices;
+    }
+
+    /// Whether all that is left to do waits for [`Run::rest`]: when another program comes, it is not done any more.
+    #[must_use]
+    pub fn only_waits(&self) -> bool {
+        let sent = self.steps.iter().any(|s| s.state == State::Sent);
+        let mut waiting = self.steps.iter().filter(|s| s.state == State::Waiting);
+        self.by == By::Program
+            && !sent
+            && self.reading.is_empty()
+            && waiting.all(|s| s.id.is_some_and(|id| self.resting.contains(&id)))
+    }
+
     /// What to do now, given the devices as they are. Each is to be done once: what comes back from here counts as
     /// sent. `busy`: whether another change of the device still waits, so that this one has to.
     pub fn due(&mut self, places: &[Place], busy: &dyn Fn(DeviceId) -> bool) -> Vec<Do> {
@@ -237,6 +259,10 @@ impl Run {
             let memory = step.item.memory(now.and_then(|f| f.kept));
             if by == By::Program && !memory.by_program() {
                 step.state = State::Not(Why::ByHandOnly);
+                continue;
+            }
+            if by == By::Program && self.alone.contains(&id) {
+                step.state = State::Not(Why::LeftAlone);
                 continue;
             }
             if by == By::Program && memory == Memory::Often {
@@ -389,6 +415,9 @@ fn sentence(device: &str, why: &Why, titles: &[&str]) -> String {
         Why::ByHandOnly => format!(
             "{device}: {all} {} only set by hand, because the device may store it.",
             if titles.len() == 1 { "is" } else { "are" }
+        ),
+        Why::LeftAlone => format!(
+            "{device} did not take the last change, so programs leave it alone until you put a scene on yourself."
         ),
         Why::Changed => format!("{device}: you changed {all} yourself meanwhile."),
         Why::NotConfirmed => format!("{device} did not confirm: {all}."),

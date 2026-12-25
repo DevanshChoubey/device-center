@@ -309,8 +309,38 @@ fn a_program_switches_the_noise_control_and_not_again_at_once() {
     pass(&mut rig, 10);
     assert_eq!(rig.core().scenes.running().unwrap().line(), "0 of 1 set");
     assert_eq!(rig.written_chunks().len(), before);
-    pass(&mut rig, 20);
+    // Its program went before its turn came: nothing queues up.
+    front.program("firefox");
+    pass(&mut rig, 1);
+    assert_eq!(rig.core().scenes.running(), None);
+    pass(&mut rig, 25);
+    assert_eq!(rig.core().scenes.ended(), None);
+    // And back: now it is sent.
+    let before = rig.written_chunks().len();
+    front.program("quake");
+    pass(&mut rig, 4);
     assert!(rig.written_chunks().len() > before);
+}
+
+/// A mouse that does not confirm is left alone, until the person puts a scene on.
+#[test]
+fn a_device_that_does_not_take_a_change_is_left_alone() {
+    let mut all = library(true);
+    all.scenes[1].programs.push("blender".to_owned());
+    all.scenes[1].by_program = true;
+    let (mut rig, fake, fronts) = with_mouse(all);
+    fake.0.lock().unwrap().set_ends = Some(Ok(dc_api::WriteOutcome::NotConfirmed));
+    stays_in_front(&mut rig, &fronts, "quake");
+    assert_eq!(fake.sets(), [InputSetting::Profile(1)]);
+    stays_in_front(&mut rig, &fronts, "blender");
+    assert_eq!(fake.sets().len(), 1);
+    let ended = rig.core().scenes.ended().unwrap();
+    assert!(ended.run.failures()[0].contains("programs leave it alone"));
+    fake.0.lock().unwrap().set_ends = Some(Ok(dc_api::WriteOutcome::Confirmed));
+    rig.click("Put on Desk");
+    assert_eq!(fake.sets().len(), 2);
+    stays_in_front(&mut rig, &fronts, "quake");
+    assert_eq!(fake.sets().len(), 3);
 }
 
 #[cfg(feature = "snapshots")]

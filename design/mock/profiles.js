@@ -71,6 +71,7 @@ const SCN = (() => {
     ok: `${head("Import")}<p class="chk-lead">This is what the file has. Nothing is sent to a device: you put a scene on yourself.</p>
       ${grp("Scenes", [line("Office", "Replaces yours · 3 settings on Studio Cans and Basilisk V3 Pro", tick(true, "Office")), line("Travel", "New · 2 settings on WH-1000XM4", tick(true, "Travel")), line("Racing", "New · 1 setting on G502 X, which is not on this computer", tick(true, "Racing"))])}
       ${grp("Keys and equalizers", [line("Buttons of my Basilisk", "New · 2 buttons on Basilisk V3 Pro", tick(true, "Buttons of my Basilisk"))])}
+      <p class="footnote">Programs have other names on other systems, so you may have to add them again on the page of the scene. No scene that is taken is put on by its programs until you turn that on there.</p>
       <div class="group-title">In detail</div><div class="group"><div class="chk-text">Office
   WH-1000XM4: Noise control: Noise cancelling
   Razer Basilisk V3 Pro: DPI now: 1000
