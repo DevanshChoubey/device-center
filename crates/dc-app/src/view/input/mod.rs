@@ -13,9 +13,10 @@ mod rows;
 mod tests;
 
 pub use keys::{
-    ActionChip, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider, DepthView,
-    Drawing, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies, Opened,
-    PutBack, depth_mark, depth_page, has_depths, has_keys, keys_page, keys_title, part, put_back,
+    ActionChip, BOTH, ChosenDepth, ChosenKey, Count, DEPTH_TITLE, DepthCell, DepthSlider,
+    DepthView, Drawing, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips, OlderCopies,
+    Opened, PutBack, RapidWay, depth_mark, depth_page, has_depths, has_keys, keys_page, keys_title,
+    part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};

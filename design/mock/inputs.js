@@ -434,6 +434,8 @@ const INP = (() => {
     "Mice and keyboards: key depth": {
       "in-depth": ["Depth of one key", sc(F6, {}, rp)], "in-depth-wait": ["Waiting", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4>w=0.8,a=0.4,s=0.4,d=0.4" }, rp)], "in-depth-rapid-wait": ["Rapid trigger waiting", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d>w,a,s,d,enter" }, rp)],
       "in-depth-rapid-failed": ["Rapid trigger not confirmed", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d!w,a,s,d,enter" }, rp)],
+      "in-depth-rapid-zero": ["Rapid trigger: the keyboard says 0 for both distances", sc(F6, { "in.key": "enter", "in.moves": "0" }, rp)], "in-depth-rapid-zero-wait": ["Both distances waiting", sc(F6, { "in.key": "enter", "in.moves": "0", "in.moveswait": "1" }, rp)],
+      "in-depth-rapid-odd": ["Rapid trigger: a distance nobody knows", sc(F6, { "in.key": "enter", "in.moves": "2.55" }, rp)], "in-depth-rapid-set": ["Rapid trigger on, with distances that were set", sc(F6, { "in.key": "enter", "in.moves": "0.2", [F6 + ".rapid"]: "w,a,s,d,enter" }, rp)],
       "in-depth-rapid-on": ["Rapid trigger on, the original is off", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d,enter" }, rp)],
       "in-depth-failed": ["Not confirmed", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.4,s=0.4,d=0.4" }, rp)],
       "in-depth-shallow": ["A light touch", sc(F6, { [F6 + ".depth"]: "w=0.2" }, rp)], "in-depth-unplugged": ["Depth: unplugged", sc(F6, { "in.state": "unplugged" }, rp)], "in-depth-reset": ["Put every original back", sc(F6, {}, { ...rp, dialog: "in-map" })],

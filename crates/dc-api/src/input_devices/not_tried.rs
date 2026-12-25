@@ -70,7 +70,7 @@ impl InputSnapshot {
     pub fn rapid_not_tried(&self) -> Option<String> {
         let keys = self.keys.as_ref()?;
         (keys.limits.is_some() && keys.rapid_not_tried)
-            .then(|| self.told("to turn rapid trigger on or off on this model yet"))
+            .then(|| self.told("to change rapid trigger of this model yet"))
     }
 
     /// The same for storing a macro; on a model where that was seen, for what nobody was seen to put in one.
@@ -91,9 +91,11 @@ impl InputSnapshot {
     #[must_use]
     pub fn depth_page_not_tried(&self) -> Option<String> {
         match (self.depths_not_tried(), self.rapid_not_tried()) {
-            (Some(_), Some(_)) => Some(self.told(
-                "to change how deep a key of this model must go, or to turn rapid trigger on or off on it, yet",
-            )),
+            (Some(_), Some(_)) => {
+                Some(self.told(
+                    "to change how deep a key of this model must go, or its rapid trigger, yet",
+                ))
+            }
             (one, other) => one.or(other),
         }
     }

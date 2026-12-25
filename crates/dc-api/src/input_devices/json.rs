@@ -325,7 +325,7 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let depths: Vec<Value> = k
             .depths
             .iter()
-            .map(|d| json!({ "position": d.position.0, "press": d.press.0, "rapid": d.rapid }))
+            .map(|d| json!({ "position": d.position.0, "press": d.press.0, "rapid": d.rapid, "moves": d.moves }))
             .collect();
         all.insert("depths".to_owned(), Value::Array(depths));
     }

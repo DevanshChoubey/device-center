@@ -16,7 +16,7 @@ use dc_api::input_devices::{
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
     KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite, LiftOff, Light,
     LightEffect, LightZone, Limits, Macro, MacroEnd, MacroId, MediaKey, MouseButton, MouseFunction,
-    NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, WheelMode,
+    NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -596,6 +596,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         older: Vec::new(),
         changed_depths: Vec::new(),
         changed_rapid: Vec::new(),
+        changed_moves: Vec::new(),
         changed_settings: Vec::new(),
         has_backup: !changed.is_empty(),
         changed: changed
@@ -981,6 +982,7 @@ pub fn fun60() -> InputSnapshot {
             position: offer.position,
             press: PressDepth(if shallow { 40 } else { 200 }),
             rapid: shallow,
+            moves: Some(moves(50)),
         }
     });
     let depths = depths.collect();
@@ -1081,6 +1083,15 @@ pub fn other_places() -> InputSnapshot {
     s
 }
 
+/// The same distance for rapid trigger down and up, in hundredths of a millimetre.
+pub fn moves(count: u16) -> RapidMoves {
+    let one = RapidMove { count, per_mm: 100 };
+    RapidMoves {
+        press: one,
+        release: one,
+    }
+}
+
 /// The M1 V5 HE, whose depths can only be read.
 pub fn depths_only_read() -> InputSnapshot {
     let mut s = m1v5();
@@ -1089,6 +1100,7 @@ pub fn depths_only_read() -> InputSnapshot {
         position,
         press: PressDepth(200),
         rapid: false,
+        moves: Some(moves(50)),
     };
     keys.depths = keys.offers.iter().map(|o| depth(o.position)).collect();
     s

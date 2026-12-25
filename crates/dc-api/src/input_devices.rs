@@ -39,6 +39,7 @@ pub use dc_core::input::{
 pub use dc_core::input_keys::{
     DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyMap, KeyOffer,
     KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
+    RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
 pub use json::{
@@ -55,7 +56,8 @@ pub use macros::{
     NoMacro, StoredMacro, Takes, can_press,
 };
 pub use words::{
-    effect_word, field_word, key_light_words, lift_word, timer_word, wheel_word, zone_word,
+    distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
+    unknown_distances, wheel_word, zone_word,
 };
 
 mod access;

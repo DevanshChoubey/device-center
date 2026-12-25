@@ -339,6 +339,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
         writes: Vec::new(),
         depths: Vec::new(),
         rapid: Vec::new(),
+        steps: Vec::new(),
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();
@@ -503,6 +504,7 @@ impl Buttons {
             not_tried: !self.mouse.seen.contains(&self.model.product),
             functions: Vec::new(),
             media_not_tried: false,
+            firmware: None,
             layer_not_tried: false,
             depths_not_tried: false,
             rapid_not_tried: false,

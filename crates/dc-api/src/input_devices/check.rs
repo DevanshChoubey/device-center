@@ -256,6 +256,14 @@ impl Worker {
             page.step(1, "Plugged in and known", Err(why.to_owned()));
             page.fail("This app cannot control this device yet, or it is not plugged in any more.");
         }
+        if reached.is_some()
+            && let Some(rapid) = self.rapid_report(id)
+        {
+            // Only for who reads the report: nothing of it is wrong by itself.
+            let lines = rapid.map(|lines| lines.join("\n   "));
+            let failed = |_| "the keys could not be read".to_owned();
+            page.step(RAPID.0, RAPID.1, lines.map_err(failed));
+        }
         let change = self.changes.get(&id);
         last_change(&mut page, change, &personal);
         let well = page.failed.is_none();
@@ -294,6 +302,7 @@ fn groups(ids: (u16, u16), model: &'static Model, snapshot: &InputSnapshot) -> V
 const OPENED: (u8, &str) = (2, "May be opened");
 const ANSWERS: (u8, &str) = (3, "Answers");
 const SETTINGS: (u8, &str) = (4, "Settings read");
+const RAPID: (u8, &str) = (5, "Rapid trigger read");
 
 fn steps(page: &mut Page, reached: &Reached, read: &Result<(), ApiError>, personal: &Personal) {
     let snapshot = &reached.snapshot;

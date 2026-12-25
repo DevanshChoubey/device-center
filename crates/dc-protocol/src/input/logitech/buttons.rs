@@ -129,6 +129,7 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
             writes: Vec::new(),
             depths: Vec::new(),
             rapid: Vec::new(),
+            steps: Vec::new(),
             left_out: Vec::new(),
         };
     };
@@ -138,6 +139,7 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
         writes: crate::input::razer::buttons::differing(&new, &shape.keys(now)),
         depths: Vec::new(),
         rapid: Vec::new(),
+        steps: Vec::new(),
         left_out,
     }
 }
@@ -242,6 +244,7 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         kept: true,
         not_tried: !was_seen(&held.name, Part::Buttons),
         media_not_tried: false,
+        firmware: None,
         layer_not_tried: shape.layers
             && was_seen(&held.name, Part::Buttons)
             && !was_seen(&held.name, Part::Layer),

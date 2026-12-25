@@ -48,19 +48,25 @@ pub(crate) fn depth_of(text: &str) -> Result<DepthChange, String> {
     if text == "original" {
         return Ok(DepthChange::Original);
     }
+    hundredths(text)
+        .map(DepthChange::To)
+        .ok_or_else(|| "give \"original\" or millimetres such as 1.5".to_owned())
+}
+
+/// Millimetres with at most two decimals.
+pub(crate) fn distance_of(text: &str) -> Result<PressDepth, String> {
+    hundredths(text).ok_or_else(|| "give millimetres such as 0.2".to_owned())
+}
+
+fn hundredths(text: &str) -> Option<PressDepth> {
     let (whole, part) = text.split_once('.').unwrap_or((text, "0"));
     let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
-    let hundredths = || {
-        if !digits(whole) || !digits(part) || part.len() > 2 {
-            return None;
-        }
-        let part: u16 = format!("{part:0<2}").parse().ok()?;
-        let whole: u16 = whole.parse().ok()?;
-        whole.checked_mul(100)?.checked_add(part)
-    };
-    hundredths()
-        .map(|d| DepthChange::To(PressDepth(d)))
-        .ok_or_else(|| "give \"original\" or millimetres such as 1.5".to_owned())
+    if !digits(whole) || !digits(part) || part.len() > 2 {
+        return None;
+    }
+    let part: u16 = format!("{part:0<2}").parse().ok()?;
+    let whole: u16 = whole.parse().ok()?;
+    Some(PressDepth(whole.checked_mul(100)?.checked_add(part)?))
 }
 
 /// `dcx input keys`.
