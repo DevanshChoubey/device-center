@@ -1723,3 +1723,36 @@ Pictures: `review/tray-batteries-*.png`.
 
 **Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
 `desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.
+
+## Macros stored in the mouse (proposed 2026-12-25, waits for the coordinator's approval)
+
+`macros.js`; states `#scene=mc-*`, groups "Macros in the mouse: …"; pictures `review/macros-*.png`. A macro here is a few keys that the **mouse** presses by itself. The
+owner allowed it on 2026-12-25 for Logitech and Razer mice. No approved scene changes: the row, the kind "Macros" and the pages are drawn only in the scenes `mc-*`.
+
+| What | Scenes |
+|---|---|
+| The row on the page of the mouse | `mc-row`, `mc-row-no` |
+| Its macros | `mc-list`, `-seen`, `-logi`, `-half`, `mc-empty`, `mc-full`, `mc-full-logi`, `mc-reading`, `mc-none`, `mc-unread` |
+| One macro | `mc-one`, `-logi`, `-held`, `mc-half`, `mc-changed`, `mc-delete`, `-wait`, `-no`, `mc-deleted` |
+| Making one | `mc-new`, `-none`, `-held`, `-logi`, `-long`, `-mods`, `mc-record` |
+| Storing it | `mc-store`, `-check`, `-button`, `-kept`, `-pulled`, `-button-failed` |
+| On a button | `mc-button`, `-has`, `-wait`, `-failed`, `-logi` |
+
+**Beside "Actions".** The recorder, its rows and its words are the same. The difference is said on both: an action works only while Device Center is running; a macro is stored in
+the mouse and works without it, also on another computer. On the page of a button both are kinds in the same strip: "Actions" and "Macros".
+
+**Behaviour.**
+
+- **A macro begins with a button.** The person chooses it on the page of the buttons, then "Macros", then one that is in the mouse, or "New macro…".
+- **Storing has three steps, and each is shown:** store, read back, then the button. The button is not touched before the mouse gave the whole macro back unchanged. Nothing is
+  shown as done before the mouse confirmed the button.
+- **If it stops half way** the page says at which step, and what the button does. The macro that is only half there is in the list, marked.
+- **"Put the original back"** is the one of the page, unchanged. The macro then stays in the mouse, and no button has it.
+- **Delete** (Razer only) asks first, and names device, part and effect. It is there only for a macro that Device Center made and that no button has. Before it deletes, it reads the
+  macro and every button of every profile once more. Logitech has no delete: the owner allowed only empty places to be written.
+- **Macros from other programs** are counted. They are not shown, changed or deleted.
+- **A key can't stay down:** a step is always "press, let go, then wait".
+- **Room:** Logitech, about 20 keys in one macro and as many macros as there are empty places; Razer, what the mouse says. A place that can't be read counts as used.
+- **What every page says at its end:** it works without the app; some games forbid macros; the maker's program may write over it; no passwords; and on a model nobody tried, that.
+- **Left and right button** can't be changed, as before.
+- Every page is one column, with "‹ Home" at the top left.
