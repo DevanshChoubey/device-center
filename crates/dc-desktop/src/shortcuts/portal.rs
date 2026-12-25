@@ -485,11 +485,13 @@ mod tests {
                 .unwrap();
             heard(&message, &current, &mut Held::default(), false)
         };
-        let Some(ShortcutEvent::Changed(bound)) = hears("/session/new") else {
-            unreachable!("it was not heard");
+        let keys = |event| {
+            let Some(ShortcutEvent::Changed(bound)) = event else {
+                return Vec::new();
+            };
+            bound.action_keys.iter().map(|k| k.to_text()).collect()
         };
-        let keys: Vec<_> = bound.action_keys.iter().map(|k| k.to_text()).collect();
-        assert_eq!(keys, ["f16"]);
+        assert_eq!(keys(hears("/session/new")), ["f16"]);
         assert_eq!(hears("/session/old"), None);
     }
 

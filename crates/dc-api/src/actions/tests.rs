@@ -40,13 +40,6 @@ fn some() -> Library {
             "Open Files",
             program("nautilus", &["--new-window", "a b; $(x)"]),
         ),
-        (
-            "Calculator",
-            Does::Open(Open::Installed {
-                id: private("org.gnome.Calculator.desktop"),
-                name: private("Calculator"),
-            }),
-        ),
         ("Sign-off", text("Kind regards,\n\tPriya \"é\"")),
         ("Copy", keys(3, 50, 2)),
         ("Office", Does::Scene("Office".to_owned())),
@@ -65,6 +58,32 @@ fn what_is_kept_here_is_read_back_as_it_was() {
     let library = some();
     let back = parse(library.to_text(Kind::Local).as_bytes(), Kind::Local);
     assert_eq!(back, Ok(library));
+}
+
+#[test]
+fn an_installed_program_is_kept_by_its_entry_and_told_with_it() {
+    let installed = |id: &str, name: &str| {
+        let (id, name) = (private(id), private(name));
+        Does::Open(Open::Installed { id, name })
+    };
+    let files = installed("org.gnome.Nautilus.desktop", "Files");
+    let mut library = Library::default();
+    library.keep(None, "Open Files", files.clone()).unwrap();
+    for kind in [Kind::Local, Kind::ForOthers] {
+        let back = parse(library.to_text(kind).as_bytes(), kind).unwrap();
+        assert_eq!(back.actions[0].does, files);
+    }
+    // A file can give any name to any program, so what it is told with has the entry.
+    let lines = files.in_full();
+    assert_eq!(lines[1], "Its entry: org.gnome.Nautilus.desktop");
+    for (does, limit) in [
+        (installed("", "Files"), Limit::Empty),
+        (installed("a.desktop", " "), Limit::Empty),
+        (installed("a.desktop", "Fi\u{202E}les"), Limit::Unseen),
+        (installed(&"a".repeat(1_001), "Files"), Limit::Program),
+    ] {
+        assert_eq!(does.check(), Err(limit), "{limit:?}");
+    }
 }
 
 #[test]
