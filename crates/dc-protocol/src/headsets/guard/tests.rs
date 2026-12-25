@@ -144,6 +144,8 @@ fn each_model_takes_exactly_these_frames() {
         ((0x1038, 0x2232), nova_five),
         ((0x1038, 0x2202), nova.clone()),
         ((0x1038, 0x220E), nova),
+        ((0x1038, 0x12B3), vec![vec![6, 0x12]]),
+        ((0x1038, 0x12AD), vec![vec![6, 0x14], vec![6, 0x18]]),
         ((0x046D, 0x0AB5), logitech_timer.clone()),
         ((0x046D, 0x0A5B), logitech_timer.clone()),
         ((0x046D, 0x0A87), logitech_timer.clone()),
@@ -219,6 +221,16 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::NovaFive, &[0, 0x35, 1]),
         Refusal::NeverSent("radio mode")
     );
+    for family in [Family::ArctisOne, Family::ArctisSeven] {
+        assert_eq!(never(family, &[6, 1]), Refusal::NeverSent("reset"));
+        // The timers, the sidetone and the save of these headsets cannot be read back.
+        for command in [0x09, 0x35, 0x51, 0x53] {
+            assert_eq!(
+                never(family, &[6, command, 1]),
+                Refusal::NotListed(u32::from(command))
+            );
+        }
+    }
     // The Cloud III S timer: "never" (0 or 7AC0), a time that is not offered, and one byte.
     for value in [&[0, 0][..], &[0x7A, 0xC0], &[0x02, 0x59], &[10]] {
         let bytes = [&[0x0C, 2, 3, 0, 0, 0x4A], value].concat();

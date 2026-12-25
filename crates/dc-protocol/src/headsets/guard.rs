@@ -131,6 +131,9 @@ const fn call(feature: u32, function: u32) -> u32 {
 const NOVA: &[Family] = &[Family::NovaPercent, Family::NovaSteps, Family::NovaFive];
 const NOVA_PERCENT: &[Family] = &[Family::NovaPercent];
 const NOVA_FIVE: &[Family] = &[Family::NovaFive];
+const ARCTIS_ONE: &[Family] = &[Family::ArctisOne];
+const ARCTIS_SEVEN: &[Family] = &[Family::ArctisSeven];
+const OLDER_ARCTIS: &[Family] = &[Family::ArctisOne, Family::ArctisSeven];
 const HIDPP: &[Family] = &[Family::HidPp];
 const VOID: &[Family] = &[Family::CorsairVoid];
 const CLOUD_TWO: &[Family] = &[Family::CloudTwo];
@@ -216,6 +219,15 @@ macro_rules! lam_five {
     ($at:literal) => {
         concat!(
             "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_5.yaml#",
+            $at
+        )
+    };
+}
+/// The same commit: the `SteelSeries` headsets from before the Nova.
+macro_rules! lam_older {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/",
             $at
         )
     };
@@ -355,6 +367,33 @@ pub static SENT: &[Sent] = &[
             told(lam!("base_arctis_nova_7_gen2.yaml#L77-L79")),
         ],
     },
+    read(
+        ARCTIS_ONE,
+        0x12,
+        "status",
+        [
+            real(hc_later!("steelseries_arctis_1.hpp#L59-L74")),
+            told(lam_older!("base_arctis_1_wireless.yaml#L24-L33")),
+        ],
+    ),
+    read(
+        ARCTIS_SEVEN,
+        0x14,
+        "connection",
+        [
+            real(linux!("hid-steelseries-arctis.c#L105-L122")),
+            told(lam_older!("base_arctis_7.yaml#L60-L67")),
+        ],
+    ),
+    read(
+        ARCTIS_SEVEN,
+        0x18,
+        "battery",
+        [
+            real(hc_later!("steelseries_arctis_7.hpp#L65-L80")),
+            told(lam_older!("base_arctis_7.yaml#L69-L76")),
+        ],
+    ),
     read(
         HIDPP,
         call(0x0000, 0),
@@ -726,6 +765,12 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "it changes how the headset and its dongle talk to each other",
     },
     NeverSent {
+        families: OLDER_ARCTIS,
+        command: 0x01,
+        name: "reset",
+        why: "it resets the headset",
+    },
+    NeverSent {
         families: HIDPP,
         command: call(0x00C0, 0),
         name: "firmware update control",
@@ -893,6 +938,8 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
     let bytes = match model.family {
         Family::NovaFive if request == Request::Save => None,
         Family::NovaPercent | Family::NovaSteps | Family::NovaFive => nova(request),
+        Family::ArctisOne => arctis_one(request),
+        Family::ArctisSeven => arctis_seven(request),
         Family::HidPp => hidpp(request, feature),
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
@@ -925,6 +972,34 @@ fn nova(request: Request) -> Option<Vec<u8>> {
         Request::Save => vec![0, 0x09],
         Request::Charging | Request::Connection | Request::FindFeature(_) => return None,
     })
+}
+
+fn arctis_one(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status => Some(vec![0x06, 0x12]),
+        Request::Charging
+        | Request::Connection
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
+    }
+}
+
+fn arctis_seven(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status => Some(vec![0x06, 0x18]),
+        Request::Connection => Some(vec![0x06, 0x14]),
+        Request::Charging
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
+    }
 }
 
 fn hidpp(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
@@ -1010,6 +1085,7 @@ fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
         (Family::NovaPercent | Family::NovaSteps | Family::NovaFive, [0, command, rest @ ..])
+        | (Family::ArctisOne | Family::ArctisSeven, [0x06, command, rest @ ..])
         | (Family::CloudThree, [0x66, command, rest @ ..])
         | (Family::CloudAlpha, [0x21, 0xBB, command, rest @ ..])
         | (Family::CloudTwo, [0x06, 0xFF, 0xBB, command, rest @ ..])

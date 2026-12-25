@@ -62,14 +62,18 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         Family::NovaFive => return None,
         Family::NovaPercent
         | Family::CorsairVoid
+        | Family::ArctisOne
+        | Family::ArctisSeven
         | Family::CloudTwo
         | Family::CloudThreeS
         | Family::CloudThree
         | Family::CloudAlpha => Charge::Percent(percent),
     };
+    // These two never say it: the driver has "Discharging" while they charge, too.
+    let says = !matches!(family, Family::ArctisOne | Family::ArctisSeven);
     Some(BatteryReport::Level {
         charge,
-        charging: Some(charging),
+        charging: says.then_some(charging),
     })
 }
 
@@ -111,6 +115,22 @@ mod tests {
             read(Family::NovaPercent, "Discharging", "100"),
             Some(level(Charge::Percent(100), false))
         );
+    }
+
+    // derived-upstream: as above, `steelseries_arctis_1_parse_status`, `steelseries_arctis_7_2018_parse_status`:
+    // neither sets `battery_charging`.
+    #[test]
+    fn an_older_arctis_does_not_say_whether_it_charges() {
+        for family in [Family::ArctisOne, Family::ArctisSeven] {
+            assert_eq!(
+                read(family, "Discharging", "64"),
+                Some(BatteryReport::Level {
+                    charge: Charge::Percent(64),
+                    charging: None
+                })
+            );
+            assert_eq!(read(family, "Unknown", "100"), None);
+        }
     }
 
     // derived-upstream: as above, `steelseries_map_capacity(data[2], 0, 4)`.

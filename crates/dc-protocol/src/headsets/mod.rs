@@ -5,6 +5,7 @@
 //! ([`guard`]: which reports may be sent). The facts and their sources are in
 //! `docs/headset-id-audit.md`. No code was copied from any of them.
 
+pub mod arctis;
 pub mod corsair;
 pub mod descriptor;
 pub mod guard;
@@ -93,7 +94,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::models::{Family, MODELS};
-    use super::{corsair, hidpp, hyperx, nova};
+    use super::{arctis, corsair, hidpp, hyperx, nova};
 
     proptest! {
         // Rule B2: no report from a device may panic a parser.
@@ -106,6 +107,7 @@ mod tests {
             for family in [Family::NovaPercent, Family::NovaSteps, Family::NovaFive] {
                 let _ = (nova::status(family, &bytes), nova::sidetone(family, 3, &bytes));
             }
+            let _ = (arctis::one_status(&bytes), arctis::seven_connected(&bytes), arctis::seven_battery(&bytes));
             let _ = (nova::power_off(&bytes), corsair::status(&bytes));
             for curves in MODELS.iter().filter_map(|m| m.curves) {
                 let _ = hidpp::battery(&bytes, &curves);

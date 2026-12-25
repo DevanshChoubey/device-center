@@ -244,6 +244,43 @@ fn a_headset_that_does_not_answer_says_so() {
     assert_eq!(s.battery(), Some(&Reading::Error(ReadError::NoReply)));
 }
 
+// derived-upstream: the layouts of docs/headset-id-audit.md, "Frames".
+#[test]
+fn an_older_arctis_has_a_battery_and_no_word_about_charging() {
+    let one = Rig::new("dongle 1038 12b3\nout 06 12\nin 06 12 03 57 00 00 00 00\n");
+    let s = one.one();
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(s.battery(), Some(&battery(percent(87), None, 0)));
+    assert!(matches!(s.sidetone, Reading::Unsupported { .. }));
+    assert!(matches!(s.power_off, Reading::Unsupported { .. }));
+    assert!(matches!(s.balance, Reading::Unsupported { .. }));
+    let s = one.again("dongle 1038 12b3\nout 06 12\nin 06 12 01 57 00 00 00 00\n");
+    assert_eq!(s.state, HeadsetState::Off);
+
+    let seven = "dongle 1038 12ad\nout 06 14\nin 06 14 03 00\nout 06 18\nin 06 18 40 00\n";
+    let rig = Rig::new(seven);
+    assert_eq!(rig.one().battery(), Some(&battery(percent(64), None, 0)));
+    assert!(rig.recorded.finished());
+}
+
+// The level is asked only of an Arctis 7 that says it is connected: it is an old one otherwise.
+#[test]
+fn an_arctis_7_that_is_not_connected_is_not_asked_for_its_level() {
+    let asked = |connection: &str| {
+        let rig = Rig::new(&format!(
+            "dongle 1038 1260\nout 06 14\nin 06 14 {connection} 00\n"
+        ));
+        assert!(rig.recorded.finished());
+        rig.one()
+    };
+    assert_eq!(asked("01").state, HeadsetState::Off);
+    let unknown = asked("02");
+    assert_eq!(
+        unknown.battery(),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+}
+
 // ---- changes: only the headset's own answer counts (rule A5)
 
 /// The question whether a Nova 7 is on, around a change.

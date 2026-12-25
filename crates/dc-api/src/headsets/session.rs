@@ -11,7 +11,7 @@ use dc_protocol::headsets::hidpp::{self, Reply};
 use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
 use dc_protocol::headsets::models::{Family, Model, Offer};
 use dc_protocol::headsets::{
-    Balance, BatteryReport, Charge as ReportedCharge, Invalid, corsair, nova,
+    Balance, BatteryReport, Charge as ReportedCharge, Invalid, arctis, corsair, nova,
 };
 use dc_transport::hid::{Dongle, HidBus, HidError, HidLink};
 
@@ -211,10 +211,12 @@ impl Talk<'_> {
                 Family::CloudTwo => cloud_two::sidetone(r),
                 Family::CloudThreeS => cloud_three::sidetone(r),
                 Family::CloudThree => cloud_three_wireless::sidetone(r),
-                // The guard sends the question to none of the last three.
+                // The guard sends the question to none of the last five.
                 Family::NovaPercent
                 | Family::NovaSteps
                 | Family::NovaFive
+                | Family::ArctisOne
+                | Family::ArctisSeven
                 | Family::HidPp
                 | Family::CorsairVoid
                 | Family::CloudAlpha => nova::sidetone(family, max, r),
@@ -245,7 +247,13 @@ impl Talk<'_> {
             Family::CloudAlpha => self.ask(Request::PowerOff, None, |r| {
                 cloud_alpha::power_off(r).map(Ok)
             }),
-            Family::NovaPercent | Family::NovaSteps | Family::NovaFive | Family::CorsairVoid => {
+            // The guard sends the question to none of the last three.
+            Family::NovaPercent
+            | Family::NovaSteps
+            | Family::NovaFive
+            | Family::ArctisOne
+            | Family::ArctisSeven
+            | Family::CorsairVoid => {
                 self.ask(Request::PowerOff, None, |r| nova::power_off(r).map(Ok))
             }
         }
@@ -272,6 +280,26 @@ impl Talk<'_> {
                 })
             }
             _ if known => Ok((None, None)),
+            Family::ArctisOne => self
+                .ask(Request::Status, None, |r| arctis::one_status(r).map(Ok))
+                .map(|b| (Some(b), None)),
+            Family::ArctisSeven => {
+                let connected = self.ask(Request::Connection, None, |r| {
+                    arctis::seven_connected(r).map(Ok)
+                })?;
+                let battery = match connected {
+                    Some(true) => {
+                        // Two questions at once bring back an old answer (torvalds/linux c912c0c,
+                        // `hid-steelseries-arctis.c` L115-L119).
+                        self.pause(1)?;
+                        self.ask(Request::Status, None, |r| arctis::seven_battery(r).map(Ok))?
+                    }
+                    Some(false) => BatteryReport::HeadsetOff,
+                    // The level is right only for a headset that is connected.
+                    None => BatteryReport::NotReported,
+                };
+                Ok((Some(Ok(battery)), None))
+            }
             Family::CorsairVoid => self
                 .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
                 .map(|b| (Some(b), None)),
@@ -657,7 +685,7 @@ impl Talk<'_> {
                 self.pause(SAVE_SLICES)?;
                 self.is_on(features)?;
             }
-            Family::CloudTwo | Family::CorsairVoid => {
+            Family::CloudTwo | Family::CorsairVoid | Family::ArctisOne | Family::ArctisSeven => {
                 self.send(request, None)?;
                 self.pause(1)?;
             }

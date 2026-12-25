@@ -73,6 +73,9 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 | Sidetone | Cloud Alpha Wireless | the change has three sources, the question `05` only HyperHeadset | Closed. Opens: the answer to `21 BB 05` before and after `21 BB 10 01` |
 | Battery, sidetone, timer | Arctis Nova 5, 5X | HeadsetControl `steelseries_arctis_nova_5.hpp` L178-287 (real), Linux-Arctis-Manager 1ccd4e4, real answers in Arctis-Sound-Manager 4a0f228 | **Open**, without a save command (one source; the one that sends it also sends `35`, the radio mode) |
 | Sidetone, timer | Nova 7 and 7X, newer firmware; 22AB (new) | The maker's description gives them the Gen 2's protocol; read back on a real 227E | **Open**, not tried |
+| Battery | Arctis 1 Wireless, Arctis 7 | HeadsetControl 580e62d `steelseries_arctis_1.hpp` L59-L74, `_7.hpp` L65-L80 (owners); Linux-Arctis-Manager 1ccd4e4 `base_arctis_1_wireless.yaml` L24-L33, `base_arctis_7.yaml` L60-L76; the Linux driver | **Open**, reading only |
+| Battery | Arctis Pro Wireless; Logitech PRO X 2 | proven | Ready: each needs an exchange of its own |
+| Battery | Arctis 9 | interface 0 against 2 | Closed. Opens: its descriptors and the answer to `20` |
 | Read-back | Nova 7 first firmware, 7P | nobody shows an answer | Closed. Opens: the answers to `20` and `A0` of a 2202 |
 | 2258, 22A4 | Nova 7X | percentage against five steps | Closed. Opens: one `B0` answer with the headset more than half full |
 | Timer | Corsair HS80 RGB Wireless, Virtuoso XT | sources agree | Closed: a change needs software mode |
@@ -165,7 +168,7 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | The other settings | Soundcore Liberty 4 Pro | the same | Ready one by one: strength, wind noise, spatial audio, easy chat, power off, limit |
 | Noise mode | Soundcore P31i, P40i | no frame of a real one | Closed. Opens: one `06 81` and the next state |
 | Press and hold | AirPods | applied, but never told back | Closed. Opens: a recorded `09 1A` sent by the AirPods |
-| Two devices at once | Bose QuietComfort 45 | xinutec/volume db0bd5a `docs/bose-settings.md` L61-74 (its own pair: switched, read back, restored); the maker's layout, HellzYeahh/earshot 2da98aa `functions-bose-app-13.3.4.json` L58 | Ready. Turning it off can end our own link: it needs a question first, then a new connection and a reading before it counts as done. That is a kind of confirmation the app does not have yet |
+| Two devices at once | Bose QuietComfort 45 | xinutec/volume db0bd5a `docs/bose-settings.md` L61-74 (its own pair: switched, read back, restored); the maker's command and its one byte: [bose-id-audit.md](../bose-id-audit.md), `0x010A` | Ready. Turning it off can end our own link: it needs a question first, then a new connection and a reading before it counts as done. That is a kind of confirmation the app does not have yet |
 | Two devices at once | Bose QC Ultra Earbuds | one source, and a disagreement | Closed. Opens: `01 0A 02 01 07` and `... 06` with the answers |
 
 ## Found on the way: what is sent today and should be looked at

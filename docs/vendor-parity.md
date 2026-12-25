@@ -426,7 +426,7 @@ command is on the never-sent list: the owner decides. **(e)** known harm, or kno
 | 9 | In-ear detection, wind, pause when taken out | Jabra Elite 8 Active | changed on a real one, and in the maker's app's own tables ([jabra-id-audit.md](jabra-id-audit.md)) | nothing: built on 2026-12-25 |
 | 10 | Two devices at once | Bose QuietComfort 45 | the maker's app changes it and the headphones answer (xinutec/volume `db0bd5a`, `docs/bose-settings.md`) | building. The audit says that this settles it |
 | 11 | Noise control | CMF Buds (B168) | YTArmen/cmf-buds-linux `1e4dc03` on a real one; ear-web and the maker's mask give the same `01` | a decision against BudsLink's `04` |
-| 12 | Battery, reading only | SteelSeries Arctis 1, 7, 9, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md), "Not offered") | building |
+| 12 | Battery, reading only | SteelSeries Arctis 1, 7, Pro Wireless; Logitech PRO X 2 | proven ([headset-id-audit.md](headset-id-audit.md)) | Arctis 1 and 7: nothing, built on 2026-12-25. The other two: building. The Arctis 9 is not settled |
 
 **The new second source (line 7).** A Vial keyboard changes a knob with `FE 04`, layer, knob, direction, key (two bytes, high first), and reads it with `FE 03`, layer, knob; the answer is
 the key for turning left, then the one for turning right. The numbers and the order agree in two projects:

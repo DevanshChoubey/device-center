@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Fifteen models are read. Sidetone can be changed on eleven, the power-off timer on twelve (since 2026-12-24). The game and chat
+**Result.** Seventeen models are read. Sidetone can be changed on eleven, the power-off timer on twelve (since 2026-12-24). The game and chat
 balance is only read: it is a dial on the headset, and no source sets it. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -46,6 +46,8 @@ kernel's mailing list was not reachable, so its unmerged Arctis settings patches
 | SteelSeries Arctis Nova 5, 5X | 1038:2232, 2253 | read, % | **change**, 0 to 10 | **change** | read | HC and A: real ones read back. No save command is sent: one source has it |
 | SteelSeries Arctis Nova 7, 7X, first firmware | 1038:2202, 2206, 223A, 227A | read, 5 steps | not offered: cannot be read back (L) | not offered, same | read | HC and K |
 | SteelSeries Arctis 7+ | 1038:220E, 2236 | read, 5 steps | not offered, same | not offered, same | read | HC; L: capture of the sibling `2212` |
+| SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6 | read, % | not offered, same | not offered, same | – | HC: made with an owner's headset; L |
+| SteelSeries Arctis 7 (2018, 2019) | 1038:1260, 12AD | read, % | not offered, same | not offered, same | not read yet | HC and K; L: an owner's log of a `12AD` |
 | Logitech G733 | 046D:0AB5, 0AFE | read, words | **change**, 0 to 100 | **change** | – | S: two dumps with sidetone and timer |
 | Logitech G933 | 046D:0A5B | read, words | **change** | **change** | – | G: captures; S: dump |
 | Logitech G935 | 046D:0A87 | read, words | **change** | **change** | – | S: dump with sidetone; K: battery; g935-linux: timer read and set |
@@ -75,6 +77,8 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Family | Interface | Usage page:usage | Output report | Source |
 | :--- | :--- | :--- | :--- | :--- |
 | SteelSeries | 3 | FFC0:0001 | none numbered (0) | HC, K, L |
+| SteelSeries Arctis 1 | 3 | FF43:0202 | 06 | HC, L |
+| SteelSeries Arctis 7 | 5 | FF43:0202 | 06 | HC, L |
 | Logitech (not G535) | 3 | FF43:0202 | 11 | HC, S |
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
@@ -100,6 +104,9 @@ beside it in `SENT`.
 | | audio settings | `-> 00 20` | `<- 20 microphone sidetone limiter` |
 | | power settings | `-> 00 A0` | `<- A0 minutes light` |
 | | set sidetone, timer | `-> 00 39 0..3`, `-> 00 A3 minutes` | none; then `-> 00 09` (save), 1.6 s of silence, status, and the read above |
+| Arctis 1 | status | `-> 06 12` | `<- 06 12 connection battery`: 3 on, 1 off |
+| Arctis 7 | connection | `-> 06 14` | `<- 06 14 connection`: 3 on, 1 off |
+| | battery, only if it is on | `-> 06 18` | `<- 06 18 battery`; above 100 it is "full" and no percentage (K: "sometimes overreports") |
 | Logitech | find a feature | `-> 11 FF 00 0D hi lo` | `<- 11 FF 00 0D index type version`; index 0: not there |
 | | battery (`1F20`) | `-> 11 FF i 0D` | `<- 11 FF i 0D mV mV state`: 1 on battery, 3 charging, 7 full; all 0: off |
 | | timer | `-> 11 FF i 1D`, `-> 11 FF i 2D minutes` | the same value back; only from feature version 2 |
@@ -160,13 +167,14 @@ A percentage is shown only where the headset sends one. The rest are words.
 ## When Linux already has the level
 
 Linux's own drivers report the battery of the Corsair Void family, the G935 and, in the newest versions, many Arctis
-headsets. That level is used and the headset is not asked for it again. Four traps, all in K:
+headsets. That level is used and the headset is not asked for it again. Five traps, all in K:
 
 - the Arctis driver says **100** before its first reading and while the headset is off; only `status` then says "Unknown";
 - it turns the five steps into percentages, and the Logitech driver works its percentage out from the voltage: both become
   words again;
 - the Corsair driver passes on the level that is wrong while charging;
-- the Arctis status also carries the balance, so on those the status is still asked for, for the balance.
+- the Arctis driver says "Discharging" for an Arctis 1 or 7 that charges: neither tells it, so nothing is said about charging;
+- the Nova status also carries the balance, so on those the status is still asked for, for the balance.
 
 ## Not offered
 
@@ -177,7 +185,9 @@ headsets. That level is used and the headset is not asked for it again. Four tra
 | Logitech PRO X 2 (046D:0AF7) | K and HC agree on the battery; its settings need Logitech's newer protocol. Next candidate |
 | Logitech G533 | HC and G send different sidetone commands |
 | SteelSeries Arctis Nova 7X `2258`, `22A4` | The sources disagree on which firmware these ids mean |
-| SteelSeries Arctis 1, 7, 9, Pro Wireless | Battery is well proven (HC, K, L); no setting can be read back. Next candidates for reading |
+| SteelSeries Arctis 9 | HC and K use interface 0, L has 2; a level from 100 to 154 is turned into a percentage by both, and L names no battery. Opens: the descriptors and one answer to `20` |
+| SteelSeries Arctis Pro Wireless | The battery is proven (HC, K; L saw a real answer), five steps. Its answers do not say which question they belong to, and a question sent too early can silence the station (K): it needs an exchange of its own. Next candidate for reading |
+| SteelSeries Arctis 7X, 7P; Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
 | Corsair Virtuoso, HS80, HS70 | One source each for what we would send |
 
 ## Never sent
