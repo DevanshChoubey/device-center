@@ -304,6 +304,90 @@ pub struct KeyDepth {
     pub press: PressDepth,
     /// Whether it also reacts to a change of direction further down.
     pub rapid: bool,
+    /// How far it has to move for that; `None` when that was not read.
+    pub moves: Option<RapidMoves>,
+}
+
+/// A distance as the device counts it. It is shown as it is, also when it is none this app would set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapidMove {
+    /// How many counts.
+    pub count: u16,
+    /// How many of them are a millimetre.
+    pub per_mm: u16,
+}
+
+impl RapidMove {
+    /// The same in thousandths of a millimetre.
+    #[must_use]
+    pub fn thousandths(self) -> u32 {
+        let all = u32::from(self.count).saturating_mul(1000);
+        all.checked_div(self.per_mm.into()).unwrap_or(0)
+    }
+
+    /// Whether it is a distance the makers' programs know: more than nothing, and at most 2 mm.
+    #[must_use]
+    pub fn is_known(self) -> bool {
+        self.count > 0 && self.count <= self.per_mm.saturating_mul(2)
+    }
+}
+
+/// How far a key moves for rapid trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapidMoves {
+    /// Down, until it counts as pressed again.
+    pub press: RapidMove,
+    /// Up, until it counts as let go.
+    pub release: RapidMove,
+}
+
+impl RapidMoves {
+    /// Whether rapid trigger can be on with both.
+    #[must_use]
+    pub fn are_known(self) -> bool {
+        self.press.is_known() && self.release.is_known()
+    }
+
+    /// Whether others can be set, and these put back: a device can hold 0 for a key that never had rapid trigger.
+    #[must_use]
+    pub fn can_change(self) -> bool {
+        [self.press, self.release]
+            .iter()
+            .all(|m| m.count == 0 || m.is_known())
+    }
+}
+
+/// The distances of a [`RapidMoves`] that are asked for. One that is `None` stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RapidDistances {
+    /// Down, until it counts as pressed again.
+    pub press: Option<PressDepth>,
+    /// Up, until it counts as let go.
+    pub release: Option<PressDepth>,
+}
+
+impl RapidDistances {
+    /// What each can be set to.
+    pub const LIMITS: DepthLimits = DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(200),
+    };
+
+    /// The same for both.
+    #[must_use]
+    pub const fn both(distance: PressDepth) -> Self {
+        Self {
+            press: Some(distance),
+            release: Some(distance),
+        }
+    }
+
+    /// Whether there is one, and it can be set.
+    #[must_use]
+    pub fn fit(self) -> bool {
+        let asked = || [self.press, self.release].into_iter().flatten();
+        asked().count() > 0 && asked().all(|d| Self::LIMITS.contains(d))
+    }
 }
 
 /// A change of how one magnetic key reacts.
@@ -313,6 +397,8 @@ pub enum DepthChange {
     To(PressDepth),
     /// Whether it also reacts to a change of direction further down.
     Rapid(bool),
+    /// How far it has to move for that. Whether it is on stays as it is.
+    Distances(RapidDistances),
     /// Back to what it was in the backup.
     Original,
 }

@@ -3,6 +3,18 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Fixed
+
+- Magnetic RongYuan keyboards (MonsGeek, Akko and others): when a key has no distances for rapid trigger yet, Device Center says so and can set
+  them, from 0.1 to 2 mm. Before, rapid trigger was only refused. Not checked on a real device.
+
+### Added
+
+- "Check my device" now lists what such a keyboard says about rapid trigger.
+- `dcx input rapid-distances` sets how far a key must move down and up for rapid trigger.
+
 ## 0.1.26
 
 ### Added

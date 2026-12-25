@@ -647,7 +647,9 @@ impl InputLink for Cable {
             (0x84, _) => [&[0x84, 0][..], &frame[2..]].concat(),
             (0x8A, _) => page(&tables.keys),
             (0xE5, 0) => page(&tables.depths),
-            (0xE5, _) => page(&[0; 128]),
+            (0xE5, 7) => page(&[0; 128]),
+            // How far a key moves for rapid trigger, down and up: 0.50 mm.
+            (0xE5, 2 | 3) => page(&[50, 0].repeat(128)),
             (0x0A, _) => put(&mut tables.keys, frame[2], &frame[8..12]),
             (0x65, 0) => put(&mut tables.depths, frame[3], &frame[8..10]),
             other => panic!("{other:02X?}"),

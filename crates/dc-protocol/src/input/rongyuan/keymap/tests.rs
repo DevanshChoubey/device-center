@@ -41,6 +41,13 @@ struct Board {
     waiting: Vec<(u8, [u8; 4])>,
     waiting_depths: Vec<(u8, [u8; 2])>,
     waiting_modes: Vec<(u8, u8)>,
+    waiting_steps: Vec<(usize, u8, [u8; 2])>,
+    /// It takes a distance for rapid trigger and does not keep it.
+    deaf_steps: bool,
+    /// The same for whether a key has it.
+    deaf_modes: bool,
+    /// The tables that were written to.
+    sets: Vec<u8>,
     /// How far each key moves for rapid trigger, down and up.
     steps: [Vec<u8>; 2],
     /// Keeps this instead of what is written.
@@ -82,6 +89,10 @@ impl Board {
             waiting: Vec::new(),
             waiting_depths: Vec::new(),
             waiting_modes: Vec::new(),
+            waiting_steps: Vec::new(),
+            deaf_steps: false,
+            deaf_modes: false,
+            sets: Vec::new(),
             // The same table: 50 for both.
             steps: [0, 1].map(|_| [50_u8, 0].repeat(128)),
             stubborn: None,
@@ -103,24 +114,7 @@ impl Board {
             return Vec::new();
         }
         if frame[0] == magnetic::SET {
-            assert_eq!(frame[2], 0);
-            if frame[1] == 7 {
-                self.waiting_modes.push((frame[3], frame[8]));
-                if frame[4] == 1 {
-                    for (place, mode) in self.waiting_modes.split_off(0) {
-                        self.modes[usize::from(place)] = mode;
-                    }
-                }
-                return Vec::new();
-            }
-            assert_eq!(frame[1], 0);
-            self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
-            if frame[4] == 1 {
-                for (place, value) in self.waiting_depths.split_off(0) {
-                    let (depths, _) = self.depths.as_chunks_mut::<2>();
-                    depths[usize::from(place)] = value;
-                }
-            }
+            self.set_reaction(frame);
             return Vec::new();
         }
         if self.busy > 0 {
@@ -155,6 +149,56 @@ impl Board {
             other => panic!("{other:02X}"),
         }
         answer
+    }
+
+    /// Keeps a depth, a mode or a distance, and uses it once one says to store.
+    fn set_reaction(&mut self, frame: &[u8]) {
+        self.sets.push(frame[1]);
+        assert_eq!(frame[2], 0);
+        if frame[1] == 7 {
+            self.waiting_modes.push((frame[3], frame[8]));
+            if frame[4] == 1 {
+                for (place, mode) in self.waiting_modes.split_off(0) {
+                    let at = usize::from(place);
+                    let zero = self
+                        .steps
+                        .iter()
+                        .any(|s| s.as_chunks::<2>().0[at] == [0, 0]);
+                    assert!(
+                        mode & 0x80 == 0 || !zero,
+                        "rapid trigger with a distance of 0"
+                    );
+                    if !self.deaf_modes {
+                        self.modes[usize::from(place)] = mode;
+                    }
+                }
+            }
+            return;
+        }
+        if matches!(frame[1], 2 | 3) {
+            let step = (usize::from(frame[1] == 3), frame[3], [frame[8], frame[9]]);
+            self.waiting_steps.push(step);
+            if frame[4] == 1 {
+                for (table, place, value) in self.waiting_steps.split_off(0) {
+                    // Without a mistake of ours no key has rapid trigger with 0.
+                    let on = self.modes[usize::from(place)] & 0x80 != 0;
+                    assert!(!on || value != [0, 0], "a distance of 0 with rapid trigger");
+                    let (steps, _) = self.steps[table].as_chunks_mut::<2>();
+                    if !self.deaf_steps {
+                        steps[usize::from(place)] = value;
+                    }
+                }
+            }
+            return;
+        }
+        assert_eq!(frame[1], 0);
+        self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
+        if frame[4] == 1 {
+            for (place, value) in self.waiting_depths.split_off(0) {
+                let (depths, _) = self.depths.as_chunks_mut::<2>();
+                depths[usize::from(place)] = value;
+            }
+        }
     }
 
     /// Keeps a change, and uses it once one says to store.
@@ -261,6 +305,16 @@ fn reads_keys_and_depths() {
         position: KeyPosition(13),
         press: PressDepth(150),
         rapid: true,
+        moves: Some(RapidMoves {
+            press: RapidMove {
+                count: 50,
+                per_mm: 100
+            },
+            release: RapidMove {
+                count: 50,
+                per_mm: 100
+            },
+        }),
     }));
     assert_eq!(reading.map.keys.len(), 61);
     let kept = |o: &&KeyOffer| o.read_only.is_some();
@@ -494,7 +548,7 @@ fn a_restore_is_used_only_when_all_of_it_arrived() {
         board.keys[place * 4 + 2] = 5;
     }
     let changed = board.keys.clone();
-    let reads = 1 + 2 * 14 + 1;
+    let reads = 1 + 2 * 22 + 1;
     // It goes away during the three writes.
     for leaves in reads..reads + 3 {
         board.leaves = Some(leaves);
@@ -842,9 +896,10 @@ fn only_the_depth_of_a_key_that_exists_passes_the_guard() {
     }
     // Any other table, all keys at once, or another value behind the first.
     for (at, value) in [
+        // Tables 2 and 3 take this value: `a_distance_is_one_value_of_one_key`.
         (1, 1),
-        (1, 2),
-        (1, 3),
+        (1, 4),
+        (1, 6),
         (1, 7),
         (1, 0xFC),
         (2, 1),
@@ -884,7 +939,7 @@ fn a_depth_that_does_not_arrive_is_not_called_done() {
     let mut board = Board::of(4211, 0x0501);
     let mut backup = back_up_of(&mut board);
     let to = DepthChange::To(PressDepth(150));
-    board.leaves = Some(1 + 2 * 14 + 1);
+    board.leaves = Some(1 + 2 * 22 + 1);
     let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), to, at(0)).unwrap();
     let outcome = board.talk(talk);
     assert!(
@@ -996,13 +1051,23 @@ fn rapid_trigger_is_not_turned_on_with_a_distance_nobody_knows() {
     }
 }
 
+/// A copy of the version before.
+fn without_steps(backup: &KeyBackup) -> KeyBackup {
+    let mut file = serde_json::to_value(backup).unwrap();
+    for depth in file["depths"].as_array_mut().unwrap() {
+        depth.as_object_mut().unwrap().remove("steps").unwrap();
+    }
+    serde_json::from_value(file).unwrap()
+}
+
 // Going back can turn it on, too: the same two distances count then.
 #[test]
 fn rapid_trigger_does_not_go_back_on_with_a_distance_nobody_knows() {
     for (table, step) in [(0, 0_u16), (1, 0xFFFF)] {
         let mut board = Board::new();
         board.modes[9] = 0x80;
-        let mut backup = back_up_of(&mut board);
+        // A copy from before the distances were kept.
+        let mut backup = without_steps(&back_up_of(&mut board));
         // It is turned off, and another program changes a distance.
         let off = DepthChange::Rapid(false);
         let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), off, at(0)).unwrap();
@@ -1031,6 +1096,199 @@ fn rapid_trigger_does_not_go_back_on_with_a_distance_nobody_knows() {
         assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
         assert_eq!(board.modes[9], 0x80);
     }
+}
+
+fn distances(press: u16, release: u16) -> DepthChange {
+    DepthChange::Distances(RapidDistances {
+        press: Some(PressDepth(press)),
+        release: Some(PressDepth(release)),
+    })
+}
+
+// A real MonsGeek M1 V5 TMR refused rapid trigger, probably because it answers 0: hallboard e44694eb `hallboard/magnet.py` L230-L240 writes
+// 0 for a key without it, as the maker's program does, and sharkfin 5402ec28 `docs/PROTOCOL.md` L690 has the firmware take 0 as 1.
+// The keyboard here is synthetic.
+#[test]
+fn a_key_that_answers_0_gets_two_distances_then_rapid_trigger_and_goes_back() {
+    for (id, firmware, two) in [(2949, 0x040A, 20_u8), (4211, 0x0501, 40)] {
+        let mut board = Board::of(id, firmware);
+        for table in &mut board.steps {
+            table.fill(0);
+        }
+        let before = (board.steps.clone(), board.modes.clone());
+        let mut backup = back_up_of(&mut board);
+        let mut ask = |board: &mut Board, change, ms| {
+            let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), change, at(ms));
+            board.talk(talk.unwrap())
+        };
+        let refused = KeyOutcome::Refused(NotChanged::Steps);
+        assert_eq!(ask(&mut board, RAPID_ON, 0), refused);
+        let KeyOutcome::Confirmed(now) = ask(&mut board, distances(20, 20), 5000) else {
+            panic!("{id}: no distances");
+        };
+        let key = now.depths.iter().find(|d| d.position == KeyPosition(9));
+        let moves = key.unwrap().moves.unwrap();
+        assert_eq!((moves.press.thousandths(), moves.are_known()), (200, true));
+        assert_eq!(board.steps[1][16..22], [0, 0, two, 0, 0, 0]);
+        assert_eq!(board.modes, before.1, "it is not turned on by that");
+        let on = ask(&mut board, RAPID_ON, 10_000);
+        assert!(matches!(on, KeyOutcome::Confirmed(_)));
+        assert_eq!(board.modes[9], 0x80);
+        // Off first, seen to be off, then the zeros: `Board` would not take them otherwise.
+        let back = ask(&mut board, DepthChange::Original, 15_000);
+        assert!(matches!(back, KeyOutcome::Confirmed(_)), "{back:?}");
+        assert_eq!((&board.steps, &board.modes), (&before.0, &before.1));
+        // And with every other key.
+        ask(&mut board, distances(10, 200), 20_000);
+        ask(&mut board, RAPID_ON, 25_000);
+        assert_eq!(board.modes[9], 0x80);
+        let KeyOutcome::Read(reading) = board.run() else {
+            panic!("not read");
+        };
+        let changed = crate::input::keys::changed_moves(&backup, &reading).unwrap();
+        assert_eq!((changed.len(), changed[0].1.press.count), (1, 0));
+        let talk = restore(&CABLE, 0, &mut backup, at(30_000)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+        assert_eq!((board.steps, board.modes), before);
+    }
+}
+
+#[test]
+fn one_distance_alone_leaves_the_other_and_is_not_enough_beside_a_0() {
+    let up = |mm| {
+        DepthChange::Distances(RapidDistances {
+            press: None,
+            release: Some(PressDepth(mm)),
+        })
+    };
+    let mut board = Board::new();
+    let mut backup = back_up_of(&mut board);
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), up(30), at(0)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!((board.steps[0][18], board.steps[1][18]), (50, 30));
+    let sets: Vec<_> = board
+        .asked
+        .iter()
+        .filter(|c| **c == magnetic::SET)
+        .collect();
+    assert_eq!(sets.len(), 1);
+    board.steps[0][18] = 0;
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), up(40), at(5000)).unwrap();
+    assert_eq!(board.talk(talk), KeyOutcome::Refused(NotChanged::Steps));
+}
+
+// The original has rapid trigger, and other distances: those go back first.
+#[test]
+fn distances_go_back_before_rapid_trigger_goes_on() {
+    let mut board = Board::new();
+    board.modes[9] = 0x80;
+    let steps = board.steps.clone();
+    let mut backup = back_up_of(&mut board);
+    for (change, ms) in [(distances(150, 30), 0), (DepthChange::Rapid(false), 5000)] {
+        let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), change, at(ms)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    }
+    // Another program leaves zeros there.
+    for table in &mut board.steps {
+        table[18..20].fill(0);
+    }
+    let original = DepthChange::Original;
+    let mut lost = backup.clone();
+    let talk = change_depth(&CABLE, &mut lost, KeyPosition(9), original, at(10_000)).unwrap();
+    board.deaf_steps = true;
+    let KeyOutcome::Differs(_, wrong) = board.talk(talk) else {
+        panic!("rapid trigger was turned on without its distances");
+    };
+    assert_eq!((wrong, board.modes[9]), (vec![KeyPosition(9)], 0));
+    board.deaf_steps = false;
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), original, at(10_000)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!((board.modes[9], board.steps), (0x80, steps));
+}
+
+// The order of putting back: rapid trigger off and read as off, the distances, the depth. A keyboard that keeps it on keeps
+// its distances.
+#[test]
+fn rapid_trigger_goes_off_and_is_read_as_off_before_its_distances_go_back() {
+    for keeps_on in [false, true] {
+        let mut board = Board::new();
+        for table in &mut board.steps {
+            table.fill(0);
+        }
+        let mut backup = back_up_of(&mut board);
+        let to = DepthChange::To(PressDepth(150));
+        for (change, ms) in [(distances(20, 20), 0), (RAPID_ON, 5000), (to, 10_000)] {
+            let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), change, at(ms)).unwrap();
+            assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+        }
+        board.deaf_modes = keeps_on;
+        board.sets.clear();
+        let talk = restore(&CABLE, 0, &mut backup, at(15_000)).unwrap();
+        let outcome = board.talk(talk);
+        if keeps_on {
+            assert!(matches!(outcome, KeyOutcome::Differs(_, wrong) if wrong == [KeyPosition(9)]));
+            assert_eq!(board.sets, [7, 0]);
+            assert_eq!((board.modes[9], board.steps[0][18]), (0x80, 20));
+        } else {
+            assert!(matches!(outcome, KeyOutcome::Confirmed(_)));
+            assert_eq!(board.sets, [7, 2, 3, 0]);
+        }
+        assert_eq!(depth_of(&board, 9), 200);
+    }
+}
+
+#[test]
+fn distances_that_could_not_go_back_or_are_none_are_refused() {
+    let ask = |step: u16, mode: u8, position, to| {
+        let mut board = Board::new();
+        board.steps[1][18..20].copy_from_slice(&step.to_le_bytes());
+        board.modes[9] = mode;
+        let mut backup = back_up_of(&mut board);
+        change_depth(&CABLE, &mut backup, KeyPosition(position), to, at(0)).err()
+    };
+    let good = distances(20, 20);
+    assert_eq!(ask(0, 0, 9, good), None);
+    // A number no source knows, and rapid trigger that is on with 0.
+    assert_eq!(ask(201, 0, 9, good), Some(NotChanged::Steps));
+    assert_eq!(ask(0, 0x80, 9, good), Some(NotChanged::Steps));
+    // A key that does several things.
+    assert_eq!(ask(0, 2, 9, good), Some(NotChanged::NoWayBack));
+    for to in [distances(9, 20), distances(20, 201), distances(0, 0)] {
+        assert_eq!(ask(0, 0, 9, to), Some(NotChanged::Depth));
+    }
+    let fn_key = super::board(FUN60_ULTRA).unwrap().fn_key.unwrap();
+    assert_eq!(
+        ask(0, 0, fn_key.into(), good),
+        Some(NotChanged::ReadOnly(FN))
+    );
+}
+
+// derived-upstream: the report as OpenFun60 fb385b9 `docs/PROTOCOL.md` L70-L76 and hallboard e44694eb `hallboard/protocol.py` have it: table, 0,
+// key, whether to store, then the count from byte 8, low byte first.
+#[test]
+fn a_distance_is_one_value_of_one_key() {
+    let passes = |bytes: Vec<u8>| Frame::new(Family::RongYuan, bytes).is_ok();
+    let step = magnetic::set_step(1, 9, true, 20).unwrap();
+    assert_eq!(step[..5], [0x65, 3, 0, 9, 1]);
+    assert_eq!((step.len(), &step[8..11]), (64, &[20, 0, 0][..]));
+    assert!(passes(step.clone()) && passes(magnetic::set_step(0, 9, false, 0).unwrap()));
+    assert_eq!(magnetic::set_step(0, 9, true, 401), None);
+    assert_eq!(magnetic::set_step(2, 9, true, 20), None);
+    let mut long = step.clone();
+    long[8..10].copy_from_slice(&401_u16.to_le_bytes());
+    assert!(!passes(long));
+    // All keys at once, a place without a key, and something behind it.
+    for (at, value) in [(2, 1), (3, 125), (10, 1)] {
+        let mut report = step.clone();
+        report[at] = value;
+        let sum = report[..7].iter().fold(0_u8, |s, b| s.wrapping_add(*b));
+        report[7] = 0xFF - sum;
+        assert!(!passes(report), "{at} {value}");
+    }
+    // The release depth, whose meaning is not settled.
+    let mut other = step;
+    other[1] = 1;
+    assert!(!passes(other));
 }
 
 // Where it was on in the original, with a distance nobody knows, turning it off could not be undone.

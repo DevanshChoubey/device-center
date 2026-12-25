@@ -1,6 +1,9 @@
 //! The words for settings, the same in `dcx` and in its JSON.
 
-use super::{InputField, KeyLight, LiftOff, LightEffect, LightZone, SleepTimer, WheelMode};
+use super::{
+    InputField, KeyLight, LiftOff, LightEffect, LightZone, RapidMove, RapidMoves, SleepTimer,
+    WheelMode,
+};
 
 /// The word for a setting. The zone of a light, or which sleep timer, is not in it.
 #[must_use]
@@ -106,4 +109,31 @@ pub fn key_light_words(light: KeyLight) -> String {
         KeyLight::ByHand(level) => format!("level {level}, set with the keyboard's own keys"),
         KeyLight::SwitchedOff => "switched off by another program".to_owned(),
     }
+}
+
+/// A distance as the device has it, to the last count: "0.25 mm".
+#[must_use]
+pub fn distance_words(distance: RapidMove) -> String {
+    let all = distance.thousandths();
+    let whole = all.checked_div(1000).unwrap_or(0);
+    let part = format!("{:03}", all.checked_rem(1000).unwrap_or(0));
+    match part.trim_end_matches('0') {
+        "" => format!("{whole} mm"),
+        part => format!("{whole}.{part} mm"),
+    }
+}
+
+/// Why rapid trigger is not turned on with these distances, naming both as they were read.
+#[must_use]
+pub fn unknown_distances(moves: RapidMoves) -> String {
+    let (press, release) = (distance_words(moves.press), distance_words(moves.release));
+    let then = if moves.can_change() {
+        "Set both distances first"
+    } else {
+        "The report of \"Check my device\" has what the keyboard says of every key"
+    };
+    format!(
+        "for rapid trigger the keyboard says {press} down and {release} up, and Device Center does not know such distances, so it \
+         is not turned on. {then}"
+    )
 }
