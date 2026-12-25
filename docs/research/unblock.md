@@ -109,9 +109,9 @@ OM OpenMouse-Project/mouse-protocol da38edb5, IX codewithwan/innox2-mac 50500d13
 
 | Setting | Found | Result |
 |---|---|---|
-| Light below the keys, `07 02` `08 02` `09 02`, version 11 and later | QMK, Remap 6f41d2f4, rumcake d73468f7; real: mymakercorner/nazg f4710d78 `CLAUDE.md` L186 | **Open** (approved by the owner) |
-| The one light up to version 10, `07 80` to `83`, `09` | vial-gui aef8222a, vitaly e851da22; real: Sora-bluesky/kbd-signal 09a3e26f (Keychron K8 Pro), diude1/Matrix-Vial-Light 6d85506 | **Open** (approved), "not tried": `09` there keeps every light at once, and nobody wrote that it survived unplugging |
-| LED matrix, `07 05` `08 05` `09 05`, version 12 and later | QMK and rumcake, two firmwares written apart. **No real keyboard anywhere** | **Open** because the owner approved it by name where two sources agree; "not tried" |
+| Light below the keys, `07 02` `08 02` `09 02`, version 11 and later | QMK, Remap 6f41d2f4, rumcake d73468f7; real: mymakercorner/nazg f4710d78 `CLAUDE.md` L186 | **Open**, opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree |
+| The one light up to version 10, `07 80` to `83`, `09` | vial-gui aef8222a, vitaly e851da22; real: Sora-bluesky/kbd-signal 09a3e26f (Keychron K8 Pro), diude1/Matrix-Vial-Light 6d85506 | **Open**, opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree; "not tried": `09` there keeps every light at once, and nobody wrote that it survived unplugging |
+| LED matrix, `07 05` `08 05` `09 05`, version 12 and later | QMK and rumcake, two firmwares written apart. **No real keyboard anywhere** | **Open**, opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree; "not tried" |
 
 On a keyboard with rumcake effect 0 may not switch the light off: that firmware has a separate switch. The read-back shows it.
 

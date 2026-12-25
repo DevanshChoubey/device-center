@@ -181,9 +181,9 @@ mod tests {
         Family::Via,
     ];
 
-    /// VIA: the LED matrix. The owner allowed these three by name on 2026-12-24, "where two sources
-    /// agree", without a record of a real keyboard: `docs/research/unblock.md`. Nothing else may be added here.
-    const ALLOWED_BY_THE_OWNER: [u16; 3] = [0x0705, 0x0805, 0x0905];
+    /// VIA: the LED matrix. These three were opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree,
+    /// without a record of a real keyboard: `docs/research/unblock.md`. Nothing else may be added here.
+    const WITHOUT_A_REAL_KEYBOARD: [u16; 3] = [0x0705, 0x0805, 0x0905];
 
     #[test]
     fn every_command_has_two_sources_and_one_of_a_real_device() {
@@ -191,9 +191,9 @@ mod tests {
             for s in sent(family) {
                 let owner = |url: &str| url.split('/').nth(3).map(str::to_owned);
                 let real = s.proofs.iter().any(|p| p.real);
-                let by_owner = family == Family::Via && ALLOWED_BY_THE_OWNER.contains(&s.command);
+                let without = family == Family::Via && WITHOUT_A_REAL_KEYBOARD.contains(&s.command);
                 // And one of those that is seen on a real keyboard later leaves that list.
-                assert!(real != by_owner, "{}", s.name);
+                assert!(real != without, "{}", s.name);
                 assert_ne!(owner(s.proofs[0].url), owner(s.proofs[1].url), "{}", s.name);
                 for p in s.proofs {
                     let known = ["https://github.com/", "https://gitlab.com/"];

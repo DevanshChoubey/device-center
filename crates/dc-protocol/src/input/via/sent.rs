@@ -167,8 +167,8 @@ const fn listed(
     }
 }
 
-/// As [`listed`], for a command that nobody was seen to send to a real keyboard. The owner allowed these on 2026-12-24 because two sources
-/// agree (`docs/research/unblock.md`); the app says that nobody has tried it.
+/// As [`listed`], for a command that nobody was seen to send to a real keyboard. These were opened by the
+/// coordinator on 2026-12-24 on the owner's general request, where two sources agree (`docs/research/unblock.md`); the app says that nobody has tried it.
 const fn not_seen(
     command: u16,
     name: &'static str,
