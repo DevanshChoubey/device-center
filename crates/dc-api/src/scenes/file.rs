@@ -119,6 +119,8 @@ struct RawFile {
     keys: Vec<RawScene>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     equalizers: Vec<RawScene>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_program: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     otherwise: Option<String>,
 }
@@ -130,8 +132,6 @@ struct RawScene {
     devices: Vec<RawPart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     programs: Vec<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    by_program: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shortcut: Option<u8>,
 }
@@ -169,6 +169,7 @@ pub fn parse(bytes: &[u8], kind: Kind) -> Result<Library, FileError> {
     }
     let raw: RawFile = serde_json::from_value(text).map_err(|_| FileError::UnknownField)?;
     let mut library = Library {
+        by_program: raw.by_program,
         otherwise: raw.otherwise,
         ..Library::default()
     };
@@ -197,10 +198,8 @@ fn checked(library: Library, kind: Kind) -> Result<Library, FileError> {
     match kind {
         Kind::ForOthers => {
             let sets = Group::ALL.into_iter().flat_map(|g| library.group(g));
-            let own = |s: &Scene| {
-                s.shortcut.is_some() || s.by_program || s.parts.iter().any(|p| p.id.is_some())
-            };
-            if library.otherwise.is_some() || sets.into_iter().any(own) {
+            let own = |s: &Scene| s.shortcut.is_some() || s.parts.iter().any(|p| p.id.is_some());
+            if library.by_program || library.otherwise.is_some() || sets.into_iter().any(own) {
                 return Err(FileError::UnknownField);
             }
         }
@@ -238,7 +237,6 @@ fn scene_of(raw: RawScene) -> Result<Scene, FileError> {
             .map(part)
             .collect::<Result<_, _>>()?,
         programs: raw.programs,
-        by_program: raw.by_program,
         shortcut: raw.shortcut,
     })
 }
@@ -283,7 +281,6 @@ fn raw_of(scene: &Scene, kind: Kind) -> Option<RawScene> {
         name: scene.name.clone(),
         devices,
         programs: scene.programs.clone(),
-        by_program: scene.by_program && kind == Kind::Local,
         shortcut: scene.shortcut.filter(|_| kind == Kind::Local),
     })
 }
@@ -306,6 +303,7 @@ impl Library {
             scenes: sets(Group::Scenes),
             keys: sets(Group::Keys),
             equalizers: sets(Group::Equalizers),
+            by_program: self.by_program && kind == Kind::Local,
             otherwise: self.otherwise.clone().filter(|_| kind == Kind::Local),
         };
         // Plain data with text keys: it always has a text.
@@ -347,7 +345,8 @@ impl Library {
     }
 
     /// Takes the sets `chosen` names out of `incoming`. The devices of a set that is replaced stay the ones they are,
-    /// and so does its shortcut. Nothing is sent to any device.
+    /// and so does its shortcut. Switching by program is off when a set brings
+    /// programs. Nothing is sent to any device.
     ///
     /// # Errors
     /// [`FileError`]; nothing is taken then.
@@ -371,12 +370,9 @@ impl Library {
                         part.id = mine.parts.iter().find(same).and_then(|p| p.id);
                     }
                 }
-                let name = set.name.clone();
+                // What came from somebody else is not put on by itself: the person turns this on again.
+                new.by_program &= set.programs.is_empty();
                 new.keep(group, set)?;
-                // What came from somebody else is not put on by itself before the person has seen to it.
-                if let Some(taken) = new.get_mut(group, &name) {
-                    taken.by_program = false;
-                }
                 taken = taken.saturating_add(1);
             }
         }

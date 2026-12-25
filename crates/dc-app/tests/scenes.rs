@@ -116,6 +116,7 @@ fn every_text_is_the_mocks() {
         import::NO_FILES,
         import::LEAD,
         import::DETAIL,
+        import::NAMES,
         import::REFUSED,
         import::REFUSED_LEAD,
         shortcut::NOTE,

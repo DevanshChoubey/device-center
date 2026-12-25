@@ -520,7 +520,7 @@ fn library() -> Library {
     let eq = scene("Podcasts", vec![cans_part(Some(1), vec![speech])]);
     library.keep(Group::Equalizers, eq).unwrap();
     library.scenes[0].shortcut = Some(2);
-    library.scenes[0].by_program = true;
+    library.by_program = true;
     library.otherwise = Some("Office".to_owned());
     library
 }
@@ -773,10 +773,15 @@ fn a_scene_that_was_taken_from_a_file_does_not_follow_programs() {
     let theirs = mine.to_text(Kind::ForOthers);
     assert!(!theirs.contains("by_program") && !theirs.contains("otherwise"));
     let theirs = parse(theirs.as_bytes(), Kind::ForOthers).unwrap();
-    assert!(mine.follows_programs());
+    assert!(mine.by_program && mine.follows_programs());
     mine.take_in(&theirs, &|_, _| true).unwrap();
-    assert!(!mine.follows_programs());
-    assert_eq!(mine.for_program("LibreOffice"), None);
+    assert!(!mine.by_program);
+    // One that brings no programs changes nothing about that.
+    mine.by_program = true;
+    let mut plain = theirs;
+    plain.scenes[0].programs.clear();
+    mine.take_in(&plain, &|_, _| true).unwrap();
+    assert!(mine.by_program);
 }
 
 #[test]

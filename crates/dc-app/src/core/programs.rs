@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use dc_api::desktop::front::{Front, FrontState, NotPossible, not_possible_here};
-use dc_api::scenes::{By, Group, Item, MAX_PROGRAMS, Memory, Switcher, valid_program};
+use dc_api::scenes::{By, Group, Item, MAX_PROGRAMS, Memory, Run, Switcher, valid_program};
+use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Timestamp};
 
 use super::AppCore;
@@ -26,6 +27,8 @@ pub(crate) struct Programs {
     switcher: Switcher,
     /// When a program last changed the noise control of a device.
     changed: BTreeMap<DeviceId, Timestamp>,
+    /// The devices that did not take a change a program made, until the person puts a scene on.
+    alone: BTreeSet<DeviceId>,
 }
 
 impl AppCore {
@@ -59,6 +62,7 @@ impl AppCore {
             // Dropped: the system is not asked any more, and nothing it said is left.
             self.programs.front = None;
             self.programs.switcher = Switcher::default();
+            self.drop_what_nobody_waits_for();
             return false;
         }
         if self.programs.front.is_none() && not_possible_here().is_none() {
@@ -77,6 +81,7 @@ impl AppCore {
                 self.programs.switcher.seen(&program, library, now);
             }
         }
+        self.drop_what_nobody_waits_for();
         // One that the person put on comes first, to its end.
         if on && self.scenes.running().is_none_or(|r| r.by() == By::Program) {
             let due = self.programs.switcher.due(now);
@@ -90,14 +95,7 @@ impl AppCore {
     pub(super) fn apply_program(&mut self, intent: ProgramIntent) {
         match intent {
             ProgramIntent::Switch(on) => {
-                let Some((group, name)) = self.scenes.open.clone() else {
-                    return;
-                };
-                self.scenes.change(|l| {
-                    if let Some(scene) = l.get_mut(group, &name) {
-                        scene.by_program = on;
-                    }
-                });
+                self.scenes.change(|l| l.by_program = on);
             }
             ProgramIntent::Otherwise(name) => {
                 self.scenes.change(|l| l.otherwise = name);
@@ -122,6 +120,34 @@ impl AppCore {
     /// The person put a scene on, which stays until the next switch.
     pub(super) fn put_on_by_hand(&mut self) {
         self.programs.switcher.by_hand();
+        self.programs.alone.clear();
+    }
+
+    /// A scene that only waits for its turn on some headphones, and whose program is not in front any more, is not put
+    /// on later: nothing queues up.
+    fn drop_what_nobody_waits_for(&mut self) {
+        let wish = self.programs.switcher.wish();
+        let late = |r: &Run| r.only_waits() && wish != Some(r.name());
+        if self.scenes.run.as_ref().is_some_and(late) {
+            self.scenes.run = None;
+            self.programs.switcher.gave_up();
+        }
+    }
+
+    /// The devices that programs leave alone.
+    pub(super) fn left_alone(&self) -> BTreeSet<DeviceId> {
+        self.programs.alone.clone()
+    }
+
+    /// A device answered a change that a program made.
+    pub(super) fn answered_program(
+        &mut self,
+        id: DeviceId,
+        answer: &Result<WriteOutcome, ApiError>,
+    ) {
+        if *answer != Ok(WriteOutcome::Confirmed) {
+            self.programs.alone.insert(id);
+        }
     }
 
     /// The devices whose noise control a program changed a short while ago.

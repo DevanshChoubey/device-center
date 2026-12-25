@@ -20,13 +20,15 @@ use crate::widgets::switch::{SwitchState, switch};
 pub const TITLE: &str = "By program";
 /// Its switch.
 pub const SWITCH: &str = "Switch by the program in front";
-/// Under it while no scene has it on.
-pub const OFF: &str =
-    "Off for every scene. Turn it on in a scene; until then Device Center does not look.";
-/// Under it, before the names of the scenes that have it on.
-pub const ON: &str = "On for";
+/// Under it while it is off.
+pub const OFF: &str = "Off. Device Center does not look at which program is in front.";
+/// While it is on.
+pub const ON: &str = "Puts a scene on when one of its programs has been in front for some seconds.";
+/// While it is on and no scene has a program.
+pub const NO_LISTS: &str = "On, but no scene has a program yet. Add one on the page of a scene.";
 /// While it is on and the desktop does not answer.
-pub const FAILED: &str = "The desktop did not say which program is in front. Turn it off and on in the scene to try again.";
+pub const FAILED: &str =
+    "The desktop did not say which program is in front. Turn it off and on to try again.";
 /// Over what is put on when no listed program is in front.
 pub const OTHERWISE: &str = "When none of them is in front";
 /// The choice that puts nothing on.
@@ -57,10 +59,8 @@ pub const ADD_SUB: &str = "Then bring it to the front once";
 pub const PICK: &str = "Bring the program to the front now";
 /// Under it.
 pub const PICK_SUB: &str = "The next one in front is added";
-/// The switch of a scene.
-pub const FOLLOWS: &str = "Put it on by program";
-/// Under it.
-pub const FOLLOWS_SUB: &str = "When one of these programs has been in front for some seconds";
+/// Under the programs of a scene while the switch is off.
+pub const IS_OFF: &str = "Switching by program is off. Turn it on under Scenes.";
 /// Under the programs of a scene that has noise control.
 pub const NOISE: &str = "Noise control changes at most once in 30 seconds this way, and what you change yourself stays.";
 /// Under the programs of a scene in which nothing may be switched that way.
@@ -70,7 +70,7 @@ pub const NOTHING_TO_SWITCH: &str = "A program changes nothing in this scene: it
 /// What the two groups ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgramIntent {
-    /// Let the programs of the open scene put it on, or stop.
+    /// Switch by the program in front, or stop.
     Switch(bool),
     /// The scene for when no listed program is in front; `None` changes nothing.
     Otherwise(Option<String>),
@@ -102,33 +102,38 @@ pub(super) fn switch_group(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let follow = core.scenes.library().scenes.iter().filter(|s| s.by_program);
-    let names: Vec<&str> = follow.map(|s| s.name.as_str()).collect();
-    let on = !names.is_empty();
-    group_title(ui, TITLE, pal);
+    let library = core.scenes.library();
+    let on = library.by_program;
+    let possible = core.no_programs().is_none();
     let sub = match core.front_state() {
-        Some(FrontState::NotPossible(not)) => why(not).to_owned(),
-        Some(FrontState::Failed) if on => FAILED.to_owned(),
-        Some(FrontState::Starting | FrontState::Watching | FrontState::Failed) | None if on => {
-            format!("{ON} {}.", names.join(", "))
-        }
+        Some(FrontState::NotPossible(not)) => why(not),
+        Some(FrontState::Failed) if on => FAILED,
         Some(FrontState::Starting | FrontState::Watching | FrontState::Failed) | None => {
-            OFF.to_owned()
+            match (on, library.follows_programs()) {
+                (false, _) => OFF,
+                (true, false) => NO_LISTS,
+                (true, true) => ON,
+            }
         }
     };
-    let possible = core.no_programs().is_none();
+    group_title(ui, TITLE, pal);
     let mut intent = None;
     group(ui, pal, |ui| {
-        let line = RowSpec {
-            value: (!possible).then_some("\u{2014}"),
-            ..spec(SWITCH, Some(&sub))
-        };
-        row(ui, svgs, &line, pal);
+        // One that is on can always be turned off.
+        if !possible && !on {
+            let line = RowSpec {
+                value: Some("\u{2014}"),
+                ..spec(SWITCH, Some(sub))
+            };
+            row(ui, svgs, &line, pal);
+            return;
+        }
+        intent = by_program(ui, on, sub, svgs, pal);
         if on && possible {
-            intent = otherwise(ui, core, svgs, pal);
+            intent = otherwise(ui, core, svgs, pal).or(intent.take());
         }
     });
-    if on && possible {
+    if possible {
         footnote_of(ui, NOTE, pal);
     }
     intent
@@ -159,7 +164,7 @@ fn otherwise(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opt
     ))))
 }
 
-/// The programs of `scene`, and whether they put it on. `switches`: a program may change one of its settings, as far as
+/// The programs of `scene`. `switches`: a program may change one of its settings, as far as
 /// is known.
 pub(super) fn of_scene(
     ui: &mut Ui,
@@ -174,7 +179,7 @@ pub(super) fn of_scene(
         group(ui, pal, |ui| {
             let line = RowSpec {
                 value: Some("\u{2014}"),
-                ..spec(FOLLOWS, Some(why(not)))
+                ..spec(PROGRAMS, Some(why(not)))
             };
             row(ui, svgs, &line, pal);
         });
@@ -182,10 +187,14 @@ pub(super) fn of_scene(
     }
     let mut intent = None;
     group(ui, pal, |ui| {
-        intent = follows(ui, scene.by_program, svgs, pal);
-        intent = names(ui, core, scene, svgs, pal).or(intent.take());
+        intent = names(ui, core, scene, svgs, pal);
     });
-    footnote_of(ui, NOTE, pal);
+    if scene.programs.is_empty() {
+        return intent;
+    }
+    if !core.scenes.library().by_program {
+        footnote_of(ui, IS_OFF, pal);
+    }
     if !switches {
         footnote_of(ui, NOTHING_TO_SWITCH, pal);
     } else if scene
@@ -199,9 +208,10 @@ pub(super) fn of_scene(
     intent
 }
 
-fn follows(ui: &mut Ui, on: bool, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+/// The one switch.
+fn by_program(ui: &mut Ui, on: bool, sub: &str, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let mut intent = None;
-    row_with(ui, svgs, &spec(FOLLOWS, Some(FOLLOWS_SUB)), pal, |ui| {
+    row_with(ui, svgs, &spec(SWITCH, Some(sub)), pal, |ui| {
         let shown = if on {
             SwitchState::On
         } else {
@@ -209,7 +219,7 @@ fn follows(ui: &mut Ui, on: bool, svgs: &mut Svgs, pal: &Palette) -> Option<Inte
         };
         let drawn = switch(ui, shown, false, true, pal);
         drawn.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, FOLLOWS)
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, SWITCH)
         });
         if drawn.clicked() {
             intent = Some(ask(SceneIntent::Programs(ProgramIntent::Switch(!on))));

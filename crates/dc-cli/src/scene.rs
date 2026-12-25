@@ -357,11 +357,17 @@ fn import(dir: &Path, mut library: Library, file: &Path, yes: bool) -> Result<u8
             "Device Center is running. Import the file there, under Settings, Scenes, or quit it first.",
         ));
     }
+    let by_program = library.by_program;
     let taken = library
         .take_in(&incoming, &|_, _| true)
         .map_err(|e| Failure::new(USAGE, e.to_string()))?;
     scenes::save(dir, &library).map_err(|e| failed(&e))?;
     say(&format!("Imported {taken}. Nothing was sent to a device."))?;
+    if by_program && !library.by_program {
+        say(
+            "Switching by program is off now, because these scenes bring programs. Turn it on again in Device Center.",
+        )?;
+    }
     Ok(0)
 }
 

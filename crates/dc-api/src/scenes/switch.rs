@@ -52,6 +52,17 @@ impl Switcher {
         self.due_at
     }
 
+    /// The scene that what is in front asks for.
+    #[must_use]
+    pub fn wish(&self) -> Option<&str> {
+        self.front.as_deref()
+    }
+
+    /// The last scene did not come to it: its program may ask for it again.
+    pub fn gave_up(&mut self) {
+        self.last = None;
+    }
+
     /// The person put a scene on. It stays while the same program is in front.
     pub fn by_hand(&mut self) {
         self.due_at = None;
@@ -66,7 +77,6 @@ mod tests {
 
     fn library(otherwise: Option<&str>) -> Library {
         let scene = |name: &str, programs: &[&str]| Scene {
-            by_program: !programs.is_empty(),
             programs: programs.iter().map(|p| (*p).to_owned()).collect(),
             ..Scene::new(name.to_owned())
         };
@@ -76,6 +86,7 @@ mod tests {
                 scene("Draw", &["blender"]),
                 scene("Office", &[]),
             ],
+            by_program: true,
             otherwise: otherwise.map(str::to_owned),
             ..Library::default()
         }

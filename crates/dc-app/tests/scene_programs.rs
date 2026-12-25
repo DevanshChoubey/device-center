@@ -45,8 +45,8 @@ const DPI: InputSetting = InputSetting::Dpi(Dpi { x: 1000, y: 1000 });
 /// "Game" for quake: the mouse's second stored profile, and a DPI, which the mouse stores. "Desk": its third profile.
 fn library(on: bool) -> Library {
     let mut library = Library::default();
-    let mut game = scene("Game", vec![InputSetting::Profile(1), DPI], &["quake"]);
-    game.by_program = on;
+    let game = scene("Game", vec![InputSetting::Profile(1), DPI], &["quake"]);
+    library.by_program = on;
     let desk = scene("Desk", vec![InputSetting::Profile(2)], &[]);
     library.keep(Group::Scenes, game).unwrap();
     library.keep(Group::Scenes, desk).unwrap();
@@ -105,8 +105,8 @@ fn every_text_is_the_mocks() {
         p::ADD_SUB,
         p::PICK,
         p::PICK_SUB,
-        p::FOLLOWS,
-        p::FOLLOWS_SUB,
+        p::IS_OFF,
+        p::NO_LISTS,
         p::NOISE,
         p::NOTHING_TO_SWITCH,
     ] {
@@ -120,13 +120,12 @@ fn the_system_is_not_asked_until_the_switch_is_on_and_no_more_after_it_is_off() 
     rig.advance_ms(5000);
     assert_eq!(fronts.lock().unwrap().len(), 0);
     assert_eq!(rig.core().front_state(), None);
-    rig.click_first("Game");
-    assert!(!rig.switch_on(p::FOLLOWS));
-    rig.click(p::FOLLOWS);
+    assert!(!rig.switch_on(p::SWITCH));
+    rig.click(p::SWITCH);
     rig.advance_ms(100);
     assert_eq!(fronts.lock().unwrap().len(), 1);
     assert_eq!(rig.core().front_state(), Some(FrontState::Watching));
-    rig.click(p::FOLLOWS);
+    rig.click(p::SWITCH);
     rig.advance_ms(100);
     assert_eq!(rig.core().front_state(), None);
 }
@@ -228,7 +227,7 @@ fn a_desktop_that_does_not_tell_is_said_so() {
         (FrontState::NotPossible(NotPossible::Desktop), p::DESKTOP),
         (FrontState::NotPossible(NotPossible::Sandbox), p::SANDBOX),
         (FrontState::Failed, p::FAILED),
-        (FrontState::Watching, "On for Game."),
+        (FrontState::Watching, p::ON),
     ] {
         front.state(state);
         rig.advance_ms(100);
@@ -241,7 +240,7 @@ fn a_scene_that_no_program_can_change_says_so() {
     let mut only_dpi = Library::default();
     let dpi = scene("Fast", vec![DPI], &["quake"]);
     only_dpi.keep(Group::Scenes, dpi).unwrap();
-    only_dpi.scenes[0].by_program = true;
+    only_dpi.by_program = true;
     let (mut rig, fake, fronts) = with_mouse(only_dpi);
     stays_in_front(&mut rig, &fronts, "quake");
     assert_eq!(fake.sets(), []);
@@ -277,10 +276,12 @@ fn a_program_switches_the_noise_control_and_not_again_at_once() {
             items: vec![listening(mode)],
         }],
         programs: vec![program.to_owned()],
-        by_program: true,
         ..Scene::new(name.to_owned())
     };
-    let mut library = Library::default();
+    let mut library = Library {
+        by_program: true,
+        ..Library::default()
+    };
     let talk = of("Talk", ListeningMode::Ambient, "zoom");
     let quiet = of("Quiet", ListeningMode::NoiseCancelling, "quake");
     library.keep(Group::Scenes, talk).unwrap();
@@ -309,8 +310,38 @@ fn a_program_switches_the_noise_control_and_not_again_at_once() {
     pass(&mut rig, 10);
     assert_eq!(rig.core().scenes.running().unwrap().line(), "0 of 1 set");
     assert_eq!(rig.written_chunks().len(), before);
-    pass(&mut rig, 20);
+    // Its program went before its turn came: nothing queues up.
+    front.program("firefox");
+    pass(&mut rig, 1);
+    assert!(rig.core().scenes.running().is_none());
+    pass(&mut rig, 25);
+    assert_eq!(rig.core().scenes.running(), None);
+    assert_eq!(rig.core().scenes.ended(), None);
+    // And back: now it is sent.
+    let before = rig.written_chunks().len();
+    front.program("quake");
+    pass(&mut rig, 4);
     assert!(rig.written_chunks().len() > before);
+}
+
+/// A mouse that does not confirm is left alone, until the person puts a scene on.
+#[test]
+fn a_device_that_does_not_take_a_change_is_left_alone() {
+    let mut all = library(true);
+    all.scenes[1].programs.push("blender".to_owned());
+    let (mut rig, fake, fronts) = with_mouse(all);
+    fake.0.lock().unwrap().set_ends = Some(Ok(dc_api::WriteOutcome::NotConfirmed));
+    stays_in_front(&mut rig, &fronts, "quake");
+    assert_eq!(fake.sets(), [InputSetting::Profile(1)]);
+    stays_in_front(&mut rig, &fronts, "blender");
+    assert_eq!(fake.sets().len(), 1);
+    let ended = rig.core().scenes.ended().unwrap();
+    assert!(ended.run.failures()[0].contains("programs leave it alone"));
+    fake.0.lock().unwrap().set_ends = Some(Ok(dc_api::WriteOutcome::Confirmed));
+    rig.click("Put on Desk");
+    assert_eq!(fake.sets().len(), 2);
+    stays_in_front(&mut rig, &fronts, "quake");
+    assert_eq!(fake.sets().len(), 3);
 }
 
 #[cfg(feature = "snapshots")]
