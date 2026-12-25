@@ -408,6 +408,7 @@ pub enum AskedMacro {
     Store(KeyPosition, String, Macro),
     Give(KeyPosition, MacroId),
     Delete(MacroId),
+    Forget(MacroId),
 }
 
 /// A service that keeps what it was asked and answers when the test says so.
@@ -469,6 +470,10 @@ impl InputService for Fake {
 
     fn delete_macro(&self, _: DeviceId, which: MacroId) -> Answer<MacroEnd> {
         self.ask_macro(AskedMacro::Delete(which))
+    }
+
+    fn forget_macro(&self, _: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        self.ask_macro(AskedMacro::Forget(which))
     }
 
     fn choose_copy(&self, _id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
@@ -598,6 +603,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_rapid: Vec::new(),
         changed_moves: Vec::new(),
         changed_settings: Vec::new(),
+        no_original: Vec::new(),
         has_backup: !changed.is_empty(),
         changed: changed
             .iter()

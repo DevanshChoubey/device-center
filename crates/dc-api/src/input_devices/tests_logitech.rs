@@ -200,7 +200,14 @@ struct Rig {
 }
 
 fn rig(mouse: &Mouse, copies_in: Option<&Path>) -> Rig {
-    let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
+    rig_at(
+        mouse,
+        copies_in,
+        Clock::fixed(Timestamp::from_millis(1_000_000)),
+    )
+}
+
+fn rig_at(mouse: &Mouse, copies_in: Option<&Path>, clock: Clock) -> Rig {
     let bus = Box::new(mouse.clone());
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     if let Some(dir) = copies_in {
@@ -294,7 +301,11 @@ fn a_macro_goes_into_an_empty_sector_and_the_sector_is_emptied_again() {
     let dir = tempfile::tempdir().unwrap();
     let mouse = Mouse::new(dir.path());
     let before = mouse.with(|m| (m.profile.clone(), m.macros.clone()));
-    let rig = rig(&mouse, Some(dir.path()));
+    // A second later each time it is asked: the memory rests between the macro and its button, too.
+    let now = std::sync::atomic::AtomicI64::new(0);
+    let tick = move || Timestamp::from_millis(now.fetch_add(1_000, Ordering::Relaxed));
+    let clock = Clock::from_source(Arc::new(tick));
+    let rig = rig_at(&mouse, Some(dir.path()), clock);
     let step = MacroStep {
         press: MacroPress::Key(KeyStroke::new(1, 6).unwrap()),
         wait_ms: 50,
@@ -325,14 +336,11 @@ fn a_macro_goes_into_an_empty_sector_and_the_sector_is_emptied_again() {
         mouse.with(|m| m.profile[48..52].to_vec()),
         [0, sector, 0, 0]
     );
-    rig.clock.advance(2_000);
     let refused = rig.service.delete_macro(rig.id, one.id).wait();
     assert!(matches!(refused, Err(ApiError::Refused { .. })), "in use");
-    rig.clock.advance(2_000);
     let back = rig.service.set_key(rig.id, DPI_SHIFT, KeyChange::Original);
     assert_eq!(back.wait(), Ok(WriteOutcome::Confirmed));
     assert_eq!(mouse.with(|m| m.profile.clone()), before.0);
-    rig.clock.advance(2_000);
     let gone = rig.service.delete_macro(rig.id, one.id).wait();
     assert_eq!(gone, Ok(MacroEnd::Done));
     assert_eq!(macros().stored, []);
@@ -340,6 +348,70 @@ fn a_macro_goes_into_an_empty_sector_and_the_sector_is_emptied_again() {
         mouse.with(|m| m.macros[&sector].clone()),
         sealed(vec![0xFF; SIZE])
     );
+}
+
+#[test]
+fn a_place_that_is_used_again_has_one_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let before = mouse.with(|m| (m.profile.clone(), m.macros.clone()));
+    let now = std::sync::atomic::AtomicI64::new(0);
+    let tick = move || Timestamp::from_millis(now.fetch_add(1_000, Ordering::Relaxed));
+    let rig = rig_at(&mouse, Some(dir.path()), Clock::from_source(Arc::new(tick)));
+    let store = |name: &str, usage| {
+        let press = MacroPress::Key(KeyStroke::new(0, usage).unwrap());
+        let new = Macro::new(vec![MacroStep { press, wait_ms: 50 }], MacroPlay::Times(1)).unwrap();
+        let stored = rig.service.store_macro(rig.id, DPI_SHIFT, name, new);
+        assert_eq!(stored.wait(), Ok(MacroEnd::Done));
+    };
+    let stored = || {
+        rig.service.read_macros(rig.id).wait().unwrap();
+        rig.snapshot()
+            .macros
+            .unwrap()
+            .value()
+            .unwrap()
+            .stored
+            .clone()
+    };
+    store("First", 4);
+    // Another program empties the place, and the button is as it was.
+    mouse.with(|m| (m.profile, m.macros) = before);
+    let [gone] = &stored()[..] else {
+        panic!("one entry");
+    };
+    assert_eq!((gone.there, gone.can_delete), (MacroThere::Gone, false));
+    rig.service.read_keys(rig.id).wait().unwrap();
+    store("Second", 5);
+    let names: Vec<String> = stored().into_iter().map(|m| m.name).collect();
+    assert_eq!(names, ["Second"], "the first one can never come back");
+    let files = std::fs::read_dir(dir.path().join("macro-copies")).unwrap();
+    assert_eq!(files.count(), 1);
+}
+
+#[test]
+fn only_a_real_no_says_that_the_mouse_has_no_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Mouse::new(dir.path());
+    let rig = rig(&mouse, Some(dir.path()));
+    let whole = mouse.with(|m| m.profile.clone());
+    let read = || rig.service.read_macros(rig.id).wait();
+    // A profile that is not whole, by its checksum: that can be over in a moment.
+    let damage = || mouse.with(|m| m.profile[60] ^= 1);
+    damage();
+    let why = read().err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(why.contains("damaged"), "{why}");
+    let said = rig.snapshot().macros;
+    assert!(matches!(said, Some(Reading::Error(_))), "{said:?}");
+    mouse.with(|m| m.profile = whole);
+    assert_eq!(read(), Ok(()));
+    // What was read stays, and is old, when a later reading gives nothing certain.
+    damage();
+    assert!(read().is_err());
+    let Some(Reading::Value { freshness, .. }) = rig.snapshot().macros else {
+        panic!("it was read before");
+    };
+    assert!(matches!(freshness, dc_core::Freshness::Stale { .. }));
 }
 
 // The owner allowed this for mice only. A keyboard at the same receiver can have the same memory.

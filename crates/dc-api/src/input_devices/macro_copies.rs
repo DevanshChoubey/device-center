@@ -136,6 +136,19 @@ impl MacroCopies {
         Ok(())
     }
 
+    /// The place of `new` holds that macro now, so every older record of that place in the same mouse is over.
+    pub(super) fn took_over(&self, new: &Kept) {
+        let same = |k: &Kept| {
+            k.id != new.id
+                && k.device == new.device
+                && k.copy.layout() == new.copy.layout()
+                && k.copy.place() == new.copy.place()
+        };
+        for old in self.all().into_iter().filter(same) {
+            self.forget(old.id);
+        }
+    }
+
     /// Forgets a macro that is not in the mouse.
     pub(super) fn forget(&self, id: MacroId) {
         if let Err(error) = fs::remove_file(self.path(id)) {

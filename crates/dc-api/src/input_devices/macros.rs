@@ -9,11 +9,12 @@
 
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
+use std::time::Duration;
 
 use dc_core::macros::Macro;
 use dc_core::{DeviceId, Freshness, ReadError, Reading};
 use dc_protocol::input::guard::Purpose;
-use dc_protocol::input::keys::{KeyBackup, NotChanged, PLAYS_MACRO};
+use dc_protocol::input::keys::{KeyBackup, KeyOutcome, NotChanged, PLAYS_MACRO};
 use dc_protocol::input::macros::{
     self, ButtonTo, InMouse, MacroDialog, MacroOutcome, MacroReading, NotStored, Place, Progress,
     There,
@@ -43,6 +44,11 @@ const NO_FOLDER: &str = "there is no place to keep a copy of the macro, so nothi
 const NOT_WRITTEN: &str = "the copy of the macro could not be written, so nothing was stored";
 const NO_SUCH: &str =
     "Device Center did not store this macro in this mouse, or it is not there any more";
+const NOT_THERE: &str = "this macro is not in this mouse, so nothing was deleted";
+const IS_THERE: &str =
+    "this macro is in the mouse, and only its entry here tells that it is Device Center's";
+const NOT_CURRENT: &str =
+    "what this mouse has is not known now; try again when its macros were read";
 const IN_USE: &str = "a button still plays this macro; put its original back first";
 const STILL_THERE: &str = "the mouse said yes and still has the macro";
 const STAYS_NOT_WHOLE: &str =
@@ -62,6 +68,8 @@ pub enum MacroThere {
     Part,
     /// Something else. Another program wrote there.
     Other,
+    /// Nothing: another program deleted it, or this is another mouse of the model.
+    Gone,
 }
 
 /// A macro that this app stored.
@@ -107,6 +115,8 @@ pub struct InputMacros {
     reading: Option<MacroReading>,
 }
 
+/// Why there are no macros in a mouse that says so itself.
+pub const NO_MACRO_MEMORY: &str = "this mouse says that it has no memory for macros";
 /// Why [`InputMacros::fits`] refuses a macro that is longer than one place.
 pub const MACRO_TOO_LONG: &str = "the macro is too long for this mouse";
 /// How many steps one that a test made up takes.
@@ -171,7 +181,7 @@ pub enum MacroStage {
 }
 
 /// How storing, giving or deleting a macro ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MacroEnd {
     /// All of it is done, and the mouse confirmed it.
     Done,
@@ -181,6 +191,8 @@ pub enum MacroEnd {
     CutOff,
     /// The macro is stored, and the mouse did not confirm the button.
     ButtonNotConfirmed,
+    /// The macro was stored, and the button was not changed, for this reason.
+    ButtonRefused(ApiError),
 }
 
 /// What is asked of the macros.
@@ -191,6 +203,8 @@ pub(super) enum MacroOrder {
     /// Give a button one that is there.
     Give(KeyPosition, MacroId),
     Delete(MacroId),
+    /// Its copy only.
+    Forget(MacroId),
 }
 
 impl InputDevices {
@@ -237,6 +251,14 @@ impl InputDevices {
         self.order_macro(id, MacroOrder::Delete(which))
     }
 
+    /// Forgets that this app stored a macro which is not in the mouse any more, or in whose place is something else. Only the
+    /// copy on this computer goes; nothing is sent. Refused for one that is there, also in part: only the copy tells that it
+    /// is ours.
+    #[must_use]
+    pub fn forget_macro(&self, id: DeviceId, which: MacroId) -> Ticket<MacroEnd> {
+        self.order_macro(id, MacroOrder::Forget(which))
+    }
+
     fn order_macro(&self, id: DeviceId, asked: MacroOrder) -> Ticket<MacroEnd> {
         if !self.shared.changing().insert(id) {
             return Ticket::ready(Err(ApiError::WritePending));
@@ -249,6 +271,7 @@ impl InputDevices {
     pub(super) fn keep_macros_in(&self, dir: &Path) {
         let copies = self.shared.macro_copies.lock();
         *copies.unwrap_or_else(PoisonError::into_inner) = Some(MacroCopies::in_data_dir(dir));
+        self.shared.take_turns_in(dir);
     }
 }
 
@@ -268,12 +291,17 @@ fn not_stored(why: NotStored) -> ApiError {
     refused(match why {
         NotStored::Mouse(why) | NotStored::NotPossible(why) => why,
         NotStored::Model => NO_MACROS,
+        NotStored::NoMemory => NO_MACRO_MEMORY,
+        NotStored::OtherMemory => {
+            "the memory of this mouse is of a kind that no two sources say how to store a macro in"
+        }
         NotStored::NoRoom => "this mouse has no room for another macro",
         NotStored::TooLong => MACRO_TOO_LONG,
         NotStored::PlaceTaken => "another program used the place of the macro meanwhile; try again",
         NotStored::NotOurs => {
             "what is there now is not what Device Center stored, so it is left alone"
         }
+        NotStored::NotThere => NOT_THERE,
         NotStored::InUse(_) => IN_USE,
         NotStored::OtherDevice => "the copy of the macro is of another device",
         NotStored::TooOften => return not_changed(NotChanged::TooOften),
@@ -359,9 +387,11 @@ impl InputSnapshot {
 impl Worker {
     pub(super) fn read_macros(&mut self, id: DeviceId) -> Result<(), ApiError> {
         let copies = self.shared.macro_copies();
+        let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id)?;
         known.is_for_macros(id)?;
         let slot = desk.awake(known, id)?;
+        let _turn = shared.turn_to_read()?;
         desk.read_macros(known, (slot, id), copies.as_ref(), true)
     }
 
@@ -385,10 +415,17 @@ impl Worker {
 
     /// For a report: how many macros there are. `None` for a device that is not asked. Nothing it said before is changed by it.
     pub(super) fn count_macros(&mut self, id: DeviceId) -> Option<Result<Counted, String>> {
+        let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id).ok()?;
         let (slot, snapshot) = known.find(id)?;
         let on = snapshot.state == super::InputState::On && snapshot.stores_macros;
-        on.then(|| desk.count_macros(known, slot)).flatten()
+        if !on {
+            return None;
+        }
+        match shared.turn_to_read() {
+            Ok(_turn) => desk.count_macros(known, slot),
+            Err(error) => Some(Err(error.to_string())),
+        }
     }
 
     /// After a change was answered: what is there now, and which buttons play it, only the mouse says.
@@ -417,16 +454,50 @@ impl Worker {
         id: DeviceId,
         asked: MacroOrder,
     ) -> Result<MacroEnd, ApiError> {
+        if let MacroOrder::Forget(which) = asked {
+            return self.forget_macro(id, which);
+        }
         let mut note = ChangeNote::of_macros();
         let end = self.change_macros_noted(id, asked, &mut note);
         note.ended(&end.clone().map(|e| match e {
             MacroEnd::Done => WriteOutcome::Confirmed,
-            MacroEnd::NotKept | MacroEnd::CutOff | MacroEnd::ButtonNotConfirmed => {
-                WriteOutcome::NotConfirmed
-            }
+            MacroEnd::NotKept
+            | MacroEnd::CutOff
+            | MacroEnd::ButtonNotConfirmed
+            | MacroEnd::ButtonRefused(_) => WriteOutcome::NotConfirmed,
         }));
         self.changes.insert(id, note);
         end
+    }
+
+    /// Only the copy goes. The mouse is not asked: what it said last must be current, or it is read again first.
+    fn forget_macro(&mut self, id: DeviceId, which: MacroId) -> Result<MacroEnd, ApiError> {
+        let copies = self.shared.macro_copies().ok_or(refused(NO_FOLDER))?;
+        let shared = Arc::clone(&self.shared);
+        let known = self.known.iter_mut().find(|k| k.find(id).is_some());
+        let known = known.ok_or(ApiError::DeviceUnknown)?;
+        let slot = known.find(id).map(|(slot, _)| slot);
+        let slot = slot.ok_or(ApiError::DeviceUnknown)?;
+        let _turn = shared.turn()?;
+        let macros = known.snapshots.get_mut(&slot);
+        let macros = macros.and_then(|s| s.macros.as_mut());
+        let Some(Reading::Value {
+            value,
+            freshness: Freshness::Snapshot { .. } | Freshness::Live { .. },
+        }) = macros
+        else {
+            return Err(refused(NOT_CURRENT));
+        };
+        let one = value.stored.iter().find(|m| m.id == which);
+        match one.map(|m| m.there) {
+            None => return Err(refused(NO_SUCH)),
+            Some(MacroThere::Whole | MacroThere::Part) => return Err(refused(IS_THERE)),
+            Some(MacroThere::Other | MacroThere::Gone) => {}
+        }
+        copies.forget(which);
+        value.stored.retain(|m| m.id != which);
+        shared.publish(known);
+        Ok(MacroEnd::Done)
     }
 
     fn change_macros_noted(
@@ -437,14 +508,17 @@ impl Worker {
     ) -> Result<MacroEnd, ApiError> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
         let copies = self.shared.macro_copies().ok_or(refused(NO_FOLDER))?;
+        let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id)?;
         known.is_for_macros(id)?;
         let slot = desk.awake(known, id)?;
+        // Before anything is read that decides what is written.
+        let _turn = shared.turn()?;
         let at = (slot, id);
         known.macro_stage(
             slot,
             Some(match asked {
-                MacroOrder::Delete(_) => MacroStage::Deleting,
+                MacroOrder::Delete(_) | MacroOrder::Forget(_) => MacroStage::Deleting,
                 MacroOrder::Store(..) | MacroOrder::Give(..) => MacroStage::Storing,
             }),
         );
@@ -457,6 +531,7 @@ impl Worker {
                 desk.give_macro(known, at, position, given, (&backups, &copies), note)
             }
             MacroOrder::Delete(which) => desk.delete_macro(known, at, which, &copies, note),
+            MacroOrder::Forget(_) => Err(refused(NO_SUCH)),
         };
         known.macro_stage(slot, None);
         if let Some(snapshot) = known.snapshots.get_mut(&slot) {
@@ -520,9 +595,7 @@ impl Desk<'_> {
     /// What the mouse has of its macros, for a report. Nothing is kept of it.
     pub(super) fn count_macros(&self, known: &Known, slot: u8) -> Option<Result<Counted, String>> {
         let id = known.snapshots.get(&slot)?.peripheral.id;
-        let copies: Vec<_> = self.shared.macro_copies().map_or_default(|c| c.all());
-        let copies: Vec<_> = copies.into_iter().map(|k| k.copy).collect();
-        let dialog = macros::read(known.interface.model, slot, &copies)?;
+        let dialog = macros::read(known.interface.model, slot, &self.kept_macros())?;
         Some(match self.talk_macros(known, dialog, id, false).outcome {
             MacroOutcome::Read(r) => Ok(Counted {
                 most: r.most,
@@ -570,12 +643,22 @@ impl Desk<'_> {
                 );
                 Ok(())
             }
+            MacroOutcome::Refused(why) if !why.is_of_the_mouse() => {
+                // It has macros, and something is not certain now. What was read before is not current.
+                match known.snapshots.get_mut(&slot) {
+                    Some(s) if matches!(s.macros, Some(Reading::Value { .. })) => {
+                        s.macros_are_old(now);
+                    }
+                    Some(_) | None => {
+                        known.has_macros(slot, Reading::Error(ReadError::NotReported));
+                    }
+                }
+                Err(not_stored(why))
+            }
             MacroOutcome::Refused(why) => {
-                let refusal = not_stored(why);
-                let reason = if let ApiError::Refused { reason } = refusal {
-                    reason
-                } else {
-                    NO_MACROS
+                let reason = match not_stored(why) {
+                    ApiError::Refused { reason } => reason,
+                    _ => NO_MACROS,
                 };
                 known.has_macros(
                     slot,
@@ -675,6 +758,8 @@ impl Desk<'_> {
         let mut backup = self.backup_for(known, at, position, backups)?;
         let reading = self.planned_by(known, at, copies)?;
         let copy = macros::place(&reading, new).map_err(not_stored)?;
+        // A macro takes a place, so it is asked first whether its button can get it, with everything that button does now.
+        self.can_give(known, at, position, (&copy, &backup.backup), copies)?;
         let mut kept = Kept {
             id: MacroCopies::new_id().map_err(|_| refused(NOT_WRITTEN))?,
             name,
@@ -689,12 +774,71 @@ impl Desk<'_> {
         match self.put(known, at, &mut kept, &mut backup, folders, note) {
             Ok(Ok(there)) => {
                 let to = (position, ButtonTo::Macro(&there));
-                self.set_button(known, at, to, &mut backup, folders, note)
-                    .map(ended)
+                let end = self.set_button(known, at, to, &mut backup, folders, note);
+                known.has_macro(at.0, &kept);
+                if end == Ok(WriteOutcome::Confirmed) {
+                    known.plays_macro(at.0, position, Some(kept.id));
+                }
+                // The macro is in the mouse, whatever became of the button.
+                Ok(end.map_or_else(MacroEnd::ButtonRefused, ended))
             }
             Ok(Err(end)) => Ok(end),
             Err(error) => Err(error),
         }
+    }
+
+    /// Whether a button can get the macro of `copy`, which is not stored yet. Nothing is written.
+    fn can_give(
+        &self,
+        known: &mut Known,
+        (slot, id): (u8, DeviceId),
+        position: KeyPosition,
+        (copy, backup): (&macros::MacroCopy, &KeyBackup),
+        copies: &MacroCopies,
+    ) -> Result<(), ApiError> {
+        let ours = self.played_now(known, (slot, id), position, copies)?;
+        let model = known.interface.model;
+        let dialog = macros::can_give(
+            model,
+            slot,
+            backup,
+            position,
+            copy,
+            (&ours, &self.kept_macros()),
+        );
+        let heard = self.talk_keys(known, dialog.map_err(not_changed)?, None);
+        match heard.outcome {
+            KeyOutcome::Read(_) => Ok(()),
+            KeyOutcome::Refused(why) => Err(not_changed(why)),
+            KeyOutcome::NotRead(_)
+            | KeyOutcome::NotConfirmed(_)
+            | KeyOutcome::Confirmed(_)
+            | KeyOutcome::Differs(..)
+            | KeyOutcome::OtherChanged(..) => {
+                let error = self.keys_unknown(known, slot, heard.fault());
+                Err(if error == refused(NO_ANSWER) {
+                    refused(NOT_SENT)
+                } else {
+                    error
+                })
+            }
+        }
+    }
+
+    /// The macro of ours that a button plays, read back: only one that is whole can be given back later.
+    fn played_now(
+        &self,
+        known: &mut Known,
+        (slot, id): (u8, DeviceId),
+        position: KeyPosition,
+        copies: &MacroCopies,
+    ) -> Result<Vec<InMouse>, ApiError> {
+        let snapshot = known.snapshots.get(&slot);
+        let plays = snapshot.and_then(|s| s.macro_on(position)).map(|m| m.id);
+        Ok(match plays {
+            Some(which) => vec![self.confirmed(known, (slot, id), which, copies)?],
+            None => Vec::new(),
+        })
     }
 
     fn give_macro(
@@ -709,8 +853,33 @@ impl Desk<'_> {
         let mut backup = self.backup_for(known, at, position, folders.0)?;
         let there = self.confirmed(known, at, given, folders.1)?;
         let to = ButtonTo::Macro(&there);
-        self.set_button(known, at, (position, to), &mut backup, folders, note)
-            .map(ended)
+        let end = self.set_button(known, at, (position, to), &mut backup, folders, note)?;
+        if end == WriteOutcome::Confirmed {
+            known.plays_macro(at.0, position, Some(given));
+        }
+        Ok(ended(end))
+    }
+
+    /// Whether what the mouse says now lets this one be deleted. Something that was read before the mouse was away is not
+    /// what it says now.
+    fn can_delete(
+        &self,
+        known: &mut Known,
+        at: (u8, DeviceId),
+        which: MacroId,
+        copies: &MacroCopies,
+    ) -> Result<(), ApiError> {
+        self.planned_by(known, at, copies)?;
+        let snapshot = known.snapshots.get(&at.0);
+        let macros = snapshot.and_then(|s| s.macros.as_ref()?.value());
+        let one = macros.and_then(|m| m.stored.iter().find(|m| m.id == which));
+        match one {
+            None => Err(refused(NO_SUCH)),
+            Some(one) if one.can_delete => Ok(()),
+            Some(one) if one.there == MacroThere::Gone => Err(refused(NOT_THERE)),
+            Some(one) if !one.on.is_empty() => Err(refused(IN_USE)),
+            Some(_) => Err(not_stored(NotStored::NotOurs)),
+        }
     }
 
     fn delete_macro(
@@ -723,9 +892,17 @@ impl Desk<'_> {
     ) -> Result<MacroEnd, ApiError> {
         let kept = copies.all().into_iter().find(|k| k.id == which);
         let kept = kept.ok_or(refused(NO_SUCH))?;
+        self.can_delete(known, at, which, copies)?;
         let same = known.cut_off.contains(&which);
-        let dialog = macros::remove(known.interface.model, at.0, &kept.copy, same);
-        let heard = self.talk_macros(known, dialog.map_err(not_stored)?, at.1, false);
+        let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
+        // Emptying a place is a write like any other: it rests, and it counts for the day.
+        let mut backup = self.backup(known, at.0, at.1, &backups, true)?;
+        let (model, now) = (known.interface.model, self.clock.now());
+        let copy = &kept.copy;
+        let dialog = macros::remove(model, at.0, &mut backup.backup, copy, same, now);
+        let dialog = dialog.map_err(not_stored)?;
+        backups.update(at.1, &backup).map_err(not_kept)?;
+        let heard = self.talk_macros(known, dialog, at.1, false);
         note.sent = Some(heard.changes);
         match &heard.outcome {
             MacroOutcome::Removed => {
@@ -788,6 +965,7 @@ impl Desk<'_> {
         match &heard.outcome {
             MacroOutcome::Stored(there) => {
                 came_to(Progress::Whole);
+                copies.took_over(kept);
                 Ok(Ok(there.clone()))
             }
             MacroOutcome::NotKept(progress) => {
@@ -814,8 +992,27 @@ impl Desk<'_> {
         }
     }
 
-    /// Changes a button to or from a macro of ours, and takes in how that ended. What it plays now is read back first: only
-    /// one that is whole can be given back later.
+    /// The copies of all macros that this app stored.
+    pub(super) fn kept_macros(&self) -> Vec<macros::MacroCopy> {
+        let copies = self.shared.macro_copies().map_or_default(|c| c.all());
+        copies.into_iter().map(|kept| kept.copy).collect()
+    }
+
+    /// Waits until the memory rested from the write before this one, which was the macro of this button. When that does not
+    /// end, the count refuses the next one.
+    fn let_rest(&self, backup: &KeyBackup) {
+        const STEP: Duration = Duration::from_millis(50);
+        // A little more than it rests.
+        const STEPS: u8 = 25;
+        for _ in 0..STEPS {
+            if self.pausing() || !backup.must_rest(self.clock.now()) {
+                return;
+            }
+            std::thread::sleep(STEP);
+        }
+    }
+
+    /// Changes a button to or from a macro of ours, and takes in how that ended.
     fn set_button(
         &self,
         known: &mut Known,
@@ -825,19 +1022,14 @@ impl Desk<'_> {
         (backups, copies): Folders<'_>,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
-        let plays = known
-            .snapshots
-            .get(&slot)
-            .and_then(|s| s.macro_on(position));
-        let ours = match plays.map(|m| m.id) {
-            Some(which) => vec![self.confirmed(known, (slot, id), which, copies)?],
-            None => Vec::new(),
-        };
+        let ours = self.played_now(known, (slot, id), position, copies)?;
         self.shared.macro_stage(id, MacroStage::Button);
         known.macro_stage(slot, Some(MacroStage::Button));
+        self.let_rest(&kept.backup);
         let (model, now) = (known.interface.model, self.clock.now());
         let backup: &mut KeyBackup = &mut kept.backup;
-        let dialog = macros::set_button(model, slot, backup, position, to, &ours, now);
+        let all = self.kept_macros();
+        let dialog = macros::set_button(model, slot, backup, position, to, (&ours, &all), now);
         let dialog = dialog.map_err(not_changed)?;
         backups.update(id, kept).map_err(not_kept)?;
         let requested = match to {
@@ -847,7 +1039,8 @@ impl Desk<'_> {
         self.run_keys(known, slot, (requested, dialog), backups, note)
     }
 
-    /// Takes a macro of ours from a button. `None` when the button plays none.
+    /// Takes a macro of ours from a button, or changes one whose copy has such a macro for its original. `None` when neither is
+    /// so.
     pub(super) fn off_macro(
         &self,
         known: &mut Known,
@@ -857,7 +1050,14 @@ impl Desk<'_> {
         note: &mut ChangeNote,
     ) -> Option<Result<WriteOutcome, ApiError>> {
         let copies = self.shared.macro_copies()?;
-        known.snapshots.get(&at.0)?.macro_on(position)?;
+        let snapshot = known.snapshots.get(&at.0)?;
+        let no_original = |s: &InputSnapshot| {
+            let keys = s.keys.as_ref();
+            keys.is_some_and(|k| k.no_original.contains(&position))
+        };
+        if snapshot.macro_on(position).is_none() && !no_original(snapshot) {
+            return None;
+        }
         let mut kept = match self.backup(known, at.0, at.1, backups, true) {
             Ok(kept) => kept,
             Err(error) => return Some(Err(error)),
@@ -865,6 +1065,9 @@ impl Desk<'_> {
         let to = (position, ButtonTo::Key(change));
         let end = self.set_button(known, at, to, &mut kept, (backups, &copies), note);
         known.macro_stage(at.0, None);
+        if end == Ok(WriteOutcome::Confirmed) {
+            known.plays_macro(at.0, position, None);
+        }
         if let Some(snapshot) = known.snapshots.get_mut(&at.0) {
             snapshot.macros_are_old(self.clock.now());
         }
@@ -939,14 +1142,15 @@ fn shown(
         let there = match ours.there {
             There::Whole => MacroThere::Whole,
             There::Part if here => MacroThere::Part,
-            There::Other if here => MacroThere::Other,
+            There::Other if here && kept.copy.progress() == Progress::Whole => MacroThere::Other,
+            There::Nothing if here && kept.copy.progress() == Progress::Whole => MacroThere::Gone,
             There::Part | There::Other | There::Nothing => return None,
         };
         let can_delete = ours.on.is_empty()
             && match there {
                 MacroThere::Whole => true,
                 MacroThere::Part => begun && cut_off.contains(&kept.id),
-                MacroThere::Other => false,
+                MacroThere::Other | MacroThere::Gone => false,
             };
         let stays = match there {
             MacroThere::Part if can_delete => None,
@@ -955,7 +1159,7 @@ fn shown(
                 Place::Number(_) if !cut_off.contains(&kept.id) => STAYS_UNPLUGGED,
                 Place::Number(_) => STAYS_UNCONFIRMED,
             }),
-            MacroThere::Whole | MacroThere::Other => None,
+            MacroThere::Whole | MacroThere::Other | MacroThere::Gone => None,
         };
         Some(StoredMacro {
             stays,
@@ -1006,6 +1210,46 @@ impl Known {
             snapshot.macros = Some(macros);
             snapshot.free_our_buttons();
         }
+    }
+
+    /// The macro of `kept` was read back whole a moment ago: it is known before the mouse is asked for all of them again.
+    fn has_macro(&mut self, slot: u8, kept: &Kept) {
+        let snapshot = self.snapshots.get_mut(&slot);
+        let macros = snapshot.and_then(|s| s.macros.as_mut());
+        let Some(Reading::Value { value, .. }) = macros else {
+            return;
+        };
+        value.stored.push(StoredMacro {
+            id: kept.id,
+            name: kept.name.clone(),
+            made_of: kept.copy.made_of().clone(),
+            there: MacroThere::Whole,
+            on: Vec::new(),
+            can_delete: false,
+            stays: None,
+        });
+    }
+
+    /// The mouse confirmed that a button plays this macro of ours in the profile in use, or none any more.
+    fn plays_macro(&mut self, slot: u8, position: KeyPosition, which: Option<MacroId>) {
+        let Some(snapshot) = self.snapshots.get_mut(&slot) else {
+            return;
+        };
+        let map = snapshot.keys.as_ref().and_then(|k| k.map.value());
+        let Some(profile) = map.map(|m| m.profile) else {
+            return;
+        };
+        let here = MacroUse { profile, position };
+        if let Some(Reading::Value { value, .. }) = &mut snapshot.macros {
+            for one in &mut value.stored {
+                one.on.retain(|on| *on != here);
+                if Some(one.id) == which {
+                    one.on.push(here);
+                    one.can_delete = false;
+                }
+            }
+        }
+        snapshot.free_our_buttons();
     }
 
     fn macro_stage(&mut self, slot: u8, stage: Option<MacroStage>) {

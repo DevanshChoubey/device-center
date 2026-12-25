@@ -4,6 +4,7 @@
 //! the device then says that it has the value that was asked for (rules A5, H5).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -480,6 +481,7 @@ impl Worker {
         setting: &InputSetting,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
+        let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         // What it cannot take by what is known already is not worth waking it for.
@@ -487,6 +489,8 @@ impl Worker {
             allowed(&settings.offers, setting, model)?;
         }
         let slot = desk.awake(known, id)?;
+        // A Logitech mouse stores its settings in one piece with its buttons.
+        let _turn = shared.turn_to_read()?;
         let fresh = |r: &Read| r.at.elapsed() < desk.dialogs.fresh;
         if !known.read.get(&slot).is_some_and(fresh) {
             desk.read(known, slot)?;

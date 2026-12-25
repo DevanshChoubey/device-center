@@ -51,6 +51,8 @@ pub enum MacroIntent {
     AskDelete(MacroId),
     /// The dialog was confirmed.
     Delete,
+    /// Take this one, which is not in the mouse, from the list.
+    Forget(MacroId),
     /// Read the macros again.
     ReadAgain,
 }
@@ -195,6 +197,8 @@ pub enum MacroAsk {
     Give(KeyPosition, MacroId),
     /// Delete this one, which had this name.
     Delete(MacroId, String),
+    /// Take this one from the list, which had this name.
+    Forget(MacroId, String),
 }
 
 /// How it stands.
@@ -216,6 +220,25 @@ pub(crate) struct MacroDesk {
     pub(crate) ended: Option<(DeviceId, MacroAsk, Result<MacroEnd, ApiError>)>,
     /// The macro whose dialog "Delete?" is open.
     pub(crate) deleting: Option<(DeviceId, MacroId)>,
+    /// Whether the page of the new macro was left while that is stored.
+    away: bool,
+    /// How that ended, when it did not end well: the page that says it is not there any more.
+    pub(crate) missed: Option<Missed>,
+    /// How many of these there were, so that each is told by itself.
+    misses: usize,
+}
+
+/// A new macro that failed after its page was left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missed {
+    /// The mouse.
+    pub device: DeviceId,
+    /// What it is called.
+    pub mouse: String,
+    /// How it ended.
+    pub end: Result<MacroEnd, ApiError>,
+    /// Which one this is.
+    pub nth: usize,
 }
 
 impl MacroDesk {
@@ -273,6 +296,7 @@ impl MacroDesk {
             | MacroIntent::Give(..)
             | MacroIntent::AskDelete(_)
             | MacroIntent::Delete
+            | MacroIntent::Forget(_)
             | MacroIntent::ReadAgain => {}
         }
     }
@@ -300,6 +324,30 @@ impl MacroDesk {
         if self.asked.is_none() {
             self.draft = None;
         }
+        self.away = true;
+    }
+
+    /// The page of the one that is being made is open.
+    pub(crate) fn stay(&mut self) {
+        self.away = false;
+    }
+
+    /// Keeps how storing the new macro ended, when nobody saw it: that the button did not take it is told with the buttons.
+    pub(crate) fn note_missed(&mut self, mouse: String) {
+        let Some((device, MacroAsk::Store, end)) = &self.ended else {
+            return;
+        };
+        let told = matches!(end, Ok(MacroEnd::Done | MacroEnd::ButtonNotConfirmed));
+        if !self.away || told {
+            return;
+        }
+        self.misses = self.misses.saturating_add(1);
+        self.missed = Some(Missed {
+            device: *device,
+            mouse,
+            end: end.clone(),
+            nth: self.misses,
+        });
     }
 }
 

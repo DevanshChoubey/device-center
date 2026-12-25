@@ -87,9 +87,22 @@ pub(super) fn with_hold(steps: &[MacroStep], hold: u16) -> Result<Vec<u8>, NotSt
     Ok(out)
 }
 
+/// Whether a part of these bytes is only zeros. A part that was never written can read as zeros, so that its loss would not
+/// be seen; and such a part can be the one that lets a click go.
+fn has_empty_part(bytes: &[u8]) -> bool {
+    bytes
+        .chunks(super::proof::PART)
+        .any(|part| part.iter().all(|b| *b == 0))
+}
+
 /// The steps of a macro in the bytes of the mouse. How often it is played is said by its button.
 pub(in crate::input) fn encode(new: &Macro) -> Result<Vec<u8>, NotStored> {
-    with_hold(new.steps(), HOLD_MS)
+    let mut bytes = with_hold(new.steps(), HOLD_MS)?;
+    if has_empty_part(&bytes) {
+        // Only the last part can be, with the end of its last step.
+        wait(&mut bytes, 1);
+    }
+    Ok(bytes)
 }
 
 /// Whether these bytes are only steps that are written here, and nothing is left down at their end.
@@ -121,7 +134,11 @@ fn lets_go(bytes: &[u8]) -> bool {
 /// Whether these bytes can be a macro of ours with this number, on a mouse with that layout.
 pub(in crate::input) fn is_whole(layout: Layout, number: u16, bytes: &[u8]) -> bool {
     let mouse = of_layout(layout).is_some_and(|m| m.kind == Kind::Mouse);
-    mouse && number != 0 && (1..=MOST_BYTES).contains(&bytes.len()) && lets_go(bytes)
+    mouse
+        && number != 0
+        && (1..=MOST_BYTES).contains(&bytes.len())
+        && lets_go(bytes)
+        && !has_empty_part(bytes)
 }
 
 /// The bytes of a button that plays the macro of `copy`: so many times, or while it is held.
@@ -140,7 +157,7 @@ pub(in crate::input::razer) fn block(copy: &MacroCopy) -> Option<Block> {
 }
 
 /// The number of the macro a button with these bytes plays, in any of the four ways.
-pub(super) fn played(block: Block) -> Option<u16> {
+pub(in crate::input) fn played(block: Block) -> Option<u16> {
     match block {
         [3..=5 | 0x0F, _, high, low, ..] => Some(u16::from_be_bytes([high, low])),
         _ => None,

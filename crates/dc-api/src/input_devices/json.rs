@@ -130,14 +130,19 @@ fn whole(s: &InputSnapshot) -> Value {
 
 /// How a change of the macros ended, and the device after it.
 #[must_use]
-pub fn macro_outcome(s: &InputSnapshot, end: MacroEnd) -> String {
+pub fn macro_outcome(s: &InputSnapshot, end: &MacroEnd) -> String {
     let word = match end {
         MacroEnd::Done => "confirmed",
         MacroEnd::NotKept => "not-kept",
         MacroEnd::CutOff => "cut-off",
         MacroEnd::ButtonNotConfirmed => "button-not-confirmed",
+        MacroEnd::ButtonRefused(_) => "button-refused",
     };
-    json!({ "format": FORMAT, "outcome": word, "device": whole(s) }).to_string()
+    let mut all = json!({ "format": FORMAT, "outcome": word, "device": whole(s) });
+    if let (MacroEnd::ButtonRefused(why), Some(all)) = (end, all.as_object_mut()) {
+        all.insert("reason".to_owned(), json!(why.to_string()));
+    }
+    all.to_string()
 }
 
 /// The macros of a mouse. What one presses is the person's own: only how many steps it has is here.
@@ -150,6 +155,7 @@ fn macros(m: &InputMacros) -> Value {
                 MacroThere::Whole => "whole",
                 MacroThere::Part => "part",
                 MacroThere::Other => "other",
+                MacroThere::Gone => "gone",
             };
             let plays = match one.made_of.play() {
                 MacroPlay::Times(times) => json!({ "times": times }),

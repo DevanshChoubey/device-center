@@ -28,10 +28,10 @@ const REFUSALS: u8 = 2;
 
 /// A question or a write. The same one can be asked again in a later round.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct Key {
-    pub(super) id: u16,
-    pub(super) arguments: Vec<u8>,
-    pub(super) round: u32,
+pub(in crate::input::razer::buttons) struct Key {
+    pub(in crate::input::razer::buttons) id: u16,
+    pub(in crate::input::razer::buttons) arguments: Vec<u8>,
+    pub(in crate::input::razer::buttons) round: u32,
 }
 
 /// What the walk needs next.
@@ -66,6 +66,11 @@ pub(super) enum No {
 
 pub(super) type Reply = Result<Vec<u8>, No>;
 
+/// Whether a write was answered with "done". One that was answered with "busy" may have been dropped.
+pub(super) fn is_done(reply: &Reply) -> bool {
+    reply.as_ref().is_ok_and(|said| !said.is_empty())
+}
+
 /// What is out.
 #[derive(Debug)]
 struct Out {
@@ -80,7 +85,7 @@ struct Out {
 }
 
 /// What an answer says.
-enum Heard {
+pub(in crate::input::razer::buttons) enum Heard {
     Said(Vec<u8>),
     Busy,
     Asleep,
@@ -206,36 +211,16 @@ impl Line {
         }
     }
 
-    fn hear(&self, key: &Key, answer: &[u8]) -> Heard {
-        let at = |i: usize| answer.get(i).copied();
-        let [class, id] = key.id.to_be_bytes();
-        let ours = answer.len() == REPORT
-            && at(TRANSACTION) == Some(self.transaction)
-            && (at(CLASS), at(ID)) == (Some(class), Some(id));
-        let (true, Some(said)) = (ours, answer.get(ARGS..CHECKSUM)) else {
-            return Heard::NotYet;
-        };
-        match at(STATUS) {
-            Some(1) => Heard::Busy,
-            Some(2) if at(CHECKSUM) == Some(checksum(answer)) && repeats(key, answer, said) => {
-                Heard::Said(said.to_vec())
-            }
-            Some(3 | 5) => Heard::Refused,
-            Some(4) => Heard::Asleep,
-            _ => Heard::NotYet,
-        }
-    }
-
     pub(super) fn answer(&mut self, bytes: &[u8]) {
         let Some(key) = self.out.as_ref().filter(|o| o.sent).map(|o| &o.need.key) else {
             return;
         };
-        let heard = self.hear(key, bytes);
+        let heard = hear(self.transaction, key, bytes);
         let Some(out) = self.out.as_mut() else { return };
         let last = out.questions >= QUESTIONS;
         match heard {
             Heard::Said(said) => self.take(Ok(said)),
-            // It was taken, and is never sent again.
+            // It may have been taken, and is never sent again. Nothing counts as said (`is_done`).
             Heard::Busy if out.write => self.take(Ok(Vec::new())),
             Heard::Busy => {
                 out.busy = out.busy.saturating_add(1);
@@ -253,7 +238,10 @@ impl Line {
                 if out.write || out.refusals >= REFUSALS {
                     return self.take(Err(No::Refused));
                 }
+                // A refusal of the moment is over after a pause.
                 out.sent = false;
+                out.paused = false;
+                out.need.pause = PAUSE;
             }
             Heard::Asleep if out.write || last => self.take(Err(No::Silent)),
             Heard::Asleep => out.sent = false,
@@ -268,6 +256,40 @@ impl Line {
                     out.sent = false;
                 }
             }
+        }
+    }
+}
+
+/// What an answer of the mouse with this transaction id says about `key`.
+pub(in crate::input::razer::buttons) fn hear(transaction: u8, key: &Key, answer: &[u8]) -> Heard {
+    let at = |i: usize| answer.get(i).copied();
+    let [class, id] = key.id.to_be_bytes();
+    let ours = answer.len() == REPORT
+        && at(TRANSACTION) == Some(transaction)
+        && (at(CLASS), at(ID)) == (Some(class), Some(id));
+    let (true, Some(said)) = (ours, answer.get(ARGS..CHECKSUM)) else {
+        return Heard::NotYet;
+    };
+    match at(STATUS) {
+        Some(1 | 3..=5) if names_another(key, said) => Heard::NotYet,
+        Some(1) => Heard::Busy,
+        Some(2) if at(CHECKSUM) == Some(checksum(answer)) && repeats(key, answer, said) => {
+            Heard::Said(said.to_vec())
+        }
+        Some(3 | 5) => Heard::Refused,
+        Some(4) => Heard::Asleep,
+        _ => Heard::NotYet,
+    }
+}
+
+/// Whether an answer that says nothing is about another macro or button than the one that was asked for. One that names
+/// nothing at all is taken as an answer.
+fn names_another(key: &Key, said: &[u8]) -> bool {
+    match key.id {
+        proof::STORAGE | proof::COUNT | PROFILES => false,
+        _ => {
+            let named = said.get(..2);
+            named != Some(&[0, 0]) && named != key.arguments.get(..2)
         }
     }
 }

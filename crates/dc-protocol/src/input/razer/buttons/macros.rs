@@ -7,7 +7,7 @@
 use dc_core::ReadError;
 
 use super::tables::{MICE, Mouse, Profile, Slots};
-use super::{BOTH, Block, GET, ONLY, decode, mouse};
+use super::{BOTH, Block, GET, LIVE, ONLY, decode, mouse};
 use crate::input::keys::RawKey;
 use crate::input::macros::{
     InMouse, MacroCopy, MacroDialog, MacroOutcome, MacroReading, NotStored, Ours, Place, Progress,
@@ -17,16 +17,17 @@ use crate::input::razer::{has, settings};
 use crate::input::{Exchange, Model};
 use dc_core::input_keys::KeyAction;
 
-use line::{Halt, Key, Line, Need, No, PAUSE, Reply, Walk, stop};
+pub(in crate::input) use super::place;
+use line::{Halt, Line, Need, No, PAUSE, Reply, Walk, is_done, stop};
+pub(in crate::input::razer::buttons) use line::{Heard, Key, hear};
 pub use proof::MacroUse;
-use proof::{Before, LISTED, Numbers, Uses, parts, room};
+use proof::{Before, LISTED, Numbers, Uses, room};
 pub(in crate::input::razer) use proof::{
     COUNT, CREATE, DELETE, LIST, READ, SIZE, STORAGE, WRITE, asks,
 };
+pub(in crate::input::razer::buttons) use proof::{PART, length, part, parts};
 pub(in crate::input::razer) use steps::block;
-pub(in crate::input) use steps::{encode, is_whole};
-
-const NO_MEMORY: &str = "this mouse says that it has no memory for macros";
+pub(in crate::input) use steps::{encode, is_whole, played};
 
 /// The mice on which somebody was seen to store a macro.
 const SEEN: [u16; 3] = [0x0099, 0x00A7, 0x00A8];
@@ -34,6 +35,8 @@ const SEEN: [u16; 3] = [0x0099, 0x00A7, 0x00A8];
 const MOST_LISTED: u16 = 1024;
 /// The buttons of the side plates, which only the mice have that list them.
 const SIDE_PLATES: std::ops::RangeInclusive<u8> = 0x40..=0x55;
+/// Two mice that stay without macros: their answers name no layer, so a late one can pass for the other layer.
+const NO_LAYER: [u16; 2] = [0x0059, 0x005A];
 /// How many numbers that are not in the list are asked for, to find one that is free.
 const TRIES: usize = 8;
 /// How often the mouse is asked whether it is ready after a write.
@@ -42,6 +45,8 @@ const READY: u32 = 8;
 /// The rounds of questions that are asked more than once: before anything was written, at the end, and after each write.
 const BEFORE: u32 = 0;
 const BACK: u32 = 1;
+/// Asked again as the very last thing before a write.
+const LAST: u32 = 2;
 const GONE: u32 = 0x10;
 const WRITTEN: u32 = 0x100;
 
@@ -93,6 +98,9 @@ impl Macros {
     fn new(model: &'static Model, job: Job) -> Option<Self> {
         // A keyboard is not asked at all: nobody showed a macro stored in one.
         let mouse = mouse(model).filter(|m| m.kind == super::Kind::Mouse && m.layout.is_some())?;
+        if NO_LAYER.contains(&model.product) {
+            return None;
+        }
         Some(Self {
             model,
             mouse,
@@ -137,9 +145,16 @@ impl Macros {
         MacroOutcome::NotConfirmed(why, progress)
     }
 
-    /// How many bytes from the start were read back as ours at the end, by the answers so far.
+    /// How many bytes from the start are ours, by the answers so far: the mouse said that it took them, and gave them back at
+    /// the end.
     fn confirmed(&self, copy: &MacroCopy) -> Progress {
         let same = |from: &usize| {
+            let write = Key {
+                id: WRITE,
+                arguments: proof::part(copy, *from, true)?,
+                round: BEFORE,
+            };
+            self.line.heard(&write).filter(|reply| is_done(reply))?;
             let (key, bytes) = Self::part(copy, *from, BACK)?;
             let said = self.line.heard(&key)?.as_ref().ok()?;
             said.get(7..)?.starts_with(&bytes).then_some(bytes.len())
@@ -205,24 +220,24 @@ impl Macros {
         };
         // One mouse without it said yes, with zeros everywhere.
         if memory.most == 0 || long(&said, 2) == 0 {
-            return stop(MacroOutcome::Refused(NotStored::Mouse(NO_MEMORY)));
+            return stop(MacroOutcome::Refused(NotStored::NoMemory));
         }
         Ok(memory)
     }
 
-    fn numbers(&self) -> Walk<Numbers> {
+    fn numbers(&self, round: u32) -> Walk<Numbers> {
         // A list that is not there never agrees with a count.
         let mut numbers = Numbers {
             total: u16::MAX,
             ..Numbers::default()
         };
-        let Some(count) = self.ask(COUNT, Vec::new(), BEFORE)? else {
+        let Some(count) = self.ask(COUNT, Vec::new(), round)? else {
             return Ok(numbers);
         };
         numbers.count = word(&count, 0);
         let mut start = 0_u16;
         loop {
-            let Some(said) = self.ask(LIST, start.to_be_bytes().to_vec(), BEFORE)? else {
+            let Some(said) = self.ask(LIST, start.to_be_bytes().to_vec(), round)? else {
                 numbers.total = u16::MAX;
                 return Ok(numbers);
             };
@@ -266,54 +281,114 @@ impl Macros {
             .collect();
         more.sort_unstable();
         more.dedup();
-        let more = BOTH
-            .iter()
-            .flat_map(|layer| more.iter().map(move |position| (*layer, *position)));
-        self.mouse.places(BOTH).chain(more).collect()
+        // All of one layer before the other: an answer does not say of which it is, so a late one must be of another button.
+        let of_layer = |layer: &u8| {
+            let listed = self.mouse.buttons.iter().map(|b| b.0);
+            let all = listed.chain(more.iter().copied());
+            all.map(|position| (*layer, position)).collect::<Vec<_>>()
+        };
+        BOTH.iter().flat_map(of_layer).collect()
     }
 
-    /// What every button of every profile plays, in both layers.
+    /// What a button plays or does; `None` when the mouse refuses to tell.
+    fn button(&self, profile: u8, (layer, position): (u8, u8)) -> Walk<Option<Block>> {
+        let asked = vec![profile, position, layer, 0, 0, 0, 0, 0, 0, 0];
+        let said = self.ask(GET, asked, BEFORE)?;
+        Ok(said.and_then(|s| s.get(3..)?.first_chunk().copied()))
+    }
+
+    /// What every button of every profile plays, in both layers, and what the mouse does now.
     fn uses(&self) -> Walk<Uses> {
         let mut uses = Uses::default();
         let Some(profiles) = self.profiles()? else {
             return Ok(uses);
         };
-        let (mut all, mut clicks) = (true, false);
-        // To show what is there, a button that it refused to tell of in one profile is not asked for again in the others: no
-        // source says that it lacks it there, too, so before a write every one is asked for.
+        let places = self.places();
+        // To show what is there, a button that it refused to tell of in one profile is not asked for again in the others.
+        // Before a write every one is asked for: a refusal can be of that profile.
         let only_shown = matches!(self.job, Job::Read(_));
-        let mut lacks = Vec::new();
+        let mut lacks: Vec<(u8, u8)> = Vec::new();
+        let mut told = Vec::new();
+        let mut whole = !profiles.is_empty();
         for profile in profiles {
-            for (layer, position) in self.places() {
-                if lacks.contains(&(layer, position)) {
+            // One that does not know the question can answer it with zeros.
+            let mut clicks = false;
+            for place in &places {
+                if only_shown && lacks.contains(place) {
                     continue;
                 }
-                let asked = vec![profile, position, layer, 0, 0, 0, 0, 0, 0, 0];
-                let said = self.ask(GET, asked, BEFORE)?;
-                let does = said.as_ref().and_then(|s| s.get(3..)?.first_chunk());
-                let Some(does): Option<&Block> = does else {
-                    // Such a mouse can lack buttons of its table; one that is only known from others is asked in case it is there.
-                    all &= self.mouse.may_lack() || !self.mouse.has(position);
-                    if only_shown {
-                        lacks.push((layer, position));
+                match self.button(profile, *place)? {
+                    Some(does) => {
+                        clicks |= matches!(decode(does), KeyAction::Mouse(_));
+                        self.note(&mut uses, profile, *place, does);
+                        // It has this button, so the refusal in another profile is of that profile.
+                        whole &= !lacks.contains(place);
+                        told.push(*place);
                     }
-                    continue;
-                };
-                clicks |= matches!(decode(*does), KeyAction::Mouse(_));
-                if let Some(number) = steps::played(*does) {
-                    let key = RawKey {
-                        layer,
-                        position,
-                        block: *does,
-                    };
-                    let position = self.mouse.place(&key);
-                    uses.all.push((number, Use { profile, position }));
+                    None => {
+                        // Such a mouse can lack buttons of its table; one that is only known from others is asked in case it
+                        // is there.
+                        let may_lack = self.mouse.may_lack() || !self.mouse.has(place.1);
+                        whole &= may_lack && !told.contains(place);
+                        lacks.push(*place);
+                    }
                 }
             }
+            whole &= clicks;
         }
-        // One that does not know the question can answer it with zeros.
-        uses.whole = all && clicks;
+        whole &= self.lives(&mut uses, &told)?;
+        uses.whole = whole;
         Ok(uses)
+    }
+
+    /// Adds what the mouse does now, which another program can have changed without storing it. Whether all of it was told: a
+    /// mouse can have no answer for it apart from what it stored, and then for no button of the layer.
+    fn lives(&self, uses: &mut Uses, told: &[(u8, u8)]) -> Walk<bool> {
+        let mut whole = true;
+        for layer in BOTH {
+            let (mut answers, mut refusals) = (0_usize, 0_usize);
+            let mut clicks = false;
+            let mut seen = Vec::new();
+            for place in told.iter().filter(|p| p.0 == *layer) {
+                if seen.contains(place) {
+                    continue;
+                }
+                seen.push(*place);
+                match self.button(LIVE, *place)? {
+                    Some(does) => {
+                        answers = answers.saturating_add(1);
+                        clicks |= matches!(decode(does), KeyAction::Mouse(_));
+                        self.note(uses, LIVE, *place, does);
+                    }
+                    None => refusals = refusals.saturating_add(1),
+                }
+            }
+            let not_apart = self.mouse.may_lack()
+                || self.mouse.profile == Profile::Only
+                || *layer != super::NORMAL;
+            whole &= match (answers, refusals) {
+                (0, _) => not_apart,
+                (_, 0) => clicks || *layer != super::NORMAL,
+                (_, _) => false,
+            };
+        }
+        Ok(whole)
+    }
+
+    /// Notes that a button plays a macro. What the mouse does now is one more use only where it is not also stored.
+    fn note(&self, uses: &mut Uses, profile: u8, (layer, position): (u8, u8), block: Block) {
+        let Some(number) = steps::played(block) else {
+            return;
+        };
+        let position = self.mouse.place(&RawKey {
+            layer,
+            position,
+            block,
+        });
+        let stored = uses.of(number).any(|u| u.position == position);
+        if profile != LIVE || !stored {
+            uses.all.push((number, Use { profile, position }));
+        }
     }
 
     /// The length the mouse gives a macro; `None` when it refuses, which it does for one that is not there.
@@ -396,7 +471,7 @@ impl Macros {
 
     fn reading(&self, copies: &[(usize, MacroCopy)]) -> Walk<MacroOutcome> {
         let memory = self.memory()?;
-        let numbers = self.numbers()?;
+        let numbers = self.numbers(BEFORE)?;
         let uses = self.uses()?;
         let mut ours = Vec::new();
         for (of, copy) in copies {
@@ -450,12 +525,14 @@ impl Macros {
         Ok(false)
     }
 
-    /// Sends the macro. It stops at the first write that is refused, or after which the mouse is not ready.
+    /// Sends the macro. No part goes out unless the mouse said that it made the macro: when it was busy, what has the number
+    /// now can be of another program. After that it stops at the first write that is refused, or after which the mouse is not
+    /// ready.
     fn send(&self, copy: &MacroCopy, number: u16, by: &MacroUse) -> Walk<()> {
         let Some(create) = proof::create(copy) else {
             return Ok(());
         };
-        if self.write(CREATE, create, by)? == Err(No::Refused) || !self.is_ready(copy, number, 0)? {
+        if !is_done(&self.write(CREATE, create, by)?) || !self.is_ready(copy, number, 0)? {
             return Ok(());
         }
         for (write, from) in (1_u32..).zip(parts(copy)) {
@@ -481,20 +558,23 @@ impl Macros {
     fn storing(&self, copy: &MacroCopy, number: u16) -> Walk<MacroOutcome> {
         let all = copy.bytes().len();
         let memory = self.memory()?;
-        let size = self.size(number, BEFORE)?;
-        if self.is_there(copy, number)? {
-            return Ok(MacroOutcome::Stored(InMouse::seen(copy.clone())));
+        if self.size(number, BEFORE)?.is_some() {
+            // Only what was seen to be stored before is ours; the same bytes can be there from another program.
+            let ours = copy.progress() == Progress::Whole && self.is_there(copy, number)?;
+            return Ok(if ours {
+                MacroOutcome::Stored(InMouse::seen(copy.clone()))
+            } else {
+                MacroOutcome::Refused(NotStored::PlaceTaken)
+            });
         }
-        if size.is_some() {
-            return Ok(MacroOutcome::Refused(NotStored::PlaceTaken));
-        }
-        let numbers = self.numbers()?;
         let uses = self.uses()?;
+        // The buttons take seconds. Whether the number is still free is asked last, right before the write.
+        let numbers = self.numbers(LAST)?;
         let now = Before {
             numbers: &numbers,
             most: memory.most,
             free: memory.free,
-            size,
+            size: self.size(number, LAST)?,
             uses: &uses,
         };
         let by = match MacroUse::store((self.mouse, self.model), copy, &now) {
@@ -513,19 +593,38 @@ impl Macros {
         })
     }
 
+    /// Whether the macro is not there: the list, the count and the macro itself must say so. `before` is what was there
+    /// when it was: then there is one less.
+    fn is_gone(&self, number: u16, before: Option<&Numbers>, round: u32) -> Walk<bool> {
+        let now = self.numbers(round)?;
+        Ok(match before {
+            None => now.agree() && !now.all.contains(&number),
+            // After a macro was deleted the list can leave out others, so it need not have as many as are counted.
+            Some(before) => {
+                now.count.checked_add(1) == Some(before.count)
+                    && now.total == now.count
+                    && !now.all.contains(&number)
+            }
+        })
+    }
+
     fn removing(&self, copy: &MacroCopy, number: u16) -> Walk<MacroOutcome> {
         self.memory()?;
-        let Some(size) = self.size(number, BEFORE)? else {
-            // It is not there any more.
-            return Ok(MacroOutcome::Removed);
-        };
+        if self.size(number, BEFORE)?.is_none() {
+            // Nothing was sent, so nothing was removed. Another mouse of the model at the same place never had it.
+            return Ok(MacroOutcome::Refused(
+                if self.is_gone(number, None, BEFORE)? {
+                    NotStored::NotThere
+                } else {
+                    NotStored::Mouse(proof::LISTS)
+                },
+            ));
+        }
         let uses = self.uses()?;
-        // Last, so that nothing is asked between this and the command.
-        let same = if usize::try_from(size) == Ok(copy.bytes().len()) {
-            self.same(copy, BEFORE)?
-        } else {
-            0
-        };
+        let before = self.numbers(LAST)?;
+        // Last, so that nothing is asked between this and the command, and its length once more after its bytes.
+        let same = self.same(copy, BEFORE)?;
+        let size = self.size(number, LAST)?.unwrap_or(0);
         let by = match MacroUse::remove((self.mouse, self.model), copy, (size, same), &uses) {
             Ok(by) => by,
             Err(why) => return Ok(MacroOutcome::Refused(why)),
@@ -534,10 +633,13 @@ impl Macros {
         let _ = self.write(DELETE, number.to_be_bytes().to_vec(), &by)?;
         let mut there = false;
         for again in 0..READY {
-            match self.size_later(number, GONE.saturating_add(again))? {
-                Ok(None) => return Ok(MacroOutcome::Removed),
+            let round = GONE.saturating_add(again);
+            match self.size_later(number, round)? {
+                Ok(None) if self.is_gone(number, Some(&before), round)? => {
+                    return Ok(MacroOutcome::Removed);
+                }
                 Ok(Some(_)) => there = true,
-                Err(()) => {}
+                Ok(None) | Err(()) => {}
             }
         }
         Ok(if there {

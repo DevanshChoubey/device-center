@@ -111,11 +111,14 @@ fn what_is_no_macro_is_refused_before_the_mouse_is_asked() {
 }
 
 #[test]
-fn the_help_says_what_is_never_deleted() {
+fn the_help_says_what_is_never_deleted_and_never_sent() {
     let (code, out, _) = dcx(&["delete", "--help"]);
     assert_eq!(code, 0);
     assert!(
         out.contains("Macros of other programs are never deleted"),
         "{out}"
     );
+    let (code, out, _) = dcx(&["forget", "--help"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("Nothing is sent to the mouse"), "{out}");
 }

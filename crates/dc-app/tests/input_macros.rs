@@ -13,7 +13,7 @@ mod rig;
 use dc_api::input_devices::{
     InputMacros, InputSnapshot, InputState, KeyAction, KeyPosition, KeyRequest, KeyStroke,
     KeyWrite, Macro, MacroEnd, MacroId, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere,
-    MacroUse, OtherAction, StoredMacro,
+    MacroUse, NO_MACRO_MEMORY, OtherAction, StoredMacro,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
@@ -197,7 +197,7 @@ fn the_row_is_there_for_a_mouse_whose_macros_are_known() {
     s.macros = None;
     shows("not read", &page(s.clone()).0, &[ROW]);
     s.macros = Some(Reading::Unsupported {
-        reason: "it has no memory for macros".to_owned(),
+        reason: NO_MACRO_MEMORY.to_owned(),
     });
     let none = format!("{ROW} \u{b7} This mouse has no memory for them");
     shows("none", &page(s.clone()).0, &[&none]);
@@ -275,7 +275,7 @@ fn macros_that_are_not_known_are_never_shown_as_none() {
     rig.advance_ms(100);
     assert_eq!(fake.0.lock().unwrap().macro_reads, 2);
     s.macros = Some(Reading::Unsupported {
-        reason: "it said so itself".to_owned(),
+        reason: NO_MACRO_MEMORY.to_owned(),
     });
     let (rig, _) = open(&s, InputSub::Macros);
     assert!(says(&rig, "This mouse has no memory for macros."));
@@ -422,9 +422,23 @@ fn every_other_end_says_what_the_button_does() {
     assert!(matches!(rig.route(), Route::Input(_, InputSub::Keys)));
 
     let (mut rig, fake) = start();
+    let reason = "what this key does could not be put back later";
+    let why = ApiError::Refused { reason };
+    ends(&fake, &mut rig, Ok(MacroEnd::ButtonRefused(why)));
+    assert!(says(
+        &rig,
+        "The macro is stored, but the button was not changed."
+    ));
+    assert!(says(
+        &rig,
+        "What this key does could not be put back later. Macros shows the macro."
+    ));
+    hides("refused", &rig, &["Store in the mouse", "Try again"]);
+
+    let (mut rig, fake) = start();
     let reason = "another program used the place of the macro meanwhile; try again";
     ends(&fake, &mut rig, Err(ApiError::Refused { reason }));
-    assert!(says(&rig, "It was not finished."));
+    assert!(says(&rig, "Nothing was stored."));
     assert!(says(&rig, "Another program used the place"));
     assert!(!rig.disabled("Store in the mouse"));
 }
@@ -568,6 +582,183 @@ fn the_original_of_a_button_with_a_macro_goes_back_as_always() {
     assert_eq!(fake.key_sets(), [KeyRequest::One(THUMB, original)]);
 }
 
+const UNCERTAIN: &str = "not everything in the memory of the mouse could be read, so nobody can tell which places are free";
+
+/// The page `sub` of a mouse whose macros could not be read, for this reason.
+fn open_uncertain(s: &InputSnapshot, sub: InputSub, theme: ThemeMode) -> (Rig, Fake) {
+    let fake = Fake::with(vec![s.clone()]);
+    {
+        let mut state = fake.0.lock().unwrap();
+        state.key_read_ends = Some(Ok(()));
+        state.macro_read_ends = Some(Err(ApiError::Refused { reason: UNCERTAIN }));
+    }
+    let mut rig = home(&fake, theme);
+    rig.resize(1140.0, 1300.0, 1.0);
+    rig.go(Route::Input(s.peripheral.id, sub));
+    for _ in 0..3 {
+        rig.advance_ms(100);
+    }
+    (rig, fake)
+}
+
+fn stale(mut s: InputSnapshot) -> InputSnapshot {
+    if let Some(Reading::Value { freshness, .. }) = &mut s.macros {
+        *freshness = dc_core::Freshness::Stale { since: at("14:05") };
+    }
+    s
+}
+
+#[test]
+fn what_is_uncertain_now_is_no_lack_of_memory() {
+    let mut s = list();
+    s.macros = Some(Reading::Error(dc_core::ReadError::NotReported));
+    let (mut rig, fake) = open_uncertain(&s, InputSub::Macros, ThemeMode::Dark);
+    assert!(says(&rig, "The macros of this mouse could not be read."));
+    assert!(says(
+        &rig,
+        "Not everything in the memory of the mouse could be read"
+    ));
+    assert!(!says(&rig, "no memory for macros"));
+    let reads = fake.0.lock().unwrap().macro_reads;
+    rig.click("Try again");
+    rig.advance_ms(100);
+    assert_eq!(fake.0.lock().unwrap().macro_reads, reads + 1);
+    // On the page of the buttons the kind stays.
+    let (mut rig, _) = open_uncertain(&s, InputSub::Keys, ThemeMode::Dark);
+    rig.click("Thumb button, in the drawing");
+    rig.click("Macros");
+    assert!(says(&rig, "The page Macros says why."));
+    // What was read before stays, with its time.
+    let (mut rig, fake) = open_uncertain(&stale(list()), InputSub::Macros, ThemeMode::Dark);
+    assert!(says(&rig, "Copy and paste") && says(&rig, "Values from "));
+    assert!(says(
+        &rig,
+        "Not everything in the memory of the mouse could be read"
+    ));
+    assert!(!says(&rig, "Asking the mouse"));
+    let reads = fake.0.lock().unwrap().macro_reads;
+    rig.click("Try again");
+    rig.advance_ms(100);
+    assert_eq!(fake.0.lock().unwrap().macro_reads, reads + 1);
+}
+
+fn gone(there: MacroThere) -> InputSnapshot {
+    let mut all = two();
+    all[1].there = there;
+    all[1].can_delete = false;
+    with(InputMacros::made_up((98, 100), 1, all))
+}
+
+#[test]
+fn an_entry_whose_macro_is_not_there_can_be_forgotten() {
+    for (there, line) in [
+        (MacroThere::Gone, "It is not in this mouse any more."),
+        (MacroThere::Other, "Something else is in its place now."),
+    ] {
+        let (mut rig, fake) = open(&gone(there), InputSub::Macros);
+        assert!(says(&rig, line));
+        rig.click("Rapid fire V");
+        assert!(says(&rig, line) && says(&rig, "Nothing is sent to the mouse."));
+        hides("gone", &rig, &["Delete\u{2026}"]);
+        rig.click("Forget this entry");
+        assert_eq!(asked(&fake), [AskedMacro::Forget(id(2))]);
+        ends(&fake, &mut rig, Ok(MacroEnd::Done));
+        assert!(matches!(rig.route(), Route::Input(_, InputSub::Macros)));
+        assert!(says(&rig, "Entry forgotten.") && !says(&rig, line));
+    }
+}
+
+#[test]
+fn an_original_that_is_not_known_is_not_offered() {
+    let mut s = list();
+    s.keys.as_mut().unwrap().no_original = vec![THUMB];
+    let (mut rig, fake) = open(&s, InputSub::Keys);
+    rig.click("Thumb button: Copy and paste, changed");
+    assert!(says(&rig, "What it did before is not known."));
+    assert!(rig.disabled("Put the original back"));
+    // Everything else is possible.
+    fake.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
+    rig.click("Nothing");
+    rig.click("Thumb button: Does nothing");
+    let off = dc_api::input_devices::KeyChange::Off;
+    assert_eq!(fake.key_sets(), [KeyRequest::One(THUMB, off)]);
+}
+
+#[test]
+fn the_page_of_a_new_macro_names_what_can_go_back() {
+    let begun = |s: &InputSnapshot| {
+        let (mut rig, _) = open(s, InputSub::Macro(id(1)));
+        rig.click("Make a new one from it");
+        rig
+    };
+    // It plays a macro now, and that is not what goes back.
+    let rig = begun(&list());
+    assert!(says(
+        &rig,
+        "Does now: the macro Copy and paste. You can put its original back at any time: "
+    ));
+    assert!(!says(&rig, "put that back"));
+    let mut s = list();
+    s.keys.as_mut().unwrap().no_original = vec![THUMB];
+    let rig = begun(&s);
+    assert!(says(&rig, "Does now: the macro Copy and paste."));
+    assert!(!says(&rig, "at any time"));
+    // The original is what it does now.
+    assert!(says(
+        &new_in(&free(), ThemeMode::Dark).0,
+        "You can put that back at any time."
+    ));
+}
+
+#[test]
+fn a_macro_that_fails_after_its_page_was_left_is_told_behind_the_bell() {
+    let refused = |reason| ApiError::Refused { reason };
+    for (end, title, sub) in [
+        (Ok(MacroEnd::CutOff), "was not stored", "It was cut off."),
+        (
+            Ok(MacroEnd::NotKept),
+            "was not stored",
+            "gave something else back",
+        ),
+        (Err(refused(UNCERTAIN)), "was not stored", "Not everything"),
+        (
+            Ok(MacroEnd::ButtonRefused(refused(UNCERTAIN))),
+            "is stored in",
+            "Not everything",
+        ),
+    ] {
+        let (mut rig, fake) = new_in(&free(), ThemeMode::Dark);
+        record(&mut rig, &[(Key::A, Modifiers::NONE)]);
+        rig.click("Store in the mouse");
+        rig.go(Route::Home);
+        rig.advance_ms(100);
+        assert_eq!(rig.core().notices(), []);
+        ends(&fake, &mut rig, end);
+        let told = rig.core().notices();
+        let [one] = &told[..] else {
+            panic!("one notice: {told:?}");
+        };
+        assert!(one.title.contains(title), "{}", one.title);
+        assert!(format!("{:?}", one.sub).contains(sub), "{:?}", one.sub);
+        assert!(matches!(
+            one.target,
+            Some(Route::Input(_, InputSub::Macros))
+        ));
+    }
+    // Seen on its page, or without a failure, there is nothing to tell.
+    for (leaves, end) in [(false, MacroEnd::CutOff), (true, MacroEnd::Done)] {
+        let (mut rig, fake) = new_in(&free(), ThemeMode::Dark);
+        record(&mut rig, &[(Key::A, Modifiers::NONE)]);
+        rig.click("Store in the mouse");
+        if leaves {
+            rig.go(Route::Home);
+        }
+        rig.advance_ms(100);
+        ends(&fake, &mut rig, Ok(end));
+        assert_eq!(rig.core().notices(), []);
+    }
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn pictures() {
@@ -620,6 +811,10 @@ fn pictures() {
         ] {
             take(&mut open_in(&s, sub, mode).0, name, 800.0, theme);
         }
+        let (mut rig, _) = open_in(&gone(MacroThere::Gone), InputSub::Macro(id(2)), mode);
+        take(&mut rig, "gone", 900.0, theme);
+        let (mut rig, _) = open_uncertain(&stale(list()), InputSub::Macros, mode);
+        take(&mut rig, "uncertain", 900.0, theme);
         let (mut rig, _) = open_in(&list(), InputSub::Macro(id(2)), mode);
         rig.click("Delete\u{2026}");
         take(&mut rig, "delete", 800.0, theme);

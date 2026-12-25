@@ -27,18 +27,18 @@ pub(in crate::input::razer) const WRITE: u16 = 0x0609;
 pub(in crate::input::razer) const DELETE: u16 = 0x0603;
 
 /// How many bytes of a macro one report holds.
-pub(super) const PART: usize = 64;
+pub(in crate::input::razer::buttons) const PART: usize = 64;
 /// How many numbers one part of the list has.
 pub(super) const LISTED: u16 = 32;
 /// The memory is given out in pages of this many bytes. One page more than needed must be free.
 const PAGE: usize = 256;
 
 const BUTTONS: &str = "not every button of every profile could be read, so nothing is changed";
-const LISTS: &str =
-    "the mouse does not agree with itself on which macros it has, so nothing is stored on it";
+pub(super) const LISTS: &str =
+    "the mouse does not agree with itself on which macros it has, so nothing is changed in it";
 
 /// How many bytes of arguments a question or write announces.
-pub(super) fn length(key: &Key) -> u8 {
+pub(in crate::input::razer::buttons) fn length(key: &Key) -> u8 {
     match key.id {
         STORAGE => 0x0E,
         COUNT | DELETE => 2,
@@ -289,7 +289,9 @@ impl MacroUse {
 }
 
 /// Where the parts of a macro begin.
-pub(super) fn parts(copy: &MacroCopy) -> impl Iterator<Item = usize> + use<> {
+pub(in crate::input::razer::buttons) fn parts(
+    copy: &MacroCopy,
+) -> impl Iterator<Item = usize> + use<> {
     (0..copy.bytes().len()).step_by(PART)
 }
 
@@ -301,7 +303,11 @@ pub(super) fn create(copy: &MacroCopy) -> Option<Vec<u8>> {
 }
 
 /// What asks for the part of a macro that begins at `from`, or, with its bytes, what writes it.
-pub(super) fn part(copy: &MacroCopy, from: usize, bytes: bool) -> Option<Vec<u8>> {
+pub(in crate::input::razer::buttons) fn part(
+    copy: &MacroCopy,
+    from: usize,
+    bytes: bool,
+) -> Option<Vec<u8>> {
     let part = copy.bytes().get(from..)?.chunks(PART).next()?;
     let number = number_of(copy).ok()?.to_be_bytes();
     let from = u32::try_from(from).ok()?.to_be_bytes();

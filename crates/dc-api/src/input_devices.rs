@@ -53,7 +53,7 @@ pub use macro_copies::MacroId;
 pub use macros::{
     HOLD_MS, InputMacros, MACRO_NAME, MACRO_TOO_LONG, MOST_MS, MOST_STEPS, MOST_TIMES,
     MOST_WAIT_MS, MacroEnd, MacroPlay, MacroPress, MacroStage, MacroStep, MacroThere, MacroUse,
-    NoMacro, StoredMacro, Takes, can_press,
+    NO_MACRO_MEMORY, NoMacro, StoredMacro, Takes, can_press,
 };
 pub use words::{
     distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
@@ -77,6 +77,7 @@ mod not_tried;
 pub(crate) use not_tried::NOT_TRIED_START;
 mod settings;
 mod talk;
+mod turns;
 mod words;
 
 use backups::Backups;
@@ -230,6 +231,8 @@ struct Shared {
     backups: Mutex<Option<Backups>>,
     /// The same of the macros that were stored.
     macro_copies: Mutex<Option<MacroCopies>>,
+    /// The file that lets one Device Center at a time talk about macros and change keys.
+    turns: Mutex<Option<std::path::PathBuf>>,
     /// The device whose page is open.
     followed: Mutex<Option<DeviceId>>,
     /// How many orders wait for the thread.
@@ -331,6 +334,7 @@ impl InputDevices {
             changing: Mutex::default(),
             backups: Mutex::default(),
             macro_copies: Mutex::default(),
+            turns: Mutex::default(),
             followed: Mutex::default(),
             waiting: AtomicUsize::new(0),
             stop: AtomicBool::new(false),

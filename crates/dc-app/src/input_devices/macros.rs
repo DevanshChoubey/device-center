@@ -7,7 +7,7 @@ use dc_api::input_devices::{InputMacros, InputState, MacroEnd, MacroId, StoredMa
 use dc_core::DeviceId;
 
 use super::{Answer, InputHub, InputService};
-use crate::input_macros::{Draft, MacroAsk, MacroIntent, MacroState};
+use crate::input_macros::{Draft, MacroAsk, MacroIntent, MacroState, Missed};
 use crate::route::{InputSub, Route};
 use crate::view::input::Shown;
 
@@ -101,6 +101,13 @@ impl InputHub {
                 });
                 None
             }
+            MacroIntent::Forget(which) => {
+                let name = self.stored(id, which)?.name.clone();
+                self.send_macro(id, MacroAsk::Forget(which, name), |service| {
+                    service.forget_macro(id, which)
+                });
+                None
+            }
             MacroIntent::ReadAgain => {
                 self.macros_read.remove(&id);
                 if let Some(open) = self.open.as_mut().filter(|o| o.id == id) {
@@ -124,6 +131,18 @@ impl InputHub {
         }
     }
 
+    /// Storing a macro failed after its page was left: it is told behind the bell.
+    #[must_use]
+    pub fn missed_macro(&self) -> Option<&Missed> {
+        self.macros.missed.as_ref()
+    }
+
+    pub(super) fn note_missed(&mut self, device: DeviceId) {
+        let mouse = self.get(device).map(|s| crate::view::input::name(s));
+        self.macros
+            .note_missed(mouse.unwrap_or_else(|| "The mouse".to_owned()));
+    }
+
     /// Asks for a change of the macros. One at a time, and none while something else of the device waits.
     fn send_macro(
         &mut self,
@@ -138,6 +157,7 @@ impl InputHub {
         match &self.service {
             Some(service) => {
                 self.macros.ended = None;
+                self.macros.missed = None;
                 self.macros.asked = Some((id, ask, send(&**service)));
             }
             None => self.macros.ended = Some((id, ask, Err(ApiError::NotConnected))),
@@ -157,7 +177,10 @@ impl InputHub {
             }
             Route::Input(id, InputSub::Macro(which)) => {
                 let gone = match self.macros.state(id) {
-                    MacroState::Ended(MacroAsk::Delete(of, _), Ok(MacroEnd::Done)) => *of == which,
+                    MacroState::Ended(
+                        MacroAsk::Delete(of, _) | MacroAsk::Forget(of, _),
+                        Ok(MacroEnd::Done),
+                    ) => *of == which,
                     MacroState::Waiting(_) => false,
                     MacroState::Nothing | MacroState::Ended(..) => {
                         self.macros_of(id).is_some() && self.stored(id, which).is_none()
@@ -178,6 +201,8 @@ impl InputHub {
         let making = matches!(route, Route::Input(_, InputSub::NewMacro));
         if !making || to.is_some() {
             self.macros.leave();
+        } else {
+            self.macros.stay();
         }
         let of = match route {
             Route::Input(id, _) => Some(id),

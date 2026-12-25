@@ -11,6 +11,7 @@ use super::glow;
 use super::line::{Line, Walk};
 use super::sector::{self, Binding, HELD, NORMAL, Shape};
 use super::stored::{BLANK, DAMAGED, Decides, Held, NOT_A_MOUSE, Part, Stored, was_seen};
+use super::wire::{MacroUse, ONBOARD_PROFILES};
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, PLAYS_MACRO as MACRO, RawKey,
     RestorePlan,
@@ -144,6 +145,18 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
     }
 }
 
+/// What a button has after `change`, when it had `original` first.
+fn new_binding(original: Binding, change: KeyChange) -> Option<Binding> {
+    match change {
+        KeyChange::Original => Some(original),
+        KeyChange::Off
+        | KeyChange::Mouse(_)
+        | KeyChange::Key(_)
+        | KeyChange::Media(_)
+        | KeyChange::Function(_) => sector::encode(change),
+    }
+}
+
 /// What a button has that plays this macro, from its start.
 fn binding_of(copy: &MacroCopy) -> Option<Binding> {
     match copy.place() {
@@ -179,6 +192,10 @@ pub(in crate::input) struct Buttons {
     copy: Option<Copy>,
     /// What a button has that plays a macro of ours: it can be given back, so such a button is changed.
     ours: Vec<Binding>,
+    /// The macro that the button is to get. It is read back once more before the profile is written.
+    gives: Option<MacroCopy>,
+    /// Nothing is written.
+    only_looks: bool,
 }
 
 /// What a button of this mouse can do to the mouse itself.
@@ -298,6 +315,8 @@ impl Buttons {
                 stored: c.stored().to_vec(),
             }),
             ours: Vec::new(),
+            gives: None,
+            only_looks: false,
         })
     }
 
@@ -312,42 +331,47 @@ impl Buttons {
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
-        let new = |original| match change {
-            KeyChange::Original => Some(original),
-            KeyChange::Off
-            | KeyChange::Mouse(_)
-            | KeyChange::Key(_)
-            | KeyChange::Media(_)
-            | KeyChange::Function(_) => sector::encode(change),
-        };
-        Self::changing(model, slot, backup, position, new)
+        let new = |original| new_binding(original, change);
+        Self::changing(model, slot, (backup, false), position, new)
     }
 
     /// Gives a button a macro of ours, or takes one from it. Any macro that is not in `ours` stays where it is.
     pub(in crate::input) fn with_macros(
         model: &'static Model,
         slot: u8,
-        backup: &KeyBackup,
+        (backup, no_original): (&KeyBackup, bool),
         position: KeyPosition,
         to: ButtonTo<'_>,
         ours: &[&MacroCopy],
     ) -> Result<Self, NotChanged> {
         let mut dialog = match to {
-            ButtonTo::Key(change) => Self::change(model, slot, backup, position, change)?,
+            ButtonTo::Key(change) => {
+                let new = |original| new_binding(original, change);
+                Self::changing(model, slot, (backup, no_original), position, new)?
+            }
             ButtonTo::Macro(new) => {
                 let new = binding_of(new.copy()).ok_or(NotChanged::OtherDevice)?;
-                Self::changing(model, slot, backup, position, |_| Some(new))?
+                Self::changing(model, slot, (backup, no_original), position, |_| Some(new))?
             }
         };
         dialog.ours = ours.iter().filter_map(|c| binding_of(c)).collect();
+        if let ButtonTo::Macro(new) = to {
+            dialog.gives = Some(new.copy().clone());
+        }
         Ok(dialog)
+    }
+
+    /// With `true` it ends before its first write: the button can be changed then.
+    pub(in crate::input) fn only_looks(mut self, only_looks: bool) -> Self {
+        self.only_looks = only_looks;
+        self
     }
 
     /// Changes one button to what `new` makes of its original.
     fn changing(
         model: &'static Model,
         slot: u8,
-        backup: &KeyBackup,
+        (backup, no_original): (&KeyBackup, bool),
         position: KeyPosition,
         new: impl FnOnce(Binding) -> Option<Binding>,
     ) -> Result<Self, NotChanged> {
@@ -361,7 +385,7 @@ impl Buttons {
         if position <= MAINS {
             return Err(NotChanged::ReadOnly(MAIN));
         }
-        if sector::is_macro(original) {
+        if sector::is_macro(original) && !no_original {
             return Err(NotChanged::ReadOnly(MACRO));
         }
         let job = Job::Change {
@@ -425,7 +449,28 @@ impl Buttons {
         if !shape.has_left(&new) {
             return refused(NotChanged::LeftClick);
         }
+        if self.only_looks {
+            return Ok(KeyOutcome::Read(reading(&held, &held.sector)));
+        }
+        if !self.is_there(&held)? {
+            if let Some(gone) = self.line.gone().filter(|_| !self.line.changed()) {
+                return Ok(KeyOutcome::NotRead(gone.clone()));
+            }
+            return refused(NotChanged::MacroGone);
+        }
         self.end(&held, &new, &left_out)
+    }
+
+    /// Whether the macro that the button is to get is in its sector, byte for byte. Nothing was written before this.
+    fn is_there(&self, held: &Held) -> Walk<bool> {
+        let Some(copy) = &self.gives else {
+            return Ok(true);
+        };
+        let Place::Sector(number) = copy.place() else {
+            return Ok(false);
+        };
+        let now = self.line.sector(0, (0, number), held.shape.size)?;
+        Ok(now.is_ok_and(|now| now == copy.bytes()))
     }
 
     /// Stores it and says how that ended.
@@ -456,7 +501,14 @@ impl KeyDialog for Buttons {
             return Some(waiting);
         }
         let question = self.walk().err()?;
-        self.line.send(question)
+        // Beside its profile it asks only for the sector of the macro that a button is to get.
+        let number = self.gives.as_ref().map(MacroCopy::place);
+        let about_macro = match (question.feature, question.function, &*question.params) {
+            (ONBOARD_PROFILES, 5, [0, asked, ..]) => number == Some(Place::Sector(*asked)),
+            _ => false,
+        };
+        let may = about_macro.then(MacroUse::to_read);
+        self.line.send_as(question, may.as_ref())
     }
 
     fn answer(&mut self, report: &[u8]) {

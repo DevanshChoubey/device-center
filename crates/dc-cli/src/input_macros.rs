@@ -61,6 +61,11 @@ pub(crate) enum MacrosCommand {
         #[arg(long)]
         yes: bool,
     },
+    /// Take a macro from the list that is not in the mouse any more. Nothing is sent to the mouse.
+    Forget {
+        /// The start of its id, or its exact name.
+        r#macro: String,
+    },
 }
 
 pub(crate) fn step_of(text: &str) -> Result<MacroStep, String> {
@@ -132,6 +137,12 @@ pub(crate) fn macros(
             let end = devices.delete_macro(id, which).wait();
             tell(devices, device, end.map_err(|e| failed(&e))?, false, json)
         }
+        Some(MacrosCommand::Forget { r#macro }) => {
+            let has = read(devices, &device)?;
+            let which = named(&has, r#macro)?.id;
+            let end = devices.forget_macro(id, which).wait();
+            tell(devices, device, end.map_err(|e| failed(&e))?, false, json)
+        }
     }
 }
 
@@ -192,6 +203,7 @@ fn described(one: &StoredMacro) -> String {
     let there = match (one.there, &*one.on) {
         (MacroThere::Part, _) => "only a part of it is in the mouse".to_owned(),
         (MacroThere::Other, _) => "something else is in its place now".to_owned(),
+        (MacroThere::Gone, _) => "it is not in this mouse any more".to_owned(),
         (MacroThere::Whole, []) => "no button has it".to_owned(),
         (MacroThere::Whole, on) => {
             let on: Vec<String> = on.iter().copied().map(button).collect();
@@ -203,7 +215,12 @@ fn described(one: &StoredMacro) -> String {
 }
 
 fn button(MacroUse { profile, position }: MacroUse) -> String {
-    format!("on #{} in profile {profile}", position.0)
+    if profile == 0 {
+        // What the mouse does now, and has not stored.
+        format!("on #{} for now", position.0)
+    } else {
+        format!("on #{} in profile {profile}", position.0)
+    }
 }
 
 /// The macro of ours that `query` names.
@@ -235,7 +252,7 @@ fn tell(
     json: bool,
 ) -> Result<u8, Failure> {
     let device = now(devices, device);
-    let (text, code) = match end {
+    let (text, code) = match &end {
         MacroEnd::Done if stored => (format!("Confirmed. {NOTES}"), 0),
         MacroEnd::Done => ("Confirmed".to_owned(), 0),
         MacroEnd::NotKept => (
@@ -256,9 +273,16 @@ fn tell(
                 .to_owned(),
             NOT_CONFIRMED,
         ),
+        MacroEnd::ButtonRefused(why) => (
+            format!(
+                "The macro is in the mouse, but the button was not changed: {why}. Nothing plays the macro yet; \
+                 `dcx input macros <device>` shows it."
+            ),
+            NOT_CONFIRMED,
+        ),
     };
     if json {
-        say(&input_devices::json_macro_outcome(&device, end))?;
+        say(&input_devices::json_macro_outcome(&device, &end))?;
     } else {
         say(&text)?;
         if let Some(text) = device.macros_not_tried().filter(|_| stored) {

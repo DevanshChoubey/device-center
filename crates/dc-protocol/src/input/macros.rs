@@ -21,7 +21,7 @@ use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::keys::{KeyBackup, KeyDialog, Layout, NotChanged};
+use super::keys::{KeyBackup, KeyDialog, KeyReading, Layout, NotChanged, RawKey};
 use super::logitech::macros as logitech;
 use super::razer::macros as razer;
 use super::{Exchange, Family, Model};
@@ -272,7 +272,15 @@ pub enum NotStored {
     /// This model has no macros that are known here.
     #[error("this mouse has no memory for macros that is known here")]
     Model,
-    /// The mouse says or shows this about itself.
+    /// The mouse says so itself.
+    #[error("this mouse says that it has no memory for macros")]
+    NoMemory,
+    /// Its memory is of another kind than the known one.
+    #[error(
+        "the memory of this mouse is of a kind that no two sources say how to store a macro in"
+    )]
+    OtherMemory,
+    /// The mouse says or shows this about itself. It can be over in a moment.
     #[error("{0}")]
     Mouse(&'static str),
     /// No place is free.
@@ -290,6 +298,9 @@ pub enum NotStored {
     /// What is there is not byte for byte what this app stored.
     #[error("what is there now is not what Device Center stored, so it is left alone")]
     NotOurs,
+    /// The mouse does not have it: nothing was sent.
+    #[error("this macro is not in this mouse, so nothing was deleted")]
+    NotThere,
     /// This button plays it.
     #[error("a button still plays this macro")]
     InUse(Use),
@@ -299,6 +310,26 @@ pub enum NotStored {
     /// The memory was written to a moment ago, or too often today.
     #[error("the memory of the device was written to too often; try again later")]
     TooOften,
+}
+
+impl NotStored {
+    /// Whether it says of the mouse itself that it has no macros that are known here. Everything else can be over at the next try.
+    #[must_use]
+    pub fn is_of_the_mouse(self) -> bool {
+        match self {
+            Self::Model | Self::NoMemory | Self::OtherMemory => true,
+            Self::Mouse(_)
+            | Self::NoRoom
+            | Self::TooLong
+            | Self::NotPossible(_)
+            | Self::PlaceTaken
+            | Self::NotOurs
+            | Self::NotThere
+            | Self::InUse(_)
+            | Self::OtherDevice
+            | Self::TooOften => false,
+        }
+    }
 }
 
 /// How a dialog about macros ended.
@@ -422,6 +453,10 @@ pub fn store(
         }
         _ => return Err(NotStored::OtherDevice),
     };
+    // Its button is changed next. A macro that no button can get any more today only takes a place.
+    if !backup.has_left(2, now) {
+        return Err(NotStored::TooOften);
+    }
     backup.count(now).map_err(|_| NotStored::TooOften)?;
     Ok(dialog)
 }
@@ -458,13 +493,16 @@ pub fn confirm(
 pub fn remove(
     model: &'static Model,
     slot: u8,
+    backup: &mut KeyBackup,
     copy: &MacroCopy,
     same_connection: bool,
+    now: Timestamp,
 ) -> Result<Box<dyn MacroDialog>, NotStored> {
     if copy.progress != Progress::Whole && !same_connection {
         return Err(NotStored::NotOurs);
     }
-    Ok(match (model.family, copy.place) {
+    super::keys::check(model, backup).map_err(|_| NotStored::OtherDevice)?;
+    let dialog: Box<dyn MacroDialog> = match (model.family, copy.place) {
         (Family::Logitech, Place::Sector(_)) => {
             Box::new(logitech::Macros::remove(model, slot, copy).ok_or(NotStored::Model)?)
         }
@@ -472,7 +510,9 @@ pub fn remove(
             Box::new(razer::Macros::remove(model, copy).ok_or(NotStored::OtherDevice)?)
         }
         _ => return Err(NotStored::OtherDevice),
-    })
+    };
+    backup.count(now).map_err(|_| NotStored::TooOften)?;
+    Ok(dialog)
 }
 
 /// What a button is to do.
@@ -485,7 +525,8 @@ pub enum ButtonTo<'a> {
 }
 
 /// Changes a button to a macro of ours, or from one to something else, in the profile of `backup`, which must be the one in
-/// use. `ours` are the macros that were read back: a button that plays any other macro is not changed.
+/// use. `ours` are the macros that were read back: a button that plays any other macro is not changed. `kept` are the copies of
+/// all that this app stored, by which an original that is one of them is known for none.
 ///
 /// As [`super::keys::change`], with the same copy of the buttons and the same checks: the main buttons stay, a left click
 /// is left, and what the button does is read back.
@@ -498,8 +539,23 @@ pub fn set_button(
     backup: &mut KeyBackup,
     position: KeyPosition,
     to: ButtonTo<'_>,
-    ours: &[InMouse],
+    (ours, kept): (&[InMouse], &[MacroCopy]),
     now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    let dialog = dialog(model, slot, backup, position, to, (ours, kept), false)?;
+    backup.count(now)?;
+    Ok(dialog)
+}
+
+/// The dialog of a change, or, with `only_looks`, one that ends before its first write.
+fn dialog(
+    model: &'static Model,
+    slot: u8,
+    backup: &KeyBackup,
+    position: KeyPosition,
+    to: ButtonTo<'_>,
+    (ours, kept): (&[InMouse], &[MacroCopy]),
+    only_looks: bool,
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
     super::keys::check(model, backup)?;
     let of_this = |m: &&InMouse| m.0.layout == backup.layout();
@@ -510,27 +566,95 @@ pub fn set_button(
     if !to_this {
         return Err(NotChanged::OtherDevice);
     }
+    // The original of a copy that was made while the button played a macro of ours: it is no original, and must not keep the
+    // button from getting anything else.
+    let no_original = original_is_ours(backup, position, kept);
+    if no_original && matches!(to, ButtonTo::Key(KeyChange::Original)) {
+        return Err(NotChanged::NoOriginal);
+    }
     let ours: Vec<&MacroCopy> = ours.iter().filter(of_this).map(InMouse::copy).collect();
-    let dialog: Box<dyn KeyDialog> = match model.family {
-        Family::Logitech => Box::new(super::logitech::buttons::Buttons::with_macros(
-            model, slot, backup, position, to, &ours,
-        )?),
-        Family::Razer if slot == 0 => Box::new(super::razer::buttons::Buttons::with_macros(
-            model, backup, position, to, &ours,
-        )?),
+    Ok(match model.family {
+        Family::Logitech => Box::new(
+            super::logitech::buttons::Buttons::with_macros(
+                model,
+                slot,
+                (backup, no_original),
+                position,
+                to,
+                &ours,
+            )?
+            .only_looks(only_looks),
+        ),
+        Family::Razer if slot == 0 => Box::new(
+            super::razer::buttons::Buttons::with_macros(
+                model,
+                (backup, no_original),
+                position,
+                to,
+                &ours,
+            )?
+            .only_looks(only_looks),
+        ),
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via => return Err(NotChanged::Model),
+    })
+}
+
+/// Asks whether the button at `position` can get the macro of `copy`, before that is stored: everything that [`set_button`]
+/// looks at is read, and nothing is written. The dialog ends with [`super::keys::KeyOutcome::Read`] when it can.
+///
+/// # Errors
+/// [`NotChanged`], as [`set_button`].
+pub fn can_give(
+    model: &'static Model,
+    slot: u8,
+    backup: &KeyBackup,
+    position: KeyPosition,
+    copy: &MacroCopy,
+    ours: (&[InMouse], &[MacroCopy]),
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    // It is not in the mouse yet. This dialog never writes, so nothing can point to it.
+    let planned = InMouse::seen(copy.clone());
+    let to = ButtonTo::Macro(&planned);
+    dialog(model, slot, backup, position, to, ours, true)
+}
+
+/// Whether the copy of the buttons has a macro of `ours` for the original of `position`: then what the button did before is
+/// not known. No new copy is made
+/// like that.
+#[must_use]
+pub fn original_is_ours(backup: &KeyBackup, position: KeyPosition, ours: &[MacroCopy]) -> bool {
+    let layout = backup.layout();
+    let place = |k: &&RawKey| match layout {
+        Layout::Logitech { .. } => logitech::position(k) == position,
+        _ => razer::place(layout, k) == position,
     };
-    match to {
-        // It was read back a moment ago, and that was counted.
-        ButtonTo::Macro(_) => backup.note(now),
-        ButtonTo::Key(_) => backup.count(now)?,
-    }
-    Ok(dialog)
+    backup
+        .keys()
+        .iter()
+        .filter(place)
+        .any(|k| plays(layout, k, ours))
+}
+
+/// Whether these bytes of a button play one of `ours`.
+fn plays(layout: Layout, key: &RawKey, ours: &[MacroCopy]) -> bool {
+    let mut ours = ours.iter().filter(|c| c.layout == layout);
+    ours.any(|c| match c.place {
+        Place::Sector(number) => logitech::sector_played(key.block) == Some(number),
+        Place::Number(number) => razer::played(key.block) == Some(number),
+    })
+}
+
+/// Whether a button of these plays one of `ours`, or a macro where one of them is: then what the button did before is not
+/// known, and this reading is no copy to go back to.
+#[must_use]
+pub fn plays_ours(reading: &KeyReading, ours: &[MacroCopy]) -> bool {
+    let layout = reading.layout;
+    layout.is_some_and(|layout| reading.raw.iter().any(|key| plays(layout, key, ours)))
 }
 
 /// Whether a mouse with these abilities can press this.

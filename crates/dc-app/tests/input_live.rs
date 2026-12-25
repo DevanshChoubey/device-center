@@ -82,6 +82,10 @@ impl InputService for Service {
         self.0.delete_macro(id, which)
     }
 
+    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        self.0.forget_macro(id, which)
+    }
+
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()> {
         self.0.choose_copy(id, choice)
     }

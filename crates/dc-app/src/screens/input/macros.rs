@@ -37,6 +37,7 @@ use crate::widgets::{focus, galley};
 const NEW: &str = "New macro";
 const AGAIN: &str = "Try again";
 const DELETE: &str = "Delete\u{2026}";
+const FORGET: &str = "Forget this entry";
 const TO_MACROS: &str = "Go to Macros";
 /// `.scn-name`.
 const FIELD: egui::Vec2 = vec2(260.0, 30.0);
@@ -73,8 +74,13 @@ pub fn all(
             said(ui, &note, again.then_some(AGAIN), svgs, pal).then(|| ask(MacroIntent::ReadAgain))
         }
         MacrosPage::Shown(view) => {
+            let again = view
+                .unread
+                .as_ref()
+                .is_some_and(|note| said(ui, note, Some(AGAIN), svgs, pal));
             let go = list(ui, &view, svgs, pal);
-            go.map(|sub| Intent::Go(Route::Input(id, sub)))
+            let go = go.map(|sub| Intent::Go(Route::Input(id, sub)));
+            go.or(again.then(|| ask(MacroIntent::ReadAgain)))
         }
     }
 }
@@ -125,7 +131,9 @@ pub fn one(
     let (at, tz) = core.now();
     let now = Now { at, tz };
     let id = device.peripheral.id;
-    let state = core.input_devices.ask_macros(id);
+    let hub = &core.input_devices;
+    let read = hub.macros_read_ended(id).filter(|_| !hub.reads_macros(id));
+    let state = (read, hub.ask_macros(id));
     ui.add_space(HEAD_PAD_TOP);
     let Some(view) = macros::one_page(device, which, state, &now) else {
         group(ui, pal, |ui| waiting(ui, READING, pal));
@@ -141,6 +149,7 @@ pub fn one(
     let act = |act| match act {
         OneAct::Again => Intent::Macro(id, MacroIntent::From(which)),
         OneAct::Delete => Intent::Macro(id, MacroIntent::AskDelete(which)),
+        OneAct::Forget => Intent::Macro(id, MacroIntent::Forget(which)),
     };
     let mut asked = None;
     if let Some(text) = &view.waits {
@@ -149,6 +158,7 @@ pub fn one(
         let button = match offered {
             OneAct::Again => ("Make a new one from it", BtnKind::Primary, view.enabled),
             OneAct::Delete => (DELETE, BtnKind::Plain, view.enabled),
+            OneAct::Forget => (FORGET, BtnKind::Plain, view.enabled),
         };
         asked = buttons(ui, &[button], pal).map(|_| act(offered));
     }
@@ -165,6 +175,7 @@ pub fn one(
                         None => return,
                         Some(OneAct::Again) => "Store again\u{2026}",
                         Some(OneAct::Delete) => DELETE,
+                        Some(OneAct::Forget) => FORGET,
                     };
                     if btn(ui, label, BtnKind::Plain, true, view.enabled, pal).clicked() {
                         asked = offered.map(act);

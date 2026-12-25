@@ -19,7 +19,7 @@ use super::line::{Line, Question, Reply, Walk};
 use super::sector::{self, HELD, NORMAL, PLACES, Shape};
 use super::stored::{DAMAGED, Held, Part, was_seen};
 use super::wire::{MACRO_FORMATS, MacroUse, ONBOARD_PROFILES, PROFILES};
-use crate::input::keys::{KeyOutcome, Layout, NotChanged};
+use crate::input::keys::{KeyOutcome, Layout, NotChanged, RawKey};
 use crate::input::macros::{
     InMouse, MacroCopy, MacroDialog, MacroOutcome, MacroReading, NotStored, Ours, Place, Progress,
     Takes, There, Use, of_layout,
@@ -27,9 +27,6 @@ use crate::input::macros::{
 use crate::input::{Exchange, Model};
 use dc_core::input_keys::KeyPosition;
 
-const FORMAT: NotStored = NotStored::Mouse(
-    "the memory of this mouse is of a kind that no two sources say how to store a macro in",
-);
 const UNREAD: NotStored = NotStored::Mouse(
     "not everything in the memory of the mouse could be read, so nobody can tell which places are free",
 );
@@ -308,7 +305,7 @@ impl Macros {
             Err(_) => return refused(NotStored::Model),
         };
         if !MACRO_FORMATS.contains(&held.shape.format) {
-            return refused(FORMAT);
+            return refused(NotStored::OtherMemory);
         }
         if !held.whole {
             return refused(NotStored::Mouse(DAMAGED));
@@ -327,8 +324,7 @@ impl Macros {
         let shape = survey.held.shape;
         let mut starts = Vec::new();
         for profile in 1..=shape.profiles {
-            let Ok(bytes) = self.sector(0, profile, shape)? else {
-                self.still_there()?;
+            let Some(bytes) = self.profile(profile, shape)? else {
                 return refused(UNREAD);
             };
             for (layer, position) in places() {
@@ -343,6 +339,22 @@ impl Macros {
         }
         self.follow_all(starts, &mut survey)?;
         Ok(survey)
+    }
+
+    /// A profile that is whole by its checksum, or was never written. One that is neither is read once more; then nobody can
+    /// tell what its buttons play.
+    fn profile(&self, number: u8, shape: Shape) -> Go<Option<Vec<u8>>> {
+        // The round of the second reading, which no write has.
+        const ONCE_MORE: u8 = 3;
+        for round in [0, ONCE_MORE] {
+            let bytes = self.sector(round, number, shape)?;
+            self.still_there()?;
+            let known = bytes.ok().filter(|b| sector::is_whole(b) || is_empty(b));
+            if known.is_some() {
+                return Ok(known);
+            }
+        }
+        Ok(None)
     }
 
     fn follow_all(&self, starts: Vec<(u8, u16)>, survey: &mut Survey) -> Go<()> {
@@ -479,7 +491,12 @@ impl Macros {
 
     fn stored(&self, copy: &MacroCopy) -> Go<MacroOutcome> {
         let (survey, number, now) = self.target(copy)?;
-        if now != copy.bytes() {
+        if now == copy.bytes() {
+            // Only what was seen to be stored before is ours; the same bytes can be there from another program.
+            if copy.progress() != Progress::Whole {
+                return refused(NotStored::PlaceTaken);
+            }
+        } else {
             if survey.is_used(number) || !is_empty(&now) {
                 return refused(NotStored::PlaceTaken);
             }
@@ -493,6 +510,10 @@ impl Macros {
 
     fn removed(&self, copy: &MacroCopy) -> Go<MacroOutcome> {
         let (survey, number, now) = self.target(copy)?;
+        if is_empty(&now) {
+            // Nothing was sent, so nothing was removed. Another mouse of the model at the same place never had it.
+            return refused(NotStored::NotThere);
+        }
         if now != copy.bytes() {
             return refused(NotStored::NotOurs);
         }
@@ -539,6 +560,17 @@ impl Macros {
     }
 }
 
+/// How the place of a button is called outside.
+pub(in crate::input) fn position(key: &RawKey) -> KeyPosition {
+    sector::position(key)
+}
+
+/// The sector with the macro that a button with these bytes plays.
+pub(in crate::input) fn sector_played(block: [u8; 7]) -> Option<u8> {
+    let [a, b, c, d, ..] = block;
+    sector::is_macro([a, b, c, d]).then_some(b)
+}
+
 /// Every place that can have a binding, also those the mouse has no button for.
 fn places() -> impl Iterator<Item = (u8, u8)> {
     [NORMAL, HELD]
@@ -546,12 +578,22 @@ fn places() -> impl Iterator<Item = (u8, u8)> {
         .flat_map(|layer| (1..=PLACES).map(move |position| (layer, position)))
 }
 
+/// Whether a sector was left half written with these bytes.
+fn begins_as(ours: &[u8], now: &[u8]) -> bool {
+    // A write goes in parts of 16 bytes.
+    let first = |b: &[u8]| b.get(..16).map(<[u8]>::to_vec);
+    !sector::is_whole(now) && first(now).is_some() && first(now) == first(ours)
+}
+
 /// What is at the place of `copy`; one that could not be read is not known to be ours.
 fn compare(copy: &MacroCopy, now: Option<&[u8]>) -> There {
     match now {
         Some(now) if now == copy.bytes() => There::Whole,
         Some(now) if is_empty(now) => There::Nothing,
-        Some(_) if copy.progress() != Progress::Whole => There::Part,
+        // One that was cut off begins as ours, and the checksum at its end is not there yet.
+        Some(now) if copy.progress() != Progress::Whole && begins_as(copy.bytes(), now) => {
+            There::Part
+        }
         Some(_) | None => There::Other,
     }
 }

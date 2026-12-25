@@ -518,12 +518,23 @@ impl KeyBackup {
         self.written.push(now);
     }
 
+    /// Whether it was written to so lately that the next change has to wait a moment.
+    #[must_use]
+    pub fn must_rest(&self, now: Timestamp) -> bool {
+        let just_now = |t: &Timestamp| (0..REST_MS).contains(&since(*t, now));
+        self.written.iter().any(just_now)
+    }
+
+    /// Whether so many more changes are allowed today.
+    pub(super) fn has_left(&self, changes: usize, now: Timestamp) -> bool {
+        let today = self.written.iter().filter(|t| since(**t, now) < DAY_MS);
+        today.count().saturating_add(changes) <= MOST
+    }
+
     /// Whether the memory may be written to now. A time that is still to come (the clock was set back) counts for
     /// the day and not for the rest.
     fn rested(&self, now: Timestamp) -> bool {
-        let today = self.written.iter().filter(|t| since(**t, now) < DAY_MS);
-        let just_now = |t: &Timestamp| (0..REST_MS).contains(&since(*t, now));
-        today.count() < MOST && !self.written.iter().any(just_now)
+        self.has_left(1, now) && !self.must_rest(now)
     }
 }
 
@@ -591,6 +602,12 @@ pub enum NotChanged {
     /// The keyboard has no such function for a key.
     #[error("a key of this keyboard cannot do this")]
     NotPossible,
+    /// What the key did before is not known: the copy was made while it played a macro of this app.
+    #[error("what this button did before is not known; choose something else for it")]
+    NoOriginal,
+    /// The macro that the button was to get is not in the mouse any more.
+    #[error("the macro is not in this mouse any more, so the button was not changed")]
+    MacroGone,
     /// The memory of the device was written to a moment ago, or too often today.
     #[error("the memory of the device was written to too often; try again later")]
     TooOften,

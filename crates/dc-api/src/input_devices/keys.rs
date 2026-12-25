@@ -11,6 +11,7 @@ use std::time::Instant;
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::Family;
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
+use dc_protocol::input::macros;
 use dc_protocol::input::settings::{self, Dialog, Settings};
 use dc_transport::input::HidError;
 
@@ -120,6 +121,9 @@ pub struct InputKeys {
     /// Copies that may be of this device. Not empty: nothing can be changed or put back before
     /// [`InputDevices::choose_key_copy`].
     pub older: Vec<OlderCopy>,
+    /// The buttons whose copy was made while they played a macro of ours: what they did before is not known, so
+    /// [`KeyChange::Original`] is refused for them, and every other change is possible.
+    pub no_original: Vec<KeyPosition>,
     /// Whether there is a copy of this profile to go back to: one is kept before the first change.
     pub has_backup: bool,
     /// The keys that do something else than in that copy, each with what it did then. Empty without a copy.
@@ -307,6 +311,10 @@ pub(super) fn not_changed(why: NotChanged) -> ApiError {
             "how far this key must move for rapid trigger is not a distance Device Center knows, so rapid trigger is left as it is. Set both distances first",
         ),
         NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
+        NotChanged::MacroGone => {
+            refused("the macro is not in this mouse any more, so the button was not changed")
+        }
+        NotChanged::NoOriginal => refused(NO_ORIGINAL),
         NotChanged::TooOften => refused(
             "the memory of the device was written to a moment ago, or too often today; try again \
              later",
@@ -386,6 +394,7 @@ impl InputSnapshot {
             depths_not_tried: reading.depths_not_tried,
             rapid_not_tried: reading.rapid_not_tried,
             older,
+            no_original: Vec::new(),
             has_backup: backup.is_some(),
             changed: changed.unwrap_or_default(),
             changed_depths,
@@ -452,6 +461,7 @@ impl Worker {
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
         let backups = self.shared.backups().ok_or(refused(NO_FOLDER))?;
+        let shared = Arc::clone(&self.shared);
         let (desk, known) = self.at(id)?;
         let keys = known.find(id).and_then(|(_, s)| s.keys.as_ref());
         if let Some(KeyWrite::OtherChanged { .. }) = keys.and_then(|k| k.change.as_ref()) {
@@ -462,6 +472,7 @@ impl Worker {
             keys.possible(requested)?;
         }
         let slot = desk.awake(known, id)?;
+        let _turn = shared.turn()?;
         desk.change_keys(known, (slot, id), requested, &backups, note)
     }
 }
@@ -503,6 +514,9 @@ impl InputKeys {
                 let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
                 match (&offer.read_only, change) {
                     (Some(why), _) => Err(refused(super::settings::reason(why))),
+                    (None, KeyChange::Original) if self.no_original.contains(&position) => {
+                        Err(refused(NO_ORIGINAL))
+                    }
                     (None, KeyChange::Function(function)) => self.has(function),
                     (
                         None,
@@ -562,8 +576,8 @@ fn complete(copy: &mut KeyBackup, reading: &KeyReading, backups: &Backups, id: D
 }
 
 /// How a conversation about keys went.
-struct Heard {
-    outcome: KeyOutcome,
+pub(super) struct Heard {
+    pub(super) outcome: KeyOutcome,
     /// How many reports that change something were given to the system.
     changes: usize,
     error: Option<HidError>,
@@ -574,7 +588,7 @@ struct Heard {
 
 impl Heard {
     /// Why the device could not be asked, or asked again.
-    fn fault(&self) -> Fault {
+    pub(super) fn fault(&self) -> Fault {
         match &self.error {
             _ if self.stopped => Fault::Stopping,
             Some(error) => Fault::Hid(error.clone()),
@@ -583,9 +597,15 @@ impl Heard {
     }
 }
 
+/// Why the original of a button is not offered whose copy was made while it played a macro of this app.
+const NO_ORIGINAL: &str = "the copy of this button was made while it played a macro of Device Center, so what it did before is not known. Choose what it should do now";
+
+/// Why no first copy is made while a button plays a macro of this app.
+const NOT_THE_ORIGINAL: &str = "a button plays a macro of Device Center, and the copy of its original is gone: what it did before is not known, so nothing is changed. Give it something else with the maker's program first";
+
 impl Desk<'_> {
     /// `gives_way` ends it between two questions once a change of that device is asked for: only for a reading.
-    fn talk_keys(
+    pub(super) fn talk_keys(
         &self,
         known: &Known,
         mut dialog: Box<dyn KeyDialog>,
@@ -698,10 +718,22 @@ impl Desk<'_> {
                 (_, Some(_) | None) => Vec::new(),
             };
             snapshot.take_keys(reading, backup.as_ref(), older, self.clock.now());
+            self.mark_no_original(snapshot, backup.as_ref());
             snapshot.free_our_buttons();
         }
         let at = Instant::now();
         known.keys_read.insert(slot, KeysRead { profile, at });
+    }
+
+    /// Notes the buttons whose original in `backup` is a macro of ours.
+    fn mark_no_original(&self, snapshot: &mut InputSnapshot, backup: Option<&KeyBackup>) {
+        let (Some(keys), Some(backup)) = (&mut snapshot.keys, backup) else {
+            return;
+        };
+        let ours = self.kept_macros();
+        let places = keys.offers.iter().map(|o| o.position);
+        let bad = places.filter(|p| macros::original_is_ours(backup, *p, &ours));
+        keys.no_original = bad.collect();
     }
 
     /// The device could not be asked for its keys: what it said before is not current any more.
@@ -785,6 +817,9 @@ impl Desk<'_> {
         backups: &Backups,
         reading: &KeyReading,
     ) -> Result<Kept, ApiError> {
+        if macros::plays_ours(reading, &self.kept_macros()) {
+            return Err(refused(NOT_THE_ORIGINAL));
+        }
         let new = Kept {
             backup: keys::back_up(reading).ok_or(not_changed(NotChanged::Model))?,
             made: Some(self.clock.now()),
@@ -815,8 +850,11 @@ impl Desk<'_> {
                 let kept = backups.load(other, profile).map_err(not_kept)?;
                 let kept = kept.ok_or(ApiError::InvalidValue { what: "copy" })?;
                 keys::plan(&kept.backup, &reading).map_err(not_changed)?;
-                backups.keep_first(id, kept).map_err(not_kept)?;
+                let kept = backups.keep_first(id, kept).map_err(not_kept)?;
                 known.has_copy(slot);
+                if let Some(snapshot) = known.snapshots.get_mut(&slot) {
+                    self.mark_no_original(snapshot, Some(&kept.backup));
+                }
             }
         }
         self.shared.publish(known);
@@ -864,7 +902,14 @@ impl Desk<'_> {
         let dialog = dialog.map_err(not_changed)?;
         // It has the time of this change now, which must outlive this program.
         backups.update(id, &kept).map_err(not_kept)?;
-        self.run_keys(known, slot, (requested, dialog), backups, note)
+        let end = self.run_keys(known, slot, (requested, dialog), backups, note);
+        if requested == KeyRequest::PutAllBack
+            && let Some(snapshot) = known.snapshots.get_mut(&slot)
+        {
+            // Some of them may have played a macro of ours.
+            snapshot.macros_are_old(self.clock.now());
+        }
+        end
     }
 
     /// Has the conversation of a change, and takes in how it ended.

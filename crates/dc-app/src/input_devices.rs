@@ -67,6 +67,8 @@ pub trait InputService: Send {
     fn give_macro(&self, id: DeviceId, to: KeyPosition, given: MacroId) -> Answer<MacroEnd>;
     /// Deletes a macro of this app from the mouse, once the person has confirmed it.
     fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
+    /// Takes a macro that is not in the mouse from the list. Nothing is sent to the mouse.
+    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
     /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
     fn follow(&self, _id: Option<DeviceId>) {}
     /// Says which copy of what its keys did is the original. Nothing is sent to the device.
@@ -158,6 +160,10 @@ impl InputService for Services {
         InputService::delete_macro(&self.devices, id, which)
     }
 
+    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        InputService::forget_macro(&self.devices, id, which)
+    }
+
     fn follow(&self, id: Option<DeviceId>) {
         self.devices.follow(id);
     }
@@ -231,6 +237,11 @@ impl InputService for InputDevices {
 
     fn delete_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
         let ticket = InputDevices::delete_macro(self, id, which);
+        Box::new(move || ticket.poll())
+    }
+
+    fn forget_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd> {
+        let ticket = InputDevices::forget_macro(self, id, which);
         Box::new(move || ticket.poll())
     }
 
@@ -794,6 +805,7 @@ impl InputHub {
         }
         if let Some(device) = self.macros.poll() {
             changed = true;
+            self.note_missed(device);
             let done = matches!(
                 self.macros.state(device),
                 MacroState::Ended(_, Ok(MacroEnd::Done))

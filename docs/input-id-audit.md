@@ -574,11 +574,16 @@ O (`razerchromacommon.c` L1669-L1705), G (`docs/cmd_basic-en.md`) and C (`docs/p
 The owner allowed this on 2026-12-25, for mice only. What each source says, with links: [stored-macros.md](research/stored-macros.md).
 
 - **Asked:** `06:8E` (memory), `06:80` (how many), `06:8B` (which numbers), `06:88` (length), `06:89` (a part).
-- **Sent:** `06:08` (make one) and `06:09` (a part of it), only under a number that was free a moment before; `06:03` (delete), only for a macro that this app
+- **Sent:** `06:08` (make one) and `06:09` (a part of it), only under a number that was free in the last question before
+  `06:08` (list, count and length agree, also for what the mouse does now, profile 0), and `06:09` only after our `06:08` was answered with "done"; `06:03` (delete), only for a macro that this app
   made, read back byte for byte just before, which no button of any profile plays. They are refused everywhere else.
-- **Order:** a copy on the disk, the macro, all of it read back, then the button (`02:0C`, block `03`, or `04` while it is held).
+- **Order:** a copy on the disk, the macro, all of it read back, then the button (`02:0C`, block `03`, or `04` while it is held). Whether the button can have it is
+  asked before the first write. The macro is read once more right before the button is written. No part that is sent is all zeros: a mouse that kept nothing would look the same.
+- **One at a time:** the app and `dcx` take turns by a lock file while macros are read or written and while a button changes.
 - **Cut off:** such a macro is deleted only when every byte that was confirmed reads as ours, and the mouse was not unplugged since: nothing else tells it
   from another mouse of its model.
+- **Not sent:** anything to a Lancehead (`0059`, `005A`): its buttons do not name a macro as the others do. A mouse that answers "busy" to `06:08` gets nothing more.
+- **Counted:** storing, giving a button a macro, and deleting count as changes of the memory, as every other button change: 1 second apart, at most 100 a day.
 - **Seen on a real device by others:** Basilisk V3, Naga V2 Pro. Every other mouse says "not tried". Ctrl, Shift, Alt, Win and clicks inside a macro: "not
   tried" on every Razer mouse. Middle click, the wheel and media keys: left out, two sources do not agree.
 
@@ -1087,7 +1092,7 @@ written each have two separate sources (`docs/research/input/logitech.md`, "Stor
   at most 100 are made a day.
 - **Macros,** allowed by the owner on 2026-12-25 ([stored-macros.md](research/stored-macros.md)): one in one sector that is empty, in macro format 1 and profile formats
   1 to 5. It is read back whole before a button points to it. "Delete" empties a sector again, only when it holds byte for byte the macro this app stored and no
-  button of any profile plays it. A sector that cannot be read, or a macro that cannot be followed to its end, counts as used. Seen on a real device by
+  button of any profile plays it. A profile that is not whole by its checksum, a sector that cannot be read, or a macro that cannot be followed to its end, counts as used. Seen on a real device by
   others: G502 Hero, G502 Lightspeed; "nobody has tried it" on all others.
 - **Never written:** left and right button in both layers, macros of other programs, the lights of any other mouse, names, the list of profiles, the factory's profiles.
 
