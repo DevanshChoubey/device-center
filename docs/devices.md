@@ -118,7 +118,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco R5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco X3s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
-| Earbuds | OPPO | Enco Free4（丹拿版） | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
+| Earbuds | OPPO | Enco Free4 Dynaudio | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control is changed in the app (G125) and `dcx`, the other settings are only read: no owner confirmed them |
 | Earbuds | OPPO | Enco Air5s | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Clip2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |
 | Earbuds | OPPO | Enco Air5s（星光版） | 🟡 | 🟡 | 🟡 | | | not tested on hardware; not confirmed by an owner: the app and `dcx` read its settings and change none |

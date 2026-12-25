@@ -314,7 +314,7 @@ fn fourteen_rows_have_an_equalizer_whose_presets_are_not_ported() {
             "Enco X2",
             "Enco Free4",
             "Enco X3s",
-            "Enco Free4（丹拿版）",
+            "Enco Free4 Dynaudio",
             "Enco Air5s",
             "Enco Clip2",
             "Enco Air5s（星光版）",

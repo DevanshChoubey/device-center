@@ -1151,7 +1151,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 | Enco R5 | `06B450` | PN-OPPO-208 | (none) | Vocal 1 | `11`, `06`, `1B` | L, R, case |
 | Enco Clip | `06B810` | PN-OPPO-209 | (none) | Bass 3 | `04`, `11`, `06`, `1B` | L, R, case |
 | Enco X3s | `06BC10` | PN-OPPO-210 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
-| Enco Free4（丹拿版） | `06C010` | PN-OPPO-211 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco Free4 Dynaudio | `06C010` | PN-OPPO-211 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
 | Enco Air5s | `06C810` | PN-OPPO-212 | Nord Buds 4 tree without Medium | not ported yet | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
 | Enco Clip2 | `06E010` | PN-OPPO-213 | (none) | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
 | Enco Air5s（星光版） | `06E810` | PN-OPPO-214 | Nord Buds 4 tree without Medium | not ported yet | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
@@ -1288,7 +1288,7 @@ own data for the same product id, in PairFree `629c134` `data/oneplus/devices.js
 | :--- | :--- | :--- | :--- | :--- |
 | OnePlus Buds Pro | `060C14` | [GazzasaurusRex/oneplus-buds-omarchy `b85229d`](https://github.com/GazzasaurusRex/oneplus-buds-omarchy/blob/b85229dc650b4ad78a4605d3e61c98b285dad4b7/docs/devices/oneplus-buds-pro.md#L17-L18) (MIT), firmware 541.541.510: each mode set, read in a new session, and heard | Off `01`, Transparency `02`, Deep `08` | Light `04` and Smart `10`: nobody tried them |
 | OPPO Enco X3 | `067410` | [JonathanChan-geek/EncoX3-Mac `1aec5e6`](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/2026-09-23-anc-verified.md#L7-L15) (GPL-3.0) and [the first round](https://github.com/JonathanChan-geek/EncoX3-Mac/blob/1aec5e6f66e3f0545795f84025e823a1d76d956b/docs/evidence/anc-first-cycle.md#L9-L15) | Off `01` (reported as `08`), Transparency `00 01`, Smart `80`, Light `40`, Medium `20`, Deep `10` | the other transparency, `00 02` |
-| OPPO Enco Free4（丹拿版） | `06C010` | [biu-ykxl/oppo-enco-controller `4cfd976`](https://github.com/biu-ykxl/oppo-enco-controller/blob/4cfd9767cdf9adfdd30de1f3fefed54d248e3226/docs/VERIFIED.md#L18-L34) (GPL-3.0), firmware 118 | Off `01`, Transparency `04`, the four levels, Adaptive `00 08` | nothing |
+| OPPO Enco Free4 Dynaudio | `06C010` | [biu-ykxl/oppo-enco-controller `4cfd976`](https://github.com/biu-ykxl/oppo-enco-controller/blob/4cfd9767cdf9adfdd30de1f3fefed54d248e3226/docs/VERIFIED.md#L18-L34) (GPL-3.0), firmware 118 | Off `01`, Transparency `04`, the four levels, Adaptive `00 08` | nothing |
 
 - **The Enco Free4 (`068C10`) is read only.** Zeno-cc/OPPO-Earbuds-Mac-Controller `ba6917b` `docs/DEVICE_SUPPORT.md` L13 (MIT) shows that the status values are from a real pair, not that a change was read
   back. wang29a/EncoFree4Menu `380b920` `README.md` L34 (GPL-3.0) set Off and Deep on a real "Enco Free4" on 2026-09-24 and saw both reported and Deep read back, but does not give the product id:
@@ -1297,7 +1297,7 @@ own data for the same product id, in PairFree `629c134` `data/oneplus/devices.js
 - **The Enco X3 differs from the notes.** The bit of the mode itself, `04`, gave `00 02` on the real pair, another transparency. So this app sends the bit of the report child, `00 01`,
   and only that answer is a confirmation. The row says so (`NOISE_X3`).
 - **How separate the sources are.** The authors knew the maker's numbers when they tried them, so the numbers may have one origin. What the earbuds reported is their own.
-- **Known harm on the Enco Free4（丹拿版）:** `0403 18 01`, `0403 18 03`, `0403 1B` and `0422` end the link (the same record, sections 4 and 5). None is sent: every switch of these models stays off.
+- **Known harm on the Enco Free4 Dynaudio:** `0403 18 01`, `0403 18 03`, `0403 1B` and `0422` end the link (the same record, sections 4 and 5). None is sent: every switch of these models stays off.
 - **What is missing for the rest:** each switch set, read with `010D`, and set back, with the product id and the firmware. An acknowledgement alone proves nothing.
 
 ## Equalizer of two unconfirmed models

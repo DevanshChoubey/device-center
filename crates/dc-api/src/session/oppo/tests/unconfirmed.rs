@@ -167,9 +167,9 @@ impl Script {
         Self::free4("OPPO Enco Free4", [0x10, 0x8C, 0x06])
     }
 
-    /// The same for the Enco Free4（丹拿版） (`06C010`; PN-OPPO-211), which has the same tree and switches.
+    /// The same for the Enco Free4 Dynaudio (`06C010`; PN-OPPO-211), which has the same tree and switches.
     pub(super) fn enco_free4_dynaudio() -> Self {
-        Self::free4("OPPO Enco Free4（丹拿版）", [0x10, 0xC0, 0x06])
+        Self::free4("OPPO Enco Free4 Dynaudio", [0x10, 0xC0, 0x06])
     }
 
     fn free4(name: &'static str, id: [u8; 3]) -> Self {

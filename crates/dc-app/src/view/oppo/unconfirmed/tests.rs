@@ -31,7 +31,7 @@ const ENCO_AIR3: u32 = 0x06_4C10;
 /// derived-private: PN-OPPO-200, the OPPO Enco Free4 (`068C10`): an equalizer whose presets are
 /// not ported yet.
 const ENCO_FREE4: u32 = 0x06_8C10;
-/// derived-private: PN-OPPO-211, the OPPO Enco Free4（丹拿版） (`06C010`): the same.
+/// derived-private: PN-OPPO-211, the OPPO Enco Free4 Dynaudio (`06C010`): the same.
 const ENCO_DYNAUDIO: u32 = 0x06_C010;
 /// derived-private: PN-OPPO-210, the OPPO Enco X3s (`06BC10`): the same tree and presets, and no owner's record.
 const ENCO_X3S: u32 = 0x06_BC10;
@@ -260,7 +260,7 @@ fn a_setting_that_is_not_read_is_no_row() {
 #[test]
 fn a_model_whose_noise_control_was_read_back_has_its_strip() {
     for (id, name, brand, modes, levels) in [
-        (ENCO_DYNAUDIO, "Enco Free4（丹拿版）", "OPPO", 4, 4),
+        (ENCO_DYNAUDIO, "Enco Free4 Dynaudio", "OPPO", 4, 4),
         (BUDS_PRO, "Buds Pro", "OnePlus", 3, 1),
     ] {
         let mut s = of(id);

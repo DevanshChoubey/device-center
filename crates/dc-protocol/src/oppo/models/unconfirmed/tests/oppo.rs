@@ -398,7 +398,7 @@ const SOURCE: [Entry; 45] = [
     // PN-OPPO-211
     Entry {
         id: 0x06_C010,
-        name: "OPPO Enco Free4（丹拿版）",
+        name: "OPPO Enco Free4 Dynaudio",
         status_query: "05 04 0B 11 18 06 1B 1C",
         flags: &[],
         anc: "5@1(4@4,8@5,3@6,7@7) 10@11 2@2(2@8) 1@0(1@3)",

@@ -217,7 +217,7 @@ pub(super) static GESTURE_ROWS: [GestureRow; 104] = [
     row(0x06_B810, 0, 8807, 3_154_555, Hold::Options(536)),
     // PN-OPPO-351: OPPO Enco X3s.
     row(0x06_BC10, 516, 8807, 3_154_531, Hold::NoiseCycle),
-    // PN-OPPO-352: OPPO Enco Free4（丹拿版）.
+    // PN-OPPO-352: OPPO Enco Free4 Dynaudio.
     row(0x06_C010, 516, 8807, 3_154_531, Hold::NoiseCycle),
     // PN-OPPO-353: OPPO Enco Air5 Pro.
     row(0x06_C410, 516, 8807, 3_154_531, Hold::PerBud(8833)),

@@ -361,7 +361,7 @@ pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
     row(
         0x06_C010,
         Oppo,
-        "Enco Free4（丹拿版）",
+        "Enco Free4 Dynaudio",
         true,
         &NOISE_NORD4_ADAPTIVE,
         &[],
