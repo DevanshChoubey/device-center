@@ -49,13 +49,13 @@ Not counted: srwi/qmk-via-api, whose README says that parts come from the VIA ap
 | 09 03, keep it | O | K, H | on, from version 11 |
 | 07/08 01, backlight | L (set), H (read) | R | on, from version 11 |
 | 09 01, keep it | L | R | on, from version 11 |
-| 07 80 to 83, light up to version 10 | B (Keychron K8 Pro) | V, Y (constants), A | **off**: on the list of what is never sent; see below |
-| 09 alone, keep it up to version 10 | Y says "persisted" on a Corne v4, not that it was there after a restart | V only | **off** |
-| 07/09 02, light below (rgblight) | none | R ([Commands.ts L124-L345](https://github.com/remap-keys/remap/blob/6f41d2f4/src/services/hid/Commands.ts#L124-L345)) and U ([mod.rs](https://github.com/Univa/rumcake/blob/d73468f7cf7efe4559a9698a4f8fc8c53594b187/rumcake/src/via/protocol_12/mod.rs)): the same numbers for brightness, effect, speed and colour | **off**: two sources agree, but it is on the list of what is never sent |
-| 07/09 05, LED matrix | none | U and Q; R has it commented out | **off**: the same |
+| 07 80 to 83, light up to version 10 | B (Keychron K8 Pro) | V, Y (constants), A | **on**, opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree: set, read back, then kept once; "not tried", see below |
+| 09 alone, keep it up to version 10 | Y says "persisted" on a Corne v4, not that it was there after a restart | V; since 2026-12-24 also vitaly e851da22 | **on**, opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree: with it |
+| 07/09 02, light below (rgblight) | none | R ([Commands.ts L124-L345](https://github.com/remap-keys/remap/blob/6f41d2f4/src/services/hid/Commands.ts#L124-L345)) and U ([mod.rs](https://github.com/Univa/rumcake/blob/d73468f7cf7efe4559a9698a4f8fc8c53594b187/rumcake/src/via/protocol_12/mod.rs)): the same numbers for brightness, effect, speed and colour | **on**, opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree: from version 11. Real: mymakercorner/nazg f4710d78, `CLAUDE.md` L186 |
+| 07/09 05, LED matrix | none | U and Q; R has it commented out | **on**, opened by the coordinator on 2026-12-24 on the owner's general request, where two sources agree: from version 12. No real keyboard on record: "not tried" |
 | 14/15 knobs | O says it reads and sets them | none that is not a fork | **off** |
 
-Without 09, a change of the light before version 11 would be gone after the keyboard was unplugged, and nothing would say so. So the light of these keyboards is only read.
+Without 09, a change of the light before version 11 would be gone after the keyboard was unplugged, and nothing would say so. So the light of these keyboards was only read until 2026-12-24; now it is set, read back and kept with one `09`, and the page says that nobody tried it.
 
 Vial keyboards with an RGB matrix have commands of their own (`07 41`, `08 41`, then `09`). Y set the effect and the speed on a Corne v4 and read them back; it says "persisted", not that they were there after a restart. **Off** for the same reason as version 10.
 

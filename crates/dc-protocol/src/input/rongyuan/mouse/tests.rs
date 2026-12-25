@@ -176,6 +176,8 @@ fn the_settings_of_two_real_mice_are_read() {
         InputSetting::Sleep(SleepTimer::DeepReceiver, 20),
         InputSetting::Sleep(SleepTimer::DeepBluetooth, 20),
         InputSetting::Debounce(2),
+        InputSetting::LiftOff(LiftOff::High),
+        InputSetting::StraightLines(false),
     ];
     assert_eq!(values, wanted);
     assert!(settings.offers.iter().all(|o| o.read_only.is_none()));
@@ -196,6 +198,8 @@ fn every_setting_is_changed_and_nothing_beside_it() {
         InputSetting::Sleep(SleepTimer::DeepReceiver, 300),
         InputSetting::Sleep(SleepTimer::DeepBluetooth, 0),
         InputSetting::Debounce(10),
+        InputSetting::LiftOff(LiftOff::Low),
+        InputSetting::StraightLines(true),
     ] {
         for mut fake in [Fake::apex(), Fake::pro()] {
             let (options, dpi) = (fake.options, fake.dpi);
@@ -206,6 +210,46 @@ fn every_setting_is_changed_and_nothing_beside_it() {
             assert!(changed.filter(|at| ![17, 18].contains(at)).count() <= 2);
             assert_eq!(fake.dpi, dpi);
         }
+    }
+}
+
+// OpenMouse, `src/gearhub/index.ts` lines 146 to 157, and d3m3nk0/attack-shark-r2-r3-linux a9e1841, `r2-linux/r2ctl.py` lines 114 and 785:
+// a PAW3950 counts 0.7, 1 and 2 mm from 0, a PAW3395 only 1 and 2 mm.
+#[test]
+fn a_lift_off_distance_is_its_place_in_the_list_of_the_sensor() {
+    let height = |h| InputSetting::LiftOff(h);
+    let write = |mut fake: Fake, h| {
+        fake.options[LIFT_OFF] = u8::from(h == LiftOff::Low);
+        assert_eq!(fake.change(&height(h)), Some(Ok(height(h))));
+        let write = fake.writes()[0].clone();
+        assert_eq!((write[0], write[7]), (0x53, 0xAC));
+        write[52]
+    };
+    assert_eq!(LiftOff::ALL.map(|h| write(Fake::apex(), h)), [0, 1, 2]);
+    assert_eq!(
+        [LiftOff::Low, LiftOff::High].map(|h| write(Fake::pro(), h)),
+        [0, 1]
+    );
+    assert_eq!(Fake::pro().change(&height(LiftOff::Medium)), None);
+    // 2 is no place in a list of two.
+    let mut fake = Fake::pro();
+    fake.options[LIFT_OFF] = 2;
+    let settings = fake.read();
+    let said = settings.values.iter().find(|v| v.0 == InputField::LiftOff);
+    assert!(matches!(
+        said,
+        Some((_, Err(ReadError::InvalidValue { raw: 2, .. })))
+    ));
+    // Another sensor, and records that contradict themselves.
+    for id in [1916, 2261, 3441, 3540, 3766, 3897] {
+        let mut fake = Fake::pro();
+        fake.id = id;
+        let offers = fake.read().offers;
+        assert!(
+            offers.iter().all(|o| o.field != InputField::LiftOff),
+            "{id}"
+        );
+        assert!(offers.iter().any(|o| o.field == InputField::StraightLines));
     }
 }
 

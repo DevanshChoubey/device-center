@@ -158,8 +158,12 @@ Bragi firmware update commands: none found; ckb-next turns firmware update off f
 
 ## Settings without software mode (searched again 2026-12-23)
 
-**Result: every Bragi setting is read only for us.** No source shows a write that a device took in hardware mode
-and then reported.
+**Result: every Bragi setting is read only for us.**
+
+**Correction of 2026-12-24:** this said that no source shows a write that a device took in hardware mode and then reported. One does:
+the wired Scimitar RGB Elite (`1BE3`) took its report rate, DPI and brightness and gave them back
+(OpenMouse `da38edb5`, `captures/corsair-scimitar-rgb-elite/README.md` L26-40). Its commands are on `NEVER_SENT`; the owner is asked
+([unblock.md](../unblock.md)). For every other Bragi device the sentence still stands.
 
 | Source | What it says |
 |---|---|

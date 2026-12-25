@@ -48,6 +48,9 @@ pub struct NothingGestureChoice {
     pub press: NothingPress,
     /// What it can do.
     pub actions: Vec<NothingAction>,
+    /// Whether a change is for both earbuds at once.
+    #[serde(default)]
+    pub both_earbuds: bool,
 }
 
 /// What the model offers, for a front end to list and to check a value against before it asks.
@@ -421,11 +424,18 @@ fn gesture_choices(model: &NothingModel) -> Vec<NothingGestureChoice> {
                 .copied()
                 .filter(|a| !a.needs_nothing_phone())
                 .collect();
-            if !actions.is_empty() {
+            let one = |action| NothingGesture {
+                control,
+                press,
+                action,
+            };
+            let both = actions.first().map(|a| one(*a).for_both_earbuds(model.id));
+            if let Some(both_earbuds) = both {
                 choices.push(NothingGestureChoice {
                     control,
                     press,
                     actions,
+                    both_earbuds,
                 });
             }
         }
@@ -617,9 +627,10 @@ mod tests {
     // feature the model lacks is not in the list. Rows: `guard::OFF_ON_MODEL`.
     #[test]
     fn turned_off_features_say_so_and_offer_nothing() {
-        // A CMF Buds (B168). A CMF Buds 2a stood here until real ones settled its noise control
-        // (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36).
-        let n = NothingReadings::for_model(model_by_id(0xB168), &ReadError::NotReadYet);
+        // An Ear (stick) (B157). A CMF Buds 2a and a CMF Buds stood here until real ones settled
+        // their noise control (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36;
+        // YTArmen/cmf-buds-linux `README.md` L134, commit 1e4dc03).
+        let n = NothingReadings::for_model(model_by_id(0xB157), &ReadError::NotReadYet);
         let reason = n.off_reason(NothingFeature::Noise).unwrap();
         assert_eq!(
             n.noise_control,

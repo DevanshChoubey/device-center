@@ -69,7 +69,7 @@ jobs:
       # hosted runners lack; it runs in the `snapshots` job). Keep this list in step with the
       # [features] tables of dc-api, dc-app and dc-cli.
       - run: >-
-          cargo nextest run --workspace --no-tests=pass
+          cargo nextest run --workspace --no-tests=pass --no-fail-fast
           --features dc-api/testing,dc-app/replay,dc-app/test-seams,dc-cli/replay
       - run: cargo test --workspace --doc
 

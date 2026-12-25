@@ -165,10 +165,10 @@ fn an_action_this_app_cannot_set_is_still_shown() {
     );
 }
 
-// The OnePlus Buds 4 is not on `guard::GESTURE_WRITES`.
+// The OnePlus Buds Pro 2 is not on `guard::GESTURE_WRITES`: its owner line names no gestures. The Buds 4 is since 2026-12-24.
 #[test]
 fn a_model_not_named_has_values_and_no_control() {
-    let mut s = of(Brand::OnePlus, "Buds 4");
+    let mut s = of(Brand::OnePlus, "Buds Pro 2");
     readings(&mut s).gestures = OppoGestures::each(|_, _| live(GestureAction::PlayPause));
     let p = page_of(&s);
     for row in p.sides.iter().flat_map(|g| &g.rows) {

@@ -78,7 +78,7 @@ fn own_keys_show_what_the_system_accepted_and_keep_it() {
     );
     assert_eq!(
         s.take_to_save(),
-        Some([None, Some(keys("ctrl+alt+m")), None])
+        Some([None, Some(keys("ctrl+alt+m")), None, None, None, None])
     );
     assert_eq!(s.take_to_save(), None);
 }
@@ -115,7 +115,14 @@ fn saved_keys_are_put_back_without_being_saved_again() {
     s.take(ShortcutEvent::Ready(Ok(Bound::none(Style::Own))));
     s.restore(
         &desktop,
-        [Some(keys("ctrl+alt+n")), None, Some(keys("ctrl+alt+h"))],
+        [
+            Some(keys("ctrl+alt+n")),
+            None,
+            Some(keys("ctrl+alt+h")),
+            None,
+            None,
+            None,
+        ],
     );
     let sent = sent_requests(&remote);
     assert_eq!(sent.len(), 2);
@@ -156,7 +163,10 @@ fn saved_keys_are_put_back_without_being_saved_again() {
         Some([
             Some(keys("ctrl+alt+n")),
             Some(keys("ctrl+alt+m")),
-            Some(keys("ctrl+alt+h"))
+            Some(keys("ctrl+alt+h")),
+            None,
+            None,
+            None
         ])
     );
     assert_eq!(
@@ -273,7 +283,10 @@ fn the_desktop_chooses_on_linux_and_its_words_are_shown() {
         [
             (Action::NextMode, None),
             (Action::Mute, Some("Ctrl+Alt+M".to_owned())),
-            (Action::Connect, None)
+            (Action::Connect, None),
+            (Action::Scene1, None),
+            (Action::Scene2, None),
+            (Action::Scene3, None)
         ]
     );
     // The desktop keeps them: nothing for the settings file.

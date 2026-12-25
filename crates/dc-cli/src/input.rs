@@ -116,7 +116,7 @@ fn line_name(device: &InputSnapshot) -> String {
     name.unwrap_or("the device").to_owned()
 }
 
-fn start(cli: &Cli) -> Result<InputDevices, Failure> {
+pub(crate) fn start(cli: &Cli) -> Result<InputDevices, Failure> {
     let key = dc_api::load_or_create_id_key(&app::data_dir()?)
         .map_err(|e| Failure::new(1, e.to_string()))?;
     let repaint: dc_api::Repaint = Arc::new(|| {});
@@ -359,6 +359,8 @@ fn word(offer: &Offer) -> String {
         }
         InputField::Sleep(timer) => format!("{word} {}", timer_word(timer)),
         InputField::Dpi
+        | InputField::LiftOff
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -366,7 +368,6 @@ fn word(offer: &Offer) -> String {
         | InputField::DpiStages
         | InputField::DpiShift
         | InputField::DpiStart
-        | InputField::LiftOff
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Debounce

@@ -174,6 +174,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::LiftOff
         | InputField::SleepAfter
         | InputField::Sleep(_)
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::Layers
         | InputField::LayoutOptions
@@ -200,6 +201,7 @@ fn name_of(field: InputField) -> Text {
         InputField::Wheel => "wheel mode",
         InputField::WheelAcceleration => "wheel acceleration",
         InputField::SmartReel => "smart reel",
+        InputField::StraightLines => "straight lines",
         InputField::WheelRelease => "speed that frees the wheel",
         InputField::ScrollReversed => "scroll direction",
         InputField::ThumbWheelReversed => "direction of the thumb wheel",
@@ -265,6 +267,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::PollingRate(_)
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
+        | InputSetting::StraightLines(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)

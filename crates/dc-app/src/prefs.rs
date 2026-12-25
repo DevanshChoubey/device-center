@@ -38,7 +38,14 @@ const EAR_PAUSE_KEY: &str = "ear-pause";
 /// The key of [`EarPrefs::resume`].
 const EAR_RESUME_KEY: &str = "ear-resume";
 /// The keys of [`Prefs::keys`], in `Action::ALL`'s order.
-const SHORTCUT_KEYS: [&str; 3] = ["shortcut-next-mode", "shortcut-mute", "shortcut-connect"];
+const SHORTCUT_KEYS: [&str; crate::desktop::shortcuts::ACTIONS] = [
+    "shortcut-next-mode",
+    "shortcut-mute",
+    "shortcut-connect",
+    "shortcut-scene-1",
+    "shortcut-scene-2",
+    "shortcut-scene-3",
+];
 /// The key of [`Prefs::last_connected`].
 const LAST_KEY: &str = "last-headphones";
 /// The key of [`Prefs::updates`].
@@ -196,7 +203,7 @@ impl Default for Prefs {
             alerts: true,
             told_background: false,
             ear: EarPrefs::default(),
-            keys: [None; 3],
+            keys: [None; crate::desktop::shortcuts::ACTIONS],
             last_connected: None,
             updates: true,
         }
@@ -551,7 +558,7 @@ mod tests {
     fn shortcut_keys_and_the_last_headphones_round_trip_and_start_empty() {
         use dc_api::desktop::shortcuts::Keys;
         let defaults = Prefs::default();
-        assert_eq!(defaults.keys, [None, None, None]);
+        assert_eq!(defaults.keys, [None; 6]);
         assert_eq!(defaults.last_connected, None);
         let id = dc_core::DeviceId::from_bytes([0xa5; 16]);
         let prefs = Prefs {
@@ -559,6 +566,9 @@ mod tests {
                 Keys::from_text("ctrl+alt+n"),
                 None,
                 Keys::from_text("logo+f5"),
+                None,
+                Keys::from_text("ctrl+alt+2"),
+                None,
             ],
             last_connected: Some(id),
             ..defaults
@@ -572,7 +582,7 @@ mod tests {
         // Anything not understood is "none".
         let odd = "shortcut-mute=shift+m\nshortcut-connect=ctrl+alt\nlast-headphones=zz\n";
         let read = Prefs::parse(odd);
-        assert_eq!(read.keys, [None, None, None]);
+        assert_eq!(read.keys, [None; 6]);
         assert_eq!(read.last_connected, None);
     }
 

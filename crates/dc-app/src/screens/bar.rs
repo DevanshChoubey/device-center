@@ -9,6 +9,7 @@ use crate::core::AppCore;
 use crate::paint::glass::GlassSpec;
 use crate::paint::svg::{Icon, Svgs};
 use crate::route::{InputSub, Route};
+use crate::scenes::ScenesPage;
 use crate::theme::size::{
     BACK_GAP, BACK_HEIGHT, BACK_ICON, BACK_PAD_LEFT, CAPSULE_BORDER_WIDTH, CAPSULE_PAD_X,
     MAIN_BAR_GAP,
@@ -57,7 +58,9 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
         Route::Home => Bar::Empty,
         // Every page but Home has the way back (the owner, 2026-12-23).
-        Route::Batteries | Route::Settings | Route::AddDevice => to_home(None),
+        Route::Batteries | Route::Settings | Route::AddDevice | Route::Scenes(ScenesPage::List) => {
+            to_home(None)
+        }
         Route::Device(id) => {
             let name = core.name_of(id);
             name.map_or(Bar::Empty, |name| to_home(core.scrolled().then_some(name)))
@@ -81,6 +84,10 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
                 .name_of(id)
                 .or_else(|| core.checks.name().map(str::to_owned))
                 .unwrap_or_else(|| "Device".to_owned()),
+        },
+        Route::Scenes(ScenesPage::One | ScenesPage::New | ScenesPage::Import) => Bar::Both {
+            to: Route::Scenes(ScenesPage::List),
+            name: super::scenes::HEAD.to_owned(),
         },
         Route::Check(None) => Bar::Both {
             to: Route::Settings,

@@ -295,7 +295,8 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::SoundPreset { .. }
         | Command::Watch { .. }
         | Command::Batteries { .. }
-        | Command::Shortcut { .. } => true,
+        | Command::Shortcut { .. }
+        | Command::Scene { .. } => true,
         // The app does not run the headsets with a dongle, and does not answer for the mice and keyboards.
         Command::Scan { .. }
         | Command::Pair { .. }

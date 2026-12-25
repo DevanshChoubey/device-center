@@ -229,21 +229,24 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
             .contains("not confirmed on this model yet, so Device Center does not show it")
     );
     let anc = NothingSetting::NoiseControl(NothingNoise::NoiseCancelling);
-    // A CMF Buds. (A CMF Buds 2a stood here until real ones settled its byte: abhinavbahadursingh/
+    // A CMF Buds and an Ear (Stick). (A CMF Buds 2a stood here until real ones settled its byte: abhinavbahadursingh/
     // cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36.)
-    assert!(
-        off(0xB168, anc)
-            .contains("not confirmed on this model yet, so Device Center does not show it")
-    );
+    for id in [0xB168, 0xB157] {
+        assert!(
+            off(id, anc)
+                .contains("not confirmed on this model yet, so Device Center does not show it")
+        );
+    }
     let buds_2a = model_by_id(0xB185).unwrap();
     assert!(wire(buds_2a, anc).is_ok());
+    // A CMF Buds Neo. The 2a's bass was here until its level byte was settled (`guard::WRITES_OFF`).
     for enabled in [true, false] {
         let bass = NothingSetting::EnhancedBass(EnhancedBass {
             enabled,
             level: Some(1),
         });
         assert!(
-            off(0xB185, bass)
+            off(0xB193, bass)
                 .contains("not confirmed on this model yet, so Device Center only shows it")
         );
     }
@@ -504,14 +507,14 @@ fn a_gesture_is_confirmed_by_the_table_that_shows_it() {
     let mut refused = n.clone();
     crate::session::reading::observe(&mut refused.gestures, before.clone(), live());
     assert!(!on_slot(&mut refused, setting, Op::Confirmed));
-    let after = dc_protocol::nothing::gesture::changed(&before, change);
+    let after = dc_protocol::nothing::gesture::changed(false, &before, change);
     crate::session::reading::observe(&mut n.gestures, after, live());
     assert!(on_slot(&mut n, setting, Op::Confirmed));
 }
 
-// Rows: `guard::WRITES_OFF` and `models::NC_BUDS_2A`.
+// Rows: `guard::WRITES_OFF` and `models::NC_BUDS_2A`. Until 2026-12-24 the bass of the Buds 2a was the one that is only shown.
 #[test]
-fn a_buds_2a_offers_noise_control_and_only_shows_its_bass() {
+fn a_buds_2a_offers_noise_control_and_bass_and_a_neo_only_shows_its_bass() {
     let n = NothingReadings::for_model(model_by_id(0xB185), &ReadError::NotReadYet);
     assert_eq!(n.change_refusal(NothingFeature::Noise), None);
     let mut noise = n.choices.noise.clone();
@@ -524,6 +527,9 @@ fn a_buds_2a_offers_noise_control_and_only_shows_its_bass() {
             NothingNoise::Transparency
         ]
     );
+    assert_eq!(n.choices.bass_max, Some(5));
+    assert_eq!(n.read_only_reason(NothingFeature::Bass), None);
+    let n = NothingReadings::for_model(model_by_id(0xB193), &ReadError::NotReadYet);
     // It is read.
     assert_eq!(n.enhanced_bass, Reading::Error(ReadError::NotReadYet));
     assert_eq!(n.choices.bass_max, None);

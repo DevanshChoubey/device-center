@@ -49,6 +49,10 @@ pub enum TrayAction {
     Battery(DeviceId),
     /// "All batteries", or "2 more": opens the Batteries page.
     Batteries,
+    /// "Scenes", the heading: does nothing.
+    Scenes,
+    /// Puts on the scene with this number.
+    Scene(u32),
 }
 
 /// Numbers the actions. A number is never given to another action, so a click on a menu drawn
@@ -122,6 +126,33 @@ pub fn items(facts: &Facts<'_>, batteries: &TrayList, actions: &mut Actions) -> 
         out.extend(group);
     }
     out
+}
+
+/// Puts "Scenes", greyed out, and a line per scene over the last group (design/mock/profiles.js `menu`); nothing
+/// without a scene. `clickable`: none is being put on now.
+pub fn with_scenes(
+    items: &mut Vec<TrayItem>,
+    scenes: Vec<(u32, String)>,
+    clickable: bool,
+    actions: &mut Actions,
+) {
+    if scenes.is_empty() {
+        return;
+    }
+    let mut group = vec![TrayItem::Action {
+        label: "Scenes".to_owned(),
+        action: actions.id(TrayAction::Scenes),
+        enabled: false,
+    }];
+    group.extend(scenes.into_iter().map(|(number, label)| TrayItem::Action {
+        label,
+        action: actions.id(TrayAction::Scene(number)),
+        enabled: clickable,
+    }));
+    group.push(TrayItem::Separator);
+    let last = items.iter().rposition(|i| *i == TrayItem::Separator);
+    let at = last.map_or(0, |i| i.saturating_add(1));
+    items.splice(at..at, group);
 }
 
 /// Puts the line of `device` while it is in call quality (design/mock/music-quality.js) into its
@@ -255,6 +286,8 @@ pub enum Click {
     Beside(IconPlace),
     /// Quit: close the links, then end.
     Quit,
+    /// Put on the scene with this number.
+    Scene(u32),
     /// Ask the device for this change.
     Write(DeviceId, Setting),
     /// Ask the OS to connect (`true`) or disconnect the device.
@@ -284,6 +317,7 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
         // The page is there whether or not the device still is.
         (TrayAction::Batteries, None) => Some(Click::Batteries),
         (TrayAction::Battery(d), None) => Some(Click::Battery(d)),
+        (TrayAction::Scene(number), None) => Some(Click::Scene(number)),
         (TrayAction::Device(d), None) => device(d).map(|_| Click::Device(d)),
         (TrayAction::Disconnect(d), None) => device(d)
             .filter(|s| is_up(s) && !(facts.link_request)(d).is_some_and(LinkRequest::waiting))
@@ -320,11 +354,13 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
             | TrayAction::Name(_)
             | TrayAction::KeepMusic(_)
             | TrayAction::Battery(_)
-            | TrayAction::Batteries,
+            | TrayAction::Batteries
+            | TrayAction::Scenes
+            | TrayAction::Scene(_),
             Some(_),
         )
         // The heading does nothing, and a mode is picked by its index.
-        | (TrayAction::Modes(_) | TrayAction::Name(_), None) => None,
+        | (TrayAction::Modes(_) | TrayAction::Name(_) | TrayAction::Scenes, None) => None,
     }
 }
 

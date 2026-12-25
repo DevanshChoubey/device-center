@@ -144,6 +144,12 @@ impl Mouse {
     fn keep(&mut self, id: u16, a: &[u8]) {
         let question = id | 0x80;
         let mut says = a.to_vec();
+        // derived-doc: gh123man/OpenSnek 9fc182b, docs/research/BASILISK_V4_HYPERSPEED_USB.md L29-L30 and L70-L73: a
+        // change of light 00 is what the answers for light 0A say afterwards.
+        if [wire::BRIGHTNESS, wire::LIGHT].contains(&question) && says[1] == 0 {
+            says[1] = 0x0A;
+        }
+        let a = &says.clone();
         if question == wire::LIGHT {
             says[0] = 0;
         }
@@ -642,6 +648,8 @@ fn a_value_outside_its_limits_never_becomes_a_frame() {
         refused(id, 3, &[1, 1]);
     }
     // Lights that do not exist, effects that are not offered, a brightness between two percentages.
+    // One mouse alone is lit by 0, through `Frame::razer_light`.
+    refused(0x0F82, 0x0C, &[1, 0]);
     for led in [0, 2, 0x0F, 0x10] {
         refused(0x0F04, 3, &[1, led, 255]);
         refused(0x0F84, 3, &[1, led]);

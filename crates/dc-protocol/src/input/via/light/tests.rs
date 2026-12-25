@@ -55,12 +55,38 @@ impl Board {
         board
     }
 
+    /// One with a light below the keys, an LED matrix, or the only light of a version before 11 (`channel` 0).
+    fn other(channel: u8) -> Self {
+        let mut board = Self::new();
+        board.channel = channel;
+        if channel == 0 {
+            board.version = 9;
+        }
+        board
+    }
+
+    /// Before version 11: the name is one byte, and the value comes right after it.
+    fn respond_as_before_11(&mut self, mut answer: Vec<u8>) -> Vec<u8> {
+        let place = usize::from(answer[2] & 0x0F);
+        match answer[1] {
+            7 | 8 if !(0x80..0x84).contains(&answer[2]) => answer[1] = 0xFF,
+            7 if !self.deaf => self.values[place] = [answer[3], answer[4]],
+            8 => answer[3..5].copy_from_slice(&self.values[place]),
+            9 => self.kept = self.values,
+            _ => {}
+        }
+        answer
+    }
+
     fn respond(&mut self, sent: &[u8]) -> Vec<u8> {
         let mut answer = sent.to_vec();
         let changes = matches!(sent[1], 7 | 9);
         if changes {
             let end = sent.iter().rposition(|b| *b != 0).unwrap();
             self.sent.push(sent[1..=end].to_vec());
+        }
+        if self.channel == 0 && matches!(sent[1], 7..=9) {
+            return self.respond_as_before_11(answer);
         }
         let known = sent[2] == self.channel;
         match sent[1] {
@@ -325,6 +351,128 @@ fn what_the_light_cannot_do_is_not_begun() {
     let dialog = settings::change(&MODEL, 0, &known, &half).unwrap();
     assert_eq!(board.hold(dialog).taken_as(), None);
     assert_eq!(board.sent, Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn the_lights_that_were_opened_later_are_set_read_and_kept_once() {
+    // The forms of the bytes: `sent.rs` names the sources.
+    let below = LightZone::Below;
+    let whole = LightZone::Whole;
+    let red = |zone| {
+        InputSetting::Light(
+            zone,
+            Light {
+                effect: LightEffect::Static,
+                colour: Some(RED),
+                speed: None,
+            },
+        )
+    };
+    let cases: [(u8, InputSetting, Vec<Vec<u8>>); 5] = [
+        (
+            2,
+            InputSetting::Brightness(below, 50),
+            vec![vec![7, 2, 1, 127], vec![9, 2]],
+        ),
+        (
+            2,
+            red(below),
+            vec![vec![7, 2, 2, 1], vec![7, 2, 4, 0, 255], vec![9, 2]],
+        ),
+        (
+            5,
+            InputSetting::Brightness(ZONE, 50),
+            vec![vec![7, 5, 1, 127], vec![9, 5]],
+        ),
+        (
+            0,
+            InputSetting::Brightness(whole, 50),
+            vec![vec![7, 0x80, 127], vec![9]],
+        ),
+        (
+            0,
+            red(whole),
+            vec![vec![7, 0x81, 1], vec![7, 0x83, 0, 255], vec![9]],
+        ),
+    ];
+    for (channel, setting, sent) in cases {
+        let mut board = Board::other(channel);
+        let untried = if channel == 2 { 0 } else { 2 };
+        assert_eq!(board.known().not_tried.len(), untried);
+        assert_eq!(board.change(&setting), (Ok(setting.clone()), true));
+        assert_eq!(board.sent, sent);
+        assert_eq!(board.kept, board.values);
+        // It is so already.
+        assert!(board.change(&setting).1);
+        assert_eq!(board.sent.len(), sent.len());
+    }
+}
+
+#[test]
+fn a_change_that_became_something_else_is_put_back_and_never_kept() {
+    let half = InputSetting::Brightness(LightZone::Below, 50);
+    let mut board = Board::other(2);
+    let before = board.values;
+    board.rounds = |v| if v == 127 { 9 } else { v };
+    let (value, taken) = board.change(&half);
+    assert_eq!(
+        (value, taken),
+        (Ok(InputSetting::Brightness(LightZone::Below, 79)), false)
+    );
+    assert_eq!(board.sent, [[7, 2, 1, 127], [7, 2, 1, 200]]);
+    assert_eq!((board.values, board.kept), (before, before));
+    // One that ignored it is not told anything more.
+    let mut board = Board::other(2);
+    board.deaf = true;
+    assert!(!board.change(&half).1);
+    assert_eq!(board.sent, [[7, 2, 1, 127]]);
+}
+
+#[test]
+fn an_led_matrix_has_no_colour_and_no_named_effects() {
+    let mut board = Board::other(5);
+    assert!(!board.takes(&light(LightEffect::Off, None, None)));
+    assert!(!board.takes(&light(LightEffect::Static, None, None)));
+    assert!(!board.takes(&light(LightEffect::Unknown(7), Some(RED), None)));
+    let faster = light(LightEffect::Unknown(7), None, Some(200));
+    assert_eq!(board.change(&faster), (Ok(faster), true));
+    assert_eq!(board.sent, [vec![7, 5, 3, 200], vec![9, 5]]);
+}
+
+#[test]
+fn before_version_11_off_cannot_be_chosen_and_there_are_four_speeds() {
+    let whole = |effect, speed| {
+        InputSetting::Light(
+            LightZone::Whole,
+            Light {
+                effect,
+                colour: None,
+                speed,
+            },
+        )
+    };
+    let mut board = Board::other(0);
+    assert!(!board.takes(&whole(LightEffect::Off, None)));
+    assert!(board.takes(&whole(LightEffect::Unknown(7), Some(3))));
+    assert!(!board.takes(&whole(LightEffect::Unknown(7), Some(4))));
+}
+
+#[test]
+fn a_light_is_only_changed_in_the_form_of_its_version() {
+    // Version 11 has no LED matrix yet.
+    for (channel, other) in [(0, 13), (2, 9), (5, 10), (5, 11)] {
+        let mut board = Board::other(channel);
+        let known = board.known();
+        let zone = known.offers[0].field;
+        let InputField::Brightness(zone) = zone else {
+            panic!("{zone:?}");
+        };
+        board.version = other;
+        let half = InputSetting::Brightness(zone, 50);
+        let dialog = settings::change(&MODEL, 0, &known, &half).unwrap();
+        assert_eq!(board.hold(dialog).taken_as(), None);
+        assert_eq!(board.sent, Vec::<Vec<u8>>::new());
+    }
 }
 
 proptest! {

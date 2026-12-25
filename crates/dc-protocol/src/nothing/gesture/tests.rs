@@ -116,7 +116,11 @@ fn a_buds_pro_2_gets_the_captured_writes() {
 #[test]
 fn a_headphone_1_gets_its_whole_table_back() {
     let table = parse(&bytes(HEADPHONE_1)).unwrap();
-    let next = changed(&table, gesture(Control::Button, Press::Hold, NextEqPreset));
+    let next = changed(
+        false,
+        &table,
+        gesture(Control::Button, Press::Hold, NextEqPreset),
+    );
     let write = GestureWrite::WholeHeadphone(next.try_into().unwrap());
     assert_eq!(
         write.payload(),
@@ -127,6 +131,28 @@ fn a_headphone_1_gets_its_whole_table_back() {
             .frame(model_by_id(0xB170), 1)
             .is_ok()
     );
+}
+
+// provenance: observed by a third party (derived-doc): the vendor app with a Nothing Ear (open), Omega-Destroyer/PairFree
+// `data/nothing/reports/B174_1.0.1.28.txt` L112-130, commit 629c1344: a press and hold goes to one earbud.
+#[test]
+fn an_ear_open_gets_the_recorded_writes() {
+    let open = model_by_id(0xB174);
+    for (press, action, wanted) in [
+        (Press::Hold, VolumeUp, "01 02 01 07 12"),
+        (Press::Hold, VolumeDown, "01 02 01 07 13"),
+        (Press::DoubleHold, Assistant, "01 02 01 09 0b"),
+        (Press::DoubleHold, Action::None, "01 02 01 09 01"),
+    ] {
+        let write = earbud_write(0xB174, gesture(Control::Left, press, action));
+        assert_eq!(write.payload(), bytes(wanted));
+        assert!(Request::SetGesture(write).frame(open, 1).is_ok());
+    }
+    // Not in the vendor's list for it.
+    let off = earbud_write(0xB174, gesture(Control::Left, Press::Double, Action::None));
+    assert!(Request::SetGesture(off).frame(open, 1).is_err());
+    let change = gesture(Control::Left, Press::Hold, Assistant);
+    assert!(!change.for_both_earbuds(0xB174) && change.for_both_earbuds(0xB172));
 }
 
 // The guard refuses an action the model was never seen to take, a form it was not tested with and
@@ -160,7 +186,7 @@ fn an_unchecked_gesture_never_leaves() {
 #[test]
 fn a_change_touches_its_press_only() {
     let table = parse(&bytes(BUDS_PRO_2)).unwrap();
-    let next = changed(&table, gesture(Control::Left, Press::Hold, Assistant));
+    let next = changed(true, &table, gesture(Control::Left, Press::Hold, Assistant));
     let differ: Vec<Gesture> = next
         .iter()
         .zip(&table)

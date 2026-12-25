@@ -7,8 +7,8 @@ mod rig;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, LightEffect, LightZone, Limits,
-    NO_ACCESS,
+    Dpi, InputField, InputSetting, InputSnapshot, InputState, LiftOff, LightEffect, LightZone,
+    Limits, NO_ACCESS,
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -73,6 +73,58 @@ fn the_page_of_a_mouse_has_a_control_for_each_offer() {
     ] {
         assert!(rig.count(name) >= 1, "{name}");
     }
+}
+
+// derived-doc: the texts are the mock's (design/mock/unblock.js, scenes unb-move and unb-below, approved
+// 2026-12-24 by the coordinator, under the owner's delegation).
+#[test]
+fn how_a_mouse_moves_has_a_group_of_its_own() {
+    let mut s = mouse();
+    let heights = [LiftOff::Low, LiftOff::High].map(LiftOff::number);
+    s.settings = Some(settings(&[
+        (
+            can(InputField::LiftOff, Limits::Choices(heights.to_vec())),
+            InputSetting::LiftOff(LiftOff::Low),
+        ),
+        (
+            can(InputField::StraightLines, Limits::Fixed),
+            InputSetting::StraightLines(false),
+        ),
+    ]));
+    let (mut rig, fake) = page(s);
+    let texts = [
+        "Movement",
+        "Lift-off distance",
+        "Low",
+        "High",
+        "Straight lines",
+    ];
+    shows("movement", &rig, &texts);
+    hides("movement", &rig, &["Medium", "Ripple"]);
+    rig.click("Lift-off distance: High");
+    assert_eq!(fake.sets(), [InputSetting::LiftOff(LiftOff::High)]);
+}
+
+#[test]
+fn a_light_below_the_keys_is_named_so() {
+    let mut s = keyboard();
+    // A light is named where there is more than one.
+    s.settings = Some(settings(&[
+        (
+            percent_offer(LightZone::Keys, 1),
+            InputSetting::Brightness(LightZone::Keys, 80),
+        ),
+        (
+            percent_offer(LightZone::Below, 1),
+            InputSetting::Brightness(LightZone::Below, 40),
+        ),
+    ]));
+    let (rig, _) = page(s);
+    shows(
+        "below",
+        &rig,
+        &["Lighting", "Keys", "80%", "Below the keys", "40%"],
+    );
 }
 
 #[test]
@@ -292,6 +344,24 @@ fn onboard_profiles_are_switched_only_by_a_click() {
     let off = "Off: what is chosen here counts, until the mouse is switched off. The buttons of the mouse that change its \
                DPI or profile do nothing meanwhile. Switch this on to go back.";
     shows("off", &rig, &[off]);
+}
+
+// VIA up to version 10: nobody showed that the light is still so after the keyboard was unplugged.
+#[test]
+fn a_keyboard_whose_light_may_be_forgotten_says_so() {
+    let mut s = keyboard();
+    let mut offer = percent_offer(LightZone::Whole, 1);
+    offer.kept = false;
+    s.by_cable = true;
+    s.peripheral.batteries.clear();
+    let light = InputSetting::Brightness(LightZone::Whole, 40);
+    s.settings = Some(settings(&[(offer, light)]));
+    let (rig, _) = page(s);
+    shows(
+        "light",
+        &rig,
+        &["A change here can be lost when it is unplugged."],
+    );
 }
 
 #[test]

@@ -91,7 +91,11 @@ pub fn show(ui: &mut Ui, view: &KeysView, svgs: &mut Svgs, pal: &Palette) -> Opt
                     (*waiting, *refused, *may_forget, *ready),
                     pal,
                 ),
-                KeysView::Own { rows, ready } => own(ui, svgs, rows, *ready, pal),
+                KeysView::Own { rows, ready } => {
+                    let mine = rows.iter().filter(|(a, _)| a.scene().is_none());
+                    let mine: Vec<_> = mine.cloned().collect();
+                    own(ui, svgs, &mine, None, *ready, pal)
+                }
             };
         });
     });
@@ -124,15 +128,23 @@ fn plain(
     );
 }
 
+/// A row with the keys in the desktop's words.
+pub(super) fn keys_row(ui: &mut Ui, svgs: &mut Svgs, title: &str, words: &str, pal: &Palette) {
+    row_with(ui, svgs, &spec(title, None), pal, |ui| {
+        kbd(ui, &chips(words), pal);
+    });
+}
+
 fn desktop(
     ui: &mut Ui,
     svgs: &mut Svgs,
-    triggers: &[(Action, Option<String>); 3],
+    triggers: &[(Action, Option<String>)],
     (waiting, refused, may_forget, ready): (bool, bool, bool, bool),
     pal: &Palette,
 ) -> Option<Intent> {
     let mut intent = None;
-    for (action, words) in triggers {
+    // Those of the scenes are on the page of each scene.
+    for (action, words) in triggers.iter().filter(|(a, _)| a.scene().is_none()) {
         match words {
             Some(words) => {
                 let shown = if words.is_empty() {
@@ -140,9 +152,7 @@ fn desktop(
                 } else {
                     words.clone()
                 };
-                row_with(ui, svgs, &spec(action.title(), None), pal, |ui| {
-                    kbd(ui, &chips(&shown), pal);
-                });
+                keys_row(ui, svgs, action.title(), &shown, pal);
             }
             None => plain(ui, svgs, action.title(), None, Some(NOT_SET), pal),
         }
@@ -170,7 +180,9 @@ fn desktop(
     if waiting || refused {
         return intent;
     }
-    let any = triggers.iter().any(|(_, w)| w.is_some());
+    let any = triggers
+        .iter()
+        .any(|(a, w)| a.scene().is_none() && w.is_some());
     let sub = if may_forget { KEYS_FORGET } else { KEYS_SUB };
     let label = if any {
         "Change\u{2026}"
@@ -207,10 +219,12 @@ fn spec<'a>(title: &'a str, sub: Option<&'a str>) -> RowSpec<'a> {
     }
 }
 
-fn own(
+/// The rows whose keys the app records. `title`: what a single row is called, in place of its action.
+pub(super) fn own(
     ui: &mut Ui,
     svgs: &mut Svgs,
-    rows: &[(Action, OwnRow); 3],
+    rows: &[(Action, OwnRow)],
+    title: Option<&str>,
     ready: bool,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -230,7 +244,7 @@ fn own(
         };
         // The mock's own rows show their button (and keys), never "Not set". The right side is
         // laid out from the right: the button is drawn first.
-        let spec = spec(action.title(), refused.as_deref());
+        let spec = spec(title.unwrap_or(action.title()), refused.as_deref());
         row_with(ui, svgs, &spec, pal, |ui| {
             if *state == OwnRow::Recording {
                 if btn(ui, "Cancel", BtnKind::Plain, true, true, pal).clicked() {

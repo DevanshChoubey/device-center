@@ -1,4 +1,4 @@
-//! Replies of the `SteelSeries` Arctis Nova 7 family and the Arctis 7+.
+//! Replies of the `SteelSeries` Arctis Nova 7 family, the Arctis Nova 5 and the Arctis 7+.
 //!
 //! The interface numbers no reports, so a reply starts with the command it answers.
 
@@ -18,7 +18,13 @@ pub struct Status {
 /// Reads a status reply. `None` when `bytes` is another report.
 #[must_use]
 pub fn status(family: Family, bytes: &[u8]) -> Option<Status> {
-    let [0xB0, connection, level, charging, rest @ ..] = bytes else {
+    // On a Nova 5 one byte that means nothing comes before the level.
+    let (connection, rest) = match bytes {
+        [0xB0, connection, _, rest @ ..] if family == Family::NovaFive => (connection, rest),
+        [0xB0, connection, rest @ ..] => (connection, rest),
+        _ => return None,
+    };
+    let [level, charging, rest @ ..] = rest else {
         return None;
     };
     let battery = match connection {
@@ -66,13 +72,22 @@ fn level_of(family: Family, level: u8, charging: u8) -> Result<BatteryReport, In
     })
 }
 
-/// The sidetone level (0 to 3) in an audio settings reply (`20`). `None` for another report.
+/// Where the sidetone is in the audio settings of an Arctis Nova 5: ten equalizer bands of six bytes and
+/// the microphone volume come before it.
+const FIVE_SIDETONE: usize = 62;
+
+/// The sidetone level (0 to `max`) in an audio settings reply (`20`). `None` for another report.
 #[must_use]
-pub fn sidetone(bytes: &[u8]) -> Option<Result<u8, Invalid>> {
-    let [0x20, _mic_volume, level, _limiter, ..] = bytes else {
+pub fn sidetone(family: Family, max: u8, bytes: &[u8]) -> Option<Result<u8, Invalid>> {
+    let [0x20, _mic_volume, second, _limiter, ..] = bytes else {
         return None;
     };
-    Some(if *level <= 3 {
+    let level = if family == Family::NovaFive {
+        bytes.get(FIVE_SIDETONE)?
+    } else {
+        second
+    };
+    Some(if *level <= max {
         Ok(*level)
     } else {
         Err(Invalid {
@@ -175,6 +190,7 @@ mod tests {
     // the answer to 20); Linux-Arctis-Manager ce07325 base_arctis_nova_7_gen2.yaml:88-107.
     #[test]
     fn settings_replies() {
+        let sidetone = |bytes: &[u8]| sidetone(Family::NovaPercent, 3, bytes);
         assert_eq!(sidetone(&[0x20, 7, 2, 0, 0]), Some(Ok(2)));
         assert_eq!(
             sidetone(&[0x20, 7, 4, 0]),
@@ -191,6 +207,51 @@ mod tests {
         assert_eq!(power_off(&[0xA0, 0x1E, 0x0A, 0, 0]), Some(30));
         assert_eq!(power_off(&[0xA0, 0x1E]), None);
         assert_eq!(power_off(&[0x20, 0x1E, 0]), None);
+    }
+
+    /// observed: `SteelSeries` Arctis Nova 5 (2232), firmware not recorded, Linux, 2026: an owner's replies
+    /// in loteran/Arctis-Sound-Manager 4a0f228 `tests/test_settings_readback.py` L183-L191: ten equalizer
+    /// bands, microphone volume 15, sidetone 0, limiter 0.
+    const FIVE_AUDIO: [u8; 64] = [
+        0x20, 0x1f, 0x00, 0x01, 0x00, 0x82, 0x05, 0x3e, 0x00, 0x01, 0x00, 0x82, 0x05, 0x7d, 0x00,
+        0x01, 0x00, 0x82, 0x05, 0xfa, 0x00, 0x01, 0x00, 0x82, 0x05, 0xf4, 0x01, 0x01, 0x00, 0x82,
+        0x05, 0xe8, 0x03, 0x01, 0x00, 0x82, 0x05, 0xd0, 0x07, 0x01, 0x00, 0x82, 0x05, 0xa0, 0x0f,
+        0x01, 0x00, 0x82, 0x05, 0x40, 0x1f, 0x01, 0x00, 0x82, 0x05, 0x80, 0x3e, 0x01, 0x00, 0x82,
+        0x05, 0x0f, 0x00, 0x00,
+    ];
+
+    #[test]
+    fn a_nova_5_has_its_sidetone_after_the_equalizer() {
+        let five = |bytes: &[u8]| sidetone(Family::NovaFive, 10, bytes);
+        assert_eq!(five(&FIVE_AUDIO), Some(Ok(0)));
+        // derived-doc: HeadsetControl 580e62d steelseries_arctis_nova_5.hpp L250-L287: byte 62, 0 to 10.
+        let mut louder = FIVE_AUDIO;
+        louder[62] = 10;
+        assert_eq!(five(&louder), Some(Ok(10)));
+        louder[62] = 11;
+        assert!(five(&louder).unwrap().is_err());
+        assert_eq!(five(&FIVE_AUDIO[..62]), None);
+    }
+
+    // derived-doc: HeadsetControl 580e62d steelseries_arctis_nova_5.hpp L194-L225 (level in byte 3,
+    // charging in byte 4) and Linux-Arctis-Manager 1ccd4e4 base_arctis_nova_5.yaml L69-L88 (the dial after them).
+    #[test]
+    fn a_nova_5_status_has_an_unused_byte() {
+        let s = status(Family::NovaFive, &[0xB0, 3, 9, 76, 1, 100, 40, 0]).unwrap();
+        assert_eq!(s.battery, Ok(level(Charge::Percent(76), ON)));
+        assert_eq!(
+            s.balance,
+            Some(Balance {
+                game: 100,
+                chat: 40
+            })
+        );
+        let off = status(Family::NovaFive, &[0xB0, 2, 9, 76, 3, 100, 40, 0]).unwrap();
+        assert_eq!(
+            (off.battery, off.balance),
+            (Ok(BatteryReport::HeadsetOff), None)
+        );
+        assert_eq!(status(Family::NovaFive, &[0xB0, 3, 9, 76]), None);
     }
 
     #[test]

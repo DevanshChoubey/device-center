@@ -127,7 +127,7 @@ impl Group {
             | InputField::Layers
             | InputField::LayoutOptions
             | InputField::FnKeysFirst => Self::Keys,
-            InputField::Debounce | InputField::LiftOff => Self::Other,
+            InputField::Debounce | InputField::LiftOff | InputField::StraightLines => Self::Other,
         }
     }
 }

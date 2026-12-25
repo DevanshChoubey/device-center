@@ -242,7 +242,9 @@ fn bullets_z3_row() {
 #[test]
 fn nord_buds_2_row() {
     let m = model(NORD_BUDS_2);
-    assert_flat_tree(m);
+    // The sources swap Off and noise cancelling, so neither has a name here.
+    let named: Vec<_> = m.noise.iter().map(|n| (n.mode, n.event)).collect();
+    assert_eq!(named, [(NoiseMode::Transparency, &[0x04][..])]);
     assert_eq!(
         m.eq_presets,
         &[

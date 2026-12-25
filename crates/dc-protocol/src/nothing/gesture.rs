@@ -230,21 +230,24 @@ impl Gesture {
         self.control == other.control && self.press == other.press
     }
 
-    /// Whether the vendor app writes this press for both earbuds at once: press and hold.
+    /// Whether the vendor app writes this press of the model `id` for both earbuds at once: press and hold, on most.
     // derived-doc: arslanovngc/nada `gesture.rs` L30 and its captured write `02 02 01 07 15 03 01
     // 07 15` (B172), commit 415eb84, read 2026-12-21.
     #[must_use]
-    pub const fn for_both_earbuds(self) -> bool {
+    pub fn for_both_earbuds(self, id: u16) -> bool {
+        !ONE_EARBUD.contains(&id) && self.is_hold()
+    }
+
+    fn is_hold(self) -> bool {
         matches!(self.control, Control::Left | Control::Right) && matches!(self.press, Press::Hold)
     }
 }
 
-/// `table` after `change`: the same press gets the new action, on both earbuds where the write
+/// `table` after `change`, which is for `both` earbuds or for one ([`Gesture::for_both_earbuds`]): the same press gets the new action, on both earbuds where the write
 /// covers both. A press the table does not have is not added.
 #[must_use]
-pub fn changed(table: &[Gesture], change: Gesture) -> Vec<Gesture> {
-    let hit =
-        |g: &Gesture| g.same_press(&change) || (change.for_both_earbuds() && g.for_both_earbuds());
+pub fn changed(both: bool, table: &[Gesture], change: Gesture) -> Vec<Gesture> {
+    let hit = |g: &Gesture| g.same_press(&change) || (both && change.is_hold() && g.is_hold());
     let action = change.action;
     table
         .iter()
@@ -252,11 +255,29 @@ pub fn changed(table: &[Gesture], change: Gesture) -> Vec<Gesture> {
         .collect()
 }
 
+/// The models that take a press and hold for one earbud alone.
+// derived-doc: Omega-Destroyer/PairFree `data/nothing/reports/B174_1.0.1.28.txt` L112-118 (commit 629c1344): the vendor app
+// writes `01 02 01 07 12`, and the read after it has another action on the right. B193: kbmod/earlink
+// `earlink/earlink/session.py` L248-250 (commit 2748530), one entry for every press. Read 2026-12-24.
+const ONE_EARBUD: [u16; 2] = [0xB174, 0xB193];
+
+/// The write that changes a press of an earbud of the model `id`.
+#[must_use]
+pub fn earbud_write(id: u16, change: Gesture) -> GestureWrite {
+    if ONE_EARBUD.contains(&id) {
+        GestureWrite::One(change)
+    } else {
+        GestureWrite::Changed(change)
+    }
+}
+
 /// A gesture write, in the form checked on the model it goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GestureWrite {
     /// Only the changed press, twice for a press both earbuds share: captured on a B172.
     Changed(Gesture),
+    /// Only the changed press, on the one earbud: recorded with a B174, press and hold too.
+    One(Gesture),
     /// The whole table read back with one change: what a B170 was tested with.
     WholeHeadphone([Gesture; 3]),
 }
@@ -266,7 +287,7 @@ impl GestureWrite {
     #[must_use]
     pub fn payload(&self) -> Vec<u8> {
         match *self {
-            Self::Changed(g) if g.for_both_earbuds() => table_bytes(&[
+            Self::Changed(g) if g.is_hold() => table_bytes(&[
                 Gesture {
                     control: Control::Left,
                     ..g
@@ -276,7 +297,7 @@ impl GestureWrite {
                     ..g
                 },
             ]),
-            Self::Changed(g) => table_bytes(&[g]),
+            Self::Changed(g) | Self::One(g) => table_bytes(&[g]),
             Self::WholeHeadphone(table) => table_bytes(&table),
         }
     }
@@ -286,6 +307,7 @@ impl GestureWrite {
         let taken = |g: &Gesture| accepted(id, g.control, g.press).contains(&g.action);
         match self {
             Self::Changed(g) => id == 0xB172 && taken(g),
+            Self::One(g) => ONE_EARBUD.contains(&id) && taken(g),
             Self::WholeHeadphone(table) => id == 0xB170 && table.iter().all(taken),
         }
     }
@@ -328,6 +350,9 @@ use Action::{
     Previous, Spatial, Volume, VolumeDown, VolumeUp,
 };
 
+/// The taps of the B174.
+const SKIP: &[Action] = &[Previous, Next, Assistant];
+
 /// The actions the model `id` takes for a press: empty for a press or a model with no evidence.
 ///
 /// The B172 lists are the vendor app's menus, every entry of which was changed in the capture; the
@@ -338,10 +363,12 @@ use Action::{
 #[must_use]
 pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Action] {
     match (id, control, press) {
-        (0xB172, Control::Left | Control::Right, Press::Double) => {
+        // B193: the vendor's list (PairFree `data/nothing/devices.json`, commit 629c1344), BudsLink `CMFBudsNeo.js` and
+        // kbmod/earlink: of its noise actions the two that a real one had.
+        (0xB172 | 0xB193, Control::Left | Control::Right, Press::Double) => {
             &[PlayPause, Previous, Next, Assistant, Action::None]
         }
-        (0xB172, Control::Left | Control::Right, Press::Triple) => {
+        (0xB172 | 0xB193, Control::Left | Control::Right, Press::Triple) => {
             &[Previous, Next, Assistant, Action::None]
         }
         (0xB172, Control::Left | Control::Right, Press::Hold) => &[
@@ -352,7 +379,7 @@ pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Acti
             Assistant,
             Action::None,
         ],
-        (0xB172, Control::Left | Control::Right, Press::DoubleHold) => {
+        (0xB172 | 0xB174 | 0xB193, Control::Left | Control::Right, Press::DoubleHold) => {
             &[VolumeUp, VolumeDown, Assistant, Action::None]
         }
         (0xB172, Control::CaseDial, Press::Single | Press::Double | Press::Triple) => &[
@@ -375,6 +402,12 @@ pub const fn accepted(id: u16, control: Control, press: Press) -> &'static [Acti
         (0xB172, Control::CaseDial, Press::Rotate) => &[Volume, Action::None],
         (0xB172, Control::CaseDialInCall, Press::Double) => &[MuteMic, Action::None],
         (0xB172, Control::CaseDialInCall, Press::Triple) => &[HangUp, Action::None],
+        (0xB193, Control::Left | Control::Right, Press::Hold) => {
+            &[NoiseCycle, NoiseAncTransparency, Assistant, Action::None]
+        }
+        // B174: the same list and `NothingEarOpen.js`.
+        (0xB174, Control::Left | Control::Right, Press::Double | Press::Triple) => SKIP,
+        (0xB174, Control::Left | Control::Right, Press::Hold) => &[VolumeUp, VolumeDown, Assistant],
         (0xB170, Control::Wheel, Press::Hold) => &[
             Action::None,
             NoiseCycle,

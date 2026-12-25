@@ -94,6 +94,7 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
+        | InputSetting::StraightLines(v)
         | InputSetting::ScrollReversed(v)
         | InputSetting::ThumbWheelReversed(v)
         | InputSetting::FnKeysFirst(v)
@@ -146,6 +147,7 @@ fn name(field: InputField) -> String {
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
         | InputField::Profile
+        | InputField::StraightLines
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers

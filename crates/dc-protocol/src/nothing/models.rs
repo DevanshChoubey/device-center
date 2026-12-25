@@ -184,6 +184,10 @@ use EqPreset::{
 use NoiseMode::{AncAdaptive, AncHigh, AncLow, AncMid, NoiseCancelling, Off, Transparency};
 
 /// Levels high/mid/low and adaptive, off 05, transparency 07 (most models' `noiseControl`).
+///
+/// The CMF Buds Neo, too, where upstream has one 04 for "noise cancelling": the vendor's list has high, mid, low, adaptive,
+/// transparency and off (Omega-Destroyer/PairFree `data/nothing/devices.json`, commit 629c1344), and kbmod/earlink
+/// (`earlink/earlink/protocol.py` L59-66, commit 2748530), written for a real pair, has the same six. Read 2026-12-24.
 const NC_LEVELS: NoiseTable = NoiseTable(&[
     (0x01, AncHigh),
     (0x02, AncMid),
@@ -207,13 +211,15 @@ const NC_EAR_1: NoiseTable = NoiseTable(&[
     (0x05, Off),
     (0x07, Transparency),
 ]);
-/// One noise cancelling byte (`CMFBuds.js`, `CMFBudsNeo.js`).
-const NC_SINGLE: NoiseTable =
-    NoiseTable(&[(0x04, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
 /// CMF Buds 2a. Not upstream's 04: on real ones the buds' own gesture reports 01, and 02 to 04 are
 /// accepted and sound like no noise cancelling (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92,
 /// commit 9772e36, firmware 1.0.1.60; `goesbyabhi/cmf_buds_control` `README.md`, commit a0b81ea, has 01
 /// too). Gadgetbridge and ear-web agree. Read 2026-12-21.
+///
+/// The first CMF Buds, too: YTArmen/cmf-buds-linux `README.md` L134 (commit 1e4dc03, a real pair, firmware 1.0.5.050) has 01
+/// for the strongest, 05 and 07; the vendor's list has one strength (Omega-Destroyer/PairFree `data/nothing/devices.json`, commit 629c1344).
+/// Its 02 and 03 are weaker ones by the first and none by the second, so noise control stays off on it
+/// (`guard::OFF_ON_MODEL`). Read 2026-12-24.
 const NC_BUDS_2A: NoiseTable =
     NoiseTable(&[(0x01, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
 /// Ear (Stick) (`EarStick.js`): off is 01.
@@ -393,7 +399,7 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         id: 0xB168,
         name: "CMF Buds",
         battery: Buds,
-        noise: NC_SINGLE,
+        noise: NC_BUDS_2A,
         eq: EQ_LMT_DIRAC_0,
         caps: NothingCaps {
             eq_listening_mode_type: true,
@@ -410,7 +416,7 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         id: 0xB193,
         name: "CMF Buds Neo",
         battery: Buds,
-        noise: NC_SINGLE,
+        noise: NC_LEVELS,
         eq: EQ_LMT_DIRAC_0,
         caps: NothingCaps {
             eq_listening_mode_type: true,

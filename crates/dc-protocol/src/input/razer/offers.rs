@@ -4,6 +4,7 @@
 use dc_core::ReadError;
 use dc_core::input::{InputField, LightEffect, LightZone, Limits, Offer};
 
+use super::lighting::ANY_LED;
 use super::settings::{self as wire, Command, DPI_MIN, FIRST, SLEEP_RANGE, STAGES_MAX};
 
 /// Whether a device has several stored profiles.
@@ -102,6 +103,8 @@ pub(super) struct Has {
     effects: &'static [LightEffect],
     /// The lowest brightness, in percent.
     dimmest: u16,
+    /// Whether its one light is changed by the number 0, although it is read by its own.
+    pub by_zero: bool,
     /// The settings that can be changed.
     change: &'static [InputField],
     /// Those that can be changed too, though nobody was seen to do it on this model: two sources agree on how.
@@ -140,6 +143,7 @@ impl Has {
             rates: None,
             effects: EFFECTS,
             dimmest: 0,
+            by_zero: false,
             change: &[],
             untried: &[],
             read: &[],
@@ -191,6 +195,24 @@ impl Has {
     pub(super) const fn never_dark(mut self) -> Self {
         self.dimmest = 1;
         self
+    }
+
+    /// For a mouse whose one light is changed as [`ANY_LED`]: it refuses a question for that number, and answers for
+    /// the light's own.
+    pub(super) const fn lit_by_zero(mut self) -> Self {
+        self.by_zero = true;
+        self
+    }
+
+    /// `command` as this model takes it.
+    pub(super) fn addressed(&self, mut command: Command) -> Command {
+        if self.by_zero
+            && [wire::SET_BRIGHTNESS, wire::SET_LIGHT].contains(&command.id)
+            && let Some(led) = command.arguments.get_mut(1)
+        {
+            *led = ANY_LED;
+        }
+        command
     }
 
     pub(super) const fn profiles(mut self, profiles: Profiles) -> Self {
@@ -273,6 +295,7 @@ impl Has {
             InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::StraightLines
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
@@ -306,6 +329,7 @@ impl Has {
             | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::StraightLines
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff
@@ -343,6 +367,7 @@ impl Has {
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::ArrowSwap
+                | InputField::StraightLines
                 | InputField::DpiShift
                 | InputField::DpiStart
                 | InputField::LiftOff
@@ -391,6 +416,7 @@ impl Has {
             InputField::Debounce
             | InputField::Sleep(_)
             | InputField::ArrowSwap
+            | InputField::StraightLines
             | InputField::DpiShift
             | InputField::DpiStart
             | InputField::LiftOff

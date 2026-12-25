@@ -278,12 +278,10 @@ async fn refusals_send_nothing() {
             reason: NO_GESTURE_SET
         })
     );
-    // The Buds 4: its owner names no feature (PN-OPPO-257); its hold only cycles noise control.
-    let mut buds4 = Script::buds4();
-    buds4.reply(0x0100, &AIR7_PRO_BITMAP);
-    let left_double_none =
-        OppoSetting::Gesture(Side::Left, Gesture::DoubleTap, GestureAction::None);
-    let (outcome, _) = write(&buds4, left_double_none).await;
+    // The realme Buds T200 Lite: its owner names no feature (PN-OPPO-137).
+    let mut t200_lite = Script::t200_lite();
+    t200_lite.reply(0x0100, &AIR7_PRO_BITMAP);
+    let (outcome, _) = write(&t200_lite, LEFT_DOUBLE_PLAY).await;
     assert_eq!(
         outcome,
         Err(ApiError::NotSupported {

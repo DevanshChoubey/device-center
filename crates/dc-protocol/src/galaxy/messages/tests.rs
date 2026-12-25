@@ -1165,7 +1165,11 @@ fn no_encoded_request_uses_a_denied_id() {
 // provenance: observed for the Buds2 and Buds4 Pro (galaxy/captures/*_equalizer.txt); derived-doc for
 // the Buds2 Pro (Gadgetbridge 84e452b), the Buds3 Pro (two owners' reports) and the Buds4 (PairFree
 // PROTOCOL.md:321-323, 0ebba78, from Samsung's plugin): docs/galaxy-id-audit.md, "0x86".
-const EQ_MODELS: [GalaxyModelId; 5] = [
+const EQ_MODELS: [GalaxyModelId; 8] = [
+    // The first three since 2026-12-24: `send_gate::equalizer` names the owners.
+    GalaxyModelId::BudsCore,
+    GalaxyModelId::Buds3,
+    GalaxyModelId::BudsFe,
     GalaxyModelId::Buds2,
     GalaxyModelId::Buds2Pro,
     GalaxyModelId::Buds3Pro,
@@ -1189,7 +1193,7 @@ fn equalizer_requests_are_refused() {
             );
         }
     }
-    assert_eq!(refused, 8);
+    assert_eq!(refused, 5);
     assert!(!EQ_MODELS.contains(&GalaxyModelId::BudsPro));
 }
 

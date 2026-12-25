@@ -8,6 +8,8 @@
 //! - It also turns the five steps of a Nova 7 into 0, 25, 50, 75 and 100, and `hid-logitech-hidpp`
 //!   works out its percentage from the voltage. Neither is a percentage the headset gave, so both
 //!   become words again here.
+//! - For an Arctis Nova 5X it takes the byte that the maker's description and `HeadsetControl` call unused
+//!   (`steelseries_arctis_nova_parse_status`), so its level for one is not used.
 //! - `hid-corsair-void` passes on a level that is about 54 too high while charging.
 //!
 //! Read in torvalds/linux c912c0c (7.4 development), `drivers/hid`.
@@ -57,9 +59,13 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
             25..=59 => ChargeWord::Medium,
             _ => ChargeWord::High,
         }),
-        Family::NovaPercent | Family::CorsairVoid | Family::CloudTwo | Family::CloudThreeS => {
-            Charge::Percent(percent)
-        }
+        Family::NovaFive => return None,
+        Family::NovaPercent
+        | Family::CorsairVoid
+        | Family::CloudTwo
+        | Family::CloudThreeS
+        | Family::CloudThree
+        | Family::CloudAlpha => Charge::Percent(percent),
     };
     Some(BatteryReport::Level {
         charge,
@@ -87,6 +93,13 @@ mod tests {
             charge,
             charging: Some(charging),
         }
+    }
+
+    // derived-doc: torvalds/linux c912c0c hid-steelseries-arctis.c L232-L256 and L761-L763 against
+    // Sapd/HeadsetControl 580e62d steelseries_arctis_nova_5.hpp L194-L225.
+    #[test]
+    fn the_level_of_a_nova_5_is_asked_of_its_dongle() {
+        assert_eq!(read(Family::NovaFive, "Discharging", "9"), None);
     }
 
     // derived-upstream: torvalds/linux c912c0c hid-steelseries-arctis.c, `steelseries_battery_register`

@@ -367,6 +367,10 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         Some(reason) if !unread => reason,
         Some(_) | None => state_note(&s.state).to_owned(),
     };
+    let note = match s.settings_not_tried() {
+        Some(more) => format!("{note} {more}"),
+        None => note,
+    };
     Page::Groups {
         groups,
         footnote: Some(match from {

@@ -8,9 +8,11 @@ use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_SIDETONE, Feature, Refusal, Request, encode,
 };
 use dc_protocol::headsets::hidpp::{self, Reply};
-use dc_protocol::headsets::hyperx::{cloud_three, cloud_two};
+use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
 use dc_protocol::headsets::models::{Family, Model, Offer};
-use dc_protocol::headsets::{Balance, BatteryReport, Invalid, corsair, nova};
+use dc_protocol::headsets::{
+    Balance, BatteryReport, Charge as ReportedCharge, Invalid, corsair, nova,
+};
 use dc_transport::hid::{Dongle, HidBus, HidError, HidLink};
 
 use super::{
@@ -203,8 +205,21 @@ impl Talk<'_> {
             }
             return Ok(level);
         }
+        let (family, max) = (self.model.family, self.model.sidetone_max);
         self.ask(Request::Sidetone, None, |r| {
-            nova::sidetone(r).map(|v| v.map_err(Fault::Invalid))
+            let said = match family {
+                Family::CloudTwo => cloud_two::sidetone(r),
+                Family::CloudThreeS => cloud_three::sidetone(r),
+                Family::CloudThree => cloud_three_wireless::sidetone(r),
+                // The guard sends the question to none of the last three.
+                Family::NovaPercent
+                | Family::NovaSteps
+                | Family::NovaFive
+                | Family::HidPp
+                | Family::CorsairVoid
+                | Family::CloudAlpha => nova::sidetone(family, max, r),
+            };
+            said.map(|v| v.map_err(Fault::Invalid))
         })
     }
 
@@ -221,7 +236,16 @@ impl Talk<'_> {
             Family::CloudTwo => {
                 self.ask(Request::PowerOff, None, |r| cloud_two::power_off(r).map(Ok))
             }
-            Family::NovaPercent | Family::NovaSteps | Family::CorsairVoid | Family::CloudThreeS => {
+            Family::CloudThreeS => self.ask(Request::PowerOff, None, |r| {
+                cloud_three::power_off(r).map(|v| v.map_err(Fault::Invalid))
+            }),
+            Family::CloudThree => self.ask(Request::PowerOff, None, |r| {
+                cloud_three_wireless::power_off(r).map(Ok)
+            }),
+            Family::CloudAlpha => self.ask(Request::PowerOff, None, |r| {
+                cloud_alpha::power_off(r).map(Ok)
+            }),
+            Family::NovaPercent | Family::NovaSteps | Family::NovaFive | Family::CorsairVoid => {
                 self.ask(Request::PowerOff, None, |r| nova::power_off(r).map(Ok))
             }
         }
@@ -234,7 +258,7 @@ impl Talk<'_> {
         known: bool,
     ) -> Result<(Option<Battery>, Option<Balance>), Fault> {
         match self.model.family {
-            family @ (Family::NovaPercent | Family::NovaSteps) => self
+            family @ (Family::NovaPercent | Family::NovaSteps | Family::NovaFive) => self
                 .ask(Request::Status, None, |r| nova::status(family, r).map(Ok))
                 .map(|s| (Some(s.battery), s.balance)),
             Family::HidPp => {
@@ -257,22 +281,58 @@ impl Talk<'_> {
                     self.ask(Request::Charging, None, |r| cloud_two::charging(r).map(Ok));
                 Ok((Some(with_charging(level, charging)?), None))
             }
-            Family::CloudThreeS => {
-                let on = self.ask(Request::Connection, None, |r| {
-                    cloud_three::connected(r).map(Ok)
-                })?;
-                if on == Some(false) {
-                    return Err(Fault::Off);
-                }
-                let level = self.ask(Request::Status, None, |r| {
-                    cloud_three::battery(r).map(|b| b.ok_or(Fault::Off))
-                })?;
-                let charging = self.ask(Request::Charging, None, |r| {
-                    cloud_three::charging(r).map(Ok)
+            Family::CloudThreeS => self.connected_level(
+                cloud_three::connected,
+                cloud_three::battery,
+                cloud_three::charging,
+            ),
+            Family::CloudThree => self.connected_level(
+                cloud_three_wireless::connected,
+                cloud_three_wireless::battery,
+                cloud_three_wireless::charging,
+            ),
+            Family::CloudAlpha => {
+                let (battery, balance) = self.connected_level(
+                    cloud_alpha::connected,
+                    |r| cloud_alpha::battery(r).map(Some),
+                    cloud_alpha::charging,
+                )?;
+                // `HeadsetControl` 580e62d gives no level while it charges.
+                let battery = battery.map(|b| {
+                    b.map(|report| match report {
+                        BatteryReport::Level {
+                            charging: Some(true),
+                            ..
+                        } => BatteryReport::Level {
+                            charge: ReportedCharge::NotKnownWhileCharging,
+                            charging: Some(true),
+                        },
+                        BatteryReport::Level { .. }
+                        | BatteryReport::HeadsetOff
+                        | BatteryReport::NotReported => report,
+                    })
                 });
-                Ok((Some(with_charging(level, charging)?), None))
+                Ok((battery, balance))
             }
         }
+    }
+
+    /// Whether the headset is connected, then its level and whether it is charging, on a dongle where these
+    /// are three questions.
+    fn connected_level(
+        &mut self,
+        connected: impl Fn(&[u8]) -> Option<Option<bool>>,
+        battery: impl Fn(&[u8]) -> Option<Option<Result<ReportedCharge, Invalid>>>,
+        charging: impl Fn(&[u8]) -> Option<Option<bool>>,
+    ) -> Result<(Option<Battery>, Option<Balance>), Fault> {
+        if self.ask(Request::Connection, None, |r| connected(r).map(Ok))? == Some(false) {
+            return Err(Fault::Off);
+        }
+        let level = self.ask(Request::Status, None, |r| {
+            battery(r).map(|b| b.ok_or(Fault::Off))
+        })?;
+        let charging = self.ask(Request::Charging, None, |r| charging(r).map(Ok));
+        Ok((Some(with_charging(level, charging)?), None))
     }
 }
 
@@ -286,7 +346,7 @@ fn first(parameters: &[u8]) -> Result<u8, Fault> {
 /// A level with the answer to the question whether it is charging. Without that answer the level still
 /// stands; charging is then not known.
 fn with_charging(
-    level: Result<dc_protocol::headsets::Charge, Invalid>,
+    level: Result<ReportedCharge, Invalid>,
     charging: Result<Option<bool>, Fault>,
 ) -> Result<Battery, Fault> {
     let charging = match charging {
@@ -361,8 +421,12 @@ impl Session<'_> {
             });
         }
         if self.dongle.model.sidetone == Offer::Change {
-            if self.dongle.model.family == Family::CloudThreeS {
-                // It says so only when it changes, so nothing is known of a time it was away either.
+            let answer = talk.sidetone(features);
+            let says_on_change = self.dongle.model.family == Family::CloudThreeS;
+            s.sidetone_said_on_change = says_on_change && answer == Err(Fault::NoReply);
+            if s.sidetone_said_on_change {
+                // Not every firmware may answer. One that does not says it when it changes, so nothing is known
+                // of a time it was away either.
                 update(&mut s.sidetone, |old| match old {
                     Reading::Error(_)
                     | Reading::Value {
@@ -372,7 +436,6 @@ impl Session<'_> {
                     Reading::Value { .. } | Reading::Unsupported { .. } => old,
                 });
             } else {
-                let answer = talk.sidetone(features);
                 self.settle(&mut s.sidetone, answer, NOT_THERE)?;
             }
         }
@@ -545,8 +608,44 @@ impl Talk<'_> {
             }
             Family::CloudThreeS => {
                 self.is_on(features)?;
-                // The only word on it is the report the headset sends when the setting changes.
-                return self.ask(request, None, |r| cloud_three::sidetone_changed(r).map(Ok));
+                if matches!(setting, HeadsetSetting::Sidetone(_)) {
+                    // The headset sends a report of its own when this changes.
+                    match self.ask(request, None, |r| cloud_three::sidetone_changed(r).map(Ok)) {
+                        Err(Fault::NoReply) => {}
+                        answer => return answer,
+                    }
+                } else {
+                    self.send(request, None)?;
+                    self.pause(1)?;
+                }
+            }
+            Family::CloudThree => {
+                self.is_on(features)?;
+                // The dongle repeats a change at once. The headset's own word comes up to a second later.
+                let told = self.ask(request, None, |r| match setting {
+                    HeadsetSetting::Sidetone(_) => {
+                        cloud_three_wireless::sidetone_changed(r).map(|v| v.map_err(Fault::Invalid))
+                    }
+                    HeadsetSetting::PowerOff(_) => {
+                        cloud_three_wireless::power_off_changed(r).map(Ok)
+                    }
+                })?;
+                let (HeadsetSetting::Sidetone(asked) | HeadsetSetting::PowerOff(asked)) = setting;
+                if told != asked {
+                    return Ok(told);
+                }
+            }
+            Family::NovaFive => {
+                // As for the others below. How this one keeps a setting has one source, so it is not told to.
+                self.is_on(features)?;
+                self.send(request, None)?;
+                self.pause(1)?;
+                self.is_on(features)?;
+            }
+            Family::CloudAlpha => {
+                self.is_on(features)?;
+                self.send(request, None)?;
+                self.pause(1)?;
             }
             Family::NovaPercent | Family::NovaSteps => {
                 // The dongle takes and repeats a setting for a headset that is off, which confirms

@@ -6,8 +6,9 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
-    KeyMemory, KeyPosition, KeyWrite, Light, LightEffect, Limits, NEVER_FREED, Offer, effect_word,
-    field_word, function_word, key_action_word, lift_word, timer_word, wheel_word, zone_word,
+    KeyMemory, KeyPosition, KeyWrite, LiftOff, Light, LightEffect, Limits, NEVER_FREED, Offer,
+    effect_word, field_word, function_word, key_action_word, lift_word, timer_word, wheel_word,
+    zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -166,6 +167,7 @@ fn value(setting: &InputSetting) -> Value {
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
+        | InputSetting::StraightLines(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::ThumbWheelReversed(on)
         | InputSetting::FnKeysFirst(on)
@@ -288,6 +290,10 @@ fn takes(offer: &Offer) -> Value {
             json!({ "one_of": ["low", "medium", "high"] })
         }
         Limits::Fixed => json!({ "one_of": [true, false] }),
+        Limits::Choices(all) if offer.field == InputField::LiftOff => {
+            let heights = all.iter().filter_map(|v| LiftOff::of_number(*v));
+            json!({ "one_of": heights.map(lift_word).collect::<Vec<_>>() })
+        }
         // As the values are, with a word for "never".
         Limits::Choices(all) if offer.field == InputField::WheelRelease => {
             let all = all.iter().filter_map(|v| u8::try_from(*v).ok());

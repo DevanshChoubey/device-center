@@ -32,7 +32,9 @@ const ANSWER_WAIT: Duration = Duration::from_secs(5);
 const RESULT_WAIT: Duration = Duration::from_secs(40);
 
 /// Each action's keys, in [`Action::ALL`]'s order: what the settings file keeps (Windows, macOS).
-pub type SavedKeys = [Option<Keys>; 3];
+pub type SavedKeys = [Option<Keys>; ACTIONS];
+/// How many shortcuts there are.
+pub const ACTIONS: usize = Action::ALL.len();
 
 /// One row of the Shortcuts group on Windows and macOS.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +80,7 @@ pub enum KeysView {
     /// Linux: the desktop chooses.
     Desktop {
         /// Each action's keys in the desktop's words, `None` when not set.
-        triggers: [(Action, Option<String>); 3],
+        triggers: [(Action, Option<String>); ACTIONS],
         /// The desktop's window is open (`keys-wait`).
         waiting: bool,
         /// The last choice set nothing (`keys-refused`).
@@ -91,7 +93,7 @@ pub enum KeysView {
     /// Windows and macOS: the app records the keys.
     Own {
         /// Each action's row.
-        rows: [(Action, OwnRow); 3],
+        rows: [(Action, OwnRow); ACTIONS],
         /// The system has answered; before, the buttons wait.
         ready: bool,
     },
@@ -116,11 +118,13 @@ pub struct Shortcuts {
     refused: Option<(Asked, ShortcutError)>,
     /// Saved keys the system refused at start, by action: shown on their rows, and kept in the
     /// settings file until that shortcut is changed.
-    not_restored: [Option<(Keys, ShortcutError)>; 3],
+    not_restored: [Option<(Keys, ShortcutError)>; ACTIONS],
     recording: Option<Action>,
     /// What the settings file should keep now, after a user's change took.
     to_save: Option<SavedKeys>,
     presses: Vec<Action>,
+    /// The scene shortcuts pressed, by their numbers.
+    scenes: Vec<u8>,
     runner: Runner,
 }
 
@@ -167,7 +171,10 @@ impl Shortcuts {
                 // Windows and macOS take a registered combination before the window sees it: a
                 // shortcut pressed while a row records is that row's keys, not a press.
                 let Some(recording) = self.recording.take() else {
-                    self.presses.push(action);
+                    match action.scene() {
+                        Some(number) => self.scenes.push(number),
+                        None => self.presses.push(action),
+                    }
                     return false;
                 };
                 if recording != action
@@ -366,6 +373,11 @@ impl Shortcuts {
         saved
     }
 
+    /// The scene shortcuts pressed since the last call.
+    pub fn take_scenes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.scenes)
+    }
+
     /// The presses since the last call.
     fn take_presses(&mut self) -> Vec<Action> {
         std::mem::take(&mut self.presses)
@@ -399,6 +411,9 @@ fn index_of(action: Action) -> usize {
         Action::NextMode => 0,
         Action::Mute => 1,
         Action::Connect => 2,
+        Action::Scene1 => 3,
+        Action::Scene2 => 4,
+        Action::Scene3 => 5,
     }
 }
 

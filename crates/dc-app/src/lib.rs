@@ -25,6 +25,7 @@ pub mod render_health;
 mod restart;
 pub mod route;
 pub mod run_loop;
+pub mod scenes;
 pub mod screens;
 pub mod single;
 #[cfg(feature = "test-seams")]
@@ -640,6 +641,20 @@ fn login_env(sandboxed: bool) -> dc_api::desktop::login::LoginEnv {
     }
 }
 
+/// Gives `core` what is kept in the app's folder: the sound presets' old values and the scenes, which can follow the
+/// program in front once the person wants that.
+fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) -> AppCore {
+    let changed = waker.repaint();
+    core.watch_programs_with(Box::new(move || {
+        dc_api::desktop::front::Front::start(std::sync::Arc::clone(&changed))
+    }));
+    let Some(dir) = dir else { return core };
+    let presets = core::SoundPresets::in_data_dir(&dir, waker.repaint());
+    let mut core = core.with_sound_presets(presets);
+    core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
+    core
+}
+
 /// Runs the app until it quits. When it already runs, brings that window to the front instead.
 /// With `--tray` (open at login) it starts in the tray, with no window, when the tray switch is
 /// on.
@@ -701,11 +716,10 @@ pub fn run(args: &Args) -> eframe::Result {
     core.updates = system_updates(args, dir.clone(), stored.updates, core_clock, &waker);
     core.checks = checks::Checks::on_this_computer(waker.repaint(), args.is_replay());
     if !args.is_replay() {
-        if let Some(dir) = dir.as_deref() {
-            core = core.with_sound_presets(core::SoundPresets::in_data_dir(dir, waker.repaint()));
-        }
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
-        core.input_devices = InputHub::start(id_key, dir, clock_of_inputs, waker.repaint());
+        let theirs = dir.clone();
+        core.input_devices = InputHub::start(id_key, theirs, clock_of_inputs, waker.repaint());
+        core = with_kept_files(core, dir, &waker);
     }
     let in_tray = args.tray && stored.tray && !args.is_replay();
     let mode = CloseMode::for_this_system();

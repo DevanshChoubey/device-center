@@ -46,6 +46,35 @@ macro_rules! kbd_signal {
         )
     };
 }
+macro_rules! vial_gui {
+    ($at:literal) => {
+        at!(
+            "vial-kb/vial-gui",
+            "aef8222a2d0429a183b2ed692d5f9efcfd383f08",
+            $at
+        )
+    };
+}
+/// Firmware in Rust, written apart from QMK.
+macro_rules! rumcake {
+    ($at:literal) => {
+        at!(
+            "Univa/rumcake",
+            "d73468f7cf7efe4559a9698a4f8fc8c53594b187",
+            $at
+        )
+    };
+}
+/// For a Phoenix Project No 1.
+macro_rules! nazg {
+    ($at:literal) => {
+        at!(
+            "mymakercorner/nazg",
+            "f4710d78db3cbde6111e438868213ae800783aa8",
+            $at
+        )
+    };
+}
 /// For a Keychron K3 Pro.
 macro_rules! keychron_control {
     ($at:literal) => {
@@ -136,6 +165,19 @@ const fn listed(
             },
         ],
     }
+}
+
+/// As [`listed`], for a command that nobody was seen to send to a real keyboard. These were opened by the
+/// coordinator on 2026-12-24 on the owner's general request, where two sources agree (`docs/research/unblock.md`); the app says that nobody has tried it.
+const fn not_seen(
+    command: u16,
+    name: &'static str,
+    purpose: Purpose,
+    [first, second]: [&'static str; 2],
+) -> Sent {
+    let mut sent = listed(command, name, purpose, [first, second]);
+    sent.proofs[0].real = false;
+    sent
 }
 
 const fn asks(command: u16, name: &'static str, proofs: [&'static str; 2]) -> Sent {
@@ -271,7 +313,88 @@ pub static SENT: &[Sent] = &[
     light_before_11(0x0881, "effect of the light (up to version 10)"),
     light_before_11(0x0882, "speed of the light (up to version 10)"),
     light_before_11(0x0883, "colour of the light (up to version 10)"),
+    set_before_11(0x0780, "set the brightness (up to version 10)", 0x0880),
+    set_before_11(0x0781, "set the effect (up to version 10)", 0x0881),
+    set_before_11(0x0782, "set the speed (up to version 10)", 0x0882),
+    set_before_11(0x0783, "set the colour (up to version 10)", 0x0883),
+    // The first says "persisted" of a Corne v4, not that it was there after a restart.
+    changes(
+        0x0900,
+        "keep the light (up to version 10)",
+        0x0880,
+        [
+            vitaly!("README.md#L897-L914"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L366-L367"),
+        ],
+    ),
+    // The first read and wrote the light of a real keyboard. rumcake has the same numbers in its firmware.
+    asks(
+        0x0802,
+        "a value of the light below the keys (version 11 and up)",
+        [
+            nazg!("CLAUDE.md?plain=1#L186"),
+            remap!("src/services/hid/Commands.ts#L250-L280"),
+        ],
+    ),
+    changes(
+        0x0702,
+        "set a value of the light below the keys (version 11 and up)",
+        0x0802,
+        [
+            nazg!("CLAUDE.md?plain=1#L186"),
+            remap!("src/services/hid/Commands.ts#L290-L322"),
+        ],
+    ),
+    changes(
+        0x0902,
+        "keep the light below the keys",
+        0x0802,
+        [
+            nazg!("CLAUDE.md?plain=1#L186"),
+            remap!("src/services/hid/Commands.ts#L324-L345"),
+        ],
+    ),
+    not_seen(
+        0x0805,
+        "a value of the LED matrix (version 11 and up)",
+        Purpose::Ask,
+        [
+            qmk!("quantum/via.c#L778-L797"),
+            rumcake!("rumcake/src/via/protocol_12/mod.rs#L351-L388"),
+        ],
+    ),
+    not_seen(
+        0x0705,
+        "set a value of the LED matrix (version 11 and up)",
+        Purpose::Change { read_back: 0x0805 },
+        [
+            qmk!("quantum/via.c#L799-L822"),
+            rumcake!("rumcake/src/via/protocol_12/mod.rs#L389-L418"),
+        ],
+    ),
+    not_seen(
+        0x0905,
+        "keep the LED matrix",
+        Purpose::Change { read_back: 0x0805 },
+        [
+            qmk!("quantum/via.c#L824-L826"),
+            rumcake!("rumcake/src/via/protocol_12/mod.rs#L419"),
+        ],
+    ),
 ];
+
+/// The first read back what it set, on a Keychron K8 Pro with version 9.
+const fn set_before_11(command: u16, name: &'static str, read_back: u16) -> Sent {
+    changes(
+        command,
+        name,
+        read_back,
+        [
+            kbd_signal!("kbd_signal/via.py#L329-L363"),
+            vial_gui!("src/main/python/protocol/keyboard_comm.py#L339-L356"),
+        ],
+    )
+}
 
 const fn light_before_11(command: u16, name: &'static str) -> Sent {
     asks(

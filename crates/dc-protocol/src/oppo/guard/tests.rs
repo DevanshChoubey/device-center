@@ -527,9 +527,10 @@ fn added_requests_pass_with_their_bytes() {
         for (_, preset) in m.eq_presets {
             let passes = Request::SetEqPreset(*preset).encode(1).is_ok();
             assert_eq!(passes, *preset <= 3, "{} {preset}", m.name);
-            // provenance: observed: the Nord Buds 3 Pro's own list (`PRESETS_BY_MODEL`).
-            if !passes && id != NORD_BUDS_3_PRO {
-                assert!(write_off(m, &Request::SetEqPreset(*preset)).is_some());
+            // provenance: observed: the two Nords' own lists (`PRESETS_BY_MODEL`). No other added
+            // model has a preset above 3.
+            if !passes {
+                assert!([NORD_BUDS_3_PRO, NORD_BUDS_3].contains(&id), "{}", m.name);
             }
         }
     }
@@ -550,8 +551,9 @@ fn added_requests_pass_with_their_bytes() {
 }
 
 // The tier rule (docs/oppo-id-audit.md "Tiers"): a confirmed model's writes are only what its owner line names (PN-OPPO-6 to
-// PN-OPPO-10) and whose command already has a second source. No line names bass boost, so `1D` is
-// read only on all five; the Buds Pro 2's line names noise control alone among settings.
+// PN-OPPO-10) and whose command already has a second source, or what an owner wrote and read back
+// (the sources are at `OFF`). No line names bass boost, so `1D` is read only on the three where no
+// owner tried it.
 #[test]
 fn added_writes_that_are_off() {
     let off = |id, r: &Request| write_off(added(id), r).is_some();
@@ -560,21 +562,27 @@ fn added_writes_that_are_off() {
         let m = added(id);
         let nc = m.noise.first().unwrap().set;
         assert!(!off(id, &Request::SetNoiseControl(nc)), "{}", m.name);
-        for f in [
-            Feature::DynamicBass,
-            Feature::HighRes,
-            Feature::DualConnection,
-        ] {
+        for f in [Feature::HighRes, Feature::DualConnection] {
             assert!(off(id, &sw(f)), "{} {f:?}", m.name);
         }
+        // provenance: observed: the Buds Pro 3 (nic0manz/oneplus_buds3_pro_dotnet ecb5ab8,
+        // README.md L24) and the Nord Buds 3 Pro (S1M0N38/opnb3p c034d1b, docs/wire.md L116-131).
+        assert_eq!(
+            off(id, &sw(Feature::DynamicBass)),
+            ![BUDS_PRO_3, NORD_BUDS_3_PRO].contains(&id),
+            "{} dynamic bass",
+            m.name
+        );
     }
     // Equalizer: on where the owner line names it and the ids are 0 to 3.
     assert!(!off(BUDS_3, &Request::SetEqPreset(1)));
     assert!(!off(BUDS_PRO_3, &Request::SetEqPreset(3)));
     // provenance: observed: the Nord Buds 3 Pro's presets (`PRESETS_BY_MODEL`).
     assert!(!off(NORD_BUDS_3_PRO, &Request::SetEqPreset(3)));
+    // provenance: observed: the Buds Pro 2 (GazzasaurusRex/oneplus-buds-omarchy b85229d,
+    // docs/devices/oneplus-buds-pro-2.md L28-35) and the Nord Buds 3 (melodyctl issue 1).
     for id in [BUDS_PRO_2, NORD_BUDS_3] {
-        assert!(off(id, &Request::SetEqPreset(3)), "{id:#x}");
+        assert!(!off(id, &Request::SetEqPreset(3)), "{id:#x}");
     }
     // Wear detection as named; 3D audio is read only (spatial_audio_is_read_only_where_the_bitmap_picks_it).
     for id in [BUDS_3, BUDS_PRO_3, NORD_BUDS_3_PRO] {
@@ -646,7 +654,8 @@ fn oneplus_writes_that_are_off() {
         (0x06_1014, true, false, &[Wear]),
         (0x05_0C14, true, true, &[]),
         (0x05_1014, false, true, &[]),
-        (0x06_2414, true, true, &[]),
+        // Noise control was on until 2026-12-25: its two sources disagree (`OFF`).
+        (0x06_2414, false, true, &[]),
         (0x06_2C14, false, true, &[]),
         (0x06_5854, false, true, &[]),
     ]);
@@ -988,12 +997,15 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
             m.name
         );
     }
-    // The rest of the row is not opened by the bitmap: the Nord Buds 3's equalizer stays off.
-    // provenance: observed: the Nord Buds 3 Pro's is on, on any link (`PRESETS_BY_MODEL`).
+    // The rest of the row is not opened by the bitmap: the Nord Buds 3's dynamic bass stays off.
     let nord3 = by_id(0x06_5014);
-    assert!(write_off_on_link(nord3, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_some());
-    let nord3pro = by_id(0x06_4414);
-    assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_none());
+    let bass = Request::SetFeatureSwitch(Feature::DynamicBass, true);
+    assert!(write_off_on_link(nord3, &bass, Some(&caps(&[7, 43]))).is_some());
+    // provenance: observed: the equalizer of both Nords is on, on any link (`PRESETS_BY_MODEL`).
+    for id in [0x06_5014, 0x06_4414] {
+        let r = Request::SetEqPreset(3);
+        assert!(write_off_on_link(by_id(id), &r, Some(&caps(&[7, 43]))).is_none());
+    }
     assert!(
         CAPS_NOT_READ.contains("have not said yet how they switch it")
             && CAPS_DISPUTED.contains("not confirmed on this model yet")
@@ -1276,16 +1288,17 @@ fn set_gesture(function: u8) -> Request {
 // PN-OPPO-94, PN-OPPO-125, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-132, PN-OPPO-134 to PN-OPPO-136,
 // PN-OPPO-138 to PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256). The OPPO Enco Buds is on the list since
 // its owner's newer line names gestures (PN-OPPO-425: "battery, low latency, gestures, find my
-// earbuds").
+// earbuds"), and the Buds 4 since an owner changed a gesture and used it (provenance: derived-doc:
+// pacceka-buddha/BudsControl 7a93986, docs/TESTING.md L39).
 #[test]
 fn gestures_are_changed_only_where_an_owner_names_them() {
-    let named: [u32; 42] = [
+    let named: [u32; 43] = [
         0x06_1012, 0x06_1014, 0x06_1410, 0x06_2010, 0x06_2012, 0x06_2410, 0x06_2412, 0x06_2414,
         0x06_2812, 0x06_2C14, 0x06_3012, 0x06_3412, 0x06_3414, 0x06_3810, 0x06_3C12, 0x06_3C14,
-        0x06_4014, 0x06_4412, 0x06_4414, 0x06_4810, 0x06_4812, 0x06_4C12, 0x06_5014, 0x06_5452,
-        0x06_5852, 0x06_5854, 0x06_5C10, 0x06_5C12, 0x06_6010, 0x06_6452, 0x06_6812, 0x06_6814,
-        0x06_6C12, 0x06_7010, 0x06_7014, 0x06_7052, 0x06_7814, 0x06_8010, 0x06_A850, 0x06_C410,
-        0x06_D810, 0x06_E410,
+        0x06_4014, 0x06_4412, 0x06_4414, 0x06_4810, 0x06_4812, 0x06_4C12, 0x06_5014, 0x06_5414,
+        0x06_5452, 0x06_5852, 0x06_5854, 0x06_5C10, 0x06_5C12, 0x06_6010, 0x06_6452, 0x06_6812,
+        0x06_6814, 0x06_6C12, 0x06_7010, 0x06_7014, 0x06_7052, 0x06_7814, 0x06_8010, 0x06_A850,
+        0x06_C410, 0x06_D810, 0x06_E410,
     ];
     let mut writes = GESTURE_WRITES.to_vec();
     writes.sort_unstable();
@@ -1303,8 +1316,8 @@ fn gestures_are_changed_only_where_an_owner_names_them() {
             assert_eq!(reason, Some(GESTURES_NOT_NAMED), "{:06x}", m.product_id);
         }
     }
-    // The Buds 4 (PN-OPPO-257), the Enco X4 (PN-OPPO-93) and the Buds T200 Lite (PN-OPPO-137).
-    for id in [0x06_5414, 0x06_EC10, 0x06_5052] {
+    // The Enco X4 (PN-OPPO-93) and the Buds T200 Lite (PN-OPPO-137).
+    for id in [0x06_EC10, 0x06_5052] {
         let m = crate::oppo::models::model_by_product_id(id).unwrap();
         assert_eq!(write_off(m, &set_gesture(0x06)), Some(GESTURES_NOT_NAMED));
     }
@@ -1328,9 +1341,9 @@ fn a_gesture_change_needs_bit_3_on_the_link() {
     // The read is not gated: a model with a gesture row reads it on any link.
     assert_eq!(write_off_on_link(air7pro, &Request::Gestures, None), None);
     // The owner gate comes first.
-    let buds4 = crate::oppo::models::model_by_product_id(0x06_5414).unwrap();
+    let enco_x4 = crate::oppo::models::model_by_product_id(0x06_EC10).unwrap();
     assert_eq!(
-        write_off_on_link(buds4, &write, Some(&caps(&[3]))),
+        write_off_on_link(enco_x4, &write, Some(&caps(&[3]))),
         Some(GESTURES_NOT_NAMED)
     );
 }
@@ -1576,16 +1589,17 @@ fn dual_connection_needs_switch_changes_in_the_bitmap() {
 /// list, PN-OPPO-253), Air 8 PN-OPPO-254). Not the Enco Buds (its older line says it plays no
 /// sound, PN-OPPO-87; the newer names find my earbuds, PN-OPPO-425, and it is left out on purpose),
 /// the T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or the T200x
-/// (not named; the private notes say both play no tone, PN-OPPO-420), nor the Buds 4 (names no
-/// feature, PN-OPPO-257). Not the T200 either, although its line names it (PN-OPPO-135): real T200
+/// (not named; the private notes say both play no tone, PN-OPPO-420). The Buds 4 (its line names no
+/// feature, PN-OPPO-257) since two owners rang theirs (derived-doc: pacceka-buddha/BudsControl
+/// 7a93986, docs/TESTING.md L38; erratos/OpoMelodyTray 2b3bf7b, docs/protocol.md L128-130). Not the T200 either, although its line names it (PN-OPPO-135): real T200
 /// earbuds acknowledge `0400` and make no sound (derived-upstream:
 /// `1215chen/realme_buds_watch_controller` 188523b, docs/CALIBRATION.md).
-const FIND_NAMED: [u32; 36] = [
-    0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_2014, 0x06_E410, 0x06_7814, 0x06_3414,
-    0x06_1014, 0x05_0C14, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7014, 0x06_6814, 0x06_3810,
-    0x06_5C10, 0x06_D810, 0x06_C410, 0x06_8010, 0x06_A850, 0x06_2010, 0x06_6010, 0x06_EC10,
-    0x06_1410, 0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_2412, 0x06_3C12,
-    0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
+const FIND_NAMED: [u32; 37] = [
+    0x06_5414, 0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_2014, 0x06_E410, 0x06_7814,
+    0x06_3414, 0x06_1014, 0x05_0C14, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7014, 0x06_6814,
+    0x06_3810, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_8010, 0x06_A850, 0x06_2010, 0x06_6010,
+    0x06_EC10, 0x06_1410, 0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_2412,
+    0x06_3C12, 0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
 ];
 
 // Find my earbuds: start and stop are sent only to a confirmed row whose owner line names
@@ -1611,7 +1625,7 @@ fn find_is_sent_only_where_an_owner_line_names_it() {
     let mut named = FIND_NAMED.to_vec();
     named.sort_unstable();
     assert_eq!(sent, named);
-    for id in [0x06_2410, 0x06_5052, 0x06_5852, 0x06_5414, 0x06_5452] {
+    for id in [0x06_2410, 0x06_5052, 0x06_5852, 0x06_5452] {
         let m = by_id(id);
         assert_eq!(
             write_off_on_link(m, &Request::Find(true), Some(&link)),

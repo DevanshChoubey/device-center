@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::process::{Command, Output, Stdio};
 
 use dc_api::input_devices::{
-    Colour, Dpi, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
+    Colour, Dpi, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone, Limits, Offer,
 };
 use dc_core::ReadError;
 
@@ -224,6 +224,62 @@ fn set_waits_for_the_device() {
     assert_eq!((code, &json(&out)["outcome"]), (0, &"confirmed".into()));
     let (code, out, _) = set(500, &["--json"]);
     assert_eq!((code, &json(&out)["outcome"]), (3, &"not-confirmed".into()));
+}
+
+#[test]
+fn lift_off_and_straight_lines_have_their_words() {
+    let offer = |field, limits| Offer {
+        field,
+        limits,
+        read_only: None,
+        kept: true,
+    };
+    let offers = [
+        offer(
+            InputField::LiftOff,
+            Limits::Choices([LiftOff::Low, LiftOff::High].map(LiftOff::number).to_vec()),
+        ),
+        offer(InputField::StraightLines, Limits::Fixed),
+        offer(
+            InputField::Brightness(LightZone::Below),
+            Limits::Range {
+                min: 0,
+                max: 100,
+                step: 1,
+            },
+        ),
+    ];
+    let said = |height| {
+        let values = [
+            is(InputSetting::LiftOff(height)),
+            is(InputSetting::StraightLines(true)),
+            is(InputSetting::Brightness(LightZone::Below, 40)),
+        ];
+        line(&serde_json::to_vec(&(&offers, values)).unwrap())
+    };
+    let read = format!("{START}{ASK}{}", said(LiftOff::Low));
+    let (code, out, _) = dcx(&read, &["status", NAME]);
+    assert_eq!(code, 0);
+    for text in ["low, high", "below", "40%"] {
+        assert!(out.to_lowercase().contains(text), "{text}: {out}");
+    }
+    let (_, out, _) = dcx(&read, &["status", NAME, "--json"]);
+    let all = &json(&out)["device"]["settings"];
+    assert_eq!(all[0]["setting"], "lift-off");
+    assert_eq!(all[0]["reading"]["value"], "low");
+    assert_eq!(
+        all[0]["takes"]["one_of"],
+        serde_json::json!(["low", "high"])
+    );
+    assert_eq!(all[1]["setting"], "straight-lines");
+    assert_eq!(all[2]["zone"], "below");
+    let change = format!("{read}{ASK}{ASK}{}", said(LiftOff::High));
+    let (code, out, _) = dcx(&change, &["set", NAME, "lift-off", "high"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"));
+    // Two heights only: this one is never sent.
+    let (code, _, err) = dcx(&read, &["set", NAME, "lift-off", "medium"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("low, high"), "{err}");
 }
 
 #[test]

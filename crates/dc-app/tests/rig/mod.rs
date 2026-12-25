@@ -1684,11 +1684,14 @@ impl Rig {
     /// (rule D9). A page with a spinner does that on purpose: see [`Rig::settle_spinning`].
     fn settle(&mut self) {
         self.harness.state_mut().core_mut().tick();
+        if self.harness.try_run().is_ok() || self.a_worker_is_awaited() {
+            return;
+        }
+        // The worker may have answered during these frames: then the page must rest now.
         if let Err(error) = self.harness.try_run() {
-            // The Bluetooth hand-off polls a real worker thread every 100 ms until it answers:
-            // frames that go on are the wait, not a page that never rests.
+            // Frames that go on are the wait, not a page that never rests.
             assert!(
-                self.harness.state().core().bluetooth_settings_waiting(),
+                self.a_worker_is_awaited(),
                 "the page never settled (rule D9): {error}"
             );
         }
@@ -1718,7 +1721,14 @@ impl Rig {
 
     /// Whether frames that go on are a wait that ends, not a page that never rests.
     fn may_go_on(&self) -> bool {
-        self.a_spinner_is_shown() || self.harness.state().core().bluetooth_settings_waiting()
+        self.a_spinner_is_shown() || self.a_worker_is_awaited()
+    }
+
+    /// Whether the app looks every 100 ms for the answer of a real worker thread: the Bluetooth
+    /// hand-off, or the file with the old sound of the headphones.
+    fn a_worker_is_awaited(&self) -> bool {
+        let core = self.harness.state().core();
+        core.bluetooth_settings_waiting() || core.sound_preset_file_busy()
     }
 
     /// Whether a write or a disconnect is pending: what waits for the device or the OS draws a
@@ -1727,6 +1737,9 @@ impl Rig {
         // A skeleton that sweeps asks for a frame about 16 ms later; egui takes the frame step
         // off that wait, so under the harness's 0.25 s step it is a frame after every frame.
         if dc_app::testing::skeletons_painted(&self.harness.ctx) > 0 {
+            return true;
+        }
+        if dc_app::testing::spinner_drawn(&self.harness.ctx) {
             return true;
         }
         let core = self.harness.state().core();

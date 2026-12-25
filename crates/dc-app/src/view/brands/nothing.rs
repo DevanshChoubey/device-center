@@ -566,7 +566,7 @@ fn gestures(k: &mut Kit<'_>, n: &NothingReadings) {
                 }))
             },
         );
-        if gesture.for_both_earbuds() {
+        if offered.both_earbuds {
             row.sub(HOLD_SUB);
         }
     }

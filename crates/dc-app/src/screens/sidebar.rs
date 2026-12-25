@@ -332,9 +332,12 @@ fn page_badge(ui: &mut Ui, rect: Rect, (count, what): (usize, &str), pal: &Palet
     badge_named(&mut badge_ui, count, what, pal);
 }
 
-/// Whether the gear is lit: Settings, and the check opened there.
+/// Whether the gear is lit: Settings, and what is opened there.
 pub(super) fn in_settings(route: Route) -> bool {
-    matches!(route, Route::Settings | Route::Check(None))
+    matches!(
+        route,
+        Route::Settings | Route::Check(None) | Route::Scenes(_)
+    )
 }
 
 /// `.sidebar-foot`: the Add device and Settings buttons.

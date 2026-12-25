@@ -104,14 +104,27 @@ async fn nord3_noise_cancelling_sends_bit_0_and_confirms_on_it() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// An owner heard presets 3, 4 and 5 (chiragverma11/melodyctl issue 1); 5 is Bass (PN-OPPO-4).
 #[tokio::test(start_paused = true)]
-async fn nord3_equalizer_bass_boost_and_game_mode_are_not_written() {
+async fn nord3_equalizer_sends_its_own_number_and_confirms_on_it() {
+    let script = Script::nord3()
+        .push_step(set_at(0x0406, &[0x05], &[0], 1000))
+        .push_step(step(0x010F, &[], &[0x00, 0x05]));
+    let bass = OppoSetting::EqPreset(OppoEqPreset::Bass);
+    let (h, outcome, s) = write(&script, bass).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).eq_preset,
+        confirmed(OppoEqPreset::Bass, snapshot_at(1030))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn nord3_bass_boost_and_game_mode_are_not_written() {
     // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved texts).
     for (setting, why) in [
-        (
-            OppoSetting::EqPreset(OppoEqPreset::Bass),
-            "not confirmed on this model yet, so Device Center only shows it",
-        ),
         (
             OppoSetting::Switch(Feature::DynamicBass, false),
             "not confirmed on this model yet, so Device Center only shows it",

@@ -414,6 +414,8 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             charging_state: true,
             case_battery: true,
             ambient_sound: true,
+            // Not in the upstream file. derived-doc: furkanisikay/BudsSwitch `docs/PROTOCOL.md` L122, commit 4e6f679.
+            ambient_sound_volume: true,
             ambient_customize: true,
             ambient_sidetone: true,
             noise_cancellation: true,
@@ -1012,6 +1014,8 @@ mod tests {
                 "chargingState",
                 "caseBattery",
                 "ambientSound",
+                // not upstream's: derived-doc, BudsSwitch docs/PROTOCOL.md L122 (4e6f679)
+                "ambientSoundVolume",
                 "ambientCustomize",
                 "ambientSidetone",
                 "noiseCancellation",
