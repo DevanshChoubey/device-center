@@ -40,6 +40,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- `dcx` has the same room for its work on every system: Windows gives a program little, and some commands came close to it.
 - Keep music quality, turned on during a call, could leave the headset in call quality for good (Linux).
 - Keep music quality was forgotten after a restart, and could pick a microphone that hears nothing (macOS).
 - An old battery level could be shown with the time of a newer one on the Batteries page.
