@@ -92,7 +92,6 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::Debounce(ms) => format!("{ms} ms"),
         InputSetting::WheelRelease(NEVER_FREED) => "never".to_owned(),
         InputSetting::PointerSpeed(percent) => format!("{percent}%"),
-        InputSetting::WheelForce(percent) => format!("{percent}%"),
         InputSetting::Wheel(mode) => wheel_word(*mode).to_owned(),
         InputSetting::WheelAcceleration(v)
         | InputSetting::SmartReel(v)
@@ -113,7 +112,9 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::LiftOff(height) => lift_word(*height).to_owned(),
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::KeyLight(light) => key_light_words(*light),
-        InputSetting::Brightness(_, percent) => format!("{percent}%"),
+        InputSetting::Brightness(_, percent) | InputSetting::WheelForce(percent) => {
+            format!("{percent}%")
+        }
         InputSetting::LayoutOptions(n) => format!("{n:#x}"),
     };
     format!("{field} {value}")

@@ -429,7 +429,7 @@ impl Talk {
     }
 
     /// Performance mode. Only in the version whose paper has this bit alone: newer mice have others beside it
-    /// (OpenMouse da38edb5, `mode-status.ts` L7-L20).
+    /// (`OpenMouse` da38edb5, `mode-status.ts` L7-L20).
     fn performance(&self, out: &mut Settings) -> Walk<()> {
         if self.line.version(MODE_STATUS)? != Some(1) {
             return Ok(());

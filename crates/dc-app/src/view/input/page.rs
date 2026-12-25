@@ -363,6 +363,13 @@ const WHEEL: [InputField; 8] = [
     InputField::ThumbWheelReversed,
 ];
 
+/// The rows about the connection and the battery, in their order.
+const CONNECTION: [InputField; 3] = [
+    InputField::PollingRate,
+    InputField::PerformanceMode,
+    InputField::SleepAfter,
+];
+
 fn is_dpi(field: InputField) -> bool {
     matches!(
         field,
@@ -484,11 +491,7 @@ impl Rows<'_> {
             ("Sleep", all(&sleep), Some("In minutes without use.")),
             (
                 connection,
-                all(&[
-                    InputField::PollingRate,
-                    InputField::PerformanceMode,
-                    InputField::SleepAfter,
-                ]),
+                all(&CONNECTION),
                 lost(|f| matches!(f, InputField::PollingRate | InputField::SleepAfter)),
             ),
         ];

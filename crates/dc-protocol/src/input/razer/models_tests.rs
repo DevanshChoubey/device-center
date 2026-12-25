@@ -246,9 +246,11 @@ fn what_nobody_was_seen_to_change_here_is_marked() {
     assert_eq!(known(0x00A5).not_tried, [Dpi, SleepAfter]);
     assert_eq!(known(V3_PRO).not_tried, []);
     // One colour was seen on many keyboards, but a wave or the light when pressed on few.
-    use dc_core::input::LightEffect::{Reactive, Wave};
-    assert_eq!(known(0x0244).new_effects, [Wave, Reactive]);
-    assert_eq!(known(0x022A).new_effects, [Reactive]);
+    assert_eq!(
+        known(0x0244).new_effects,
+        [LightEffect::Wave, LightEffect::Reactive]
+    );
+    assert_eq!(known(0x022A).new_effects, [LightEffect::Reactive]);
     assert_eq!(known(0x0257).new_effects, []);
     assert_eq!(known(V3_PRO).new_effects, []);
     // Also after a change.

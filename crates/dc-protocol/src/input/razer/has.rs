@@ -69,7 +69,7 @@ const KEYS: &[LightZone] = &[Keys];
 const NO_BREATHING: &[LightEffect] = &[Off, Static, Spectrum];
 const ONE_COLOUR: &[LightEffect] = &[Off, Static];
 /// For the keys of a keyboard for which `OpenRazer` (d2ef6275, `razerkbd_driver.c` L2510-L2590, L2886-L2950) and `rztray` (6518c4db,
-/// `catalog/gen/keyboards.rs`, and `catalog/verified.rs` L153-L154 for a BlackWidow V3 Pro) both list the last two.
+/// `catalog/gen/keyboards.rs`, and `catalog/verified.rs` L153-L154 for a `BlackWidow` V3 Pro) both list the last two.
 const ALL_EFFECTS: &[LightEffect] = &[Off, Static, Breathing, Spectrum, Wave, Reactive];
 const STATIC_ONLY: &[LightEffect] = &[Static];
 

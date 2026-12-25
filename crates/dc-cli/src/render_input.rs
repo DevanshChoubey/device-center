@@ -123,10 +123,9 @@ fn label(field: InputField) -> String {
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
         InputField::WheelForce => "Wheel force".to_owned(),
-        InputField::KeysLit => "Light of the keys".to_owned(),
         // What it costs is said wherever it is shown.
         InputField::PerformanceMode => "Performance mode (uses more battery)".to_owned(),
-        InputField::KeyLight => "Light of the keys".to_owned(),
+        InputField::KeyLight | InputField::KeysLit => "Light of the keys".to_owned(),
         InputField::ScrollReversed => "Scroll direction reversed".to_owned(),
         InputField::ThumbWheelReversed => "Thumb wheel reversed".to_owned(),
         InputField::PointerSpeed => "Pointer speed".to_owned(),
