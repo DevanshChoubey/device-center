@@ -24,7 +24,7 @@ use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::kbd::kbd;
 use crate::widgets::row::{RowSpec, row, row_with};
-use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
+use crate::widgets::status_line::{Retry, StatusLine, caution_in_card, status_line_in_card};
 use crate::widgets::switch::{SwitchState, switch};
 
 pub mod button;
@@ -112,6 +112,12 @@ pub const BACK_AND_DELETE: &str = "Put the original back and delete";
 pub const ASK_AGAIN: &str = "Ask for it again\u{2026}";
 /// The row of an action that no button has.
 pub const NO_BUTTON: &str = "No button has it yet";
+/// Under a text that has a new line.
+pub const NEW_LINE: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a \
+                            command.";
+/// Under the keys of a file, when Enter is one of them.
+pub const ENTER: &str =
+    "It presses Enter. In a terminal, that runs what stands before it as a command.";
 
 /// The intent of the shell for `intent`.
 fn ask(intent: ActionIntent) -> Intent {
@@ -537,6 +543,19 @@ fn delete(
     intent
 }
 
+/// Under what an action types or presses, when Enter is in it.
+fn about_enter(ui: &mut Ui, does: &Does, pal: &Palette) {
+    if !does.presses_enter() {
+        return;
+    }
+    let text = match does {
+        Does::Text(_) => NEW_LINE,
+        Does::Keys(_) => ENTER,
+        Does::Open(_) | Does::Scene(_) => return,
+    };
+    caution_in_card(ui, text, pal);
+}
+
 /// A text as it is, that can be marked and copied.
 fn as_text(ui: &mut Ui, text: &str, pal: &Palette) {
     egui::Frame::NONE
@@ -570,6 +589,7 @@ fn what(
             });
             if shown {
                 as_text(ui, text.reveal(), pal);
+                about_enter(ui, does, pal);
             }
         }
         Does::Keys(keys) => presses(ui, keys, svgs, pal),
@@ -585,7 +605,6 @@ fn what(
         Does::Open(Open::Program { .. }) => {
             Some("Each line is handed over as it is. No command line reads it.")
         }
-        Does::Text(_) if core.actions.text_is_shown() => Some("A new line presses Enter."),
         Does::Keys(_) => Some("Keys are the places on a US keyboard."),
         Does::Open(_) | Does::Text(_) | Does::Scene(_) => None,
     };

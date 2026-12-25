@@ -16,6 +16,8 @@ const ACN = (() => {
   const tick = (on, name) => `<button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" aria-label="${name}" data-toggle="acn"></button>`;
   const seg = (all, on, name, to) => `<span class="seg wrap" role="group" aria-label="${name}">${all.map((t, i) => `<button class="${i === on ? "on" : ""}" aria-pressed="${i === on}" ${i === on ? "" : `data-fx="acn::${to[i]}:"`}>${t}</button>`).join("")}</span>`;
   const field = (label, value, o = {}) => `<div class="row noicon"><span class="row-main"><span class="row-title">${label}</span>${o.sub && !o.err ? `<span class="row-sub">${o.sub}</span>` : ""}</span><input class="scn-name acn-in" value="${esc(value)}" aria-label="${o.aria || label}">${o.right || ""}</div>${o.sub && o.err ? wrong(o.sub) : ""}`;
+  const careful = t => `<div class="status-line warn">${t} In a terminal, that runs what stands before it as a command.</div>`;
+  const NEWLINE = careful("It has a new line, which presses Enter."), ENTER = careful("It presses Enter.");
   const wrong = t => `<div class="status-line err" role="status">${t}</div>`;
   const step = (value, name, less, more) => `<span class="acn-step"><button class="btn small" aria-label="${name}: less" ${less ? "" : "disabled"}>−</button><span class="row-value">${value}</span><button class="btn small" aria-label="${name}: more" ${more ? "" : "disabled"}>+</button></span>`;
   const keys = t => `<span class="f-keys">${t.split(" ").map(c => `<kbd>${c}</kbd>`).join("")}</span>`;
@@ -54,7 +56,7 @@ const ACN = (() => {
   const what = () => ({
     open: grp("What it does", [line("Opens Files", "One of the installed programs: org.gnome.Nautilus.desktop", "")]),
     text: grp("What it does", [line("Types a text", "44 letters", go("oneshown", "Show"))]),
-    shown: grp("What it does", [line("Types a text", "44 letters", go("onetext", "Hide")), `<div class="chk-text">${TEXT}</div>`], "A new line presses Enter."),
+    shown: grp("What it does", [line("Types a text", "44 letters", go("onetext", "Hide")), `<div class="chk-text">${TEXT}</div>`, NEWLINE]),
     keys: grp("What it does", [line("1", "Then waits 0.05 s", keys("Ctrl C")), line("2", "Then waits 0.2 s", keys("Alt Tab")), line("3", "Then waits 0.05 s", keys("Ctrl V")), line("Repeats", "", val("2 times"))], "Keys are the places on a US keyboard."),
     scene: grp("What it does", [line("Puts a scene on", "", val("Office"))])
   });
@@ -87,7 +89,7 @@ const ACN = (() => {
     `<div class="row noicon"><input class="scn-name acn-find" value="${find}" placeholder="Search the installed programs" aria-label="Search the installed programs"></div>`,
     find ? line(`No program has "${find}" in its name`, "It may have another name here, or no entry among the installed programs.", "") : `<div class="acn-list" role="group" aria-label="Installed programs">${APPS.map(([n, e], i) => `<button class="acn-prog" aria-pressed="${i === on}" data-fx="acn::new:"><span>${n}${e ? ` <span class="scn-dim acn-entry">${e}</span>` : ""}</span>${i === on ? "<b>✓</b>" : ""}</button>`).join("")}</div>`,
     line("Another program…", "By its name or path, with what it is started with", "", { to: "newother" })]);
-  const text = o => grp("Text", [`<div class="acn-area"><textarea class="acn-text" aria-label="Text" rows="6">${o.full ? "A text that is too long " + "and longer ".repeat(30) : TEXT}</textarea></div>`, o.full ? wrong("Too long: 2,310 of 2,000 letters. Make it shorter.") : `<div class="status-line">44 of 2,000 letters</div>`, o.full ? "" : wrong("It has a new line, which presses Enter. In a terminal, that runs what stands before it as a command.")], `${FRONT} ${PLAIN}`);
+  const text = o => grp("Text", [`<div class="acn-area"><textarea class="acn-text" aria-label="Text" rows="6">${o.full ? "A text that is too long " + "and longer ".repeat(30) : TEXT}</textarea></div>`, o.full ? wrong("Too long: 2,310 of 2,000 letters. Make it shorter.") : `<div class="status-line">44 of 2,000 letters</div>`, o.full ? "" : NEWLINE], `${FRONT} ${PLAIN}`);
   const STEPS = [["Ctrl C", "0.05 s"], ["Alt Tab", "0.2 s"], ["Ctrl V", "0.05 s"]];
   const press = o => grp("Keys", [
     o.rec ? `<div class="status-line acn-rec" role="status"><i></i><span class="acn-grow"><b>Recording.</b> Press the keys now. Only this window hears them.</span>${go("newkeys", "Stop recording")}</div>` : line(o.none ? "Record the keys" : "Record them again", "You press them in this window. Nothing is heard outside it, and nothing before you click.", go("record", "Record")),
@@ -103,7 +105,7 @@ const ACN = (() => {
     ok: `${head("Import")}${banner("warn", "Read all of it first.", "An action can start any program and type anything, as if you did it. Import only what you understand, from someone you trust.")}
       ${grp("Status report", [line("Import this one", "New", tick(true, "Import Status report")), `<div class="chk-text">Opens the program: C:\\Tools\\report.exe\nStarted with: --send\nStarted with: all the files</div>`])}
       ${grp("Greeting", [line("Import this one", "New", tick(true, "Import Greeting")), `<div class="chk-text">Types 12 letters:\nHello there!</div>`])}
-      ${grp("Sign-off", [line("Import this one", "There is one of this name. This one will be called Sign-off 2.", tick(false, "Import Sign-off")), `<div class="chk-text">Presses 2 keys, 1 time:\nLeft Win + R, then waits 0.5 s\nEnter, then waits 0.05 s</div>`])}
+      ${grp("Sign-off", [line("Import this one", "There is one of this name. This one will be called Sign-off 2.", tick(false, "Import Sign-off")), `<div class="chk-text">Presses 2 keys, 1 time:\nLeft Win + R, then waits 0.5 s\nEnter, then waits 0.05 s</div>`, ENTER])}
       <p class="footnote">Imported actions are off. Turn each one on yourself. No button gets one by itself.</p>${acts(go("imported", "Import 2", "primary"), go("list", "Cancel", ""))}`,
     bad: `${head("Import")}${banner("warn", "This file was not imported.", "Its action 3 lasts longer than 30 seconds.")}${lead("Nothing was changed. A file is taken whole or not at all.")}${acts(go("choose", "Choose another file…", "primary"), go("list", "Back to Actions", ""))}`
   })[k];

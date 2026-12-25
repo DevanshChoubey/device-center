@@ -36,6 +36,10 @@ const TILT: KeyPosition = KeyPosition(0x34);
 const LIST: Route = Route::Actions(ActionsPage::List);
 const ONE: Route = Route::Actions(ActionsPage::One);
 const EDIT: Route = Route::Actions(ActionsPage::Edit);
+/// What a new line does, and what Enter does in a sequence.
+const NEW_LINE: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a command.";
+const ENTER: &str =
+    "It presses Enter. In a terminal, that runs what stands before it as a command.";
 const SECRET: &str = "Kind regards,\nPriya\nTrail Shop, support team";
 
 fn key(text: &str) -> ActionKey {
@@ -61,6 +65,18 @@ fn copy_and_paste() -> Does {
     Does::Keys(Sequence {
         steps: vec![step(1, 0x06, 50), step(4, 0x2B, 200), step(1, 0x19, 50)],
         times: 2,
+    })
+}
+
+/// Left Win + R, then Enter, as in the mock.
+fn run_window() -> Does {
+    let step = |held, usage, wait_ms| Step {
+        key: KeyStroke::new(held, usage).unwrap(),
+        wait_ms,
+    };
+    Does::Keys(Sequence {
+        steps: vec![step(8, 0x15, 500), step(0, 0x28, 50)],
+        times: 1,
     })
 }
 
@@ -235,7 +251,7 @@ fn incoming() -> Library {
     for (name, does) in [
         ("Status report", Does::Open(report)),
         ("Greeting", Does::Text(private("Hello there!"))),
-        ("Sign-off", copy_and_paste()),
+        ("Sign-off", run_window()),
     ] {
         library.keep(None, name, does).unwrap();
     }
@@ -474,7 +490,6 @@ fn keys_are_heard_only_while_the_page_says_recording() {
 
 #[test]
 fn a_text_with_a_new_line_says_what_that_does_in_a_terminal() {
-    const RUNS: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a command.";
     let mut scene = Scene::new();
     scene.rig.go(LIST);
     scene.rig.click("New action");
@@ -489,7 +504,49 @@ fn a_text_with_a_new_line_says_what_that_does_in_a_terminal() {
             draft.kind = Kind::Text;
             text.clone_into(&mut draft.text);
         });
-        assert_eq!(scene.rig.has(RUNS), said, "{text:?}");
+        assert_eq!(scene.rig.has(NEW_LINE), said, "{text:?}");
+    }
+}
+
+#[test]
+fn the_page_of_a_text_says_what_its_new_line_does_once_it_is_shown() {
+    let mut library = library();
+    let one_line = Does::Text(private("ls"));
+    library.keep(None, "One line", one_line).unwrap();
+    let mut scene = Scene::with(library, mouse(), ThemeMode::Dark);
+    for (name, said) in [("Sign-off", true), ("One line", false)] {
+        scene.open(name);
+        scene.does_not_see(&[NEW_LINE]);
+        scene.rig.click("Show");
+        assert_eq!(scene.rig.has(NEW_LINE), said, "{name}");
+    }
+}
+
+/// Plain Enter, the one of the number pad, and Enter with Ctrl held.
+#[test]
+fn a_file_says_what_enter_does_before_anything_is_taken() {
+    let keys = |held, usage| {
+        let key = KeyStroke::new(held, usage).unwrap();
+        let steps = vec![Step { key, wait_ms: 50 }];
+        Does::Keys(Sequence { steps, times: 1 })
+    };
+    let text = |text| Does::Text(private(text));
+    for (does, new_line, enter) in [
+        (text("ls"), false, false),
+        (text("ls\n"), true, false),
+        (keys(0, 0x04), false, false),
+        (keys(0, 0x28), false, true),
+        (keys(0, 0x58), false, true),
+        (keys(1, 0x28), false, true),
+        (files(), false, false),
+    ] {
+        let mut incoming = Library::default();
+        incoming.keep(None, "From a file", does).unwrap();
+        let mut scene = Scene::with(Library::default(), mouse_with_keys(), ThemeMode::Dark);
+        scene.show(|hub| *hub.import = Some(Import::Shown(Box::new(incoming), BTreeSet::new())));
+        scene.rig.go(Route::Actions(ActionsPage::Import));
+        assert_eq!(scene.rig.has(NEW_LINE), new_line);
+        assert_eq!(scene.rig.has(ENTER), enter);
     }
 }
 
@@ -501,6 +558,7 @@ fn a_file_is_shown_in_full_and_what_is_taken_is_off() {
     scene.sees(&[
         "Opens the program: C:\\Tools\\report.exe\nStarted with: --send\nStarted with: all the files",
         "Types 12 letters:\nHello there!",
+        "Presses 2 keys, 1 time:\nLeft Win + R, then waits 0.5 s\nEnter, then waits 0.05 s",
         "Imported actions are off. Turn each one on yourself. No button gets one by itself.",
         "Import 0",
     ]);

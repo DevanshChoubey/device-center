@@ -3,13 +3,14 @@
 use dc_api::actions::{Action, Library};
 use egui::Ui;
 
-use super::{Intent, as_text, ask, buttons, head, lead, spec, tick, waits};
+use super::{Intent, about_enter, as_text, ask, buttons, head, lead, spec, tick, waits};
 use crate::actions::{ActionIntent, ActionsPage, FileIntent, Import};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::Route;
 use crate::screens::headphones::footnote_of;
 use crate::theme::tokens::Palette;
+use crate::view::input::stroke_words;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::button::BtnKind;
 use crate::widgets::group::{group, group_title};
@@ -114,7 +115,9 @@ fn one(
         row_with(ui, svgs, &spec(THIS_ONE, Some(&sub)), pal, |ui| {
             clicked = tick(ui, &format!("Import {}", action.name), on, pal);
         });
-        as_text(ui, &action.does.in_full().join("\n"), pal);
+        let all = action.does.in_full_with(&stroke_words);
+        as_text(ui, &all.join("\n"), pal);
+        about_enter(ui, &action.does, pal);
     });
     clicked
 }

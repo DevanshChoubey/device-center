@@ -2,6 +2,7 @@
 
 use super::library::{Does, Open};
 use crate::input_devices::{KeyAction, key_action_word};
+use dc_core::input_keys::KeyStroke;
 
 fn some(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -34,9 +35,16 @@ impl Does {
         }
     }
 
-    /// Everything it does, in full: for the person who reads it before taking it from a file.
+    /// Everything it does, in full, with the keys in the words of `dcx`: for the person who reads it before taking it from a
+    /// file.
     #[must_use]
     pub fn in_full(&self) -> Vec<String> {
+        self.in_full_with(&|key| key_action_word(KeyAction::Key(key)))
+    }
+
+    /// The same, with the words `key_words` has for a key.
+    #[must_use]
+    pub fn in_full_with(&self, key_words: &dyn Fn(KeyStroke) -> String) -> Vec<String> {
         match self {
             // The id as well: a file can give any name to any program.
             Self::Open(Open::Installed { id, name }) => vec![
@@ -62,7 +70,7 @@ impl Does {
                     some(keys.times.into(), "time", "times")
                 );
                 let steps = keys.steps.iter().map(|step| {
-                    let key = key_action_word(KeyAction::Key(step.key));
+                    let key = key_words(step.key);
                     format!("{key}, then waits {}", seconds(step.wait_ms))
                 });
                 std::iter::once(head).chain(steps).collect()
@@ -84,7 +92,6 @@ pub fn seconds(ms: u32) -> String {
 mod tests {
     use super::super::{Private, Sequence, Step};
     use super::*;
-    use dc_core::input_keys::KeyStroke;
 
     #[test]
     fn a_line_never_has_the_text_or_the_arguments() {

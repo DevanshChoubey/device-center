@@ -17,7 +17,7 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::kbd::kbd;
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::seg::seg_of;
-use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
+use crate::widgets::status_line::{Retry, StatusLine, caution_in_card, status_line_in_card};
 
 mod programs;
 
@@ -33,9 +33,6 @@ pub const FILE: &str = "File";
 pub const WEB: &str = "Web address";
 /// The field of the text.
 pub const TEXT: &str = "Text";
-/// Under a text that has a new line.
-pub const NEW_LINE: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a \
-                            command.";
 /// Starts recording.
 pub const RECORD: &str = "Record";
 /// Ends it.
@@ -318,7 +315,7 @@ fn text(ui: &mut Ui, draft: &Draft, pal: &Palette) -> Option<Intent> {
             crate::screens::sony_touch::note_line(ui, &count, pal);
         }
         if draft.text.contains('\n') {
-            wrong(ui, NEW_LINE, pal);
+            caution_in_card(ui, super::NEW_LINE, pal);
         }
         if text != draft.text {
             intent = Some(change(DraftChange::Text(text)));
