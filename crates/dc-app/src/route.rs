@@ -29,6 +29,8 @@ pub enum SubPage {
     /// The headset's connection on this computer: its sound codec (feature 5). Shared by the
     /// families.
     Connection,
+    /// The sound presets stored in the headphones themselves (Sony WH-1000XM4).
+    SoundPresets,
     /// Sound correction of a headset, done by this computer. Shared by the families.
     SoundCorrection,
     /// A Sony protocol v2 device's Touch Controls page: each earbud's touch sensor function and

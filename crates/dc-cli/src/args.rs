@@ -1,5 +1,6 @@
 //! Command-line arguments.
 
+use crate::report;
 use std::path::PathBuf;
 
 use crate::args_airpods::AirpodsChange;
@@ -19,8 +20,10 @@ use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::headset::HeadsetCommand;
 use crate::input::InputCommand;
+use crate::music::MusicCommand;
 use crate::oppo::OppoChange;
 use crate::scene::SceneCommand;
+use crate::sound_preset::SoundPresetCommand;
 use crate::soundfix::SoundfixCommand;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -101,6 +104,10 @@ pub(crate) enum Command {
         /// keyboard on USB `dcx input list`.
         device: String,
     },
+    /// Write what works and what does not on your device, as text, and a link that opens a form on GitHub with
+    /// that text in it. Nothing is sent and no browser is opened: open the link, read the form and send it yourself.
+    /// It checks the device first, as `dcx check` does. No names, addresses or serial numbers are in it.
+    Report(report::ReportArgs),
     /// Print a line on every change until Ctrl-C.
     Watch {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
@@ -150,6 +157,19 @@ pub(crate) enum Command {
     Input {
         #[command(subcommand)]
         command: InputCommand,
+    },
+    /// Sound presets kept in the headphones themselves, with the way back (Sony WH-1000XM4).
+    SoundPreset {
+        /// What to do.
+        #[command(subcommand)]
+        command: SoundPresetCommand,
+    },
+    /// Bad sound while an app uses the headset's microphone: whether it is so now, and Keep music
+    /// quality.
+    Music {
+        /// What to do.
+        #[command(subcommand)]
+        command: MusicCommand,
     },
     /// Sound correction for the headphones from an AutoEq-style profile, done by this computer
     /// (Linux).

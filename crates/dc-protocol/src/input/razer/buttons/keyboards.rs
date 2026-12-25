@@ -5,7 +5,7 @@
 
 use crate::input::keys::Layout;
 
-use super::tables::{Button, Kind, Mouse, NOT_TRIED, Profile, TRIED, YES};
+use super::tables::{Button, Kind, Mouse, NOT_TRIED, Profile, Second, TRIED, YES};
 
 const FN: Option<&str> = Some("the Fn key always stays the Fn key");
 
@@ -100,6 +100,7 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
         kind: Kind::Keyboard(10),
         id: None,
         tried: true,
+        second: Second::Kept,
         buttons: HUNTSMAN,
     },
     Mouse {
@@ -109,6 +110,7 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
         kind: Kind::Keyboard(80),
         id: None,
         tried: true,
+        second: Second::Kept,
         buttons: keys![],
     },
     // Huntsman Mini. BlackWidow V3 Mini HyperSpeed: cable, receiver.

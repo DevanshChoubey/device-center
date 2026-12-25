@@ -62,7 +62,7 @@ impl Sound {
     pub(crate) fn of_this_system(key: [u8; 32]) -> Self {
         Self {
             outputs: dc_api::desktop::output::for_this_system(dc_api::desktop::mic_ids(key)),
-            mics: dc_api::desktop::mic::for_this_system(dc_api::desktop::mic_ids(key)),
+            mics: dc_api::desktop::mic::for_one_command(dc_api::desktop::mic_ids(key)),
         }
     }
 }

@@ -1,4 +1,4 @@
-//! Windows: mice and keyboards through the HID calls of `dc-transport-windows`.
+//! Windows: mice and keyboards through the HID calls of `dc-transport-windows`, on USB and on Bluetooth Low Energy.
 //!
 //! Windows makes one device of every top-level collection. The one with the listed usage stands for the interface.
 //! For feature reports it is opened without the right to read or write, the only way Windows allows for the
@@ -7,9 +7,12 @@
 //! an interface whose reports sit in several collections (`docs/research/input/logitech.md`, "Finding the HID
 //! interface").
 //!
+//! A keyboard on Bluetooth has its keys in another collection than the maker's reports, so in another device: what is
+//! typed does not go through the one that is opened.
+//!
 //! Which collections are used is decided here, in functions that are tested on every system.
 
-use dc_protocol::input::{Channel, Model, find};
+use dc_protocol::input::{Channel, Model, Plug, find};
 use dc_transport_windows::hid::{HidCollection, HidFailure};
 
 use super::{HidError, Interface};
@@ -30,7 +33,12 @@ pub(crate) fn error(failure: HidFailure) -> HidError {
 /// See [`Interface::identity`]: the ids, and the instance id Windows gives the USB device.
 pub(crate) fn identity(collection: &HidCollection) -> Vec<u8> {
     let (vendor, product) = (collection.ids.vendor, collection.ids.product);
-    format!("{vendor:04x}:{product:04x} usb {}", collection.usb).into_bytes()
+    let on = if collection.ids.bluetooth {
+        "bluetooth"
+    } else {
+        "usb"
+    };
+    format!("{vendor:04x}:{product:04x} {on} {}", collection.usb).into_bytes()
 }
 
 /// The listed interfaces among `all`, in a stable order, each with the collections to open; the first of those is
@@ -40,6 +48,10 @@ fn listed(all: &[HidCollection]) -> Vec<(Interface, Vec<HidCollection>)> {
         .iter()
         .filter_map(|main| {
             let model = find(main.ids.vendor, main.ids.product)?;
+            // The ids of a device on Bluetooth are not those it has on USB.
+            if main.ids.bluetooth != (model.plug == Plug::Bluetooth) {
+                return None;
+            }
             let interface = Interface {
                 model,
                 ids: (main.ids.vendor, main.ids.product),
@@ -120,7 +132,7 @@ mod bus {
     use std::collections::VecDeque;
     use std::time::Duration;
 
-    use dc_protocol::input::{Channel, Frame, Model, ReportKind, models};
+    use dc_protocol::input::{Channel, Frame, Model, Plug, ReportKind, models};
     use dc_transport_windows::hid::{HidCollection, HidFailure, settle};
     use dc_transport_windows::{FeatureLink, ReportLink, hid_collections, next_reports};
 
@@ -136,6 +148,7 @@ mod bus {
         hid_collections(&|ids| {
             models().any(|m| {
                 (m.vendor, m.product, m.interface) == (ids.vendor, ids.product, ids.interface)
+                    && ids.bluetooth == (m.plug == Plug::Bluetooth)
             })
         })
         .map_err(error)
@@ -307,6 +320,7 @@ mod tests {
                 vendor: 0x1532,
                 product: 0x00AB,
                 interface,
+                bluetooth: false,
             },
             usb: r"USB\VID_1532&PID_00AB\MADE-UP-1".to_owned(),
             caps: HidCaps {
@@ -383,6 +397,35 @@ mod tests {
     fn the_identity_is_not_in_debug_output() {
         let found = listed(&[mouse()]);
         assert!(!format!("{found:?}").contains("MADE-UP"));
+    }
+
+    // derived-doc: sorrynofocus/MxErgoProbe `docs/start-chat-with-chat-gippity.md` (a real MX Ergo on Windows: FF43:0202
+    // in collection 2; read 2026-12-24).
+    #[test]
+    fn a_device_on_bluetooth_is_opened_by_the_makers_collection_only() {
+        let on = |product: u16, col: u8, usage| {
+            let mut c = taking(collection(0, col, usage), &[0x11], 19);
+            c.ids = HidIds {
+                vendor: 0x046D,
+                product,
+                interface: 0,
+                bluetooth: true,
+            };
+            c.usb = "MADE-UP-ADDRESS".to_owned();
+            c
+        };
+        let keys = on(0xB378, 1, (1, 6));
+        let own = on(0xB378, 3, (0xFF43, 0x0202));
+        let found = listed(&[keys.clone(), own.clone()]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0.model.name, "MX Keys S");
+        // Of the keyboard nothing is opened but the maker's own collection.
+        assert_eq!(paths(&found[0].1), ["path-0-3"]);
+        assert_eq!(listed(&[keys]), Vec::new());
+        // The same number on USB is another device.
+        let mut usb = own;
+        usb.ids.bluetooth = false;
+        assert_eq!(listed(&[usb]), Vec::new());
     }
 
     /// A made-up model that answers with input reports.

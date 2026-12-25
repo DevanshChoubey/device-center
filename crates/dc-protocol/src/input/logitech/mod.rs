@@ -6,6 +6,8 @@
 //! the device in the slot that is its device index. A device says at which index it has a feature; only the
 //! index is then used, so what is asked is looked up first, and only for the features listed here.
 //!
+//! A device on Bluetooth is asked the same, with the index of one without a receiver, and takes long reports only.
+//!
 //! A sleeping device is asked once (a ping, which its receiver answers for it) and nothing more.
 
 use std::borrow::Cow;
@@ -17,20 +19,23 @@ use super::{Conversation, Exchange, Found, Kind, Model, Plug, Presence};
 
 pub(super) mod buttons;
 pub(super) mod dialog;
+mod glow;
 mod line;
 mod models;
 mod never;
+mod office;
 mod sector;
 mod stored;
 mod wire;
 
 pub use models::MODELS;
+pub(super) use models::has_battery;
 pub use never::NEVER_SENT;
 pub use wire::{SENT, command_of, command_of_feature};
 
 use wire::{
     BATTERY_STATUS, DEVICE_NAME, DIRECT, Heard, LAST_INDEX, MARK, NAME_BYTES, NAME_PART, ROOT,
-    ROOT_FEATURE, SLOTS, UNIFIED_BATTERY, read, short,
+    ROOT_FEATURE, SLOTS, UNIFIED_BATTERY, read, short, stretched,
 };
 
 /// Logitech's USB vendor id.
@@ -50,12 +55,24 @@ pub fn sends_typed_input(product: u16) -> bool {
 pub(super) const REPORTS: &[(u8, usize)] = &[(0x10, 6), (0x11, 19)];
 /// The longest wait for an answer.
 pub(super) const LIMIT: Duration = Duration::from_secs(1);
+/// The same of one on Bluetooth: long reports only.
+pub(super) const REPORTS_BLUETOOTH: &[(u8, usize)] = &[(0x11, 19)];
+/// The longest wait for an answer over Bluetooth, where a device that rests answers later.
+pub(super) const LIMIT_BLUETOOTH: Duration = Duration::from_secs(2);
 
 /// HID++ 1.0 error codes.
 const INVALID_SUB_ID: u8 = 0x01;
 const CONNECT_FAILED: u8 = 0x04;
 const UNKNOWN_DEVICE: u8 = 0x08;
 const RESOURCE_ERROR: u8 = 0x09;
+
+/// `report` as `model` takes it.
+fn framed(model: &Model, report: Vec<u8>) -> Vec<u8> {
+    match model.plug {
+        Plug::Bluetooth => stretched(report),
+        Plug::Cable | Plug::Receiver => report,
+    }
+}
 
 /// The name a device gives, without what must not reach a screen or a list: bytes that are no text, control
 /// characters and characters that change the direction of the text. `None` when nothing is left.
@@ -151,7 +168,7 @@ impl Battery {
     pub(super) fn new(model: &'static Model) -> Self {
         let waiting = match model.plug {
             Plug::Receiver => SLOTS.collect(),
-            Plug::Cable => VecDeque::from([DIRECT]),
+            Plug::Cable | Plug::Bluetooth => VecDeque::from([DIRECT]),
         };
         let mut this = Self {
             model,
@@ -161,7 +178,7 @@ impl Battery {
             reads: 0,
             found: Vec::new(),
             unheard: Vec::new(),
-            names_only: false,
+            names_only: !has_battery(model),
         };
         this.next_device();
         this
@@ -403,6 +420,7 @@ impl Conversation for Battery {
             });
         }
         let (feature, report) = Self::question(asked);
+        let report = framed(self.model, report);
         let frame = Frame::logitech(feature, report).ok()?;
         self.sent = true;
         Some(Exchange {

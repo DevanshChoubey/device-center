@@ -1,14 +1,15 @@
 //! What the buttons of a mouse do, in the stored profile it uses: reading it, changing one, putting the profile back.
 //!
 //! The left and the right button are never changed, and a profile without a left click is never stored. What a button
-//! does while G-Shift is held is kept in the copy and not shown.
+//! does while G-Shift is held has places of its own, on a mouse that says it can do that.
 
 use dc_core::ReadError;
 use dc_core::input::InputField;
-use dc_core::input_keys::{KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition};
+use dc_core::input_keys::{KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, MouseFunction};
 
+use super::glow;
 use super::line::{Line, Walk};
-use super::sector::{self, Binding, Shape};
+use super::sector::{self, Binding, HELD, NORMAL, Shape};
 use super::stored::{BLANK, DAMAGED, Decides, Held, NOT_A_MOUSE, Part, Stored, was_seen};
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
@@ -21,7 +22,6 @@ const COMPUTER: &str = "the mouse's onboard profiles are switched off, so its bu
 
 /// The buttons that are never changed: left and right.
 const MAINS: u8 = 2;
-const NORMAL: u8 = 0;
 
 /// Whether these bytes are a whole profile with that layout, and `keys` are its buttons.
 pub(in crate::input) fn is_whole(
@@ -30,21 +30,14 @@ pub(in crate::input) fn is_whole(
     keys: &[RawKey],
     stored: &[u8],
 ) -> bool {
-    let Layout::Logitech {
-        format,
-        size,
-        buttons,
-        ..
-    } = layout
-    else {
+    let Some(shape) = Shape::of_copy(layout) else {
         return false;
     };
-    Shape::is_known(format, size, buttons)
-        && (1..=super::wire::PROFILES).contains(&profile)
-        && stored.len() == usize::from(size)
+    (1..=super::wire::PROFILES).contains(&profile)
+        && stored.len() == usize::from(shape.size)
         && sector::is_whole(stored)
-        && sector::has_left(stored, buttons)
-        && sector::keys(stored, buttons) == keys
+        && shape.has_left(stored)
+        && shape.keys(stored) == keys
 }
 
 /// What `block` of a backup did.
@@ -54,49 +47,74 @@ pub(in crate::input) fn decode(block: [u8; 7]) -> dc_core::input_keys::KeyAction
 }
 
 /// Of a copy and what is stored now: which settings differ that the profile has beside its buttons.
-pub(in crate::input) fn settings_differ(copy: &[u8], now: &[u8]) -> Vec<InputField> {
-    if copy.is_empty() || now.is_empty() {
+pub(in crate::input) fn settings_differ(
+    layout: Layout,
+    name: &str,
+    copy: &[u8],
+    now: &[u8],
+) -> Vec<InputField> {
+    let Some(shape) = Shape::of_copy(layout).filter(|_| !copy.is_empty() && !now.is_empty()) else {
         return Vec::new();
-    }
-    let steps = sector::resolutions(copy) != sector::resolutions(now);
-    let rate = sector::interval(copy) != sector::interval(now);
+    };
     // Of a damaged profile nothing is known: all of it goes back.
     let damaged = !sector::is_whole(now);
-    let (steps, rate) = (steps || damaged, rate || damaged);
-    let steps = steps.then_some(InputField::DpiStages);
-    steps
-        .into_iter()
-        .chain(rate.then_some(InputField::PollingRate))
-        .collect()
+    // With other resolutions the numbers of the steps mean something else.
+    let same = shape.resolutions(copy) == shape.resolutions(now);
+    let differ = [
+        (InputField::DpiStages, damaged || !same),
+        (
+            InputField::DpiShift,
+            !damaged && same && shape.shift(copy) != shape.shift(now),
+        ),
+        (
+            InputField::DpiStart,
+            !damaged && same && shape.first(copy) != shape.first(now),
+        ),
+        (
+            InputField::LiftOff,
+            !damaged && same && shape.is_wide() && shape.lift_off(copy) != shape.lift_off(now),
+        ),
+        (
+            InputField::PollingRate,
+            damaged
+                || sector::rates(copy).get(..shape.rates())
+                    != sector::rates(now).get(..shape.rates()),
+        ),
+    ];
+    let differ = differ.into_iter().filter(|(_, differs)| *differs);
+    let lights = glow::differ(glow::lamps(name), copy, now);
+    let fields = differ.map(|(field, _)| field);
+    fields.chain(lights.map(InputField::Light)).collect()
 }
 
 /// What is stored to go back from `now` to `copy`, and the buttons that cannot go back.
 ///
-/// Buttons, resolutions and rate go back; what else the profile has stays. A damaged one goes back whole.
-fn back(copy: &[u8], now: &[u8], buttons: u8) -> (Vec<u8>, Vec<KeyPosition>) {
-    if !(sector::is_whole(now) && sector::has_left(now, buttons)) {
+/// Buttons, resolutions, rate and the lights that are changed here go back; what else the profile has stays. A damaged one goes back whole.
+fn back(shape: Shape, name: &str, copy: &[u8], now: &[u8]) -> (Vec<u8>, Vec<KeyPosition>) {
+    if !(sector::is_whole(now) && shape.has_left(now)) {
         return (copy.to_vec(), Vec::new());
     }
     let mut new = now.to_vec();
-    let start = copy.iter().zip(&mut new).take(sector::SETTINGS);
+    let start = copy.iter().zip(&mut new).take(shape.settings());
     for (was, is) in start {
         *is = *was;
     }
+    glow::put_back(glow::lamps(name), copy, &mut new);
     let mut left_out = Vec::new();
-    for key in sector::keys(copy, buttons) {
+    for key in shape.keys(copy) {
         let [a, b, c, d, ..] = key.block;
         let was = [a, b, c, d];
-        if sector::binding(now, key.layer, key.position) == Some(was) {
+        if shape.binding(now, key.layer, key.position) == Some(was) {
             continue;
         }
         // The macro it played may be another one by now.
         if sector::is_macro(was) {
-            let position = key.position.into();
+            let position = sector::position(&key);
             if !left_out.contains(&position) {
                 left_out.push(position);
             }
         } else {
-            sector::set_binding(&mut new, key.layer, key.position, was);
+            shape.set_binding(&mut new, key.layer, key.position, was);
         }
     }
     sector::seal(&mut new);
@@ -105,17 +123,17 @@ fn back(copy: &[u8], now: &[u8], buttons: u8) -> (Vec<u8>, Vec<KeyPosition>) {
 
 /// How to get from `now` to `backup`.
 pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
-    let Layout::Logitech { buttons, .. } = backup.layout() else {
+    let Some(shape) = Shape::of_copy(backup.layout()) else {
         return RestorePlan {
             writes: Vec::new(),
             depths: Vec::new(),
             left_out: Vec::new(),
         };
     };
-    let (new, left_out) = back(backup.stored(), now, buttons);
-    let new = sector::keys(&new, buttons);
+    let (new, left_out) = back(shape, "", backup.stored(), now);
+    let new = shape.keys(&new);
     RestorePlan {
-        writes: crate::input::razer::buttons::differing(&new, &sector::keys(now, buttons)),
+        writes: crate::input::razer::buttons::differing(&new, &shape.keys(now)),
         depths: Vec::new(),
         left_out,
     }
@@ -124,7 +142,11 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
 #[derive(Debug)]
 enum Job {
     Read,
-    Change { position: u8, new: Binding },
+    Change {
+        layer: u8,
+        position: u8,
+        new: Binding,
+    },
     Restore,
 }
 
@@ -144,11 +166,37 @@ pub(in crate::input) struct Buttons {
     copy: Option<Copy>,
 }
 
+/// What a button of this mouse can do to the mouse itself.
+fn functions(held: &Held) -> Vec<MouseFunction> {
+    let has = |function: &MouseFunction| match function {
+        MouseFunction::DpiShift => held.shape.shifts,
+        MouseFunction::ProfileNext => held.on.len() > 1,
+        MouseFunction::LayerHeld => held.shape.layers,
+        MouseFunction::DpiUp
+        | MouseFunction::DpiDown
+        | MouseFunction::DpiNext
+        | MouseFunction::DpiHeld(_)
+        | MouseFunction::ScrollLeft
+        | MouseFunction::ScrollRight => true,
+    };
+    let all = [
+        MouseFunction::DpiUp,
+        MouseFunction::DpiDown,
+        MouseFunction::DpiNext,
+        MouseFunction::DpiShift,
+        MouseFunction::ProfileNext,
+        MouseFunction::ScrollLeft,
+        MouseFunction::ScrollRight,
+        MouseFunction::LayerHeld,
+    ];
+    all.into_iter().filter(has).collect()
+}
+
 fn reading(held: &Held, sector: &[u8]) -> KeyReading {
-    let buttons = held.shape.buttons;
-    let whole = sector::is_whole(sector) && sector::has_left(sector, buttons);
-    let raw = sector::keys(sector, buttons);
-    let normal = || raw.iter().filter(|k| k.layer == NORMAL);
+    let shape = held.shape;
+    let whole = sector::is_whole(sector) && shape.has_left(sector);
+    let raw = shape.keys(sector);
+    let shown = || raw.iter().filter(|k| k.layer == NORMAL || shape.layers);
     let offer = |k: &RawKey| {
         let [a, b, c, d, ..] = k.block;
         let why = match k.position {
@@ -158,8 +206,8 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
             _ => None,
         };
         KeyOffer {
-            position: k.position.into(),
-            name: sector::button_name(&held.name, k.position),
+            position: sector::position(k),
+            name: sector::place_name(&held.name, k.layer, k.position),
             read_only: why.map(str::to_owned),
         }
     };
@@ -167,23 +215,28 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         layout: Some(held.layout()),
         map: KeyMap {
             profile: held.number,
-            keys: normal()
+            keys: shown()
                 .map(|k| KeyBinding {
-                    position: k.position.into(),
+                    position: sector::position(k),
                     action: decode(k.block),
                 })
                 .collect(),
         },
-        offers: normal().map(offer).collect(),
+        offers: shown().map(offer).collect(),
         depths: Vec::new(),
         limits: None,
         // The profile is in the memory of the mouse.
         kept: true,
         not_tried: !was_seen(&held.name, Part::Buttons),
+        layer_not_tried: shape.layers
+            && was_seen(&held.name, Part::Buttons)
+            && !was_seen(&held.name, Part::Layer),
+        functions: functions(held),
         depths_not_tried: false,
         raw,
         raw_depths: Vec::new(),
         stored: sector.to_vec(),
+        name: held.name.clone(),
     }
 }
 
@@ -211,10 +264,12 @@ impl Buttons {
         position: KeyPosition,
         change: KeyChange,
     ) -> Result<Self, NotChanged> {
-        let of_copy = |p| sector::binding(backup.stored(), NORMAL, p);
-        let position = u8::try_from(position.0).map_err(|_| NotChanged::NoSuchKey)?;
-        let there = backup.keys().iter().any(|k| k.position == position);
-        let original = of_copy(position).filter(|_| there);
+        let shape = Shape::of_copy(backup.layout()).ok_or(NotChanged::BadBackup)?;
+        let mut keys = backup.keys().iter();
+        let there = keys.any(|k| sector::position(k) == position);
+        let (layer, position) = position.of_layer();
+        let original = shape.binding(backup.stored(), layer, position);
+        let original = original.filter(|_| there);
         let original = original.ok_or(NotChanged::NoSuchKey)?;
         if position <= MAINS {
             return Err(NotChanged::ReadOnly(MAIN));
@@ -222,8 +277,19 @@ impl Buttons {
         if sector::is_macro(original) {
             return Err(NotChanged::ReadOnly(MACRO));
         }
-        let new = sector::encode(change).unwrap_or(original);
-        let job = Job::Change { position, new };
+        let new = match change {
+            KeyChange::Original => original,
+            KeyChange::Off
+            | KeyChange::Mouse(_)
+            | KeyChange::Key(_)
+            | KeyChange::Media(_)
+            | KeyChange::Function(_) => sector::encode(change).ok_or(NotChanged::NotPossible)?,
+        };
+        let job = Job::Change {
+            layer,
+            position,
+            new,
+        };
         Self::new(model, slot, job, Some(backup)).ok_or(NotChanged::Model)
     }
 
@@ -280,25 +346,32 @@ impl Buttons {
         if copy.number != held.number {
             return refused(NotChanged::OtherProfile);
         }
-        let buttons = held.shape.buttons;
+        let shape = held.shape;
         let (new, left_out) = match self.job {
             Job::Read => (held.sector.clone(), Vec::new()),
-            Job::Restore => back(&copy.stored, &held.sector, buttons),
-            Job::Change { position, new } => {
+            Job::Restore => back(shape, &held.name, &copy.stored, &held.sector),
+            Job::Change {
+                layer,
+                position,
+                new,
+            } => {
+                if layer == HELD && !shape.layers {
+                    return refused(NotChanged::NoSuchKey);
+                }
                 if !held.whole {
                     return refused(NotChanged::ReadOnly(DAMAGED));
                 }
-                let now = sector::binding(&held.sector, NORMAL, position);
+                let now = shape.binding(&held.sector, layer, position);
                 if now != Some(new) && now.is_none_or(sector::is_macro) {
                     return refused(NotChanged::ReadOnly(MACRO));
                 }
                 let mut sector = held.sector.clone();
-                sector::set_binding(&mut sector, NORMAL, position, new);
+                shape.set_binding(&mut sector, layer, position, new);
                 sector::seal(&mut sector);
                 (sector, Vec::new())
             }
         };
-        if !sector::has_left(&new, buttons) {
+        if !shape.has_left(&new) {
             return refused(NotChanged::LeftClick);
         }
         self.end(&held, &new, &left_out)
@@ -308,12 +381,10 @@ impl Buttons {
     fn end(&self, held: &Held, new: &[u8], left_out: &[KeyPosition]) -> Walk<KeyOutcome> {
         let stored = self.line.store(held, new)?;
         let differs = |now: &[u8]| {
-            let buttons = held.shape.buttons;
             let mut all = left_out.to_vec();
-            let asked = sector::keys(new, buttons);
-            for key in crate::input::razer::buttons::differing(&asked, &sector::keys(now, buttons))
-            {
-                crate::input::razer::buttons::add(&mut all, key.position);
+            let (asked, now_does) = (held.shape.keys(new), held.shape.keys(now));
+            for key in crate::input::razer::buttons::differing(&asked, &now_does) {
+                crate::input::razer::buttons::add(&mut all, sector::position(&key));
             }
             KeyOutcome::Differs(reading(held, now), all)
         };

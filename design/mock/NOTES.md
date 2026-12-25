@@ -1411,6 +1411,34 @@ has "Button 3" and up. There is no drawing. The left and right button say "the m
 - **No new look** for the brightness of a Logitech keyboard, or the DPI and rate of its newer mice: they are the usual rows.
 Scenes `in-logi`, `in-logi-blank`, `in-logi-off`, `in-logi-buttons`, `in-logi-main`, `in-logi-reset`.
 
+## Popular mice (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+`popular-mice.js`, 13 scenes "Mice and keyboards: popular mice", all named `pop-…`: what the popular Logitech and Razer mice can do that no scene had. Every row is one of
+the approved kind, for both makers alike; only what stands in it is new. The approved scenes are as before. Pictures: `review/popular-*.png`.
+
+- **What a button does to the mouse itself.** The list of kinds has "DPI and more" after "Mouse": DPI up, DPI down, Next DPI stage, Shift DPI while held (Logitech) or 400 and
+  800 DPI while held (Razer), Next profile (Logitech), Scroll left, Scroll right, Layer 2 while held. Only what the device takes is there; a device that takes none has no such kind.
+- **Second layer.** The strip "Layer 1 | Layer 2" of the keyboards, with a line under it: what layer 2 is, and whether a button leads there. The main buttons cannot be changed
+  there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
+- **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
+- **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
+- **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
+- **Put every original back** names what else goes back with the buttons.
+
+**Built (2026-12-24):** all of it (`view/input`, `screens/input/keys.rs`; snapshots `popular_*`). In the app only: a button that did one of these things before says which ("Next DPI stage"), where the older
+scenes say "Changes the DPI"; on a mouse whose second layer nobody has tried, the footnote of the buttons ends with "As far as we know, nobody has tried to change layer 2 of this model yet. …".
+
+Scenes: `pop-hero`, `-dpilight`, `-shift-wait`, `-shift-failed`, `-buttons`, `-layer2`, `-layer2-main`, `-reset`; `pop-x2`, `-layer2-none`; `pop-viper`, `-layer2`, `-wait`.
+
+**Logitech mice and keyboards of offices (approved 2026-12-24 by the coordinator, under the owner's delegation).** The page is the one of any mouse or keyboard, one column, "‹ Home"
+at the top left. The line under the name says "Bluetooth" in place of "USB receiver". New rows, each only for a device that has the setting (`logitech-office.js`):
+- **Wheel:** "A fast turn frees the wheel", a slider from 2 to 49 quarter turns a second with "Never" at its right end; "Scroll the other way" and "Thumb wheel the other way", two switches. The group says that
+  a change can be lost when the mouse is switched off. While another program has a wheel, its direction is only shown, with the reason.
+- **Pointer:** "Pointer speed" in percent, for a mouse whose DPI cannot be chosen.
+- **Keys:** "F1 to F12 without Fn", a switch that says what it does in both places.
+- **By Bluetooth** there is no receiver to plug in: "The mouse is not connected. … It is asleep, off, out of reach or with another computer."
+Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in-office-taken`, `in-office-gone`, `in-office-ergo`, `in-office-keys`.
+
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
 - **Settings, group "Updates"**, between Shortcuts and Privacy: the switch "Check for updates automatically" (on by default), and one row
@@ -1458,6 +1486,41 @@ opened nothing.
 
 **Built (2026-12-23):** all of it (`checks.rs`, `screens/check.rs`; snapshots `check_*`; the reports: `dc-api/src/check`). `dcx check <device>`
 prints the same report.
+
+## Report that it works (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+Nearly every model reads "untested", and only its owners can change that. So telling us has to take very little, and what was told has to be seen.
+
+**Where** (`report.js`, which wraps the hooks of `check.js`): a row above "Check my device" on every device page that has that row, and a button
+once a check is over.
+
+| What | Scenes |
+|---|---|
+| The row: nobody, one owner, three, only a part | `report-page-none`, `report-page-one`, `report-page-many`, `report-page-part` |
+| The button after a check | `report-button`, `report-button-failed` |
+| The page: nothing chosen, chosen, the model not known | `report-form`, `report-chosen`, `report-nameless` |
+| Opening the browser, opened, no browser, copied | `report-opening`, `report-opened`, `report-nobrowser`, `report-copied` |
+| The app plays a recording | `report-recording` |
+
+**Behaviour.**
+
+- The row says what `docs/confirmed.json` has for the model, and nothing else: a recording or a test never counts. It opens the check, and the
+  page of the report as soon as the check is over.
+- There is no row while the model is not known, nor for a name that stands for many models ("Fast Pair device", "Pixel Buds", a receiver):
+  what one owner says would stand on every other's page. The button after the check is there all the same.
+- One line for each group of settings this device has. "Not tried" is chosen at the start, never "Works". Until one line says something else, the
+  two buttons that lead out are dimmed and a line says what to do.
+- "What goes into the form" is the exact text, and changes with every choice. "Open the form in the browser" opens GitHub's form for a device
+  with this text in its fields. The person reads it there and sends it; the app sends nothing and asks nobody.
+- The app cannot see whether a browser really came up, so the line after it says "should", and what to do if not. When the system says that
+  there is none, the line is red and points to Copy.
+- After a check with all well this button is the first one, since there is nothing to send to a helper then. After a failed one it is the last.
+- A model the device did not name is not guessed: the person writes it in the form.
+- "Back to the check" goes back to the report of the check, with the choices kept.
+- A headset with a USB dongle has neither the row nor the page yet: there is no check for one.
+
+**Built (2026-12-24):** all of it (`checks.rs`, `browser.rs`, `screens/report.rs`; snapshots `report_*`; the text, the link and the counts:
+`dc-api/src/works`). `dcx report <device>` prints the same text and link, and opens nothing.
 
 ## Wide windows (second version, 2026-12-24, as the owner asked)
 
@@ -1547,3 +1610,66 @@ file. A third one would mix them up, so ours are scenes: lamps and homes use the
   store this". Where nobody knows whether it is stored, it counts as stored.
 - **GNOME on Wayland** has no way to know the program in front, and the page says so. We make no GNOME extension.
 - "‹ Home" is at the top left, and "‹ Scenes" beside it on every page under Scenes.
+
+## Sound presets in the headphones (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+`sound-presets.js`; states `#scene=presets-*`; pictures `review/presets-*.png`. Why Manual only: `docs/sound-presets.md`.
+
+- **Where:** a row at the end of the WH-1000XM4's Sound page. Other models have no row. The page is one column, "‹ {device}" at the top left.
+- **Where it is stored:** Manual, with what is in it. While another preset is in use: which one, and "Switch to Manual". Custom 1 and Custom 2 are
+  named with a dash and the reason.
+- **Presets:** Voices, Less boom, Night, each with its values and "Store…". That opens a question under the row with what is replaced: "Cancel",
+  "Replace". The one in the slot says "In Manual". "Closer to neutral" has a dash and the reason.
+- **Lines under Manual:** switching, waiting, checking, kept; in red: not kept, and the old values could not be saved (nothing was sent then).
+- **Undo:** "Put the original back" with the old values and the preset that is used again. It is there after a restart too.
+- **Headphones away:** the link banner; no value is shown and every button is off.
+- The approved Sound page (`#scene=presets-row`) is drawn again: a second function of the same name had hidden it in the mock.
+
+**Built:** `screens/sound_presets.rs`, `view/sound_presets.rs`, `core/sound_presets.rs`; tests in `tests/sound_presets.rs`, pictures `sound_presets_*`.
+
+## Music quality (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+When an app opens the microphone of a Bluetooth headset, its sound drops to call quality. "Keep music quality" was only on the Microphone page.
+The states are in `music-quality.js`: scenes `mq-*`, `mq-*-home`, `mq-*-tray`, both themes.
+
+- **While the sound is in call quality**, by the sound system's own reading: a banner under the hero with the one button that ends it, an orange line
+  and the same button on the Home card, and one line in the tray's menu under the microphone's. In music quality, or while nothing is known, none of
+  the three is there.
+- **The switch** is on the headset's page, above "More", with the words of the Microphone page, which keeps it too. It is left out where the sound
+  system cannot do it or lists no microphone for these headphones; before the first reading it is a dash.
+- **No other microphone (Linux):** the button and the switch ask first, with what it means: apps and calls hear nothing from you. After that the page
+  keeps saying so. If the other microphone goes away later, a notification says it once.
+- **No other microphone (Mac):** a dash, there is nothing to change to. **On a Mac** a footnote says it works while Device Center is running.
+- **Kept, but in call quality all the same:** on Linux the headset was set to its microphone, and the button puts music quality back. On a Mac an app
+  chose the headset itself, and only that app can change it.
+- **Windows:** the banner says what happens and that Device Center cannot change it, with where Windows lists the microphones. No button.
+- A change waits for the sound system as before: the old value stays, "Waiting for the sound system to confirm…", then the new value or "Try again".
+
+## Batteries in the tray (approved 2026-12-24 by the coordinator, under the owner's delegation)
+
+`tray-batteries.js`, scenes `tb-*` ("Batteries in the tray" in the state list). One look at the tray answers "what is empty?" for headphones, mouse
+and keyboard. What each system shows, and why, is in `docs/tray.md`.
+
+- **The list** is the same everywhere: every connected device with a battery, once. First the app's own headphones and earbuds by name, then the others by
+  name. A level never moves a row, so the eye finds a device where it was. Eight at most, then "2 more, 1 low", which opens the Batteries page.
+- **Popover** (`tb-none` … `tb-unknown`; Windows and macOS, a left click): 330 wide. A ring with the device's drawing, the name, one line, and the level at
+  the right; Left, Right and Case each have their own. The ring is the lowest earbud, never the case. A click on a row opens the device's page, or
+  the Batteries page for a device without one. A click elsewhere, Escape or the icon closes it. The older popover with listening modes (`tray`) stays undrawn by the app.
+- **Low** (15% and under, or the words "Low" and "Critical"): red, and the word "low". **Charging:** a bolt and "charging", never low.
+- **Not current:** grey, with "from 14:05". **Not known:** a dash, a dashed ring and why; never 0%. A word has no arc. A case that says nothing is left out
+  while an earbud says something. A device that is not connected is not in the list. Beside several values the state takes the place of the kind.
+- **The popover is behind a setting** (`tb-click`; Windows and macOS only, off by default; the coordinator, 2026-12-24): "Show the batteries when I click the tray
+  icon", "New, and not tried on many computers yet. While off, a click opens this window." While it is off its window is never made. The row is under the tray's
+  switch, over the one for the mark, and not there on Linux.
+- **Native menu** (`tb-menu-*`): the same lines as text on top: "Desk Mouse: 12%, low", "Sofa Controller: 35%, charging", "Desk Keyboard: Normal (14:05)",
+  "Drawing Pen: —"; one time for every part stands after the name, "Commute Buds (14:05): L 64% · R 61%". Then "All batteries", and under it, as before, each headphone's modes, microphone and Disconnect under its greyed-out name, the Connect
+  lines and the app's own. This replaces the "Other devices" section (`menu-bat*`) and the level beside the headphones' name.
+- **Hover text** (`tb-tip-*`): the three lowest that are known now, the low ones first, each with its part, then "1 more". With none, "Device Center".
+- **Icon** (`tb-icon`): a red dot while a connected device is low. Off by default: "Mark the tray icon when a battery is low", under the tray's switch in
+  Settings. "A red dot on the icon, until no connected device is low."
+
+New copy: "Batteries", "3 connected · 1 low", "No batteries to show", "Connected devices appear here.", "2 more, 1 low", the menu and hover lines above, the setting.
+Pictures: `review/tray-batteries-*.png`.
+
+**Built:** the list in `view/tray_batteries.rs`, the drawing in `screens/tray_batteries.rs`, its window in `tray_window.rs`, the menu in `desktop/menu.rs`, the mark in
+`desktop/icon.rs`; tests in `tests/tray_batteries.rs`, `tests/tray.rs`, pictures `tray_batteries*`. The popover is solid: nothing blurs what is behind its window.

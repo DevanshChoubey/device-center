@@ -1,5 +1,7 @@
 use dc_core::Timestamp;
-use dc_core::input_keys::KeyChange;
+use dc_core::input_keys::{
+    KeyChange, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction,
+};
 use proptest::prelude::*;
 
 use super::*;
@@ -251,14 +253,30 @@ fn captured_bytes_mean_what_the_sources_say() {
             [0x0A, 2, 0, 0xCD, 0, 0, 0],
             KeyAction::Media(MediaKey::PlayPause),
         ),
-        ([6, 1, 1, 0, 0, 0, 0], KeyAction::Other(OtherAction::Dpi)),
+        (
+            [6, 1, 1, 0, 0, 0, 0],
+            KeyAction::Function(MouseFunction::DpiUp),
+        ),
+        (
+            [6, 5, 5, 1, 0x90, 1, 0x90],
+            KeyAction::Function(MouseFunction::DpiHeld(400)),
+        ),
+        // Not the same for both axes, which has no name here.
+        (
+            [6, 5, 5, 1, 0x90, 1, 0x91],
+            KeyAction::Other(OtherAction::Dpi),
+        ),
+        (
+            [0x0E, 3, 0x69, 0, 0x14, 0, 0],
+            KeyAction::Function(MouseFunction::ScrollRight),
+        ),
         (
             [7, 1, 4, 0, 0, 0, 0],
             KeyAction::Other(OtherAction::Profile),
         ),
         (
             [0x0C, 1, 1, 0, 0, 0, 0],
-            KeyAction::Other(OtherAction::Layer),
+            KeyAction::Function(MouseFunction::LayerHeld),
         ),
         (
             [1, 1, 0x77, 0, 0, 0, 0],
@@ -296,7 +314,7 @@ fn only_exact_changes_of_listed_buttons_pass_the_guard() {
         (1, 0x08), // no such button
         (1, 0x6A),
         (1, 0xFF),
-        (2, 1), // the other layer
+        (2, 2), // no such layer
         (3, 3), // a macro
         (3, 0x0F),
         (4, 6),    // a length that is too long
@@ -318,18 +336,178 @@ fn only_exact_changes_of_listed_buttons_pass_the_guard() {
     }
 }
 
+/// Whether a change of `place`, as `[profile, button, layer, bytes…]`, may be sent to `product`.
+fn passes(product: u16, args: [u8; 10]) -> bool {
+    let model = find(0x1532, product).unwrap();
+    let id = super::mouse(model).unwrap().transaction(model);
+    Frame::new(Family::Razer, report(id, &command(SET, args.to_vec()))).is_ok()
+}
+
+#[test]
+fn the_second_layer_is_written_only_where_it_is_changed() {
+    let a = [2, 2, 0, 4, 0, 0, 0];
+    let at = |position, layer| {
+        let mut args = [1, position, layer, 0, 0, 0, 0, 0, 0, 0];
+        args[3..].copy_from_slice(&a);
+        args
+    };
+    assert!(passes(0x00C0, at(4, 1)));
+    // Never the main buttons, in no layer.
+    for main in [1, 2] {
+        assert!(!passes(0x00C0, at(main, 0)) && !passes(0x00C0, at(main, 1)));
+    }
+    // A button that only a mouse has whose second layer is not changed: the number pad of a Naga.
+    assert!(passes(0x00B4, at(0x40, 0)) && !passes(0x00B4, at(0x40, 1)));
+    // What cannot be put back: a macro.
+    let mut macros = at(4, 1);
+    macros[3..6].copy_from_slice(&[3, 3, 1]);
+    assert!(!passes(0x00C0, macros));
+}
+
+// derived-upstream: OpenMouse-Project/mouse-protocol da38edb5, docs/razer-testing.md lines 398 to 412 (tilt on a side button, the
+// layer button); ParkerFoundry/MotusVane 88be81cc, docs/PROTOCOL.md lines 98 and 101 (DPI functions, the layer button);
+// freddirty/basilisk-profiler 3257c3ef, data/session2/session2_cmds.txt lines 1 to 2 (400 DPI while held).
+#[test]
+fn a_function_has_the_bytes_the_sources_saw() {
+    for (function, bytes) in [
+        (MouseFunction::DpiUp, [6, 1, 1, 0, 0, 0, 0]),
+        (MouseFunction::DpiDown, [6, 1, 2, 0, 0, 0, 0]),
+        (MouseFunction::DpiNext, [6, 1, 6, 0, 0, 0, 0]),
+        (MouseFunction::DpiHeld(400), [6, 5, 5, 1, 0x90, 1, 0x90]),
+        (MouseFunction::ScrollLeft, [0x0E, 1, 0x68, 0, 0x14, 0, 0]),
+        (MouseFunction::ScrollRight, [0x0E, 1, 0x69, 0, 0x14, 0, 0]),
+        (MouseFunction::LayerHeld, [0x0C, 1, 1, 0, 0, 0, 0]),
+    ] {
+        assert_eq!(encode(KeyChange::Function(function)), Some(bytes));
+        assert_eq!(decode(bytes), KeyAction::Function(function));
+        assert!(can_write(bytes));
+    }
+    for none in [
+        MouseFunction::DpiShift,
+        MouseFunction::ProfileNext,
+        MouseFunction::DpiHeld(99),
+        MouseFunction::DpiHeld(6401),
+    ] {
+        assert_eq!(encode(KeyChange::Function(none)), None);
+    }
+}
+
+fn set(
+    mouse: &mut Mouse,
+    backup: &mut KeyBackup,
+    place: u16,
+    to: KeyChange,
+    ms: i64,
+) -> KeyOutcome {
+    let talk = change(mouse.model, 0, backup, KeyPosition(place), to, at(ms));
+    mouse.run(talk.unwrap())
+}
+
+const HOLDS: KeyChange = KeyChange::Function(MouseFunction::LayerHeld);
+
+#[test]
+fn a_button_of_the_second_layer_is_changed_alone_and_put_back() {
+    let mut mouse = Mouse::new();
+    let before = mouse.keys.clone();
+    let mut backup = back_up(&mouse.read()).unwrap();
+    let a = KeyChange::Key(stroke(4));
+    let KeyOutcome::Confirmed(now) = set(&mut mouse, &mut backup, 0x104, a, 0) else {
+        panic!("not confirmed");
+    };
+    assert_eq!(
+        now.map.action(KeyPosition(0x104)),
+        Some(KeyAction::Key(stroke(4)))
+    );
+    assert_eq!(
+        now.map.action(KeyPosition(4)),
+        Some(KeyAction::Mouse(MouseButton::Back))
+    );
+    assert_eq!(mouse.writes.len(), 1);
+    assert_eq!(mouse.writes[0][8..11], [1, 4, 1]);
+    let changed = crate::input::keys::changed(&backup, &now).unwrap();
+    let places: Vec<_> = changed.iter().map(|b| b.position.0).collect();
+    assert_eq!(places, [0x104]);
+    let end = set(&mut mouse, &mut backup, 0x104, KeyChange::Original, 5000);
+    assert!(matches!(end, KeyOutcome::Confirmed(_)));
+    assert_eq!(mouse.keys, before);
+}
+
+#[test]
+fn the_button_for_the_second_layer_has_it_in_both_and_gives_both_back() {
+    for back in [KeyChange::Original, KeyChange::Off] {
+        let mut mouse = Mouse::new();
+        let before = mouse.keys.clone();
+        let mut backup = back_up(&mouse.read()).unwrap();
+        let end = set(&mut mouse, &mut backup, 4, HOLDS, 0);
+        assert!(matches!(end, KeyOutcome::Confirmed(_)));
+        assert_eq!(mouse.keys[&(1, 0, 4)], HOLD);
+        assert_eq!(mouse.keys[&(1, 1, 4)], HOLD);
+        let end = set(&mut mouse, &mut backup, 4, back, 5000);
+        assert!(matches!(end, KeyOutcome::Confirmed(_)));
+        assert_eq!(mouse.keys[&(1, 1, 4)], before[&(1, 1, 4)]);
+        let talk = restore(mouse.model, 0, &mut backup, at(9000)).unwrap();
+        mouse.run(talk);
+        assert_eq!(mouse.keys, before);
+    }
+}
+
+#[test]
+fn what_the_second_layer_has_and_cannot_be_put_back_stays() {
+    let mut mouse = Mouse::new();
+    mouse.keys.insert((1, 1, 4), [3, 3, 1, 2, 3, 0, 0]);
+    let mut backup = back_up(&mouse.read()).unwrap();
+    for (place, to) in [(4, HOLDS), (0x104, KeyChange::Off)] {
+        let end = change(mouse.model, 0, &mut backup, KeyPosition(place), to, at(0));
+        assert_eq!(end.err(), Some(NotChanged::NoWayBack));
+    }
+    // The first layer is its own.
+    let end = set(&mut mouse, &mut backup, 4, KeyChange::Off, 0);
+    assert!(matches!(end, KeyOutcome::Confirmed(_)));
+    assert_eq!(mouse.keys[&(1, 1, 4)], [3, 3, 1, 2, 3, 0, 0]);
+}
+
+#[test]
+fn a_mouse_without_a_second_layer_here_has_no_place_or_button_for_it() {
+    let model = find(0x1532, 0x00B4).unwrap();
+    let mut mouse = Mouse::of(model);
+    let reading = mouse.read();
+    assert!(reading.offers.iter().all(|o| o.position.0 < 0x100));
+    assert!(!reading.functions.contains(&MouseFunction::LayerHeld));
+    assert!(reading.functions.contains(&MouseFunction::DpiNext));
+    let mut backup = back_up(&reading).unwrap();
+    let place = KeyPosition(0x104);
+    let end = change(model, 0, &mut backup, place, KeyChange::Off, at(0));
+    assert_eq!(end.err(), Some(NotChanged::NoSuchKey));
+    let end = change(model, 0, &mut backup, KeyPosition(3), HOLDS, at(0));
+    assert_eq!(end.err(), Some(NotChanged::NotPossible));
+    assert_eq!(mouse.writes.len(), 0);
+}
+
+#[test]
+fn a_second_layer_nobody_changed_on_the_model_says_so() {
+    let says = |product| {
+        let reading = Mouse::of(find(0x1532, product).unwrap()).read();
+        (reading.not_tried, reading.layer_not_tried)
+    };
+    assert_eq!(says(0x00B7), (false, false));
+    assert_eq!(says(0x00A6), (false, true));
+    // Then the whole mouse says it.
+    assert_eq!(says(0x00C3), (true, false));
+}
+
 #[test]
 fn reads_every_button_and_writes_nothing() {
     let mut mouse = Mouse::new();
     let reading = mouse.read();
     assert_eq!(mouse.writes.len(), 0);
     assert_eq!(reading.map.profile, 1);
-    assert_eq!(reading.map.keys.len(), 13);
+    assert_eq!(reading.map.keys.len(), 26);
     let action = |p| reading.map.action(KeyPosition(p));
     assert_eq!(action(1), Some(KeyAction::Mouse(MouseButton::Left)));
     assert_eq!(action(0x34), Some(KeyAction::Key(stroke(0x50))));
-    // The layer that is held is in the backup, and not mixed into the map.
+    // The layer that is held has places of its own.
     assert_eq!(action(9), Some(KeyAction::Mouse(MouseButton::WheelUp)));
+    assert_eq!(action(0x109), Some(KeyAction::Media(MediaKey::VolumeUp)));
     let backup = back_up(&reading).unwrap();
     let blocks: Vec<Block> = backup.keys().iter().map(|k| k.block).collect();
     assert_eq!(blocks, mouse.stored());
@@ -424,7 +602,7 @@ fn a_write_without_an_answer_is_sent_once_and_judged_by_what_is_read() {
 #[test]
 fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
     let whole = Mouse::new();
-    // 15 exchanges read the map and the profile; then the write, the map again, and what the mouse does now.
+    // 28 exchanges read the map and the profile; then the write, the map again, and what the mouse does now.
     for leaves in 0..60 {
         let mut mouse = whole.clone();
         let mut backup = back_up(&mouse.read()).unwrap();
@@ -440,8 +618,8 @@ fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
         let outcome = mouse.run(talk.unwrap());
         match outcome {
             KeyOutcome::NotRead(_) => assert!(mouse.writes.is_empty(), "{leaves}"),
-            KeyOutcome::NotConfirmed(_) => assert!((15..30).contains(&leaves), "{leaves}"),
-            KeyOutcome::Confirmed(_) => assert!(leaves >= 30, "{leaves}"),
+            KeyOutcome::NotConfirmed(_) => assert!((28..56).contains(&leaves), "{leaves}"),
+            KeyOutcome::Confirmed(_) => assert!(leaves >= 56, "{leaves}"),
             KeyOutcome::Read(_)
             | KeyOutcome::Refused(_)
             | KeyOutcome::Differs(..)
@@ -783,7 +961,10 @@ fn a_button_the_mouse_does_not_have_is_left_out() {
     mouse.lacks = vec![5, 0x60];
     let reading = mouse.read();
     let shown: Vec<_> = reading.offers.iter().map(|o| o.position).collect();
-    assert_eq!(shown, [1, 2, 3, 4].map(KeyPosition));
+    assert_eq!(
+        shown,
+        [1, 2, 3, 4, 0x101, 0x102, 0x103, 0x104].map(KeyPosition)
+    );
     let mut backup = back_up(&reading).unwrap();
     let stored = serde_json::to_string(&backup).unwrap();
     assert_eq!(serde_json::from_str::<KeyBackup>(&stored).unwrap(), backup);
@@ -800,7 +981,7 @@ fn a_button_the_mouse_does_not_have_is_left_out() {
 fn one_refusal_is_not_taken_for_a_missing_button() {
     let mut mouse = Mouse::of(not_tried());
     mouse.stumbles = true;
-    assert_eq!(mouse.read().offers.len(), 6);
+    assert_eq!(mouse.read().offers.len(), 12);
 }
 
 #[test]
@@ -813,7 +994,7 @@ fn a_restore_needs_the_places_of_the_backup() {
     assert_eq!(mouse.run(talk), refused);
     let plan = plan_of(&backup, &mouse.read()).unwrap();
     assert_eq!(plan.writes.len(), 0);
-    assert_eq!(plan.left_out, [KeyPosition(0x60)]);
+    assert_eq!(plan.left_out, [0x60, 0x160].map(KeyPosition));
 }
 
 #[test]
@@ -900,6 +1081,7 @@ proptest! {
             KeyAction::Key(k) => KeyChange::Key(k),
             KeyAction::Mouse(b) => KeyChange::Mouse(b),
             KeyAction::Media(k) => KeyChange::Media(k),
+            KeyAction::Function(f) => KeyChange::Function(f),
             KeyAction::Off => KeyChange::Off,
             KeyAction::Other(o) => return Err(TestCaseError::fail(format!("{o:?}"))),
         };
@@ -924,7 +1106,7 @@ proptest! {
             put(&mut keys, *write);
             prop_assert!(has_left(&keys));
         }
-        let left_out = |k: &RawKey| plan.left_out.contains(&KeyPosition::from(k.position));
+        let left_out = |k: &RawKey| plan.left_out.contains(&v3_pro().place(k));
         for key in differing(&backup, &keys) {
             prop_assert!(left_out(&key), "{key:?} is neither written nor told");
         }

@@ -1,0 +1,249 @@
+{
+ "provenance": "simulated: pw-dump of PipeWire 1.6.8 with WirePlumber 0.5.17 (Ubuntu 26.10 packages, run headless), captured 2026-12-24 while pw-record used the microphone of a made-up headset. BlueZ was a stand-in on a private bus (A2DP SBC and HFP CVSD, no radio, no audio data); no real headset. Trimmed to the fields Device Center reads.",
+ "dump": [
+  {
+   "id": 36,
+   "type": "PipeWire:Interface:Metadata",
+   "props": {
+    "metadata.name": "sm-settings"
+   },
+   "metadata": [
+    {
+     "subject": 0,
+     "key": "bluetooth.autoswitch-to-headset-profile",
+     "type": "Spa:String:JSON",
+     "value": true
+    }
+   ]
+  },
+  {
+   "id": 39,
+   "type": "PipeWire:Interface:Metadata",
+   "props": {
+    "metadata.name": "default-profile"
+   },
+   "metadata": [
+    {
+     "subject": 0,
+     "key": "bluez_card.02_00_00_00_00_01",
+     "type": null,
+     "value": "a2dp-sink"
+    }
+   ]
+  },
+  {
+   "id": 40,
+   "type": "PipeWire:Interface:Metadata",
+   "props": {
+    "metadata.name": "default"
+   },
+   "metadata": [
+    {
+     "subject": 0,
+     "key": "default.audio.source",
+     "type": "Spa:String:JSON",
+     "value": {
+      "name": "bluez_input.02:00:00:00:00:01"
+     }
+    },
+    {
+     "subject": 0,
+     "key": "default.audio.sink",
+     "type": "Spa:String:JSON",
+     "value": {
+      "name": "bluez_output.02_00_00_00_00_01.1"
+     }
+    }
+   ]
+  },
+  {
+   "id": 46,
+   "type": "PipeWire:Interface:Device",
+   "info": {
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:01",
+     "device.api": "bluez5",
+     "device.name": "bluez_card.02_00_00_00_00_01",
+     "media.class": "Audio/Device",
+     "object.id": 46
+    },
+    "params": {
+     "Profile": [
+      {
+       "index": 196864,
+       "name": "headset-head-unit-cvsd",
+       "available": "yes"
+      }
+     ],
+     "EnumProfile": [
+      {
+       "index": 0,
+       "name": "off",
+       "available": "yes",
+       "priority": 0
+      },
+      {
+       "index": 131073,
+       "name": "a2dp-sink",
+       "available": "yes",
+       "priority": 132
+      },
+      {
+       "index": 131074,
+       "name": "a2dp-sink-sbc_xq",
+       "available": "yes",
+       "priority": 131
+      },
+      {
+       "index": 196864,
+       "name": "headset-head-unit-cvsd",
+       "available": "yes",
+       "priority": 4
+      },
+      {
+       "index": 196865,
+       "name": "headset-head-unit",
+       "available": "yes",
+       "priority": 5
+      }
+     ],
+     "Route": [
+      {
+       "index": 0,
+       "direction": "Input",
+       "name": "headset-input",
+       "available": "yes",
+       "device": 0
+      },
+      {
+       "index": 2,
+       "direction": "Output",
+       "name": "headset-hf-output",
+       "available": "yes",
+       "device": 1
+      }
+     ],
+     "Props": [
+      {}
+     ]
+    }
+   }
+  },
+  {
+   "id": 53,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "bluez5.loopback": true,
+     "card.profile.device": 0,
+     "device.id": 46,
+     "media.class": "Audio/Source",
+     "node.name": "bluez_input.02:00:00:00:00:01",
+     "node.virtual": false,
+     "object.id": 53
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 54,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "bluez5.loopback": true,
+     "media.class": "Stream/Input/Audio/Internal",
+     "node.name": "bluez_capture_internal.02:00:00:00:00:01",
+     "node.virtual": true,
+     "object.id": 54
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 59,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "media.class": "Stream/Input/Audio",
+     "node.name": "pw-record",
+     "object.id": 59
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 47,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:01",
+     "api.bluez5.codec": "cvsd",
+     "api.bluez5.internal": true,
+     "api.bluez5.profile": "headset-head-unit",
+     "bluez5.loopback": false,
+     "card.profile.device": 0,
+     "device.api": "bluez5",
+     "device.id": 46,
+     "media.class": "Audio/Source/Internal",
+     "node.name": "bluez_input.02_00_00_00_00_01.0",
+     "object.id": 47
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 51,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:01",
+     "api.bluez5.codec": "cvsd",
+     "api.bluez5.profile": "headset-head-unit",
+     "card.profile.device": 1,
+     "device.api": "bluez5",
+     "device.id": 46,
+     "media.class": "Audio/Sink",
+     "node.name": "bluez_output.02_00_00_00_00_01.1",
+     "object.id": 51
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      },
+      {}
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -1,6 +1,8 @@
 //! The Home screen: the head and the cards of connected and not-connected devices
 //! (design/mock/index.html:583-602). What needs attention is behind the bell ([`super::notices`]).
 
+use std::collections::BTreeMap;
+
 use dc_api::headsets::HeadsetSnapshot;
 
 use dc_api::DeviceSnapshot;
@@ -16,6 +18,7 @@ use super::headset;
 use super::input::{self, ReadEnd, Shown};
 use super::labels::mode_label;
 use super::loading::first_read;
+use super::music::Call;
 use super::time::Now;
 use crate::link_requests::LinkRequest;
 use crate::paint::svg::Art;
@@ -174,6 +177,9 @@ pub struct HomeView {
     /// Why the Bluetooth stack could not start (G8), when it could not. Set by the app, which
     /// owns the boot result, with [`HomeView::with_boot_error`].
     pub boot_error: Option<String>,
+    /// The headsets whose sound is in call quality now, and what their cards say
+    /// ([`HomeView::with_calls`]).
+    pub calls: BTreeMap<DeviceId, Call>,
 }
 
 impl HomeView {
@@ -312,6 +318,13 @@ impl HomeView {
     /// it starts, or after it failed, an empty list is not known.
     pub fn is_first_run(&self) -> bool {
         self.connected.is_empty() && self.not_connected.is_empty()
+    }
+
+    /// The same page with what the card of each headset in call quality says.
+    #[must_use]
+    pub fn with_calls(mut self, calls: impl Iterator<Item = (DeviceId, Call)>) -> Self {
+        self.calls = calls.collect();
+        self
     }
 
     /// The groups to draw, in order. An empty group and its title are hidden (G9).
@@ -598,6 +611,7 @@ pub fn home(devices: &[DeviceSnapshot], now: &Now) -> HomeView {
         connected,
         not_connected,
         boot_error: None,
+        calls: BTreeMap::new(),
     }
 }
 

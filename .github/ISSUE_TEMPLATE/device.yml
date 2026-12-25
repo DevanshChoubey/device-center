@@ -7,6 +7,7 @@ body:
     attributes:
       value: |
         This is how a model becomes Verified in docs/devices.md. Remove personal data (Bluetooth address, device names with people's names, health data) first.
+        Device Center can fill this form in: on the device's page, choose "Does it work for you? Tell us". It sends nothing by itself, so please read it and send it here.
   - type: input
     id: model
     attributes:
@@ -14,19 +15,36 @@ body:
     validations:
       required: true
   - type: input
+    id: product
+    attributes:
+      label: Product id
+      description: The numbers of the maker and the product, if you know them. Never a serial number.
+      placeholder: 054C:0D58
+  - type: input
     id: firmware
     attributes:
-      label: Firmware version
+      label: Firmware
+  - type: input
+    id: app
+    attributes:
+      label: Device Center
+      description: The version of the app.
   - type: input
     id: platform
     attributes:
-      label: Platform
+      label: System
       placeholder: Ubuntu 26.04 / macOS 16 / Windows 11
     validations:
       required: true
+  - type: input
+    id: connection
+    attributes:
+      label: Connection
+      placeholder: Bluetooth / USB receiver / USB cable
   - type: textarea
     id: checked
     attributes:
-      label: What you checked, and what worked or did not
+      label: What was tried
+      description: What you tried, and what worked or did not. If something does not work, attach the report that "Check my device" saves.
     validations:
       required: true

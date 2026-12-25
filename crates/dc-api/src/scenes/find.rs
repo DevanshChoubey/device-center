@@ -686,7 +686,7 @@ fn settings(s: &InputSettings) -> Vec<Found> {
 /// The title of a setting whose value is not known.
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
-        Dpi, DpiStages, InputField as F, InputSetting as I, Light, LightEffect, WheelMode,
+        Dpi, DpiStages, InputField as F, InputSetting as I, LiftOff, Light, LightEffect, WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
@@ -700,6 +700,14 @@ fn field_title(field: crate::input_devices::InputField) -> String {
             stages: Vec::new(),
             active: 0,
         }),
+        F::DpiShift => I::DpiShift(0),
+        F::DpiStart => I::DpiStart(0),
+        F::LiftOff => I::LiftOff(LiftOff::Low),
+        F::WheelRelease => I::WheelRelease(0),
+        F::ScrollReversed => I::ScrollReversed(false),
+        F::ThumbWheelReversed => I::ThumbWheelReversed(false),
+        F::PointerSpeed => I::PointerSpeed(0),
+        F::FnKeysFirst => I::FnKeysFirst(false),
         F::PollingRate => I::PollingRate(0),
         F::SleepAfter => I::SleepAfter(0),
         F::Sleep(timer) => I::Sleep(timer, 0),
@@ -741,6 +749,7 @@ pub(super) fn keys_of(s: &InputSnapshot) -> Vec<Found> {
             KeyAction::Key(key) => KeyChange::Key(key),
             KeyAction::Mouse(button) => KeyChange::Mouse(button),
             KeyAction::Media(key) => KeyChange::Media(key),
+            KeyAction::Function(function) => KeyChange::Function(function),
             KeyAction::Off => KeyChange::Off,
             KeyAction::Other(_) => return None,
         };

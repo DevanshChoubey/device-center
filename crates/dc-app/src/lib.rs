@@ -9,6 +9,7 @@ pub mod add;
 pub mod args;
 pub mod bluetooth_settings;
 pub mod boot;
+pub mod browser;
 pub mod checks;
 pub mod core;
 pub mod desktop;
@@ -30,6 +31,7 @@ pub mod single;
 #[cfg(feature = "test-seams")]
 pub mod testing;
 pub mod theme;
+pub mod tray_window;
 pub mod updates;
 pub mod view;
 pub mod widgets;
@@ -56,6 +58,7 @@ use crate::run_loop::Waker;
 use crate::single::{Front, Start};
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
+use crate::tray_window::{Outcome, TrayWindow};
 use crate::window::Chrome;
 use dc_api::desktop::shortcuts::MainKeys;
 use dc_api::desktop::tray::MainTray;
@@ -136,6 +139,8 @@ pub struct Window<'a> {
     tray_host: Option<&'a mut MainTray>,
     /// The macOS shortcut keys, registered on this thread; pumped every frame.
     keys_host: Option<&'a mut MainKeys>,
+    /// The batteries beside the tray icon (Windows, macOS).
+    batteries: TrayWindow,
     /// What closing to the tray does.
     close_mode: CloseMode,
     /// Whether the window is on screen or hidden in the tray ([`CloseMode::Hide`]).
@@ -174,6 +179,7 @@ impl<'a> Window<'a> {
         Self {
             core: CoreSlot::Lent(core),
             tray_host: None,
+            batteries: TrayWindow::default(),
             keys_host: None,
             close_mode: CloseMode::Close,
             visibility: Visibility::Shown,
@@ -246,7 +252,38 @@ impl<'a> Window<'a> {
         for ask in self.core.take_window_asks() {
             match ask {
                 WindowAsk::Open => self.bring_up(ctx),
+                WindowAsk::Batteries(icon) => {
+                    if !self.batteries.click(ctx, icon, Instant::now()) {
+                        self.bring_up(ctx);
+                    }
+                }
                 WindowAsk::Quit => self.closing = true,
+            }
+        }
+    }
+
+    /// Has the batteries beside the tray icon shown and kept current while they are open, and does what
+    /// was clicked in them.
+    fn step_tray_window(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if !self.core.wants_tray_batteries() {
+            // Turned off: the window goes with the next drawing, which no longer keeps it.
+            self.batteries.forget();
+            return;
+        }
+        let core = &self.core;
+        let screens = || tray_window::screens(frame);
+        let outcome = self
+            .batteries
+            .step(ctx, || core.tray_list(), screens, Instant::now());
+        match outcome {
+            None => {}
+            Some(Outcome::Picked(pick)) => {
+                self.core.tray_pick(pick);
+                self.window_asks(ctx);
+            }
+            Some(Outcome::NotShown) => {
+                tracing::warn!("the batteries beside the tray icon did not come up");
+                self.bring_up(ctx);
             }
         }
     }
@@ -390,7 +427,7 @@ impl Drop for Window<'_> {
 }
 
 impl eframe::App for Window<'_> {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // Under test, a blocking call made in a frame fails (the UI thread never blocks).
         let _ui_frame = dc_api::ui_guard::Frame::enter();
         if let Some(watch) = &self.watch {
@@ -428,6 +465,7 @@ impl eframe::App for Window<'_> {
         self.core.set_window_use(covered, used, Instant::now());
         let outcome = self.core.tick();
         self.window_asks(ctx);
+        self.step_tray_window(ctx, frame);
         // A second start: a hidden window takes no focus (Windows, macOS), so it is shown first.
         if !self.closing && self.visibility != Visibility::Shown && self.front.waiting() {
             self.bring_up(ctx);
@@ -466,6 +504,9 @@ impl eframe::App for Window<'_> {
         // theme, or dark when the desktop does not say (mock `data-theme`).
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
         let pal = palette(mode, Material::native());
+        if self.close_mode == CloseMode::Hide && self.core.wants_tray_batteries() {
+            self.batteries.keep(ui.ctx());
+        }
         screens::shell(ui, &mut self.core, &mut self.svgs, &pal, self.chrome);
         // A frame that painted a sweeping skeleton asks for the next one; one that painted none
         // asks for nothing (design/mock/NOTES.md, "Cost note for the Rust build").
@@ -516,7 +557,7 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
         ),
         now,
     )
-    .with_icons(desktop::icon::pictures());
+    .with_icons(desktop::icon::pictures(), desktop::icon::marked_pictures());
     (hub, host, keys)
 }
 
@@ -600,6 +641,15 @@ fn login_env(sandboxed: bool) -> dc_api::desktop::login::LoginEnv {
     }
 }
 
+/// Gives `core` what is kept in the app's folder: the sound presets' old values and the scenes.
+fn with_kept_files(core: AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) -> AppCore {
+    let Some(dir) = dir else { return core };
+    let presets = core::SoundPresets::in_data_dir(&dir, waker.repaint());
+    let mut core = core.with_sound_presets(presets);
+    core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
+    core
+}
+
 /// Runs the app until it quits. When it already runs, brings that window to the front instead.
 /// With `--tray` (open at login) it starts in the tray, with no window, when the tray switch is
 /// on.
@@ -659,14 +709,12 @@ pub fn run(args: &Args) -> eframe::Result {
         .with_bluetooth(bluetooth_settings::Detection::start())
         .with_desktop(hub);
     core.updates = system_updates(args, dir.clone(), stored.updates, core_clock, &waker);
-    core.checks = checks::Checks::on_this_computer(waker.repaint());
+    core.checks = checks::Checks::on_this_computer(waker.repaint(), args.is_replay());
     if !args.is_replay() {
         core.headsets = HeadsetHub::start(id_key, clock_of_headsets, waker.repaint());
         let theirs = dir.clone();
         core.input_devices = InputHub::start(id_key, theirs, clock_of_inputs, waker.repaint());
-        if let Some(dir) = dir {
-            core.scenes = scenes::SceneHub::start(dir, checks::system_downloads, waker.repaint());
-        }
+        core = with_kept_files(core, dir, &waker);
     }
     let in_tray = args.tray && stored.tray && !args.is_replay();
     let mode = CloseMode::for_this_system();

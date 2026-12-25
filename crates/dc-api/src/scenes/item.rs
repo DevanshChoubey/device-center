@@ -114,6 +114,14 @@ impl Item {
             Self::Input(setting) => match setting.field() {
                 InputField::Dpi
                 | InputField::DpiStages
+                | InputField::DpiShift
+                | InputField::DpiStart
+                | InputField::LiftOff
+                | InputField::WheelRelease
+                | InputField::ScrollReversed
+                | InputField::ThumbWheelReversed
+                | InputField::PointerSpeed
+                | InputField::FnKeysFirst
                 | InputField::PollingRate
                 | InputField::SleepAfter
                 | InputField::Sleep(_)
@@ -130,9 +138,11 @@ impl Item {
                 InputField::Layers | InputField::LayoutOptions => false,
             },
             Self::Key { does, .. } => match does {
-                KeyChange::Key(_) | KeyChange::Mouse(_) | KeyChange::Media(_) | KeyChange::Off => {
-                    true
-                }
+                KeyChange::Key(_)
+                | KeyChange::Mouse(_)
+                | KeyChange::Function(_)
+                | KeyChange::Media(_)
+                | KeyChange::Off => true,
                 // What it means depends on a copy on one computer.
                 KeyChange::Original => false,
             },
@@ -149,7 +159,16 @@ impl Item {
                 // On an Aerox 9 the rate can change the resolution (`docs/input-id-audit.md`).
                 InputField::PollingRate => 2,
                 InputField::DpiStages => 3,
-                InputField::Dpi => 4,
+                // They count the stages, or are kept with them.
+                InputField::DpiShift
+                | InputField::DpiStart
+                | InputField::LiftOff
+                | InputField::WheelRelease
+                | InputField::ScrollReversed
+                | InputField::ThumbWheelReversed
+                | InputField::PointerSpeed
+                | InputField::FnKeysFirst => 4,
+                InputField::Dpi => 5,
                 InputField::SleepAfter
                 | InputField::Sleep(_)
                 | InputField::Debounce
@@ -160,10 +179,10 @@ impl Item {
                 | InputField::Light(_)
                 | InputField::Brightness(_)
                 | InputField::Layers
-                | InputField::LayoutOptions => 5,
+                | InputField::LayoutOptions => 6,
             },
             // Bluetooth settings keep the order they were found in: a mode before its level.
-            Self::Bluetooth(_) | Self::Headset(_) | Self::Key { .. } => 5,
+            Self::Bluetooth(_) | Self::Headset(_) | Self::Key { .. } => 6,
         }
     }
 }

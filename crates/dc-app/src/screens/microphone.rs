@@ -4,6 +4,7 @@
 //! shows the new value only once its answer reads it back.
 
 use dc_api::DeviceSnapshot;
+use dc_api::desktop::mic::HELD_BY_THE_APP;
 use egui::Ui;
 
 use crate::core::AppCore;
@@ -15,6 +16,7 @@ use crate::view::microphone::{
     Control, Ctl, GROUP, KEEP_GROUP, KEEP_NOTE, KEEP_TITLE, Line, MUTE_TITLE, MicPage,
     NO_OTHER_MIC, NO_OTHER_MIC_REST, Row, SOUND_NOW,
 };
+use crate::view::music::MAC_NOTE;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
@@ -22,7 +24,7 @@ use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// What a click asks: the control and the value it asks for.
-type Click = Option<(Control, bool)>;
+pub(super) type Click = Option<(Control, bool)>;
 
 /// Draws the page into the page's column.
 pub fn show(
@@ -70,6 +72,9 @@ pub fn show(
         click = click.or(status(ui, rows.keep_line.as_ref(), Control::Keep, pal));
     });
     footnote_of(ui, KEEP_NOTE, pal);
+    if HELD_BY_THE_APP {
+        footnote_of(ui, MAC_NOTE, pal);
+    }
     if rows.no_other_mic {
         banner(
             ui,
@@ -98,7 +103,13 @@ fn dash_row(ui: &mut Ui, svgs: &mut Svgs, title: &str, sub: &str, pal: &Palette)
 
 /// A row with its switch, or a dash. A click asks for the other value; a waiting switch takes
 /// none.
-fn control_row(ui: &mut Ui, svgs: &mut Svgs, r: &Row, control: Control, pal: &Palette) -> Click {
+pub(super) fn control_row(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    r: &Row,
+    control: Control,
+    pal: &Palette,
+) -> Click {
     let Ctl::Switch { on, waiting } = r.ctl else {
         dash_row(ui, svgs, r.title, r.sub, pal);
         return None;
@@ -135,7 +146,7 @@ fn control_row(ui: &mut Ui, svgs: &mut Svgs, r: &Row, control: Control, pal: &Pa
 
 /// The line under a group: waiting, or not confirmed with "Try again" (which asks again for the
 /// value that was not confirmed).
-fn status(ui: &mut Ui, line: Option<&Line>, control: Control, pal: &Palette) -> Click {
+pub(super) fn status(ui: &mut Ui, line: Option<&Line>, control: Control, pal: &Palette) -> Click {
     let line = line?;
     let shown = StatusLine {
         text: line.text,

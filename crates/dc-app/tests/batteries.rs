@@ -568,14 +568,11 @@ fn a_headset_dongle_is_there_once() {
         })
         .unzip();
     let headset = format!("{name}: 10%");
-    let section = [
-        "Other devices",
-        headset.as_str(),
-        "Desk Mouse: 62%",
-        "All batteries",
-    ];
-    assert!(menu.windows(4).any(|w| w == section), "{menu:?}");
-    let low: Vec<String> = commands
+    let low = format!("{headset}, low");
+    // By name: the low one does not move up.
+    let section = ["Desk Mouse: 62%", low.as_str(), "All batteries"];
+    assert!(menu.windows(3).any(|w| w == section), "{menu:?}");
+    let told: Vec<String> = commands
         .into_iter()
         .filter_map(|c| match c {
             Command::Notify(notice) => Some(notice.summary),
@@ -590,7 +587,7 @@ fn a_headset_dongle_is_there_once() {
             | Command::Output { .. } => None,
         })
         .collect();
-    assert_eq!(low, [format!("{name} battery is low")]);
+    assert_eq!(told, [format!("{name} battery is low")]);
 
     // Its row and its line in the menu open its page; the mouse's line opens the Batteries page.
     let id = rig.core().headsets.list()[0].peripheral.id;
@@ -600,7 +597,7 @@ fn a_headset_dongle_is_there_once() {
         rig.desktop_says(&remote, dc_api::desktop::service::Event::TrayEvent(event));
         rig.route()
     };
-    assert_eq!(open(&headset), Route::Device(id));
+    assert_eq!(open(&low), Route::Device(id));
     assert_eq!(open("Desk Mouse: 62%"), Route::Batteries);
     rig.click(name);
     assert_eq!(rig.route(), Route::Device(id));

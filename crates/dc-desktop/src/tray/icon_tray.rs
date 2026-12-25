@@ -8,7 +8,9 @@ use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon as NativeIcon, TrayIconBuilder, TrayIconEvent,
 };
 
-use super::main_thread::{MenuLine, NativeTray, event_for, menu_lines, rgba_of};
+use super::main_thread::{
+    MenuLine, NativeTray, event_for, icon_place, menu_lines, rgba_of, tooltip,
+};
 use super::{EventSink, TrayEvent, TrayModel};
 use crate::DesktopError;
 
@@ -68,17 +70,20 @@ fn icon_of(model: &TrayModel) -> Option<Icon> {
     Icon::from_rgba(rgba, width, height).ok()
 }
 
-/// A left click, let go, opens the window; every other event of the icon does nothing.
+/// A left click, let go, is told with where the icon is; every other event of the icon does nothing.
 fn handle_icon_event(event: &TrayIconEvent) {
-    if matches!(
-        event,
-        TrayIconEvent::Click {
-            button: MouseButton::Left,
-            button_state: MouseButtonState::Up,
-            ..
-        }
-    ) {
-        send(TrayEvent::Activate);
+    if let TrayIconEvent::Click {
+        button: MouseButton::Left,
+        button_state: MouseButtonState::Up,
+        rect,
+        ..
+    } = event
+    {
+        let (at, size) = (rect.position, rect.size);
+        send(TrayEvent::ActivateAt(icon_place(
+            (at.x, at.y),
+            (size.width, size.height),
+        )));
     }
 }
 
@@ -90,7 +95,7 @@ impl NativeTray for IconTray {
         let menu = menu_of(model)?;
         if let Some(icon) = &self.icon {
             icon.set_menu(Some(Box::new(menu)));
-            icon.set_tooltip(Some(&model.title)).map_err(refused)?;
+            icon.set_tooltip(Some(tooltip(model))).map_err(refused)?;
             icon.set_icon(icon_of(model)).map_err(refused)?;
             return Ok(());
         }
@@ -102,9 +107,9 @@ impl NativeTray for IconTray {
         })));
         let mut builder = TrayIconBuilder::new()
             .with_id("device-center")
-            .with_tooltip(&model.title)
+            .with_tooltip(tooltip(model))
             .with_menu(Box::new(menu))
-            // A left click opens the window (ruling B, 2026-12-05); the menu is on the right.
+            // A left click is the app's (its batteries); the menu is on the right.
             .with_menu_on_left_click(false);
         if let Some(icon) = icon_of(model) {
             builder = builder.with_icon(icon);

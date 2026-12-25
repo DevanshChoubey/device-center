@@ -90,6 +90,18 @@ fn assert_clean(report: &Report) {
         // `mia` is looked for as a word: it is part of no word of ours, but could become one.
         assert!(!text.contains(&form), "{form:?} is in\n{}", report.text);
     }
+    // "Report that it works" is written from the same check.
+    if let Some(subject) = &report.subject {
+        let told = dc_api::works::Told::about(subject.clone());
+        let link = told.link().replace("%20", " ").replace("%3A", ":");
+        let both = format!("{}{link}", told.text()).to_lowercase();
+        for form in forms() {
+            assert!(
+                !both.contains(&form.to_lowercase()),
+                "{form:?} is in\n{both}"
+            );
+        }
+    }
 }
 
 fn other(last: u8, name: &str) -> PairedDevice {
@@ -122,6 +134,12 @@ async fn nothing_a_device_sends_is_in_the_report() {
     );
     assert!(report.text.contains("that are no whole message"));
     assert!(report.text.contains("Firmware: 1.2.3.4"), "{}", report.text);
+    let told = dc_api::works::Told::about(report.subject.unwrap()).text();
+    assert!(told.contains("\nFirmware: 1.2.3.4\n"), "{told}");
+    assert!(
+        told.contains("\n- Battery: not tried\n- Noise control: not tried\n"),
+        "{told}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

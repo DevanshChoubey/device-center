@@ -72,7 +72,8 @@ impl Line {
     pub(super) fn restart(&mut self) {
         self.go_to(match self.model.plug {
             Plug::Cable => LineStep::Cable,
-            Plug::Receiver => LineStep::Ready,
+            // None of them is listed on Bluetooth.
+            Plug::Receiver | Plug::Bluetooth => LineStep::Ready,
         });
     }
 

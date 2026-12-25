@@ -10,8 +10,8 @@ use crate::edifier::EdifierSetting;
 use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
-    Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, SleepTimer, WheelMode,
-    key_action_word,
+    Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
+    SleepTimer, WheelMode, function_word, key_action_word, lift_word,
 };
 use crate::jabra::JabraSetting;
 use crate::jbl::JblSetting;
@@ -69,6 +69,9 @@ fn key(does: KeyChange) -> String {
         KeyChange::Key(stroke) => key_action_word(KeyAction::Key(stroke)),
         KeyChange::Mouse(button) => key_action_word(KeyAction::Mouse(button)),
         KeyChange::Media(media) => key_action_word(KeyAction::Media(media)),
+        KeyChange::Function(function) => {
+            return plain(&function_word(function)).replace("Dpi", "DPI");
+        }
         KeyChange::Off => "nothing".to_owned(),
         KeyChange::Original => "original".to_owned(),
     };
@@ -410,6 +413,7 @@ fn zone(zone: LightZone) -> &'static str {
         LightZone::Strip => "strip",
         LightZone::Keys => "keys",
         LightZone::Sides => "sides",
+        LightZone::Stages => "DPI stages",
     }
 }
 
@@ -446,6 +450,10 @@ fn seconds(after: u16) -> String {
     }
 }
 
+fn stage_words(stage: u8) -> String {
+    format!("Stage {}", u32::from(stage).saturating_add(1))
+}
+
 fn input(setting: &InputSetting) -> Words {
     match setting {
         InputSetting::Dpi(d) => of("DPI now", dpi(*d)),
@@ -469,6 +477,21 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::Wheel(WheelMode::Free) => of("Wheel", "Free".to_owned()),
         InputSetting::WheelAcceleration(on) => of("Wheel acceleration", on_off(*on)),
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),
+        InputSetting::DpiShift(stage) => of("Shift DPI", stage_words(*stage)),
+        InputSetting::DpiStart(stage) => of("DPI at the start", stage_words(*stage)),
+        InputSetting::LiftOff(l) => of("Lift-off distance", plain(lift_word(*l))),
+        InputSetting::WheelRelease(speed) => {
+            let value = if *speed == NEVER_FREED {
+                "Never".to_owned()
+            } else {
+                format!("{speed} quarter turns a second")
+            };
+            of("A fast turn frees the wheel", value)
+        }
+        InputSetting::ScrollReversed(on) => of("Scroll the other way", on_off(*on)),
+        InputSetting::ThumbWheelReversed(on) => of("Thumb wheel the other way", on_off(*on)),
+        InputSetting::PointerSpeed(percent) => of("Pointer speed", format!("{percent}%")),
+        InputSetting::FnKeysFirst(on) => of("F1 to F12 without Fn", on_off(*on)),
         InputSetting::Profile(n) => of(
             "Profile in use",
             u32::from(*n).saturating_add(1).to_string(),

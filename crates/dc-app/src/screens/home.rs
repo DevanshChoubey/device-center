@@ -5,6 +5,8 @@
 //! every decision of what is current lives in `view::home`) and draws it. A click on a card
 //! returns `Intent::Go(Route::Device(id))`.
 
+use std::collections::BTreeMap;
+
 use dc_api::DeviceSnapshot;
 use dc_core::DeviceId;
 use egui::epaint::RectShape;
@@ -25,6 +27,8 @@ use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSp
 use crate::theme::tokens::Palette;
 use crate::view::device::{art_for, art_of};
 use crate::view::home::{Card, CardAction, Group, HomeView, Via, home};
+use crate::view::microphone::Control;
+use crate::view::music::Call;
 use crate::view::skeleton::MODE_NOT_READ_YET;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -87,7 +91,12 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         )
         .with_boot_error(core.boot_error().map(str::to_owned))
         .with_link_requests(|id| core.link_request(id))
-        .with_find_notes(|id| core.find_note(id));
+        .with_find_notes(|id| core.find_note(id))
+        .with_calls(
+            core.devices()
+                .iter()
+                .filter_map(|d| Some((d.id, core.call_now(d)?))),
+        );
     // No manager means nothing was listed: while it starts and after it failed, "0 connected" would
     // be a guess (docs/m2-mock-gaps.md G8).
     let counted = !core.booting() && core.boot_error().is_none();
@@ -154,8 +163,22 @@ fn draw(
     for group_kind in view.visible_groups() {
         group_title(ui, group_kind.title(), pal);
         let go = match group_kind {
-            Group::Connected => cards(ui, &view.connected, devices, settings, svgs, pal),
-            Group::NotConnected => cards(ui, &view.not_connected, devices, settings, svgs, pal),
+            Group::Connected => cards(
+                ui,
+                &view.connected,
+                devices,
+                (settings, &view.calls),
+                svgs,
+                pal,
+            ),
+            Group::NotConnected => cards(
+                ui,
+                &view.not_connected,
+                devices,
+                (settings, &view.calls),
+                svgs,
+                pal,
+            ),
         };
         intent = intent.or(go);
     }
@@ -405,7 +428,7 @@ fn cards(
     ui: &mut Ui,
     cards: &[Card],
     devices: &[DeviceSnapshot],
-    settings: &SettingsButton,
+    (settings, calls): (&SettingsButton, &BTreeMap<DeviceId, Call>),
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
@@ -437,8 +460,15 @@ fn cards(
                 },
                 art_of,
             );
-            let (response, wanted, open) =
-                draw_card(ui, rect, card, art, (main, settings), svgs, pal);
+            let (response, wanted, open) = draw_card(
+                ui,
+                rect,
+                (card, calls.get(&card.id)),
+                art,
+                (main, settings),
+                svgs,
+                pal,
+            );
             if (wanted - main).abs() > 0.5 {
                 let key = height_key(ui, card.id);
                 ui.data_mut(|d| d.insert_temp(key, wanted));
@@ -446,8 +476,13 @@ fn cards(
             }
             if let Some(action) = open {
                 intent = intent.or(Some(match action {
-                    CardAction::Connect | CardAction::TryAgain => Intent::Connect(card.id),
-                    CardAction::OpenBluetoothSettings => Intent::OpenBluetoothSettings,
+                    Clicked::Card(CardAction::Connect | CardAction::TryAgain) => {
+                        Intent::Connect(card.id)
+                    }
+                    Clicked::Card(CardAction::OpenBluetoothSettings) => {
+                        Intent::OpenBluetoothSettings
+                    }
+                    Clicked::KeepMusic => Intent::SetMic(card.id, Control::Keep, true),
                 }));
             } else if response.clicked() {
                 intent = intent.or(Some(Intent::Go(Route::Device(card.id))));
@@ -457,18 +492,27 @@ fn cards(
     intent
 }
 
+/// The button of a card that was clicked.
+#[derive(Debug, Clone, Copy)]
+enum Clicked {
+    /// The connection's.
+    Card(CardAction),
+    /// The one that ends call quality.
+    KeepMusic,
+}
+
 /// One card in `rect`. `main` is the height its text column took last frame (0 on the first),
 /// used to centre it; returns the card's response, the height the text column takes now, and
 /// the card's button when it was clicked (a click on it never opens the device).
 fn draw_card(
     ui: &mut Ui,
     rect: Rect,
-    card: &Card,
+    (card, call): (&Card, Option<&Call>),
     art: Art,
     (main, settings): (f32, &SettingsButton),
     svgs: &mut Svgs,
     pal: &Palette,
-) -> (Response, f32, Option<CardAction>) {
+) -> (Response, f32, Option<Clicked>) {
     let id = ui.id().with(("dc-card", card.id));
     let response = ui.interact(rect, id, Sense::click());
     crate::widgets::focus::register(&response, CARD_BORDER_RADIUS);
@@ -502,7 +546,9 @@ fn draw_card(
             .layout(Layout::top_down(Align::Min)),
     );
     text.spacing_mut().item_spacing = vec2(0.0, 0.0);
-    let open = card_text(&mut text, card, settings.available, pal);
+    let open = card_text(&mut text, card, settings.available, pal)
+        .map(Clicked::Card)
+        .or(call.and_then(|call| call_line(&mut text, card, call, pal)));
     (response, text.min_rect().height(), open)
 }
 
@@ -552,6 +598,31 @@ fn card_text(
     };
     ui.add_space(CARD_BTN_MARGIN_TOP);
     card_button(ui, card, action, pal)
+}
+
+/// The gap above the card's line on call quality (design/mock/index.html `.mus-line`).
+const CALL_MARGIN_TOP: f32 = 8.0;
+
+/// What the card says while its headset is in call quality, and the button that ends it.
+fn call_line(ui: &mut Ui, card: &Card, call: &Call, pal: &Palette) -> Option<Clicked> {
+    ui.add_space(CALL_MARGIN_TOP);
+    let line = galley(
+        ui,
+        call.card,
+        CARD_MODE,
+        pal.orange_text,
+        ui.available_width(),
+    );
+    let (area, response) = ui.allocate_exact_size(line.size(), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, call.card));
+    ui.painter().galley(area.min, line, pal.orange_text);
+    let fix = call.fix?;
+    ui.add_space(CARD_BTN_MARGIN_TOP);
+    let button = btn(ui, fix.label(), BtnKind::Primary, true, true, pal);
+    let name = fix.name_for(&card.name);
+    ui.ctx()
+        .accesskit_node_builder(button.id, |node| node.set_label(name));
+    button.clicked().then_some(Clicked::KeepMusic)
 }
 
 /// The card's small button for `action` (mock `cBtn`), its accessible name naming the device;

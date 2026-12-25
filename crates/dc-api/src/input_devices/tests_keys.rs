@@ -225,7 +225,8 @@ fn reading_the_keys_keeps_no_copy() {
     assert_eq!(r.service.snapshots()[0].keys, None);
     assert_eq!(r.service.read_keys(r.id).wait(), Ok(()));
     let keys = r.keys();
-    assert_eq!((keys.offers.len(), keys.has_backup), (13, false));
+    // Thirteen buttons, in both layers.
+    assert_eq!((keys.offers.len(), keys.has_backup), (26, false));
     let map = keys.map.value().unwrap();
     assert_eq!(map.profile, 1);
     assert_eq!(map.action(BACK), Some(KeyAction::Mouse(MouseButton::Back)));
@@ -722,4 +723,63 @@ fn it_says_which_keys_and_depths_were_changed() {
     assert_eq!(back.wait(), Ok(WriteOutcome::Confirmed));
     let after = keys();
     assert!(after.changed.is_empty() && after.changed_depths.is_empty());
+}
+
+#[test]
+fn a_function_the_mouse_has_is_set_in_either_layer_and_another_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    r.service.read_keys(r.id).wait().unwrap();
+    let set = |place, function| r.set(KeyPosition(place), KeyChange::Function(function));
+    for (place, function) in [
+        (4, MouseFunction::DpiNext),
+        (0x104, MouseFunction::DpiHeld(1200)),
+    ] {
+        assert_eq!(set(place, function), Ok(WriteOutcome::Confirmed));
+        let map = r.keys().map.value().unwrap().clone();
+        let does = map.action(KeyPosition(place));
+        assert_eq!(does, Some(KeyAction::Function(function)));
+    }
+    // What the layer that is held has is in the copy, too, and told as changed.
+    let changed: Vec<u16> = r.keys().changed.iter().map(|b| b.position.0).collect();
+    assert_eq!(changed, [4, 0x104]);
+    let none = set(4, MouseFunction::DpiShift);
+    assert!(
+        says(&none, "a button of this device cannot do this"),
+        "{none:?}"
+    );
+    let beyond = set(4, MouseFunction::DpiHeld(6401));
+    assert_eq!(beyond, Err(ApiError::InvalidValue { what: "DPI" }));
+    let main = set(0x101, MouseFunction::DpiUp);
+    assert!(says(&main, "the main buttons"), "{main:?}");
+    assert_eq!(r.put_all_back(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.keys().changed, []);
+}
+
+#[test]
+fn the_json_has_the_functions_and_the_words_for_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig_in(dir.path(), &Mouse::new(1));
+    r.set(
+        KeyPosition(4),
+        KeyChange::Function(MouseFunction::LayerHeld),
+    )
+    .unwrap();
+    let json = crate::input_devices::json_device(&r.service.snapshots()[0]);
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let keys = &json["device"]["keys"];
+    let words = [
+        "dpi-up",
+        "dpi-down",
+        "dpi-next",
+        "dpi-400",
+        "dpi-800",
+        "scroll-left",
+        "scroll-right",
+        "layer-2",
+    ];
+    assert_eq!(keys["functions"], serde_json::json!(words));
+    let all = keys["map"]["value"]["keys"].as_array().unwrap();
+    let of = |place: u16| all.iter().find(|k| k["position"] == place).unwrap()["does"].clone();
+    assert_eq!((of(4), of(0x104)), ("layer-2".into(), "layer-2".into()));
 }

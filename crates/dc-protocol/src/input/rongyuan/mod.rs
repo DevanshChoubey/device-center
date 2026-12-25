@@ -469,7 +469,8 @@ impl Battery {
             model,
             step: match model.plug {
                 Plug::Cable => Step::Cable,
-                Plug::Receiver => Step::Levels,
+                // None of them is listed on Bluetooth.
+                Plug::Receiver | Plug::Bluetooth => Step::Levels,
             },
             asked: 0,
             status: None,

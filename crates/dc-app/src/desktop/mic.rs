@@ -91,17 +91,26 @@ impl Mics {
         }
         let mine = |of: Option<DeviceId>| of.is_none_or(|d| d == device);
         MicState {
-            reading: self
-                .reading
-                .as_ref()
-                .filter(|(_, at)| now.saturating_duration_since(*at) < CURRENT_FOR)
-                .map(|(reading, _)| reading),
+            reading: self.current(now),
             waiting: self.sent.filter(|s| mine(s.device)).map(|s| s.waiting),
             not_confirmed: self
                 .not_confirmed
                 .filter(|(of, _)| mine(*of))
                 .map(|(_, n)| n),
         }
+    }
+
+    /// The last reading, while it is current.
+    pub fn current(&self, now: Instant) -> Option<&Result<MicReading, DesktopError>> {
+        self.reading
+            .as_ref()
+            .filter(|(_, at)| now.saturating_duration_since(*at) < CURRENT_FOR)
+            .map(|(reading, _)| reading)
+    }
+
+    /// Whether music quality was kept at the last reading, however old.
+    pub fn kept(&self) -> bool {
+        matches!(&self.reading, Some((Ok(r), _)) if r.keep == Keep::On)
     }
 
     /// Whether a change waits for the sound system's answer.
@@ -234,7 +243,7 @@ fn shows(reading: &MicReading, device: Option<DeviceId>, control: Control, to: b
             .is_some_and(|h| h.muted == to),
         Control::Keep => match reading.keep {
             Keep::On => to,
-            Keep::Off => !to,
+            Keep::Off | Keep::NoOtherMic => !to,
             Keep::NotOnThisSystem => false,
         },
     }
