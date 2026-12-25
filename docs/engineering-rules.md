@@ -243,31 +243,45 @@ what we may send is data, checked in production.
    Gaming headsets with a USB dongle: `headsets/guard.rs`; only its `Frame` can be written.
    Mice and keyboards on USB: `input/guard.rs`; only its `Frame` can be sent.
    Each new brand adds its own before its first write.
-2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
-   device (rule G). A change is offered on a model when **two separate sources agree** on the command, on its
-   values and that this model takes it: for mice and keyboards, and for earbuds and headphones since 2026-12-25
-   (owner; until then one of the two had to be a capture or a read-back from real hardware, 2026-12-21).
-   - Sources that copy each other, or two readings of the same maker's app, are one source. The private protocol
-     notes are one source at most. With one source, or sources that disagree, the setting is read only.
-   - A command proven on a sister model is no source for this model. A source that lists this model with the
-     setting is one. The brand's audit names both sources and what kind each is.
-   - The device must first answer the read in the expected form. A change is read back, or acknowledged by a
-     message the device is known to send (H5). The value before it is kept and can be put back.
-   - Where nobody is known to have tried a change on the model, the app and `dcx` say so.
+2. Every id we send, a read as well, needs a source besides BudsLink: an official one, a second separate one, or an
+   observed capture from a real device (rule G). A change is offered on a model when **one official source** says it, or,
+   only where nothing official exists, when **two separate sources agree**. Decided by the owner on 2026-12-25 for every kind of device: "if we have some
+   official app or official docs then that is also act as a source, the only way we need two is when there is
+   nothing official". Before, every change needed two separate sources, and until 2026-12-24 one of
+   them had to be a capture or a read-back from real hardware.
+   - **Official** is the maker's own app, its data files (model lists, catalogues, configuration), its documents, its
+     published source code or its firmware. Somebody's published reading of the maker's app counts as official when it can be
+     followed: it names the app and the place in it (file, table, class or constant), or it is the maker's data file
+     itself. A project that only says "from the app", or gives numbers without an origin, is an ordinary source.
+   - **What it must say:** that this model (by id or name) has this setting, and the command and its values, for this model or
+     for the protocol the app uses for it. A command proven on a sister model says nothing about this model.
+   - **Two separate sources** do not come from each other: copies of one another are one source.
+   - **A real device beats the official source.** Where a recording or an owner's test says otherwise, or the model is known
+     not to do it or to be harmed by it, it stays closed.
+   - Two public readings of the same app that disagree on a number or a value: closed until settled, as one was read wrongly.
+     Two ordinary sources that disagree: closed too.
+   - We use what is published. We do not download, unpack or decompile a maker's app or firmware ourselves, and we take facts, not
+     code. Private protocol notes are not an official source by themselves; a public reading beside them is.
+   - The device must first answer the read in the expected form, and where it lists what it has, only that is offered. A
+     change counts when the device confirms it (H5). The value before it is kept and can be put back.
+   - Where nobody is known to have tried a change on the model, the app and `dcx` say so. "Confirmed by an owner" and "in the
+     maker's list, nobody has tried it" are two different texts.
    - Known harm stays closed: a command on a never-sent list needs a new yes from the owner. Never firmware,
      reset, pairing, calibration, renaming, a raised volume limit, a hearing warning turned off, a health test or a
      sound in the ear, nor a change that restarts the device or drops its link, unless the app already handles it.
      One source can have a wrong number: `docs/incidents/2026-12-01-galaxy-rf-test-mode.md`.
+   - Each entry says in the code which kind its source is (official, with the app and the place in it; or the two separate
+     ones), and so does the brand's audit. A test fails for an entry with neither.
 
-   The second source (GalaxyBudsClient, Gadgetbridge,
+   The source (the official one, or the second one: GalaxyBudsClient, Gadgetbridge,
    mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
-   a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and
+   a test per brand fails if an entry lacks it or two disagree. `docs/galaxy-id-audit.md` and
    `docs/sony-id-audit.md` list every id and its sources.
 3. A new write stays disabled (a typed `Disabled` with a reason shown in the app and CLI) until it
-   is verified on hardware or has two separate sources (H2). Where a second source disagrees or names something
+   is verified on hardware or has the source H2 asks for. Where another source disagrees or names something
    else, we do not guess a corrected value: the command stays disabled until a capture settles it.
 4. The guard tests are never loosened, skipped or deleted to get green. Adding a command to an
-   allowlist is a reviewed safety decision in its own change, with the second source named.
+   allowlist is a reviewed safety decision in its own change, with its source named (H2).
 5. A write is confirmed only by a message the device is known to send: an observed capture, or a
    second source, must show that it answers the read-back on demand after connecting, or which
    acknowledgement carries the value. v0.1.5 waited for a status the Galaxy Buds Pro never send, so
