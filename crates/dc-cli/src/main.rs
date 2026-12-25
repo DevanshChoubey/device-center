@@ -131,13 +131,17 @@ impl From<io::Error> for Failure {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    if let Some(level) = cli.log {
-        install_log(level);
-    }
     // On macOS the Bluetooth stack answers only on the main thread's run loop: the command runs on
-    // another thread while this one runs it.
-    let outcome = match dc_api::run_with_main_loop(move || run(&cli)) {
+    // another thread while this one runs it. That thread also has more stack than Windows gives this one,
+    // which reading the arguments needs already.
+    let work = || {
+        let cli = Cli::parse();
+        if let Some(level) = cli.log {
+            install_log(level);
+        }
+        run(&cli)
+    };
+    let outcome = match dc_api::run_with_main_loop(work) {
         Ok(outcome) => outcome,
         Err(_panic) => Err(Failure::new(1, "dcx stopped on an internal error.")),
     };

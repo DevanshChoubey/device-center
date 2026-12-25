@@ -63,24 +63,34 @@ pub fn system_version() -> Option<String> {
     }
 }
 
+/// The stack `work` gets, in bytes: what the main thread has on Linux and macOS.
+const WORK_STACK: usize = 8 * 1024 * 1024;
+
 /// Runs `work` while the main thread serves the OS Bluetooth stack's callbacks, for a program
 /// with no UI loop of its own; call it from the main thread. On macOS, IOBluetooth delivers every
-/// callback on the main thread's run loop, so `work` runs on a new thread while the main thread
-/// runs that loop. Elsewhere `work` just runs here.
+/// callback on the main thread's run loop, so the main thread runs that loop meanwhile; elsewhere it
+/// just waits. `work` has a thread of its own everywhere, with the same stack: the main thread's differs,
+/// and on Windows it is 1 MiB, which a command can need more of.
 ///
 /// # Errors
-/// On macOS, the panic `work` ended with, or why its thread could not start. Elsewhere a panic
-/// unwinds as usual.
+/// The panic `work` ended with, or why its thread could not start.
 pub fn run_with_main_loop<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> std::thread::Result<T> {
     #[cfg(target_os = "macos")]
     {
-        dc_transport_macos::run_with_main_loop(work)
+        dc_transport_macos::run_with_main_loop(work, WORK_STACK)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Ok(work())
+        let worker = std::thread::Builder::new()
+            .name("dc-main-work".to_owned())
+            .stack_size(WORK_STACK)
+            .spawn(work);
+        match worker {
+            Ok(worker) => worker.join(),
+            Err(error) => Err(Box::new(error.to_string())),
+        }
     }
 }
 

@@ -3582,3 +3582,26 @@ fn check_without_bluetooth_says_so_on_stdout() {
     );
     assert_eq!(stderr(&out), "");
 }
+
+// Windows gives the main thread 1 MiB of stack, and commands of a debug build needed more (PR 249). Half of that here.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_does_not_need_the_stack_of_the_main_thread() {
+    let env = Env::new();
+    let fixture = env.fixture("small-stack.txt", INIT);
+    for args in [
+        &["--help"][..],
+        &["--replay", path(&fixture), "status", "Studio Cans"][..],
+    ] {
+        let own = env.dc();
+        let out = Command::new("sh")
+            .args(["-c", "ulimit -s 512; exec \"$0\" \"$@\""])
+            .arg(own.get_program())
+            .args(args)
+            .envs(own.get_envs().filter_map(|(k, v)| Some((k, v?))))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {}", stderr(&out));
+    }
+}
