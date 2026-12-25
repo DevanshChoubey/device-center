@@ -343,7 +343,7 @@ fn every_noise_control_field_entry_is_complete() {
 
 /// The commit and the day the second source of a model without a recording of a write was read at.
 fn pinned(model: &SoundcoreModel) -> (&'static str, &'static str) {
-    if model.id == SoundcoreModelId::SpaceOnePro {
+    if [SoundcoreModelId::SpaceOnePro, SoundcoreModelId::Liberty4Pro].contains(&model.id) {
         (
             "/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/",
             "2026-12-25",
@@ -362,8 +362,8 @@ fn pinned(model: &SoundcoreModel) -> (&'static str, &'static str) {
 }
 
 /// The models that take the mode alone, with the noise control block of a recorded state (`captures/a3953_03.23.txt`,
-/// `a3028_04.33.txt`, `a3062_03.37.txt`, `d1402_02.59.txt`).
-fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 4] {
+/// `a3028_04.33.txt`, `a3062_03.37.txt`, `d1402_02.59.txt`, `a3954_04.29.txt`).
+fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 5] {
     let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
     [
         (row(SoundcoreModelId::Liberty4), vec![2, 0x30, 0, 0, 1, 1]),
@@ -373,10 +373,11 @@ fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 4] {
             vec![1, 0x50, 1, 1, 0, 5],
         ),
         (row(SoundcoreModelId::Space2), vec![0, 0x5f, 0xff, 0, 0, 1]),
+        (row(SoundcoreModelId::Liberty4Pro), vec![0, 11, 0, 1, 0xff]),
     ]
 }
 
-// Rules H2 and H3: these four have no recording of a write, so the mode is all they take, and every other command says so.
+// Rules H2 and H3: these five have no recording of a write and its answer, so the mode is all they take, and every other command says so.
 #[test]
 fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
     let reason =
@@ -409,6 +410,7 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
         (q30, still),
         (one_pro, its),
         (space_2, last),
+        (four_pro, scale),
     ] = without_a_recording();
     let wind = SoundModes {
         wind_noise: Some(false),
@@ -455,6 +457,11 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
         ..SoundModes::decode(&last, &ModesFormat::SPACE_2).unwrap()
     };
     assert_eq!(Request::SetSoundModes(level).frame(space_2), refused);
+    let wind = SoundModes {
+        wind_noise: Some(false),
+        ..SoundModes::decode(&scale, &ModesFormat::LIBERTY_4_PRO).unwrap()
+    };
+    assert_eq!(Request::SetSoundModes(wind).frame(four_pro), refused);
     for id in [
         SoundcoreModelId::Liberty4Nc,
         SoundcoreModelId::SpaceA40,
@@ -481,6 +488,7 @@ fn a_block_with_a_value_no_source_sends_is_not_written() {
         (q30, second),
         (one_pro, third),
         (space_2, fourth),
+        (four_pro, fifth),
     ] = without_a_recording();
     for (model, block, at, known, unknown) in [
         (
@@ -516,6 +524,8 @@ fn a_block_with_a_value_no_source_sends_is_not_written() {
         (space_2, &fourth, 3, vec![0], vec![1, 0xff]),
         (space_2, &fourth, 4, vec![0], vec![1, 0xff]),
         (space_2, &fourth, 5, vec![1], vec![0, 2, 0xff]),
+        (four_pro, &fifth, 2, vec![0, 1], vec![2, 0xff]),
+        (four_pro, &fifth, 4, vec![0xff], vec![0, 1]),
     ] {
         let (_, format) = model.layout.sound_modes.unwrap();
         let write = |value: u8| {
@@ -538,6 +548,32 @@ fn a_block_with_a_value_no_source_sends_is_not_written() {
                 model.name
             );
         }
+    }
+}
+
+// observed, second hand: 13 is the place a real Liberty 4 Pro reported in airplane mode (SoundcoreNext README.md:39, c1bf3e6). It is on no scale,
+// so nothing is changed then, and neither with 0 or 12.
+#[test]
+fn a_liberty_4_pro_in_airplane_mode_is_left_alone() {
+    let [.., (model, _)] = without_a_recording();
+    for (place, taken) in [
+        (0, false),
+        (1, true),
+        (6, true),
+        (11, true),
+        (12, false),
+        (13, false),
+    ] {
+        let reported = [2, place, 0, 1, 0xff];
+        let next = SoundModes {
+            ambient: AmbientMode::NoiseCancelling,
+            ..SoundModes::decode(&reported, &ModesFormat::LIBERTY_4_PRO).unwrap()
+        };
+        assert_eq!(
+            Request::SetSoundModes(next).frame(model).is_ok(),
+            taken,
+            "{place}"
+        );
     }
 }
 

@@ -70,6 +70,12 @@
           { title: "Touch controls", rows: [...both("Single", "Nothing", "Nothing", []), ...both("Double", "Play or pause", "Play or pause", []), ...both("Triple", "Previous track", "Next track", [])].map(r => val(r.title, r.value)).concat(val("Noise control cycle", CYCLE[0])) },
           { title: "Settings", rows: [val("Auto play and pause", "On"), val("Wearing tone", "On"), { type: "value", title: "Low battery prompt", value: null, sub: "It is not known which firmware of this model has this setting." }, val("Auto power off", "Off")] },
           { title: "Connection", rows: [val("LDAC", "Off", APP), val("Dual connection", "On", APP)] }], note: `Every setting shows what the earbuds last confirmed. ${MODE_ONLY}` }) },
+      { id: "sc-l4pro", name: "Weir Buds", model: "Soundcore Liberty 4 Pro", brand: "Soundcore", cls: "earbuds", tone: "#a9b7d1", parts: buds(96, 98, 100), about: { firmware: "04.29" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip("nc"), val("Wind noise reduction", "On")], note: "Changing the mode also changes how strong it is: noise cancelling and transparency go to their end of the scale. Set another strength in the Soundcore app." },
+          { title: "Equalizer", rows: [val("Equalizer", "Custom")] },
+          { title: "Settings", rows: [val("Auto play and pause", "Off"), val("Auto power off", "30 min")] },
+          { title: "Connection", rows: [val("LDAC", "On", APP), val("Dual connection", "On", APP)] }], note: `Every setting shows what the earbuds last confirmed. ${MODE_ONLY}` }) },
       { id: "sc-p40i", name: "Slate Buds", model: "Soundcore P40i", brand: "Soundcore", cls: "earbuds", tone: "#7ec8c8", parts: buds(100, 100, 80), about: { firmware: "01.61" },
         page: () => ({ readOnly: READ_ONLY, groups: [
           { title: "Noise control", rows: [val("Noise control", "Noise Cancelling"), val("Noise cancelling type", "Adaptive"), val("Noise cancelling level", "5"), val("Adaptive level", "3", "Set by the earbuds in the Adaptive type"), val("Scene", "Outdoor"), val("Transparency type", "Vocal"), val("Wind noise reduction", "On")] },
@@ -94,6 +100,7 @@
       "soundcore-earlier": ["Values from earlier", { dev: "sc-l4nc", f: { "kit.state": "earlier" } }],
       "soundcore-stale": ["Link lost", { dev: "sc-l4nc", f: { "kit.link": "stale" } }],
       "soundcore-a40": ["Space A40", { dev: "sc-a40" }],
+      "soundcore-l4pro": ["Liberty 4 Pro", { dev: "sc-l4pro" }],
       "soundcore-hearing": ["Space A40 with a hearing test", { dev: "sc-a40", f: { "kit.model": "hearing" } }],
       "soundcore-alone": ["Space A40, one earbud in the case", { dev: "sc-a40", f: { "kit.model": "alone" } }],
       "soundcore-p30i": ["P30i / R50i NC", { dev: "sc-p30i" }],

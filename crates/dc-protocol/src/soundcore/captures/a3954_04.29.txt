@@ -1,0 +1,23 @@
+# provenance: observed, second hand (from SoundcoreNext's test data, which says how it was captured)
+# model: Soundcore Liberty 4 Pro (A3954)
+# firmware: 04.29 (both earbuds), case 01.58
+# os: Windows (btsnoop), with the vendor's app
+# date: 2026-11-04 (from the name of the capture)
+# source: https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/core/data/a3954-state.json and
+#   a3954-sound-modes.json next to it (GPL-3.0), read 2026-12-25
+# What this is: a state reply, and the eleven noise control writes of the vendor's app in their order: direction
+#   (< from the earbuds, > to them), command, body. The replies to the writes are not in the source.
+# Changed: the serial number of the earbuds (bytes 16 to 31) is fictional; the source has it as zeros. The one of the case
+#   (bytes 38 to 43) is 00 in the source. There is no hearing test in the state (bytes 67 to 114 are 00).
+< 0101 01 01 60 62 00 00 30 34 2e 32 39 30 34 2e 32 39 33 39 35 34 46 49 43 54 49 4f 4e 30 30 30 30 31 30 31 2e 35 38 09 00 00 00 00 00 00 fe fe 8a 80 78 78 78 78 78 78 78 78 ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0a 66 66 32 33 ff ff 44 44 33 00 0b 00 01 ff 01 ff 00 00 01 00 62 01 31 01 01 01 01 01 02 00 5a 00 00 00 00 00 00 00 31 00 00 01 00 00 ff 00 00 11 11
+> 0681 02 06 00 01 ff
+> 0681 01 01 00 01 ff
+> 0681 01 02 00 01 ff
+> 0681 01 03 00 01 ff
+> 0681 01 04 00 01 ff
+> 0681 01 05 00 01 ff
+> 0681 00 07 00 01 ff
+> 0681 00 08 00 01 ff
+> 0681 00 09 00 01 ff
+> 0681 00 0a 00 01 ff
+> 0681 00 0b 00 01 ff

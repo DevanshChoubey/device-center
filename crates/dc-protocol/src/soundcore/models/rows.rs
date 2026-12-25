@@ -86,6 +86,7 @@ const HEAD: StateLayout = StateLayout {
     charging: Some(4),
     case_battery: None,
     case_battery_none: None,
+    case_battery_offset: None,
     sound_modes: None,
     firmware_left: Some((6, 5)),
     firmware_right: Some((11, 5)),

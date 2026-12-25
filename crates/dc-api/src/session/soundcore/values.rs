@@ -208,6 +208,12 @@ pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, fres
     let Some(readings) = s.soundcore.as_mut() else {
         return;
     };
+    if let Some(place) = modes.unknown_position() {
+        // airplane mode on a Liberty 4 Pro: what the bytes around it say then is not known either
+        readings.ambient = invalid("noise control position", place);
+        readings.wind_noise = invalid("noise control position", place);
+        return;
+    }
     observe(&mut readings.ambient, modes.ambient, freshness);
     if let Some(mode) = modes.nc_mode {
         observe(&mut readings.nc_mode, mode, freshness);
@@ -369,7 +375,11 @@ fn batteries(
             Some(Reading::Error(ReadError::NotReported))
         }
         Some(case) => Some(match case_steps(model, state, case) {
-            Some(max) => battery(case, scale(max), None, freshness),
+            Some(max) => {
+                let lowest = model.layout.case_battery_offset;
+                let steps = (lowest.unwrap_or(model.battery_offset), max);
+                battery(case, steps, None, freshness)
+            }
             None => gap_of(CASE_SCALE_UNKNOWN),
         }),
         None => battery_gap(model, Part::Case).map(gap_of),

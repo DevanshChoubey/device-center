@@ -279,6 +279,9 @@ pub struct StateLayout {
     pub case_battery: Option<usize>,
     /// The case level that means "not available", for a model known to send one.
     pub case_battery_none: Option<u8>,
+    /// What a case level of 0 stands for, on a model that counts it another way than the level of its earbuds
+    /// ([`SoundcoreModel::battery_offset`]).
+    pub case_battery_offset: Option<u8>,
     /// The sound modes block (`soundModesOffset`) and its format.
     pub sound_modes: Option<(usize, &'static ModesFormat)>,
     /// Left firmware string, offset and length (`firmware.version`); the one version of headphones.
@@ -536,6 +539,7 @@ const LAYOUT: StateLayout = StateLayout {
     charging: Some(4),
     case_battery: Some(139),
     case_battery_none: None,
+    case_battery_offset: None,
     sound_modes: Some((126, &ModesFormat::LIBERTY_4_NC)),
     firmware_left: Some((6, 5)),
     firmware_right: Some((11, 5)),

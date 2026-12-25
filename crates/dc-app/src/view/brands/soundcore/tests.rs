@@ -44,6 +44,10 @@ const SPACE_2: (&str, &str) = (
     "Space 2",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/d1402_02.59.txt"),
 );
+const LIBERTY_4_PRO: (&str, &str) = (
+    "Liberty 4 Pro",
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3954_04.29.txt"),
+);
 const LIFE_Q30: (&str, &str) = (
     "Life Q30 / Q30",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_04.33.txt"),
@@ -197,6 +201,7 @@ fn every_control_is_one_the_session_takes() {
         (LIFE_Q30, true),
         (SPACE_ONE_PRO, true),
         (SPACE_2, true),
+        (LIBERTY_4_PRO, true),
         (P40I, false),
     ] {
         let s = device(which);
@@ -465,6 +470,7 @@ fn a_model_that_takes_the_mode_only_says_so_once() {
         (LIFE_Q30, CONFIRMED_NOTE_HEADPHONES),
         (SPACE_ONE_PRO, CONFIRMED_NOTE_HEADPHONES),
         (SPACE_2, CONFIRMED_NOTE_HEADPHONES),
+        (LIBERTY_4_PRO, CONFIRMED_NOTE),
     ] {
         let (groups, footnote) = drawn(&device(which));
         assert!(
@@ -482,6 +488,18 @@ fn a_model_that_takes_the_mode_only_says_so_once() {
                     .any(|r| matches!(r, Row::Value(v) if v.sub.as_deref() == Some(reason)))
         });
         assert!(!again, "{}: said twice", which.0);
+    }
+}
+
+// The mock's sentence (design/mock/brands/soundcore.js, `sc-l4pro`): only where the mode and its strength are one scale.
+#[test]
+fn a_mode_that_moves_the_strength_says_so() {
+    for (which, said) in [(LIBERTY_4_PRO, true), (LIBERTY_4, false)] {
+        let (groups, _) = drawn(&device(which));
+        let note = group(&groups, "Noise control").note.clone();
+        let has =
+            note.is_some_and(|n| n.contains("Changing the mode also changes how strong it is"));
+        assert_eq!(has, said, "{}", which.0);
     }
 }
 

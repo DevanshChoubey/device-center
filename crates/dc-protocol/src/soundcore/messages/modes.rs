@@ -98,6 +98,22 @@ pub struct ModesFormat {
     /// A byte that is not shown. Where the device reports `ff` the write has 0, as every recorded write of the vendor's app. No recording has
     /// another value there, so any other goes back as reported.
     pub unset_as_zero: Option<usize>,
+    /// A byte that holds the mode and its strength on one scale, on a model that has it: see [`position_of`].
+    pub position: Option<usize>,
+}
+
+/// The places on the scale of [`ModesFormat::position`]: 1 to 5 transparency, 6 normal, 7 to 11 noise cancelling. In airplane mode a real
+/// Liberty 4 Pro reported 13 (`SoundcoreNext` `README.md:39`, c1bf3e6), which nobody explains.
+const POSITIONS: core::ops::RangeInclusive<u8> = 1..=11;
+
+/// Where a mode goes on the scale when it is changed: the ends and the middle, the three places a real one was set to and read back at.
+const fn position_of(mode: AmbientMode) -> Option<u8> {
+    match mode {
+        AmbientMode::Transparency => Some(1),
+        AmbientMode::Normal => Some(6),
+        AmbientMode::NoiseCancelling => Some(11),
+        AmbientMode::Unknown(_) => None,
+    }
 }
 
 const NOTHING: ModesFormat = ModesFormat {
@@ -110,6 +126,7 @@ const NOTHING: ModesFormat = ModesFormat {
     environment: None,
     transport: None,
     unset_as_zero: None,
+    position: None,
 };
 
 const MANUAL_ADAPTIVE: Named<NcMode> = &[(0, NcMode::Manual), (1, NcMode::Adaptive)];
@@ -164,6 +181,7 @@ impl ModesFormat {
             ],
         )),
         unset_as_zero: None,
+        position: None,
     };
     /// The Space A40, the Liberty 3 Pro and the Sport X20: three manual levels. The sixth byte is an
     /// adaptive sensitivity or not known, and is carried.
@@ -182,6 +200,14 @@ impl ModesFormat {
     pub const LIBERTY_4: Self = Self {
         len: 6,
         wind: Some(WindByte::BitAlone(4)),
+        ..NOTHING
+    };
+    /// The Liberty 4 Pro: the mode, the place on a scale of 1 to 11 that goes with it, the update of the air pressure (carried), wind
+    /// noise, and `ff`.
+    pub const LIBERTY_4_PRO: Self = Self {
+        len: 5,
+        wind: Some(WindByte::BitAlone(3)),
+        position: Some(1),
         ..NOTHING
     };
     /// The P40i. The sixth byte is carried.
@@ -403,6 +429,13 @@ impl SoundModes {
         })
     }
 
+    /// The place on the scale of [`ModesFormat::position`], if it is one that nobody explains: the mode next to it is not a mode then.
+    #[must_use]
+    pub fn unknown_position(&self) -> Option<u8> {
+        let place = self.raw.get(self.format.position?).copied()?;
+        (!POSITIONS.contains(&place)).then_some(place)
+    }
+
     /// The environment detection byte: 0 off, 1 on, anything else not known.
     #[must_use]
     pub fn environment_byte(&self) -> Option<u8> {
@@ -429,7 +462,14 @@ impl SoundModes {
     pub fn encode(&self) -> Result<Vec<u8>, MessageError> {
         let format = self.format;
         let mut out = self.raw;
-        put(&mut out, 0, self.ambient.wire()?);
+        let mode = self.ambient.wire()?;
+        put(&mut out, 0, mode);
+        // a mode and a place that do not match move each other, so a new mode takes its own place along
+        if let (Some(at), Some(place)) = (format.position, position_of(self.ambient))
+            && self.raw.first() != Some(&mode)
+        {
+            put(&mut out, at, place);
+        }
         if let Some((level, (at, (low, high)))) =
             placed(self.manual_level, format.manual, MANUAL_LEVEL)?
         {

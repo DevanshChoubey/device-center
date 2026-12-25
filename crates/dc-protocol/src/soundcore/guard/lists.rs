@@ -92,6 +92,14 @@ const D1402_WRITE: Source = Source::Command {
     url: "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/data/soundcore/devices.json#L7176",
     date: "2026-12-25",
 };
+/// The places 1, 6 and 11 with their modes, each set on a real Liberty 4 Pro with firmware 04.29 and read back: `SoundcoreNext`'s record.
+/// The vendor's app sent the same bodies (`captures/a3954_04.29.txt`, which does not have the answers).
+const A3954_WRITE: Source = Source::Command {
+    name: "06 81 [mode, place, pressure update, wind noise, FF], set and read back on an A3954",
+    id: 0x0681,
+    url: "https://github.com/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/.scratch/a3954-settings/issues/04-live-acceptance.md#L36-L45",
+    date: "2026-12-25",
+};
 
 const fn never(first: u16, last: u16, name: &'static str, what: &'static str) -> NeverSentRange {
     NeverSentRange {
@@ -394,6 +402,20 @@ pub const MODEL_SENDS: &[ModelSends] = &[
         )]),
     },
     ModelSends {
+        model: SoundcoreModelId::Liberty4Pro,
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3954.rs:93 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3954_04.29.txt",
+            ),
+            ModelSend {
+                id: 0x0681,
+                first: "PairFree docs/soundcore/PROTOCOL.md:711-712 (A3954CmdService.M0 of the vendor's app 5.0.35), 629c134",
+                second: A3954_WRITE,
+            },
+        ]),
+    },
+    ModelSends {
         model: SoundcoreModelId::LifeQ30,
         sends: Sends::Only(&[
             state_request(
@@ -629,6 +651,34 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             Carried {
                 at: 2,
                 known: &[(0, 2)],
+            },
+        ],
+    },
+    // The vendor's app sends the mode, its place on the scale, the pressure update, wind noise and ff. OpenSCQ30 has four bytes and the
+    // scale the other way round (a3954/), which a real one corrected (PairFree PROTOCOL.md:713-719), so it is no source for this.
+    ModeFields {
+        model: SoundcoreModelId::Liberty4Pro,
+        fields: &[FieldSend {
+            field: ModeField::Ambient,
+            first: "PairFree docs/soundcore/PROTOCOL.md:709-717, 629c134",
+            second: A3954_WRITE,
+        }],
+        carried: &[
+            Carried {
+                at: 1,
+                known: &[(1, 11)],
+            },
+            Carried {
+                at: 2,
+                known: &[(0, 1)],
+            },
+            Carried {
+                at: 3,
+                known: &[(0, 3)],
+            },
+            Carried {
+                at: 4,
+                known: &[(0xFF, 0xFF)],
             },
         ],
     },

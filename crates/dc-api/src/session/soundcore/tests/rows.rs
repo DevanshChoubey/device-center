@@ -206,7 +206,7 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Q20i", S::NoiseCycle(_)) => return lacks("noise control cycle"),
         ("P30i / R50i NC" | "Q20i", _) => return None,
         // two sources have the mode for these, and no recording of a write (docs/soundcore-id-audit.md)
-        ("Liberty 4" | "Life Q30 / Q30" | "Space One Pro" | "Space 2", _) => {
+        ("Liberty 4" | "Life Q30 / Q30" | "Space One Pro" | "Space 2" | "Liberty 4 Pro", _) => {
             "the noise control mode is the only setting of this model that this app changes yet"
         }
         _ => "Device Center only shows the settings of this model",

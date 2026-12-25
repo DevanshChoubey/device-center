@@ -1589,6 +1589,8 @@ device already has. Nothing else on that page moves.
   what it is good for, and what it costs.
 - **"Below the keys"** is one more part of the light, with the same rows as the others. A keyboard with one light shows no choice of parts, as before.
 - A change nobody was seen to make on that model is named in the sentence at the end of the page, as for every other setting.
+- **Soundcore Liberty 4 Pro** (`soundcore-l4pro`): the mode and its strength are one scale, so the group says in one sentence that a new mode also moves the
+  strength.
 
 ## Scenes (approved 2026-12-24 by the coordinator, under the owner's delegation)
 

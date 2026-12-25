@@ -44,6 +44,12 @@ const PERSONAL: &[Personal] = &[
         capture: include_str!("../../captures/a3953_03.23.txt"),
         at: &[(54, 1), (56, 24), (81, 20), (127, 6), (142, 1), (147, 5)],
     },
+    // 38 to 43 are the serial number of the case (SoundcoreNext .scratch/a3954-settings/issues/01-core-a3954.md:57, c1bf3e6)
+    Personal {
+        model: SoundcoreModelId::Liberty4Pro,
+        capture: include_str!("../../captures/a3954_04.29.txt"),
+        at: &[(38, 6), (66, 1), (68, 24), (93, 20)],
+    },
     Personal {
         model: SoundcoreModelId::P40i,
         capture: include_str!("../../captures/a3955_01.61.txt"),

@@ -33,6 +33,9 @@ const NEW_IN_0_1_17: [&str; 3] = ["P31i", "R60i NC", "Sleep A30"];
 const SETTINGS_SINCE_0_1_16: [&str; 4] =
     ["Liberty 4", "Life Q30 / Q30", "Space One Pro", "Space 2"];
 
+/// The models that were only recognised in 0.1.16, and are read and take a setting since.
+const SETTINGS_AND_SHOWN_SINCE_0_1_16: [&str; 1] = ["Liberty 4 Pro"];
+
 /// The models that were only recognised in 0.1.16 and are read since.
 const SHOWN_SINCE_0_1_16: [&str; 1] = ["Life Tune"];
 
@@ -279,7 +282,10 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         assert!(added.contains(name), "CHANGELOG 0.1.17: {name}");
     }
 
-    for name in SETTINGS_SINCE_0_1_16 {
+    for name in SETTINGS_SINCE_0_1_16
+        .into_iter()
+        .chain(SETTINGS_AND_SHOWN_SINCE_0_1_16)
+    {
         assert!(partly.contains(&name), "{name} takes a setting");
     }
     for name in SHOWN_SINCE_0_1_16 {
@@ -296,7 +302,9 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         // without the Liberty 5 Pro, which 0.1.15 recognises already
         format!(
             "The other {} are only recognised",
-            recognised.len() + SHOWN_SINCE_0_1_16.len() - turned_off() - NEW_IN_0_1_17.len()
+            recognised.len() + SHOWN_SINCE_0_1_16.len() + SETTINGS_AND_SHOWN_SINCE_0_1_16.len()
+                - turned_off()
+                - NEW_IN_0_1_17.len()
         ),
         "Nine of them may never be recognised".to_owned(),
     ] {

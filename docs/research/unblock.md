@@ -158,7 +158,8 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Equalizer | Edifier Fit900NB | pgntgz/QuietFlow f861e06 L54-56 (capture); edifier-connect-next L152 | **Open** |
 | Equalizer; ambient level | Edifier W830NB | only value 0 is on record | Closed. Opens: one other preset written and read; `C1 [1B 05 07]` and the answer to `CC` |
 | Noise mode | Soundcore Space One Pro, Space 2 | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab, PairFree 629c134 | **Open**: `06 81` with six bytes, five carried back |
-| All settings | Soundcore Liberty 4 Pro | SoundcoreNext and PairFree | Ready, a larger piece of work |
+| Battery, firmware, settings shown; noise mode | Soundcore Liberty 4 Pro | SoundcoreNext c1bf3e6 (capture, set and read back), PairFree 629c134 L709-719 | **Open**: the mode goes to its end of the scale |
+| The other settings | Soundcore Liberty 4 Pro | the same | Ready one by one: strength, wind noise, spatial audio, easy chat, power off, limit |
 | Noise mode | Soundcore P31i, P40i | no frame of a real one | Closed. Opens: one `06 81` and the next state |
 | Press and hold | AirPods | applied, but never told back | Closed. Opens: a recorded `09 1A` sent by the AirPods |
 | Two devices at once | Bose QC Ultra Earbuds | one source, and a disagreement | Closed. Opens: `01 0A 02 01 07` and `... 06` with the answers |

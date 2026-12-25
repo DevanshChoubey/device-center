@@ -73,9 +73,11 @@ pub(super) async fn written(
     for (slot, byte) in after[at..].iter_mut().zip(bytes(reported)) {
         *slot = byte;
     }
+    let asked = 1_000 + model.timing.tx_gap_ms;
     let text = format!(
-        "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n1000 out {set}\n1250 out {OUT_STATE}\n1300 in {}\n",
+        "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n1000 out {set}\n{asked} out {OUT_STATE}\n{} in {}\n",
         frame_hex(0x0101, before),
+        asked + 50,
         frame_hex(0x0101, after)
     );
     let mut h = start_model(model, &text, None).await;
@@ -467,6 +469,54 @@ async fn a_space_one_pro_and_a_space_2_take_the_noise_control_mode() {
         let r = s.soundcore.as_ref().unwrap();
         assert_eq!(r.ambient, confirmed(mode, snapshot_at(1_300)));
     }
+}
+
+const LIBERTY_4_PRO: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3954_04.29.txt");
+
+// observed, second hand: a real Liberty 4 Pro, firmware 04.29, was set to the places 1, 6 and 11 with their modes and read back (SoundcoreNext
+// .scratch/a3954-settings/issues/04-live-acceptance.md:36-45, c1bf3e6). The state is captures/a3954_04.29.txt: noise cancelling at 11, 96 and 98 %,
+// the case at 9 of 0 to 9.
+#[tokio::test(start_paused = true)]
+async fn a_liberty_4_pro_takes_the_noise_control_mode_with_its_place() {
+    for (mode, body) in [
+        (AmbientMode::Transparency, "01 01 00 01 ff"),
+        (AmbientMode::Normal, "02 06 00 01 ff"),
+    ] {
+        let set = to_device("06 81", body);
+        let setting = SoundcoreSetting::Ambient(mode);
+        let s = written(row([0x39, 0x54]), LIBERTY_4_PRO, setting, &set, (125, body)).await;
+        let r = s.soundcore.as_ref().unwrap();
+        assert_eq!(r.ambient, confirmed(mode, snapshot_at(1_400)));
+        let levels: Vec<_> = s
+            .battery
+            .iter()
+            .map(|b| b.reading.value().map(|b| b.percent.get()))
+            .collect();
+        assert_eq!(levels, [Some(96), Some(98), Some(100)]);
+    }
+}
+
+// observed, second hand: 13 in airplane mode (SoundcoreNext README.md:39, c1bf3e6). Our rule A1: no mode is shown for it, and none is set.
+#[tokio::test(start_paused = true)]
+async fn a_liberty_4_pro_in_airplane_mode_shows_no_mode() {
+    let mut body = body_of(LIBERTY_4_PRO);
+    body[125..127].copy_from_slice(&[2, 13]);
+    let state = frame_hex(0x0101, body);
+    let text = format!("# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n");
+    let mut h = start_model(row([0x39, 0x54]), &text, None).await;
+    let s = h.until("the state", |s| s.firmware.value().is_some()).await;
+    let r = s.soundcore.as_ref().unwrap();
+    assert!(matches!(
+        r.ambient,
+        Reading::Error(dc_core::ReadError::InvalidValue { .. })
+    ));
+    assert!(r.reported_off.noise_control.is_some());
+    h.at(1_000).await;
+    let setting = SoundcoreSetting::Ambient(AmbientMode::Normal);
+    let answer = h.set(Setting::Soundcore(setting)).await;
+    assert!(answer.await.unwrap().is_err());
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 // our rule A2: a Liberty 4 has no recording of an answer, so a state that does not show the new mode is no confirmation, and nothing is sent again.
