@@ -99,6 +99,14 @@ const FEATURES: [u16; 4] = [0x0005, 0x8100, 0x2201, 0x8060];
 const NAME: &[u8] = b"G502 X LIGHTSPEED";
 
 impl State {
+    fn in_use(&self) -> &[u8] {
+        if self.on_second {
+            &self.second
+        } else {
+            &self.profile
+        }
+    }
+
     fn onboard(&mut self, function: u8, p: &[u8]) -> Vec<u8> {
         match function {
             0 => vec![1, 3, 1, 5, 2, 5, 16, 0, 255, 0x0A, 4],
@@ -168,9 +176,9 @@ impl State {
                 (0x0005, _) => vec![3],
                 (0x8100, _) => self.onboard(function, p),
                 (0x2201, 1) => vec![0, 0, 100, 0xE0, 50, 0x64, 0],
-                (0x2201, _) => vec![0, self.profile[6], self.profile[5]],
+                (0x2201, _) => vec![0, self.in_use()[6], self.in_use()[5]],
                 (_, 0) => vec![0x8B],
-                (_, _) => vec![self.profile[0]],
+                (_, _) => vec![self.in_use()[0]],
             }
         };
         params.resize(16, 0);
