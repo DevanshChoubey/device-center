@@ -421,6 +421,8 @@ mod tests {
         assert!(!may_run(name) && !may_run(dir.path().to_str().unwrap()));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(may_run(name) && !may_run("/no/such/file"));
+        // Here this is the same file. On Windows such a path is one on another computer, and nobody looks at it.
+        assert!(!may_run(&format!("/{name}")));
     }
 
     // No shell: the signs reach the program as they are, and nothing else is run.

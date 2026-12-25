@@ -72,7 +72,7 @@ pub(crate) fn run(cli: &Cli, command: &ActionCommand) -> Result<u8, Failure> {
         ActionCommand::Run { name, after } => do_one(cli, &dir, find(&library()?, name)?, *after),
         ActionCommand::Allow => allow(&dir),
         ActionCommand::Export { file } => export(&library()?, file),
-        ActionCommand::Import { file, yes } => import(&dir, file, *yes),
+        ActionCommand::Import { file, yes } => import(&dir, file, *yes, &app_is_closed),
     }
 }
 
@@ -139,7 +139,7 @@ fn list(library: &Library, as_json: bool) -> Result<u8, Failure> {
     Ok(0)
 }
 
-/// All that one does. A file that has the right to run here is a program too, whatever it is called.
+/// All that one does, with what to know of it. A file that has the right to run here is a program too, whatever it is called.
 fn in_full(action: &Action) -> Vec<String> {
     let mut lines = action.does.in_full();
     if let Does::Open(Open::File(path)) = &action.does
@@ -148,6 +148,7 @@ fn in_full(action: &Action) -> Vec<String> {
     {
         lines.push(actions::RUNS.to_owned());
     }
+    lines.extend(action.does.about_enter().map(str::to_owned));
     lines
 }
 
@@ -284,7 +285,25 @@ fn export(library: &Library, file: &Path) -> Result<u8, Failure> {
     Ok(0)
 }
 
-fn import(dir: &Path, file: &Path, yes: bool) -> Result<u8, Failure> {
+/// The app keeps the actions while it runs and would write its own over them.
+fn app_is_closed() -> Result<(), Failure> {
+    let repaint: dc_api::Repaint = Arc::new(|| {});
+    if matches!(dc_api::control::Client::find(repaint), Ok(Some(_)) | Err(_)) {
+        return Err(Failure::new(
+            1,
+            "Device Center is running. Import the file there, under Settings, Actions, or quit it first.",
+        ));
+    }
+    Ok(())
+}
+
+/// `closed` checks that the app does not run.
+fn import(
+    dir: &Path,
+    file: &Path,
+    yes: bool,
+    closed: &dyn Fn() -> Result<(), Failure>,
+) -> Result<u8, Failure> {
     let incoming = actions::import(file).map_err(|e| failed(&e))?;
     for action in &incoming.actions {
         say(&action.name)?;
@@ -298,14 +317,7 @@ fn import(dir: &Path, file: &Path, yes: bool) -> Result<u8, Failure> {
         )?;
         return Ok(0);
     }
-    // The app keeps the actions while it runs and would write its own over them.
-    let repaint: dc_api::Repaint = Arc::new(|| {});
-    if matches!(dc_api::control::Client::find(repaint), Ok(Some(_)) | Err(_)) {
-        return Err(Failure::new(
-            1,
-            "Device Center is running. Import the file there, under Settings, Actions, or quit it first.",
-        ));
-    }
+    closed()?;
     // Read only now: the app can have changed them since this command began.
     let mut library = actions::load(dir).map_err(|e| failed(&e))?;
     let taken = library
@@ -342,5 +354,47 @@ mod tests {
             told(false, &action, &Ended::Opened),
             ("Started.".to_owned(), None)
         );
+    }
+
+    fn library(name: &str) -> Library {
+        let mut library = Library::default();
+        let does = Does::Text(actions::Private::new("Hello".to_owned()));
+        library.keep(None, name, does).unwrap();
+        library
+    }
+
+    /// The app writes its list when it is closed, while this command looks whether it runs.
+    #[test]
+    fn what_the_app_saved_last_is_not_lost_by_an_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("others.json");
+        actions::export(&file, &library("From a file")).unwrap();
+        actions::save(dir.path(), &library("Old")).unwrap();
+        let closed = || {
+            actions::save(dir.path(), &library("Made just now")).unwrap();
+            Ok(())
+        };
+        assert_eq!(import(dir.path(), &file, true, &closed).ok(), Some(0));
+        let kept = actions::load(dir.path()).unwrap();
+        let names: Vec<&str> = kept.actions.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Made just now", "From a file"]);
+        // While it runs, nothing is written.
+        let runs = || Err(Failure::new(1, "it runs"));
+        assert!(import(dir.path(), &file, true, &runs).is_err());
+        assert_eq!(actions::load(dir.path()).unwrap(), kept);
+    }
+
+    #[test]
+    fn what_presses_enter_is_said_to() {
+        let last = |keys: &str| {
+            let text = format!(
+                r#"{{"format":"device-center-actions","version":1,"actions":[{{"name":"A","does":{{"keys":{{"keys":[{{"key":"{keys}","wait_ms":0}}],"times":1}}}}}}]}}"#
+            );
+            let read = actions::parse(text.as_bytes(), actions::Kind::ForOthers).unwrap();
+            in_full(&read.actions[0]).pop().unwrap()
+        };
+        assert!(last("enter").starts_with("It presses Enter."));
+        assert!(last("ctrl+m").starts_with("It presses Ctrl + M or Ctrl + J,"));
+        assert!(!last("ctrl+c").contains("terminal"));
     }
 }

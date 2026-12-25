@@ -1387,6 +1387,33 @@ mod tests {
         }
     }
 
+    /// The action that is edited can come from a file, and Windows signs in at a computer whose path is looked at.
+    #[test]
+    fn a_program_on_another_computer_is_not_looked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let looked_for = |program: &str| {
+            let repaint: Repaint = std::sync::Arc::new(|| {});
+            let mut hub = ActionHub::start(dir.path().into(), || None, repaint);
+            hub.draft = Some(Draft {
+                kind: Kind::Program,
+                program: program.to_owned(),
+                ..Draft::default()
+            });
+            hub.seek_program();
+            // The thread does one after the other, so this is answered last.
+            hub.look_at_copies();
+            let began = Instant::now();
+            while hub.copies.is_none() && began.elapsed() < Duration::from_secs(10) {
+                hub.poll();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(hub.copies.is_some());
+            hub.draft.unwrap().found.is_some()
+        };
+        assert!(looked_for("/no/such/program"));
+        assert!(!looked_for("\\\\server\\tool.exe") && !looked_for("//server/tool"));
+    }
+
     /// Reading, a change, and reading it again, through the thread.
     #[test]
     fn what_is_kept_is_there_at_the_next_start() {
