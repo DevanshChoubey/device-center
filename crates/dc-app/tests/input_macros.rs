@@ -870,20 +870,6 @@ fn pictures() {
         ] {
             take(&mut open_in(&s, sub, mode).0, name, 800.0, theme);
         }
-        let (mut rig, _) = open_in(&gone(MacroThere::Gone), InputSub::Macro(id(2)), mode);
-        take(&mut rig, "gone", 900.0, theme);
-        let (mut rig, _) = open_in(&gone(MacroThere::Unsure), InputSub::Macro(id(2)), mode);
-        take(&mut rig, "unsure", 900.0, theme);
-        let mut macros = InputMacros::made_up((0, 100), 1, two());
-        macros.unsure = Some(UNCERTAIN);
-        take(
-            &mut open_in(&with(macros), InputSub::Macros, mode).0,
-            "room_unknown",
-            900.0,
-            theme,
-        );
-        let (mut rig, _) = open_uncertain(&stale(list()), InputSub::Macros, mode);
-        take(&mut rig, "uncertain", 900.0, theme);
         let (mut rig, _) = open_in(&list(), InputSub::Macro(id(2)), mode);
         rig.click("Delete\u{2026}");
         take(&mut rig, "delete", 800.0, theme);
@@ -905,5 +891,32 @@ fn pictures() {
         let (mut rig, _) = open_in(&list(), InputSub::Keys, mode);
         rig.click("Thumb button: Copy and paste, changed");
         take(&mut rig, "button", 1180.0, theme);
+    }
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn pictures_of_what_is_not_there_or_not_known() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let one = |there| open_in(&gone(there), InputSub::Macro(id(2)), mode).0;
+        let mut macros = InputMacros::made_up((0, 100), 1, two());
+        macros.unsure = Some(UNCERTAIN);
+        for (name, mut rig) in [
+            ("gone", one(MacroThere::Gone)),
+            ("unsure", one(MacroThere::Unsure)),
+            (
+                "room_unknown",
+                open_in(&with(macros), InputSub::Macros, mode).0,
+            ),
+            (
+                "uncertain",
+                open_uncertain(&stale(list()), InputSub::Macros, mode).0,
+            ),
+        ] {
+            rig.resize(1140.0, 900.0, 1.0);
+            rig.snapshot(&format!("input_macros_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
     }
 }

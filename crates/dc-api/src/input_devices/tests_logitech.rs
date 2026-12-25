@@ -520,9 +520,9 @@ fn a_place_that_is_used_again_has_one_record() {
     rig.service.read_keys(rig.id).wait().unwrap();
     store("Second", 5);
     let names: Vec<String> = stored().into_iter().map(|m| m.name).collect();
-    assert_eq!(names, ["Second"], "the first one can never come back");
+    assert_eq!(names, ["Second"], "the first one is not shown");
     let files = std::fs::read_dir(dir.path().join("macro-copies")).unwrap();
-    assert_eq!(files.count(), 1);
+    assert_eq!(files.count(), 2, "its copy stays, hidden");
 }
 
 #[test]
