@@ -297,7 +297,11 @@ fn system_notifier() -> Box<dyn Notifier> {
 
 #[cfg(windows)]
 fn system_notifier() -> Box<dyn Notifier> {
-    Box::new(crate::notify::ToastNotifier)
+    let icon = std::env::current_exe()
+        .ok()
+        .map(|program| program.with_file_name(crate::notify::app_id::ICON_FILE))
+        .filter(|icon| icon.is_file());
+    Box::new(crate::notify::ToastNotifier::new(icon))
 }
 
 #[cfg(target_os = "macos")]
