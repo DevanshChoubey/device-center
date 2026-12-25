@@ -1737,9 +1737,9 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 | The row in Settings; none yet; the list | `ac-settings`, `ac-empty`, `ac-list` |
 | Leave to type | `ac-type-ask`, `-wait`, `-no`, `-mac`, `-os` |
 | Not possible, or not readable | `ac-os`, `ac-install`, `ac-failed` |
-| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait`, `ac-key-used`, `ac-file-program`, `-text`, `-runs`, `ac-away`, `ac-no-keys`, `ac-not-said` |
+| One action | `ac-one`, `-text`, `-shown`, `-keys`, `-keys-enter`, `-scene`, `ac-delete`, `-delete-back`, `-delete-no`, `ac-nokey`, `-nokey-wait`, `ac-key-used`, `ac-file-program`, `-text`, `-runs`, `ac-away`, `ac-no-keys`, `ac-not-said` |
 | Try it | `ac-try`, `-1`, `-held`, `-play`, `-done`, `-opened`, `-stopped`, `-layout`, `-gone`, `-no` |
-| Making one | `ac-new` (list of programs), `-none`, `-nolist`, `-other`, `-file`, `-web`, `-bad`, `-taken`, `-text`, `-long`, `-nokeys`, `-keys`, `-toolong`, `-scene`, `-noscene`, `ac-record`, `ac-edit` |
+| Making one | `ac-new` (list of programs), `-none`, `-nolist`, `-other`, `-file`, `-web`, `-bad`, `-taken`, `-text`, `-long`, `-nokeys`, `-keys`, `-enter`, `-toolong`, `-scene`, `-noscene`, `ac-record`, `ac-edit` |
 | Export and import | `ac-exported`, `ac-notexported`, `ac-import-choose`, `-none`, `ac-import`, `ac-import-bad`, `ac-imported` |
 | On a button | `ac-button`, `-made`, `-looks`, `-desktop`, `-saves`, `-not-saved`, `-next`, `-moved`, `-refused`, `-wait`, `-failed`, `-has`, `-off`, `-gone`, `-full`, `-os`, `-install` |
 | Tray and notifications | `ac-tray`, `ac-toast`, `ac-toast-key` |
@@ -1763,7 +1763,7 @@ on. A person gives it to a mouse button or a key. No approved scene changes: the
 - **Try it** waits 3 seconds for an action that types, so that the person can click where it should go. While Shift, Ctrl, Alt or Win is held, it waits. One action at a time;
   another press meanwhile does nothing. "Stop" is on the page and in the tray menu.
 - **A text with a new line** says that a terminal runs what stands before it as a command: where it is written, on its page once the text is shown, and
-  on the import page. On the import page, keys with Enter among them say the same. Without a new line or Enter nothing is said. It has the colour of a
+  on the import page. Keys with Enter among them say the same on all three, and so do Ctrl + M and Ctrl + J, which a terminal takes for Enter. Without a new line or Enter nothing is said. It has the colour of a
   warning (`.status-line.warn`), not red: red is for what failed. Approved 2026-12-25 by the coordinator, under the owner's delegation.
 - **A text is not shown in the list** and only on a click on its page. The pages say that it is kept as plain text.
 - **Typing is whole or not at all** where the keyboard layout lacks a letter: nothing is typed then.

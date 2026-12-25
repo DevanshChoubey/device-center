@@ -40,6 +40,8 @@ const EDIT: Route = Route::Actions(ActionsPage::Edit);
 const NEW_LINE: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a command.";
 const ENTER: &str =
     "It presses Enter. In a terminal, that runs what stands before it as a command.";
+/// Two keys that a terminal takes for Enter.
+const LIKE_ENTER: &str = "It presses Ctrl + M or Ctrl + J, which a terminal takes for Enter: that runs what stands before it as a command.";
 const SECRET: &str = "Kind regards,\nPriya\nTrail Shop, support team";
 /// The same where it is read, with its new lines marked.
 const MARKED: &str = "Kind regards,\u{21B5}\nPriya\u{21B5}\nTrail Shop, support team";
@@ -524,31 +526,46 @@ fn the_page_of_a_text_says_what_its_new_line_does_once_it_is_shown() {
     }
 }
 
-/// Plain Enter, the one of the number pad, and Enter with Ctrl held.
+/// Plain Enter, the one of the number pad, Enter with Ctrl held, and Ctrl with M or J: from a file, and of the person's own.
 #[test]
-fn a_file_says_what_enter_does_before_anything_is_taken() {
+fn keys_and_texts_that_press_enter_say_so_wherever_they_are_shown() {
     let keys = |held, usage| {
         let key = KeyStroke::new(held, usage).unwrap();
         let steps = vec![Step { key, wait_ms: 50 }];
         Does::Keys(Sequence { steps, times: 1 })
     };
     let text = |text| Does::Text(private(text));
-    for (does, new_line, enter) in [
-        (text("ls"), false, false),
-        (text("ls\n"), true, false),
-        (keys(0, 0x04), false, false),
-        (keys(0, 0x28), false, true),
-        (keys(0, 0x58), false, true),
-        (keys(1, 0x28), false, true),
-        (files(), false, false),
+    for (does, said) in [
+        (text("ls"), None),
+        (text("ls\n"), Some(NEW_LINE)),
+        (keys(0, 0x04), None),
+        (keys(0, 0x28), Some(ENTER)),
+        (keys(0, 0x58), Some(ENTER)),
+        (keys(1, 0x28), Some(ENTER)),
+        (keys(1, 0x10), Some(LIKE_ENTER)),
+        (keys(0x10, 0x0D), Some(LIKE_ENTER)),
+        (keys(0, 0x10), None),
+        (keys(5, 0x10), None),
+        (files(), None),
     ] {
-        let mut incoming = Library::default();
-        incoming.keep(None, "From a file", does).unwrap();
-        let mut scene = Scene::with(Library::default(), mouse_with_keys(), ThemeMode::Dark);
-        scene.show(|hub| *hub.import = Some(Import::Shown(Box::new(incoming), BTreeSet::new())));
+        let check = |scene: &Scene| {
+            for words in [NEW_LINE, ENTER, LIKE_ENTER] {
+                assert_eq!(scene.rig.has(words), said == Some(words), "{words}");
+            }
+        };
+        let mut own = Library::default();
+        own.keep(None, "Mine", does.clone()).unwrap();
+        let mut scene = Scene::with(own.clone(), mouse_with_keys(), ThemeMode::Dark);
+        scene.show(|hub| *hub.import = Some(Import::Shown(Box::new(own), BTreeSet::new())));
         scene.rig.go(Route::Actions(ActionsPage::Import));
-        assert_eq!(scene.rig.has(NEW_LINE), new_line);
-        assert_eq!(scene.rig.has(ENTER), enter);
+        check(&scene);
+        scene.open("Mine");
+        if scene.rig.has("Show") {
+            scene.rig.click("Show");
+        }
+        check(&scene);
+        scene.rig.click("Edit");
+        check(&scene);
     }
 }
 

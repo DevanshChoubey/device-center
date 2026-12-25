@@ -377,9 +377,7 @@ fn text(ui: &mut Ui, draft: &Draft, pal: &Palette) -> Option<Intent> {
         } else {
             crate::screens::sony_touch::note_line(ui, &count, pal);
         }
-        if draft.text.contains('\n') {
-            caution_in_card(ui, super::NEW_LINE, pal);
-        }
+        super::about_enter(ui, &draft.does(), pal);
         if text != draft.text {
             intent = Some(change(DraftChange::Text(text)));
         }
@@ -473,6 +471,7 @@ fn keys(ui: &mut Ui, draft: &Draft, svgs: &mut Svgs, pal: &Palette) -> Option<In
             );
             wrong(ui, &text, pal);
         }
+        super::about_enter(ui, &draft.does(), pal);
     });
     let note = if recording {
         "Escape, Tab and Enter are recorded too. To end, click Stop recording or go to another window. The Windows key \

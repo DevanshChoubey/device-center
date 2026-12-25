@@ -24,12 +24,6 @@ const MOST_BYTES: usize = super::MAX_BYTES - 16 * 1024;
 /// The most things a program is started with, and the most letters of each, and of a program, a path and an address.
 const MAX_ARGS: usize = 32;
 const MAX_ARG: usize = 1_000;
-/// Enter, and the one of the number pad.
-///
-/// derived-doc: USB HID Usage Tables 1.5, section 10 "Keyboard/Keypad Page (0x07)",
-/// <https://usb.org/sites/default/files/hut1_5.pdf>, read 2026-12-25.
-const ENTER: u8 = 0x28;
-const PAD_ENTER: u8 = 0x58;
 
 /// What to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,19 +67,6 @@ impl Does {
     pub fn types(&self) -> bool {
         match self {
             Self::Text(_) | Self::Keys(_) => true,
-            Self::Open(_) | Self::Scene(_) => false,
-        }
-    }
-
-    /// Whether it presses Enter, also the one of the number pad or with another key held. In a terminal, that runs a command.
-    #[must_use]
-    pub fn presses_enter(&self) -> bool {
-        match self {
-            Self::Text(text) => text.reveal().contains('\n'),
-            Self::Keys(keys) => keys
-                .steps
-                .iter()
-                .any(|step| matches!(step.key.usage(), ENTER | PAD_ENTER)),
             Self::Open(_) | Self::Scene(_) => false,
         }
     }

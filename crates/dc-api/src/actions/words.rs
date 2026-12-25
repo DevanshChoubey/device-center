@@ -9,6 +9,31 @@ use dc_desktop::open::is_a_program;
 /// Beside a file that is a program.
 pub const RUNS: &str = "This file is a program: opening it runs it.";
 
+/// Under a text that has a new line.
+const NEW_LINE: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a command.";
+/// Under keys with Enter among them.
+const ENTER: &str =
+    "It presses Enter. In a terminal, that runs what stands before it as a command.";
+/// Under keys with one that a terminal takes for Enter.
+const LIKE_ENTER: &str = "It presses Ctrl + M or Ctrl + J, which a terminal takes for Enter: that runs what stands before it as a command.";
+
+/// Enter and the one of the number pad, then J and M, on the keyboard page.
+///
+/// derived-doc: USB HID Usage Tables 1.5, section 10 "Keyboard/Keypad Page (0x07)",
+/// <https://usb.org/sites/default/files/hut1_5.pdf>, read 2026-12-25.
+const ENTERS: [u8; 2] = [0x28, 0x58];
+const LETTERS: [u8; 2] = [0x0D, 0x10];
+/// Left and right Ctrl, and the keys that make another command of it: Alt and the logo key.
+const CTRL: u8 = 0x11;
+const OTHERS: u8 = 0xCC;
+
+/// Whether a terminal takes it for Enter: Ctrl with J sends a line feed (0x0A), with M a carriage return (0x0D). They are the
+/// places on a US keyboard; with another layout it can be said of a key that sends something else.
+fn is_like_enter(key: KeyStroke) -> bool {
+    let held = key.modifiers();
+    LETTERS.contains(&key.usage()) && held & CTRL != 0 && held & OTHERS == 0
+}
+
 fn some(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -50,6 +75,23 @@ impl Does {
     #[must_use]
     pub fn in_full(&self) -> Vec<String> {
         self.in_full_with(&|key| key_action_word(KeyAction::Key(key)))
+    }
+
+    /// What to know of an action that presses Enter: in a terminal, that runs a command. `None` for one that does not.
+    #[must_use]
+    pub fn about_enter(&self) -> Option<&'static str> {
+        match self {
+            Self::Text(text) => text.reveal().contains('\n').then_some(NEW_LINE),
+            Self::Keys(keys) => {
+                let has = |is: &dyn Fn(KeyStroke) -> bool| keys.steps.iter().any(|s| is(s.key));
+                if has(&|key| ENTERS.contains(&key.usage())) {
+                    Some(ENTER)
+                } else {
+                    has(&is_like_enter).then_some(LIKE_ENTER)
+                }
+            }
+            Self::Open(_) | Self::Scene(_) => None,
+        }
     }
 
     /// How much a text is: "12 letters, presses Enter 1 time". `None` for what types none.

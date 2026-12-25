@@ -116,6 +116,36 @@ fn one_whose_button_is_not_known_to_work() {
 }
 
 #[test]
+fn keys_with_enter() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let typed = |last: KeyStroke| {
+        let mut library = Library::default();
+        let letters = [0x0F, 0x16].map(|u| KeyStroke::new(0, u).unwrap());
+        let keys = letters.into_iter().chain([last]);
+        let steps = keys.map(|key| Step { key, wait_ms: 50 }).collect();
+        let does = Does::Keys(Sequence { steps, times: 1 });
+        library.keep(None, "List", does).unwrap();
+        library
+    };
+    let like_enter = || typed(KeyStroke::new(1, 0x10).unwrap());
+    both(
+        &mut results,
+        &like_enter,
+        &mouse_with_keys,
+        &|scene, word| {
+            scene.open("List");
+            drawn(scene, "one_keys_enter", word);
+        },
+    );
+    let enter = || typed(KeyStroke::new(0, 0x28).unwrap());
+    both(&mut results, &enter, &mouse_with_keys, &|scene, word| {
+        scene.open("List");
+        scene.rig.click("Edit");
+        drawn(scene, "new_enter", word);
+    });
+}
+
+#[test]
 fn one_from_a_file() {
     let mut results = egui_kittest::SnapshotResults::new();
     let program = Does::Open(Open::Program {

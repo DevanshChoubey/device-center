@@ -399,6 +399,7 @@ Importing never sends anything to a device.
 
 `dcx --json action show NAME` prints `{"format":1,"action":{…}}` with one more member, `in_full`: lines with **all** it does, also its text and arguments. In a text
 ↵ marks a new line, `[Tab]` a tab and `[special space]` a blank that is not the usual one.
+The last line says it when a terminal would run a command, because Enter, Ctrl + M or Ctrl + J is pressed.
 
 `dcx --json action run NAME` prints how it ended. The exit code is 0 for `started` and `typed`:
 

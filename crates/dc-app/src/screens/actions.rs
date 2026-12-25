@@ -112,12 +112,6 @@ pub const BACK_AND_DELETE: &str = "Put the original back and delete";
 pub const ASK_AGAIN: &str = "Ask for it again\u{2026}";
 /// The row of an action that no button has.
 pub const NO_BUTTON: &str = "No button has it yet";
-/// Under a text that has a new line.
-pub const NEW_LINE: &str = "It has a new line, which presses Enter. In a terminal, that runs what stands before it as a \
-                            command.";
-/// Under the keys of a file, when Enter is one of them.
-pub const ENTER: &str =
-    "It presses Enter. In a terminal, that runs what stands before it as a command.";
 
 /// The intent of the shell for `intent`.
 fn ask(intent: ActionIntent) -> Intent {
@@ -569,15 +563,9 @@ fn delete(
 
 /// Under what an action types or presses, when Enter is in it.
 fn about_enter(ui: &mut Ui, does: &Does, pal: &Palette) {
-    if !does.presses_enter() {
-        return;
+    if let Some(text) = does.about_enter() {
+        caution_in_card(ui, text, pal);
     }
-    let text = match does {
-        Does::Text(_) => NEW_LINE,
-        Does::Keys(_) => ENTER,
-        Does::Open(_) | Does::Scene(_) => return,
-    };
-    caution_in_card(ui, text, pal);
 }
 
 /// A text as it is, that can be marked and copied.
@@ -620,7 +608,10 @@ fn what(
                 about_enter(ui, does, pal);
             }
         }
-        Does::Keys(keys) => presses(ui, keys, svgs, pal),
+        Does::Keys(keys) => {
+            presses(ui, keys, svgs, pal);
+            about_enter(ui, does, pal);
+        }
         Does::Scene(name) => {
             let line = RowSpec {
                 value: Some(name),
