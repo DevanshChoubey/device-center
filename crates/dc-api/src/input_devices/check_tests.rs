@@ -67,6 +67,53 @@ fn a_mouse_that_works_is_well() {
     assert!(report.text.contains("None was asked for"));
 }
 
+// derived-doc: the ids and the name are docs/input-id-audit.md's; the settings are the recording's.
+#[test]
+fn an_owner_can_tell_of_a_mouse_what_was_checked() {
+    use crate::works::{Group, Told};
+    let report = check(&service(&format!("{}{ASK}{}", on(), rate(500))));
+    let told = Told::about(report.subject.unwrap());
+    let text = told.text();
+    assert!(text.starts_with(
+        "Brand and model: Razer Basilisk V3 Pro\nProduct id: 1532:00AB\nFirmware: not known\n"
+    ));
+    assert!(
+        text.contains("\nConnection: USB receiver\nWhat was tried:\n- Connecting: not tried\n")
+    );
+    assert_eq!(
+        told.subject().groups(),
+        [
+            Group::Connecting,
+            Group::Battery,
+            Group::PollingRate,
+            Group::Keys
+        ]
+    );
+    // docs/confirmed.json has this one by its receiver.
+    let known = told.subject().confirmed().unwrap();
+    assert_eq!(known.title(), "Confirmed by 1 owner");
+}
+
+#[test]
+fn a_receiver_is_not_a_model() {
+    let service = service(&on());
+    let mut device = service.snapshots().remove(0);
+    let mut model = |name: &str| {
+        device.peripheral.name = Some(name.to_owned());
+        crate::works::model_of_input(&device).map(str::to_owned)
+    };
+    for listed in dc_protocol::input::logitech::MODELS {
+        let name = format!("{} {}", listed.maker, listed.name);
+        let known = (!name.ends_with("receiver")).then(|| name.clone());
+        assert_eq!(model(&name), known);
+    }
+    assert_eq!(model("Corsair wireless device"), None);
+    assert_eq!(
+        model("Logitech G502 X LIGHTSPEED").as_deref(),
+        Some("Logitech G502 X LIGHTSPEED")
+    );
+}
+
 #[test]
 fn a_change_that_never_left_is_told_from_one_that_was_not_confirmed() {
     // Here the made-up dialog is taken by its word: it sends only questions, and nothing that changes the mouse.

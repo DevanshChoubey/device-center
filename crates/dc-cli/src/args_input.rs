@@ -3,8 +3,8 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, Light, LightEffect, LightZone,
-    SleepTimer, WheelMode, field_word, zone_word,
+    Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, LiftOff, Light, LightEffect,
+    LightZone, NEVER_FREED, SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -27,6 +27,21 @@ pub(crate) enum InputChange {
         /// The stage to use now, from 1. Without it, the one with the same number as now.
         #[arg(long, value_name = "N")]
         active: Option<u8>,
+    },
+    /// The stage that is used while a button that does `dpi-shift` is held.
+    DpiShift {
+        /// Its number, from 1.
+        stage: u8,
+    },
+    /// The stage the mouse begins with when it is switched on.
+    DpiStart {
+        /// Its number, from 1.
+        stage: u8,
+    },
+    /// How far above the pad the mouse still follows, in every stage.
+    LiftOff {
+        /// The distance.
+        height: LiftArg,
     },
     /// How often it reports to the computer, in Hz.
     PollingRate {
@@ -74,6 +89,32 @@ pub(crate) enum InputChange {
     },
     /// Whether a fast turn of the wheel frees it.
     SmartReel {
+        /// On or off.
+        state: Switch,
+    },
+    /// How fast a turn must be to free the wheel. It then turns freely until it stops.
+    WheelRelease {
+        /// Quarter turns a second, from 2 to 49, or `never`.
+        #[arg(value_parser = release)]
+        speed: u8,
+    },
+    /// Whether the wheel scrolls the other way round.
+    ScrollReversed {
+        /// On or off.
+        state: Switch,
+    },
+    /// Whether the wheel for the thumb scrolls the other way round.
+    ThumbWheelReversed {
+        /// On or off.
+        state: Switch,
+    },
+    /// How far the pointer goes, on a device whose DPI cannot be chosen.
+    PointerSpeed {
+        /// Percent of the usual speed.
+        percent: u16,
+    },
+    /// Whether F1 to F12 are those keys. If not, they do what is printed beside it, and need Fn to be F1 to F12.
+    FnKeysFirst {
         /// On or off.
         state: Switch,
     },
@@ -137,6 +178,17 @@ impl TimerArg {
             Self::DeepBluetooth => SleepTimer::DeepBluetooth,
         }
     }
+}
+
+/// A lift-off distance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum LiftArg {
+    /// It stops following soonest.
+    Low,
+    /// Between the two.
+    Medium,
+    /// It stops following last.
+    High,
 }
 
 /// How the wheel turns.
@@ -227,6 +279,14 @@ fn seconds(text: &str) -> Result<u16, String> {
         .ok_or_else(|| "give \"never\", seconds, or minutes such as 5m".to_owned())
 }
 
+fn release(text: &str) -> Result<u8, String> {
+    if text == "never" {
+        return Ok(NEVER_FREED);
+    }
+    let speed = text.parse().ok().filter(|v| *v != NEVER_FREED);
+    speed.ok_or_else(|| "give a number, such as 10, or never".to_owned())
+}
+
 fn colour(text: &str) -> Result<Colour, String> {
     let hex = text.strip_prefix('#').unwrap_or(text);
     let digits = hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
@@ -261,6 +321,9 @@ fn zone(
         | InputField::Brightness(_)
         | InputField::Dpi
         | InputField::DpiStages
+        | InputField::DpiShift
+        | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Sleep(_)
@@ -272,6 +335,11 @@ fn zone(
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::WheelRelease
+        | InputField::ScrollReversed
+        | InputField::ThumbWheelReversed
+        | InputField::PointerSpeed
+        | InputField::FnKeysFirst
         | InputField::Profile => None,
     });
     let first = zones.next();
@@ -296,6 +364,13 @@ impl InputChange {
                 stages: stages.clone(),
                 active: active_stage(*active, stages.len(), has)?,
             }),
+            Self::DpiShift { stage } => InputSetting::DpiShift(index(*stage, "stage")?),
+            Self::DpiStart { stage } => InputSetting::DpiStart(index(*stage, "stage")?),
+            Self::LiftOff { height } => InputSetting::LiftOff(match height {
+                LiftArg::Low => LiftOff::Low,
+                LiftArg::Medium => LiftOff::Medium,
+                LiftArg::High => LiftOff::High,
+            }),
             Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
             Self::SleepAfter { time } => InputSetting::SleepAfter(*time),
             Self::Sleep { timer, time } => InputSetting::Sleep(timer.timer(), *time),
@@ -310,6 +385,13 @@ impl InputChange {
                 InputSetting::WheelAcceleration(*state == Switch::On)
             }
             Self::SmartReel { state } => InputSetting::SmartReel(*state == Switch::On),
+            Self::WheelRelease { speed } => InputSetting::WheelRelease(*speed),
+            Self::ScrollReversed { state } => InputSetting::ScrollReversed(*state == Switch::On),
+            Self::ThumbWheelReversed { state } => {
+                InputSetting::ThumbWheelReversed(*state == Switch::On)
+            }
+            Self::PointerSpeed { percent } => InputSetting::PointerSpeed(*percent),
+            Self::FnKeysFirst { state } => InputSetting::FnKeysFirst(*state == Switch::On),
             Self::Profile { number } => InputSetting::Profile(index(*number, "profile")?),
             Self::Light {
                 effect,
@@ -388,6 +470,11 @@ mod tests {
         assert_eq!(colour("#ff8000"), Ok(Colour { r, g, b }));
         for wrong in ["", "x", "1600x", "-1", "70000", "1x2x3"] {
             assert!(dpi(wrong).is_err(), "{wrong}");
+        }
+        assert_eq!(release("never"), Ok(255));
+        assert_eq!(release("10"), Ok(10));
+        for wrong in ["", "255", "256", "-1", "x"] {
+            assert!(release(wrong).is_err(), "{wrong}");
         }
         for wrong in ["", "0", "0m", "m", "2000m", "-5"] {
             assert!(seconds(wrong).is_err(), "{wrong}");

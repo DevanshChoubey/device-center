@@ -89,7 +89,7 @@ its own capture. OS and FD do not name each other. So FD and BH, or FD and OS, a
 | A late answer is taken for another | Profile and button must match. All buttons of layer 0 are asked before layer 1. |
 | The write is lost, or the mouse keeps another value | A write is sent once. Then the whole map and profile 0 are read and compared. Without that reading the result is "not confirmed". |
 | Flash wears out | One change a second, 100 a day. The times are kept in the backup, so they survive a restart. No source gives the number of writes the flash takes: the limits are our choice. |
-| A wrong number is sent | The dialog takes only buttons of the table of the mouse in hand. The guard, which sees only bytes, takes `02/0C` only for profiles 1 to 5, buttons that some table changes, layer 0 and the listed forms. |
+| A wrong number is sent | The dialog takes only buttons of the table of the mouse in hand. The guard, which sees only bytes, takes `02/0C` only for profiles 1 to 5, buttons that some table changes, layer 0, or layer 1 for a button of a mouse whose second layer is changed, and the listed forms. |
 
 The limit and the backup hold as long as the caller stores the backup it was given back. `dc-protocol` does no I/O, so
 it cannot check that.
@@ -103,7 +103,11 @@ it cannot check that.
   Viper V4 Pro ([FR razer_switch.py:267](https://github.com/JSa25/FreeRazer/blob/8d42e801ed4bae53157e712e410366264bc9812e/razer_switch.py#L267)); `02 01 00 k`, the makers' form of a key, was written back by OS (Naga Pro) and
   [NE ledger.toml:2078](https://github.com/worflor/neuron/blob/7adc2dab4a2333fbce7be6df2d57f1f00adbf86b/crates/neuron-core/protocol/ledger.toml#L2078) (Naga V2 Pro). Not taken: `06 01 05 X X Y Y`, the 35K's own thumb button, and
   `0E 01 09/0A 00 14`, the Naga Pro's own tilt: a button that still has it is shown and not changed.
-- **The held layer.** Read and kept, never written. Missing: a second write on a real V3 Pro.
+- **The held layer** is changed since 2026-12-24 on the DeathAdder V2, V2 Pro, V3, V3 Pro and V3 HyperSpeed, the Viper Ultimate, V2 Pro and V3 Pro, and the Basilisk V3 Pro: four projects wrote it to real mice, two
+  of them to one of these (a Viper V3 Pro, a DeathAdder V3 Pro); the others say that nobody has tried it. Sources: [popular-mice.md](../../popular-mice.md). On every other mouse it is read, kept and never written; a Viper Mini
+  does not answer for it. The button that holds it, `0C 01 01`, is written in both layers, as MV does; when it does something else again, what it did in the second layer goes back too. No source asked a mouse
+  what it does *now* in that layer, so that is not compared, only what is stored.
+- **What a button does to the mouse itself** can be chosen on every mouse whose buttons are changed: `06 01 01`, `02`, `06`, `06 05 05 X X Y Y` with 100 to 6400 DPI, `0E 01 68/69 00 14`, and `0C 01 01` where the held layer is changed.
 - **Selecting a profile** (`05/04`) is a setting since 2026-12-23: `docs/input-id-audit.md`, "Profiles". After it all buttons are read again.
 - **Creating, deleting, naming profiles** (`05/02`, `05/03`, `05/08`). A name written in part
   damaged a profile ([OS USB_PROTOCOL.md:738](https://github.com/gh123man/OpenSnek/blob/9fc182bc7f5953020f9377523cdb5b2385e5149e/docs/protocol/USB_PROTOCOL.md?plain=1#L738)). `05/02`, `05/03`, `05/08` and erasing the macros (`06/0A`) are on

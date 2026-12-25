@@ -97,6 +97,7 @@ pub mod sennheiser;
 mod session;
 mod snapshot;
 pub mod sony;
+pub mod sound_preset;
 pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -109,6 +110,7 @@ pub mod update {
     pub use dc_update::*;
 }
 pub mod vivo;
+pub mod works;
 pub mod xiaomi;
 
 use std::time::Duration;

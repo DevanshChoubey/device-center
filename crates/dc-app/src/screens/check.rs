@@ -1,12 +1,14 @@
 //! "Check my device" (design/mock/check.js, approved 2026-12-23 by the coordinator, under the owner's
 //! delegation): the row on every device page and in Settings, and its page.
 
+use dc_api::works::Confirmed;
 use dc_core::DeviceId;
 use egui::{Label, Margin, Ui, text::LayoutJob, vec2};
 
 use super::Intent;
 use super::headphones::footnote_of;
 use super::home::{HEAD_PAD_TOP, head_line};
+use super::report::ReportIntent;
 use crate::checks::{Note, Stage, Target};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
@@ -84,7 +86,7 @@ pub fn saved(file: &str) -> String {
     format!("Saved in your Downloads folder as {file}.")
 }
 
-fn link(ui: &mut Ui, svgs: &mut Svgs, title: &str, sub: &str, pal: &Palette) -> bool {
+pub(super) fn link(ui: &mut Ui, svgs: &mut Svgs, title: &str, sub: &str, pal: &Palette) -> bool {
     let spec = RowSpec {
         icon: None,
         title,
@@ -110,13 +112,15 @@ pub(crate) fn check_row(
 pub(crate) fn check_group(
     ui: &mut Ui,
     id: DeviceId,
+    confirmed: Option<Confirmed>,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
     let mut intent = None;
     ui.add_space(GROUP_TITLE_MARGIN_TOP);
     group(ui, pal, |ui| {
-        intent = check_row(ui, CheckIntent::Open(id), svgs, pal);
+        let told = super::report::row(ui, id, confirmed, svgs, pal);
+        intent = check_row(ui, CheckIntent::Open(id), svgs, pal).or(told);
     });
     intent
 }
@@ -124,7 +128,12 @@ pub(crate) fn check_group(
 /// Draws the page into the page's column.
 pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     ui.add_space(HEAD_PAD_TOP);
-    head_line(ui, TITLE, HOME_TITLE, pal.text, true);
+    let title = if core.checks.reporting().is_some() {
+        super::report::TITLE
+    } else {
+        TITLE
+    };
+    head_line(ui, title, HOME_TITLE, pal.text, true);
     ui.add_space(CHECK_HEAD_BOTTOM);
     match core.checks.stage() {
         Stage::Choose => choose(ui, core, svgs, pal),
@@ -146,13 +155,16 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
             None
         }
         Stage::Done(report) => {
+            if let Some(reporting) = core.checks.reporting() {
+                return super::report::show(ui, reporting, svgs, pal);
+            }
             let kind = if report.well {
                 BannerKind::Info
             } else {
                 BannerKind::Warn
             };
             banner(ui, kind, &report.first_line, "", svgs, pal);
-            let intent = actions(ui, pal);
+            let intent = actions(ui, core.checks.can_report().then_some(report.well), pal);
             if let Some(note) = core.checks.note() {
                 let (text, ink) = match note {
                     Note::Copied => (COPIED.to_owned(), pal.text_2a),
@@ -164,18 +176,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
             }
             group_title(ui, REPORT, pal);
             group(ui, pal, |ui| {
-                egui::Frame::NONE
-                    .inner_margin(Margin::symmetric(CHECK_TEXT_X, CHECK_TEXT_Y))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        let ink = format(CHECK_TEXT, pal.text);
-                        let text = report.text.trim_end().to_owned();
-                        ui.add(
-                            Label::new(LayoutJob::single_section(text, ink))
-                                .wrap()
-                                .selectable(true),
-                        );
-                    });
+                text_of(ui, report.text.trim_end(), pal);
             });
             footnote_of(ui, FOOTNOTE, pal);
             intent
@@ -183,8 +184,23 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     }
 }
 
+/// A text to read whole and to select from (`.chk-text`), in a group that is open.
+pub(super) fn text_of(ui: &mut Ui, text: &str, pal: &Palette) {
+    egui::Frame::NONE
+        .inner_margin(Margin::symmetric(CHECK_TEXT_X, CHECK_TEXT_Y))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let ink = format(CHECK_TEXT, pal.text);
+            ui.add(
+                Label::new(LayoutJob::single_section(text.to_owned(), ink))
+                    .wrap()
+                    .selectable(true),
+            );
+        });
+}
+
 /// A line of text at the page's side padding.
-fn line(ui: &mut Ui, text: &str, spec: TextSpec, ink: egui::Color32) {
+pub(super) fn line(ui: &mut Ui, text: &str, spec: TextSpec, ink: egui::Color32) {
     egui::Frame::NONE
         .inner_margin(Margin::symmetric(CHECK_LEAD_X, 0))
         .show(ui, |ui| {
@@ -193,18 +209,38 @@ fn line(ui: &mut Ui, text: &str, spec: TextSpec, ink: egui::Color32) {
         });
 }
 
-fn actions(ui: &mut Ui, pal: &Palette) -> Option<Intent> {
+/// The buttons. `reports` is whether all is well when the person can speak for the device: "Report that it works"
+/// is then the first one, as there is nothing to send to a helper (design/mock/report.js), and else the last.
+fn actions(ui: &mut Ui, reports: Option<bool>, pal: &Palette) -> Option<Intent> {
     let mut intent = None;
+    let report = |kind| {
+        (
+            super::report::TITLE,
+            kind,
+            Intent::Report(ReportIntent::Form),
+        )
+    };
+    let first = reports == Some(true);
+    let save = if first {
+        BtnKind::Plain
+    } else {
+        BtnKind::Primary
+    };
+    let buttons = first
+        .then(|| report(BtnKind::Primary))
+        .into_iter()
+        .chain([
+            (SAVE, save, Intent::Check(CheckIntent::Save)),
+            (COPY, BtnKind::Plain, Intent::Check(CheckIntent::Copy)),
+            (AGAIN, BtnKind::Plain, Intent::Check(CheckIntent::Again)),
+        ])
+        .chain((reports == Some(false)).then(|| report(BtnKind::Plain)));
     ui.add_space(CHECK_ACTIONS_TOP);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(CHECK_ACTIONS_GAP, CHECK_ACTIONS_GAP);
-        for (label, kind, asks) in [
-            (SAVE, BtnKind::Primary, CheckIntent::Save),
-            (COPY, BtnKind::Plain, CheckIntent::Copy),
-            (AGAIN, BtnKind::Plain, CheckIntent::Again),
-        ] {
+        for (label, kind, asks) in buttons {
             if btn(ui, label, kind, false, true, pal).clicked() {
-                intent = Some(Intent::Check(asks));
+                intent = Some(asks);
             }
         }
     });

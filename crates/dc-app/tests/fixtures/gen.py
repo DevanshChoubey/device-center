@@ -233,6 +233,40 @@ fixtures['write_pause'] = (base_lines() + write(1000, SET_PAUSE_OFF, REPLY_PAUSE
 fixtures['write_pause_never'] = (base_lines() + write(1000, SET_PAUSE_OFF, None, None, GET_PAUSE),
     "write_pause_never: pause when taken off is turned off at t = 1000 ms; the device acknowledges the write and the read-back request but never reports the new value")
 
+# Sound presets (docs/sound-presets.md). Every request and reply is of a shape above: a preset is chosen
+# with 58 01 <preset> 00, bands go out as 58 01 ff 06 and are reported as Manual (mos9527 d9f7a61). What is
+# in Manual is made up; that it is reported when Manual is chosen follows the same commit ("the preset on
+# its own ... answered with that preset's curve"). The times are the app's: 3 s after the confirmation it
+# chooses Manual again.
+IN_MANUAL = [3, 1, 0, 0, 2, 1]
+VOICES = [-3, -1, 0, 0, -1, -3]
+CUSTOM_1 = [2, 2, 3, 0, -1, 1]
+def choose(t, preset, bands): return write(t, [0x58, 0x01, preset, 0x00], eq_reply(bands, preset), 450, GET_EQ)
+def bands_out(t, bands): return write(t, eq_set(bands), eq_reply(bands), 450, GET_EQ)
+STORED = base_lines() + choose(1000, 0xA0, IN_MANUAL) + bands_out(2000, VOICES) + choose(5450, 0xA0, VOICES)
+fixtures['sound_preset'] = (STORED + bands_out(10000, IN_MANUAL) + choose(13450, 0xA0, IN_MANUAL)
+    + choose(13900, 0xA1, CUSTOM_1),
+    "sound_preset: Manual is chosen (1000 ms), Voices is stored in it (2000 ms) and is there when Manual is loaded again (5450 ms); then the old bands are put back (10000 ms), loaded again, and Custom 1 is chosen again (13900 ms)")
+fixtures['sound_preset_not_kept'] = (base_lines() + choose(1000, 0xA0, IN_MANUAL) + bands_out(2000, VOICES)
+    + choose(5450, 0xA0, IN_MANUAL),
+    "sound_preset_not_kept: as sound_preset, but Manual has its old bands when it is loaded again: what marconvcm/sony-device-center issue 81 (read 2026-12-24) says a WH-1000XM4 did with bands it had confirmed")
+
+# For `dcx sound-preset` (crates/dc-cli/tests/sound_preset.rs), which starts anew for each command: Manual
+# is in use from the start, with these bands. No battery push: `dcx` may send its first request before it.
+def in_manual(bands):
+    ls = base_lines(ntfy=False)
+    ls[find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\x57\x01')]['payload'] = bytes(eq_reply(bands))
+    return ls
+fixtures['dcx_preset_open'] = (base_lines(ntfy=False) + choose(1000, 0xA0, IN_MANUAL),
+    "dcx_preset_open: Custom 1 is in use; Manual is chosen (1000 ms)")
+fixtures['dcx_preset_store'] = (in_manual(IN_MANUAL) + bands_out(1000, VOICES) + choose(4450, 0xA0, VOICES),
+    "dcx_preset_store: Manual is in use; Voices is stored in it (1000 ms) and is there when Manual is loaded again")
+fixtures['dcx_preset_store_not_kept'] = (in_manual(IN_MANUAL) + bands_out(1000, VOICES) + choose(4450, 0xA0, IN_MANUAL),
+    "dcx_preset_store_not_kept: as dcx_preset_store, but Manual has its old bands when it is loaded again (sony-device-center issue 81)")
+fixtures['dcx_preset_undo'] = (in_manual(VOICES) + bands_out(1000, IN_MANUAL) + choose(4450, 0xA0, IN_MANUAL)
+    + choose(4900, 0xA1, CUSTOM_1),
+    "dcx_preset_undo: Manual is in use with Voices; the old bands are put back (1000 ms) and loaded again, then Custom 1 is chosen")
+
 GET_BATTERY = [0x10, 0x00]  # sonySocketV1.js:_getCurrentState, c7d169b
 # The silence check's own states (dc-api `session::watchdog`): the one probe goes out 60 s after
 # the last frame (the base's battery push at 360 ms) and nothing answers it, so the device is not

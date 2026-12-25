@@ -98,7 +98,11 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
         for text in device.keys.iter().flat_map(key_lines) {
             say(&text)?;
         }
-        let not_tried = [device.keys_not_tried(), device.depths_not_tried()];
+        let not_tried = [
+            device.keys_not_tried(),
+            device.layer_not_tried(),
+            device.depths_not_tried(),
+        ];
         for text in not_tried.iter().flatten() {
             say(text)?;
         }

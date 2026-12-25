@@ -25,6 +25,10 @@ pub const MAX_BYTES: u64 = 4096;
 const APPEARANCE_KEY: &str = "appearance";
 /// The key of [`Prefs::tray`].
 const TRAY_KEY: &str = "tray";
+/// The key of [`Prefs::tray_click`].
+const TRAY_CLICK_KEY: &str = "tray-click-batteries";
+/// The key of [`Prefs::tray_mark`].
+const TRAY_MARK_KEY: &str = "tray-mark";
 /// The key of [`Prefs::alerts`].
 const ALERTS_KEY: &str = "alerts";
 /// The key of [`Prefs::told_background`].
@@ -147,6 +151,12 @@ pub struct Prefs {
     /// Show in menu bar / system tray: closing the window keeps the app running there. On by
     /// default (owner, 2026-12-05: the mock's `settings` scene).
     pub tray: bool,
+    /// A click on the tray icon shows the batteries beside it (Windows, macOS). Off by default: it was
+    /// not tried on many computers yet (the coordinator, 2026-12-24).
+    pub tray_click: bool,
+    /// Mark the tray icon when a battery is low. Off by default (design/mock/tray-batteries.js
+    /// `setting`, approved 2026-12-24).
+    pub tray_mark: bool,
     /// Low-battery alerts. On by default (the mock's `settings` scene).
     pub alerts: bool,
     /// The one-time "still running" notice was shown (scene `background`).
@@ -188,6 +198,8 @@ impl Default for Prefs {
         Self {
             appearance: Appearance::default(),
             tray: true,
+            tray_click: false,
+            tray_mark: false,
             alerts: true,
             told_background: false,
             ear: EarPrefs::default(),
@@ -244,6 +256,12 @@ impl Prefs {
                     prefs.appearance = Appearance::from_key(value).unwrap_or_default();
                 }
                 TRAY_KEY => prefs.tray = switch(value).unwrap_or(defaults.tray),
+                TRAY_CLICK_KEY => {
+                    prefs.tray_click = switch(value).unwrap_or(defaults.tray_click);
+                }
+                TRAY_MARK_KEY => {
+                    prefs.tray_mark = switch(value).unwrap_or(defaults.tray_mark);
+                }
                 ALERTS_KEY => prefs.alerts = switch(value).unwrap_or(defaults.alerts),
                 TOLD_BACKGROUND_KEY => {
                     prefs.told_background = switch(value).unwrap_or(defaults.told_background);
@@ -273,6 +291,13 @@ impl Prefs {
         // On is the default and writes no line.
         if !self.updates {
             lines.push(format!("{UPDATES_KEY}=off\n"));
+        }
+        // Off is the default and writes no line.
+        if self.tray_click {
+            lines.push(format!("{TRAY_CLICK_KEY}=on\n"));
+        }
+        if self.tray_mark {
+            lines.push(format!("{TRAY_MARK_KEY}=on\n"));
         }
         for (key, keys) in SHORTCUT_KEYS.iter().zip(self.keys) {
             if let Some(keys) = keys {
@@ -578,6 +603,32 @@ mod tests {
         }
         let prefs = Prefs::parse("ear-pause=off\near-resume=maybe\n");
         assert!(!prefs.ear.pause && prefs.ear.resume);
+    }
+
+    #[test]
+    fn the_mark_on_the_tray_icon_is_off_until_it_is_turned_on() {
+        let defaults = Prefs::default();
+        assert!(!defaults.tray_mark);
+        assert!(!defaults.render().contains(TRAY_MARK_KEY));
+        let on = Prefs {
+            tray_mark: true,
+            ..defaults
+        };
+        assert_eq!(Prefs::parse(&on.render()), on);
+        assert!(!Prefs::parse("tray-mark=maybe\n").tray_mark);
+    }
+
+    #[test]
+    fn a_click_on_the_tray_icon_shows_the_batteries_only_once_it_is_turned_on() {
+        let defaults = Prefs::default();
+        assert!(!defaults.tray_click);
+        assert!(!defaults.render().contains(TRAY_CLICK_KEY));
+        let on = Prefs {
+            tray_click: true,
+            ..defaults
+        };
+        assert_eq!(Prefs::parse(&on.render()), on);
+        assert!(!Prefs::parse("tray-click-batteries=maybe\n").tray_click);
     }
 
     #[test]

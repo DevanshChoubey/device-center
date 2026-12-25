@@ -291,6 +291,8 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }
+        | Command::Report(_)
+        | Command::SoundPreset { .. }
         | Command::Watch { .. }
         | Command::Batteries { .. }
         | Command::Shortcut { .. }
@@ -301,6 +303,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Headset { .. }
         | Command::Input { .. }
         | Command::Soundfix { .. }
+        | Command::Music { .. }
         | Command::Record { .. }
         | Command::Update { .. }
         | Command::Waybar { .. }

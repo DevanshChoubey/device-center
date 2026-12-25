@@ -18,8 +18,8 @@ use super::check::{ChangeNote, changes_something};
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, KeyBinding,
-    KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition, Known, Order, PressDepth, Shared, Worker,
-    exchange,
+    KeyChange, KeyDepth, KeyMap, KeyOffer, KeyPosition, Known, MouseFunction, Order, PressDepth,
+    Shared, Worker, exchange,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -40,6 +40,7 @@ const OTHER_PROFILE: &str = "the device changed to another profile meanwhile; tr
 const OLDER: &str = "there is an older copy of what the keys of such a device did, and it is not what they do \
                      now. Choose first: use that copy, or make a new one of what they do now";
 const HAS_COPY: &str = "there is a copy of this profile already, and it is never replaced";
+const NO_FUNCTION: &str = "a button of this device cannot do this";
 const DEPTH_READ_ONLY: &str = "how far the keys of this device are pressed cannot be changed here";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
 
@@ -75,6 +76,10 @@ pub enum KeyMemory {
 
 /// The keys and buttons of a device.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one device"
+)]
 pub struct InputKeys {
     /// Its keys, in the order they are shown.
     pub offers: Vec<KeyOffer>,
@@ -89,6 +94,12 @@ pub struct InputKeys {
     /// Nobody was seen to change a key of this model: two separate sources say how
     /// ([`InputSnapshot::keys_not_tried`]).
     pub not_tried: bool,
+    /// The same for the second layer of a mouse, when a change in the first was seen
+    /// ([`InputSnapshot::layer_not_tried`]).
+    pub layer_not_tried: bool,
+    /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
+    /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
+    pub functions: Vec<MouseFunction>,
     /// The same for how far a key is pressed ([`InputSnapshot::depths_not_tried`]).
     pub depths_not_tried: bool,
     /// Copies that may be of this device. Not empty: nothing can be changed or put back before
@@ -327,6 +338,8 @@ impl InputSnapshot {
                 KeyMemory::Working
             },
             not_tried: reading.not_tried,
+            layer_not_tried: reading.layer_not_tried,
+            functions: reading.functions.clone(),
             depths_not_tried: reading.depths_not_tried,
             older,
             has_backup: backup.is_some(),
@@ -393,16 +406,43 @@ impl Worker {
 }
 
 impl InputKeys {
+    /// Whether a button of this device can do this.
+    fn has(&self, function: MouseFunction) -> Result<(), ApiError> {
+        let takes_dpi = |f: &MouseFunction| matches!(f, MouseFunction::DpiHeld(_));
+        if let MouseFunction::DpiHeld(dpi) = function
+            && self.functions.iter().any(takes_dpi)
+        {
+            return if keys::HELD_DPI.contains(&dpi) {
+                Ok(())
+            } else {
+                Err(ApiError::InvalidValue { what: "DPI" })
+            };
+        }
+        if self.functions.contains(&function) {
+            Ok(())
+        } else {
+            Err(refused(NO_FUNCTION))
+        }
+    }
+
     /// Whether `requested` can be asked for, by what is known.
     fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
         match requested {
             KeyRequest::PutAllBack => Ok(()),
-            KeyRequest::One(position, _) => {
+            KeyRequest::One(position, change) => {
                 let offer = self.offers.iter().find(|o| o.position == position);
                 let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
-                match &offer.read_only {
-                    Some(why) => Err(refused(super::settings::reason(why))),
-                    None => Ok(()),
+                match (&offer.read_only, change) {
+                    (Some(why), _) => Err(refused(super::settings::reason(why))),
+                    (None, KeyChange::Function(function)) => self.has(function),
+                    (
+                        None,
+                        KeyChange::Key(_)
+                        | KeyChange::Mouse(_)
+                        | KeyChange::Media(_)
+                        | KeyChange::Off
+                        | KeyChange::Original,
+                    ) => Ok(()),
                 }
             }
             KeyRequest::Depth(position, change) => {

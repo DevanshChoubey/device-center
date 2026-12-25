@@ -9,13 +9,15 @@
 //! - Linux: WirePlumber, through `pw-dump` (read) and `wpctl` (write). Mute is the headset's
 //!   `bluez_input` source; Keep music quality is WirePlumber's
 //!   `bluetooth.autoswitch-to-headset-profile` setting, turned off and saved. Without WirePlumber
-//!   0.5 (PulseAudio, or an older session manager) both read [`DesktopError::NoService`].
+//!   0.5 (PulseAudio, or an older session manager) both read [`DesktopError::NoService`]. Turning
+//!   it on also puts a headset that is in call quality back on its music profile.
 //! - Windows: Core Audio, through `dc-desktop-windows`. Mute is the headset's capture endpoint;
 //!   Keep music quality is [`Keep::NotOnThisSystem`] (no documented way for an app to choose the
 //!   microphone other apps use).
 //! - macOS: Core Audio, through `dc-desktop-macos`. Mute is the headset's input; Keep music
 //!   quality makes another microphone the default input, and turning it off puts back the one it
-//!   replaced, if that one is still there.
+//!   replaced, if that one is still there. The app holds it while it runs, and it is still on when
+//!   the app starts again.
 //!
 //! Headsets are named by [`DeviceId`], never by address: the backend turns each address it reads
 //! into an id with [`DeviceIds`] at once (rule D7), and no address is logged.
@@ -74,6 +76,9 @@ pub enum Keep {
     /// Off: a headset switches to call quality when an app wants its microphone.
     #[default]
     Off,
+    /// Off, and it cannot be turned on now: this Mac has no other microphone to make the default
+    /// input.
+    NoOtherMic,
     /// This system has no way to do it (Windows); mute still works.
     NotOnThisSystem,
 }
@@ -138,7 +143,7 @@ pub trait Microphones: Send {
 }
 
 /// This system's microphone backend: WirePlumber on Linux, Core Audio on Windows and macOS.
-/// Nothing is asked of the system here. Called by the app's run path and by `dcx shortcut`.
+/// Nothing is asked of the system here. Called by the app's run path.
 #[must_use]
 pub fn for_this_system(ids: DeviceIds) -> Option<Box<dyn Microphones>> {
     #[cfg(target_os = "linux")]
@@ -159,6 +164,28 @@ pub fn for_this_system(ids: DeviceIds) -> Option<Box<dyn Microphones>> {
         None
     }
 }
+
+/// The backend for one command (`dcx`): the same, but on a Mac its readings only say what is so.
+/// The running app is the one that holds Keep music quality there.
+#[must_use]
+pub fn for_one_command(ids: DeviceIds) -> Option<Box<dyn Microphones>> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(Box::new(MacMicrophones::new(ids).holds(false)))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        for_this_system(ids)
+    }
+}
+
+/// Whether turning Keep music quality on again ends call quality that is there although it is on.
+/// On Linux the music profile is put back. On a Mac an app then uses the headset's microphone by its
+/// own choice, which only that app can change.
+pub const ENDS_CALL_QUALITY: bool = cfg!(target_os = "linux");
+
+/// Whether Keep music quality needs the app to be running (a Mac), or the system keeps it itself.
+pub const HELD_BY_THE_APP: bool = cfg!(target_os = "macos");
 
 /// A change is read back this many times, this far apart.
 pub(crate) const CONFIRM_TRIES: u32 = 10;
@@ -198,7 +225,7 @@ pub(crate) fn mute_is(reading: &MicReading, device: DeviceId, mute: bool) -> boo
 pub(crate) fn keep_is(reading: &MicReading, keep: bool) -> bool {
     match reading.keep {
         Keep::On => keep,
-        Keep::Off => !keep,
+        Keep::Off | Keep::NoOtherMic => !keep,
         Keep::NotOnThisSystem => false,
     }
 }

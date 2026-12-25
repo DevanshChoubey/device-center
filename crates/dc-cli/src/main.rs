@@ -38,6 +38,7 @@ mod follow;
 mod headset;
 mod input;
 mod input_keys;
+mod music;
 mod oppo;
 mod pair;
 mod render;
@@ -58,9 +59,11 @@ mod render_sennheiser;
 mod render_soundcore;
 mod render_vivo;
 mod render_xiaomi;
+mod report;
 mod scene;
 mod select;
 mod shortcut;
+mod sound_preset;
 mod soundfix;
 mod update;
 mod widget;
@@ -191,34 +194,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
              scene list` and `dcx update check` can print JSON.",
         ));
     }
-    // The network only: no device manager, no Bluetooth.
-    if let Command::Update {
-        command: UpdateCommand::Check,
-    } = &cli.command
-    {
-        return update::check(cli.json, replayed(cli));
-    }
-    if let Command::Headset { command } = &cli.command {
-        return headset::run(cli, command);
-    }
-    if let Command::Input { command } = &cli.command {
-        return input::run(cli, command);
-    }
-    if let Command::Scene { command } = &cli.command {
-        return scene::run(cli, command);
-    }
-    if let Command::Batteries { watch, passive } = &cli.command {
-        return batteries(cli, *watch, *passive);
-    }
-    // The sound system only: no device manager, no Bluetooth.
-    if let Command::Soundfix { command } = &cli.command {
-        return soundfix::run(command, replayed(cli));
-    }
-    // A mouse or keyboard on USB needs no Bluetooth either, and is checked while that is out of order.
-    if let Command::Check { device } = &cli.command
-        && let Some(report) = input::check(cli, device)
-    {
-        return check::print(&report?);
+    if let Some(done) = without_bluetooth(cli) {
+        return done;
     }
     let app = match App::start(cli, record) {
         Err(Failure {
@@ -238,6 +215,12 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
         Command::Check { device } => check::check(&app, device),
+        Command::Report(args) => check::run(&app, &args.device)
+            .and_then(|checked| report::print(&checked, args, replayed(cli))),
+        Command::SoundPreset { command } => {
+            let copies = dc_api::sound_preset::Originals::in_data_dir(&app::data_dir()?);
+            sound_preset::run(&app, copies, command)
+        }
         Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
@@ -251,11 +234,58 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Waybar { plain } => return widget::waybar(*plain),
         Command::Widget { after } => return widget::widget(after),
         Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
+        Command::Music { command } => music(cli, *command),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };
     app.stop();
     result
+}
+
+/// Runs a command that needs no Bluetooth and starts no device manager; `None` for any other.
+fn without_bluetooth(cli: &Cli) -> Option<Result<u8, Failure>> {
+    Some(match &cli.command {
+        // The network only.
+        Command::Update {
+            command: UpdateCommand::Check,
+        } => update::check(cli.json, replayed(cli)),
+        Command::Headset { command } => headset::run(cli, command),
+        Command::Input { command } => input::run(cli, command),
+        Command::Scene { command } => scene::run(cli, command),
+        Command::Batteries { watch, passive } => batteries(cli, *watch, *passive),
+        // The sound system only.
+        Command::Soundfix { command } => soundfix::run(command, replayed(cli)),
+        Command::Music { command } => music(cli, *command),
+        Command::List
+        | Command::Status { .. }
+        | Command::Set { .. }
+        | Command::Connect { .. }
+        | Command::Disconnect { .. }
+        | Command::Check { .. }
+        | Command::Report(_)
+        | Command::Watch { .. }
+        | Command::Scan { .. }
+        | Command::Pair { .. }
+        | Command::Shortcut { .. }
+        | Command::SoundPreset { .. }
+        | Command::Record { .. }
+        | Command::Waybar { .. }
+        | Command::Widget { .. } => return check_on_usb(cli),
+    })
+}
+
+/// `dcx check` and `dcx report` of a mouse or keyboard on USB; `None` for any other. It needs no Bluetooth, and is
+/// checked while that is out of order.
+fn check_on_usb(cli: &Cli) -> Option<Result<u8, Failure>> {
+    if let Command::Check { device } = &cli.command {
+        let checked = input::check(cli, device)?;
+        return Some(checked.and_then(|report| check::print(&report)));
+    }
+    let Command::Report(args) = &cli.command else {
+        return None;
+    };
+    let checked = input::check(cli, &args.device)?;
+    Some(checked.and_then(|report| report::print(&report, args, replayed(cli))))
 }
 
 /// Refuses what a person must confirm when there is no terminal to ask on. Before anything starts: no scan, no
@@ -293,11 +323,14 @@ fn has_json(command: &Command) -> bool {
         | Command::Connect { .. }
         | Command::Disconnect { .. }
         | Command::Check { .. }
+        | Command::Report(_)
         | Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Shortcut { .. }
         | Command::Headset { .. }
         | Command::Soundfix { .. }
+        | Command::SoundPreset { .. }
+        | Command::Music { .. }
         | Command::Record { .. }
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,
@@ -395,6 +428,18 @@ fn shortcut(
         say(&line)?;
     }
     Ok(0)
+}
+
+/// `dcx music`, over this computer's sound system.
+fn music(cli: &Cli, command: music::MusicCommand) -> Result<u8, Failure> {
+    let mics = if replayed(cli) {
+        None
+    } else {
+        let key = dc_api::load_or_create_id_key(&app::data_dir()?)
+            .map_err(|e| Failure::new(1, e.to_string()))?;
+        dc_api::desktop::mic::for_one_command(dc_api::desktop::mic_ids(key))
+    };
+    music::run(command, mics)
 }
 
 /// Whether the devices are replayed, or (tests) this computer's sound system is kept out of reach.

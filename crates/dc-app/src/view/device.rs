@@ -1,9 +1,7 @@
 //! The device header: link and freshness line, batteries, names.
 
 use dc_api::{DeviceSnapshot, SettingsSupport, Silence};
-use dc_core::{
-    Battery, Brand, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp,
-};
+use dc_core::{Battery, DeviceClass, Freshness, LinkState, Part, ReadError, Reading, Timestamp};
 
 use super::time::{Now, ago, at_phrase, day_time};
 use crate::paint::svg::Art;
@@ -151,6 +149,7 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         Scope::Sub(
             SubPage::Microphone
             | SubPage::SoundCorrection
+            | SubPage::SoundPresets
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch,
@@ -234,6 +233,7 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Battery
             | SubPage::Microphone
             | SubPage::SoundCorrection
+            | SubPage::SoundPresets
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch,
@@ -810,51 +810,7 @@ pub fn art_of(s: &DeviceSnapshot) -> Art {
     })
 }
 
-/// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:500; Samsung, :516, commit ad7aa27).
-pub fn brand_label(brand: Brand) -> &'static str {
-    match brand {
-        Brand::Sony => "Sony",
-        Brand::Samsung => "Samsung",
-        // A factual compatibility label (rule F5; design/mock/brands/pixel.js, G134).
-        Brand::Google => "Google",
-        Brand::OnePlus => "OnePlus",
-        Brand::Realme => "Realme",
-        Brand::CambridgeAudio => "Cambridge Audio",
-        Brand::Xiaomi => "Xiaomi",
-        Brand::Sennheiser => "Sennheiser",
-        Brand::Apple => "Apple",
-        Brand::Edifier => "Edifier",
-        Brand::Oppo => "OPPO",
-        Brand::Dizo => "DIZO",
-        Brand::Vivo => "vivo",
-        Brand::Iqoo => "iQOO",
-        Brand::Jbl => "JBL",
-        Brand::Huawei => "Huawei",
-        Brand::Honor => "Honor",
-        Brand::Jabra => "Jabra",
-        Brand::Bose => "Bose",
-        Brand::Soundcore => "Soundcore",
-        Brand::Nothing => "Nothing",
-    }
-}
-
-/// `"{brand} {model}"`, or the model alone when it already starts with the brand label and a
-/// space (case-insensitive), so a Nothing model named "Nothing Ear (a)" is not shown as "Nothing
-/// Nothing Ear (a)". CMF models do not start with the label and keep it ("Nothing CMF Buds 2").
-pub fn brand_model_label(brand: Brand, model: &str) -> String {
-    let label = brand_label(brand);
-    let starts = model
-        .get(..label.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(label))
-        && model
-            .get(label.len()..)
-            .is_some_and(|rest| rest.starts_with(' '));
-    if starts {
-        model.to_owned()
-    } else {
-        format!("{label} {model}")
-    }
-}
+pub use dc_api::works::{brand_label, brand_model_label};
 
 /// The model label for the hero and About: "{brand} {model}" (G1), the model alone when the
 /// brand is not known.
@@ -885,7 +841,7 @@ pub fn stop_sound_name(snapshot: &DeviceSnapshot) -> String {
 mod tests {
     use dc_api::DeviceSnapshot;
     use dc_core::{
-        DeviceClass, DeviceId, Freshness, LinkState, Part, PartReading, ReadError, Reading,
+        Brand, DeviceClass, DeviceId, Freshness, LinkState, Part, PartReading, ReadError, Reading,
         WriteState,
     };
 

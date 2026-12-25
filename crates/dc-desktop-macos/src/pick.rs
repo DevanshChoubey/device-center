@@ -8,7 +8,9 @@ pub enum Transport {
     Bluetooth,
     /// Built into the Mac.
     BuiltIn,
-    /// Anything else (USB, an aggregate, a virtual device).
+    /// Made by a program (a virtual or an aggregate device): it may hear nothing.
+    Virtual,
+    /// Anything else (USB, a monitor, an iPhone).
     Other,
 }
 
@@ -47,7 +49,8 @@ pub const fn fourcc(code: &[u8; 4]) -> u32 {
 }
 
 /// The microphone Keep music quality makes the default input: the built-in one, else any input
-/// that is not Bluetooth. `None` when every input is a Bluetooth device's.
+/// that is not Bluetooth or a program's. `None` when there is none: a virtual device is never
+/// chosen, because apps may hear only silence from it.
 #[must_use]
 pub fn other_input(devices: &[InputDevice]) -> Option<u32> {
     let pick = |t: Transport| devices.iter().find(|d| d.transport == t).map(|d| d.id);
@@ -88,6 +91,22 @@ mod tests {
         assert_eq!(other_input(&devices), Some(3));
         assert_eq!(other_input(&devices[..2]), Some(2));
         assert_eq!(other_input(&devices[..1]), None);
+    }
+
+    // Meeting programs leave a virtual input behind: with it as the default input, nobody is heard.
+    #[test]
+    fn a_virtual_input_is_not_another_microphone() {
+        let devices = [
+            device(1, Transport::Bluetooth),
+            device(2, Transport::Virtual),
+        ];
+        assert_eq!(other_input(&devices), None);
+        let with_usb = [
+            devices[0].clone(),
+            devices[1].clone(),
+            device(3, Transport::Other),
+        ];
+        assert_eq!(other_input(&with_usb), Some(3));
     }
 
     #[test]

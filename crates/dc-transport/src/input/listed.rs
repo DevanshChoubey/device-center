@@ -23,6 +23,20 @@ pub(super) fn has_the_report(model: &Model, d: &Descriptor) -> bool {
         }
 }
 
+/// Whether the descriptor has the maker's collection of `model` with its reports, whatever else is beside it. For a
+/// device that is not opened by it.
+#[cfg(target_os = "linux")]
+pub(super) fn has_the_makers_collection(model: &Model, d: &Descriptor) -> bool {
+    let there = d
+        .collections
+        .iter()
+        .any(|c| (c.page, c.usage) == model.usage && c.page >= OWN_PAGES);
+    let Channel::Interrupt { reports, .. } = model.channel else {
+        return false;
+    };
+    there && reports.iter().all(|r| has_output(d, r.0, r.1))
+}
+
 fn only_the_makers(d: &Descriptor) -> bool {
     d.collections.iter().all(|c| c.page >= OWN_PAGES)
 }

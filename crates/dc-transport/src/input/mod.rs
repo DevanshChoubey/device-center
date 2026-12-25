@@ -1,4 +1,4 @@
-//! Mice and keyboards on USB: finds the listed ones and exchanges reports with them.
+//! Mice and keyboards on USB, and some on Bluetooth: finds the listed ones and exchanges reports with them.
 //!
 //! Only [`Frame`]s are sent, and only to the listed interface of a listed device
 //! (`dc_protocol::input`). On Linux, Windows and macOS.
@@ -11,6 +11,8 @@ use crate::hid::SystemEntry;
 
 pub use crate::hid::HidError;
 
+#[cfg(target_os = "linux")]
+mod bluetooth;
 #[cfg(target_os = "linux")]
 mod hidraw;
 #[cfg(any(test, target_os = "linux", target_os = "macos"))]
@@ -65,7 +67,7 @@ impl fmt::Debug for Interface {
 #[derive(Clone, PartialEq, Eq)]
 pub struct SystemDevice {
     /// Its slot at the receiver, with the number the device has in the receiver's own reports; `None` for a device
-    /// on its cable, which is the interface's only one.
+    /// on its cable or on Bluetooth, which is the interface's only one.
     pub slot: Option<u8>,
     /// Tells it from another one that is in this slot later. Personal data (rule D7): it goes into a keyed id and
     /// nowhere else.

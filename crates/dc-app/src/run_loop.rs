@@ -117,7 +117,8 @@ pub fn between_windows(core: &mut AppCore, wakes: &Wakes, front: &Front) -> Afte
         let mut next = None;
         for ask in core.take_window_asks() {
             next = Some(match ask {
-                WindowAsk::Open => next.unwrap_or(After::Window),
+                // Nothing can be shown beside the icon without a window's loop.
+                WindowAsk::Open | WindowAsk::Batteries(_) => next.unwrap_or(After::Window),
                 WindowAsk::Quit => After::Quit,
             });
         }

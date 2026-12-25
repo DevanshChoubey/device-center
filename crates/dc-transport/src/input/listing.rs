@@ -12,7 +12,7 @@ use crate::hid::{HidError, SystemEntry};
 mod sysfs;
 
 #[cfg(target_os = "linux")]
-pub(super) use sysfs::{batteries, hid_name, slot_of, uevent, unique};
+pub(super) use sysfs::{batteries, hid_name, ids_on, own_identity, slot_of, uevent, unique};
 
 /// How a device is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

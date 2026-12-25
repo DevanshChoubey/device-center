@@ -14,6 +14,7 @@ use egui::{
 
 use super::bar::{Bar, bar_of, main_bar};
 use super::check::CheckIntent;
+use super::report::ReportIntent;
 use super::sidebar::sidebar;
 use super::{
     FindIntent, Intent, KeysIntent, add, add_dialogs, batteries, check, chrome, confirm, galaxy,
@@ -146,6 +147,24 @@ fn apply_check(ui: &Ui, core: &mut AppCore, step: CheckIntent) -> Option<Route> 
     None
 }
 
+/// Applies a step of "Report that it works"; it asks for no page.
+fn apply_report(ui: &Ui, core: &mut AppCore, step: ReportIntent) -> Option<Route> {
+    match step {
+        ReportIntent::Open(id) => core.open_report(id),
+        ReportIntent::Form => core.show_report(true),
+        ReportIntent::Check => core.show_report(false),
+        ReportIntent::Say(group, answer) => core.checks.say(group, answer),
+        ReportIntent::Browser => core.checks.open_form(),
+        ReportIntent::Copy => {
+            if let Some(text) = core.checks.copy_form() {
+                ui.ctx().copy_text(text);
+            }
+        }
+    }
+    ui.ctx().request_repaint();
+    None
+}
+
 /// Asks the OS to connect (`true`) or disconnect device `id`; it asks for no page.
 fn apply_link(ui: &Ui, core: &mut AppCore, id: DeviceId, connect: bool) -> Option<Route> {
     core.request_link(id, connect);
@@ -223,6 +242,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetTrayClick(on)) => {
+            core.set_tray_click(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetTrayMark(on)) => {
+            core.set_tray_mark(on);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetAlerts(on)) => {
             core.set_alerts(on);
             ui.ctx().request_repaint();
@@ -247,8 +276,18 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::ConfirmKeep) => {
+            core.confirm_keep();
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetSoundFix(device, on)) => {
             core.set_soundfix(device, on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SoundPreset(device, ask)) => {
+            core.sound_preset(device, ask);
             ui.ctx().request_repaint();
             None
         }
@@ -287,6 +326,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_scene(step)
         }
+        Some(Intent::Report(step)) => apply_report(ui, core, step),
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
         Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
         Some(Intent::Disconnect(id)) => apply_link(ui, core, id, false),
@@ -409,6 +449,7 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         SubPage::SonyTouch => !crate::view::sony_touch::has_page(device),
         // Only an OPPO-family model whose gestures this app reads.
         SubPage::OppoTouch => !crate::view::oppo::touch::has_page(device),
+        SubPage::SoundPresets => !crate::view::sound_presets::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
         // computer's, the same for every family, and so is the codec.
         SubPage::SoundCorrection => !crate::view::soundfix::has_row(device),
@@ -705,6 +746,7 @@ fn sub_screen(
         | SubPage::Microphone
         | SubPage::Connection
         | SubPage::SoundCorrection
+        | SubPage::SoundPresets
         | SubPage::SonyTouch
         | SubPage::OppoTouch => sub::show(ui, core, device, page, svgs, pal),
     }

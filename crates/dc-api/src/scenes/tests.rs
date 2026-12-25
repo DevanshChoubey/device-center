@@ -745,3 +745,72 @@ proptest::proptest! {
         }
     }
 }
+
+// The settings that came with Logitech's office devices and the popular mice, in what order they are set.
+#[test]
+fn the_newer_settings_are_set_after_the_stages_they_count() {
+    use crate::input_devices::{DpiStages, LiftOff, NEVER_FREED};
+    let stages = InputSetting::DpiStages(DpiStages {
+        stages: vec![Dpi { x: 800, y: 800 }, Dpi { x: 1600, y: 1600 }],
+        active: 0,
+    });
+    let newer = [
+        (InputSetting::DpiShift(1), "Shift DPI", "Stage 2"),
+        (InputSetting::DpiStart(0), "DPI at the start", "Stage 1"),
+        (
+            InputSetting::LiftOff(LiftOff::Medium),
+            "Lift-off distance",
+            "Medium",
+        ),
+        (
+            InputSetting::WheelRelease(NEVER_FREED),
+            "A fast turn frees the wheel",
+            "Never",
+        ),
+        (
+            InputSetting::ScrollReversed(true),
+            "Scroll the other way",
+            "On",
+        ),
+        (
+            InputSetting::ThumbWheelReversed(false),
+            "Thumb wheel the other way",
+            "Off",
+        ),
+        (InputSetting::PointerSpeed(120), "Pointer speed", "120%"),
+        (
+            InputSetting::FnKeysFirst(true),
+            "F1 to F12 without Fn",
+            "On",
+        ),
+    ];
+    for (setting, title, value) in newer {
+        let item = Item::Input(setting);
+        assert!(item.allowed() && super::models::in_range(&item), "{item:?}");
+        assert!(item.turn() > Item::Input(stages.clone()).turn());
+        assert!(!item.memory(Some(true)).by_program());
+        assert_eq!(super::title(&item), title);
+        assert_eq!(super::value(&item), value);
+    }
+    for odd in [
+        InputSetting::DpiShift(10),
+        InputSetting::WheelRelease(0),
+        InputSetting::PointerSpeed(0),
+    ] {
+        assert!(!super::models::in_range(&Item::Input(odd)));
+    }
+}
+
+#[test]
+fn a_button_that_does_something_to_the_mouse_travels_too() {
+    use crate::input_devices::MouseFunction;
+    let key = |function| Item::Key {
+        position: KeyPosition(4),
+        does: KeyChange::Function(function),
+    };
+    let held = key(MouseFunction::DpiHeld(400));
+    assert!(held.allowed() && super::models::in_range(&held));
+    assert_eq!(super::value(&held), "DPI 400");
+    assert_eq!(super::value(&key(MouseFunction::DpiUp)), "DPI up");
+    assert!(!super::models::in_range(&key(MouseFunction::DpiHeld(1))));
+}

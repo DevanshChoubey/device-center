@@ -22,7 +22,7 @@ use dc_protocol::xiaomi::models::XIAOMI_MODELS;
 use super::item::{Item, Reach};
 use crate::bose::{BoseSetting, bose_highest_mode};
 use crate::headsets::HeadsetSetting;
-use crate::input_devices::{Dpi, InputSetting, Light, LightEffect};
+use crate::input_devices::{Dpi, InputSetting, KeyChange, Light, LightEffect, MouseFunction};
 use crate::nothing::NothingSetting;
 use crate::oppo::OppoSetting;
 use crate::sennheiser::SennheiserSetting;
@@ -112,6 +112,10 @@ pub(super) fn in_range(item: &Item) -> bool {
             .iter()
             .any(|m| m.power_off_choices.contains(minutes)),
         Item::Input(setting) => input(setting),
+        Item::Key {
+            does: KeyChange::Function(MouseFunction::DpiHeld(dpi)),
+            ..
+        } => (50..=50_000).contains(dpi),
         Item::Key { .. } => true,
     }
 }
@@ -177,6 +181,10 @@ fn input(setting: &InputSetting) -> bool {
                 && usize::from(s.active) < s.stages.len()
                 && s.stages.iter().all(|d| resolution(*d))
         }
+        InputSetting::DpiShift(stage) | InputSetting::DpiStart(stage) => *stage < 10,
+        // 0 is not a speed (`dc_protocol`'s Logitech module).
+        InputSetting::WheelRelease(speed) => *speed != 0,
+        InputSetting::PointerSpeed(percent) => (1..=1000).contains(percent),
         InputSetting::PollingRate(hz) => (125..=8000).contains(hz),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,
         InputSetting::Debounce(ms) => *ms <= 50,
@@ -189,6 +197,10 @@ fn input(setting: &InputSetting) -> bool {
         InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::LiftOff(_)
+        | InputSetting::ScrollReversed(_)
+        | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::FnKeysFirst(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::ArrowSwap(_) => true,
         InputSetting::Layers(_) | InputSetting::LayoutOptions(_) => false,

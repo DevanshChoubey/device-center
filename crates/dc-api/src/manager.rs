@@ -222,6 +222,8 @@ pub(crate) enum Control {
 struct Entry {
     addr: BtAddr,
     kind: Kind,
+    /// The numbers of its maker and its product, from the modalias.
+    ids: Option<(u16, u16)>,
     state: watch::Sender<DeviceSnapshot>,
     control: Control,
     /// Whether the OS reported the device connected at the last listing.
@@ -355,6 +357,11 @@ impl Shared {
         let entry = devices.get(&id)?;
         let connected = *entry.os_connected.borrow();
         Some(f(entry.state.borrow().clone(), entry.kind, connected))
+    }
+
+    /// The numbers of the maker and the product of device `id`, if the system has them.
+    pub(crate) fn ids_of(&self, id: DeviceId) -> Option<(u16, u16)> {
+        self.devices().get(&id)?.ids
     }
 
     /// How many devices are listed, and how many of them the system reported connected.

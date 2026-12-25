@@ -208,6 +208,7 @@ fn upsert(
         Entry {
             addr: device.addr,
             kind,
+            ids: None,
             state,
             control: Control::Idle,
             os_connected: watch::Sender::new(device.connected),
@@ -217,6 +218,7 @@ fn upsert(
             link: link_change::LinkRequests::new(),
         }
     });
+    entry.ids = device.modalias.as_deref().and_then(ids_in).or(entry.ids);
     entry.os_connected.send_replace(device.connected);
     entry.link.listed(device.connected);
     if (entry.kind != kind || entry.unread) && !entry.supervised {
@@ -251,6 +253,14 @@ fn upsert(
     } else {
         start_when_connected(id, entry, device.connected, session)
     }
+}
+
+/// The numbers of the maker and the product in a modalias: `bluetooth:v054Cp0D58d0C00`.
+fn ids_in(modalias: &str) -> Option<(u16, u16)> {
+    let (_, rest) = modalias.split_once(":v")?;
+    let number = |at: std::ops::Range<usize>| u16::from_str_radix(rest.get(at)?, 16).ok();
+    (rest.get(4..5)? == "p").then_some(())?;
+    Some((number(0..4)?, number(5..9)?))
 }
 
 /// Whether a device is listed without its facts.
@@ -288,6 +298,7 @@ fn upsert_unread(
         Entry {
             addr: device.addr,
             kind,
+            ids: None,
             state,
             control: Control::Idle,
             os_connected: watch::Sender::new(device.connected),
@@ -368,4 +379,26 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
             repaint();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ids_in;
+
+    // derived-upstream: BlueZ `src/shared/util.c` `bt_modalias` writes `bluetooth:v%04Xp%04Xd%04X` and `usb:...`
+    // (as in dc-transport's `modalias.rs`); 054C and 0D58 are the WH-1000XM4's (BudsLink cfg/WH-1000XM4.js, c7d169b).
+    #[test]
+    fn the_numbers_of_a_modalias() {
+        assert_eq!(ids_in("bluetooth:v054Cp0D58d0C00"), Some((0x054C, 0x0D58)));
+        assert_eq!(ids_in("usb:v0001p0002d0003"), Some((1, 2)));
+        for other in [
+            "",
+            "bluetooth:v054C",
+            "bluetooth:v054Cx0D58d0C00",
+            "bluetooth:v05é",
+            "v054Cp0D58",
+        ] {
+            assert_eq!(ids_in(other), None, "{other}");
+        }
+    }
 }

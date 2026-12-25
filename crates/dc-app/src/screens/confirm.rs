@@ -46,6 +46,9 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     if let Some(device) = core.input_devices.put_back_dialog() {
         return put_back(ctx, device, svgs, pal);
     }
+    if let Some(device) = core.keep_dialog() {
+        return keep(ctx, device, svgs, pal);
+    }
     let device = core.forget_dialog()?;
     let name = display_name(device);
     let model = model_label(device);
@@ -70,6 +73,40 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
         confirm_kind: BtnKind::Red,
     };
     outcome(ctx, &spec, Intent::ConfirmDialog, svgs, pal)
+}
+
+/// The paragraph of the Keep music quality dialog, in runs (design/mock/music-quality.js `ask`).
+pub const KEEP_BODY: [(&str, bool); 3] = [
+    ("This computer has no other microphone. ", false),
+    ("Apps and calls hear nothing from you", true),
+    (
+        " while music quality is kept. You can turn it off at any time.",
+        false,
+    ),
+];
+
+/// Keep music quality on a computer with no other microphone: nobody is left silent in a call
+/// without being told.
+fn keep(ctx: &Context, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let name = display_name(device);
+    let model = model_label(device);
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", "Microphone"),
+        ("Effect", "Off for apps on this computer"),
+    ];
+    let spec = DialogSpec {
+        icon: Icon::Microphone,
+        icon_color: pal.orange,
+        title: "Keep music quality without a microphone?",
+        body: &KEEP_BODY,
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Keep music quality",
+        confirm_kind: BtnKind::Primary,
+    };
+    outcome(ctx, &spec, Intent::ConfirmKeep, svgs, pal)
 }
 
 /// The find my earbuds dialog (`gxFindDialog`): the hearing risk is in it, and it is asked every time.

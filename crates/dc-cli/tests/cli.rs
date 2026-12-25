@@ -3536,6 +3536,35 @@ fn check_prints_a_report_without_the_devices_name() {
 }
 
 #[test]
+fn a_recording_has_a_text_and_no_link() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let run = |more: &[&str]| {
+        let mut args = vec!["--replay", path(&fixture), "report", "Studio Cans"];
+        args.extend(more);
+        env.run(&args)
+    };
+    let out = run(&["--works", "battery"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(
+        text.starts_with("Brand and model: Sony WH-1000XM4\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("- Battery: works\n- Noise control: not tried\n"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("http") && !text.contains("Studio Cans"),
+        "{text}"
+    );
+    assert!(stderr(&out).contains("This is a recording"));
+    assert_eq!(run(&["--works", "dpi"]).status.code(), Some(2));
+    assert_eq!(run(&["--works", "nothing"]).status.code(), Some(2));
+}
+
+#[test]
 fn check_without_bluetooth_says_so_on_stdout() {
     let env = Env::new();
     let out = env
