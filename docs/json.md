@@ -384,6 +384,36 @@ A file is taken whole or not at all: at most 512 KB, at most 50 sets of a kind, 
 value out of range, and only settings a scene may hold (nothing that rings, resets, unpairs or updates a device).
 Importing never sends anything to a device.
 
+## Actions
+
+`dcx --json action list` prints what a button can do. A text and what a program is started with are only counted:
+
+```json
+{"format":1,"actions":[
+  {"name":"Open Files","on":true,"key":"f16","does":"installed","program":"Files","entry":"org.gnome.Nautilus.desktop"},
+  {"name":"Sign-off","on":true,"key":null,"does":"text","letters":44}
+]}
+```
+
+| Member | What it is |
+|---|---|
+| `on` | Whether its button does it. One from a file is off until the person turns it on in the app |
+| `key` | The key its button sends, or `null` when no button was given it |
+| `does` | `installed` (`program`, `entry`), `program` (`program`, `arguments`: how many), `file`, `web`, `text` (`letters`), `keys` (`keys`, `times`) or `scene` (`scene`) |
+
+`dcx --json action show NAME` prints `{"format":1,"action":{…}}` with one more member, `in_full`: lines with **all** it does, also its text and arguments. In a text
+↵ marks a new line, `[Tab]` a tab, `[special space]` a blank that is not the usual one, and `[joins]` and `[keeps apart]` signs between letters that
+nobody sees.
+The last line says it when a terminal would run a command, because Enter, Ctrl + M or Ctrl + J is pressed.
+
+`dcx --json action run NAME` prints how it ended. The exit code is 0 for `started` and `typed`:
+
+```json
+{"format":1,"name":"Sign-off","result":"typed","text":"Typed. All 44 letters were handed to your system."}
+```
+
+`result` is `started`, `typed`, `stopped`, `failed` or `busy` (another action is being done). An action that puts a scene on prints what `dcx scene use` prints.
+
 ## Readings
 
 Every device has `firmware` (text) and a `battery`, or `battery_left`, `battery_right` and `battery_case`:

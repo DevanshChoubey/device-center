@@ -18,7 +18,7 @@ mod graph;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-mod picker;
+pub(crate) mod picker;
 mod profile;
 mod response;
 pub mod service;

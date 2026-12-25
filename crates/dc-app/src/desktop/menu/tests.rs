@@ -563,3 +563,32 @@ fn scenes_stand_over_the_lines_of_the_app_and_are_grey_while_one_is_put_on() {
     with_scenes(&mut busy, scenes, false, &mut actions);
     assert_eq!(text(&busy)[2..5], ["(Scenes)", "(Office)", "(Game)"]);
 }
+
+// derived-doc: design/mock/actions.js `menu` (approved 2026-12-25 by the coordinator, under the owner's delegation).
+#[test]
+fn an_action_that_is_being_done_can_be_stopped_from_the_menu() {
+    let devices = [gym_buds()];
+    let mut actions = Actions::default();
+    let plain = items(&facts(&devices, NO, NONE), &mut actions);
+    let mut idle = plain.clone();
+    with_stop(&mut idle, None, &mut actions);
+    assert_eq!(idle, plain);
+    let mut playing = plain;
+    with_stop(&mut playing, Some("Sign-off"), &mut actions);
+    assert_eq!(
+        text(&playing)[..5],
+        [
+            "Connect Gym Buds",
+            "-",
+            "Stop Sign-off",
+            "-",
+            "Open Device Center"
+        ]
+    );
+    let stop = action_of(&playing, "Stop Sign-off");
+    let now = facts(&devices, NO, NONE);
+    assert_eq!(
+        click(TrayEvent::Action(stop), &actions, &now),
+        Some(Click::StopAction)
+    );
+}
