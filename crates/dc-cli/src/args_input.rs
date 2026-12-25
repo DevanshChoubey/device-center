@@ -103,7 +103,8 @@ pub(crate) enum InputChange {
         #[arg(value_parser = release)]
         speed: u8,
     },
-    /// The stage of a wheel that has numbered ones: how it feels when it turns.
+    /// The stage of a wheel that has numbered ones: how it feels when it turns. How many there are is set in the maker's
+    /// app: a higher number may do nothing.
     WheelStage {
         /// The number of the stage, from 1.
         stage: u8,

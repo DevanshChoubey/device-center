@@ -122,7 +122,7 @@ fn a_wheel_with_stages_has_their_numbers() {
     let texts = [
         "Wheel",
         "Wheel stage",
-        "How the wheel feels when it turns. Which feel a number has is set in the maker's app.",
+        "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.",
         "1",
         "6",
     ];

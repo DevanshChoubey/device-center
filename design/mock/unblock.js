@@ -25,7 +25,7 @@ const UNB = (() => {
       options: ["low", ...(x.three ? ["medium"] : []), "high"].map(h => [h, HEIGHT[h]]), words: h => HEIGHT[h] }),
     ...kr({ type: "switch", key: "straight", title: "Straight lines", sub: "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.", value: x.vals.straight })
   ]);
-  const wheel = (x, kr, fgrp) => !x.vals.stage ? "" : fgrp("Wheel", kr({ type: "choice", key: "stage", title: "Wheel stage", sub: "How the wheel feels when it turns. Which feel a number has is set in the maker's app.", value: x.vals.stage,
+  const wheel = (x, kr, fgrp) => !x.vals.stage ? "" : fgrp("Wheel", kr({ type: "choice", key: "stage", title: "Wheel stage", sub: "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.", value: x.vals.stage,
     options: ["1", "2", "3", "4", "5", "6"].map(n => [n, n]), words: n => `stage ${n}` }));
   const LIGHTS = { automatic: "Automatic", "0": "Off" };
   const keyLight = (v, kr) => !v.keylight ? "" : fgrp("Lighting", kr({ type: "choice", key: "keylight", title: "Light of the keys",
