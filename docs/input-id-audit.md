@@ -1289,10 +1289,14 @@ Interface 1, usage FFC0:0001, feature reports of 644 bytes without a number (Kaa
 | `B6 00 n`, then `key 0 0 0 0 0` for each | what these keys do. The answer: `B6 00 00 n`, then `key does a b c d` | Ven0m0/steelseriesgg-rs `f51f5b89` `.claude/rules/experimental-protocol.md` L52 (real, firmware 1.19.7, 2026-11-11, all 91 keys); PashOK7/HallJoy `753f88f8` `steelseries_apex_gen3_protocol.h` L43-L47, L95-L103 (from the firmware of its sister 1642) |
 | `36 00 n`, then `key does a b c d` for each | sets them; no answer | the same L51 (Caps Lock became Escape, felt, read back and restored); mdapex `REVIEW.md` L90-L92 (from the maker's own description) |
 
-`does` is `51` with key codes, `61` with a media key, `00` for nothing. **Weaker:** of these only `51` was changed on a real one; `61` was read on it. A key is its number of the USB keyboard page, Fn is `F0` and
+`does` is `51` with key codes, `61` with a media key, `00` for nothing. **Weaker:** of these only `51` was changed on a real one; `61` was read on it, and `00` comes from the layout alone. The page and `dcx` say that nobody has tried those two. A key is its number of the USB keyboard page, Fn is `F0` and
 never changed. Without a pause after the question an answer can miss its end (OpenMouse, 23 of 360), so an answer must name every key that was asked for. A count of `FF` brings every default back: the guard
 refuses it. The change is in the working memory; the keyboard stores that when its own menu is used, so the page says that it *can* forget it. The keys only a tall Enter has (`32`, `64`) and the Japanese ones are left
 out, because it was not asked which it is.
+
+**Five profiles.** The keyboard stores five, each with its own keys (mdapex `DESIGN.md` L15-L18), and one can be chosen on it (L380). mdapex switches with `B2 n` and hears of a switch as an event; neither it nor steelseriesgg-rs has a question for the
+profile in use. So the app keeps with the copy what it changed. A key that does neither what it did in the copy nor what it was changed to here makes the whole map one of another profile, or of another program: nothing is changed or put back then, and the page says why.
+Not covered: a profile whose keys are the same as those of the changed one, key for key.
 
 ### Never sent
 

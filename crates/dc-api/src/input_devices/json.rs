@@ -103,6 +103,12 @@ fn whole(s: &InputSnapshot) -> Value {
         if s.keys_not_tried().is_some() {
             all.insert("not_tried".to_owned(), json!(true));
         }
+        if s.media_not_tried().is_some() {
+            all.insert("media_not_tried".to_owned(), json!(true));
+        }
+        if let Some(why) = k.other_keys {
+            all.insert("other_keys".to_owned(), json!(why));
+        }
         if s.depths_not_tried().is_some() {
             all.insert("depths_not_tried".to_owned(), json!(true));
         }

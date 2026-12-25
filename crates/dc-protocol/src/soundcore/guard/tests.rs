@@ -348,11 +348,6 @@ fn pinned(model: &SoundcoreModel) -> (&'static str, &'static str) {
             "/SckraT/SoundcoreNext/blob/c1bf3e6881d2806972bf1fbe7f52fd5589997462/",
             "2026-12-25",
         )
-    } else if model.id == SoundcoreModelId::Space2 {
-        (
-            "/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/",
-            "2026-12-25",
-        )
     } else {
         (
             "/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/",
@@ -362,8 +357,8 @@ fn pinned(model: &SoundcoreModel) -> (&'static str, &'static str) {
 }
 
 /// The models that take the mode alone, with the noise control block of a recorded state (`captures/a3953_03.23.txt`,
-/// `a3028_04.33.txt`, `a3062_03.37.txt`, `d1402_02.59.txt`, `a3954_04.29.txt`).
-fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 5] {
+/// `a3028_04.33.txt`, `a3062_03.37.txt`, `a3954_04.29.txt`).
+fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 4] {
     let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
     [
         (row(SoundcoreModelId::Liberty4), vec![2, 0x30, 0, 0, 1, 1]),
@@ -372,7 +367,6 @@ fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 5] {
             row(SoundcoreModelId::SpaceOnePro),
             vec![1, 0x50, 1, 1, 0, 5],
         ),
-        (row(SoundcoreModelId::Space2), vec![0, 0x5f, 0xff, 0, 0, 1]),
         (row(SoundcoreModelId::Liberty4Pro), vec![0, 11, 0, 1, 0xff]),
     ]
 }
@@ -380,7 +374,7 @@ fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 5] {
 const MODE_ALONE: &str =
     "the noise control mode is the only setting of this model that this app changes yet";
 
-// Rules H2 and H3: these five have no recording of a write and its answer, so the mode is all they take, and every other command says so.
+// Rules H2 and H3: these four have no recording of a write and its answer, so the mode is all they take, and every other command says so.
 #[test]
 fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
     let reason = MODE_ALONE;
@@ -429,7 +423,6 @@ fn the_other_sound_modes_of_those_models_stay_closed() {
         (liberty, block),
         (q30, still),
         (one_pro, its),
-        (space_2, last),
         (four_pro, scale),
     ] = without_a_recording();
     let wind = SoundModes {
@@ -472,11 +465,18 @@ fn the_other_sound_modes_of_those_models_stay_closed() {
     ] {
         assert_eq!(Request::SetSoundModes(next).frame(one_pro), refused);
     }
-    let level = SoundModes {
-        manual_level: Some(3),
-        ..SoundModes::decode(&last, &ModesFormat::SPACE_2).unwrap()
+    // Nobody showed a real Space 2 taking a change: it takes none.
+    let space_2 = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::Space2)
+        .unwrap();
+    let modes = SoundModes::decode(&[0, 0x5f, 0xff, 0, 0, 1], &ModesFormat::SPACE_2).unwrap();
+    let normal = SoundModes {
+        ambient: AmbientMode::Normal,
+        ..modes
     };
-    assert_eq!(Request::SetSoundModes(level).frame(space_2), refused);
+    assert!(Request::SetSoundModes(normal).frame(space_2).is_err());
+    assert!(read_only(space_2).is_some() && mode_only(space_2).is_none());
     let wind = SoundModes {
         wind_noise: Some(false),
         ..SoundModes::decode(&scale, &ModesFormat::LIBERTY_4_PRO).unwrap()
@@ -488,7 +488,7 @@ fn the_other_sound_modes_of_those_models_stay_closed() {
 // transparency option 0 to 2; common/structures/sound_modes.rs:67-98, the kind 0 to 3, the transparency 0 and 1, the level 0 to 10 or 255),
 // b9d2bab. derived-doc: PairFree has the same limits, but for a transparency kind of 2 on the Life Q30
 // (PROTOCOL_RESEARCH_2026_11_13.md:103-114 and PROTOCOL.md:402-409, 0ebba78, read 2026-12-21). Another value is one no source would send back.
-// The Space One Pro: OpenSCQ30 a3062/structures.rs:42-53 and :121-164. The Space 2: only what real ones reported (d1402/structures.rs:46-56).
+// The Space One Pro: OpenSCQ30 a3062/structures.rs:42-53 and :121-164.
 #[test]
 fn a_block_with_a_value_no_source_sends_is_not_written() {
     let reason = "this device reports a noise control value that Device Center does not know, so it does not change its noise control";
@@ -496,7 +496,6 @@ fn a_block_with_a_value_no_source_sends_is_not_written() {
         (liberty, first),
         (q30, second),
         (one_pro, third),
-        (space_2, fourth),
         (four_pro, fifth),
     ] = without_a_recording();
     for (model, block, at, known, unknown) in [
@@ -522,17 +521,6 @@ fn a_block_with_a_value_no_source_sends_is_not_written() {
         (one_pro, &third, 3, vec![0, 1], vec![2, 0xff]),
         (one_pro, &third, 4, vec![0, 1], vec![2, 0xff]),
         (one_pro, &third, 5, vec![1, 5], vec![0, 6, 0xff]),
-        (
-            space_2,
-            &fourth,
-            1,
-            vec![0x1f, 0x5f],
-            vec![0x0f, 0x50, 0x6f, 0xff],
-        ),
-        (space_2, &fourth, 2, vec![0xff], vec![0, 1]),
-        (space_2, &fourth, 3, vec![0], vec![1, 0xff]),
-        (space_2, &fourth, 4, vec![0], vec![1, 0xff]),
-        (space_2, &fourth, 5, vec![1], vec![0, 2, 0xff]),
         (four_pro, &fifth, 2, vec![0, 1], vec![2, 0xff]),
         (four_pro, &fifth, 4, vec![0xff], vec![0, 1]),
     ] {

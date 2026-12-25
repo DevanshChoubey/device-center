@@ -356,6 +356,11 @@ pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
     })
 }
 
+/// Why no key is changed while the keyboard can be using a profile that has no copy.
+const OTHER_KEYS: &str = "Some keys do neither what they did at first nor what you changed them to. This keyboard has several \
+                          profiles and doesn't say which one it uses, so nothing is changed here. Choose the profile you \
+                          changed first, or undo what another program changed.";
+
 /// The line under the row that leads to the page of the keys.
 pub(super) fn keys_sub(s: &InputSnapshot, read: ReadEnd<'_>) -> Option<String> {
     let Some(keys) = &s.keys else {
@@ -364,7 +369,9 @@ pub(super) fn keys_sub(s: &InputSnapshot, read: ReadEnd<'_>) -> Option<String> {
             Some(Err(_)) => Some("Not read".to_owned()),
         };
     };
-    Some(if keys.offers.iter().all(|o| o.read_only.is_some()) {
+    Some(if keys.other_keys.is_some() {
+        "The keyboard can be using another profile".to_owned()
+    } else if keys.offers.iter().all(|o| o.read_only.is_some()) {
         "They can't be changed here".to_owned()
     } else if keys.older.is_empty() {
         count(keys.changed.len()).text
@@ -661,6 +668,8 @@ impl<'a> Told<'a> {
         let (line, retry) = self.line();
         let footnote = if self.old {
             format!("{}{}", from_words(&self.keys.map, now), off_note(self.s))
+        } else if self.keys.other_keys.is_some() {
+            format!("{OTHER_KEYS} Each {part} shows what the {it} last said.")
         } else if fixed {
             format!("Each {part} shows what the {it} last said.")
         } else {
@@ -680,7 +689,8 @@ impl<'a> Told<'a> {
                  US keyboard."
             );
             let not_tried = self.s.keys_not_tried();
-            with(kept, not_tried.or_else(|| self.s.layer_not_tried()))
+            let not_tried = not_tried.or_else(|| self.s.layer_not_tried());
+            with(kept, not_tried.or_else(|| self.s.media_not_tried()))
         };
         KeysView {
             title,
@@ -1166,10 +1176,7 @@ impl Told<'_> {
                 (false, true) => with(
                     "The keyboard keeps this itself, in the profile in use, also on another computer."
                         .to_owned(),
-                    // One sentence says it of both.
-                    self.s
-                        .depths_not_tried()
-                        .or_else(|| self.s.rapid_not_tried()),
+                    self.s.depth_page_not_tried(),
                 ),
                 (false, false) => {
                     "Each key shows what the keyboard last said, for the profile in use.".to_owned()

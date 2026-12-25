@@ -31,6 +31,8 @@ const ENCO_AIR3: u32 = 0x06_4C10;
 /// derived-private: PN-OPPO-200, the OPPO Enco Free4 (`068C10`): an equalizer whose presets are
 /// not ported yet.
 const ENCO_FREE4: u32 = 0x06_8C10;
+/// derived-private: PN-OPPO-211, the OPPO Enco Free4（丹拿版） (`06C010`): the same.
+const ENCO_DYNAUDIO: u32 = 0x06_C010;
 /// derived-private: PN-OPPO-210, the OPPO Enco X3s (`06BC10`): the same tree and presets, and no owner's record.
 const ENCO_X3S: u32 = 0x06_BC10;
 /// derived-private: PN-OPPO-159, the `OnePlus` Buds Pro (`060C14`).
@@ -258,7 +260,7 @@ fn a_setting_that_is_not_read_is_no_row() {
 #[test]
 fn a_model_whose_noise_control_was_read_back_has_its_strip() {
     for (id, name, brand, modes, levels) in [
-        (ENCO_FREE4, "Enco Free4", "OPPO", 3, 4),
+        (ENCO_DYNAUDIO, "Enco Free4（丹拿版）", "OPPO", 4, 4),
         (BUDS_PRO, "Buds Pro", "OnePlus", 3, 1),
     ] {
         let mut s = of(id);
@@ -294,6 +296,11 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
         );
         assert_eq!(g.note, said);
     }
+    // The Enco Free4 with the other product id: no record shows a change on one.
+    let mut s = of(ENCO_FREE4);
+    readings(&mut s).noise_control = live(NoiseMode::Off);
+    let p = page_of(&s);
+    assert!(!matches!(&groups(&p).noise, Some(Noise::Strip(_)) | None));
 }
 
 // A setting of the row that did not answer is its row with the reason and a dash (rule A1), as on
@@ -501,8 +508,8 @@ fn every_unconfirmed_row_has_the_footnote() {
             .name
             .strip_prefix([brand, " "].concat().as_str())
             .unwrap_or(m.name);
-        // the four of docs/oppo-id-audit.md, "Noise control of four unconfirmed models"
-        let noise = [0x06_0C14, 0x06_7410, 0x06_8C10, 0x06_C010].contains(&m.product_id);
+        // the three of docs/oppo-id-audit.md, "Noise control of three unconfirmed models"
+        let noise = [0x06_0C14, 0x06_7410, 0x06_C010].contains(&m.product_id);
         // and the two of "Equalizer of two unconfirmed models"
         let presets = [0x06_0C14, 0x06_7410].contains(&m.product_id);
         let (before, after) = if noise {

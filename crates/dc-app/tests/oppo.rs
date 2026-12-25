@@ -194,6 +194,10 @@ fn about_shows_the_firmware_and_not_the_dcx_notice() {
     for (fixture, model) in [
         ("oppo_nord4_init_derived.txt", "OnePlus Nord Buds 4"),
         ("oppo_free4_unconfirmed_derived.txt", "OPPO Enco Free4"),
+        (
+            "oppo_free4_dynaudio_unconfirmed_derived.txt",
+            "OPPO Enco Free4（丹拿版）",
+        ),
     ] {
         let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
         rig.at("14:28:02");
@@ -366,16 +370,15 @@ fn an_unconfirmed_oppo_model_shows_its_values_only() {
     assert!(rig.has("About"));
 }
 
-// `oppo-unconf-noise`: an OPPO Enco Free4, whose noise control an owner's program set and read back (docs/oppo-id-audit.md, "Noise control
-// of four unconfirmed models"). The strip has the three modes that were, the other settings stay values, and Adaptive, which is on, is no
-// segment: nobody set it.
+// `oppo-unconf-noise`: an OPPO Enco Free4（丹拿版）, whose noise control an owner set and read back (docs/oppo-id-audit.md, "Noise control
+// of three unconfirmed models"). The strip has the modes that were, and the other settings stay values.
 #[test]
 fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
     #[cfg(feature = "snapshots")]
     let mut results = egui_kittest::SnapshotResults::new();
     for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
         let mut rig = Rig::new(
-            "oppo_free4_unconfirmed_derived.txt",
+            "oppo_free4_dynaudio_unconfirmed_derived.txt",
             ReplayOptions::default(),
             mode,
         );
@@ -394,8 +397,8 @@ fn a_model_whose_noise_control_was_read_back_has_the_strip_and_nothing_else() {
         #[cfg(not(feature = "snapshots"))]
         let _ = theme;
         to_the_end(&mut rig);
-        assert!(rig.has("Only noise control is confirmed on the Enco Free4, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
-        assert!(!rig.has(&unconfirmed_note("Enco Free4", "OPPO")));
+        assert!(rig.has("Only noise control is confirmed on the Enco Free4（丹拿版）, so Device Center shows the other settings and does not change them. Change them in the OPPO app."));
+        assert!(!rig.has(&unconfirmed_note("Enco Free4（丹拿版）", "OPPO")));
         for title in ["Game mode", "In-ear detection", "Spatial audio"] {
             assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
         }

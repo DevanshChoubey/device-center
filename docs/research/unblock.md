@@ -88,7 +88,7 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 
 | Setting | Models | Found | Result |
 |---|---|---|---|
-| Keys, `36` and `B6` | Apex Pro TKL 2023, 1628 (new) | Ven0m0/steelseriesgg-rs f51f5b8 (changed, read back, restored), Kaan88/mdapex 2d19446, PashOK7/HallJoy 753f88f | **Open**, 83 keys. Left out: the two keys only a tall Enter has and the Japanese ones, because which it is would need another question; mouse buttons and macros on a key |
+| Keys, `36` and `B6` | Apex Pro TKL 2023, 1628 (new) | Ven0m0/steelseriesgg-rs f51f5b8 (changed, read back, restored), Kaan88/mdapex 2d19446, PashOK7/HallJoy 753f88f | **Open**, 83 keys. Off (`00`) and media keys (`61`): nobody has tried them, and the page and `dcx` say so. It has five profiles (mdapex DESIGN.md L15-L18, L380) and no two sources have a question for the one in use, so nothing is written over keys that are neither the copy nor ours. Left out: the two keys only a tall Enter has and the Japanese ones, because which it is would need another question; mouse buttons and macros on a key |
 | How deep a key goes, live | 1642; 1610, 1614, 1640 | the question has one origin | Closed. Opens: `B8 61` of a 1628 or `B1 01 1A` of a 1640 from a second person |
 | DPI, brightness, buttons | Rival 3 Gen 2, 1870 | the changes are proven; the questions `B4`, `A3`, `AA` are read from the firmware only | Closed. Opens: those three answers of one mouse. **Correction:** our audit said that alloyctl saw no answer; it never asked these |
 | Sleep | Aerox 9 | the question `E9` in steelmc alone | Closed. Opens: `A9` or `E9` and the time that GG shows |
@@ -152,8 +152,9 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Equalizer | Buds Pro 2; Nord Buds 3 | GazzasaurusRex/oneplus-buds-omarchy b85229d L28-35; melodyctl issue 1; the maker's data | **Open** |
 | Gestures, find | OnePlus Buds 4 | pacceka-buddha/BudsControl 7a93986 L38-39, erratos/OpoMelodyTray 2b3bf7b L128-130 | **Open** |
 | Voice assistant gesture | realme | 04 in captures of four models, 03 in the maker's data for 57 | Closed. Opens, for each model: a phone's log of setting it, and the tap that starts it |
-| Noise control | OPPO Enco X3, Enco Free4, Enco Free4（丹拿版）, OnePlus Buds Pro | JonathanChan-geek/EncoX3-Mac 1aec5e6, Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b, biu-ykxl/oppo-enco-controller 4cfd976, GazzasaurusRex/oneplus-buds-omarchy b85229d L17-18; the maker's data in PairFree 629c134 | **Open** for the modes on record |
+| Noise control | OPPO Enco X3, Enco Free4（丹拿版）, OnePlus Buds Pro | JonathanChan-geek/EncoX3-Mac 1aec5e6, biu-ykxl/oppo-enco-controller 4cfd976, GazzasaurusRex/oneplus-buds-omarchy b85229d L17-18; the maker's data in PairFree 629c134 | **Open** for the modes on record |
 | Equalizer | OPPO Enco X3 (0, 1, 2, 3, 7), OnePlus Buds Pro (0 to 3, heard) | the same; the names are the maker's own, in PairFree 629c134 `data/oneplus/devices.json` L597-L614, L8398-L8419 | **Open**, five and four presets by name |
+| Noise control | OPPO Enco Free4 `068C10` | Zeno-cc/OPPO-Earbuds-Mac-Controller ba6917b `docs/DEVICE_SUPPORT.md` L13: status values only; wang29a/EncoFree4Menu 380b920 `README.md` L34: Off and Deep set and read back, without the product id | Closed. Opens: the same record from a pair that answers `0103` with `00 10 8C 06` |
 | Enco Free4 Dynaudio, `18` `1B` `0422` | | **Known harm: they drop the link** | Closed |
 | Equalizer | Galaxy Buds Core, Buds3, Buds FE | Mr-L3gne/buds-studio a0ef0a2 L455, Sliv3er/Silverbud fd579bb L117, agentsc07/buds-sidekick 0c9cc51 L16; GalaxyBudsClient | **Open** |
 | Low latency | Galaxy Buds Core | buds-studio L489; Samsung's app in PairFree | **Open** |
@@ -164,7 +165,8 @@ after what time. Kept afterwards: rate, brightness, lift-off, the DPI stage; los
 | Sound mode | Edifier W830NB | TIANLI0/EncoDeck 8ee8018 L423-430 | **Open** |
 | Equalizer | Edifier Fit900NB | pgntgz/QuietFlow f861e06 L54-56 (capture); edifier-connect-next L152 | **Open** |
 | Equalizer; ambient level | Edifier W830NB | only value 0 is on record | Closed. Opens: one other preset written and read; `C1 [1B 05 07]` and the answer to `CC` |
-| Noise mode | Soundcore Space One Pro, Space 2 | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab, PairFree 629c134 | **Open**: `06 81` with six bytes, five carried back |
+| Noise mode | Soundcore Space One Pro | SckraT/SoundcoreNext c1bf3e6 (measured), OpenSCQ30 b9d2bab | **Open**: `06 81` with six bytes, five carried back |
+| Noise mode | Soundcore Space 2 | OpenSCQ30 b9d2bab, PairFree 629c134 ("not tried on the headphones") | Closed. Opens: `06 81` on a real one, and the state read after it |
 | Pause when taken out | Jabra Elite 8 Active | Kindleshard/unofficial-jabra-elite-8-active cb19218 L339-L346 (real); PairFree 0ebba78 `docs/jabra/SETTINGS.md` L56, the form of this model | **Open** |
 | In-ear detection | Jabra Elite 8 Active | the same, L272-L277 (sent to `04`); L81, the form of this model (sent to `08`) | Shown, closed for changes. Opens: a second phone's log of Jabra's app switching it, `13 92 00` and `13 92 01` with the address and the answers |
 | Wind noise | Jabra Elite 8 Active | the same, L255-L264; the form of this model does not have it, L209 is the Gen 2's | Shown, closed for changes. Opens: a second phone's log of Jabra's app switching it on this model, `13 EF 00 00` and `13 EF 00 01` with the answers |

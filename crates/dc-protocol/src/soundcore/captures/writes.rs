@@ -259,21 +259,6 @@ fn the_space_one_pro_writes_are_those_a_real_one_took() {
     assert_eq!(mode_writes(model, &block), expected);
 }
 
-// derived-upstream: OpenSCQ30 d1402.rs:186-200, b9d2bab: the state of a real one with `00 5f ff 00 00 01`, and transparency as
-// `01 5f ff 00 00 01`.
-#[test]
-fn the_space_2_writes_carry_what_it_reported() {
-    let model = model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7d_1402).expect("recognised");
-    for capture in [
-        include_str!("d1402_02.59.txt"),
-        include_str!("d1402_01.59.txt"),
-    ] {
-        let block = state(model, capture).sound_modes.unwrap().raw[..6].to_vec();
-        let expected = [0, 1, 2].map(|mode| vec![mode, 0x5f, 0xff, 0, 0, 1]);
-        assert_eq!(mode_writes(model, &block), expected);
-    }
-}
-
 // observed, second hand: both states of the P30i have ff in byte 5, and every write of the vendor's app has 00. No recording has another value, so
 // our rule: any other value goes back as it was reported.
 #[test]

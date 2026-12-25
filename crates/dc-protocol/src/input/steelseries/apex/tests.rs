@@ -2,7 +2,7 @@ use dc_core::Timestamp;
 use dc_core::input_keys::{KeyStroke, MediaKey};
 
 use super::*;
-use crate::input::keys::{back_up, change, plan as plan_of, read, restore};
+use crate::input::keys::{back_up, change, offers, plan as plan_of, read, restore};
 use crate::input::{Conversation, Presence, find};
 
 /// A keyboard as the sources describe it. Synthetic: no bytes of a real one.
@@ -210,14 +210,14 @@ fn what_could_not_be_put_back_is_not_changed() {
     assert_eq!(ask(0x53, off), Some(NotChanged::NoSuchKey));
     let click = KeyChange::Mouse(dc_core::input_keys::MouseButton::Left);
     assert_eq!(ask(0x39, click), Some(NotChanged::NotPossible));
-    // Its own menu gave the key a macro since the copy was made, or before.
+    // Its own menu gave the key a macro since the copy was made: that is not ours to write over. Or before.
     let caps = |b: &mut Board| {
         let mut keys = b.keys.iter_mut();
         keys.find(|(k, _)| *k == 0x39).unwrap().1 = [0x71, 1, 0, 0, 0];
     };
     caps(&mut board);
     let talk = change(model(), 0, &mut backup, CAPS, off, at(0)).unwrap();
-    let refused = KeyOutcome::Refused(NotChanged::NoWayBack);
+    let refused = KeyOutcome::Refused(NotChanged::OtherKeys);
     assert_eq!(board.talk(talk), refused);
     assert_eq!(board.asked, [0xB6]);
     let mut backup = back_up(&board.reading()).unwrap();
@@ -248,4 +248,66 @@ fn the_keyboard_is_there_when_it_says_what_a_key_does() {
     assert!(talk.next().is_none());
     let found = &talk.found()[0];
     assert_eq!((found.presence, found.percent), (Presence::On, None));
+}
+
+// The keyboard has five stored profiles, each with its own keys, and one can be chosen on it (Kaan88/mdapex 2d19446
+// DESIGN.md L15-L18, L380). It is not asked which is in use, so a copy may be of another than the present one.
+#[test]
+fn keys_of_another_profile_are_never_written_over() {
+    let mut board = Board::new();
+    let mut backup = back_up(&board.reading()).unwrap();
+    let talk = change(model(), 0, &mut backup, CAPS, KeyChange::Off, at(0)).unwrap();
+    let KeyOutcome::Confirmed(now) = board.talk(talk) else {
+        panic!("not changed");
+    };
+    assert!(backup.confirm(&now));
+    let first = board.keys.clone();
+
+    // Another profile is chosen on the keyboard: F1 does something else there, and Caps Lock is as it was.
+    let mut second = Board::new().keys;
+    second.iter_mut().find(|(k, _)| *k == 0x3A).unwrap().1 = [0x51, 0x04, 0, 0, 0];
+    board.keys.clone_from(&second);
+    let refused = KeyOutcome::Refused(NotChanged::OtherKeys);
+    let talk = restore(model(), 0, &mut backup, at(5000)).unwrap();
+    assert_eq!(board.talk(talk), refused);
+    for (to, when) in [(KeyChange::Off, 10_000), (KeyChange::Original, 15_000)] {
+        let talk = change(model(), 0, &mut backup, CAPS, to, at(when)).unwrap();
+        assert_eq!(board.talk(talk), refused);
+        assert_eq!(board.asked, [0xB6]);
+    }
+    assert_eq!(board.keys, second);
+    let reading = board.reading();
+    assert_eq!(plan_of(&backup, &reading), Err(NotChanged::OtherKeys));
+    let offers = offers(&reading, Some(&backup));
+    assert!(offers.iter().all(|o| o.read_only.is_some()));
+
+    // Back in the first, all of it goes back, also after the copy was stored.
+    board.keys = first;
+    let text = serde_json::to_string(&backup).unwrap();
+    let mut backup: KeyBackup = serde_json::from_str(&text).unwrap();
+    let talk = restore(model(), 0, &mut backup, at(20_000)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(board.keys, Board::new().keys);
+}
+
+#[test]
+fn a_change_that_was_never_confirmed_can_still_be_put_back() {
+    let mut board = Board::new();
+    let mut backup = back_up(&board.reading()).unwrap();
+    for (key, when) in [(CAPS, 0), (KeyPosition(0x3A), 5000)] {
+        let mut talk = change(model(), 0, &mut backup, key, KeyChange::Off, at(when)).unwrap();
+        // It takes the change, and is unplugged from the program before it is read again.
+        for _ in 0..2 {
+            let next = talk.next().unwrap();
+            let answer = board.respond(next.frame.unwrap().bytes());
+            if next.read {
+                talk.answer(&answer);
+            }
+        }
+        assert!(matches!(talk.outcome(), KeyOutcome::NotConfirmed(_)));
+    }
+    assert_eq!((board.does(0x39), board.does(0x3A)), ([0; 5], [0; 5]));
+    let talk = restore(model(), 0, &mut backup, at(20_000)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(board.keys, Board::new().keys);
 }

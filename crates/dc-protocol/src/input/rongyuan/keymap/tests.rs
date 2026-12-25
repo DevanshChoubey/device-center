@@ -996,6 +996,56 @@ fn rapid_trigger_is_not_turned_on_with_a_distance_nobody_knows() {
     }
 }
 
+// Going back can turn it on, too: the same two distances count then.
+#[test]
+fn rapid_trigger_does_not_go_back_on_with_a_distance_nobody_knows() {
+    for (table, step) in [(0, 0_u16), (1, 0xFFFF)] {
+        let mut board = Board::new();
+        board.modes[9] = 0x80;
+        let mut backup = back_up_of(&mut board);
+        // It is turned off, and another program changes a distance.
+        let off = DepthChange::Rapid(false);
+        let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), off, at(0)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+        let known = board.steps[table].clone();
+        board.steps[table][18..20].copy_from_slice(&step.to_le_bytes());
+        let refused = KeyOutcome::Refused(NotChanged::Steps);
+        let original = DepthChange::Original;
+        let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), original, at(5000)).unwrap();
+        assert_eq!(board.talk(talk), refused, "{table} {step}");
+        let talk = restore(&CABLE, 0, &mut backup, at(10_000)).unwrap();
+        assert_eq!(board.talk(talk), refused, "{table} {step}");
+        assert!(!board.asked.contains(&magnetic::SET));
+        // What else was changed goes back all the same, and this key is named.
+        let mute = KeyChange::Media(MediaKey::Mute);
+        let talk = change(&CABLE, 0, &mut backup, KeyPosition(15), mute, at(15_000)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+        let talk = restore(&CABLE, 0, &mut backup, at(20_000)).unwrap();
+        let KeyOutcome::Differs(_, wrong) = board.talk(talk) else {
+            panic!("rapid trigger was turned on");
+        };
+        assert_eq!((wrong, board.modes[9]), (vec![KeyPosition(9)], 0));
+        // With the distances as they were, it does.
+        board.steps[table] = known;
+        let talk = restore(&CABLE, 0, &mut backup, at(25_000)).unwrap();
+        assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+        assert_eq!(board.modes[9], 0x80);
+    }
+}
+
+// Where it was on in the original, with a distance nobody knows, turning it off could not be undone.
+#[test]
+fn rapid_trigger_that_could_not_go_back_on_is_not_turned_off() {
+    let mut board = Board::new();
+    board.modes[9] = 0x80;
+    board.steps[0][18..20].copy_from_slice(&[0, 0]);
+    let mut backup = back_up_of(&mut board);
+    let off = DepthChange::Rapid(false);
+    let talk = change_depth(&CABLE, &mut backup, KeyPosition(9), off, at(0)).unwrap();
+    assert_eq!(board.talk(talk), KeyOutcome::Refused(NotChanged::Steps));
+    assert_eq!(board.modes[9], 0x80);
+}
+
 #[test]
 fn rapid_trigger_of_a_key_of_several_steps_stays() {
     // It became one after the copy was made, or was one before.
@@ -1034,9 +1084,30 @@ fn an_older_copy_gets_what_it_lacks_and_is_no_other_copy() {
     let mut others = old.depths().iter().zip(new.depths());
     assert!(others.all(|(a, b)| a.agrees(b)));
     assert_eq!(plan_of(&old, &reading).unwrap().rapid, []);
-    assert!(old.complete(&reading));
+    assert!(old.is_incomplete() && old.complete(&reading, &[]));
     assert_eq!(old.depths(), new.depths());
-    assert!(!old.complete(&reading), "only once");
+    assert!(!old.complete(&reading, &[]), "only once");
+}
+
+// At another port the same keyboard has another copy, which can be from before this version. What was changed since, with
+// the first copy, is not the original.
+#[test]
+fn a_change_of_ours_never_completes_an_older_copy() {
+    let mut board = Board::new();
+    let mut here = back_up_of(&mut board);
+    let text = serde_json::to_string(&here).unwrap();
+    let old = text.replace(",\"mode\":0", "");
+    let mut there: KeyBackup = serde_json::from_str(&old).unwrap();
+    let talk = change_depth(&CABLE, &mut here, KeyPosition(9), RAPID_ON, at(0)).unwrap();
+    let KeyOutcome::Confirmed(reading) = board.talk(talk) else {
+        panic!("not changed");
+    };
+    assert!(there.complete(&reading, &[&here]));
+    let of = |position| there.depths().iter().find(|d| d.position == position);
+    assert_eq!((of(9).unwrap().mode, of(15).unwrap().mode), (None, Some(0)));
+    let off = DepthChange::Rapid(false);
+    let refused = change_depth(&CABLE, &mut there, KeyPosition(9), off, at(5000)).err();
+    assert_eq!(refused, Some(NotChanged::NoWayBack));
 }
 
 proptest! {

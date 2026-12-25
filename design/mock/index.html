@@ -2132,7 +2132,7 @@ const OP_MODELS = {
   /* Approved by the owner 2026-12-17 (G125): a model no owner has confirmed yet. Its values are read; nothing is changed. */
   unconf: { model: "OPPO Enco Air3", brand: "OPPO", readOnly: "unconfirmed" },
   /* Approved 2026-12-24 by the coordinator, under the owner's delegation: noise control was read back on a real pair, nothing else. */
-  "unconf-noise": { model: "OPPO Enco Free4", brand: "OPPO", readOnly: "unconfirmed", noiseSet: true, eq: false },
+  "unconf-noise": { model: "OPPO Enco Free4（丹拿版）", brand: "OPPO", readOnly: "unconfirmed", noiseSet: true, eq: false },
   /* Approved 2026-12-24 by the coordinator, under the owner's delegation: its presets were read back too, and the maker names them. */
   "unconf-eq": { model: "OPPO Enco X3", brand: "OPPO", readOnly: "unconfirmed", noiseSet: true, eq: ["Ultimate sound", "HD clarity", "Vocal", "Thundering bass", "Dynaudio featured"] }
 };
@@ -2771,7 +2771,7 @@ const SCENES = {
     "oppo-air7": ["Realme Buds Air 7: presets and switches", { ...OP, f: { "op.model": "air7", "op.nc": "nc-high", "op.eq": "Deep bass" } }],
     "oppo-w3": ["Realme Buds Wireless 3: read only", { ...OP, f: { "op.model": "w3" } }],
     "oppo-unconf": ["OPPO Enco Air3: not confirmed yet, read only", { ...OP, f: { "op.model": "unconf" } }],
-    "oppo-unconf-noise": ["OPPO Enco Free4: only noise control is changed", { ...OP, f: { "op.model": "unconf-noise" } }],
+    "oppo-unconf-noise": ["OPPO Enco Free4（丹拿版）: only noise control is changed", { ...OP, f: { "op.model": "unconf-noise" } }],
     "oppo-unconf-eq": ["OPPO Enco X3: noise control and the EQ preset are changed", { ...OP, f: { "op.model": "unconf-eq" } }] },
   "OnePlus, OPPO and Realme: every other confirmed model": Object.fromEntries([["nord3pro", "Nord Buds 3 Pro: a preset without a name", { "op.model": "nord3pro" }], ["nord3pro-preset", "Preset 4 on", { "op.model": "nord3pro", "op.eq": "Preset 4" }],
     ["nord3pro-preset-wait", "Preset 4 waiting", { "op.model": "nord3pro", "op.eq": "Balanced>Preset 4" }], ["nord3pro-level", "Noise cancelling, level not known", { "op.model": "nord3pro", "op.nc": "nc-any" }],

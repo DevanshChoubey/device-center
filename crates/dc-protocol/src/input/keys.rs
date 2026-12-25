@@ -184,6 +184,8 @@ pub struct KeyReading {
     /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
     /// first.
     pub layer_not_tried: bool,
+    /// The same for turning a key off and for media keys, when somebody was only seen to put another key on one.
+    pub media_not_tried: bool,
     /// What a button of this mouse can do to the mouse itself, in the order it is shown. One that takes a DPI takes
     /// any of [`HELD_DPI`], not only those that are here.
     pub functions: Vec<MouseFunction>,
@@ -216,6 +218,11 @@ pub struct KeyBackup {
     depths: Vec<RawDepth>,
     /// As in [`KeyReading`].
     stored: Vec<u8>,
+    /// The keys as the device had them after the last change it confirmed. Only for a device that does not say which
+    /// profile it uses; empty before the first.
+    left: Vec<RawKey>,
+    /// The keys that were asked for since, which it may or may not have taken.
+    tried: Vec<RawKey>,
     /// When the device was written to, in the last day.
     written: Vec<Timestamp>,
 }
@@ -234,7 +241,25 @@ struct Stored {
         skip_serializing_if = "Vec::is_empty"
     )]
     bytes: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left: Vec<RawKey>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tried: Vec<RawKey>,
     written: Vec<Timestamp>,
+}
+
+/// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
+fn is_silent(layout: Layout) -> bool {
+    layout == Layout::ApexProTkl2023
+}
+
+/// Whether what was left there can be of the same device as a copy with these keys.
+fn is_after(layout: Layout, keys: &[RawKey], left: &[RawKey], tried: &[RawKey]) -> bool {
+    let place = |k: &RawKey| (k.layer, k.position);
+    let known = |k: &RawKey| keys.iter().any(|b| place(b) == place(k));
+    let whole = left.is_empty() || left.iter().map(place).eq(keys.iter().map(place));
+    let none = left.is_empty() && tried.is_empty();
+    whole && tried.len() <= MOST && tried.iter().all(known) && (none || is_silent(layout))
 }
 
 impl TryFrom<Stored> for KeyBackup {
@@ -247,6 +272,8 @@ impl TryFrom<Stored> for KeyBackup {
             keys,
             depths,
             bytes,
+            left,
+            tried,
             written,
         } = stored;
         let whole = match family(layout) {
@@ -265,6 +292,7 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Corsair | Family::CorsairNxp => false,
         };
         let whole = whole && (family(layout) == Family::Logitech || bytes.is_empty());
+        let whole = whole && is_after(layout, &keys, &left, &tried);
         if !whole || written.len() > MOST {
             return Err(NotChanged::BadBackup);
         }
@@ -274,6 +302,8 @@ impl TryFrom<Stored> for KeyBackup {
             keys,
             depths,
             stored: bytes,
+            left,
+            tried,
             written,
         })
     }
@@ -287,6 +317,8 @@ impl From<KeyBackup> for Stored {
             keys: backup.keys,
             depths: backup.depths,
             bytes: backup.stored,
+            left: backup.left,
+            tried: backup.tried,
             written: backup.written,
         }
     }
@@ -324,21 +356,69 @@ impl KeyBackup {
         &self.depths
     }
 
-    /// Adds how each key reacts to a copy from before that was kept, from the first reading after it. Nothing of ours
-    /// changed it in between: without it in the copy, no such change is made. Whether something was added.
-    pub fn complete(&mut self, reading: &KeyReading) -> bool {
+    /// Whether it is from before it was kept how each key reacts.
+    #[must_use]
+    pub fn is_incomplete(&self) -> bool {
+        self.depths.iter().any(|d| d.mode.is_none())
+    }
+
+    /// Adds how each key reacts to a copy from before that was kept, from the first reading after it. With this copy
+    /// nothing of ours changed it in between: without it, no such change is made. With one of `others`, the copies of
+    /// such devices under other names, it can have been: what is not as in all of those that say it stays unknown.
+    /// Whether something was added.
+    pub fn complete(&mut self, reading: &KeyReading, others: &[&Self]) -> bool {
         if Some(self.layout) != reading.layout || self.profile != reading.map.profile {
             return false;
         }
         let mut added = false;
         for depth in self.depths.iter_mut().filter(|d| d.mode.is_none()) {
             let mut now = reading.raw_depths.iter();
-            depth.mode = now
+            let mode = now
                 .find(|n| n.position == depth.position)
                 .and_then(|n| n.mode);
+            let mut then = others
+                .iter()
+                .filter(|o| o.layout == self.layout && o.profile == self.profile)
+                .flat_map(|o| &o.depths)
+                .filter(|d| d.position == depth.position)
+                .filter_map(|d| d.mode);
+            depth.mode = mode.filter(|m| then.all(|t| t == *m));
             added |= depth.mode.is_some();
         }
         added
+    }
+
+    /// Keeps what the device has after a change it confirmed, for one that does not say which profile it uses. Whether
+    /// that is to be stored.
+    pub fn confirm(&mut self, reading: &KeyReading) -> bool {
+        let ours = Some(self.layout) == reading.layout && !self.is_other(&reading.raw);
+        if !is_silent(self.layout) || !ours {
+            return false;
+        }
+        if self.tried.is_empty() && self.left == reading.raw {
+            return false;
+        }
+        self.left.clone_from(&reading.raw);
+        self.tried.clear();
+        true
+    }
+
+    /// Notes that this key is asked for, before that goes out.
+    pub(super) fn ask(&mut self, new: RawKey) {
+        if !is_silent(self.layout) || self.tried.contains(&new) {
+            return;
+        }
+        if self.tried.len() >= MOST {
+            self.tried.remove(0);
+        }
+        self.tried.push(new);
+    }
+
+    /// Whether a device that does not say which profile it uses has a key that does neither what it does in this copy
+    /// nor what this app made of it: the keys can be those of another profile, which has no copy.
+    pub(super) fn is_other(&self, now: &[RawKey]) -> bool {
+        let ours = |k: &RawKey| [&self.left, &self.tried].iter().any(|of| of.contains(k));
+        is_silent(self.layout) && !buttons::differing(now, &self.keys).iter().all(ours)
     }
 
     /// The whole stored profile of a Logitech mouse, byte for byte; empty for others.
@@ -429,6 +509,12 @@ pub enum NotChanged {
     /// The backup is of another profile than the one in use.
     #[error("the device uses another profile than the one in the backup")]
     OtherProfile,
+    /// The device does not say which profile it uses, and its keys are neither those of the backup nor what was made of
+    /// them here.
+    #[error(
+        "the keys are neither as in the backup nor as they were left; another profile can be in use"
+    )]
+    OtherKeys,
     /// The backup is not a whole map.
     #[error("the backup is not complete")]
     BadBackup,
@@ -514,10 +600,15 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         keys: reading.raw.clone(),
         depths: reading.raw_depths.clone(),
         bytes: reading.stored.clone(),
+        left: Vec::new(),
+        tried: Vec::new(),
         written: Vec::new(),
     })
     .ok()
 }
+
+/// Why no key can be changed after [`NotChanged::OtherKeys`].
+const OTHER_KEYS: &str = "the keyboard can be using another profile than the one that was changed";
 
 /// Whether `backup` can be of `model`. A keyboard says which model it is only in the dialog, which checks it there.
 fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), NotChanged> {
@@ -611,6 +702,9 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     if backup.profile != current.map.profile {
         return Err(NotChanged::OtherProfile);
     }
+    if backup.is_other(&current.raw) {
+        return Err(NotChanged::OtherKeys);
+    }
     Ok(match family(backup.layout) {
         Family::Razer => buttons::plan(backup.layout, &backup.keys, &current.raw),
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
@@ -632,6 +726,13 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
 #[must_use]
 pub fn offers(reading: &KeyReading, backup: Option<&KeyBackup>) -> Vec<KeyOffer> {
     let mut offers = reading.offers.clone();
+    let other = |b: &KeyBackup| Some(b.layout) == reading.layout && b.is_other(&reading.raw);
+    if backup.is_some_and(other) {
+        for offer in offers.iter_mut().filter(|o| o.read_only.is_none()) {
+            offer.read_only = Some(OTHER_KEYS.to_owned());
+        }
+        return offers;
+    }
     let Some(layout) = reading.layout.filter(|l| family(*l) == Family::RongYuan) else {
         return offers;
     };
@@ -654,6 +755,9 @@ pub fn changed(backup: &KeyBackup, current: &KeyReading) -> Result<Vec<KeyBindin
     }
     if backup.profile != current.map.profile {
         return Err(NotChanged::OtherProfile);
+    }
+    if backup.is_other(&current.raw) {
+        return Err(NotChanged::OtherKeys);
     }
     let changed = buttons::differing(&backup.keys, &current.raw);
     let did = match family(backup.layout) {

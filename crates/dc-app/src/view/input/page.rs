@@ -582,7 +582,7 @@ impl Rows<'_> {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
             InputField::WheelStage => {
-                "How the wheel feels when it turns. Which feel a number has is set in the maker's app."
+                "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing."
             }
             InputField::ScrollReversed => {
                 "A page moves the other way when the wheel turns. Your system can have a setting for it, too."
